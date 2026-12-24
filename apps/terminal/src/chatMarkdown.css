@@ -108,6 +108,11 @@
 .term .chatview .md blockquote > :first-child { margin-top: 0; }
 .term .chatview .md blockquote > :last-child { margin-bottom: 0; }
 
+/* A reply that ends in code or a table ends there: their own space under them outweighed the rule at the top. */
+.term .chatview .md > .md-codewrap:last-child > .md-code,
+.term .chatview .md blockquote > .md-codewrap:last-child > .md-code,
+.term .chatview .md > .md-tablewrap:last-child { margin-bottom: 0; }
+
 .term .chatview .md hr {
   margin: calc(var(--sp-3, 12px) * 1.5) 0;
   border: 0;

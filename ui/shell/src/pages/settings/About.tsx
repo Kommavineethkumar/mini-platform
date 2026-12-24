@@ -77,9 +77,8 @@ function Row({ c, texts }: { c: LicenseComponent; texts: Licenses["texts"] }) {
   const link = c.repository ?? c.homepage;
   return (
     <div class="lic-row" data-name={c.name}>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
-        style={{ display: "flex", width: "100%", gap: "var(--sp-25)", alignItems: "baseline", border: 0, background: "none", padding: "var(--sp-2) 0", textAlign: "left", color: "inherit", font: "inherit" }}>
-        <span style={{ flex: 1, fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{c.name} <span class="muted num" style={{ fontWeight: "var(--fw-regular)" }}>{c.version}</span></span>
+      <button type="button" class="lic-hit" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{c.name} <span class="muted num" style={{ fontWeight: "var(--fw-regular)" }}>{c.version}</span></span>
         {c.copyleft?.length ? <span class="muted" style={{ fontSize: textPx(11.5) }}>source available</span> : null}
         <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{licenceWords(c.declaredLicense)}</span>
       </button>

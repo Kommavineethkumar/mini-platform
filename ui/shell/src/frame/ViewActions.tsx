@@ -14,6 +14,7 @@ import { addToSplit, splitAddChoices, splitRoom } from "../state/splitAdd";
 import { openDiscussion } from "../state/itemDiscussions";
 import { DiscussionButton } from "./DiscussionButton";
 import { discussable } from "./discussionCommands";
+import { keepForTeam, keptEntry, takeOffShelf } from "../state/teamShelf";
 import { arrange, arrangeOps } from "./Panes";
 import { PaperMenuItems, paperMenuRows } from "./PassingPaper";
 import { ChromeMenuItems, chromeMenuRows } from "./ChromeMenu";
@@ -55,12 +56,16 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
   // The rows that place the view, Add a web page, Open in new window and the two ways to close it always show (at most 9, so
   // More… still fits the budget); Add a note, Add a chat, Move left and Move right wait behind More… with the less-used rows.
   const fixed = [slots.includes("full-page"), true, !!addPage, toPane, toDock, span, toSide, true, asApp, true, isApp].filter(Boolean).length;
-  // Discuss and Hand to a teammate, for an item the team can open too: they show before the rows that place the view for as long
-  // as the menu keeps its budget with More… in it, and what does not fit waits behind More….
+  // Discuss, Hand to a teammate and Keep for the team, for an item the team can open too: they show before the rows that place
+  // the view for as long as the menu keeps its budget with More… in it, and what does not fit waits behind More….
   const talk = discussable(item.id);
+  const kept = talk && keptEntry(talk);
   const talkRows = talk ? [
     <MenuItem key="discuss" icon="chat" onClick={run(() => openDiscussion(talk))}>Discuss</MenuItem>,
-    ...(talk.scope.capabilities.canWrite ? [<MenuItem key="hand" icon="users" onClick={run(() => openDiscussion(talk, { hand: true }))}>Hand to a teammate…</MenuItem>] : []),
+    ...(talk.scope.capabilities.canWrite ? [
+      <MenuItem key="hand" icon="users" onClick={run(() => openDiscussion(talk, { hand: true }))}>Hand to a teammate…</MenuItem>,
+      <MenuItem key="shelf" icon="bookmark" onClick={run(() => { void (kept ? takeOffShelf(talk.scope, kept.id) : keepForTeam(talk)); })}>{kept ? "Take off the team shelf" : "Keep for the team"}</MenuItem>,
+    ] : []),
   ] : [];
   const talkShown = Math.min(talkRows.length, Math.max(0, MENU_BUDGET - 1 - fixed));
   const core = fixed + talkShown;
