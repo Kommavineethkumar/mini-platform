@@ -100,7 +100,7 @@ import {
   type EventAbout, type Occurrence, type Person, type ScheduleEvent, type Span, type Stored,
 } from "./model";
 import {
-  DEFAULT_SHOWN, OVERLAY_APP, OVERLAY_ICON, OVERLAY_LABEL, OVERLAY_SOURCES, SHOWN_KEY, gatherOverlays, installedApps, overlaysOnDay, overlayApp, overlayIcon, parseShown, withoutPutHere,
+  DEFAULT_SHOWN, OVERLAY_APP, OVERLAY_ICON, OVERLAY_LABEL, OVERLAY_SHOW, OVERLAY_SOURCES, SHOWN_KEY, gatherOverlays, installedApps, overlaysOnDay, overlayApp, overlayIcon, parseShown, withoutPutHere,
   type Gathered, type OverlayClient, type OverlayItem, type Shown,
 } from "./overlays";
 import { pickedSaid, rangeAround, undoOf } from "./appDates";
@@ -2314,12 +2314,12 @@ export function App() {
             const unavailable = shownSources[s] && gathered?.state[s] === "unavailable";
             return (
               <MenuItem key={s} icon={OVERLAY_ICON[s]} check={shownSources[s]} onClick={() => moreRow(() => toggleSource(s))}
-                sub={unavailable ? "Not available here" : s === "board" && checkingTasks ? "Checking…" : undefined}>{OVERLAY_LABEL[s]}</MenuItem>
+                sub={unavailable ? "Not available here" : s === "board" && checkingTasks ? "Checking…" : undefined}>{OVERLAY_SHOW[s]}</MenuItem>
             );
           })}
           {labs.appDates && <MenuItem icon="grid" onClick={() => { setMoreAt(null); setPickingApps(true); }}
             sub={pickedSaid((appDates.apps ?? []).filter((a) => appDates.picked.includes(a.appId)).map((a) => a.appName))}>Dates from your apps…</MenuItem>}
-          {unavailableTasks && <MenuItem icon="refresh" onClick={() => moreRow(retryTasks)}>Retry Tasks due</MenuItem>}
+          {unavailableTasks && <MenuItem icon="refresh" onClick={() => moreRow(retryTasks)}>Try tasks due again</MenuItem>}
           {portfolio.applies && <>
             {offered.length > 0 && <MenuSep />}
             <MenuItem icon="flag" check={portfolio.open} onClick={() => moreRow(portfolio.toggle)}>Shared portfolio milestones</MenuItem>
