@@ -15,6 +15,12 @@ export const channelTitle = (room: string): string => `canvas:${room}`;
  */
 export const wantsChat = (p: unknown): boolean => typeof p === "object" && p !== null && (p as { chat?: unknown }).chat === true;
 
+/** The message such a mention is, when the inbox names it: a question about a comment opens that comment (useAsks.ts). */
+export const mentionIn = (p: unknown): string | null => {
+  const id = wantsChat(p) ? (p as { message?: unknown }).message : null;
+  return typeof id === "string" && id ? id : null;
+};
+
 /** The portal's own id: team ids reach an app qualified (`<account>/<ws>`, `<org>:<ws>`). */
 const bareId = (id: string): string => id.slice(Math.max(id.lastIndexOf(":"), id.lastIndexOf("/")) + 1);
 

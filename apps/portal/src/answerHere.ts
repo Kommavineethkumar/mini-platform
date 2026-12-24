@@ -1,66 +1,24 @@
-// Answering from "Needs you" without opening another app: who may write or decide where, what a hand-over says, what goes in
-// a reply, and how one comment or decision is sent once and never twice. Pure: the caller passes the reads and the writes in.
-// The Portal enforces every rule again; what is worked out here only decides which buttons are worth showing.
-import { addressParts, capabilitiesFor, effectiveRole } from "@mini/types";
-import { finishedNote, handoverState, type HandoverComment } from "@mini/briefs/handover";
+// Deciding on a task from "Needs you", and the rows that stay while they are answered. Answering (who may, what is said, one
+// comment sent once) is shared with the bell: @mini/briefs/answer, given on from here. Pure: the caller passes the reads and the
+// writes in. The Portal enforces every rule again; what is worked out here only decides which buttons are worth showing.
+import { chars, rolesAt, taskAnswers, taskPath, unclear, type Me, type PortalRequest, type TaskRead as Read } from "@mini/briefs/answer";
 import { toPortalError, type PortalError } from "./host";
-import type { MeWorkspace, OrgTask, Person } from "./types";
+import type { OrgTask, Person } from "./types";
 import { bare } from "./util";
 
-// ---------------------------------------------------------------- the task and its comments
-
-export interface TaskComment extends HandoverComment { taskId?: string; fromName?: string | null }
-export interface TaskRead { task: OrgTask & { notes?: string; approvedBy?: string | null; fields?: unknown }; comments: TaskComment[] }
-
-type Request = (method: string, path: string, body?: unknown) => Promise<unknown>;
-// biome-ignore lint/suspicious/noExplicitAny: a Portal answer, read field by field
-type Raw = any;
-
-const commentOf = (r: Raw): TaskComment => ({
-  id: String(r?.id ?? ""), author: { id: String(r?.author?.id ?? ""), name: String(r?.author?.name || "Someone") },
-  from: typeof r?.from === "string" ? r.from : null, fromName: typeof r?.fromName === "string" ? r.fromName : null,
-  body: String(r?.body ?? ""), createdAt: Number(r?.createdAt) || 0, thread: r?.thread ?? null,
-});
-const commentsOf = (r: Raw): TaskComment[] => (Array.isArray(r?.comments) ? r.comments.map(commentOf).filter((c: TaskComment) => c.id) : []);
+export { handed, handedWords, lookFor, mayWriteMessages, mayWriteTasks, mentioned, readable, readersOf, replyBody, replyProblem, sendComment } from "@mini/briefs/answer";
+export type { CommentPorts, Me, TaskComment } from "@mini/briefs/answer";
+export type TaskRead = Read<OrgTask & { notes?: string; approvedBy?: string | null; fields?: unknown }>;
 
 /** The task routes an answer uses, over any request function (portal.ts passes its own, bound to one account). */
-export function answersApi(request: Request, normTask: (r: unknown) => OrgTask) {
-  const at = (id: string) => `/tasks/${encodeURIComponent(bare(id))}`;
+export function answersApi(request: PortalRequest, normTask: (r: unknown) => OrgTask) {
   return {
-    read: async (id: string): Promise<TaskRead> => {
-      const r: Raw = await request("GET", at(id));
-      return { task: normTask(r?.task ?? r), comments: commentsOf(r) };
-    },
-    comments: async (id: string): Promise<TaskComment[]> => commentsOf(await request("GET", `${at(id)}/comments`)),
-    comment: async (id: string, body: string, parentId?: string): Promise<TaskComment> =>
-      commentOf((await request("POST", `${at(id)}/comments`, { body, ...(parentId ? { parentId } : {}) }) as Raw)?.comment),
+    ...taskAnswers<TaskRead["task"]>(request, normTask),
     decide: async (id: string, verdict: Verdict, input: { note?: string; expectedUpdatedAt: number }): Promise<TaskRead["task"]> =>
-      normTask((await request("POST", `${at(id)}/${verdict === "approved" ? "approve" : "reject"}`, input) as Raw)?.task),
+      normTask((await request("POST", `${taskPath(id)}/${verdict === "approved" ? "approve" : "reject"}`, input) as { task?: unknown } | null)?.task),
   };
 }
 export type AnswersApi = ReturnType<typeof answersApi>;
-
-// ---------------------------------------------------------------- who may
-
-export interface Me { role: string; isOperator?: boolean; workspaces: readonly MeWorkspace[] }
-
-function rolesAt(me: Me, workspaceId: string | null, projectId: string | null): { workspace: string; project: string } | undefined {
-  const ws = workspaceId ? me.workspaces.find(w => bare(w.id) === bare(workspaceId)) : undefined;
-  const project = projectId ? ws?.projects.find(p => bare(p.id) === bare(projectId)) : undefined;
-  return ws && (!projectId || project) ? { workspace: ws.role || "", project: project?.role || "" } : undefined;
-}
-
-/** May comment on tasks there. Someone who only reads (a viewer, a guest), or who no longer sees the place, may not. */
-export function mayWriteTasks(me: Me, workspaceId: string | null, projectId: string | null): boolean {
-  const at = rolesAt(me, workspaceId, projectId);
-  if (!at) return false;
-  const kind = projectId ? "project" : "workspace";
-  return !!me.isOperator || capabilitiesFor(effectiveRole({ org: me.role, ...at }, kind), kind).canWrite;
-}
-
-/** May write in a conversation kept there; whether they are in the conversation is read when they open the reply. */
-export const mayWriteMessages = (me: Me, workspaceId: string | null, projectId: string | null): boolean =>
-  workspaceId ? mayWriteTasks(me, workspaceId, projectId) : !!me.isOperator || me.role !== "guest";
 
 /**
  * May approve or send back a high-risk task there: an organisation owner, admin or approver, or the workspace's admin or the
@@ -72,115 +30,11 @@ export function mayDecideTask(me: Me, workspaceId: string | null, projectId: str
   return !!at && me.role !== "guest" && (at.workspace === "admin" || at.project === "manager");
 }
 
-// ---------------------------------------------------------------- words
-
-/** A comment as people read it: each `@{id}` as a name, never the id. */
-export const readable = (body: string, nameOf: (id: string) => string | undefined): string =>
-  body.replace(/@\{(?:user:)?([^{}\s]+)\}/g, (_, id: string) => `@${id.startsWith("bot:") ? "bot" : nameOf(id) ?? "teammate"}`);
-
-/** The portal's own limit, in characters. */
-export const COMMENT_LIMIT = 4000;
 const REASON_LIMIT = 1000;
-const chars = (s: string) => Array.from(s).length;
-
-/** A comment that names `to`, so that they are told: a reply alone tells nobody. */
-export const replyBody = (to: string | undefined, text: string): string => `${to ? `@{${to}} ` : ""}${text.trim()}`;
-/** Why a task came back, told to whoever asked. */
-export const sentBackBody = (to: string | undefined, why: string): string => `Sent back.${to ? ` @{${to}}` : ""}\n${why.trim()}`;
-
-export const replyProblem = (body: string): string | undefined =>
-  chars(body) > COMMENT_LIMIT ? `Keep it under ${COMMENT_LIMIT.toLocaleString("en")} characters.` : undefined;
+export { sentBackBody } from "@mini/briefs/handover";
 export const reasonProblem = (why: string): string | undefined =>
   !why.trim() ? "Say why, so they know what to change."
     : chars(why.trim()) > REASON_LIMIT ? `Keep it under ${REASON_LIMIT.toLocaleString("en")} characters.` : undefined;
-
-// ---------------------------------------------------------------- one comment, once
-
-export interface Attempt { body: string; parentId?: string | undefined; /** The comments that were there before it was sent. */ known: string[] }
-export type Sent = { kind: "sent"; at: number } | { kind: "absent" } | { kind: "unclear" } | { kind: "refused"; error: PortalError };
-export interface CommentPorts { comments(): Promise<TaskComment[]>; comment(body: string, parentId?: string): Promise<TaskComment> }
-
-/** The Portal may have done it all the same: no answer, a timeout, or a failure on its side. */
-export function unclear(e: unknown): boolean {
-  const { status } = toPortalError(e);
-  return status === 0 || status === 408 || status >= 500;
-}
-
-/** Whether an earlier try did arrive, read from the task itself. */
-export async function lookFor(ports: Pick<CommentPorts, "comments">, meId: string, a: Attempt): Promise<Sent> {
-  let list: TaskComment[];
-  try { list = await ports.comments(); } catch { return { kind: "unclear" }; }
-  const hit = list.find(c => !a.known.includes(c.id) && !c.from && c.author.id === bare(meId) && c.body === a.body &&
-    (!c.thread || (c.thread.parentId ?? undefined) === a.parentId));
-  return hit ? { kind: "sent", at: hit.createdAt } : { kind: "absent" };
-}
-
-/**
- * Sends one comment. When the answer is lost it reads the task before saying anything, and `earlier`, a try that was not
- * found then, is looked for once more before anything new goes out: a slow one may have arrived since.
- */
-export async function sendComment(ports: CommentPorts, meId: string, next: Attempt, earlier?: Attempt): Promise<Sent & { earlier?: boolean }> {
-  if (earlier) {
-    const found = await lookFor(ports, meId, earlier);
-    if (found.kind !== "absent") return { ...found, earlier: true };
-  }
-  try {
-    const c = await ports.comment(next.body, next.parentId);
-    if (c.id && c.body === next.body) return { kind: "sent", at: c.createdAt };
-  } catch (e) {
-    if (!unclear(e)) return { kind: "refused", error: toPortalError(e) };
-  }
-  return lookFor(ports, meId, next);
-}
-
-// ---------------------------------------------------------------- a mention in a comment
-
-export type Mentioned = { kind: "gone" } | {
-  kind: "here"; comment: TaskComment;
-  /** Who a reply tells; nobody when the writer is hidden from this reader or is the reader. */
-  to?: { id: string; name: string } | undefined;
-  /** The reader's own newest reply to it, from here or from Board. */
-  mine?: string | undefined;
-  known: string[];
-};
-export function mentioned(comments: readonly TaskComment[], commentId: string, meId: string): Mentioned {
-  const comment = comments.find(c => c.id === commentId), me = bare(meId);
-  if (!comment) return { kind: "gone" };
-  const mine = comments.filter(c => c.author.id === me && !c.from && c.thread?.parentId === commentId).sort((a, b) => a.createdAt - b.createdAt).at(-1);
-  return { kind: "here", comment, known: comments.map(c => c.id), ...(comment.author.id && comment.author.id !== me ? { to: comment.author } : {}), ...(mine ? { mine: mine.body } : {}) };
-}
-
-// ---------------------------------------------------------------- a task handed over
-
-export type Handed =
-  | { kind: "finished" }
-  /** Somebody else has it now (`holder`), or nobody. */
-  | { kind: "moved"; holder: string | null }
-  | {
-    kind: "yours";
-    /** The person to tell. Missing when the task came from a bot or from the reader. */
-    giver?: { id: string; name: string } | undefined;
-    stands: string; next: string;
-    /** The hand-over note, which an answer replies to. */
-    note?: string | undefined;
-    /** The reader already said that they have it, since it was given. */
-    taken: boolean; known: string[];
-  };
-export function handed({ task, comments }: TaskRead, o: { meId: string; sender: string; givenAt: number; done?: boolean }): Handed {
-  const me = bare(o.meId), at = (a: unknown) => { const p = typeof a === "string" ? addressParts(a) : null; return p?.kind === "user" && p.host === null ? p.id : undefined; };
-  if (at(task.assignee) !== me) return { kind: "moved", holder: task.assigneeLabel ?? null };
-  if (o.done || comments.some(c => c.author.id === me && c.createdAt >= o.givenAt && finishedNote(c) !== undefined)) return { kind: "finished" };
-  const state = handoverState(comments, me), by = at(task.assignedBy);
-  // A note from an earlier round, by somebody other than whoever gave the task now, says nothing about this one.
-  const note = state.handover && (!task.assignedBy || state.handover.by.id === by) ? state.handover : undefined;
-  const id = note?.by.id ?? by;
-  return {
-    kind: "yours", stands: note?.stands ?? "", next: note?.next ?? "", known: comments.map(c => c.id),
-    taken: state.answer === "taken" && (state.answeredAt ?? 0) >= o.givenAt,
-    ...(note ? { note: note.id } : {}),
-    ...(id && id !== me ? { giver: { id, name: note?.by.name ?? comments.find(c => c.author.id === id)?.author.name ?? o.sender } } : {}),
-  };
-}
 
 // ---------------------------------------------------------------- a decision on a task
 

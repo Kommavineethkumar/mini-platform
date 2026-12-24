@@ -7,16 +7,16 @@ import type { TripRow } from "../src/core";
 import type { TripOut } from "../src/worker";
 
 const APP = "dev.mini.trips", COSTS = "dev.mini.sharedcosts";
-interface Page { root: HTMLElement; shown: unknown[]; opens(key: string): Promise<void>; leave(): Promise<void>; text(): string; button(name: string | RegExp): HTMLElement | undefined; press(name: string | RegExp): Promise<void>; says(text: string): Promise<unknown>; adds(at: string, text: string): Promise<void> }
+interface Page { root: HTMLElement; shown: unknown[]; did: string[]; opens(key: string): Promise<void>; leave(): Promise<void>; text(): string; button(name: string | RegExp): HTMLElement | undefined; press(name: string | RegExp): Promise<void>; says(text: string): Promise<unknown>; adds(at: string, text: string): Promise<void> }
 const pages: Page[] = [];
 afterEach(async () => { for (const p of pages.splice(0)) await p.leave(); vi.doUnmock("@mini/sdk"); });
 
 /** The app's own page as one person: a fresh copy of its modules, over that person's real `mini`. */
 async function pageOf(mini: Mini): Promise<Page> {
   vi.resetModules();
-  const shown: unknown[] = [];
+  const shown: unknown[] = [], did: string[] = [];
   let opener: (key: string) => void = () => {};
-  const shared = { show: (i: unknown) => { shown.push(i); }, onOpen: (f: (key: string) => void) => { opener = f; return () => {}; } };
+  const shared = { show: (i: unknown) => { shown.push(i); }, did: (words: string) => { did.push(words); }, onOpen: (f: (key: string) => void) => { opener = f; return () => {}; } };
   const seen = new Proxy(mini, { get: (t, k) => (k === "shared" ? shared : Reflect.get(t, k)) });
   vi.doMock("@mini/sdk", async (orig) => ({ ...await orig<object>(), mini: seen }));
   const [{ render, h }, { act: acting }, { App }] = await Promise.all([import("preact"), import("preact/test-utils"), import("../src/App")]);
@@ -27,7 +27,7 @@ async function pageOf(mini: Mini): Promise<Page> {
   // Menus and dialogs are drawn at the end of the body, and one person presses at a time.
   const button = (want: string | RegExp): HTMLElement | undefined => [...root.querySelectorAll<HTMLElement>("button, [role=tab]"), ...document.querySelectorAll<HTMLElement>("[role=menuitem], .mini-dialog button")].find((b) => (typeof want === "string" ? name(b) === want : want.test(name(b))));
   const page: Page = {
-    root, shown, button,
+    root, shown, did, button,
     // Settled once the keyboard is on the trip's name: that move would close a menu opened a moment before it.
     opens: async (key) => { opener(key); await until("the trip", () => { const h = root.querySelector("h1[tabindex]"); return !!h && document.activeElement === h; }); },
     leave: async () => { await acting(async () => { render(null, root); }); root.remove(); },
@@ -129,6 +129,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared trip is one plan for the works
     await pv.says("Asha and Ben want this");
     expect(pv.button(/^(Add|More for|I’m going|I want)/)).toBeUndefined();
     expect(pv.shown.at(-1)).toEqual({ key: lisbon, title: "Lisbon" });
+
+    // Everyone hears of what each of them did by hand, and of nothing that only came to them.
+    expect(pa.did).toEqual(["shared it", "added to the plan", "picked an idea", "added something to bring"]);
+    expect(pb.did).toEqual(["is going", "added to the plan", "picked an idea", "changed who brings what"]);
+    expect(pv.did).toEqual([]);
 
     // The other trip reached nobody, not even its name.
     for (const p of [pb, pv]) expect(p.root.innerHTML).not.toContain("Surprise");

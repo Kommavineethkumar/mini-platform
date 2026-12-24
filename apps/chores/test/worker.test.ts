@@ -219,7 +219,7 @@ describe("looking", () => {
     expect(launcherSearchOf(manifest)?.action).toBe("chores.launcher.find.v1");
     const s = await run("chores.launcher.find.v1", { query: "car" });
     expect(checkLauncherScreen(s)).toBeNull();
-    expect(("items" in s ? s.items : []).find((i) => i.title === "Wash the car")?.actions).toMatchObject([{ do: "open", view: "main" }, { title: "Mark done today" }, { title: "Put off a week" }]);
+    expect((s.screen === "list" && "sections" in s ? (s.sections ?? []) : []).flatMap((x) => x.items).find((i) => i.title === "Wash the car")?.actions).toMatchObject([{ do: "open", view: "main" }, { title: "Mark done today" }, { title: "Put off a week" }]);
   });
   it("gives the launcher a screen, due first, whose first action marks it done and asks again", async () => {
     const screen = async () => {
