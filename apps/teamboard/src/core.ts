@@ -489,7 +489,7 @@ export function resolveColumn(columns: Column[], input: unknown): string | undef
   if (typeof input !== "string") throw new Error('"column" must be a string.');
   const l = input.trim().toLowerCase();
   const hit = columns.find((c) => c.id.toLowerCase() === l) ?? columns.find((c) => c.name.toLowerCase() === l);
-  if (!hit) throw new Error(`This board has no column "${input}". Columns: ${columns.map((c) => c.name).join(", ")}.`);
+  if (!hit) throw Object.assign(new Error(`This board has no column "${input}". Columns: ${columns.map((c) => c.name).join(", ")}.`), { code: "not_found", detail: { reason: "no_column", column: input.trim() } });
   return hit.id;
 }
 

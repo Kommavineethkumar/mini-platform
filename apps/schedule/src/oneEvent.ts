@@ -60,7 +60,7 @@ export function oneEvent(stored: readonly Stored[], input: EventAsk | undefined,
   const can = stored.filter((s) => s.id === id && (!mine || s.private) && (!s.private || o.includePrivate));
   const s = can.find((x) => o.onlyMe.has(x) === !!mine) ?? can[0];
   const at = s && occurrenceOf(s, day, now);
-  if (!s || !at) throw new Error(NO_EVENT);
+  if (!s || !at) throw Object.assign(new Error(NO_EVENT), { code: "not_found" });
   const e = at.value;
   const people = [...new Set([e.host, ...e.attendees].filter((p) => !o.me.includes(p.id)).map((p) => clean(p.name, 64)).filter(Boolean))];
   // Alone on it, the host is the person: nobody else is named.
