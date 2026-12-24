@@ -69,6 +69,19 @@ describe("trips", () => {
     expect(t.outside).toEqual([]);
     expect(t.days[6]?.entries[0]?.text).toBe("Uffizi");
   });
+  it("moves the plan along with the first day when asked, and back", async () => {
+    const { trip } = await run("trips.add.v1", { name: "Oslo", from: "2027-06-01", to: "2027-06-03" });
+    await run("trips.plan.add.v1", { trip: trip.id, text: "09:30 ferry", day: "2027-06-02" }); await run("trips.plan.add.v1", { trip: trip.id, text: "A sauna" });
+    await run("trips.booking.add.v1", { trip: trip.id, title: "Hotel Fjord", from: "2027-06-01" });
+    const before = await run("trips.get.v1", { trip: trip.id });
+    const { undo } = await run("trips.update.v1", { trip: trip.id, from: "2027-06-29", to: "2027-07-01", movePlan: true });
+    const after = await run("trips.get.v1", { trip: trip.id });
+    expect(after.days.map((d: { entries: unknown[] }) => d.entries.length)).toEqual([0, 1, 0]);
+    expect(after.days[1].day).toBe("2027-06-30");
+    expect(after.outside.map((e: { text: string }) => e.text)).toEqual(["Hotel Fjord"]); expect(after.ideas).toHaveLength(1);
+    await host.run(worker, undo.action, undo.input);
+    expect(await run("trips.get.v1", { trip: trip.id })).toEqual(before);
+  });
   it("changes only the trip that is named", async () => {
     await add();
     await expect(run("trips.update.v1", { name: "X" } as never)).rejects.toThrow("Say which trip");

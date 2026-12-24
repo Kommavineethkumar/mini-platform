@@ -1,8 +1,8 @@
 // Adding and changing a booking, and filling the same form from the text of a confirmation mail.
 import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, Icon, Select, TextArea, TimeField } from "@mini/kit";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { BOOKING_TYPES, type BookingType } from "./core";
-import { useSaving } from "./parts";
+import { useLeave, useSaving } from "./parts";
 import { readBooking, typeOf, type Suggestion } from "./paste";
 import { momentsOf, TYPE_NAMES } from "./plan";
 import type { TripRow } from "./core";
@@ -20,10 +20,11 @@ export function BookingForm({ booking, found, trip, onSave, onBack, onClose }: {
   /** Until the person picks a kind, a title like "Hotel Giotto" or "Train to Pisa" picks it. */
   const [chosen, setChosen] = useState(!!given?.type);
   const { busy, error, save } = useSaving(() => onSave(v));
+  const first = useRef(v), { leave, question } = useLeave(!!found || JSON.stringify(v) !== JSON.stringify(first.current), onClose);
   const set = <K extends keyof BookingValues>(k: K) => (value: BookingValues[K]) => setV((all) => ({ ...all, [k]: value }));
   const words = momentsOf(v.type), missed = found ? SOUGHT.filter(([k]) => !found[k]).map(([, say]) => say) : [];
   return (
-    <Dialog title={booking ? "Edit booking" : found ? "Check the booking" : "Add booking"} sub={found ? `For ${trip.name}` : undefined} width={480} onClose={onClose}
+    <Dialog title={booking ? "Edit booking" : found ? "Check the booking" : "Add booking"} sub={found ? `For ${trip.name}` : undefined} width={480} onClose={leave}
       footer={<>{onBack && <Button kind="ghost" class="tr-foot-start" onClick={onBack}>Back to the text</Button>}<Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{booking ? "Save changes" : "Add booking"}</BusyButton></>}>
       <div class="tr-form">
         {found && <div class="tr-found">
@@ -58,6 +59,7 @@ export function BookingForm({ booking, found, trip, onSave, onBack, onClose }: {
         {!trip.from && !v.from && <p class="hint">A booking with a day also shows on the plan.</p>}
         <ErrorNote error={error} />
       </div>
+      {question}
     </Dialog>
   );
 }

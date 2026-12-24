@@ -194,7 +194,8 @@ export default defineWorker<Actions>({
     if (!f.name) throw refuse("Give the dish a name.");
     const dish = withFields({ v: 1, id: newId("d"), name: f.name, serves: SERVES, ingredients: [], steps: [], tags: [], at: Date.now() }, f);
     const { undo } = await change(ctx, { dishes: [dish.id] }, (s) => { freeName(s, dish.name); s.dishes[dish.id] = dish; });
-    const about = listed([dish.ingredients.length ? counted(dish.ingredients.length, "ingredient") : "", dish.steps.length ? counted(dish.steps.length, "step") : ""].filter(Boolean));
+    const needs = dishOut(dish).ingredients.filter((i) => !i.heading).length;
+    const about = listed([needs ? counted(needs, "ingredient") : "", dish.steps.length ? counted(dish.steps.length, "step") : ""].filter(Boolean));
     return { dish: dishOut(dish), message: `Added ${dish.name}${about ? ` with ${about}` : ""}.`, ...undoOf(undo, `Take back ${dish.name}`) };
   },
 

@@ -1,5 +1,5 @@
 // Small parts used on several tabs: the glyph of a booking's kind, a copy button, and the line to type into under a day or a group.
-import { Button, ErrorNote, Field, Icon } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Field, Icon } from "@mini/kit";
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { BookingType } from "./core";
@@ -77,6 +77,21 @@ export function AddSection({ title, aside, add, placeholder, onAdd, open = false
       {adding && <AddLine label={add} placeholder={placeholder} onAdd={onAdd} onClose={close} />}
     </section>
   );
+}
+
+/**
+ * Escape and a press beside a form come by accident, so they ask before what was typed is lost; Cancel is meant. A dialog keeps the
+ * first way out it is given, so `leave` looks at how things are when it is called.
+ */
+export function useLeave(changed: boolean, onClose: () => void): { leave: () => void; question: ComponentChildren } {
+  const [asking, setAsking] = useState(false), now = useRef(changed);
+  now.current = changed;
+  return {
+    leave: () => { if (now.current) setAsking(true); else onClose(); },
+    question: asking && <Dialog title="Leave without saving?" sub="What you typed here will be lost." width={380} onClose={() => setAsking(false)}
+      // One dialog after the other, so that the keyboard goes back to where the form was opened.
+      footer={<><Button onClick={() => setAsking(false)}>Keep editing</Button><Button kind="danger" onClick={() => { setAsking(false); requestAnimationFrame(onClose); }}>Discard</Button></>} />,
+  };
 }
 
 /** Saving from a form: one at a time, and a problem stays in the form, beside what was typed. */
