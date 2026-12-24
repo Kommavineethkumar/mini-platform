@@ -20,7 +20,7 @@ import { ASK_MAX, ASKS_A_DAY, CHECKS_KEPT, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX,
 import { plansOn } from "../shop/core/plans";
 import { settleAnswer } from "../pageAnswer/core/step";
 import { enoughFor as drawnFor, kept, readFor, whole, type Reader } from "../pageAnswer/read";
-import { loadPage, type Loaded } from "./load";
+import { loadPage, type Blocked, type Loaded } from "./load";
 import { forgetLog, logCheck, tellLogs } from "./log/log";
 import { changeWatches, get, mendTimes, readChecks, readEvents, readMemory, readPrices, readWatches, saveCheck, sound, WATCH_KV } from "./store";
 import { isActionOf, notifyTrouble, tellSinks, type TellCtx } from "./tell";
@@ -212,9 +212,9 @@ const enoughFor = (rule: Rule, held: ShopState | undefined): { enough?: (r: Read
 const priceless = (p: Reading): boolean => { const r = readShopText(p); return sells(r) && !r.price && !r.choices.length && r.stock.state !== "out"; };
 
 /** Whether the organisation's rules keep Mini from a page. Asked of the address, and again of the one the page ended up at. */
-export function blockedFor(ctx: Pick<Ctx, "policy">, who: WatchOwner): (url: string) => boolean {
+export function blockedFor(ctx: Pick<Ctx, "policy">, who: WatchOwner): Blocked {
   const policy = parsePolicy({ policy: ctx.policy });
-  return (url) => !!blockedBy(url, { agent: who.kind === "agent" }, policy);
+  return Object.assign((url: string) => !!blockedBy(url, { agent: who.kind === "agent" }, policy), { sites: policy.blockedDomains.flatMap((d) => { const site = d.split("/")[0]; return site ? [site] : []; }) });
 }
 
 type Ran = { watch: Watch; check: Check; events: WatchEvent[] };

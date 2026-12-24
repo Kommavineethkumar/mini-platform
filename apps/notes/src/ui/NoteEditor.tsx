@@ -92,7 +92,7 @@ import { layOutRow, OnBoardsChip, useOnBoards } from "./OnBoards";
 import { RunBlock } from "../runs/RunBlock";
 import { useRecipeThis } from "../runs/recipeThis";
 import { useStepsThis } from "../runs/stepsThis";
-import { useMakeAppThis } from "../makeAppThis";
+import { useMakeAppTable, useMakeAppThis } from "../makeAppThis";
 import { makeCardsThis } from "../makeCardsThis";
 import { aboutNote, startSession, useCreativeHere } from "../sessionAbout";
 import { runKindOf } from "../runs/starters";
@@ -309,6 +309,7 @@ export function NoteEditor({
   const runRecipe = useRecipeThis(current, draftTitle, !!room || (team && !personalCopy));
   const workThrough = useStepsThis(current, !!room || (team && !personalCopy));
   const makeApp = useMakeAppThis(current, draft, { inRoom: !!room, team, personalCopy });
+  const makeAppTable = useMakeAppTable(current, { inRoom: !!room, team, personalCopy });
   const makeCards = makeCardsThis(current, draft, { inRoom: !!room, team, personalCopy });
   const wentId = sel.kind === "note" ? sel.id : null;
   const wentTo = useWentTo(wentId, () => mini.links.of(noteBack(wentId ?? "")));
@@ -461,7 +462,7 @@ export function NoteEditor({
               {showWrite && <ListKeys taRef={taRef} blocked={locked || readOnly || !!conflict} />}
               {showWrite && <TickKeys taRef={taRef} blocked={locked || readOnly || !!conflict} />}
               {showWrite && <RichPaste taRef={taRef} blocked={locked || readOnly || !!conflict} />}
-              {showWrite && noteTables && <TableBar taRef={taRef} text={draft} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} />}
+              {showWrite && noteTables && <TableBar taRef={taRef} text={draft} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} onMakeApp={makeAppTable} />}
               {showWrite && format && <FormatBar taRef={taRef} text={draft} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} more={atWords} away={reword.busy} onComment={canComment && !forWords.length ? () => comments?.start() : undefined} onSuggest={canComment && !forWords.length ? () => comments?.suggest() : undefined} />}
               {showWrite && !format && forWords.length > 0 && <WordsBar key={shown.current.visit} taRef={taRef} text={draft} blocked={locked || readOnly || !!conflict} away={reword.busy} more={atWords} />}
               {reword.view}

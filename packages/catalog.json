@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.95.0",
-    "sha256": "1112859b0193da1fb0cafdabbfeb636de57f2275dd008719ee3d23c084bae205",
-    "size": 3144686,
+    "version": "1.96.0",
+    "sha256": "25d1da7fb6c353e851dde8106eecae7be6357982ed72d16365f08b821d3405d8",
+    "size": 3051302,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.95.0",
+      "version": "1.96.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19736,14 +19736,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.90.0",
-    "sha256": "1cc25d58733f1e001e717f02672eb95c2a1bc89c2000db708e8cbc87396b04ec",
-    "size": 1807964,
+    "version": "1.92.0",
+    "sha256": "3ff26feb0aaeeb273528125a045ee16f0b8c8ffbcfd80eb90650b5358227213a",
+    "size": 1808346,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.90.0",
+      "version": "1.92.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -26472,14 +26472,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.18.0",
-    "sha256": "4bb5988e7f3bcb5307a0a5e27c5e01a4a3f263c5dc9cc086a8c369ddaaedf603",
-    "size": 1376431,
+    "version": "1.19.0",
+    "sha256": "8295b5ae3089d32e00a9f5efd788a0870a66c18803781d60e930e847b1726fd8",
+    "size": 1310184,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.18.0",
+      "version": "1.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -43421,14 +43421,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.28.0",
-    "sha256": "868a87569d5a1121dddaa56811db81219276ab433be869e92d49ba1963ff659f",
-    "size": 1555589,
+    "version": "1.29.0",
+    "sha256": "2b0d39453f086e532d13fdad2677f7de82ff056adaa4d0787d5adf9f236489fa",
+    "size": 1454401,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.28.0",
+      "version": "1.29.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -65850,14 +65850,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.72.0",
-    "sha256": "e3cfafc0acb403ba66c64847e4a87d9e957dab6242f93e69ae6d5b2eafc10621",
-    "size": 1095262,
+    "version": "1.73.0",
+    "sha256": "a0731e1c227ad5fcbcda2b6a249ba9129f551616aa0b05ce83c731687e289378",
+    "size": 1095842,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.72.0",
+      "version": "1.73.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -84050,14 +84050,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.34.2",
-    "sha256": "3de00bec8c35e8ef208b5532b5c2986913e9da6ae20e099e295ce6723416dd30",
-    "size": 674259,
+    "version": "1.35.0",
+    "sha256": "d9666b2c4cc3a716ffa469deda73395afe041f99d2ba64eec003a728cb54013e",
+    "size": 662069,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.34.2",
+      "version": "1.35.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -84405,6 +84405,10 @@
               "inputs": {
                 "type": "object",
                 "description": "Input values by name"
+              },
+              "since": {
+                "type": "integer",
+                "description": "When the card this was pressed on was made, in unix milliseconds. If it has run since then, this press is left out."
               },
               "alone": {
                 "type": "boolean",
@@ -86389,6 +86393,10 @@
             "properties": {
               "id": {
                 "type": "string"
+              },
+              "since": {
+                "type": "integer",
+                "description": "When the card this was pressed on was made, in unix milliseconds. If it has run since then, this press is left out."
               },
               "alone": {
                 "type": "boolean",
@@ -101750,14 +101758,14 @@
   },
   {
     "packageId": "dev.mini.tables",
-    "version": "0.14.0",
-    "sha256": "ca29228bc0c456ab69baffd0e045670ede6662f825004e95c216b195022d1962",
-    "size": 596185,
+    "version": "0.15.0",
+    "sha256": "203d63e86a81ea0e4c92ff036d828213c728c5d26198434c149b6905c92fe295",
+    "size": 574464,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
       "name": "Tables",
-      "version": "0.14.0",
+      "version": "0.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -102346,6 +102354,10 @@
                 "type": "string",
                 "description": "Where the table is, or nothing when it could not be made"
               },
+              "why": {
+                "type": "string",
+                "description": "Why it could not be made, as one word. noFolder: the workspace has no folder yet"
+              },
               "words": {
                 "type": "string"
               }
@@ -102377,6 +102389,10 @@
                 "items": {
                   "type": "object"
                 }
+              },
+              "why": {
+                "type": "string",
+                "description": "noFolder: the workspace has no folder, so there are none"
               }
             },
             "required": [
@@ -102384,6 +102400,302 @@
             ]
           },
           "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "tables.page.start.v1",
+          "title": "Make a table that follows a web page",
+          "description": "Makes a CSV table with a web page's table in it, in the workspace folder, that can be brought up to date from the page later, for a page the person set up. A name that is taken is never written over. Agents cannot use it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The caller's own name for the link"
+              },
+              "url": {
+                "type": "string",
+                "description": "The page's address"
+              },
+              "title": {
+                "type": "string",
+                "description": "What the page is called"
+              },
+              "name": {
+                "type": "string",
+                "description": "What the table is called on the page, and the file after it"
+              },
+              "when": {
+                "type": "string",
+                "description": "When the page was read, like 2026-12-24 16:58, on the person's clock"
+              },
+              "table": {
+                "type": "object",
+                "description": "The page's table: columns (names), rows (lists of cells, in the order of columns), header (false when the page gave the columns no names) and part (true when the page had more rows than are here)",
+                "properties": {
+                  "columns": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "maxItems": 60
+                  },
+                  "header": {
+                    "type": "boolean"
+                  },
+                  "rows": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "maxItems": 2000
+                  },
+                  "part": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "columns",
+                  "rows"
+                ]
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "id",
+              "url",
+              "title",
+              "name",
+              "when",
+              "table"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "Where the table is, or nothing when it could not be made"
+              },
+              "key": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The columns that tell its rows apart"
+              },
+              "why": {
+                "type": "string"
+              },
+              "words": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Makes a table called {name} that follows {url}"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "tables.page.update.v1",
+          "title": "Bring a page's table up to date",
+          "description": "Puts what changed in a web page's table into the CSV file that follows it, for a page the person set up. Cells the person changed, their own columns and their own rows stay. When the page is not laid out as before nothing is written and the answer says why. Agents cannot use it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The caller's own name for the link"
+              },
+              "when": {
+                "type": "string",
+                "description": "When the page was read, like 2026-12-24 16:58, on the person's clock"
+              },
+              "table": {
+                "type": "object",
+                "description": "The page's table: columns (names), rows (lists of cells, in the order of columns), header (false when the page gave the columns no names) and part (true when the page had more rows than are here)",
+                "properties": {
+                  "columns": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "maxItems": 60
+                  },
+                  "header": {
+                    "type": "boolean"
+                  },
+                  "rows": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "maxItems": 2000
+                  },
+                  "part": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "columns",
+                  "rows"
+                ]
+              },
+              "anyway": {
+                "type": "boolean",
+                "description": "The person saw why it was paused and wants the page as it is now"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string"
+              },
+              "changed": {
+                "type": "number",
+                "description": "Rows with cells the page changed"
+              },
+              "added": {
+                "type": "number"
+              },
+              "gone": {
+                "type": "number",
+                "description": "Rows no longer on the page. They stay in the file"
+              },
+              "back": {
+                "type": "number"
+              },
+              "kept": {
+                "type": "number",
+                "description": "Cells the page changed that stay as the person wrote them"
+              },
+              "why": {
+                "type": "string",
+                "description": "Why the file is not up to date, as one word"
+              },
+              "words": {
+                "type": "string",
+                "description": "The same in a sentence for the person"
+              },
+              "wait": {
+                "type": "boolean",
+                "description": "true when it goes on by itself"
+              },
+              "anyway": {
+                "type": "boolean",
+                "description": "true when the person can say that the page is right as it is now"
+              },
+              "since": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Puts what changed on the page into its table; what you wrote stays"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "tables.page.state.v1",
+          "title": "How a page's table stands",
+          "description": "When a table that follows a web page was last brought up to date, and why it is paused if it is. Nothing that is in the file is answered. Agents cannot use it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The caller's own name for the link"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "link": {
+                "description": "path, at, changedAt, said, key and held {why, words, wait, anyway}, or null"
+              }
+            }
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "tables.page.stop.v1",
+          "title": "Stop following a page",
+          "description": "A table that follows a web page stays as it is from now on. Its file is not changed. Agents cannot use it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The caller's own name for the link"
+              },
+              "back": {
+                "type": "boolean",
+                "description": "Follow the page again: undo of this action"
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "Reject the write if the active workspace has changed"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "done"
+            ]
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Stops bringing the table up to date; the file stays"
+          },
           "handler": "worker"
         },
         {
@@ -102650,14 +102962,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.49.0",
-    "sha256": "25824d210342736a1f6fcb71b1856cac84e42880b6c7780d832d52f9ea143a89",
-    "size": 928498,
+    "version": "1.50.0",
+    "sha256": "2512ee07dd8113fc44d3f2de7d3995a4af9916f0c9761d530530ce63dd68901a",
+    "size": 808985,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.49.0",
+      "version": "1.50.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -105051,7 +105363,7 @@
           "key": "labsWhoHasRoom",
           "type": "boolean",
           "title": "Labs: Who has room",
-          "description": "Adds Who has room to the More menu of an organisation's board: everyone on the board by name, with how many tasks they have open, in progress, due in the next 7 days, overdue and blocked, and a bar to compare. Press a number to see those tasks. Tasks nobody has are at the top, and you can hand one to a person there, with an undo; they get the board's usual notice. It counts tasks on this board only, not how big they are or work elsewhere, and ranks nobody. Off by default; also in Settings › Labs.",
+          "description": "Adds Who has room to the More menu of an organisation's board: everyone on the board by name, with how many tasks they have open, in progress, due in 7 days, overdue and blocked. Beside each name stand the next two weeks: days away, hours busy and tasks due, as people share them in Schedule, and never what an event is about. Press a number or a day to see more. Tasks nobody has are at the top, and you can hand one to a person there, with an undo; they get the board's usual notice. It counts tasks on this board only, not how big they are or work elsewhere, and ranks nobody. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
