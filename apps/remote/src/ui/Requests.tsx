@@ -1,7 +1,7 @@
 // Needs You: approvals and questions, decided from Remote. On a phone the card is stacked, 2 x 2, and offers Don't allow and
 // Allow once only (TRUST-SPEC.md 5.11, safety rule 7); Allow once asks for Face ID or a fingerprint first, Don't allow never.
-import { useState } from "preact/hooks";
-import { Badge, Button, Chip, ChipGroup, EmptyPanel, Icon } from "@mini/kit";
+import { useRef, useState } from "preact/hooks";
+import { Badge, Button, Chip, ChipGroup, EmptyPanel, Icon, useListMotion } from "@mini/kit";
 import type { RemoteCommandResult, RemotePendingRequest, RemoteRequestDecision } from "../protocol";
 import { fmtCountdown } from "../model";
 import { OFFER_LABEL, needsPresence, phoneForm, presenceReason, type PhoneForm } from "../approval";
@@ -169,6 +169,9 @@ export function RequestCard({ ctl, req, compact }: { ctl: RemoteCtl; req: Remote
 export function NeedsList({ ctl, empty = true }: { ctl: RemoteCtl; empty?: boolean }) {
   const [kind, setKind] = useState<"all" | "approvals" | "questions">("all");
   const reqs = ctl.snapshot.requests;
+  // A request that was answered leaves, and the ones under it close up. One that arrives by itself does not move anything.
+  const list = useRef<HTMLDivElement>(null);
+  useListMotion(list, reqs.map((r) => r.id), { selector: ":scope > article", view: kind });
   if (!reqs.length) return empty ? <EmptyPanel size="inline" icon="check" title="Nothing needs you right now." /> : null;
   const focused = ctl.target.app?.id;
   const questions = reqs.filter((r) => r.kind === "question").length;
@@ -187,7 +190,7 @@ export function NeedsList({ ctl, empty = true }: { ctl: RemoteCtl; empty?: boole
           <Chip size="sm" pressed={active === "questions"} count={questions} onClick={() => setKind("questions")}>Questions</Chip>
         </ChipGroup>
       )}
-      <div class="req-list">{sorted.map((r) => <RequestCard key={r.id} ctl={ctl} req={r} />)}</div>
+      <div ref={list} class="req-list">{sorted.map((r) => <RequestCard key={r.id} ctl={ctl} req={r} />)}</div>
     </>
   );
 }

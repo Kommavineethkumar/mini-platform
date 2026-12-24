@@ -1377,7 +1377,7 @@ it("starts one deliberately submitted access review and none from a canceled sta
   const posts = () => fx.request.mock.calls.filter(([, method]) => method === "POST");
   expect(posts()).toEqual([]);
   await click("Start access review");
-  const title = need(root.querySelector<HTMLInputElement>('input[placeholder="Optional, for example Q4 review"]'), "title");
+  const title = need(root.querySelector<HTMLInputElement>('input[placeholder="For example Q4 review"]'), "title");
   await act(() => { title.value = "Quarterly fixture"; title.dispatchEvent(new Event("input", { bubbles: true })); });
   const fresh = need(button("Start review"), "start fresh review");
   await act(() => { fresh.click(); fresh.click(); });

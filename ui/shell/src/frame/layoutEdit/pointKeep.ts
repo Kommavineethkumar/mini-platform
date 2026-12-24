@@ -17,7 +17,7 @@ import { pointPhase, type PointChange } from "./point";
 /** How long the notice stays up (the kit raises it to its undo window under Tide). */
 export const POINT_KEEP_MS = 10_000;
 
-/** Titles in order, each once: "Theme", "Theme and Density", "Theme, Density and Accent color". */
+/** Titles in order, each once: "Theme", "Theme and Density", "Theme, Density and Accent colour". */
 export function listWords(titles: readonly string[]): string {
   const t = [...new Set(titles)];
   if (t.length <= 1) return t[0] ?? "";

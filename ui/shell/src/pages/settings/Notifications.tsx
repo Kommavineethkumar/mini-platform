@@ -2,13 +2,14 @@
 // attention (a request waiting, an app's alert, a long task that finished). Off by default; the first time it is turned on the
 // system may ask for permission. The words and decisions are in state/notificationsLogic.ts; the host decides what is true.
 import { useEffect } from "preact/hooks";
-import { Button, ErrorNote, Toggle, textPx } from "@mini/kit";
+import { Button, ErrorNote, Icon, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
 import { apps, contexts, eventTaps } from "../../state/store";
-import { APPS_KEY, DETAILS_KEY, DND_MIRROR_KEY, ENABLED_KEY, NOT_DESKTOP, ORG_DETAILS_LOCKED, WHAT_IS_SENT, appRows, appsPatch, notificationsOf, patchFor, platformLine } from "../../state/notificationsLogic";
+import { APPS_KEY, DETAILS_KEY, DND_MIRROR_KEY, ENABLED_KEY, NOT_DESKTOP, ORG_DETAILS_LOCKED, WHAT_IS_SENT, appRowLine, appRows, appsPatch, notificationsOf, patchFor, platformLine } from "../../state/notificationsLogic";
 import { useAction, useLoad } from "../common/hooks";
-import { ErrorState } from "../common/ui";
+import { AppIcon, ErrorState } from "../common/ui";
 import type { PageProps } from "../common/shell";
+import "./notifications.css";
 import { AgentSound } from "./AgentSound";
 import { TopbarAlerts } from "./TopbarAlerts";
 import { activeOrgName, SectionHead, Setting, SettingGroup } from "./SettingsUi";
@@ -28,7 +29,7 @@ export function Notifications(props: PageProps) {
   }, []);
   const info = load.data;
   const line = info ? platformLine(info) : undefined;
-  const rows = info ? appRows(apps.value.map((a) => ({ id: a.manifest.id, name: a.manifest.name })), info) : [];
+  const rows = info ? appRows(apps.value.map((a) => ({ id: a.manifest.id, name: a.manifest.name, category: a.manifest.category })), info) : [];
 
   const save = async (patch: Record<string, unknown>, done?: string) => {
     const ok = await act.run(() => api.saveCoreSettings(patch));
@@ -43,7 +44,7 @@ export function Notifications(props: PageProps) {
 
   return (
     <>
-      <SectionHead title="Notifications" sub="Hear about what needs you when Mini is not in front of you" />
+      <SectionHead title="Notifications" sub="Hear about what needs you when Mini is not in front of you." />
       {/* STA-14: settings Mini could not read are not drawn as "Off". */}
       {!info && load.error ? <ErrorState error={load.error} cause={load.cause} onRetry={load.reload} title="Mini cannot read its notification settings" safe="Your notification settings were not changed." /> : <>
       <SettingGroup id="notifications">
@@ -60,23 +61,41 @@ export function Notifications(props: PageProps) {
           sub={info?.dndMirror ? `On: only urgent things come through${info.miniDnd ? " (Do Not Disturb is on now)" : ""}.` : "Off: Mini's Do Not Disturb leaves notifications alone."}
           help={info?.dndMirror ? "While Mini's Do Not Disturb is on, only urgent things come through. Your computer's own Do Not Disturb is always respected." : "Mini's Do Not Disturb does not hold back notifications. Your computer's own Do Not Disturb still does."}
           control={<Toggle label="Follow Do Not Disturb" on={!!info?.dndMirror} disabled={!info || off || act.busy} onChange={(on) => void save(patchFor(DND_MIRROR_KEY, on))} />} />
-        {line && <div style={{ padding: "var(--sp-25) 0 var(--sp-15)", fontSize: textPx(12.5), color: line.tone === "warn" ? "var(--danger, #c0392b)" : undefined }} class={line.tone === "muted" ? "muted" : undefined}>{line.text}</div>}
-        <div class="muted" style={{ padding: "var(--sp-15) 0 var(--sp-35)", fontSize: textPx(12.5) }}>{WHAT_IS_SENT}</div>
+        {line && (
+          <div class="ntf-note" data-tone={line.tone} role={line.tone === "warn" ? "note" : undefined}>
+            <Icon name={line.tone === "warn" ? "warn" : line.tone === "ok" ? "check" : "info"} size={14} />
+            <div class="ntf-note-tx">
+              {line.text}
+              {line.detail && <details class="ntf-tech"><summary>Technical details</summary><code>{line.detail}</code></details>}
+            </div>
+          </div>
+        )}
         {info?.supported && info.enabled && (
           <div style={{ padding: "0 0 var(--sp-35)" }}><Button onClick={() => void test()} disabled={act.busy}>Send a test notification</Button></div>
         )}
+        <details class="set-disc">
+          <summary>What a notification can say</summary>
+          <ul class="ntf-what">{WHAT_IS_SENT.map((t) => <li key={t}>{t}</li>)}</ul>
+        </details>
       </SettingGroup>
       {info?.supported && rows.length > 0 && (
-        <SettingGroup id="notification-apps" title="Notifications from each app" sub="Mini's own apps are on; others stay off until you allow them. Requests are always included.">
+        <SettingGroup id="notification-apps" title="Notifications from each app"
+          sub={info.enabled ? "Mini's own apps are on; others stay off until you allow them. Requests are always included." : "Notifications are off for this computer, so none of these show yet. Your choices here are kept."}>
           {rows.map((r) => (
-            <Setting key={r.appId} title={r.name}
-              sub={r.enabled ? (r.details ? "Notifies, with details" : "Notifies, short line only") : "Off"}
-              control={
-                <div style={{ display: "flex", gap: "var(--sp-35)", alignItems: "center" }}>
-                  <Toggle label={`Details for ${r.name}`} on={r.details} disabled={!r.enabled || !!info.detailsLocked || act.busy} onChange={(on) => void save({ [APPS_KEY]: appsPatch(info.apps, r.appId, { details: on }) })} />
-                  <Toggle label={`Notifications from ${r.name}`} on={r.enabled} disabled={act.busy} onChange={(on) => void save({ [APPS_KEY]: appsPatch(info.apps, r.appId, { enabled: on }) })} />
-                </div>
-              } />
+            <div key={r.appId} class="set-row set-app-row">
+              <AppIcon appId={r.appId} name={r.name} category={r.category} size={28} />
+              <div class="tx">
+                <div class="ti">{r.name}</div>
+                <div class="su">{appRowLine(r, info.enabled)}</div>
+              </div>
+              {/* Two switches side by side say nothing on their own: each has its word in front of it, at every width. */}
+              <div class="ntf-ctl">
+                <span class="ntf-sw" data-off={!r.enabled ? "" : undefined}><span aria-hidden="true">Details</span>
+                  <Toggle label={`Details for ${r.name}`} on={r.details} disabled={!r.enabled || !!info.detailsLocked || act.busy} onChange={(on) => void save({ [APPS_KEY]: appsPatch(info.apps, r.appId, { details: on }) })} /></span>
+                <span class="ntf-sw"><span aria-hidden="true">Notify</span>
+                  <Toggle label={`Notifications from ${r.name}`} on={r.enabled} disabled={act.busy} onChange={(on) => void save({ [APPS_KEY]: appsPatch(info.apps, r.appId, { enabled: on }) })} /></span>
+              </div>
+            </div>
           ))}
         </SettingGroup>
       )}

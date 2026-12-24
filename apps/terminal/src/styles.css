@@ -18,7 +18,7 @@ body { overflow: hidden; }
   display: flex;
   align-items: center;
   /* 34 px and the line: an even height, so a 24 px tab and a 26 px button start on a whole pixel, and the Sessions head's line meets this one. */
-  height: 35px;
+  height: max(35px, calc(var(--icon-hit) + 9px));
   background: var(--side);
   border-bottom: 1px solid var(--hair);
 }
@@ -47,7 +47,7 @@ body { overflow: hidden; }
 .term :is(.session, .tab, .srow).ended .dot { background: var(--faint); }
 
 .term .acts { display: inline-flex; align-items: center; gap: var(--sp-05); }
-.term .acts .ib { width: 26px; height: 26px; min-width: 26px; min-height: 26px; border-radius: var(--c-btn-r, var(--r-sm)); }
+.term .acts .ib { width: var(--icon-hit); height: var(--icon-hit); min-width: var(--icon-hit); min-height: var(--icon-hit); border-radius: var(--c-btn-r, var(--r-sm)); }
 .term .acts .ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 
 /* Its list is open: the button stays held. */
@@ -65,7 +65,7 @@ body { overflow: hidden; }
   display: inline-flex;
   align-items: center;
   gap: var(--sp-15);
-  height: 24px;
+  height: var(--hit-sm);
   padding: 0 9px;
   border: 0;
   border-radius: var(--c-row-r, var(--r-sm));

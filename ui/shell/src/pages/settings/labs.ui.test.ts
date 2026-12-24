@@ -11,6 +11,7 @@ import { labShort } from "../../state/labShort";
 import { apps, boot } from "../../state/store";
 import { recentUpdates, refreshUpdates, startUpdate, updateOffers } from "../../state/updates";
 import { Labs, labRowId, openLabGroups } from "./Labs";
+import { labWords } from "./labWords";
 import { labGroupId, labGroups } from "./labsGroups";
 import { focusSettingSoon } from "./SettingsUi";
 
@@ -367,7 +368,7 @@ describe("Settings › Labs", () => {
     for (const lab of LABS) {
       const r = row(lab.id);
       expect(r.querySelector(".ti")?.textContent, lab.id).toContain(lab.name);
-      expect(r.querySelector(".su")?.textContent, lab.id).toContain(`Where: ${lab.where}.`);
+      expect(r.querySelector(".su")?.textContent, lab.id).toContain(`Where: ${labWords(lab.where)}.`);
       expect(toggle(lab.id).getAttribute("aria-label"), lab.id).toBe(lab.name);
     }
     // What it does is on the row in one plain line; the whole sentence waits behind the "?".

@@ -2,7 +2,7 @@
 // their Agents. A change is previewed first (what is lost, kept and left behind), confirmed, and then verified. The
 // view itself changes nothing.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, KV, Pill, Section, Select, Table, Who } from "@mini/kit";
+import { Button, Dialog, Icon, KV, Pill, Section, Select, Table, Who } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
 import { Async, EmptyState, ErrorState, Note, confirmDialog, toast, useBusy, useResource } from "../kitx";
@@ -55,9 +55,9 @@ function PersonRow({ p, access, onPreview }: { p: AccessPerson; access: Access; 
           {p.reasons.map((r, i) => <span key={i} title={`${name} ${r.text}`}><Pill kind={r.kind === "project" ? "progress" : "neutral"}>{reasonLabel(r)}</Pill></span>)}
           {!p.canOpen && <Pill kind="warn">Cannot open the project</Pill>}
         </div>
-        <div class="portal-chips" style={{ paddingLeft: "var(--sp-8)" }}>
-          <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Can use</span>
-          {allowed.length ? allowed.map((l) => <span key={l} class="portal-chip">{l}</span>) : <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>nothing</span>}
+        <div class="pt-can">
+          <span class="muted">Can use</span>
+          {allowed.length ? <ul>{allowed.map((l) => <li key={l}><Icon name="check" size={12} />{l}</li>)}</ul> : <span class="muted">nothing</span>}
         </div>
         {denied.length > 0 && <div class="muted" style={meta}>Cannot use: {denied.join(", ")}</div>}
         {p.agents.length > 0 && <div class="muted" style={meta}>Agents: {p.agents.map((a) => a.name).join(", ")}</div>}
