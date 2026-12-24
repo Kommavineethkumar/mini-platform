@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.47.0",
+    "version": "1.48.0",
     "sha256": "0b724305073e9535302ffd973bd445e379900163fd9facad069daa56e6b4ef76",
     "size": 2041752,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.47.0",
+      "version": "1.48.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18,7 +18,8 @@
       "category": "agent",
       "entry": {
         "ui": "ui/index.html",
-        "worker": "worker.js"
+        "worker": "worker.js",
+        "widgetWorker": "widget-worker.js"
       },
       "skills": "skills/",
       "views": [
@@ -5418,8 +5419,8 @@
         {
           "key": "costBudgetUsd",
           "type": "string",
-          "title": "Cost budget per run (USD)",
-          "description": "Empty means unlimited; 0 prevents model calls. Estimated cost uses the model price table.",
+          "title": "Spending limit per run (USD)",
+          "description": "A run pauses and asks you before it goes over this, and stops if you are not there. Empty: no limit. 0 allows no model calls.",
           "default": ""
         },
         {
