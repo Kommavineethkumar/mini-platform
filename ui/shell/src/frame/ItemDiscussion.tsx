@@ -5,13 +5,13 @@
 // text, with mentions, links to items and web addresses picked out of it; nothing in a message is ever markup.
 import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Avatar, Button, Empty, ErrorNote, Icon, IconButton, ListRow, Radio, Segmented, StatePanel, markWords, useExit, useFocusScope, useOverlayHold, useScrollEdges } from "@mini/kit";
+import { AppIcon, Avatar, Button, Empty, ErrorNote, Icon, IconButton, ListRow, Radio, Segmented, StatePanel, ago, markWords, useExit, useFocusScope, useOverlayHold, useScrollEdges } from "@mini/kit";
 import { segments, type Person } from "@mini/sdk/conversations";
 import type { Message } from "@mini/types";
 import { api } from "../api/client";
 import { itemLinkParts } from "@mini/types/itemLink";
 import { announce } from "../state/announce";
-import { closeDiscussions, discussionSheet, entryOf, indexOf, loadIndex, openDiscussion, openItemOf, readSeq, titleOf, type DiscussionSheet } from "../state/itemDiscussions";
+import { closeDiscussions, discussionSheet, entryOf, indexOf, loadIndex, openDiscussion, openItemOf, readSeq, titleOf, yoursIn, type DiscussionSheet } from "../state/itemDiscussions";
 import { listRows, unreadIn, withWords, type Decision, type DiscussedItem, type DiscussionEntry, type ListFilter, resolvedWords } from "../state/itemDiscussionsLogic";
 import { parseQuestion } from "../state/itemQuestionLogic";
 import { askDraft, followPicks, keepAsk } from "../state/itemQuestions";
@@ -20,12 +20,14 @@ import { HANDOVER_SUBJECT, continuesRun, linkParts, saidAt, viaWords, withMentio
 import { openUrl } from "../state/openUrl";
 import { viewsOnShow } from "../state/sharedItems";
 import { appById, connection, toast } from "../state/store";
+import { agoWords } from "../state/teamActivityLogic";
 import "./teamSheet.css";
 import { ItemLinkChip } from "./ItemLinkChip";
 import { CommentMenu, DecidedRows, Decisions, TaskForm, TaskMade } from "./ItemOutcomes";
 import { AskForm, QuestionCard, WaitingQuestion } from "./ItemQuestion";
 import { useMentions, usePeople } from "./MentionList";
 import { StatusHint } from "./StatusHint";
+import { TellMe } from "./TellMe";
 import { coverFor } from "../state/teamStatus";
 import { openWord, wordsIn } from "../state/teamWordsStore";
 import "./itemDiscussion.css";
@@ -127,9 +129,10 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
         {entry?.with && <div class="idisc-with"><Icon name="users" size={13} /><span>{withWords(entry.with, me)}</span></div>}
         {entry?.resolved && <div class="idisc-with"><Icon name="check" size={13} /><span>{resolvedWords(entry.resolved, me)}</span></div>}
         <div class="idisc-acts" ref={handButton}>
-          {canWrite && !hand && <Button size="sm" icon="users" onClick={() => { setTask(null); setAsking(false); setHand(true); }}>Hand over…</Button>}
+          {canWrite && !hand && <Button size="sm" icon="users" onClick={() => { setTask(null); setAsking(false); setHand(true); }}>Hand to a teammate…</Button>}
           {canWrite && entry?.with && (entry.with.to.id === me || entry.with.by.id === me) && <Button size="sm" disabled={busy} onClick={() => void act("done")} label={entry.with.to.id === me ? "Done, it is no longer with you" : `Take back from ${entry.with.to.name}`}>{entry.with.to.id === me ? "Done" : "Take back"}</Button>}
           {canWrite && t.conversation && entry && <Button size="sm" disabled={busy} onClick={() => void act(entry.resolved ? "reopen" : "resolve")}>{entry.resolved ? "Reopen" : "Resolve"}</Button>}
+          {t?.status === "ready" && <TellMe item={item} />}
           {!onShow && appById.value.get(item.appId)?.enabled && <Button size="sm" onClick={() => { openItemOf(item, item.scope); }}>{`Open in ${app}`}</Button>}
         </div>
       </Head>
@@ -321,7 +324,7 @@ function Composer({ t, item, still, put, onAsk }: { t: Thread; item: DiscussedIt
         <textarea ref={field} class="inp" rows={2} aria-label="Comment" placeholder="Comment, or mention a teammate with @" value={draft.text} readOnly={sending}
           onInput={(e) => { change({ ...draft, text: e.currentTarget.value }); at.look(e.currentTarget); }} onKeyDown={onKey} {...at.field} />
       </div>
-      <StatusHint scope={item.scope} people={draft.picked.filter((p) => draft.text.includes(`@${p.name}`)).map((p) => ({ id: p.address.slice(5), name: p.name }))} />
+      <StatusHint scope={item.scope} item={item} people={draft.picked.filter((p) => draft.text.includes(`@${p.name}`)).map((p) => ({ id: p.address.slice(5), name: p.name }))} />
       <div class="idisc-send">
         <Button class="idisc-ask" size="sm" kind="ghost" disabled={sending} onClick={toQuestion}>Ask with answers</Button>
         <Button type="submit" kind="primary" size="sm" busy={sending} disabled={sending || !draft.text.trim()}>Send</Button>
@@ -370,7 +373,7 @@ function Hand({ t, item, onDone }: { t: Thread; item: DiscussedItem; onDone: () 
         {!people.length && <p class="idisc-quiet" role="status">{found.status === "failed" ? "Mini cannot look people up right now. Check the connection and type the name again." : found.status === "ready" ? "No one found." : "Looking for people"}</p>}
         {people.length > PEOPLE_SHOWN && <p class="idisc-quiet">Type a name to find someone else.</p>}
       </div>
-      <StatusHint scope={item.scope} people={who ? [{ id: who.address.slice(5), name: who.name }] : []} />
+      <StatusHint scope={item.scope} item={item} people={who ? [{ id: who.address.slice(5), name: who.name }] : []} />
       {covers && <div><Button size="sm" label={`Hand it to ${covers.name}, who covers for ${who?.name}`} disabled={busy} onClick={() => setWho({ address: `user:${covers.id}`, name: covers.name })}>Choose {covers.name} instead</Button></div>}
       <textarea class="inp" rows={2} aria-label="Note" placeholder="Add a note (optional)" value={note} onInput={(e) => setNote(e.currentTarget.value)} />
       {failed && <ErrorNote error={`Not handed over. ${failed}`} />}
@@ -388,13 +391,15 @@ function Hand({ t, item, onDone }: { t: Thread; item: DiscussedItem; onDone: () 
 const ROWS_SHOWN = 30;
 
 function List({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "list" }>; titleId: string; title: string }) {
-  const [filter, setFilter] = useState<ListFilter | "decided">("open");
+  const [filter, setFilter] = useState<ListFilter | "yours" | "decided">("open");
   const [all, setAll] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useScrollEdges(box);
   const index = indexOf(s.scope), me = s.scope.self?.id;
-  const rows = index && filter !== "decided" ? listRows(index.entries.values(), filter, me) : [];
+  const yours = yoursIn(s.scope);
+  const rows = !index || filter === "decided" ? [] : filter === "yours" ? yours.rows : listRows(index.entries.values(), filter, me);
   const decided = index ? [...index.entries.values()].filter((e) => e.decided?.length) : [];
+  const total = filter === "decided" ? decided.length : rows.length;
   const now = Date.now();
   const place = (s.scope.kind === "project" ? s.scope.label.project : undefined) ?? s.scope.label.workspace;
   const openRow = (e: DiscussionEntry) => {
@@ -405,23 +410,29 @@ function List({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "list
   return (
     <>
       <Head titleId={titleId} title={title} sub={place}>
-        <div class="idisc-acts"><Segmented kind="choice" label="Show" value={filter} onChange={(v) => { setFilter(v); setAll(false); }} items={[{ value: "open", label: "Open" }, { value: "resolved", label: "Resolved" }, ...(decided.length || filter === "decided" ? [{ value: "decided" as const, label: "Decisions" }] : [])]} /></div>
+        <div class="idisc-acts"><Segmented kind="choice" label="Show" value={filter} onChange={(v) => { setFilter(v); setAll(false); }} items={[{ value: "open", label: "Open" }, ...(yours.rows.length || filter === "yours" ? [{ value: "yours" as const, label: <Yours fresh={yours.fresh} /> }] : []), { value: "resolved", label: "Resolved" }, ...(decided.length || filter === "decided" ? [{ value: "decided" as const, label: "Decisions" }] : [])]} /></div>
       </Head>
       <div class="db idisc-list" ref={box}>
         {!index || (index.status === "loading" && !rows.length && !decided.length) ? <StatePanel kind="loading" title="Loading discussions" rows={4} />
           : index.status === "failed" ? connection.value === "online"
             ? <StatePanel kind="error" title="Mini cannot load the discussions" message="Check the connection to your Portal, then try again." action={{ label: "Try again", onClick: again }} />
             : <StatePanel kind="offline" title="You are offline" message="The discussions show again when Mini is connected." action={{ label: "Try again", onClick: again }} />
-            : filter === "decided" ? decided.length ? <DecidedRows entries={decided} me={me} now={now} appName={appName} onOpen={openRow} />
+            : filter === "decided" ? decided.length ? <DecidedRows entries={decided} max={all ? undefined : ROWS_SHOWN} me={me} now={now} appName={appName} onOpen={openRow} />
               : <Empty icon="check" title="No decisions" sub="Choose Mark as decided on a comment, and it is kept here with its item." />
-            : !rows.length ? (filter === "open"
+            : !rows.length ? filter === "yours" ? <Empty icon="bell" title="Nothing here is yours now" sub="What you comment on, what is handed to you, and what you choose Tell me what is new for shows here." />
+              : (filter === "open"
               ? <Empty icon="chat" title="No open discussions" sub={`Open something in ${place} and choose Discuss from its View options menu.`} />
               : <Empty icon="check" title="Nothing resolved yet" sub="Discussions you or a teammate resolve are kept here." />)
               : <ul class="team-list">{rows.slice(0, all ? undefined : ROWS_SHOWN).map((e) => <Row key={e.id} e={e} unread={unreadIn(e, readSeq(s.scope, e.conversation), me)} me={me} now={now} onOpen={() => openRow(e)} />)}</ul>}
-        {!all && rows.length > ROWS_SHOWN && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show all ${rows.length}`}</Button>}
+        {!all && total > ROWS_SHOWN && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show all ${total}`}</Button>}
       </div>
     </>
   );
+}
+
+/** The choice's name, with how many of them have comments not read yet. */
+function Yours({ fresh }: { fresh: number }) {
+  return <>Yours{fresh > 0 && <><span class="idisc-fresh" aria-hidden="true">{fresh}</span><span class="sr-only">{`, ${fresh} with new comments`}</span></>}</>;
 }
 
 function Row({ e, unread, me, now, onOpen }: { e: DiscussionEntry; unread: number; me: string | undefined; now: number; onOpen: () => void }) {
@@ -430,7 +441,7 @@ function Row({ e, unread, me, now, onOpen }: { e: DiscussionEntry; unread: numbe
       <ListRow size="lg" lead={<AppIcon src={appById.value.has(e.app) ? api.iconUrl(e.app) : ""} size={18} fallback="chat" />} title={e.title} onClick={onOpen}
         sub={<>
           {e.with && <span class="sheet-line" data-me={e.with.to.id === me ? "" : undefined}>{withWords(e.with, me)}</span>}
-          <span class="sheet-line">{`${appName(e.app)}, ${e.last.id === me ? "you" : e.last.name} at ${saidAt(e.lastAt, now)}`}</span>
+          <span class="sheet-line">{`${appName(e.app)}, ${e.last.id === me ? "you" : e.last.name}, ${agoWords(ago(e.lastAt, now))}`}</span>
         </>}
         trail={<>
           {unread > 0 && <span class="idisc-dot" aria-hidden="true" />}

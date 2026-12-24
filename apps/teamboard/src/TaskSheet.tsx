@@ -8,7 +8,7 @@ import { botLabel, loadBotPictures, loadBots, myBotAddress } from "./bots";
 import { applyDecisionTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
 import type { BotInfo } from "./bots";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, BotAvatar, Button, DateField, Dialog, Disclosure, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, Pill, Popover, Sheet, Skeleton, ago, modKey, modPressed, useBringUp } from "@mini/kit";
+import { Avatar, BotAvatar, Button, DateField, Dialog, Disclosure, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, Pill, Popover, Sheet, Skeleton, WentTo, ago, modKey, modPressed, useBringUp, useWentTo } from "@mini/kit";
 import { botLookOf, userAddress } from "@mini/types";
 import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, isEmptyValue, labelKind, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
 import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValue, FieldValues, Milestone, Risk, Task } from "./core";
@@ -41,7 +41,7 @@ import { NewBelow, NewLine, useNewLine, type NewComments } from "./NewComments";
 import { ViaPill } from "./ViaPill";
 import { COMMENT_BOX, MentionBox, TOLD_LINE, ToldLine } from "./MentionBox";
 import { EMPTY, addMention, bodyOf, replyTells, type Draft } from "./mentionPick";
-import { taskFocus, taskShare } from "./sendTo";
+import { taskBack, taskFocus, taskShare } from "./sendTo";
 import { RISKS, addDays, agentGate, approvalError, approverName, blockedGate, milestoneOption, milestoneProgress, orderMilestones } from "./plan";
 
 import type { DeletedTask, PersonalHeld } from "./personal";
@@ -895,9 +895,11 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
     if (!navigator.clipboard?.writeText) { mini.ui.toast("Copying is not available here."); return; }
     navigator.clipboard.writeText(text).then(() => mini.ui.toast("Task title copied"), () => mini.ui.toastError("Could not copy the task title."));
   };
+  const wentTo = useWentTo(task.id, () => mini.links.of(taskBack(task)));
   /** Hands the task to the app the person picks. Mini's own chooser says what became of it. */
   const passOn = async (request: Parameters<typeof mini.intents.send>[0]) => {
     try { await mini.intents.send(request); } catch (e) { mini.ui.toastError(explain(e)); }
+    wentTo.look();
   };
   const moreButton = !discard
     ? <IconButton icon="more" label="More task actions" haspopup="menu" expanded={!!sheetMenu}
@@ -961,6 +963,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
         }>
         <div class="sheet-body" onFocusCapture={e => { const el=e.target; if(el instanceof HTMLElement)presenceRoom?.setPresence({editing:el.id===COMMENT_BOX?null:`${task.id}:${el.getAttribute("aria-label")??el.id}`,selection:[task.id]}); }} onBlurCapture={()=>{ writing.stop(); presenceRoom?.setPresence({editing:null}); }}>
           {linked}
+          <WentTo went={wentTo.went} />
           {hand.top}
           {how.top}
           <FinishedNote task={task} data={data} comments={comments} />

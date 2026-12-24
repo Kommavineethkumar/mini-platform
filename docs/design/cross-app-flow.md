@@ -410,6 +410,11 @@ file, keep their lines in a code block (`readable`).
 - A capture that was saved or cancelled is remembered by pane and a digest (`panes:over`, `apps/notes/src/dealtWith.ts`), so a restored layout says that
   it is in Notes already instead of offering it as new. The same keeps a new note, a question or a title to type from being repeated.
 
+**Where it went** (Labs, `labs.wentto`): under an open note, in an open task and under a check-in, one quiet line says where the person sent it, "Went to
+Schedule", with Open; several places are behind "Show". It is the kit's `WentTo` with `useWentTo` (`ui/kit/src/parts/wentTo.tsx`) over `mini.links.of`, asked
+with the same `back` the app sends: when the item opens, when the person comes back to the window and right after a send. Check-ins asks for the newest six
+and the one that was opened, since Mini answers a pane at most five times a second. Nothing is kept by the apps.
+
 **From Board back to Notes:** the line under a note that says which tasks it is on (`apps/notes/src/ui/OnTasks.tsx`, "5 tasks on the Board, 2 done")
 counts the tasks it was added to, the ones its own sheet made (Notes names their ids, `board:<note id>`, in `teamboard.work.tasks.v1`'s `tasks`) and, on
 a personal board, the ones made of it through "Send to…", which Board finds in `teamboard.from`. A to-do of the note whose task is finished can be ticked

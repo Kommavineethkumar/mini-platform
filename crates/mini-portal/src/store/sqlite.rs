@@ -8219,6 +8219,17 @@ impl SqliteTx<'_> {
         });
         self.many(sql, params![conversation, since, limit as i64], message_row)
     }
+    /// The questions with answers to pick that `from` asked since then, newest first.
+    pub fn messages_asked(&mut self, org: &str, from: &Address, since: i64, limit: usize) -> MiniResult<Vec<MessageRow>> {
+        static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let sql = SQL.get_or_init(|| {
+            format!(
+                "SELECT {MESSAGE_COLS_M} FROM messages m JOIN conversations c ON c.id = m.conversation_id \
+                 WHERE m.from_address = ?1 AND m.at >= ?2 AND m.subject = 'question' AND c.org_id = ?3 ORDER BY m.at DESC LIMIT ?4"
+            )
+        });
+        self.many(sql, params![from.to_string(), since, org, limit as i64], message_row)
+    }
     pub fn message_latest_bot_to(&mut self, org: &str, to: &Address, since: i64) -> MiniResult<Option<MessageRow>> {
         static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let sql = SQL.get_or_init(|| {

@@ -164,8 +164,7 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
       </section>
       {when === "custom" && (
         <div>
-          <DateTimeField label="Date and time" value={custom} onInput={custom => edit({ custom })} />
-          {custom && at < Date.now() - 60_000 && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>Pick a time in the future.</div>}
+          <DateTimeField label="Date and time" value={custom} onInput={custom => edit({ custom })} error={custom && at < Date.now() - 60_000 ? "Pick a time in the future." : undefined} />
         </div>
       )}
       {!bad && <Note icon="warn">{sooner ? `${member.name} loses access as soon as you confirm.` : `${member.name} keeps access until ${fmtTime(at)}.`}</Note>}
