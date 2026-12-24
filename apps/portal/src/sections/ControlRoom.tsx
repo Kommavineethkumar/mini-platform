@@ -41,14 +41,14 @@ export function ControlRoom() {
   return (
     <Page>
       <PageHead title="Agent runs" sub="Shared Agent runs you may see. Pause new work for one work order, review what is running, then resume." />
-      {esc.error && <div role="alert"><Note icon="warn" tone="warn">
-        Could not check blocked decisions. The list of blocked work may be incomplete.{" "}
-        <Button size="sm" disabled={esc.loading} onClick={() => void esc.reload()}>Retry blocked decisions</Button>
+      {esc.error && <div role="alert"><Note icon="warn" tone="warn"
+        action={<Button size="sm" disabled={esc.loading} onClick={() => void esc.reload()}>Retry blocked decisions</Button>}>
+        Could not check blocked decisions. The list of blocked work may be incomplete.
       </Note></div>}
       {elsewhere.length > 0 && (
-        <Note icon="warn" tone="warn">
-          {elsewhere.length === 1 ? "1 blocked job is" : `${elsewhere.length} blocked jobs are`} not on this list. Who it was escalated to and their acknowledgement are in Approvals.{" "}
-          <Button size="sm" onClick={() => s.go("approvals")}>Open Approvals</Button>
+        <Note icon="warn" tone="warn"
+          action={<Button size="sm" onClick={() => s.go("approvals")}>Open Approvals</Button>}>
+          {elsewhere.length === 1 ? "1 blocked job is" : `${elsewhere.length} blocked jobs are`} not on this list. Who it was escalated to and their acknowledgement are in Approvals.
         </Note>
       )}
       <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="zap" title="No active shared runs" sub="Work orders that bots are running appear here, only for work you may read." />}>
