@@ -283,7 +283,7 @@ async fn call_as(
         "portal.api" => portal::cap_request(state, call).await,
         "vault" if call.op == "fill" && call.args.get("requestId").is_some() => vault_answer_auth(state, &app, call).await,
         "notify" if call.op == "sessions" => notify_sessions(state, &app, call),
-        "notify" if call.op == "dnd" => notify_dnd(state),
+        "notify" if call.op == "dnd" => notify_dnd(state, &app),
         "skills.write" => skills_write(state, &app, call).await,
         crate::launcher::CAPABILITY => crate::launcher::call(state, &app, &call, relay_session),
         "browser.data" => Err(MiniError::new(
@@ -1124,15 +1124,17 @@ async fn vault_answer_auth(state: &S, app: &mini_contract::InstalledApp, call: C
 /// `notify/dnd {}` → `{on, until}`: whether Mini's Do Not Disturb is on now, and when it ends if it was set to end (CR RH4).
 /// The same reader as the top-bar alerts and native notifications ([`crate::proactive::dnd_active`]), so an app that holds its
 /// own alerts back while the person is not to be disturbed agrees with Mini. `until` is null when Do Not Disturb is off, or on
-/// with no end. Nothing else about the person's settings is read.
-fn notify_dnd(state: &S) -> MiniResult<CapOutput> {
+/// with no end. `outside` says whether this app's notices show outside Mini's window at all (Settings > Notifications, for this
+/// app), so an app that promises to tell the person something can say where; null where there is no desktop to show them on.
+/// Nothing else about the person's settings is read.
+fn notify_dnd(state: &S, app: &mini_contract::InstalledApp) -> MiniResult<CapOutput> {
     let now = now_ms();
     let on = crate::proactive::dnd_active(state, now);
     let until = state.store.setting_get(crate::proactive::SETTING_DND_UNTIL).ok().flatten().and_then(|v| v.as_i64()).filter(|t| on && *t > now);
     let enabled = state.store.setting_get(crate::proactive::SETTING_DND).ok().flatten().and_then(|v| v.as_bool()) == Some(true);
     // Switched on with no end: `dnd.enabled` wins over an older `dnd.until`, so there is no end to report.
     let until = if enabled { None } else { until };
-    Ok(CapOutput::Json(json!({ "on": on, "until": until })))
+    Ok(CapOutput::Json(json!({ "on": on, "until": until, "outside": crate::delivery::shows_outside(state, &app.id) })))
 }
 
 fn notify_sessions(state: &S, app: &mini_contract::InstalledApp, call: CapCall) -> MiniResult<CapOutput> {

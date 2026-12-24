@@ -37,6 +37,9 @@ export const TABLES_LABEL = "Get a table from this page…";
 export const SELECTED_TITLE = "Text you selected";
 /** Add this site's search, or change the one it has (siteSearches.ts): the same row in the band's menu and the Browser's own. */
 export const SITE_SEARCH_ITEM = "menu:siteSearch";
+/** Page watches (watchPages.ts): the form for the page in front, and the list of them all. */
+export const WATCH_PAGE_ITEM = "menu:watchPage";
+export const WATCHED_ITEM = "menu:watched";
 /** The `toolbar.item` id of Pin this place (Gravity, Labs; core/pagePlace.ts `toolbarPlaceStep`): a press runs the page menu's own step. */
 export const PLACE_ITEM = "pinPlace";
 
@@ -112,6 +115,10 @@ export interface ToolbarInput {
   collect?: boolean;
   /** The tab's page can be read for its tables (pageTables.ts `canTakeTables`): the menu offers Get a table from this page. */
   tables?: boolean;
+  /** This page can be watched, or is (watchPages.ts `watchLabel`): the words of the menu row. */
+  watchPage?: string;
+  /** Some page is watched, so there is a list to open. */
+  watchedPages?: boolean;
   /** This page's site can be searched from the address field, or already is (siteSearches.ts `siteMenuLabel`): the words of the menu row. */
   siteSearch?: string;
   /** Snooze: offered for a tab the person owns. */
@@ -155,6 +162,7 @@ const MENU_REOPEN_DISABLED: ToolbarMenuEntry = { id: "menu:reopen", label: "Reop
 const MENU_HISTORY: ToolbarMenuEntry = { id: "menu:history", label: "History", icon: "history" };
 const MENU_BOOKMARKS: ToolbarMenuEntry = { id: "menu:bookmarks", label: "Bookmarks", icon: "bookmark" };
 const MENU_READ_LATER: ToolbarMenuEntry = { id: "menu:readLater", label: "Read later", icon: "book" };
+const MENU_WATCHED: ToolbarMenuEntry = { id: WATCHED_ITEM, label: "Watched pages", icon: "eye" };
 const MENU_SEP_2: ToolbarMenuEntry = { id: "s2", kind: "sep" };
 const MENU_COPY_LINK: ToolbarMenuEntry = { id: "menu:copyLink", label: "Copy link", icon: "link" };
 const MENU_TEAM_PAGE: ToolbarMenuEntry = { id: "menu:teamPage", label: "Add to team reading list…", icon: "share" };
@@ -313,7 +321,9 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   m.push(MENU_SEP_7);
   m.push(MENU_FIND_TABS);
   m.push(i.closedCount === 0 ? MENU_REOPEN_DISABLED : MENU_REOPEN_ENABLED);
+  if (i.watchedPages) m.push(MENU_WATCHED);
   if (i.web) m.push(...MENU_THIS_PAGE);
+  if (i.web && i.watchPage) m.push({ id: WATCH_PAGE_ITEM, label: i.watchPage, icon: "eye" });
   if (!i.standalone) {
     if (i.teamPage) m.push(MENU_TEAM_PAGE, MENU_SEND_PAGE, MENU_TEAM_LINK, MENU_SITE_NOTE);
     if (i.pick) m.push({ id: "menu:pickPage", label: i.pick, icon: "star" });

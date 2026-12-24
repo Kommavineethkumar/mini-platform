@@ -2681,6 +2681,17 @@
       "handler": "worker"
     },
     {
+      "id": "browser.watch.try.v1",
+      "title": "Try a page watch",
+      "description": "Looks at a public page once and answers whether what was asked for is so now, with the page's own line, or why the page can't be read. Sets nothing up and keeps nothing.",
+      "input": {"type": "object", "properties": {"url": {"type": "string", "description": "The page's address, on the public web"}, "ask": {"type": "string", "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change.", "maxLength": 300}, "allowModel": {"type": "boolean", "description": "The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes."}, "private": {"type": "boolean", "description": "The page is in a private tab: it is refused"}, "tabId": {"type": "string", "description": "The tab the page is open in"}}, "required": ["url"]},
+      "output": {"type": "object", "properties": {"means": {"type": "string"}, "title": {"type": "string", "description": "The page's name, its own words, untrusted"}, "met": {"description": "Whether it is so now; null when that can't be told"}, "quote": {"type": "string", "description": "The line that shows it, the page's own words, untrusted"}, "problem": {"type": "object", "description": "code, says, and lasting (a later check won't get past it)"}, "page": {"type": "object", "description": "The page's lines, for the person's own form only"}}},
+      "preview": {"kind": "text", "template": "Looks at {url} once"},
+      "sideEffect": "external",
+      "handler": "worker",
+      "timeoutMs": 120000
+    },
+    {
       "id": "browser.watch.create.v1",
       "title": "Watch a page",
       "description": "Checks a public page on a schedule, also with the Browser closed, and tells the person when what they asked for happens. It looks once right away: alreadyTrue says that it is so already. The page is read signed in nowhere. Pages in private tabs, and mail, bank, health and sign-in sites, are refused.",
@@ -2718,6 +2729,16 @@
       "input": {"type": "object", "properties": {"id": {"type": "string", "description": "The watch's id, from the list of watched pages"}}, "required": ["id"]},
       "output": {"type": "object", "properties": {"removed": {"type": "boolean"}}},
       "preview": {"kind": "text", "template": "Stops watching a page"},
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "browser.watch.restore.v1",
+      "title": "Put back a removed page watch",
+      "description": "Undoes the removal of a page watch, with what was known of it. Only a person can run this, from the list of watched pages.",
+      "input": {"type": "object", "properties": {"watch": {"type": "object", "description": "The watch as the list gave it"}, "checks": {"type": "array", "description": "Its last checks, newest first", "maxItems": 40, "items": {"type": "object"}}}, "required": ["watch"]},
+      "output": {"type": "object", "properties": {"restored": {"type": "boolean"}}},
+      "preview": {"kind": "text", "template": "Puts a page watch back"},
       "sideEffect": "local",
       "handler": "worker"
     },
@@ -2982,6 +3003,26 @@
         }
       },
       "preview": { "kind": "text", "template": "Copies this page's link as Markdown" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.page.watch.v1",
+      "title": "Watch this page",
+      "description": "Opens the form where the person says what Mini should look for on the page in front and how often. Nothing is watched until they press Watch page. Only a person can run this, from the command bar.",
+      "input": {"type": "object", "properties": {}},
+      "output": {"type": "object", "properties": {"ok": {"type": "boolean"}}},
+      "preview": {"kind": "text", "template": "Opens Watch this page"},
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.watched.open.v1",
+      "title": "Watched pages",
+      "description": "Opens the list of the pages Mini watches, to see how each goes, pause it, change it or remove it. Only a person can run this, from the command bar.",
+      "input": {"type": "object", "properties": {}},
+      "output": {"type": "object", "properties": {"ok": {"type": "boolean"}}},
+      "preview": {"kind": "text", "template": "Opens Watched pages"},
       "sideEffect": "local",
       "handler": "ui"
     },

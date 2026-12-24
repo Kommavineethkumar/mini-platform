@@ -1,0 +1,241 @@
+// "Watch this page": what to look for, in the person's words, and how often. While they type, the form says what is so on the page now,
+// by the watcher's own rules and its own reading of the page (watch/core/ask.ts, `browser.watch.try.v1`), so nobody waits a day to learn
+// that a sentence was too vague. The same form changes a watch. docs/design/page-watch.md, "The screens", says where the rest goes.
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Button, Checkbox, Chip, ChipGroup, Dialog, Disclosure, ErrorNote, Field, Icon, Segmented, Select, Spinner, TextArea, TimeField, useDelayed } from "@mini/kit";
+import { displayHost, normalizeWebUrl } from "../core/url";
+import { useOcclusion } from "../tabActions";
+import { ANY_CHANGE, SAYS_START, hintFor, starters, type Hint, type PageNow } from "../watch/core/ask";
+import { everyWords } from "../watch/core/cadence";
+import { problemWords } from "../watch/core/health";
+import { checkWords, dayWords, sentence } from "../watch/core/list";
+import { ruleOf } from "../watch/core/rule";
+import { ASK_MAX, DAY, DEFAULT_DAYS, type Check } from "../watch/core/types";
+import { changeWatch, lastChecks, planWatch, removeWatch, startWatch, tryWatch, watchAsk, type Tried, type WatchAsk, type WatchChoice } from "../watchPages";
+import { SiteTile } from "./common";
+import { useFocusBack } from "./focusFell";
+import "./Watch.css";
+
+const PACES = [["15", "15 min"], ["60", "Hour"], ["1440", "Day"], ["10080", "Week"], ["43200", "Month"]] as const;
+const LASTS = [["7", "1 week"], ["30", "1 month"], ["90", "3 months"], ["365", "1 year"]] as const;
+/** How long after the last key the form answers: a screen reader hears one answer, not one for every letter. */
+const SAY_MS = 350, ADDRESS_MS = 700;
+
+export function WatchDialog() {
+  const ask = watchAsk.value;
+  return ask && <Form key={ask.watch?.id ?? ask.url} {...ask} />;
+}
+
+type Page = { state: "none" | "reading" } | { state: "read"; page: PageNow } | { state: "trouble"; text: string; stops: boolean };
+/** An answer of the person's AI service, for the words it was asked about. */
+type Read = { ask: string; busy: true } | { ask: string; busy: false; tried?: Tried; error?: string };
+
+/** `v` once it has held still for `ms`. */
+function useSettled<T>(v: T, ms: number): T {
+  const [held, setHeld] = useState(v);
+  useEffect(() => { const t = setTimeout(() => setHeld(v), ms); return () => clearTimeout(t); }, [v, ms]);
+  return held;
+}
+
+function usePageNow(url: string, tabId: string | undefined): Page {
+  const [now, setNow] = useState<Page>({ state: url ? "reading" : "none" });
+  useEffect(() => {
+    if (!url) { setNow({ state: "none" }); return; }
+    let live = true;
+    setNow({ state: "reading" });
+    tryWatch({ url, ...(tabId ? { tabId } : {}) }).then((t) => {
+      if (!live) return;
+      if (t.problem) setNow({ state: "trouble", stops: t.problem.lasting, text: t.problem.code === "sign_in" ? "This page needs a sign-in. Mini looks as a visitor who isn’t signed in, so it can’t watch it." : t.problem.lasting ? t.problem.says : `${t.problem.says} You can still watch it, and Mini keeps trying.` });
+      else setNow(t.page ? { state: "read", page: t.page } : { state: "none" });
+    }, (e: { code?: string; message?: string }) => {
+      if (!live) return;
+      // The watcher said no to the page itself, in its own words; anything else is about this moment.
+      const no = e.code === "forbidden" || e.code === "invalid_input";
+      setNow({ state: "trouble", stops: no, text: no && e.message ? e.message : "Mini couldn’t look at the page just now. You can still watch it." });
+    });
+    return () => { live = false; };
+  }, [url, tabId]);
+  return now;
+}
+
+function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
+  useOcclusion(true, "watch-page");
+  const [address, setAddress] = useState("");
+  const typedUrl = useSettled(address, ADDRESS_MS);
+  const url = given || normalizeWebUrl(typedUrl.trim()) || "";
+  const [ask, setAsk] = useState(watch?.ask ?? startAsk ?? "");
+  const [every, setEvery] = useState(String(watch?.every ?? 60));
+  const [at, setAt] = useState(watch?.at ?? "");
+  const [once, setOnce] = useState<boolean | null>(watch?.once ?? null);
+  const [days, setDays] = useState(watch ? "" : String(DEFAULT_DAYS));
+  const [allow, setAllow] = useState(watch?.allowModel ?? false);
+  const [model, setModel] = useState<boolean | null>(null);
+  const [read, setRead] = useState<Read | null>(null);
+  const [more, setMore] = useState(!!watch?.at);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [needsYes, setNeedsYes] = useState(false);
+  useFocusBack(busy);
+
+  const page = usePageNow(url, given ? tabId : undefined), now = page.state === "read" ? page.page : null;
+  const rule = ruleOf(ask), hint = hintFor(ask, now, rule), said = useSettled(ask, SAY_MS), shown = hintFor(said, now);
+  const reader = hint.kind === "reader", tellOnce = once ?? rule.kind !== "change", slow = Number(every) >= 1440;
+  useEffect(() => { if (reader && model === null) planWatch(ask).then((p) => setModel(p.modelReady === true), () => setModel(false)); }, [reader]);
+
+  const box = useRef<HTMLDivElement>(null), words = () => box.current?.querySelector("textarea");
+  // The words are what the form is for; an address that is still missing comes first.
+  useLayoutEffect(() => { if (given) words()?.focus(); }, []);
+  const put = (next: string) => {
+    setAsk(next); setError("");
+    requestAnimationFrame(() => { const el = words(), to = next === SAYS_START ? next.length - 1 : next.length; el?.focus(); el?.setSelectionRange(to, to); });
+  };
+  const askReader = async () => {
+    const about = ask;
+    setNeedsYes(false);
+    setRead({ ask: about, busy: true });
+    let next: Read;
+    try { next = { ask: about, busy: false, tried: await tryWatch({ url, ask: about, allowModel: true, ...(given && tabId ? { tabId } : {}) }) }; }
+    catch (e) { next = { ask: about, busy: false, error: (e as { code?: string }).code === "conflict" ? (e as Error).message : "Mini couldn’t ask your AI service just now." }; }
+    setRead((r) => (r?.ask === about ? next : r));
+  };
+
+  const stopped = !url || (!watch && page.state === "trouble" && page.stops) || hint.kind === "cannot" || hint.kind === "unfinished" || (reader && model === false);
+  const close = () => { if (!busy) watchAsk.value = null; };
+  const save = async () => {
+    if (busy || stopped) return;
+    if (reader && !allow) { setNeedsYes(true); box.current?.querySelector<HTMLElement>(".wd-yes input")?.focus(); return; }
+    setBusy(true); setError("");
+    const choice: WatchChoice = { ask: ask.trim(), every: Number(every), at: at || null, once: tellOnce, allowModel: allow, ...(days ? { days: Number(days) } : {}) };
+    try {
+      await (watch ? changeWatch(watch, choice) : startWatch({ url, title, tabId }, choice));
+      watchAsk.value = null;
+    } catch (e) {
+      setError((e as Error).message || "Mini couldn’t save that. Try again.");
+      setBusy(false);
+    }
+  };
+  const remove = async () => { setBusy(true); if (watch && await removeWatch(watch)) watchAsk.value = null; else setBusy(false); };
+
+  const paces = PACES.some(([v]) => v === every) ? PACES : [...PACES, [every, sentence(everyWords(Number(every)).replace(/^every /, ""))] as const];
+  const end = days ? Date.now() + Number(days) * DAY : watch?.until ?? 0;
+  return (
+    <Dialog title={watch ? "Edit watch" : given ? "Watch this page" : "Watch a page"} width={440} onClose={close} typed={[address, ask, every, at, once, days, allow]} class="wd"
+      footer={<>
+        {watch && <Button kind="danger" disabled={busy} onClick={() => void remove()}>Remove</Button>}
+        <span style={{ flex: 1 }} />
+        <Button disabled={busy} onClick={close}>Cancel</Button>
+        <Button kind="primary" disabled={busy || stopped} onClick={() => void save()}>{watch ? "Save" : "Watch page"}</Button>
+      </>}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter in the words presses the button in the footer */}
+      <div ref={box} class="wd-form" onKeyDown={(e) => {
+        if (e.key !== "Enter" || e.isComposing || e.shiftKey || !(e.target instanceof HTMLTextAreaElement)) return;
+        e.preventDefault();
+        if (!e.repeat) void save();
+      }}>
+        {given
+          ? <div class="wd-page"><SiteTile url={given} title={title} size={20} /><div><b dir="auto">{watch?.title || title || displayHost(given)}</b><span class="muted">{displayHost(given)}</span></div></div>
+          : <Field label="Address of the page" value={address} onInput={setAddress} placeholder="example.com/tickets" error={typedUrl.trim() && !url ? "That isn’t the address of a web page." : undefined} />}
+
+        <div>
+          <TextArea label="What should Mini look for?" value={ask} onInput={(v) => { setAsk(v); setError(""); }} rows={2} maxLength={ASK_MAX} disabled={busy} placeholder="Leave empty for anything new" />
+          {!ask && <ChipGroup label="Ways to start" class="wd-chips">
+            {starters(now).filter((s) => s !== ANY_CHANGE).map((s) => <Chip key={s} size="sm" onClick={() => put(s)}>{s}</Chip>)}
+            <Chip size="sm" onClick={() => put(SAYS_START)}>When it says certain words</Chip>
+          </ChipGroup>}
+        </div>
+
+        <Now page={page} hint={shown} stale={said !== ask} editing={!!watch} model={model} onPick={put}
+          reader={<ReaderNow allow={allow} onAllow={(v) => { setAllow(v); setNeedsYes(false); if (v && url) void askReader(); else setRead(null); }} needsYes={needsYes} ask={ask} read={read} onAsk={() => void askReader()} better={shown.better} onPick={put} />} />
+
+        <div>
+          <span class="lbl" aria-hidden="true">Check every</span>
+          <Segmented kind="choice" label="Check every" value={every} onChange={setEvery} items={paces.map(([value, label]) => ({ value, label }))} />
+        </div>
+
+        <Disclosure title="More options" sub={`Tells you ${tellOnce ? "once" : "every time"}${slow && at ? `, checks at ${at}` : ""}, stops ${dayWords(end, Date.now())}`} open={more} onToggle={setMore}>
+          <div class="wd-more">
+            <div>
+              <span class="lbl" aria-hidden="true">Tell me</span>
+              <Segmented kind="choice" label="Tell me" value={tellOnce ? "once" : "each"} onChange={(v) => setOnce(v === "once")} items={[{ value: "once", label: "Once" }, { value: "each", label: "Every time" }]} />
+            </div>
+            <Select label="Stop after" value={days} onChange={setDays} options={[...(watch ? [{ value: "", label: `As it is: ${dayWords(watch.until, Date.now())}` }] : []), ...LASTS.map(([value, label]) => ({ value, label }))]} />
+            {slow && <TimeField label="Time of day" value={at} onInput={setAt} step={60} hint="Optional" />}
+          </div>
+        </Disclosure>
+        {watch && watch.lastAt !== undefined && <Disclosure title="Last checks"><LastChecks id={watch.id} /></Disclosure>}
+        {error && <ErrorNote error={error} />}
+      </div>
+    </Dialog>
+  );
+}
+
+const MARK: Record<Hint["kind"], string> = { new: "check", there: "eye", away: "clock", already: "info", reader: "eye", cannot: "warn", unfinished: "edit" };
+
+/** What is so on the page now, and better words where these won't do. One place that a screen reader hears change. */
+function Now({ page, hint, stale, editing, model, onPick, reader }: { page: Page; hint: Hint; stale: boolean; editing: boolean; model: boolean | null; onPick(s: string): void; reader: preact.ComponentChildren }) {
+  const slow = useDelayed(page.state === "reading");
+  const trouble = page.state === "trouble" ? page : null;
+  if (trouble && (trouble.stops || hint.kind === "new")) return <div class="wd-now" data-tone={trouble.stops && !editing ? "warn" : undefined} role="status"><Icon name="warn" size={15} /><div><p>{trouble.text}</p></div></div>;
+  if (hint.kind === "reader" && model) return <div class="wd-now"><Icon name="eye" size={15} /><div>{reader}</div></div>;
+  const text = hint.kind === "reader"
+    ? model === null ? hint.text : "Mini can’t tell this without an AI service. These need none:"
+    : hint.text;
+  return (
+    <div class="wd-now" data-tone={hint.kind === "cannot" || (hint.kind === "reader" && model === false) ? "warn" : undefined} data-stale={stale ? "" : undefined}>
+      {page.state === "reading" && slow ? <Spinner size={13} color="var(--muted)" label="" /> : <Icon name={MARK[hint.kind]} size={15} />}
+      <div>
+        <div role="status">
+          <p>{text}</p>
+          {hint.quote && <q class="wd-q" dir="auto">{hint.quote}</q>}
+          {page.state === "reading" && slow && <p class="muted">Reading the page to see how it is now…</p>}
+        </div>
+        <Better list={hint.better} onPick={onPick} />
+      </div>
+    </div>
+  );
+}
+function Better({ list, onPick }: { list: readonly string[]; onPick(s: string): void }) {
+  return list.length ? <ChipGroup label="Try instead" class="wd-chips">{list.map((s) => <Chip key={s} size="sm" onClick={() => onPick(s)}>{s}</Chip>)}</ChipGroup> : null;
+}
+
+/** Words that a model has to read the page for: the yes comes first, and the answer for this moment right after it. */
+function ReaderNow({ allow, onAllow, needsYes, ask, read, onAsk, better, onPick }: { allow: boolean; onAllow(v: boolean): void; needsYes: boolean; ask: string; read: Read | null; onAsk(): void; better: readonly string[]; onPick(s: string): void }) {
+  const mine = read?.ask === ask ? read : null, tried = mine && !mine.busy ? mine.tried : undefined;
+  const unsure = !!tried && !tried.problem && tried.met === null;
+  const answer = !mine || mine.busy ? "" : mine.error ?? tried?.problem?.says ?? (tried?.met ? "It’s so already. Mini would tell you the next time, after it has stopped." : unsure ? "Your AI service couldn’t tell from this page. Say it more exactly, or try one of these:" : "Not yet. Mini tells you when it is.");
+  return (
+    <>
+      <p>Your AI service has to read the page for this. Its text is sent there when the page changes.</p>
+      <div class="wd-yes"><Checkbox checked={allow} onChange={onAllow} label="My AI service may read this page" /></div>
+      {needsYes && <p role="alert" class="wd-err">Tick this first, or use words that need no AI service.</p>}
+      <div role="status">
+        {mine?.busy && <p class="wd-busy"><Spinner size={12} color="var(--muted)" label="" />Looking at the page now…</p>}
+        {answer && <p>{answer}</p>}
+        {tried?.quote && <q class="wd-q" dir="auto">{tried.quote}</q>}
+      </div>
+      {allow && !mine && <Button size="sm" onClick={onAsk}>See what it finds now</Button>}
+      {(!allow || unsure) && <Better list={better} onPick={onPick} />}
+    </>
+  );
+}
+
+function LastChecks({ id }: { id: string }) {
+  const [list, setList] = useState<readonly Check[] | null | undefined>();
+  useEffect(() => { let live = true; lastChecks(id).then((c) => { if (live) setList(c); }, () => { if (live) setList(null); }); return () => { live = false; }; }, [id]);
+  if (list === undefined) return null;
+  if (!list?.length) return <p class="muted">{list ? "Nothing yet." : "Couldn’t load the last checks."}</p>;
+  const now = Date.now();
+  // A run of checks with the same answer is one line: what matters is where the answer changed.
+  const runs = list.reduce<{ c: Check; n: number; words: string }[]>((out, c) => {
+    const words = checkWords(c, problemWords), last = out.at(-1);
+    if (last && last.words === words && !c.quote && !c.added && !c.gone) last.n++; else out.push({ c, n: 1, words });
+    return out;
+  }, []).slice(0, 10);
+  return (
+    <ul class="wd-checks">
+      {runs.map(({ c, n, words }) => (
+        <li key={c.at}><span class="num muted">{sentence(dayWords(c.at, now, true))}</span><span>{words}{n > 1 ? `, ${n} times` : ""}{(c.quote ?? c.added?.[0]) && <q class="wd-q" dir="auto">{c.quote ?? c.added?.[0]}</q>}{!c.quote && !c.added && c.gone?.[0] && <> Gone: <q class="wd-q" dir="auto">{c.gone[0]}</q></>}</span></li>
+      ))}
+    </ul>
+  );
+}

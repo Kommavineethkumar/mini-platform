@@ -885,6 +885,13 @@ fn prefs_with(state: &HostState, org_details: bool) -> Prefs {
     }
 }
 
+/// Whether an app's notices show outside Mini's window: notifications are on for this computer and for the app. None without a
+/// desktop (`mini serve`), where nothing is drawn. What the operating system allows is not in it.
+pub fn shows_outside(state: &HostState, app: &str) -> Option<bool> {
+    let p = prefs(state);
+    (state.role == "desktop").then(|| p.enabled && p.app_enabled(Some(app), Source::Toast))
+}
+
 /// Mini's own Do Not Disturb (lane P3b), read from its settings: on, or on until a time still ahead.
 pub fn mini_dnd(state: &HostState, now: i64) -> bool {
     if setting(state, MINI_DND_ENABLED).and_then(|v| v.as_bool()) == Some(true) {
