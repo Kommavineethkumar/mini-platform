@@ -44,6 +44,13 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 | `replyTo` of the send itself, not of `data` | Terminal: the app the chat came from | the shell delivers to that app only, and only when it delivered an intent of that app to Terminal in this window (`mayAnswer`, `ui/shell/src/state/intents.ts`). `from` in params an app opens a view with is replaced by that app (`stampSender`) | `ui/shell/src/frame/intentChooser.reply.ui.test.ts` |
 | the link `coding.checks` | Terminal tells the Agent how the commands of its own chats went; the Agent names them (`follow`) and asks for the text on "Add the result" (`result`) | "Passed" or "still fails" under the fix, for that command and folder and a run that began after the last file was written (`apps/agent/src/ui/checks.ts`, `apps/terminal/src/checksLink.ts`) | `sdk/js/test/coding-checks.test.ts`, `ui/shell/src/state/codingChecksMixed.test.ts` |
 
+**Undoing one file of a run, from the Editor's review** ("Put back to before the Agent"):
+
+| Step | What crosses | Who checks | Test |
+|---|---|---|---|
+| Agent to Editor, `show.changes` on "See what changed" | the files' paths and `run: { chat, run }`, the Agent's own ids (`apps/agent/src/ui/afterChanges.tsx`) | the Editor offers it only for those files | `apps/agent/test/after-changes.ui.test.tsx` |
+| Editor to Agent, the link `agent.changes`, on the press | the ids and one path; back comes a word on how the file stands, and its earlier text only for "Look at the difference" (`apps/editor/src/gitchanges/putBack.tsx`) | the Agent, as its own Undo does: a file changed since is left alone, a rule may ask first (`apps/agent/src/changesLink.ts`) | `apps/editor/test/putBack.ui.test.tsx`, `apps/agent/test/changes-link.test.tsx`, `ui/shell/src/state/agentChangesMixed.test.ts` |
+
 **A commit message, there and back** ("Write it with the Agent" in the Editor's Review and commit):
 
 | Step | What crosses | Who checks | Test |

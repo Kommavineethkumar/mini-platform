@@ -12,6 +12,7 @@ import { mini } from "@mini/sdk";
 import { LAST_RUN_AGAIN, LAST_RUN_LINK, LAST_RUN_READ, LAST_RUN_VERSION, type LastRunAnswer, type LastRunWords } from "@mini/sdk/last-run";
 import type { LastRuns } from "./lastRun";
 import type { LiveSession } from "./live";
+import { projectFiles } from "./projectFiles";
 import { rerunPlan } from "./rerun";
 import { putCommand } from "./setupsLab";
 
@@ -62,9 +63,9 @@ export function lastRunLink(d: LastRunLinkDeps): LastRunLink {
 
   const begin = async () => {
     const mine = ++turn;
-    const { LastRuns } = await import("./lastRun");
+    const [{ LastRuns }, { placeGoTests }] = await Promise.all([import("./lastRun"), import("@mini/kit/src/goPackages")]);
     if (closed || !open || mine !== turn || runs) return;
-    runs = new LastRuns({ sessions: () => d.sessions(), publish: (state) => link?.publish(state) });
+    runs = new LastRuns({ sessions: () => d.sessions(), publish: (state) => link?.publish(state), place: (run, e) => placeGoTests(run, e, projectFiles) });
     runs.begin();
   };
 
