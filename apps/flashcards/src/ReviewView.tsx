@@ -1,4 +1,4 @@
-import { Button, Empty, ErrorNote, IconButton, Kbd, Skeleton } from "@mini/kit";
+import { Button, Empty, ErrorNote, IconButton, Kbd, Skeleton, useDelayed, useListMotion } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Library, Tell } from "./App";
@@ -6,11 +6,14 @@ import { call, words } from "./api";
 import { counted } from "./days";
 import { at, CARD_ANSWERED, CARD_GONE, MORE_NEW } from "./decks";
 import { EditCard } from "./dialogs";
+import { CountDone, Counted, useChanged, useSettled } from "./motion";
 import { More, useEscape, Words } from "./parts";
 import { type Answer, ANSWER_WORDS, answered, ANSWERS, comesBack } from "./schedule";
 import { back, begin, change, type Item, progress, type Sitting, step, summary } from "./session";
 
 const SHOWN_HARD = 8;
+/** The next card stands in the place of the last one: it is never gone, only new. */
+const NEXT_CARD = { opacity: 0.2 };
 /** Short text is read from further away than a paragraph, and one long word must not break. */
 const sizeOf = (text: string) => (text.length <= 28 && !/\S{17}/.test(text) ? "l" : text.length <= 120 ? "m" : "s");
 
@@ -36,6 +39,13 @@ export function ReviewView({ deck, library, tell, refresh, onLeave, onAgain }: {
   const item: Item | undefined = sitting?.queue[0];
   const done = sitting !== null && !item && sitting.steps.length > 0;
   const steps = sitting?.steps.length ?? 0;
+  // The heart of it: the answer drops in under the question, which makes room for it, and the next card settles where the last one
+  // was. Nothing holds back the next press.
+  const stage = useRef<HTMLElement>(null), finish = useRef<HTMLDivElement>(null);
+  const onStage = item ? `${item.deck}/${item.card.id}/${steps}` : "";
+  useListMotion(stage, shown ? ["answer"] : [], { ready: !!item, still: useChanged(onStage) });
+  useSettled(stage, onStage, NEXT_CARD);
+  useSettled(finish, done);
   // The focus follows the card: to Show answer, then to the answer itself (so it is read out), then to the end.
   useEffect(() => {
     if (editing) return;
@@ -104,8 +114,10 @@ export function ReviewView({ deck, library, tell, refresh, onLeave, onAgain }: {
   }, []);
 
   const now = at(Date.now());
+  // Read in a moment as a rule: a skeleton for two frames would only flash inside the page that settles.
+  const slow = useDelayed(!sitting);
 
-  if (!sitting) return <div class="column">{error ? <><ErrorNote error={error} /><div><Button onClick={onLeave}>Go back</Button></div></> : <Skeleton height={240} radius={12} />}</div>;
+  if (!sitting) return <div class="column">{error ? <><ErrorNote error={error} /><div><Button onClick={onLeave}>Go back</Button></div></> : slow && <Skeleton height={240} radius={12} />}</div>;
 
   if (!item) {
     const row = deck ? library?.decks.find((d) => d.id === deck) : undefined;
@@ -116,8 +128,8 @@ export function ReviewView({ deck, library, tell, refresh, onLeave, onAgain }: {
       return <div class="column first"><Empty level={1} icon="check" title="Nothing to review now" sub={next ? `Next: ${next}.` : "Add cards, and they are ready here."} action={<Button kind="primary" onClick={onLeave}>Go to your decks</Button>} /></div>;
     }
     return (
-      <div class="column finish">
-        <header class="top"><h1 ref={end} tabIndex={-1}>{`${counted(sum.reviewed, "card")} reviewed`}</h1></header>
+      <div class="column finish" ref={finish}>
+        <header class="top"><h1 ref={end} tabIndex={-1}><CountDone text={`${counted(sum.reviewed, "card")} reviewed`} /></h1></header>
         <ErrorNote error={error} />
         <p>{[sum.hard.length ? `${counted(sum.hard.length, "card")} needed another look.` : "No card needed another look.", next && !ready ? `Next: ${next}.` : ""].filter(Boolean).join(" ")}</p>
         {sum.hard.length > 0 && (
@@ -142,7 +154,7 @@ export function ReviewView({ deck, library, tell, refresh, onLeave, onAgain }: {
         <IconButton icon="x" label="Stop reviewing" shortcut="Esc" onClick={onLeave} />
         <div class="progress">
           <div class="meter" aria-hidden="true"><span style={{ transform: `scaleX(${p?.part ?? 0})` }} /></div>
-          <span class="num">{where}</span>
+          <span class="num"><Counted text={where} /></span>
           {!!p?.again && <span class="muted num">{`${p.again} to see again`}</span>}
         </div>
         <IconButton icon="rotate-left" label="Undo the last answer" shortcut="U" disabled={!steps} onClick={undo} />
@@ -152,10 +164,10 @@ export function ReviewView({ deck, library, tell, refresh, onLeave, onAgain }: {
         ]} />
       </header>
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: a press on the card is a larger target for Show answer below it, which has the keys */}
-      <section class="stage" onClick={shown ? undefined : () => setShown(true)} aria-label="Card" key={`${item.deck}/${card.id}/${steps}`}>
+      <section ref={stage} class="stage" onClick={shown ? undefined : () => setShown(true)} aria-label="Card" key={onStage}>
         {!deck && <p class="muted from"><Words>{item.deckName}</Words></p>}
         <div class="side" data-size={sizeOf(card.front)}><Words lines>{card.front}</Words></div>
-        {shown && <div class="side answer" data-size={sizeOf(card.back)} ref={answerText} tabIndex={-1}><Words lines>{card.back}</Words></div>}
+        {shown && <div class="side answer" data-flip-key="answer" data-size={sizeOf(card.back)} ref={answerText} tabIndex={-1}><Words lines>{card.back}</Words></div>}
       </section>
       <footer class="answers-bar">
         <ErrorNote error={error} />

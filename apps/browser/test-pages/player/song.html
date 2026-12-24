@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>A short song</title>
+<style>body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }</style>
+<h1>A short song</h1>
+<audio id="a" controls><track kind="captions"></audio>
+<script src="sound.js"></script>
+<script>const a = document.getElementById("a"); a.src = toneUrl(180); a.play().catch(() => {});</script>
+</html>

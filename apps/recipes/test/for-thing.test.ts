@@ -50,7 +50,7 @@ describe("which recipes take it", () => {
   it("finds Mini's own recipes for a page and a file, and none yet for an event", () => {
     const ids = (raw: unknown) => { const t = readForThing(raw); return t ? recipesFor(BUILTIN, t, new Set()).map((r) => r.id) : null; };
     expect(ids({ kind: "page", url: "https://a.example" })).toEqual(["summarise-page", "watch-page"]);
-    expect(ids({ kind: "file", path: "a.ts" })).toEqual(["review-file"]);
+    expect(ids({ kind: "file", path: "a.ts" })).toEqual(["copy-file-today", "review-file"]);
     expect(ids({ kind: "event", id: "e" })).toEqual([]);
   });
   it("Make one starts with an input the thing fits, and could be saved once it has a name", () => {

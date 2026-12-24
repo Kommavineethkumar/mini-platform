@@ -57,7 +57,7 @@ export function General(props: PageProps) {
               : "What Mini shows when it opens."}
             control={startLocked
               ? <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", fontSize: "var(--fs-body)", color: "var(--muted)" }}><Icon name="lock" size={13} /><span>{lockedLine}</span></span>
-              : <Select width={240} value={start} onChange={(v) => void saveStart(v)} options={startChoices} />} />
+              : <Select width={220} value={start} onChange={(v) => void saveStart(v)} options={startChoices} />} />
           <Setting id="reopen-windows" title="Reopen windows and tabs" sub="Bring back what was open when you last closed Mini." control={
             <Toggle label="Reopen windows and tabs" on={cs.get("general.reopenWindowsAndTabs", true)} disabled={act.busy}
               onChange={(on) => void act.run(() => cs.save("general.reopenWindowsAndTabs", on))} />} />
@@ -72,10 +72,11 @@ export function General(props: PageProps) {
           {/* Flow BRW-24: which app a link sent from another app opens in, per kind of link, as chosen in the link chooser. */}
           <LinkApps get={cs.get} save={(k, v) => act.run(() => cs.save(k, v))} busy={act.busy} />
           {/* Worded positively so on means tips show; the stored value stays `tipsOff` (and the id "tips"), so it is inverted here. */}
-          <Setting id="tips" title="Show tips" sub="Tips show a key the first time you use the sidebar, a split or search, and the command bar suggests a step or two in your first week."
+          <Setting id="tips" title="Show tips" sub="A key or a next step, the first time it is useful."
+            help="A tip shows a key the first time you use the sidebar, a split or search. In your first week the command bar also suggests a step or two."
             control={<Toggle label="Show tips" on={!tipsOff.value} onChange={(v) => setTipsOff(!v)} />} />
           {/* Flow ONB-15: the tour over the shell as it is, not first-time setup again (that stays in the palette as "Welcome to Mini"). */}
-          <Setting id="welcome-tour" title="Welcome tour" sub="A short walk through the sidebar, palette and agent, in first run's steps. Nothing is changed or reinstalled."
+          <Setting id="welcome-tour" title="Welcome tour" sub="A short walk through the sidebar, palette and agent. Nothing is changed."
             control={<Button onClick={() => startTour()}>Replay tour</Button>} />
         </SettingGroup>
       )}
@@ -96,7 +97,7 @@ export function General(props: PageProps) {
           <SettingGroup title="Layout">
             <Setting id="layout-mode" title="Layout mode" sub={layoutMode.value === "shell" ? "Workspace shows everything." : `${mode?.hint ?? mode?.label}.`}
             help={layoutMode.value === "shell" ? `Workspace shows the sidebar, panes and every app. The others give one app the whole window; ${keys}` : `${mode?.hint}. ${keys}`}
-            control={<Select<LayoutMode> ariaLabel="Layout mode" width={180} value={layoutMode.value} onChange={setLayoutMode}
+            control={<Select<LayoutMode> ariaLabel="Layout mode" width={220} value={layoutMode.value} onChange={setLayoutMode}
               options={LAYOUT_MODES.filter((m) => m.id === "shell" || m.id === layoutMode.value || surfaceAppFor(m.id, installedApps.value)).map((m) => ({ value: m.id, label: m.label }))} />} />
             <Setting id="my-layout" title="My layout" sub={!hasSavedEdits.value ? "Change spacing, sizes, order and what shows, anywhere in Mini." : layoutEditSaved.value.enabled ? "On: your edited layout is in use." : "Off: Mini uses its original layout. Your edits are kept."}
             help={`Press ${formatShortcut("Mod+Shift+E")} anywhere, or the layout button in the top bar.`}

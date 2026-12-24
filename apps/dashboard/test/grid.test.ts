@@ -22,6 +22,12 @@ describe("pack", () => {
     expect(r.placed.map((p) => [p.col, p.row])).toEqual([[0, 0], [1, 0], [2, 0], [0, 1]]);
     expect(r.rows).toBe(2);
   });
+  it("gives a low widget (the Greeting) one row where it has the whole width, and its two rows where it does not", () => {
+    const list = [{ id: "g", size: "xl" as const, low: true }, { id: "n", size: "l" as const }];
+    expect(pack(list, 4)).toMatchObject({ rows: 3, placed: [{ w: 4, h: 1 }, { row: 1 }] });
+    expect(pack(list, 2)).toMatchObject({ rows: 4, placed: [{ w: 2, h: 2 }, { row: 2 }] });
+    expect(pack([{ id: "g", size: "l", low: true }], 4).placed[0]).toMatchObject({ w: 2, h: 2 });
+  });
   it("lets small widgets fill the hole next to a tall one", () => {
     const r = pack(items("l", "s", "s", "s", "s"), 4);
     expect(r.placed.map((p) => [p.col, p.row])).toEqual([[0, 0], [2, 0], [3, 0], [2, 1], [3, 1]]);
