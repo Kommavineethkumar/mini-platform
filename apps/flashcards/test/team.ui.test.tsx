@@ -220,3 +220,97 @@ describe("a teammate's link", () => {
     await act(async () => { h.open("somethingelse"); }); await settle(); expect(text()).toContain("That deck is not shared with Studio any more.");
   });
 });
+
+describe("a live round", () => {
+  const RR = `round-${S}`, LIVE = { round: true }, words = ["uno", "dos", "tres", "cuatro"];
+  const entry = <T,>(id: string) => team.entries(RR).find((e) => e.id === id)?.value as T;
+  const round = () => entry<{ n: number; shown: boolean; over: boolean; tag: string; cards: number }>("round");
+  const card = (n: number) => entry<{ front: string; right: number }>(`q:${n}`);
+  const picks = (n: number, who: string, pick: number) => act(async () => team.put(RR, `a:${n}:${who}`, { tag: round().tag, pick }, who)).then(settle);
+  const key = async (k: string) => { await act(async () => { (document.activeElement ?? window).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await settle(); };
+  const choice = (i: number) => [...document.querySelectorAll<HTMLButtonElement>(".choices button")][i];
+  /** Until it is known who else is here. */
+  const meet = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 1600)); }); await settle(); };
+  const come = async (id: string, name: string, role?: string) => { await act(async () => team.come(RR, id, name, LIVE, role)); await settle(); };
+  const go = async (id: string) => { await act(async () => team.come(RR, id, "")); await settle(); };
+  /** Asha's round, as it is when Ben finds it. */
+  const ashasRound = (at: object = {}) => {
+    ashas(words); team.put("decks", `r:${S}`, { name: "Spanish", from: "asha", who: "Asha", at: Date.now() });
+    for (const [n, w] of words.entries()) team.put(RR, `q:${n}`, { tag: "tag000001", front: w, choices: words.map((x) => `${x} back`), right: n });
+    team.put(RR, "round", { tag: "tag000001", name: "Spanish", from: "asha", who: "Asha", cards: 4, n: -1, shown: false, over: false, ...at });
+    team.come(RR, "asha", "Asha", LIVE);
+  };
+  const withDeck = async () => { ashas(words); await open(); await press("Add Spanish to my decks"); await heard(); };
+
+  it("is started from a shared deck, goes card by card, and leaves everyone's reviews as they were", async () => {
+    await withDeck(); const plans = JSON.stringify(await deck("Spanish"));
+    await press("More"); await press("Start a live round");
+    await meet(); expect(title()).toBe("Spanish"); expect(text()).toContain("Only you are here so far."); expect(team.entries("decks").some((e) => e.id === `r:${S}`)).toBe(true);
+    await come("asha", "Asha"); await come("cy", "Cy"); expect(text()).toContain("Asha, Cy and you are here.");
+    await press("Start");
+    expect(text()).toContain(card(0).front); expect(text()).toContain("0 of 3 have chosen."); expect(document.activeElement?.classList.contains("stage")).toBe(true);
+    const right = card(0).right, wrong = (right + 1) % 4;
+    await key(String(wrong + 1)); expect(choice(wrong)?.getAttribute("aria-pressed")).toBe("true"); expect(text()).toContain("1 of 3 have chosen.");
+    // Until everyone sees it, a choice can be changed, and nothing says which one is right.
+    expect(document.querySelector("[data-right]")).toBeNull(); await key(String(right + 1));
+    await picks(0, "asha", right); expect(round().shown).toBe(false);
+    await picks(0, "cy", wrong);
+    expect(round().shown).toBe(true); expect(text()).toContain("You had it. 2 of 3 had it."); expect(choice(right)?.textContent).toContain("Right answer"); expect(choice(right)?.getAttribute("aria-disabled")).toBe("true");
+    const stood = entry("a:0:me1"); await key(String(wrong + 1)); expect(entry("a:0:me1")).toEqual(stood);
+    expect(nameOf(document.activeElement as Element)).toBe("Next card");
+    // The others go. Alone, the round goes on, and nothing says how many had a card.
+    await press("Next card"); await go("asha"); await go("cy");
+    await key(String(((card(1).right + 1) % 4) + 1)); expect(text()).toContain("Not this time."); expect(text()).not.toContain(" had it.");
+    await press("Next card"); await press("Show the answer"); await press("Next card"); await key(String(card(3).right + 1)); await press("Finish");
+    expect(title()).toContain("You had 2 of 3"); expect(document.querySelector('[aria-label="Cards to look at again"]')?.textContent).toContain(card(1).front); expect(text()).toContain("Your reviews are as they were.");
+    expect(team.entries("decks").some((e) => e.id === `r:${S}`)).toBe(false);
+    await press("Done"); expect(title()).toBe("Spanish"); expect(team.entries(RR)).toEqual([]); expect(team.here(RR)).toEqual([]);
+    expect(JSON.stringify(await deck("Spanish"))).toBe(plans);
+  });
+  it("can be joined by someone who does not have the deck, and who started it leads", async () => {
+    ashasRound(); await open(); expect(text()).toContain("Live round. Started by Asha."); await press("Join the live round of Spanish");
+    expect(text()).toContain("Asha and you are here."); expect(text()).toContain("Asha starts the round."); expect(has("Start")).toBe(false);
+    await act(async () => team.put(RR, "round", { ...round(), n: 0 })); await settle();
+    await key("1"); await picks(0, "asha", 0); expect(round().shown).toBe(false);
+    await act(async () => team.put(RR, "round", { ...round(), shown: true })); await settle();
+    // Two people: how many had it would tell.
+    expect(text()).toContain("You had it."); expect(text()).not.toMatch(/\d had it|Everyone had it/); expect(text()).toContain("Asha goes on to the next card."); expect(has("Next card")).toBe(false);
+    // Asha leaves in the middle of it, and Ben can go on.
+    await go("asha"); await meet(); await press("Next card"); expect(round().n).toBe(1);
+    await key("Escape"); expect(title()).toBe("Make your first deck"); expect(team.entries(RR)).toEqual([]); expect(has("Join")).toBe(false);
+  });
+  it("keeps the end on screen when the others have cleared it away, and goes along to another one", async () => {
+    ashasRound({ n: 3 }); await open(); await press("Join the live round of Spanish"); await key("4");
+    await act(async () => team.put(RR, "round", { ...round(), over: true })); await settle(); expect(title()).toContain("You had 1 of 1");
+    await act(async () => { for (const e of team.entries(RR)) team.drop(RR, e.id); }); await settle(); expect(title()).toContain("You had 1 of 1"); expect(has("Another round")).toBe(false);
+    await act(async () => ashasRound()); await settle(); expect(text()).toContain("Asha starts the round.");
+  });
+  it("is not offered for a deck with too few answers, and says why", async () => {
+    await add("Few", ["a"]); await run("flashcards.cards.add.v1", { deck: "Few", cards: [1, 2, 3, 4].map((n) => ({ front: `f${n}`, back: "same" })) });
+    await open(); await press("Few"); await press("More"); expect(has("Start a live round")).toBe(false);
+    await press("Share with Studio"); await inDialog("Share deck"); await heard(); await press("More"); await press("Start a live round");
+    expect(text()).toContain("A live round needs at least four cards with different answers."); expect(title()).toBe("Few");
+  });
+  it("lets someone who may only look watch, and does not wait for them", async () => {
+    team.state.scope = team.team({ role: "viewer" }); ashasRound({ n: 0 }); await open(); await press("Watch the live round of Spanish");
+    expect(text()).toContain("You can look here."); const before = team.state.writes.length; await key("1"); expect(choice(0)?.getAttribute("aria-disabled")).toBe("true");
+    await press("Leave the round"); expect(team.state.writes).toHaveLength(before); expect(team.entries(RR)).not.toEqual([]);
+  });
+  it("does not wait for a viewer when it counts who has chosen", async () => {
+    ashasRound({ n: 0, from: "me1" }); await open(); await press("Join the live round of Spanish"); await come("vic", "Vic", "viewer"); await meet();
+    await picks(0, "asha", 0); await key("2"); expect(round().shown).toBe(true); expect(text()).toContain("Not this time.");
+  });
+  it("is over when its room is empty, and says so when it cannot be reached", async () => {
+    ashas(words); team.put("decks", `r:${S}`, { name: "Spanish", from: "asha", who: "Asha", at: Date.now() }); await open(); await press("Join the live round of Spanish");
+    expect(title()).toBe("This round is over"); await press("Done"); expect(has("Join the live round of Spanish")).toBe(false);
+    ashasRound({ n: 0 }); await settle(); await press("Join the live round of Spanish"); team.state.refuse = Object.assign(new Error("other window"), { collabCode: "collab_conflict" }); await key("1");
+    expect(text()).not.toContain("cannot be reached");
+    team.state.refuse = new Error("no"); await key("1");
+    expect(text()).toContain("Studio cannot be reached right now. Try again in a moment.");
+  });
+  it("is not offered any more when it was left lying for hours, and ends with the workspace", async () => {
+    ashasRound(); team.put("decks", `r:${S}`, { name: "Spanish", from: "asha", who: "Asha", at: Date.now() - 3 * 3_600_000 }); await open(); expect(text()).not.toContain("Live round");
+    team.put("decks", `r:${S}`, { name: "Spanish", from: "asha", who: "Asha", at: Date.now() }); await settle(); await press("Join the live round of Spanish");
+    await act(async () => team.say({ ...team.team({ project: "p1" }) })); await settle(); expect(title()).toBe("Make your first deck");
+  });
+});

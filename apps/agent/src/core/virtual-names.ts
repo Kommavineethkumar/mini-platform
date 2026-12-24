@@ -37,7 +37,8 @@ export const BOARD_RESPOND_TOOL = "board_respond";
 export const BOARD_EXPLAIN_TOOL = "board_explain";
 /** The person asked in words for a drawing: moves a chat on Chat to Canvas, as its switch does. */
 export const BOARD_OPEN_TOOL = "board_open";
-export const BOARD_TOOLS = new Set([BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL, BOARD_EXPLAIN_TOOL, BOARD_OPEN_TOOL]);
+export const BOARD_GATE_TOOL = "board_gate";
+export const BOARD_TOOLS = new Set([BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL, BOARD_EXPLAIN_TOOL, BOARD_OPEN_TOOL, BOARD_GATE_TOOL]);
 export const SELF_NOTE_TOOLS = new Set([TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, REPORT_ISSUE, ...BOARD_TOOLS]);
 export const FINISH_QUIET_CHECK = "finish_quiet_check";
 /** Labs (Wake me later): a bot's own run sets, lists or cancels its next runs (core/bot-wakes.ts). */
@@ -61,7 +62,7 @@ const OWN_TOOL_TITLES: Readonly<Record<string, string>> = {
   [ASK_TOOL]: "Ask you a question", [SHOW_UI_TOOL]: "Show a card", [PROJECTS_LOOK]: "Look at the names in your projects", [DELEGATE_TOOL]: "Start a sub-agent", [DELEGATE_PARALLEL_TOOL]: "Start sub-agents",
   [READ_OUTPUT_TOOL]: "Read the full result", [ACTIVATE_TOOLS]: "Look up more tools", [ESCALATE_MODEL]: "Switch to the main model",
   [BOT_STATE_SET]: "Save a note for next time", [BOT_STATE_GET]: "Read its notes", [BOT_STATE_LIST]: "Read its notes", [BOT_STATE_DELETE]: "Remove a note", [BOT_SEEN]: "Mark as seen",
-  [REPORT_ISSUE]: "Report an issue", [BOARD_DRAW_TOOL]: "Draw on the board", [BOARD_RESPOND_TOOL]: "Answer on the board", [BOARD_OPEN_TOOL]: "Move to the canvas", [FINISH_QUIET_CHECK]: "Finish the check",
+  [REPORT_ISSUE]: "Report an issue", [BOARD_DRAW_TOOL]: "Draw on the board", [BOARD_RESPOND_TOOL]: "Answer on the board", [BOARD_OPEN_TOOL]: "Move to the canvas", [BOARD_GATE_TOOL]: "Wait at a stop point", [FINISH_QUIET_CHECK]: "Finish the check",
   [WAKE_SET]: "Set the next run", [WAKE_LIST]: "List the next runs", [WAKE_CANCEL]: "Cancel the next run",
   [SUBMIT_PLAN]: "Propose a plan", [SUBMIT_REVIEW]: "Give the review", [SUBMIT_TASK_GRAPH]: "Propose tasks",
   [HANDOFF_TOOL]: "Hand over to a bot", [MAIL_SEND_TOOL]: "Send mail", [TASK_ASSIGN_TOOL]: "Assign a subtask",

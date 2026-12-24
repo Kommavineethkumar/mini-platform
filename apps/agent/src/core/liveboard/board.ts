@@ -8,8 +8,10 @@ import { addNote, applyDraw, currentStep, newDoc, renderDoc, sourceSteps, syncDo
 import { boardChangesBlock, holdReason, isRiskyClass, openEdits, ownerEdits, respond, settle, takeEdits } from "./edits";
 import { explain } from "./film";
 import { boardKey } from "./forget";
+import { gateSpec, shutGates } from "./gates";
 import { readInbox } from "./inbox";
 import { nowOf } from "./now";
+import { seedState, seedWords, type BoardSeed } from "./moments";
 import { applyPicture } from "./picture";
 import { boardSpecs, openSpec } from "./tools";
 import { AUTO_MIN_STEPS, KEY_ID, KITS_ACTION, MAX_FINISH_NUDGES, READ_ACTION, boardOnWire, chatTarget, type BoardTarget, type LiveBoardOptions, type LiveBoardState, type TrackedEdit } from "./types";
@@ -31,6 +33,8 @@ export interface BoardDeps {
   signal?: AbortSignal;
   /** The model answering now has none of Mini's tools and draws with a block in its reply (words.ts). Absent: it has them. */
   inWords?: () => boolean;
+  /** The board that this chat goes on from (moments.ts). */
+  seed?: BoardSeed;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -85,7 +89,7 @@ export class LiveBoard {
     this.writer = new Coalescer(() => this.write());
     const prior = deps.run.liveBoard;
     if (prior) return;
-    if (options.mode === "always" || options.draw) this.start(options.draw ? "person" : "always");
+    if (options.mode === "always" || options.draw || (deps.seed && options.mode !== "ask")) this.start(options.draw || deps.seed ? "person" : "always");
   }
 
   get state(): LiveBoardState | undefined {
@@ -119,6 +123,7 @@ export class LiveBoard {
     const state: LiveBoardState = prior
       ? { ...prior, on: true, closed: false, startedBy: by }
       : { on: true, mode: this.options.mode, startedBy: by, doc: newDoc(run.id, title, this.options.owner), origin: {}, edits: [], resolves: [], held: [] };
+    if (!prior && this.deps.seed) { const { doc, origin } = seedState(this.deps.seed); Object.assign(state.doc, doc); state.origin = origin; }
     if (this.options.board && !state.board) state.board = this.options.board;
     // A task is drawn on the board of the chat it runs in, unless the person chose a shared one (D82). A task
     // that continues from a board without naming one continues on the shared board that one was left on.
@@ -149,8 +154,9 @@ export class LiveBoard {
   /** The tools to offer now: none with the board closed or for an agent that draws in words, `board_draw` alone before one exists (Automatic). */
   specs(): ToolSpec[] {
     if (this.inWords) return [];
-    if (this.on) return boardSpecs({ respond: true });
-    return this.available ? boardSpecs({ respond: false }) : this.askable ? [openSpec()] : [];
+    const gate = shutGates(this.deps.run).length ? [gateSpec(this.deps.run)] : [];
+    const own = this.on ? boardSpecs({ respond: true }) : this.available ? boardSpecs({ respond: false }) : this.askable ? [openSpec()] : [];
+    return [...own, ...gate];
   }
 
   /** The system prompt's board paragraph, or nothing. */
@@ -403,6 +409,7 @@ export class LiveBoard {
    * background for the first message. Empty when there is none or Canvas cannot be read.
    */
   async opening(): Promise<string> {
+    if (this.deps.seed && this.on) return seedWords;
     const from = this.options.continueFrom;
     if (!from || !KEY_ID.test(from) || this.background !== undefined) return "";
     this.background = "";

@@ -99,7 +99,7 @@ describe("sharing a chat", () => {
     const amy = await agent(team.person("usr_amy", "Amy"), PLAN, RUNS);
     await pickMore("Share with Design…");
     await until(() => dialog()?.querySelectorAll(".tc-choice").length === 4);
-    expect(dialog()?.textContent).toContain("Everyone in Design can read the messages ticked below");
+    expect(dialog()?.textContent).toContain("Everyone in Design can read what is ticked below");
     expect(dialog()?.textContent).toContain("My phone is 555 0100");
     await act(() => { dialog()?.querySelectorAll<HTMLInputElement>(".tc-choice input[type=checkbox]")[2]?.click(); });
     expect(dialog()?.querySelector(".tc-pick-head h3")?.textContent).toBe("3 of 4 messages");
@@ -136,6 +136,57 @@ describe("sharing a chat", () => {
     expect(button("Share chat", dialog())?.disabled).toBe(true);
     expect(dialog()?.querySelector<HTMLInputElement>("input")?.value).toBe("My plan");
     expect(team.names()).toEqual([]);
+  });
+});
+
+describe("going on with a teammate's chat", () => {
+  const TODO = [{ id: "1", text: "Pick the day", status: "done" }, { id: "2", text: "Book the hall", status: "blocked", blockedReason: "Waits for Finance" }] as Conversation["todo"];
+  const shareWith = async (untick = false) => {
+    const amy = await agent(team.person("usr_amy", "Amy"), chatOf(PLAN.items, { todo: TODO }), RUNS);
+    await pickMore("Share with Design…");
+    await until(() => dialog()?.querySelector(".tc-stands"));
+    if (untick) await act(() => { dialog()?.querySelector<HTMLInputElement>("[aria-label='Where it stands'] input")?.click(); });
+    await press("Share chat", dialog());
+    await until(() => !dialog());
+    return amy;
+  };
+  const opens = async () => { await pickMore("Shared chats"); await until(() => names().length === 1); await act(async () => { document.querySelector<HTMLElement>(".tc-row")?.click(); }); await until(() => pane()?.querySelectorAll(".tc-turn").length === 4); };
+
+  it("puts its words on a new chat of Ben's own, sends nothing, and leaves his open chat alone", async () => {
+    const amy = await shareWith();
+    await amy.hide();
+    const ben = await agent(team.person("usr_ben", "Ben"), chatOf([said("u9", "My own chat")], { id: "b1", title: "Mine" }));
+    await opens();
+    expect(pane()?.querySelector(".tc-stood")?.textContent).toMatch(/Where it stood just now.*Pick the day \(Done\).*Book the hall.*Blocked: Waits for Finance/);
+    expect(button("Hand over…", pane())).toBeUndefined();
+    const before = JSON.stringify(team.everything()), mode = ben.c.state.mode;
+    await press("Continue in my own chat", pane());
+    await until(() => !pane() && document.querySelector("#ag-input"));
+    expect(ben.c.state.conv).toBeUndefined();
+    expect(ben.c.state.mode).toBe(mode);
+    const [chip, ...more] = ben.c.state.attachments;
+    expect(more).toEqual([]);
+    expect(chip).toMatchObject({ kind: "chat", label: "Launch plan", untrusted: true });
+    expect(chip?.text).toMatch(/^Shared chat "Launch plan" from Amy \(\d{4}-\d\d-\d\d\)\..*- Blocked: Book the hall \(Waits for Finance\).*Amy: Is Tuesday right\?.*Amy's agent: # Yes/s);
+    expect(JSON.stringify(team.everything())).toBe(before);
+    expect((await ben.c.store.getConversation("b1"))?.items).toHaveLength(1);
+    // Pressed again it is still one chip.
+    await opens();
+    await press("Continue in my own chat", pane());
+    expect(ben.c.state.attachments).toHaveLength(1);
+  });
+
+  it("keeps the checklist back when Amy unticks it, now and at the next update, and lets her hand the chat over", async () => {
+    const amy = await shareWith(true);
+    await opens();
+    expect(pane()?.querySelector(".tc-stood")).toBeNull();
+    expect(button("Continue in my own chat", pane())).toBeUndefined();
+    await press("Hand over…", pane());
+    expect(amy.shared.handOver).toHaveBeenCalledTimes(1);
+    await until(() => button("Update…", pane()));
+    await press("Update…", pane());
+    await until(() => dialog()?.querySelector(".tc-stands"));
+    expect(dialog()?.querySelector<HTMLInputElement>("[aria-label='Where it stands'] input")?.checked).toBe(false);
   });
 });
 
