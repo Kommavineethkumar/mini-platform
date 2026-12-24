@@ -364,7 +364,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.56.0",
+    "version": "1.57.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -389,7 +389,8 @@
           "files.picture.keep.v1",
           "files.picture.read.v1",
           "teamboard.work.tasks.v1",
-          "canvas.copies.where.v1"
+          "canvas.copies.where.v1",
+          "terminal.steps.ready.v1"
         ]
       },
       "collab.messages": {},
@@ -567,7 +568,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.63.0",
+    "version": "0.64.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -649,8 +650,21 @@
     }
   },
   "dev.mini.terminal": {
-    "version": "1.30.0",
+    "version": "1.31.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "files.create.v1",
+          "notes.list.v1",
+          "notes.get.v1",
+          "notes.append.v1",
+          "notes.append.undo.v1",
+          "schedule.time.open.v1",
+          "schedule.event.create.v1",
+          "schedule.event.undo.v1",
+          "schedule.about.list.v1"
+        ]
+      },
       "host.fs": {
         "mode": "r",
         "roots": [
