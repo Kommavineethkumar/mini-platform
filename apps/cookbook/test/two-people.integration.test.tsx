@@ -92,7 +92,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one week of dinners, and who cooks", as
     // What it needs goes on the shared list, once, and the mark on the dinner shows everywhere.
     await ben.press("Add this week to shopping");
     (await until("the way to add it", () => [...document.querySelectorAll<HTMLButtonElement>("[role=dialog] button")].find((e) => e.textContent === "Add 1 dish" && !e.disabled))).click();
-    await asha.says("On the list"); await vic.says("On the list");
+    await asha.says("Added to shopping"); await vic.says("Added to shopping");
     await asha.press("Shopping"); await asha.says("Lentils"); await asha.says("Onion");
     await until("Ben's own word on it", () => ben.control("Show list"));
     await ben.press("Undo");

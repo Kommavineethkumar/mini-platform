@@ -102,18 +102,21 @@ import f97 from "./dev.mini.teamboard/2-body.svg?raw";
 import f98 from "./dev.mini.teamboard/3-body2.svg?raw";
 import f99 from "./dev.mini.terminal/1-body.svg?raw";
 import f100 from "./dev.mini.terminal/2-detail.svg?raw";
-import f101 from "./dev.mini.theme-dusk/1-body.svg?raw";
-import f102 from "./dev.mini.theme-dusk/2-detail.svg?raw";
-import f103 from "./dev.mini.theme-dusk/3-accent.svg?raw";
-import f104 from "./dev.mini.trips/1-back.svg?raw";
-import f105 from "./dev.mini.trips/2-body.svg?raw";
-import f106 from "./dev.mini.trips/3-detail.svg?raw";
-import f107 from "./dev.mini.vault/1-body.svg?raw";
-import f108 from "./dev.mini.vault/2-detail.svg?raw";
-import f109 from "./dev.mini.vault/3-detail.svg?raw";
-import f110 from "./dev.mini.vault/4-accent.svg?raw";
-import f111 from "./dev.mini.voice/1-back.svg?raw";
-import f112 from "./dev.mini.voice/2-body.svg?raw";
+import f101 from "./dev.mini.testing/1-back.svg?raw";
+import f102 from "./dev.mini.testing/2-body.svg?raw";
+import f103 from "./dev.mini.testing/3-detail.svg?raw";
+import f104 from "./dev.mini.theme-dusk/1-body.svg?raw";
+import f105 from "./dev.mini.theme-dusk/2-detail.svg?raw";
+import f106 from "./dev.mini.theme-dusk/3-accent.svg?raw";
+import f107 from "./dev.mini.trips/1-back.svg?raw";
+import f108 from "./dev.mini.trips/2-body.svg?raw";
+import f109 from "./dev.mini.trips/3-detail.svg?raw";
+import f110 from "./dev.mini.vault/1-body.svg?raw";
+import f111 from "./dev.mini.vault/2-detail.svg?raw";
+import f112 from "./dev.mini.vault/3-detail.svg?raw";
+import f113 from "./dev.mini.vault/4-accent.svg?raw";
+import f114 from "./dev.mini.voice/1-back.svg?raw";
+import f115 from "./dev.mini.voice/2-body.svg?raw";
 
 /** Each app's icon in this pack cut into layers, back first, as SVG text, by app id. */
 export const LAYERS: Readonly<Record<string, readonly string[]>> = {
@@ -152,8 +155,9 @@ export const LAYERS: Readonly<Record<string, readonly string[]>> = {
   "dev.mini.tables": [f92, f93, f94, f95],
   "dev.mini.teamboard": [f96, f97, f98],
   "dev.mini.terminal": [f99, f100],
-  "dev.mini.theme-dusk": [f101, f102, f103],
-  "dev.mini.trips": [f104, f105, f106],
-  "dev.mini.vault": [f107, f108, f109, f110],
-  "dev.mini.voice": [f111, f112],
+  "dev.mini.testing": [f101, f102, f103],
+  "dev.mini.theme-dusk": [f104, f105, f106],
+  "dev.mini.trips": [f107, f108, f109],
+  "dev.mini.vault": [f110, f111, f112, f113],
+  "dev.mini.voice": [f114, f115],
 };

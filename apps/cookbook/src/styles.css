@@ -74,7 +74,7 @@ body { background: var(--ground); color: var(--ink); }
 .cook-needs li[data-ticked] .words { color: var(--muted); text-decoration: line-through; }
 .cook-steps { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .cook-choice { display: flex; }
-.cook-one { display: grid; align-content: start; gap: var(--sp-2); min-height: calc(150px * var(--text-scale)); }
+.cook-one { scroll-margin-block: var(--sp-4) 96px; display: grid; align-content: start; gap: var(--sp-2); min-height: calc(150px * var(--text-scale)); }
 .cook-text { font-size: calc(var(--fs-head) * 1.35); line-height: var(--lh); font-weight: var(--fw-medium); letter-spacing: var(--track-title); text-wrap: pretty; }
 .cook-all { list-style: none; counter-reset: step; display: grid; gap: var(--sp-5); font-size: var(--fs-head); line-height: var(--lh); }
 .cook-all li { counter-increment: step; display: grid; grid-template-columns: calc(32px * var(--text-scale)) minmax(0, 1fr); }
