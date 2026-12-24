@@ -361,3 +361,12 @@ once before it takes this version.
 * The sentences are read in English. In other languages words in quotes are not enough by themselves unless they stand alone; the rest is `meaning`.
 * The built-in engine on macOS and Windows does not hold downloads, so a page that starts one by itself while it is opened out of sight
   would put a file in Downloads.
+
+From a review of every way Mini opens or passes on a page by itself:
+
+* **A redirect is followed before it is judged.** The plain request goes on to a blocked site, without cookies; what comes back is not read.
+* **The hidden page makes one request before it is closed** when its own script leads to an address on the person's own network. Stopping
+  that request needs a guard in the host.
+* **"Never keep this site" is asked of the first address only,** not of where a redirect ends.
+* Not reviewed: how a recipe hands a page's title to a bot or a command, whether a notice keeps the title of a private tab, and the
+  redirects of `openPdf`, `pageFiles` and `pagecheck`.
