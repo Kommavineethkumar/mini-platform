@@ -1239,7 +1239,8 @@ export function App() {
             <div key={g.day} class="agenda-day">
               <h2>{dayWord(g.day, now)}{todayStart === g.day || addDays(todayStart, 1) === g.day ? ` · ${new Date(g.day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : ""}</h2>
               {g.day === todayStart && todayFree > 0 && <p class="agenda-free">{shortLength(todayFree)} free until {clock(workDay(todayStart).to, hour12)}</p>}
-              <ul>
+              {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
+              <ul role="list">
                 {g.allDay.map((it) => (
                   <li key={it.id} class={`row ov ${it.source}`}>
                     <button type="button" class="row-open" title={`Open in ${OVERLAY_APP[it.source]}`} onClick={() => openItem(it)}>
