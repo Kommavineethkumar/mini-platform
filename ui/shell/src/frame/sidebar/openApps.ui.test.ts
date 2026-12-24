@@ -7,6 +7,7 @@ import { resetOpenAppsForTest, wireOpenApps } from "../../state/openApps";
 import { apps, badges, boot, focusedId, layout, openView, toasts, winH } from "../../state/store";
 import { folded, now, sidebarEntries, sidebarLayout } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
+import { must } from "../../testSupport";
 import { Sidebar } from "../Sidebar";
 import { ArcList } from "./Arc";
 import { sidebarCommand } from "./commands";
@@ -68,8 +69,8 @@ describe("in the Browser layout", () => {
   });
 
   describe("a press anywhere on a row", () => {
-    const main = (id: string) => row(id).querySelector<HTMLElement>(".sb-r")!;
-    const arrow = (id: string) => row(id).querySelector<HTMLElement>(".sb-disc")!;
+    const main = (id: string) => must(row(id).querySelector<HTMLElement>(".sb-r"), `the row of ${id}`);
+    const arrow = (id: string) => must(row(id).querySelector<HTMLElement>(".sb-disc"), `the triangle of ${id}`);
     const isOpen = (id: string) => arrow(id).getAttribute("aria-expanded") === "true";
     const front = () => layout.value.items[0]?.appId;
     beforeEach(() => {
