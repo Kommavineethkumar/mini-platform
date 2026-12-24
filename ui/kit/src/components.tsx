@@ -256,6 +256,14 @@ export function Segmented<T extends string>({ items, value, onChange, label, kin
   const choice = kind === "choice";
   const chosen = choice ? 'button[aria-checked="true"]' : 'button[aria-selected="true"]';
   const { box, ready } = useIndicator(ref, chosen, value);
+  // More choices than the row is wide (a narrow pane, large text): the row scrolls sideways by itself, its cut edge fades and the
+  // chosen one is kept in view. It used to push the whole dialog or page wider.
+  useScrollEdges(ref, items.length, "x");
+  useLayoutEffect(() => {
+    const row = ref.current;
+    const on = row?.querySelector<HTMLElement>(chosen);
+    if (row && on && row.scrollWidth > row.clientWidth) row.scrollLeft = tabScrollLeft(row.scrollLeft, row.clientWidth, on.offsetLeft, on.offsetWidth);
+  }, [value, items.length]);
   const move = (e: KeyboardEvent) => {
     // A radio group also moves with Up and Down.
     const upDown = choice && !e.altKey && !e.ctrlKey && !e.metaKey && !e.isComposing ? ({ ArrowDown: "ArrowRight", ArrowUp: "ArrowLeft" } as Record<string, string>)[e.key] : undefined;
@@ -1053,6 +1061,8 @@ export function Scrim({ dark, onClick }: { dark?: boolean; onClick?: () => void 
  * would match in page order, and a footer's secondary button ("Back", "Cancel") comes before its main one.
  */
 const OVERLAY_FIRST = ['.db [autofocus], .db input:not([disabled]), .db textarea, .db select, .db button:not([disabled]), .db [tabindex="0"]', ".df .btn.primary:not([disabled])", ".df button:not([disabled])"] as const;
+/** The same for a sheet that is read rather than filled in: its footer first, so opening it does not start far down the body. */
+const FOOTER_FIRST = [OVERLAY_FIRST[1], OVERLAY_FIRST[2], OVERLAY_FIRST[0]] as const;
 
 /**
  * A long body with nothing in it to stop on (terms, a log, a list to read) becomes a Tab stop itself while it overflows, so the
@@ -1153,7 +1163,7 @@ function useScrollCue(ref: RefObject<HTMLElement>) {
  * Escape calls `onClose` and focus goes back to what had it before. `modal={false}` makes it a panel the person can
  * leave with Tab (still closed by Escape). `scrim` dims what is behind it and closes it on a click there.
  */
-export function Sheet({ title, sub, children, footer, width = 440, onClose, label, modal = true, scrim = false }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string; modal?: boolean; scrim?: boolean }) {
+export function Sheet({ title, sub, children, footer, width = 440, onClose, label, modal = true, scrim = false, start = "body" }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string; modal?: boolean; scrim?: boolean; /** Where the keyboard starts: `footer` for a page to read, whose first control may be far down. */ start?: "body" | "footer" }) {
   const ref = useRef<HTMLElement>(null);
   const subId = useFieldId("sheet");
   const titleId = `${subId}-t`;
@@ -1162,7 +1172,7 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
   const name = label ?? (typeof title === "string" ? title : "Details");
   useScrollStop(body, name);
   const scrimRef = useRef<HTMLDivElement>(null);
-  useFocusScope(ref, { onEscape: onClose, trap: modal, first: OVERLAY_FIRST });
+  useFocusScope(ref, { onEscape: onClose, trap: modal, first: start === "footer" ? FOOTER_FIRST : OVERLAY_FIRST });
   useOverlayHold("sheet");
   useExit(ref);
   useExit(scrimRef);
@@ -1368,7 +1378,7 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     <>
       {onClose && <div class="mini-menu-backdrop" data-mini-backdrop="" data-ready={ready ? "1" : "0"} aria-hidden="true" onContextMenu={(e) => e.preventDefault()} />}
       {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is "menu", "listbox" or "dialog" and each takes a label; the check cannot read a role held in a variable */}
-      <div ref={ref} role={role} aria-label={label} class={`mini-menu${up ? " up" : ""}`} data-ready={ready ? "1" : "0"} style={{ left: pos.left, top: pos.top, width, transformOrigin: `${Math.round(x - pos.left)}px ${Math.round(y - pos.top)}px` }}
+      <div ref={ref} role={role} tabIndex={role === "dialog" ? -1 : undefined} aria-label={label} class={`mini-menu${up ? " up" : ""}`} data-ready={ready ? "1" : "0"} style={{ left: pos.left, top: pos.top, width, transformOrigin: `${Math.round(x - pos.left)}px ${Math.round(y - pos.top)}px` }}
         onKeyDown={keysLead} onPointerMove={pointerLeads}>
         {/* The rows scroll in a box of their own, so the fade that says "more below" masks the rows and not the menu's shadow. */}
         <div ref={rows} class="mini-menu-rows mini-scroll-fade">{children}</div>

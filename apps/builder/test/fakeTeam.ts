@@ -20,10 +20,10 @@ export function fakeTeam() {
     } as CollabScope;
     const open = vi.fn(async (room: string, o: Options = {}) => {
       const batch = vi.fn(async (ops: Change[]) => {
-        if (state.refuse) throw Object.assign(new Error("raw"), { code: state.refuse });
+        if (state.refuse) throw Object.assign(new Error("raw"), { code: "x", collabCode: state.refuse });
         for (const op of ops) {
           if (op.op === "del") of(room).delete(op.id);
-          else { const no = o.validate?.(op.id, op.value); if (no) throw Object.assign(new Error(no), { code: "collab_invalid" }); at += 1000; of(room).set(op.id, { id: op.id, value: structuredClone(op.value), by: id, seq: at, at }); }
+          else { const no = o.validate?.(op.id, op.value); if (no) throw Object.assign(new Error(no), { code: "x", collabCode: "collab_invalid" }); at += 1000; of(room).set(op.id, { id: op.id, value: structuredClone(op.value), by: id, seq: at, at }); }
         }
         for (const f of hear.get(room) ?? []) f();
       });

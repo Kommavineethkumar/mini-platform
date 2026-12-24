@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { giveBackBody, handoverBody, takeBody } from "@mini/briefs/handover";
+import { askBackBody, giveBackBody, handoverBody, takeBody } from "@mini/briefs/handover";
 import { standing } from "../src/handing";
 import type { Comment, Task } from "../src/core";
 
@@ -34,4 +34,16 @@ it("asks the holder of a task that was only assigned, and nobody about their own
 });
 it("never takes a bot's word for a person's", () => {
   expect(standing(held("ben", "asha"), [gave(), say("ben", takeBody("asha"), "bot:ben/helper")])).toMatchObject({ answer: "waiting" });
+});
+it("knows that the giver asked for it back, until the holder says that they still have it", () => {
+  const rows = [gave(), say("ben", takeBody("asha")), say("asha", askBackBody("ben"))];
+  expect(standing(held("ben", "asha"), rows)).toMatchObject({ answer: "taken", wantedBack: true });
+  expect(standing(held("ben", "asha"), [...rows, say("ben", takeBody("asha"))])).not.toHaveProperty("wantedBack");
+  expect(standing(held("ben", "asha"), [...rows, say("cy", askBackBody("ben")), say("ben", takeBody("asha"))])).not.toHaveProperty("wantedBack");
+  expect(standing(held("asha", "ben"), [...rows, say("ben", giveBackBody("asha"))])).toMatchObject({ answer: "returned" });
+});
+it("tells other words of the holder from an answer, and from silence", () => {
+  const rows = [gave(), say("cy", "Looks good")];
+  expect(standing(held("ben", "asha"), rows)).not.toHaveProperty("replied");
+  expect(standing(held("ben", "asha"), [...rows, say("ben", "Which printer?")])).toMatchObject({ answer: "waiting", replied: true });
 });
