@@ -254,6 +254,8 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
   padding: 0 var(--sp-3);
   border-bottom: 1px solid var(--hair);
 }
+/* The line of facts (or the bar of tabs) under the name is the same header, so the one line goes under both. */
+.preview-head:has(+ .preview-meta, + .git-diff > .git-bar, + .preview-content > :is(.pv, .kd, .tv, .note) > :is(.preview-meta, .tv-bar):first-child, + .preview-content > .note > .pv > .note-bar) { border-bottom: 0; }
 .preview-title { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .preview-title h2 { margin: 0; font-family: inherit; letter-spacing: inherit; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .preview-path { flex: 0 4 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: var(--fs-meta) var(--mono); }
