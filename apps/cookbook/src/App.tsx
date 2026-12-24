@@ -56,6 +56,8 @@ const SHARED_TABS: Partial<Record<string, Tab>> = { shopping: "shopping", dinner
 const isTab = (v: unknown): v is Tab => TABS.some((t) => t.value === v);
 /** Several stored values change together: they are read once. */
 const SETTLE_MS = 120;
+/** What the SDK and teamCopy.ts keep of the team's rooms. */
+const BESIDE = /^(collab\/|me:)/;
 let ids = 0;
 
 /** Today, also past midnight while the app stays open and after the computer slept. */
@@ -130,7 +132,10 @@ export function App() {
     let timer: ReturnType<typeof setTimeout>;
     const soon = (): void => { clearTimeout(timer); timer = setTimeout(() => void refresh(), SETTLE_MS); };
     const offs = [
-      mini.on("storage.changed", soon), mini.on("events.lagged", soon), mini.on("visibility", (visible) => { if (visible) soon(); }),
+      // What is kept of the team's rooms beside it is no news of one's own cookbook. While rooms open that is written many times
+      // over, and each time the page would ask for all of it again.
+      mini.on("storage.changed", (e) => { if (typeof e?.key !== "string" || !BESIDE.test(e.key)) soon(); }),
+       mini.on("events.lagged", soon), mini.on("visibility", (visible) => { if (visible) soon(); }),
       mini.on("context", (c) => {
         if (c.workspace === workspace.current) return;
         // Another workspace has its own cookbook: nothing of the last one stays on screen.

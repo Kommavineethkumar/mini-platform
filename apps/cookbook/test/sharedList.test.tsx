@@ -101,6 +101,18 @@ describe("whose list", () => {
   });
 });
 
+describe("what is kept of the team's rooms", () => {
+  it("does not make the page ask for one's own cookbook again, while a change of one's own does", async () => {
+    await open("Yours");
+    const emit = async (key: string): Promise<void> => { await act(async () => { for (const fn of h.listeners.get("storage.changed") ?? []) fn({ key }); await new Promise((r) => setTimeout(r, 200)); }); await settle(); };
+    await run("cookbook.shopping.add.v1", { text: "bread" });
+    await emit("collab/v1/t/w:acc/org/ws/shopping/e/l:a1"); await emit("me:w:acc/org/ws");
+    expect(items()).toEqual([]);
+    await emit("shopping");
+    expect(items()).toEqual(["Bread"]);
+  });
+});
+
 describe("shopping together", () => {
   it("shows what others add and tick as it happens, with who got it", async () => {
     await open();
