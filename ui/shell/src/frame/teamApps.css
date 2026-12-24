@@ -1,0 +1,2 @@
+/* Apps the team works in that are not here (frame/TeamAppsCard.tsx): the team's news comes before it, and it comes before Mini's guesses. */
+:is(.new-here, .handed, .finished-place, .kicked-off, .first-day, .work-left, .coming, .week-in) ~ .team-apps, .team-apps ~ :is(.kick-ready, .season-card, .mise, .next-thing, .starter-offer) { display: none; }

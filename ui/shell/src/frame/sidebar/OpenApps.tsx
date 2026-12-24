@@ -114,7 +114,7 @@ function Row({ r, a, items, above }: { r: OpenRow; a: ShellApp; items?: AppItems
         <button type="button" class="sb-r" aria-label={label} {...(above ? { "aria-pressed": r.front } : { "aria-current": sel ? "true" as const : undefined })} aria-expanded={here ? open : undefined} title={hint(r)} {...btn.props} onClick={press}>
           <AppIcon src={api.iconUrl(r.appId)} size={16} fallback={categoryIcon(a)} />
           <span class="t" dir="auto">{r.name}</span>
-          {!open && r.title && <span class="sb-sub"><span>{r.title}</span></span>}
+          {!open && r.title && <span class="sb-sub"><span dir="auto">{r.title}</span></span>}
           <span class="sb-right">
             {mark && <Mark m={mark} r={r} />}
             {count > 0 && <span class="sb-meta num">{count}</span>}

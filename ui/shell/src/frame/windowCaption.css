@@ -16,6 +16,9 @@
 :root[data-win-caption] .pop-bar > .ttl { flex-shrink: 8; }
 :root[data-win-caption] .pop-bar > :is(.ico, .sep, .btn, .ib) { flex: none; }
 
+/* Where the title has no room at all, its slash and its gaps go with it, and the app's name is whole ("Notes", not "N… /"). */
+@media (max-width: 400px) { :root[data-win-caption] .pop-bar > :is(.sep, .ttl) { display: none; } }
+
 /* ───────────── the buttons ─────────────
    In the window's very corner and its last pixel, so throwing the pointer at the corner hits Close. Above every scrim, menu,
    sheet and dialog, as native ones are: the window can be minimised or closed whatever is open. */
@@ -72,6 +75,11 @@
 
 /* The band settled into its seam (labs.chromeond, chromeOnDemand.css): the buttons stand on a corner tab of the shell's plane. */
 :root:has(.shell[data-chrome="seam"]) .win-caption { height: 32px; background: var(--side); color: var(--ink); box-shadow: 0 1px 0 var(--hair); border-radius: 0 0 0 var(--r-lg); overflow: hidden; }
+
+/* Whatever bar then stands in that corner ends before the tab: a pane's header lost its own buttons under it. */
+:root[data-win-caption] .shell[data-chrome="seam"]:not(.has-tools) > .main:not(.has-resume, .has-banddock) .panes:not(:has(> .pane-switch)) > .pane[data-pos="last"] .phead,
+:root[data-win-caption] .shell[data-chrome="seam"]:not(.has-tools) > .main:not(.has-resume, .has-banddock) .pane-switch,
+:root[data-win-caption] .shell[data-chrome="seam"]:not(.has-tools) > .main:not(.has-resume) .band-dock-bar { padding-right: calc(138px + var(--sp-1)); } /* style-ok: the three window buttons */
 
 /* The launcher strip is the sidebar alone: it starts below the buttons, which had gone with the band. */
 .shell.frameless[data-stage="launcher-strip"]:not(.host-stage) .sidebar:not(.sheet) { top: calc(var(--win-cap-h, 32px) + var(--sp-1)); }

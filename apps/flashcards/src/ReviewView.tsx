@@ -14,6 +14,7 @@ import { type Answer, ANSWER_WORDS, answered, ANSWERS, comesBack } from "./sched
 import type { TeamDecks } from "./useTeamDecks";
 import { useWays } from "./useWays";
 import { LeaveWay, WayList } from "./WaysView";
+import { PageLink, SetPage } from "./PageView";
 import { back, begin, beginAll, change, type Item, progress, shuffled, type Sitting, step, stepOn, summary } from "./session";
 
 /** The answers while going through all cards. */
@@ -56,6 +57,7 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
   const item: Item | undefined = sitting?.queue[0];
   const ways = useWays(team, library?.decks.find((d) => d.id === item?.deck)?.team), there = item?.card.shared?.id;
   const left = there && ways ? ways.of(there) : [], own = left.find((w) => w.by === ways?.me)?.text;
+  const page = there ? ways?.pageOf(there) : undefined, [paging, setPaging] = useState(false);
   const mayLeave = !!there && !!ways?.mayWrite, theirs = sharedCard(item?.card);
   const done = sitting !== null && !item && sitting.steps.length > 0;
   const steps = sitting?.steps.length ?? 0;
@@ -190,6 +192,7 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
           { label: "Edit card", icon: "edit", shortcut: "E", onSelect: () => setEditing(true) },
           ...(shown && mayLeave ? [{ label: own ? "Change your way to remember it" : "Add a way to remember it", icon: "chat" as const, shortcut: "W", onSelect: () => setLeaving(true) }] : []),
           ...(shown && mayLeave && theirs && !isAsked(ways?.check(theirs)) ? [{ label: "Ask if it is still right", icon: "flag" as const, onSelect: () => setAsking(true) }] : []),
+          ...(shown && mayLeave ? [{ label: page ? "Change the web page" : "Add the web page it is from", icon: "globe" as const, onSelect: () => setPaging(true) }] : []),
           { label: "Pause card", icon: "pause", onSelect: pause },
         ]} />
       </header>
@@ -200,6 +203,7 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
         {/* biome-ignore lint/a11y/useSemanticElements: one text that is read as it takes the focus, not a set of fields */}
         {shown && <div class="side answer" role="group" aria-label={`Back: ${card.back}`} data-flip-key="answer" data-size={sizeOf(card.back)} ref={answerText} tabIndex={-1}><Words lines>{card.back}</Words></div>}
         {shown && theirs && ways && <CheckLine ways={ways} card={theirs} tell={tell} onEdit={() => setEditing(true)} />}
+        {shown && page && <PageLink page={page} tell={tell} />}
         {shown && (left.length > 0 || mayLeave) && (
           <div class="ways-in">
             <WayList ways={left} me={ways?.me ?? ""} />
@@ -227,6 +231,7 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
         )}
       </footer>
       {leaving && there && ways && <LeaveWay card={there} front={card.front} ways={ways} onClose={() => setLeaving(false)} onLeft={() => setLeaving(false)} />}
+      {paging && there && ways && <SetPage card={there} front={card.front} ways={ways} onClose={() => setPaging(false)} onSet={(now, undo) => { setPaging(false); tell(now ? "Saved. Others can open it from the answer." : "Removed.", undo); }} />}
       {asking && theirs && ways && <AskCheck card={theirs} ways={ways} onClose={() => setAsking(false)} onAsked={(undo) => { setAsking(false); tell("Asked. Others see it with the answer.", undo); }} />}
       {editing && <EditCard card={card} onClose={() => setEditing(false)} onSave={async (sides) => {
         const r = await call("flashcards.cards.update.v1", { deck: item.deck, card: card.id, ...sides });

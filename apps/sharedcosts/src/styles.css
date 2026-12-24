@@ -83,7 +83,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Two sides of one line: to the right is money to get back, to the left money owed. */
 /* How much of the budget is spent; the words under it say the same. */
 .budget { display: block; height: 6px; margin-top: var(--sp-2); border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
-.budget > span { display: block; width: calc(100% * var(--part)); min-width: 2px; height: 100%; border-radius: inherit; background: var(--accent); transition: width var(--dur) var(--ease); }
+.budget > span { display: block; width: calc(100% * var(--part)); min-width: 2px; height: 100%; border-radius: inherit; background: var(--accent); transition: width var(--dur-base) var(--ease); }
 .budget > [data-over] { background: var(--warn); }
 .scale { position: relative; height: 8px; border-radius: var(--r-pill); background: linear-gradient(to right, transparent calc(50% - .5px), var(--ctl-line) 0 calc(50% + .5px), transparent 0), var(--fill2); overflow: hidden; }
 .scale > span { position: absolute; inset-block: 0; width: calc(50% * var(--part)); min-width: 2px; }

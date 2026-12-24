@@ -10,10 +10,10 @@ import { eachCell, eachRow, readRows } from "./rows";
 import { without } from "./runs";
 import type { Work } from "./work";
 import { type Book, MAX_SHEET, relsOf } from "./xlsx";
-import { anyFormula, changedRow, type Edit, newRow, plan, reaches, widerTable, workbook } from "./xlsxSave";
+import { anyFormula, changedRow, type Edit, type Edits, newRow, plan, reaches, widerTable, workbook } from "./xlsxSave";
 import { moved } from "./xlsxCells";
 import { eachTag, escapeAttr, escapeCell, inside, lettersOf, plain, type Range, rangeOf, refOf, setAttr, tags } from "./xml";
-import { type NewPart, pack, Packer } from "./zip";
+import { type NewPart, pack, Packer, type Zip } from "./zip";
 
 const WORKBOOK = "xl/workbook.xml", CHAIN = "xl/calcChain.xml", LAST_COL = 16_384;
 
@@ -81,12 +81,17 @@ const filterTo = (xml: string, shift: Shift): string => rangesTo(rangesTo(ranges
 /** A formula cell that takes part in a group, or fills more than itself, says so here. */
 interface Seen { masters: Map<string, { text: string; row: number; col: number }> }
 
+/** Where rows and columns stand in the file that was written, by the numbers they keep. Line 0: it is not in the file. */
+export interface Where { line(row: number): number; col(col: number): number; /** Whether anything may have another address now. */ moved: boolean }
+
 /** One row of a sheet in its new place, each cell with its new address and each formula as it must read now. */
-function rowTo(s: string, r: { from: number; open: number; innerEnd: number; to: number; row: number; empty: boolean }, pre: string, seen: Seen, shift: Shift, formulas: FormulaIn, own: boolean): string {
+function rowTo(s: string, r: { from: number; open: number; innerEnd: number; to: number; row: number; empty: boolean }, pre: string, seen: Seen, shift: Shift, formulas: FormulaIn, own: boolean, redone?: ReadonlySet<number>): string {
   const row = shift.rows.to(r.row), still = own && (row !== r.row || !shift.cols.still), gone = own && shift.rows.isGone(r.row);
   let out = "", at = r.open;
   if (!r.empty) eachCell(s, r.open, r.innerEnd, pre, (c) => {
     const lost = gone || (own && shift.cols.isGone(c.col));
+    // Worked out anew once all is in place (xlsxWorks.ts): only its look stays.
+    if (!lost && redone?.has(c.col)) { out += `${s.slice(at, c.from)}<${pre}c r="${lettersOf(shift.cols.to(c.col))}${row}"${c.style ? ` s="${c.style}"` : ""}/>`; at = c.to; return; }
     if (c.f >= 0) {
       const a = c.fAttrs ?? {}, text = c.fEnd > c.f ? plain(s.slice(c.f, c.fEnd)) : "", shared = a.t === "shared", master = shared && !text ? seen.masters.get(a.si ?? "") : undefined;
       if (shared && text) seen.masters.set(a.si ?? "", { text, row: r.row, col: c.col });
@@ -166,8 +171,11 @@ function drawingTo(xml: string, { rows, cols }: Shift): string {
   return out;
 }
 
-/** The whole workbook with one sheet's rows and columns as they are now. `probe`: only find out whether it can be done. */
-export async function reshape(book: Book, change: SheetChanges, work: Work, probe = false): Promise<{ bytes: Uint8Array }> {
+/**
+ * The whole workbook with one sheet's rows and columns as they are now. `probe`: only find out whether it can be done. `more` puts
+ * further cells among the changed ones, by where they stand, and is asked only when nothing moves: then one writing does for all.
+ */
+export async function reshape(book: Book, change: SheetChanges, work: Work, probe = false, more?: (where: Where, edits: Edits, parts: Map<string, NewPart | null>) => Promise<void>): Promise<{ bytes: Uint8Array; where: Where }> {
   const { zip } = book, at = await book.sheet(change.sheet), { part, name, place } = book.sheets[change.sheet], { sheet, cells: source } = at, known = sheet.parts.length, lines = source.cells.rowOf, lineOf = (row: number): number => lines[row + source.base];
   if (at.protected) throw cannotSave("This sheet is protected, so it can't be changed here. Take the protection off in Excel, then open the file again.");
   if (at.wider) throw cannotSave("Only the first 200 columns of this sheet are open, so its rows and columns can't be changed here.");
@@ -200,7 +208,7 @@ export async function reshape(book: Book, change: SheetChanges, work: Work, prob
   // ------------------------------------------------------------------ what was typed, and the names
   const partOf = (col: number) => sheet.parts[col] ?? { col: colOf(col), column: { name: columns.find((c) => c.col === col)?.name ?? "" }, tally: EMPTY_TALLY };
   const left = (row: number): boolean => row >= source.rows || !removed.some(([first, n]) => row >= first && row < first + n);
-  const { edits, added, under } = await plan(book, at, part, typed.filter((c) => left(c.row) && !put.has(c.row)).map((c) => ({ ...c, row: below.get(c.row) ?? c.row })), work, partOf);
+  const { edits, added, under, lines: newLines } = await plan(book, at, part, typed.filter((c) => left(c.row) && !put.has(c.row)).map((c) => ({ ...c, row: below.get(c.row) ?? c.row })), work, partOf);
   const headLine = source.head < 0 ? 0 : lines[source.head];
   if (renamed.size || fresh.length) {
     const row = edits.get(headLine) ?? new Map<number, Edit>();
@@ -218,8 +226,15 @@ export async function reshape(book: Book, change: SheetChanges, work: Work, prob
   }))));
 
   // ------------------------------------------------------------------ the sheet itself
-  const rels = await relsOf(zip, part), shaping = !shift.rows.still || !shift.cols.still;
+  const rels = await relsOf(zip, part), shaping = !shift.rows.still || !shift.cols.still, redone = new Set(shaping ? sheet.parts.filter((p) => p.column.work && !goneCols.includes(p.col)).map((p) => p.col) : []);
   if (shaping) for (const rel of rels) for (const [kind, what] of IN_THE_WAY) if (kind.test(rel.type)) sorry(what);
+  const placed = new Map([...inserts].flatMap(([line, ids]) => ids.map((id, i): [number, number] => [id, shift.rows.first(line) + i])));
+  const where: Where = {
+    line: (row) => (row < source.rows ? (left(row) ? shift.rows.to(lineOf(row)) : 0) : placed.get(row) ?? (newLines.has(below.get(row) ?? row) ? shift.rows.to(newLines.get(below.get(row) ?? row) as number) : 0)),
+    col: (col) => shift.cols.to(colOf(col)), moved: shaping,
+  };
+  if (!shaping && !probe) await more?.(where, edits, parts);
+  const quick = !shaping && !formulas.names.size;
   const out = probe ? null : new Packer(), add = async (text: string): Promise<void> => { await out?.add(text); }, seen: Seen = { masters: new Map() };
   const todo = [...edits.keys()].sort((a, b) => a - b), comes = [...between.keys()].sort((a, b) => a - b);
   const onScreen = new Set(goneCols.length ? lines.slice(source.base) : []);
@@ -258,9 +273,11 @@ export async function reshape(book: Book, change: SheetChanges, work: Work, prob
           if (shift.cols.isGone(c.col) && (c.f >= 0 || (c.v >= 0 && c.vEnd > c.v) || c.is >= 0)) throw cannotSave(`Row ${r.row}, outside this table, has something in this column too, and it would go along. Take the column out in Excel.`);
         });
         const cells = todo[next] === r.row ? edits.get(todo[next++]) : undefined;
-        if (!cells) { text += rowTo(s, r, pre, seen, shift, formulas, true); return true; }
+        const again = r.row > headLine ? redone : undefined;
+        if (quick) { text += cells ? changedRow(r, pre, cells, at, book.loose) : s.slice(r.from, r.to); return true; }
+        if (!cells) { text += rowTo(s, r, pre, seen, shift, formulas, true, again); return true; }
         const made = changedRow(r, pre, cells, at, book.loose);
-        eachRow(made, 0, made.length, pre, r.row - 1, (m) => { text += rowTo(made, m, pre, seen, shift, formulas, true); return true; });
+        eachRow(made, 0, made.length, pre, r.row - 1, (m) => { text += rowTo(made, m, pre, seen, shift, formulas, true, again); return true; });
         return true;
       });
       await add(text + s.slice(kept, to));
@@ -290,23 +307,26 @@ export async function reshape(book: Book, change: SheetChanges, work: Work, prob
     if (now !== was) await write(t.part, now);
   }
   if (shaping) for (const rel of rels) if (/\/drawing$/i.test(rel.type)) { const was = await zip.whole(rel.part), now = drawingTo(was, shift); if (now !== was) await write(rel.part, now); }
-  await elsewhere(book, part, name, shift, formulas, work, write, parts, probe);
+  if (change.rows || change.columns) await elsewhere(book, part, name, shift, formulas, work, write, parts, probe);
 
-  if (probe) return { bytes: new Uint8Array() };
+  if (probe) return { bytes: new Uint8Array(), where };
   const book0 = await zip.whole(WORKBOOK), filters = added ? [{ place, under, to: added.r2 }] : [];
-  const any = sheet.formulas || zip.has(CHAIN) || await anyFormula(book, new Map([[part, 0]]), work);
+  const any = sheet.foreign || zip.has(CHAIN) || await anyFormula(book, new Map([[part, 0]]), work);
   const now = eachTag(workbook(book0, any, filters), "definedName", (t, whole) => {
     if (t.empty) return whole;
     const text = inside(whole, { ...t, from: 0, open: t.open - t.from, to: whole.length }), open = t.open - t.from;
     return whole.slice(0, open) + escapeCell(formulaTo(plain(text), { own: false, row: 0, col: 0 }, formulas)) + whole.slice(open + text.length);
   });
   if (now !== book0) parts.set(WORKBOOK, await pack(now));
-  if (zip.has(CHAIN)) {
-    // The list of formula cells is out of date now. Excel makes a new one; a wrong one it takes for damage.
-    parts.set(CHAIN, null);
-    for (const [path, tag] of [["xl/_rels/workbook.xml.rels", "Relationship"], ["[Content_Types].xml", "Override"]] as const) if (zip.has(path)) parts.set(path, await pack(eachTag(await zip.whole(path), tag, (_, whole) => (/calcChain/i.test(whole) ? "" : whole))));
-  }
-  return { bytes: zip.with(parts) };
+  await dropChain(zip, parts);
+  return { bytes: zip.with(parts), where };
+}
+
+/** The list of formula cells is out of date now. Excel makes a new one; a wrong one it takes for damage. */
+export async function dropChain(zip: Zip, parts: Map<string, NewPart | null>): Promise<void> {
+  if (!zip.has(CHAIN)) return;
+  parts.set(CHAIN, null);
+  for (const [path, tag] of [["xl/_rels/workbook.xml.rels", "Relationship"], ["[Content_Types].xml", "Override"]] as const) if (zip.has(path)) parts.set(path, await pack(eachTag(await zip.whole(path), tag, (_, whole) => (/calcChain/i.test(whole) ? "" : whole))));
 }
 
 /** Formulas on other sheets, names, charts and pivot tables that speak of this sheet. */

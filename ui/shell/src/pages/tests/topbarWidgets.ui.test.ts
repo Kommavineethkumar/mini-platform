@@ -64,7 +64,6 @@ afterEach(() => { act(() => { render(null, root); }); root.remove(); vi.restoreA
 const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 5)); }); };
 const props = () => ({ params: {}, navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() }) as never;
 const card = (key: string) => root.querySelector<HTMLElement>(`[data-widget="${key}"]`)!;
-const button = (el: Element, label: string) => Array.from(el.querySelectorAll("button")).find((b) => b.textContent?.trim() === label) as HTMLButtonElement | undefined;
 const st = (o: Partial<WidgetState> = {}): WidgetState => ({ key: "k", appId: SYS.id, widget: "summary", status: "ok", data: chart as never, updatedAt: Date.now(), refreshSec: 30, effectiveRefreshSec: 30, throttled: false, visible: true, ...o });
 const mountBar = async (list = [{ id: "t1", app: SYS.id, widget: "summary" }], state: WidgetState = st()) => {
   topbarWidgets.value = list;
@@ -103,7 +102,8 @@ describe("Add to top bar in the Widget Gallery", () => {
     // Once added, it is no longer one of the places and "Remove from top bar" takes over.
     expect((await places(card("dev.test.sysmon/summary"))).map((m) => m.textContent)).not.toContain("Add to top bar");
     act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
-    await act(async () => { must(button(card("dev.test.sysmon/summary"), "Remove from top bar")).click(); });
+    await act(async () => { must(card("dev.test.sysmon/summary").querySelector<HTMLButtonElement>('button[aria-label^="More for "]')).click(); });
+    await act(async () => { must([...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((m) => m.textContent === "Remove from top bar")).click(); });
     expect(topbarWidgets.value).toHaveLength(0);
   });
 
@@ -145,6 +145,7 @@ describe("the top bar widget chips", () => {
   it("shows the widget's icon alone when it sent no glance (never a guess), and nothing for an app that is off", async () => {
     await mountBar([{ id: "t1", app: SYS.id, widget: "summary" }], st({ data: { kind: "chart", title: "System use", subtitle: "private-looking text" } as never }));
     expect(must(chips()[0]).textContent).toBe("");
+    expect(must(chips()[0]).querySelector("img, svg")).not.toBeNull(); // never a blank pill
     expect(must(chips()[0]).getAttribute("aria-label")).toBe("System use");
     await act(async () => { widgetStates.value = { [instanceKey(SYS.id, "summary")]: st({ status: "off", data: null }) }; });
     expect(chips()).toHaveLength(0);

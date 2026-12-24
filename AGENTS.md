@@ -9,6 +9,8 @@ Start here, then read the pages it points to.
   tabs and settings cards inside its budgets, put the rest behind "More" or "Advanced", never show codenames or ids as
   labels, and keep every moved feature reachable by search, route and shortcut. Claude Code loads the same rule as the
   `simple-ui` skill in `.claude/skills/simple-ui/`.
+- **Actions (what the agent can do in an app):** [`docs/dev/AGENT_ACTIONS.md`](docs/dev/AGENT_ACTIONS.md) compares each app's
+  screen with its actions and has the rules for a new one: a plain title, "Use this when…", and an honest effect.
 - **Changing the agent (`apps/agent/src/core`):** run `pnpm eval:agent` before you merge. It takes about 20 seconds, costs
   nothing and says whether everyday tasks still pass and what they cost in steps and tokens
   ([how to read it](apps/agent/test/harness-eval/README.md#task-score)).
