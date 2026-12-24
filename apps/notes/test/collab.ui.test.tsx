@@ -1817,7 +1817,9 @@ describe("Add to a task… from a team note", () => {
     await click(byText("Back to team"));
     await click(byLabel("New note"));
     await click(more());
-    expect(moreRow("Copy with formatting")).toBeTruthy();
+    // The menu is open, without the rows that need words to work on.
+    expect(document.querySelector('[role="menu"]')).toBeTruthy();
+    expect(moreRow("Copy with formatting")).toBeUndefined();
     expect(moreRow(ADD)).toBeUndefined();
   });
 
