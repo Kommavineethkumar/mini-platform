@@ -162,6 +162,15 @@ describe("the shared agenda instead", () => {
     expect(asked(BRING_UP)).toHaveLength(1);
     expect(asked(AGENDA_ADD)).toEqual([]);
   });
+  it("puts the keyboard on the first meeting, not on the row above the one that was pressed", async () => {
+    answers[NEXT_MEETINGS] = { status: "ok", output: { meetings: [team, { ...team, key: "ev9", title: "Weekly" }] } };
+    await show(); await press("Bring up in a meeting…");
+    for (const words of ["Put it on the shared agenda instead", "Keep it in your own notes instead"]) {
+      act(() => button(words)!.focus());
+      await press(words);
+      expect(document.activeElement?.textContent).toContain("Design review");
+    }
+  });
   it("words for what it came to", () => {
     expect(readPutOn({ status: "ok", output: { added: false, there: true } }, "Design review, now")).toEqual({ said: "Already on the agenda of Design review, now" });
     expect(readPutOn({ status: "ok", output: { added: false, message: "That meeting is over." } }, "x")).toEqual({ failed: "That meeting is over." });

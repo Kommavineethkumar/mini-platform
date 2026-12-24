@@ -8,7 +8,7 @@
 //   {bring.can && <MenuItem onClick={() => bring.ask({ text: task.title, from: { app, label: "Board", params: { task: task.id } } }, at)}>Bring up in a meeting…</MenuItem>}
 //   {bring.menu}
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "./components";
 import {
   AGENDA_ADD, AGENDA_UNDO, BRING_UP, BRING_UP_UNDO, NEXT_MEETINGS, ONLY_YOU, agendaInput, bringUpInput, canBringUp, canShareIt, everyoneSees, meetingSaid, readBroughtUp, readComing, readPutOn, readTakenBack, whenSaid,
@@ -83,8 +83,9 @@ export function useBringUp(m: BringUpHost): { can: boolean; ask: (thing: BringUp
     void ask(m, NEXT_MEETINGS, {}).then((r) => { if (live) setFound(readComing((r as { output?: unknown } | null)?.output, Date.now())); });
     return () => { live = false; };
   }, [m, on, attempt]);
-  // The menu opened with nothing to stop on; the first meeting takes the keyboard once it is there.
-  useEffect(() => {
+  // The menu opened with nothing to stop on; the first meeting takes the keyboard once it is there. Before the frame, so the
+  // menu's own care for a row that left (useKeepFocus), which would take the row above it, finds the keyboard already placed.
+  useLayoutEffect(() => {
     if (found === undefined) return;
     const menu = rows.current?.closest(".mini-menu");
     if (menu && !menu.contains(document.activeElement)) menu.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true });
