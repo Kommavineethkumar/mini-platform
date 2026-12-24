@@ -51,7 +51,7 @@ const press = (text: string) => act(() => { must(menu().find((m) => m.textConten
 it("offers only what can be done to all of them, each row saying how many", () => {
   pick("a", "b", "d");
   rightClick("b");
-  expect(words()).toEqual(["Make a stack of 3 tabs…", "Pin 3 tabs", "Copy 3 links", "Snooze 3 tabs…", "Move to Trip", "Close 3 tabs"]);
+  expect(words()).toEqual(["Make a group of 3 tabs…", "Pin 3 tabs", "Copy 3 links", "Snooze 3 tabs…", "Move to Trip", "Close 3 tabs"]);
 });
 
 it("a menu on a tab that is not picked, or with one tab picked, is about that tab alone", () => {
