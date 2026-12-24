@@ -30,9 +30,9 @@ export function CustomsNote({ c }: { c: Controller }) {
   };
   const close = () => { if (currentDraft()) c.closeCrossing(); };
   return (
-    <div class="customs-note" role="group" aria-label={`Customs note for ${where}`}
+    <div class="customs-note" role="group" aria-label={`Note for ${where}`}
       style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", flexBasis: "100%", maxWidth: 560 }}>
-      <TextArea label="Customs note: the only thing that crosses" rows={3} value={x.text} maxLength={MAX_CUSTOMS_NOTE} disabled={asking}
+      <TextArea label="Your note: the only thing that goes to the other room" rows={3} value={x.text} maxLength={MAX_CUSTOMS_NOTE} disabled={asking}
         onInput={(v) => { if (currentDraft()) c.editCrossing(v); }}
         hint={`Only your question is here, nothing this run read or wrote. Edit it freely before it goes to ${where}.`} />
       <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-15)" }}>

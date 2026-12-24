@@ -218,7 +218,7 @@ export function TasksFromList(p: TasksFromListProps) {
             </li>
           );
         })}</ul>
-        <p class="lst-hint muted">{p.sent && p.personal ? "They stay on your personal board, on this device. " : ""}{give ? "People you give a task to get the board’s usual notice. " : ""}{p.filtering ? "The board is filtered, so some of these may not show there. " : ""}There is no undo for a whole list: a task you do not want is deleted on its own page.</p>
+        <p class="lst-hint muted">{p.sent && p.personal ? "They stay on your personal board, on this device. " : ""}{give ? "People you give a task to get the board’s usual notice. " : ""}{p.filtering ? "The board is filtered, so some of these may not show there. " : ""}You can take the whole list back right after.</p>
       </div>
     </Dialog>
   );

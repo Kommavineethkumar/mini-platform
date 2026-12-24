@@ -219,8 +219,10 @@ export function verbById(verbs: readonly HitVerb[], id: string): HitVerb | undef
   return undefined;
 }
 
-/** What Return does with a file, by name, since the menu may offer its other place beside it. Null: the launcher's own word says it. */
-export function openTitle(h: Pick<CrossHit, "kind" | "ref">, installed: (appId: string) => boolean): string | null {
+/** What Return does with a file, by name, since the menu may offer its other place beside it, and with a session that is on. Null:
+ *  the launcher's own word says it. */
+export function openTitle(h: Pick<CrossHit, "kind" | "ref" | "facts">, installed: (appId: string) => boolean, now = Date.now()): string | null {
+  if (h.kind === "live") return h.facts?.on && now < h.facts.on.until ? "Join the session" : null;
   if (h.kind === "folder") return "Open in Files";
   if (h.kind === "recent") return "Open in the Editor";
   return h.kind === "file" ? (hitTarget({ ...h, id: "", title: "", appId: FILES_APP }, installed)?.appId === EDITOR_APP ? "Open in the Editor" : "Show in Files") : null;

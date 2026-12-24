@@ -48,7 +48,7 @@ const VIA: Record<Offer["via"], string> = { builtin: "Mini already does this", l
 const LAB_ON: Record<LabRef["id"], HoleMenu | string> = {
   xray: "site",
   downloads: "downloads",
-  lookagain: "Look again is on: pages you visit are kept on this device, and the address bar says when one has changed.",
+  lookagain: "“What changed on a page” is on: pages you visit are kept on this device, and the address bar says when one has changed.",
   gathered: "Gathered highlights is on: open an article in Reader and select a passage to mark it.",
   rewrite: "Rewrite for me is in Reader: open an article and press Reader mode.",
 };

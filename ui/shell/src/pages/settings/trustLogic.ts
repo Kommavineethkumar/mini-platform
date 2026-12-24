@@ -674,7 +674,7 @@ export function renewRefusal(e: unknown): string | undefined {
   const reason = reasonOf(e);
   if (reason === "gone") return RENEW_GONE;
   if (reason === "confirm_mismatch") return lineRefusal(e);
-  if (reason === "renew_by_proposal") return "The earned leash widened this line, so it renews only when you accept a new proposal.";
+  if (reason === "renew_by_proposal") return "This line was given more room, so it renews only when you accept a new proposal.";
   if (reason === "use_restore") return "This line was struck and can still be restored. Use Restore instead.";
   if (reason === "not_renewable") return "This line can't be renewed here.";
   if (reason === "bad_expiry") return "That end is too long for this line.";

@@ -82,13 +82,15 @@ const NOT_FOR_APPS: readonly RegExp[] = [
  * The actions a generated app may read from, out of what the host lists: they change nothing (`sideEffect: "none"`),
  * answer without a view open (`handler: "worker"`), are a real app's (not a started MCP server's tool, not Builder's
  * own), and are neither another surface's plumbing (`SURFACE_ID`) nor closed to other apps (`NOT_FOR_APPS`). An app made
- * before that already reads one left out here keeps it (`useProblems`, `before`).
+ * before that already reads one left out here keeps it (`useProblems`, `before`). `self` is the id of the app that is being changed.
  */
-export function readCatalog(listed: readonly ListedAction[] | undefined): CatalogAction[] {
+export function readCatalog(listed: readonly ListedAction[] | undefined, self?: string): CatalogAction[] {
   const out: CatalogAction[] = [];
   const seen = new Set<string>();
   for (const a of listed ?? []) {
     if (!a || typeof a.id !== "string" || !actionIdOk(a.id) || seen.has(a.id)) continue;
+    // The app itself, once it is added to Mini: it reads its own records with mini.table.
+    if (self && a.id.startsWith(`${self}.`)) continue;
     if (a.sideEffect !== "none" || a.handler !== "worker") continue;
     if (/^(?:mcp|builder)\./.test(a.id) || SURFACE_ID.test(a.id)) continue;
     if (NOT_FOR_APPS.some((re) => re.test(a.description ?? ""))) continue;
@@ -112,12 +114,12 @@ export function readCatalog(listed: readonly ListedAction[] | undefined): Catalo
  * planner reads both; with `matchingOnly` (a change to an app) it gets none, so most changes carry no list. Empty when
  * there is nothing to offer, so nothing is added.
  */
-export function catalogText(catalog: readonly CatalogAction[] | undefined, ask: string, matchingOnly = false): string {
+export function catalogText(catalog: readonly CatalogAction[] | undefined, ask: string, matchingOnly = false, briefed = true): string {
   if (!catalog || catalog.length === 0) return "";
   const about = rankFor(catalog, ask);
   const ranked = about.length || matchingOnly ? about : frontDoors(catalog, CATALOG_FRONT_DOORS);
   const lines: string[] = [];
-  let used = bytes(CATALOG_INTRO) + bytes(CATALOG_OUTRO) + 1;
+  let used = bytes(CATALOG_INTRO) + bytes(CATALOG_OUTRO) + bytes(CATALOG_BRIEF) + 2;
   for (const a of ranked) {
     if (lines.length >= CATALOG_MAX_ACTIONS) break;
     const line = catalogLine(a);
@@ -125,7 +127,7 @@ export function catalogText(catalog: readonly CatalogAction[] | undefined, ask: 
     used += bytes(line) + 1;
     lines.push(line);
   }
-  return lines.length === 0 ? "" : `${CATALOG_INTRO}\n${lines.join("\n")}\n${CATALOG_OUTRO}`;
+  return lines.length === 0 ? "" : `${CATALOG_INTRO}\n${lines.join("\n")}\n${CATALOG_OUTRO}${briefed ? `\n${CATALOG_BRIEF}` : ""}`;
 }
 
 const CATALOG_INTRO =
@@ -133,8 +135,9 @@ const CATALOG_INTRO =
 const CATALOG_OUTRO = [
   'How it is called: const out = await mini.use("<id>", { ...input }); the id is written as plain text in quotes, never built from variables. It only reads; nothing here can change another app.',
   "It asks Mini each time, so call it when the app opens or from a Refresh button, inside try/catch. When it fails (the person said no, or the other app is not installed), show the empty state with one line saying what would show there. Builder's preview answers with a sample answer the page brings for the id; the app itself never invents data.",
-  "In the brief's MINI line write each id used, the input sent and the fields read from the answer.",
 ].join("\n");
+/** Only a planner writes a brief. */
+const CATALOG_BRIEF = "In the brief's MINI line write each id used, the input sent and the fields read from the answer.";
 
 function catalogLine(a: CatalogAction): string {
   const about = a.about && a.about.toLowerCase() !== a.title.toLowerCase() ? ` ${a.about}.` : "";

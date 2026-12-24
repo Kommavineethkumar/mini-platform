@@ -35,6 +35,7 @@
 mod accounts;
 mod agentcmd;
 mod appdev;
+mod appdev_advice;
 mod appdev_build;
 mod appdev_source;
 mod appdev_watch;
@@ -108,9 +109,11 @@ const USAGE: &str = "Usage:
                                                      fine), --without-undo goes on when the restore is too large to take back
   mini restore --undo [--profile DIR]                take back the last restore (within 30 days; later changes stay)
   mini app install <file.minipkg> [--scope user|workspace|project] [--yes] [--sha256 HASH]
-  mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST-APP-ID] [--point ID] [--surfaces widget,status] [--script]
+  mini app new <name> [--kind app|plugin|service|pack|extension] [--start list] [--for HOST-APP-ID] [--point ID] [--surfaces widget,status] [--script]
                       [--pack-type language|theme|skills] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR] [--sdk DIR]
-                                                     scaffold a new app, add-on (plugin), service, pack or browser extension
+                                                     scaffold a new app, add-on (plugin), service, pack or browser extension.
+                                                     --start list: a list to add to, search, edit and tick off, with a widget
+                                                     and launcher commands, to change into your own app
   mini app check [<folder>|<file.minipkg>] [--json] check a package the way an install would (same errors); exit 1 on error
   mini app schema [--out FILE|-]                     write the manifest JSON Schema (default manifest.schema.json) for editors
   mini app pack <built-folder> [--out FILE]          zip a built app into a .minipkg
@@ -1082,6 +1085,7 @@ fn app_new(mut p: lexopt::Parser) -> Result<()> {
             Long("pack-type") => spec.pack_type = Some(p.value()?.string()?),
             Long("script") => spec.script = true,
             Long("stack") => spec.stack = Some(p.value()?.string()?),
+            Long("start") => spec.start = Some(p.value()?.string()?),
             Long("sdk") => spec.sdk = Some(p.value()?.into()),
             Value(v) if !named => {
                 spec.name = v.string()?;
@@ -1091,13 +1095,13 @@ fn app_new(mut p: lexopt::Parser) -> Result<()> {
         }
     }
     if !named {
-        bail!("missing <name>\n\nusage: mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST-APP-ID] [--surfaces widget,status] [--script] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR] [--sdk DIR]");
+        bail!("missing <name>\n\nusage: mini app new <name> [--kind app|plugin|service|pack|extension] [--start list] [--for HOST-APP-ID] [--surfaces widget,status] [--script] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR] [--sdk DIR]");
     }
     let kind = spec.kind.unwrap_or(mini_contract::AppKind::App);
     let (target, files) = appdev::scaffold(&spec, &dir)?;
     let next = match kind {
         _ if spec.script => "Next: edit worker.js, then `mini app check <folder>` and `mini app pack <folder>`. There is nothing to install or build.",
-        _ if spec.sdk.is_some() => "Next, in that folder: `npm install`, `npm run build`, `mini app check .`, then `mini app pack dist` and `mini app install <file>`.",
+        _ if spec.sdk.is_some() => "Next, in that folder: `npm install`, `npm test`, `npm run build`, `mini app check .`, then `mini app pack dist` and `mini app install <file>`.",
         mini_contract::AppKind::Pack | mini_contract::AppKind::Extension => "Next: `mini app check <folder>`, build it (`pnpm build` inside a Mini checkout) and `mini app pack <folder holding manifest.json>`.",
         _ => "Next: `mini app check <folder>`, build it, then `mini app pack <folder holding manifest.json>` and `mini app install <file>`.",
     };
@@ -1274,7 +1278,7 @@ mod tests {
         };
         APP_SKILL
             .lines()
-            .filter(|l| !l.contains("pnpm"))
+            .filter(|l| !l.contains("pnpm") && !l.contains("node tools/")) // other programs, with flags of their own
             .flat_map(flags)
             .collect()
     }

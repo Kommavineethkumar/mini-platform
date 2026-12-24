@@ -60,6 +60,7 @@ const collab = {
       get: (id: string) => entries.get(id), entries: () => [...entries.values()],
       update: async (id: string, value: Held) => { guard(id, value); write(need(at.self).id, id, value); },
       remove: async (id: string) => { guard(id); entries.delete(id); for (const l of [...listeners]) l(); },
+      batch: async (ops: { op: "del"; id: string }[]) => { for (const o of ops) { guard(o.id); entries.delete(o.id); } for (const l of [...listeners]) l(); },
       subscribe: (ev: string, cb: () => void) => { if (ev === "change") listeners.add(cb); return () => { listeners.delete(cb); }; },
       close: () => {},
     };
@@ -90,7 +91,7 @@ const toScope = async (s: CollabScope) => { await act(async () => { scope = s; f
 
 beforeEach(async () => {
   posted.length = 0; names.length = 0; handlers.clear(); entries = new Map(); listeners = new Set(); scopeListeners = new Set(); infoListeners = new Set();
-  scope = scopeOf(); info = NO_SHARED_INFO; shown = null; link = undefined; offline = false; laterSide.value = "mine"; collab.room.mockClear(); shared.discuss.mockClear();
+  scope = scopeOf(); info = NO_SHARED_INFO; shown = null; link = undefined; offline = false; laterSide.value = "mine"; collab.room.mockClear(); shared.discuss.mockClear(); shared.handOver.mockClear();
   install("collab", collab); install("shared", shared);
   await init(); await boot({ wipePrivate: false });
   await dispatch(...tabs.peek().tabs.map((t) => ({ type: "close", id: t.id }) as const));
@@ -212,6 +213,38 @@ describe("a page a teammate added", () => {
     expect(names).toEqual(["Tide tables"]);
   });
 
+  it("is sent to a teammate from the menu: straight from the list, and through the dialog when it is not on it", async () => {
+    await open("u", { url: "https://tides.example/tables" });
+    await item("menu:sendPage");
+    expect(dialog()).toBeNull();
+    expect(shown).toEqual({ key: "p:tide", title: "Tide tables" });
+    expect(shared.handOver).toHaveBeenCalledTimes(1);
+    expect(shared.discuss).not.toHaveBeenCalled();
+
+    await open("n", { url: "https://names.example/list?token=abc", title: "Names we like" });
+    expect(shown).toBeNull();
+    await item("menu:sendPage");
+    // Nothing has gone yet, and the dialog says that everyone will see it.
+    expect(entries.size).toBe(1);
+    expect(dialog()?.textContent).toContain("which everyone in");
+    await press("Add and pick who", need(dialog()));
+    expect(dialog()).toBeNull();
+    expect(entries.size).toBe(2);
+    expect(shown).toMatchObject({ title: "Names we like" });
+    expect(JSON.stringify(inRoom())).not.toContain("abc");
+    expect(shared.handOver).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not ask who to send to when the page did not go on the list", async () => {
+    await open("n", { url: "https://names.example/list", title: "Names we like" });
+    await item("menu:sendPage");
+    offline = true;
+    await press("Add and pick who", need(dialog()));
+    expect(dialog()?.textContent).toContain("That page was not added.");
+    expect(shared.handOver).not.toHaveBeenCalled();
+    expect(shown).toBeNull();
+  });
+
   it("opens from a teammate's link in a tab of its own, and says when it is gone", async () => {
     await act(async () => { link?.("p:tide"); await wait(); });
     expect(activeTab.value?.url).toBe("https://tides.example/tables");
@@ -273,6 +306,14 @@ describe("the list", () => {
     expect(entries.has("p:tide")).toBe(false);
   });
 
+  it("goes for good when two people had added it at the same moment", async () => {
+    write("u_asha", "p:mine", bens({ at: 4, by: people.asha }));
+    write("u_ben", "p:tide", bens({ at: 5 }));
+    write("u_ben", "p:rest", bens({ at: 6, url: "https://rest.example/", title: "Rest" }));
+    await show();
+    await press("More for Tide tables"); await press("Remove for everyone");
+    expect([...entries.keys()]).toEqual(["p:rest"]);
+  });
   it("lets the person change their own title and reason", async () => {
     write("u_asha", "p:mine", bens({ url: "https://mine.example/", title: "Mine", by: people.asha }));
     await show();
@@ -314,7 +355,6 @@ describe("a passage on a page", () => {
   const words = "High water is at noon on Friday";
   const bensWords = (over: object = {}): TeamPassage => ({ v: 1, quote: words, say: "Leave by ten", at: Date.now(), by: people.ben, ...over });
   const mark = async (id: string, text = words) => { await act(async () => { await askTeamPassage(id, text); await wait(); }); };
-  const passages = () => [...entries].filter(([id]) => id.startsWith("q:")).map(([, e]) => e.value);
   // What was seen stays known from one test to the next, so each test has passages of its own.
   beforeEach(() => { went.mockClear(); });
 

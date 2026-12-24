@@ -9,6 +9,9 @@ import type { Person } from "./model";
  */
 export type CardTask = { t: "task"; card: string; title: string; by: Person; at: number } & ({ state: "making" } | { state: "made"; task: string });
 
+/** One that is made, so there is a task to ask the Board about. */
+export type MadeCardTask = Extract<CardTask, { state: "made" }>;
+
 export const CARD_TASK_PREFIX = "task:";
 export const cardTaskId = (card: string): string => `${CARD_TASK_PREFIX}${card}`;
 /** The longest title the Board takes. */

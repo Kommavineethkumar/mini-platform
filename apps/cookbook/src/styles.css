@@ -121,6 +121,13 @@ body { background: var(--ground); color: var(--ink); }
 .meal-cooks { display: inline-flex; align-items: center; align-self: center; gap: var(--sp-15); color: var(--ink2); font-size: var(--fs-sm); }
 .meal-cooks[data-mine] { color: var(--ink); font-weight: var(--fw-semibold); }
 .meal-eats { align-self: center; color: var(--ink2); font-size: var(--fs-sm); }
+/* Someone does not eat something in it. */
+.meal-not, .not-for li { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ink2); font-size: var(--fs-sm); }
+.meal-not { align-self: center; }
+.meal-not > svg, .not-for svg { flex: none; }
+.not-for { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); }
+.eaters { display: grid; gap: var(--sp-2); }
+.eaters li { overflow-wrap: anywhere; }
 .faces { display: inline-flex; gap: var(--sp-05); }
 
 /* ---------------------------------------------------------------- planning */

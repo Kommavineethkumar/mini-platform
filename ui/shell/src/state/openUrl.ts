@@ -5,14 +5,14 @@ import type { Context } from "@mini/types";
 import { activeContext, appById, contexts, launchable, openView, refreshContexts, toast, type OpenRequest } from "./store";
 import { surfaceAppFor } from "./layoutModeModel";
 import { safeUrl } from "./quicklinks";
-import { LINK_NOT_YOURS, itemLinkContext, linkContext, looksLikeMiniLink, parseOpenLink, type LinkOrigin, type LinkPlace } from "./openLink";
+import { LINK_NOT_YOURS, itemLinkContext, linkContext, looksLikeMiniLink, parseOpenLink, placeParams, type LinkOrigin, type LinkPlace } from "./openLink";
 import { openShared } from "./sharedItems";
 
 /**
  * Follow a Mini deep link: open (or focus) the view it names and hand it the link's params. A link Mini cannot use
  * opens nothing and says why. A link that names no workspace opens in the one the person is in. One that names a
  * workspace opens there (the store switches to it first, as for any `openView` with a context), and only when the
- * person is in that workspace. False when the link was refused as read; a link for a workspace is answered once the
+ * person is in that workspace; a link a teammate's Mini wrote opens in the person's own copy of it. False when the link was refused as read; a link for a workspace is answered once the
  * person's workspaces are known. `from` says how the text reached the shell: a link the operating system handed over
  * (`outside`) opens only a view that opted in, one the person pasted or picked in Mini (`inside`, the default) any view. A
  * link to a shared item opens it the way a teammate's item always opens (`openShared`): the app gets the key and nothing else.
@@ -27,7 +27,7 @@ export function openLink(text: string, from: LinkOrigin = "inside"): boolean {
     return true;
   }
   const req: OpenRequest = { appId: link.appId, viewId: link.viewId, ...(Object.keys(link.params).length ? { params: link.params } : {}) };
-  if (link.place) void openAt(link.place, linkContext, (context) => { openView({ ...req, context }); }); else openView(req);
+  if (link.place) void openAt(link.place, linkContext, (context) => { openView({ ...req, params: placeParams(link.appId, link.params, context), context }); }); else openView(req);
   return true;
 }
 
