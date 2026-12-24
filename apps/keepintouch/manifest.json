@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.keepintouch",
   "name": "Keep in touch",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2593,7 +2593,7 @@
     {
       "id": "keepintouch.home.v1",
       "title": "Read the Keep in touch home screen",
-      "description": "What the app's own screen shows: the dates of the next 30 days and everyone by name. To answer a question use keepintouch.coming.v1 or keepintouch.people.search.v1. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.",
+      "description": "What the app's own screen shows: the dates of the next 30 days, the birthdays that just passed, and everyone by name. To answer a question use keepintouch.coming.v1 or keepintouch.people.search.v1. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.",
       "input": {
         "type": "object",
         "properties": {}
@@ -2659,6 +2659,45 @@
                 "date",
                 "days",
                 "text"
+              ]
+            }
+          },
+          "passed": {
+            "type": "array",
+            "description": "Birthdays of the last 7 days with no talk noted since, the newest first",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "The person's id"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "“Ravi's birthday”"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "The day it was, YYYY-MM-DD"
+                },
+                "when": {
+                  "type": "string",
+                  "description": "“3 days ago”"
+                },
+                "years": {
+                  "type": "string",
+                  "description": "“turned 40”, when the year is known"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "title",
+                "date",
+                "when"
               ]
             }
           },
@@ -2756,6 +2795,7 @@
           "today",
           "summary",
           "coming",
+          "passed",
           "people",
           "circles",
           "deleted"

@@ -1,7 +1,7 @@
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import {
-  changeEntry, CHORES_MAX, compareRows, findByName, lastSentence, markDone, nameTaken, newChore, parseNote, parsePast, problem, putOffTo, readChore, reminderText, removeEntry, rowOf, summaryText, withFields,
+  changeEntry, CHORES_MAX, compareRows, findByName, lastSentence, markDone, nameTaken, newChore, parseLater, parseNote, parsePast, problem, putOffTo, readChore, reminderText, removeEntry, rowOf, summaryText, withFields,
   type Chore, type ChoreFields, type ChoreRow, type PutOffBy,
 } from "./core";
 import { dateText, daysBetween, isDay, localDay } from "./days";
@@ -181,10 +181,9 @@ export default defineWorker<Actions>({
   async "chores.putoff.v1"(input, ctx) {
     const day = today(), { by, to, clear } = input ?? {};
     if (!clear && to === undefined && !["few-days", "week", "month"].includes(by ?? "")) throw problem("Say how long to put it off: a few days, a week or a month, or give a date.");
-    if (!clear && to !== undefined && (!isDay(to) || to <= day)) throw problem("Give a day after today to put it off to.");
     const { before, after } = await change(ctx, await idOf(ctx, input ?? {}), (c) => {
       const { putOff: _was, ...rest } = c;
-      return clear ? (c.putOff ? rest : c) : { ...rest, putOff: { to: to ?? putOffTo(rowOf(c, day), by as PutOffBy, day), from: c.log[c.log.length - 1] ?? null } };
+      return clear ? (c.putOff ? rest : c) : { ...rest, putOff: { to: to !== undefined ? parseLater(c, to, day) : putOffTo(rowOf(c, day), by as PutOffBy, day), from: c.log[c.log.length - 1] ?? null } };
     });
     const was = rowOf(before, day), id = after.id;
     return { chore: rowOf(after, day), undo: { action: "chores.putoff.v1", input: was.putOff && was.due ? { id, to: was.due } : { id, clear: true }, title: `Bring “${after.name}” back to its date` } };
