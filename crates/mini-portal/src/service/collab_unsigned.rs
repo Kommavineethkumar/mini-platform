@@ -6,7 +6,7 @@
 //! votes are shown: [`reveal`] then numbers them again, so every open copy reads them as new changes.
 
 use super::{CollabEntryRow, CollabRoomKey, RoomPath, Tx};
-use mini_contract::MiniResult;
+use mini_contract::{app_ids, MiniResult};
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -17,7 +17,7 @@ const RULES: &str = "rules";
 const PLACE: &str = "place:";
 
 pub fn is_room(p: &RoomPath) -> bool {
-    p.app_id == "dev.mini.creative"
+    p.app_id == app_ids::CREATIVE
 }
 
 /// A card with no name on it.
