@@ -32,7 +32,7 @@ html[data-in-shell="true"] .page-h p { margin-top: 0; }
 .card-h p { margin-top: var(--sp-05); font-size: var(--fs-sm); text-wrap: pretty; }
 .note { font-size: var(--fs-sm); text-wrap: pretty; }
 /* Technical details: Processes and Health folded into one card, closed at rest. The cards inside drop their own frame. */
-.sm .sm-disc { background: var(--c-card-c, var(--raised)); border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); min-width: 0; }
+.sm .sm-disc { background: var(--c-card-c, var(--raised)); border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, var(--card-shadow)); min-width: 0; }
 .sm .sm-disc > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); font-weight: var(--fw-medium); color: var(--ink); border-radius: var(--c-card-r, var(--r-lg)); }
 .sm .sm-disc > summary::-webkit-details-marker { display: none; }
 .sm .sm-disc > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
@@ -126,7 +126,7 @@ html[data-in-shell="true"] .page-h p { margin-top: 0; }
 
 /* compact (sidebar panel) */
 body.compact-view { background: var(--side); }
-.sm.compact { margin: var(--sp-2) var(--sp-25); padding: var(--sp-25) var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-15); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); }
+.sm.compact { margin: var(--sp-2) var(--sp-25); padding: var(--sp-25) var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-15); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .c-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 32px; min-width: 0; }
 .c-row .spark { max-width: 45%; height: auto; flex-shrink: 1; }
 .c-v { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: 1.2; }

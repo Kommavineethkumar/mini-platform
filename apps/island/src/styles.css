@@ -95,7 +95,7 @@ body { background: transparent; }
   height: 30px;
   border-radius: var(--c-card-r, 15px);
   background: var(--c-card-c, var(--raised));
-  border: 1px solid var(--hair2);
+  border: 1px solid transparent;
   box-shadow: var(--c-card-sh, var(--pill-shadow));
   min-width: 0;
   /* The shell may give the pill less room than it asked for (a narrow window): it then fits that box and its title ends
@@ -153,7 +153,7 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
   overflow: auto;
   border-radius: var(--c-pop-r, var(--c-card-r, var(--r-xl)));
   background: var(--pop, var(--raised));
-  border: 1px solid var(--hair2);
+  border: 1px solid transparent;
   box-shadow: var(--c-pop-sh, var(--pop-shadow));
   padding: 6px;
   display: flex;
@@ -227,3 +227,6 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
   .vi-btn { border: 1px solid ButtonText; }
   .vi-btn[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }
+/* With more contrast asked for, a floating surface keeps a drawn edge round its shadow. */
+:root[data-contrast="more"] .card { border-color: var(--hair3); }
+@media (prefers-contrast: more) { .card { border-color: var(--hair3); } }

@@ -96,7 +96,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   gap: var(--sp-3);
   min-width: 0;
 }
-.voice .vcard.live { box-shadow: 0 0 0 1px var(--hair2); }
+.voice .vcard.live { box-shadow: var(--c-card-sh, var(--card-lift)); }
 .voice .vcard.err { background: var(--danger-wash); box-shadow: inset 0 0 0 1px var(--hair); }
 .voice .vcard.setup { padding: var(--sp-15) var(--sp-3) var(--sp-4); }
 .voice .title { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: -.01em; color: var(--ink); }
@@ -143,7 +143,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   transition: transform var(--t-press) var(--ease);
 }
 /* At rest it is what the person came to do, so it wears the primary button's fill. */
-.voice .orb.idle { background: var(--accent-fill); color: var(--on-accent); box-shadow: inset 0 0 0 1px var(--hair); }
+.voice .orb.idle { background: var(--fill-sheen), var(--accent-fill); color: var(--on-accent); box-shadow: var(--fill-shadow); }
 .voice .orb:is(.idle, .on, .ink):hover { filter: brightness(1.07); }
 .voice .orb:is(.busy, .muted):hover { background: var(--sel-strong); }
 .voice button.orb:active { transform: scale(var(--press-scale)); }
@@ -288,9 +288,9 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 @media (prefers-reduced-motion: reduce) { .voice .pack-bar > i { transition: none; } }
 .voice .pack-notice { font-size: var(--fs-meta); }
 
-/* Under a look a card's rest edge and its hover edge both resolve to the look's one card shadow, so the hover vanished; the hover edge is a stronger hairline again. */
+/* Under a look a card's rest edge and its hover edge both resolve to the look's one card shadow, so the hover vanished; the hover is the kit's own lift again. */
 @media not ((forced-colors: active) or (prefers-contrast: more)) {
-  :where(:root[data-look]:not([data-contrast="more"])) .voice .history li:hover { box-shadow: 0 0 0 1px var(--hair2), 0 1px 2px 0 var(--hair); } /* style-ok: the hover hairline, one step darker than the look's one card shadow that rest and hover would otherwise share */
+  :where(:root[data-look]:not([data-contrast="more"])) .voice .history li:hover { box-shadow: var(--card-lift); }
 }
 /* With more contrast asked for, the level meter is drawn whole: no fade at its older end. */
 :root[data-contrast="more"] .voice .bars { -webkit-mask-image: none; mask-image: none; }
