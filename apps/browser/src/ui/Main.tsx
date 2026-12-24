@@ -1986,14 +1986,6 @@ export function Main() {
           {tab && pdfInTab(tab) && <MenuItem icon="reader" onClick={() => { setMenu(null); openPdfInReader(tab.id); }}>{OPEN_PDF_LABEL}</MenuItem>}
           {tab && canTranslate && <MenuItem icon="globe" onClick={() => { setMenu(null); void translateTab(tab.id); }}>Translate page</MenuItem>}
           {tab && !rd && <DarkPageItem tab={tab} onDone={() => setMenu(null)} />}
-          <MenuItem icon="link" disabled={!menu.pageSource} onClick={() => {
-            setMenu(null);
-            const source = menu.pageSource;
-            if (!source) return;
-            const current = () => moreAddressCurrent(source);
-            if (!current()) { quietToast("The page or workspace changed. Reopen More to copy the current address."); return; }
-            void copyAndToast(source.url, "Link copied", "Couldn't copy the link", current);
-          }}>Copy link</MenuItem>
           {!standalone && menu.pageSource && shareData(tab) && <MenuItem icon="send" shortcut={formatShortcut(SEND_PAGE_KEY)} onClick={() => { setMenu(null); if (menu.pageSource) void sharePage(menu.pageSource); }}>{SEND_TO}</MenuItem>}
           {web && !tab?.private && (toRead
             ? <MenuItem icon="check" onClick={() => { setMenu(null); void markTabRead(tab); }}>Mark as read</MenuItem>
@@ -2005,6 +1997,15 @@ export function Main() {
             <MenuItem icon="history" shortcut={formatShortcut("Mod+Shift+T")} disabled={closedCount.value === 0} onClick={() => { setMenu(null); runCommand("browser.reopenClosedTab"); }}>Reopen closed tab</MenuItem>
             <MenuItem icon="reader" shortcut={formatShortcut("Mod+Shift+R")} disabled={!web} onClick={() => { setMenu(null); void toggleReader(); }}>{rd ? "Leave reader mode" : "Reader mode"}</MenuItem>
             <MenuItem icon="search" shortcut={formatShortcut("Mod+Alt+F")} onClick={openFindInTabs}>Find in all tabs…</MenuItem>
+            {/* Its place at rest went to Send to…; the address field's and a tab's own menu have it at once. */}
+            <MenuItem icon="link" disabled={!menu.pageSource} onClick={() => {
+              setMenu(null);
+              const source = menu.pageSource;
+              if (!source) return;
+              const current = () => moreAddressCurrent(source);
+              if (!current()) { quietToast("The page or workspace changed. Reopen More to copy the current address."); return; }
+              void copyAndToast(source.url, "Link copied", "Couldn't copy the link", current);
+            }}>Copy link</MenuItem>
             {/* One print entry, shown only where the page's engine says it can (printPage.ts): the built-in engine opens the print dialog, an engine pack saves a PDF. Hidden, not greyed, everywhere else. */}
             {canSavePdf(engInfo, tab, info) && <MenuItem icon="doc" shortcut={formatShortcut("Mod+P")} onClick={() => { setMenu(null); runCommand("browser.savePdf"); }}>{printLabel(engInfo)}</MenuItem>}
             <MenuItem icon="user" shortcut={formatShortcut("Mod+Alt+P")} onClick={() => openAtBar("identity", ".br-bar .id-chip", 300)}>Profile…</MenuItem>
