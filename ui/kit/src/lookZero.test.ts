@@ -319,6 +319,13 @@ const ADDED_RULES: readonly string[] = [
   '@media (pointer: coarse){:root:not([data-pointer="fine"]){--field-mono-fs: var(--field-fs);}}',
   ':root[data-pointer="coarse"] .mi:not(.mini-opt, .mi-stack) > .t{display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;white-space: normal;line-height: var(--lh-tight);overflow-wrap: anywhere;}',
   ".mini-dialog, .mini-sheet{overflow: clip;}",
+  // Under a finger a checkbox is level with its label's first line, a menu row has no key hint and a stepped number keeps its room; a dialog with no body leaves none (tokens.css, controls.css).
+  ".mini-num[data-steppers]{min-width: calc(var(--hit-sm) * 2 + var(--sp-10));}",
+  ':root[data-pointer="coarse"] .mi > .mi-k[aria-hidden="true"]{display: none;}',
+  ".mini-dialog > .db:empty{display: none;}",
+  ".mini-dialog > .dh:has(+ .db:empty){padding-bottom: var(--sp-4);}",
+  ':root[data-pointer="coarse"] :is(.mini-check, .mini-radio){align-items: flex-start !important;padding-block: max(0px, (var(--hit-sm) - 1lh) / 2);box-sizing: border-box;}',
+  ':root[data-pointer="coarse"] :is(.mini-check, .mini-radio) > .box{margin-top: round((1lh - 20px) / 2, 1px) !important;}',
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

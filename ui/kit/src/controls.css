@@ -102,6 +102,8 @@ textarea.inp::-webkit-resizer {
 .mini-num[data-steppers] > .inp { padding-right: calc(var(--hit-sm) * 2 + var(--sp-1)); }
 .mini-num[data-steppers][data-unit] > .inp { padding-right: calc(var(--hit-sm) * 2 + var(--sp-1) + 3ch); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
 .mini-num[data-steppers] .mini-num-unit { right: calc(var(--hit-sm) * 2 + var(--sp-1)); }
+/* Two steps are 80 px wide under a finger: a field asked to be narrow still shows its number. */
+.mini-num[data-steppers] { min-width: calc(var(--hit-sm) * 2 + var(--sp-10)); }
 .mini-num-steps { position: absolute; right: 3px; top: 0; bottom: 0; display: flex; align-items: center; gap: 1px; }
 .mini-num-steps button { width: var(--hit-sm); height: var(--hit-sm); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; cursor: default; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .mini-num-steps button:hover:not(:disabled) { background: var(--hover); color: var(--ink); }

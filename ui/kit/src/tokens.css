@@ -740,6 +740,8 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mi .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* A finger has no tooltip to read a cut label with, so there it takes a second line. */
 :root[data-pointer="coarse"] .mi:not(.mini-opt, .mi-stack) > .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; line-height: var(--lh-tight); overflow-wrap: anywhere; }
+/* Nor has it keys to press: the shortcut leaves its room to the label (a time or a count at the end stays). */
+:root[data-pointer="coarse"] .mi > .mi-k[aria-hidden="true"] { display: none; }
 .mi .mi-ic { display: flex; width: 14px; flex: none; color: var(--muted); justify-content: center; }
 .mi .mi-sub { color: var(--muted); font-size: var(--fs-sm); margin-left: 6px; }
 /* A sub that is a sentence ("Hide private details while you share your screen") sits on its own line under the title, whole:
@@ -809,6 +811,9 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-sheet .db[data-more-top][data-more-bottom] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); } /* style-ok: #000 is mask alpha, not a colour */
 .mini-sheet .db { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 14px; }
 
+/* A dialog that says it all in its title and the line under it has no body to leave room for. */
+.mini-dialog > .db:empty { display: none; }
+.mini-dialog > .dh:has(+ .db:empty) { padding-bottom: var(--sp-4); }
 /* Only the body scrolls. A hidden overflow can still be scrolled by focus or by script, and then the whole sheet slid up by its head's height and
    left a white band under its buttons; a clipped one cannot. */
 .mini-dialog, .mini-sheet { overflow: clip; }
@@ -1045,6 +1050,9 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 :root[data-pointer="coarse"] .mini-switch::before { content: ""; position: absolute; inset: -13px -8px; }
 :root[data-pointer="coarse"] :is(.mini-check, .mini-radio) { min-height: var(--hit-sm); align-items: center !important; }
 :root[data-pointer="coarse"] :is(.mini-check, .mini-radio) > .box { width: 20px !important; height: 20px !important; margin-top: 0 !important; }
+/* The box is level with the first line of a long label, not with the middle of the block; a label of one line is centred in its target as before. */
+:root[data-pointer="coarse"] :is(.mini-check, .mini-radio) { align-items: flex-start !important; padding-block: max(0px, (var(--hit-sm) - 1lh) / 2); box-sizing: border-box; }
+:root[data-pointer="coarse"] :is(.mini-check, .mini-radio) > .box { margin-top: round((1lh - 20px) / 2, 1px) !important; }
 
 /* ---------------------------------------------------------------- small screens and the keyboard: dialogs and sheets never clip
    Phones and narrow windows: a dialog keeps a 12 px margin and fits the visible height above the notch, the home indicator
