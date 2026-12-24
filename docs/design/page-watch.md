@@ -133,7 +133,7 @@ another app sees and changes **only the watches it made**. The owner is the host
 | `browser.watch.restore.v1` | `{watch, checks?}` | `{restored}`. Undo of a removal. The person's alone |
 | `browser.watch.list.v1` | `{id?, url?, ref?}` | `{watches}`, those with a problem first |
 | `browser.watch.state.v1` | `{ref?}` | `{watches}`: id, ref, status, every, lastAt, lastOkAt, matchedAt and the problem's code, with nothing of the page. For an app that follows its own watches in the background: `list`, `results` and `events` hold the person's private content, so Mini asks them each time another app calls one (`reads: "sealed"`). What changed comes with `call` |
-| `browser.watch.choices.v1` | `{}` | `{watches}`: id, title, url, setBy, looksFor, once and changedAt of those that are on or paused, to choose one in Recipes. Only for the person and Recipes' own screen |
+| `browser.watch.choices.v1` | `{words?}` | `{watches}`: id, title, url, setBy, looksFor, once and changedAt of those that are on or paused, to choose one in Recipes. With `words` also `last`, what each said when it last had news. Only for the person and Recipes' own screen |
 | `browser.watch.check.v1` | `{id}` | `{watch, check}`. Looks now; a match is told as usual |
 | `browser.watch.results.v1` | `{id, limit?}` | `{watch, checks, prices?}`, checks newest first; `prices` is how a watched price has moved, oldest first |
 | `browser.watch.events.v1` | `{after?, limit?, kind?}` | `{events, next, more}`, oldest first |
@@ -347,6 +347,7 @@ that it can tell the person only inside its own window, with the way to turn the
 | What is said about a page that can't be checked | `trouble` from `core/trouble.ts`: its words in the row (`lineOf`), its one `fix` on the row's button (`fixOf` in `ui/WatchedPages.tsx`) |
 | One summary a day, or at once | "When Mini tells you" in More options, in the line under that heading before it is opened, and "Tell me right away" in the row's menu. Certain words, a price or stock are one moment the person waits for, so the form starts with right away; "anything new" starts with the summary |
 | A log in Tables or Notes | The row's own menu, after Edit: Keep a log, which opens `ui/WatchLog.tsx` in a dialog. Undo of a removal brings the log back too |
+| Something else done by itself | The row's own menu: When it changes, do…, where Recipes is installed ([recipes-page-change.md](recipes-page-change.md#ready-made-ones)) |
 | A table kept up to date | Its row opens `ui/WatchTable.tsx` where another opens the form |
 | A page behind a sign-in | "Use my sign-in…", where the form says that the page needs one, and in More options for a page in a tab. It opens a form of its own, and its rows stand last in the list, under "With your sign-in" ([watch-signed-in.md](watch-signed-in.md)) |
 | Offers to watch, on or off | The menu for all pages, beside "Watch a page": Offer to watch pages ([watch-offers.md](watch-offers.md)) |

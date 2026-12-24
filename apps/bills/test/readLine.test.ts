@@ -25,6 +25,33 @@ describe("a bill in one line", () => {
     ["Rent 900 on 2027-02-01", { name: "Rent", amount: 900, howOften: "1 month", next: "2027-02-01" }],
   ])("%s", (line, want) => { expect(bill(line)).toEqual(want); });
 
+  it.each([
+    ["Car insurance 600 a year in march", { name: "Car insurance", amount: 600, howOften: "1 year", next: "2027-03-01" }],
+    ["Boiler service 90 once a year in October", { name: "Boiler service", amount: 90, howOften: "1 year", next: "2027-10-01" }],
+    ["Insurance 480 every april", { name: "Insurance", amount: 480, howOften: "1 year", next: "2027-04-01" }],
+    ["Car tax 180 in may", { name: "Car tax", amount: 180, howOften: "1 year", next: "2027-05-01" }],
+    ["TV licence 170 yearly, june", { name: "TV licence", amount: 170, howOften: "1 year", next: "2027-06-01" }],
+    ["Gym 40 quarterly in feb", { name: "Gym", amount: 40, howOften: "3 month", next: "2027-02-01" }],
+    ["Phone 25 from may", { name: "Phone", amount: 25, howOften: "1 month", next: "2027-05-01" }],
+    ["Domain 12 a year in december", { name: "Domain", amount: 12, howOften: "1 year", next: "2026-12-24" }],
+    ["Passport 130 once in june 2028", { name: "Passport", amount: 130, howOften: "once", next: "2028-06-01" }],
+  ])("%s: a month alone is its first day", (line, want) => { expect(bill(line)).toEqual(want); });
+  it.each([
+    ["Amazon Prime 139 annual", { name: "Amazon Prime", amount: 139, howOften: "1 year", next: "2027-12-24" }],
+    ["Domain $12 per annum", { name: "Domain", amount: 12, howOften: "1 year", next: "2027-12-24" }],
+    ["Rent 1200 first of the month", { name: "Rent", amount: 1200, howOften: "1 month", next: "2027-01-01" }],
+    ["Cleaner 60 on fridays", { name: "Cleaner", amount: 60, howOften: "1 week", next: "2026-12-25" }],
+    ["Cleaner 60 every fri", { name: "Cleaner", amount: 60, howOften: "1 week", next: "2026-12-25" }],
+    ["Council tax 140 for 10 months", { name: "Council tax for 10 months", amount: 140, howOften: "1 month", next: "2027-01-24" }],
+    ["Loan 250 until June 2027", { name: "Loan until June 2027", amount: 250, howOften: "1 month", next: "2027-01-24" }],
+  ])("%s", (line, want) => { expect(bill(line)).toEqual(want); });
+  it("leaves words alone that only look like a day", () => {
+    expect(bill("Sun cream club 20")).toMatchObject({ name: "Sun cream club", howOften: "1 month" });
+    expect(bill("Marching band 20")).toMatchObject({ name: "Marching band" });
+    expect(bill("May 20")).toMatchObject({ name: "May", amount: 20 });
+    expect(help("Phone 12 months")).toContain("Add the amount");
+  });
+
   it("reads amounts as the currency writes them", () => {
     expect(bill("Rent ₹12,500 on the 1st", INR).amount).toBe(12500);
     expect(bill("rs 649 netflix", INR)).toMatchObject({ name: "Netflix", amount: 649 });
