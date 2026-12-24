@@ -1091,7 +1091,7 @@ export function StepsBlock({ steps, groups, run, c, compact, root }: { steps: St
 }
 
 /** What Mini says in the thread: the person's steering messages and notices (a page tried to instruct the agent). */
-export function ThreadNote({ kind, text, live, onChecks }: { kind: "steer" | "guard" | "info"; text: string; /** The run is going: a warning is then news, not history. */ live?: boolean; /** Opens Automatic checks, for the notice that a project's commands wait there. */ onChecks?: () => void }) {
+export function ThreadNote({ kind, text, live, rules, onChecks }: { kind: "steer" | "guard" | "info"; text: string; /** The run is going: a warning is then news, not history. */ live?: boolean; /** It is about one of the person's rules. */ rules?: boolean; /** Opens Your rules, for a notice about one and for a project's commands that wait there. */ onChecks?: () => void }) {
   if (kind === "steer") {
     return (
       <div class="steer-note" role="note">
@@ -1103,7 +1103,7 @@ export function ThreadNote({ kind, text, live, onChecks }: { kind: "steer" | "gu
   }
   return (
     <Banner tone={kind === "guard" ? "warn" : "info"} role={kind === "guard" && live ? "alert" : "note"} icon={kind === "guard" ? "shield" : "info"}
-      action={onChecks && text === PROJECT_WAITS ? <Button size="sm" onClick={onChecks}>Look at them</Button> : undefined}>{text}</Banner>
+      action={onChecks && (rules || text === PROJECT_WAITS) ? <Button size="sm" onClick={onChecks}>{rules ? "Your rules" : "Look at them"}</Button> : undefined}>{text}</Banner>
   );
 }
 
@@ -1435,7 +1435,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
     <>
       {groups.map((g, i) =>
         g.kind === "note" ? (
-          <ThreadNote key={i} kind={g.note} text={g.text} live={live} onChecks={c.hooks ? () => c.hooks.open() : undefined} />
+          <ThreadNote key={i} kind={g.note} text={g.text} live={live} rules={g.rules} onChecks={c.hooks ? () => c.hooks.open() : undefined} />
         ) : g.kind === "thinking" ? (
           <Reasoning key={i} text={g.text} ms={g.ms} live={live && run.status === "running" && i === groups.length - 1} />
         ) : g.kind === "text" ? (

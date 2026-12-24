@@ -276,7 +276,8 @@ export type Segment =
   /** The person steered the run with a new message while it was going (H2). */
   | { type: "steer"; text: string; /** The id it was sent with from outside the chat (`agent.run.steer.v1`). */ id?: string }
   /** A line Mini adds to the run, e.g. that a page tried to instruct the agent and the run went to Ask mode (H7). */
-  | { type: "notice"; kind: "guard" | "info"; text: string };
+  /** `rules`: about one of the person's rules, so the line offers the way to them. */
+  | { type: "notice"; kind: "guard" | "info"; text: string; rules?: true };
 
 export type TodoStatus = "pending" | "in_progress" | "done" | "blocked";
 export interface TodoItem {
@@ -1606,6 +1607,8 @@ export interface AgentHooks {
   inheritedProjectInstructions?: ProjectContextInfo;
   /** A line for the person at the start of the run, such as a project's commands waiting for their yes (hook-config.ts). */
   notice?: string;
+  /** The person's own rules (person-rule-run.ts). The gate asks them about every call, whatever the hooks said; a child keeps its parent's. */
+  rules?: import("./person-rule-run").RuleGuard;
   onEvent?: (event: HookEvent, payload: Record<string, unknown>) => MaybePromise<HookOutput | void>;
   beforeToolCall?: (ctx: { mode?: Mode; action: string; input: unknown; risk: RiskClass; run: Run }) => MaybePromise<{ decision?: PermissionDecision; input?: unknown; reason?: string; hookId?: string } | void>;
   afterToolResult?: (ctx: { mode?: Mode; action: string; input: unknown; result: InvokeResponse; step: Step; run: Run }) => MaybePromise<void>;
