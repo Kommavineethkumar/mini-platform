@@ -77,7 +77,7 @@ export function Capture({ land, say, haptic, now = () => new Date(), speech = gl
     <section class="sl" aria-label="Capture">
       {!land.online && <p class="sl-note" role="status">Offline: captures wait here</p>}
       {!land.on && (
-        <p class="sl-note">Say it, land it is off on {MAC}, or {MAC} has not been reached yet. Turn it on in Settings › Labs there; until then what you capture waits on this phone.</p>
+        <p class="sl-note">Say it, land it is off on {MAC}, or {MAC} has not been reached yet. Turn it on in Settings › Labs › Send a thought from your phone there; until then what you capture waits on this phone.</p>
       )}
       <label class="sl-heard">
         <span class="sl-lbl">{kind === "device" ? "Heard" : "Your thought"}</span>
