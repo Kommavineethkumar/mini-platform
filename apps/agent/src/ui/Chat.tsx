@@ -279,8 +279,9 @@ export function HeaderMore({ items, color, attention }: { items: readonly BarIte
   );
 }
 
-/** Keep the thread pinned to the bottom while new content streams in, unless the person scrolled up. */
-function useStickToBottom(dep: unknown) {
+/** Keep the thread pinned to the bottom while new content streams in, unless the person scrolled up. A message of their own
+ *  (`sent` counts them, in the chat `chatId`) brings it back down, so what they just sent is on screen. */
+function useStickToBottom(dep: unknown, chatId: string | undefined, sent: number) {
   const el = useRef<HTMLDivElement | null>(null);
   const pinned = useRef(true);
   const detach = useRef<(() => void) | undefined>(undefined);
@@ -333,7 +334,10 @@ function useStickToBottom(dep: unknown) {
 
 const LIST_STATUS: Record<string, [string, string]> = { waiting: ["Needs you", "needs"], running: ["Working", "working"], interrupted: ["Interrupted", "needs"], done: ["Done", ""], stopped: ["Stopped", ""], error: ["Failed", ""] };
 
+  const said = useRef({ chatId, sent });
 type RowMenuState = { id: string; kind: "menu" | "project" | "delete" } | undefined;
+    if (said.current.chatId === chatId && sent === said.current.sent + 1) pinned.current = true;
+    said.current = { chatId, sent };
 
 function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Controller; s: UiState; cv: ConversationSummary; kind: "menu" | "project" | "delete"; onKind: (k: "menu" | "project" | "delete") => void; onClose: () => void; running: boolean; anchor: HTMLDivElement | null }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -870,7 +874,7 @@ export function Chat({ c }: { c: Controller }) {
   const tick = conv
     ? `${conv.items.length}:${carryingRun ? `${carryingRun.id}:${carryingRun.segments.length}:${lastSeg?.text?.length ?? 0}:${carryingRun.status}:${carryingRun.steps.length}` : ""}`
     : "";
-  const { attach: attachScroll, el: scroll } = useStickToBottom(tick);
+  const { attach: attachScroll, el: scroll } = useStickToBottom(tick, conv?.id, conv?.items.reduce((n, it) => n + (it.kind === "user" ? 1 : 0), 0) ?? 0);
   // Preserve viewport scroll anchor when auto-prepending earlier messages so scrolling up never jumps.
   const earlierAnchor = useRef<{ h: number; top: number } | null>(null);
   const loadEarlier = useCallback(() => {
