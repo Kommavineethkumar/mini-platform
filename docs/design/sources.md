@@ -49,3 +49,5 @@ A line that names no place (`Source: Voice`, a chat, a page number without a fil
   is written there; every other kind is taken off each edit before it is written and kept on this device, by board and shape
   (`mini.canvas.sources.v1`, the newest 500). Reading follows the same rule, so a path another build wrote on a shared board is never
   offered. A shape whose source does not read stands without one.
+* **Stickies** put on a board from the Browser, the Reader, Notes and the Agent each carry the place they came from
+  (cross-app-flow.md, "Put on a board from research apps").

@@ -14,6 +14,7 @@ import { canPlace, OWNER_TTL, type Owners } from "./core/ownership";
 import { tidyList } from "./core/tidy";
 import { snoozeLabel } from "./core/snooze";
 import { pageTitle } from "./core/url";
+import { sendToBoard, tabGroupBoard } from "./boardSend";
 import { markdownLink } from "./core/tabsMarkdown";
 import { capturePageActionSource, isCurrentPageActionSource } from "./integrations";
 import { mediaPaused } from "./pageAudio";
@@ -485,6 +486,7 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
       break;
     }
     case "bookmarkTabs": await bookmarkOpenTabs(e.groupId); break;
+    case "boardGroup": await sendToBoard(tabGroupBoard(tabs.peek(), e.groupId)); break;
     case "readLater": await saveTabForLater(e.id); break;
     case "sleep": await sleepNow(e.id); break;
     case "takeover": await takeOver(e.id); break;

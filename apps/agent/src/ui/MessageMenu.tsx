@@ -1,6 +1,6 @@
 // AGT-23 · The ⋯ menu on a message or an answer: Copy, Quote in reply (adds the text, or the part of it selected, as a quote to the message box), (on a message; an answer has its copy icon always in view, so the menu
 // does not offer it twice; it offers Copy as plain text and, when it read something, Copy with sources instead), Save to Notes, Regenerate (the chat's last answer only; the answer it replaces is kept as a
-// version of the turn), Save as slides (an answer in sections or with a table), Make this a routine (routineFromChat.ts), and Fork from here behind a small card that says what the new chat keeps.
+// version of the turn), Save as slides (an answer in sections or with a table), Put on a board (boardFromAnswer.ts), Make this a routine (routineFromChat.ts), and Fork from here behind a small card that says what the new chat keeps.
 // Forking is the local copy it always was (core/branch.ts `forkConversation`): nothing is sent and the agent does not run.
 // There is no Delete: the Agent cannot take one message out of a chat (a branch or a fork keeps every turn).
 import { Button, Icon, IconButton } from "@mini/kit";
@@ -13,6 +13,7 @@ import type { Source } from "../core/types";
 import type { Controller } from "./controller";
 import { toast, toastError } from "./common";
 import { copyText } from "./copy";
+import { answerBoard, sendAnswerToBoard } from "./boardFromAnswer";
 import { answerTitle, saveAsSlides } from "./slides";
 import { MAKE_ROUTINE_LABEL } from "./routineFromChat";
 import { SAVE_TO_NOTES_LABEL, openSaveToNotes, selectionIn, withSources } from "./notesFromChat";
@@ -103,6 +104,8 @@ export interface MessageMenuProps {
   notes?: { id: string; title: string };
   /** What an answer rests on (core/sources.ts `keptSources`): saved with it, and copied with it by "Copy with sources", which shows only when there are any. */
   sources?: readonly Source[];
+  /** Whether the answer may go on a board: false for a run that used a private tab, ran Incognito or is walled in a Room. */
+  board?: boolean;
   /**
    * Offered on the chat's last answer while the chat is idle: ask the same message again (same attachments, same model).
    * The answer it replaces is kept as another version of the turn, so nothing is asked first.
@@ -139,7 +142,7 @@ export function plainTextOf(md: string): string {
 }
 
 /** The ⋯ button and its menu. Opening it changes nothing; only the card's Fork does, and that only copies. */
-export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources = [], onRegenerate, onRoutine }: MessageMenuProps) {
+export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources = [], board = false, onRegenerate, onRoutine }: MessageMenuProps) {
   const [open, paintOpen] = useState<MessageOverlay | null>(null);
   const currentOpen = useRef<MessageOverlay | null>(null);
   const setOpen = (next: MessageOverlay | null) => { currentOpen.current = next; paintOpen(next); };
@@ -239,6 +242,7 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
   };
   // Only an answer in sections, or with a table, is worth slides; read when the menu opens, not on every redraw.
   const slides = useMemo(() => open?.kind === "menu" && what === "answer" && deckWorthy(text), [open?.kind, what, text]);
+  const stickies = useMemo(() => (open?.kind === "menu" && board && what === "answer" && notes ? answerBoard(notes, text, sources) : null), [open?.kind, board, what, notes?.id, text]);
   const toSlides = async () => {
     const chat = c.state.conv;
     close();
@@ -287,6 +291,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                 <button type="button" role="menuitem" class="mrow" onClick={() => void toSlides()}>
                   <span class="l"><Icon name="present" size={13} />Save as slides</span>
                   <span class="s">A PowerPoint file you can edit</span>
+                </button>
+              )}
+              {stickies && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => { close(); void sendAnswerToBoard(c, stickies); }}>
+                  <span class="l"><Icon name="grid" size={13} />Put on a board</span>
+                  <span class="s">{sources.length ? "Its points and sources as stickies in Canvas" : "Its points as stickies in Canvas"}</span>
                 </button>
               )}
               {onRoutine && (

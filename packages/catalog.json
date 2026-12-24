@@ -5014,7 +5014,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open the run inspector, Requests and Settings."
+          "reason": "Open the run inspector, Requests and Settings, and put an answer on a board in Canvas."
         },
         {
           "id": "activity.read",
@@ -15356,7 +15356,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Ask the Agent about the page you are reading, and open your Dashboard or what a widget on the new tab page shows."
+          "reason": "Ask the Agent about the page you are reading, put highlights or a tab group on a board in Canvas, and open your Dashboard or what a widget on the new tab page shows."
         },
         {
           "id": "condense",
@@ -38239,7 +38239,7 @@
       "capabilities": [
         {
           "id": "shell.views",
-          "reason": "Hand action items to the Agent, open Board, and open the page or PDF a quote came from when you press it. Add to a task sends Board the note's title and a link back to it"
+          "reason": "Hand action items to the Agent, open Board, put a note on a board in Canvas, and open the page or PDF a quote came from when you press it. Add to a task sends Board the note's title and a link back to it"
         },
         {
           "id": "storage.kv",
@@ -41141,7 +41141,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open Notes when you choose Save PDF to Notes, Notes about this PDF or Send to Notes, and Canvas when you map a study"
+          "reason": "Open Notes when you choose Save PDF to Notes, Notes about this PDF or Send to Notes, and Canvas when you map a study or put excerpts on a board"
         },
         {
           "id": "shell.sidebar",

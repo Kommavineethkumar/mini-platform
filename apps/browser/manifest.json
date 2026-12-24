@@ -3737,7 +3737,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Ask the Agent about the page you are reading, and open your Dashboard or what a widget on the new tab page shows."
+      "reason": "Ask the Agent about the page you are reading, put highlights or a tab group on a board in Canvas, and open your Dashboard or what a widget on the new tab page shows."
     },
     {
       "id": "condense",

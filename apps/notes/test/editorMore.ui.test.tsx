@@ -10,13 +10,14 @@ const apiMocks = vi.hoisted(() => ({
   list: vi.fn(async () => [] as unknown[]), search: vi.fn(async () => []), create: vi.fn(), update: vi.fn(), remove: vi.fn(),
   revisions: vi.fn(async () => [] as unknown[]), restoreRevision: vi.fn(),
 }));
-const sdk = vi.hoisted(() => ({ toast: vi.fn(async () => {}), toastError: vi.fn() }));
+const sdk = vi.hoisted(() => ({ toast: vi.fn(async () => {}), toastError: vi.fn(), openView: vi.fn(), request: vi.fn(async () => [] as unknown[]) }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
-vi.mock("@mini/sdk", () => ({
+vi.mock("@mini/sdk", async () => ({
+  ...(await import("../../../sdk/js/src/source")), ...(await import("../../../sdk/js/src/boardHandoff")), ...(await import("../../../sdk/js/src/boardMarkdown")),
   mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { params: { noteId: "n_1" }, slot: "pane" },
     on: () => () => {}, handle: () => () => {}, sidebar: { on: () => () => {} },
-    ui: { setTitle: vi.fn(), toast: sdk.toast, toastError: sdk.toastError, openView: vi.fn() },
+    ui: { setTitle: vi.fn(), toast: sdk.toast, toastError: sdk.toastError, openView: sdk.openView }, request: sdk.request,
   },
 }));
 import { App } from "../src/App";
@@ -48,10 +49,10 @@ describe("the note editor's More menu", () => {
     await mount();
     await open();
     expect(more().getAttribute("aria-expanded")).toBe("true");
-    expect(rows().map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["Change kind…", "Copy with formatting", "Copy as Markdown", "Export as Markdown", "Export as web page", "Import Markdown files…", "Add to a task…", "Agents can only read", "Delete note"]);
+    expect(rows().map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["Change kind…", "Copy with formatting", "Copy as Markdown", "Export as Markdown", "Export as web page", "Import Markdown files…", "Put on a board", "Add to a task…", "Agents can only read", "Delete note"]);
     const menu = must(document.querySelector('[role="menu"][aria-label="More"]'));
     const kids = [...menu.querySelectorAll('[role="menuitem"], [role="separator"]')].map((e) => e.getAttribute("role"));
-    expect(kids).toEqual(["menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "separator", "menuitem"]);
+    expect(kids).toEqual(["menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "menuitem", "separator", "menuitem"]);
     // Simple first: a menu stays within about ten rows.
     expect(rows().length).toBeLessThanOrEqual(10);
   });
@@ -65,6 +66,27 @@ describe("the note editor's More menu", () => {
     await tick();
     expect(rows()).toEqual([]);
     expect(document.activeElement).toBe(more());
+  });
+
+  it("Put on a board opens Canvas with the note's words and the way back to it, says when Canvas is not here, and is not offered for a bare title", async () => {
+    await mount();
+    await open();
+    await act(async () => { must(row("Put on a board")).click(); });
+    await tick();
+    expect(sdk.openView).not.toHaveBeenCalled();
+    expect(sdk.toastError).toHaveBeenCalledWith("Canvas is not installed here. Install it from the Library, then try again.");
+    sdk.request.mockResolvedValue([{ id: "dev.mini.canvas", enabled: true }]);
+    await open();
+    await act(async () => { must(row("Put on a board")).click(); });
+    await tick();
+    expect(sdk.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ app: "dev.mini.canvas", view: "main", params: { handoff: expect.objectContaining({
+      v: 1, from: "notes", title: "Plan", groups: [{ title: "Plan", items: [{ text: "now text", from: { kind: "note", id: "n_1", title: "Plan" } }] }] }) } }));
+    render(null, host);
+    apiMocks.list.mockResolvedValue([{ ...NOTE, text: "# Plan\n" }]);
+    await act(async () => { render(<App />, host); });
+    await tick(); await open();
+    expect(row("Copy as Markdown")).toBeDefined();
+    expect(row("Put on a board")).toBeUndefined();
   });
 
   it("Change kind… opens the kind picker in its place, and focus comes back to More when it closes", async () => {
