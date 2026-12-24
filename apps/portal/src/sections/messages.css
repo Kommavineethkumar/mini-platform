@@ -198,7 +198,6 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 /* Message bubbles, as the vision draws them (.bub p): others on a neutral fill, your own on the accent, right-aligned. */
 .msg-body { width: fit-content; max-width: min(100%, 76ch); unicode-bidi: plaintext; box-sizing: border-box; padding: var(--sp-15) var(--sp-25); border-radius: var(--c-card-r, var(--r-xl)); background: var(--fill2); }
 .msg-item[data-mine] .msg-meta { justify-content: flex-end; }
-.msg-item[data-mine] .msg-add { order: -1; } /* it keeps its room while unseen, so here that room is on the far side and the name stands over its bubble's edge */
 .msg-item[data-mine] .msg-body { margin-left: auto; background: var(--accent-fill); color: var(--on-accent); }
 /* A name inside your own bubble: the bubble's white ink with an underline. --wash behind it was near white on light (1.10:1). */
 .msg-item[data-mine] .msg-body .msg-mention { padding: 0; color: inherit; background: transparent; font-weight: var(--fw-semibold); text-decoration: underline; text-underline-offset: 2px; }

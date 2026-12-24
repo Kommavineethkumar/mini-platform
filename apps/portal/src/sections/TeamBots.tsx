@@ -111,18 +111,18 @@ export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: 
   };
   return (
     <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", height: "100%", boxSizing: "border-box" }}>
-      <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)" }}>
+      <div class="pt-bothead">
         <BotAvatar {...botDrawn(bot)} size="lg" />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <h3 style={{ margin: 0, fontSize: "var(--fs-title)", fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{bot.name}</h3>
+        <h3 style={{ margin: 0, fontSize: "var(--fs-title)", fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{bot.name}</h3>
+        {bot.canEdit && <span class="pt-bothead-acts">
+          <IconButton icon="edit" label={`Edit ${bot.name}`} onClick={onEdit} />
+          <IconButton icon="trash" label={`Delete ${bot.name}`} onClick={onDelete} />
+        </span>}
+        <div class="pt-bothead-words">
           <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{bot.role}</div>
           {bot.tagline && <div class="portal-tagline" style={{ fontSize: "var(--pt-fs-sm)", overflowWrap: "anywhere" }}>{bot.tagline}</div>}
           {access && <div class="muted" data-testid="bot-access" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-05)", overflowWrap: "anywhere" }}>{access}</div>}
         </div>
-        {bot.canEdit && <>
-          <IconButton icon="edit" label={`Edit ${bot.name}`} onClick={onEdit} />
-          <IconButton icon="trash" label={`Delete ${bot.name}`} onClick={onDelete} />
-        </>}
       </div>
       <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
         {access && <Pill kind="ok">You can use</Pill>}

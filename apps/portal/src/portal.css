@@ -199,6 +199,11 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
   .pt-asks .mini-lr-main { flex-basis: 100%; }
   .pt-asks .mini-lr-actions { flex: 1; min-width: 0; justify-content: flex-start; padding: 0 0 var(--sp-15) calc(16px + 2 * var(--sp-2)); } /* the row's edge, its icon and its gap */
 }
+/* A team bot's card: Edit and Delete stand at the end of its name's line, and what it does has the card's whole width under it. */
+.pt-bothead { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: var(--sp-2); }
+.pt-bothead > :first-child { grid-row: 1 / span 2; align-self: start; }
+.pt-bothead-acts { display: flex; grid-column: 3; }
+.pt-bothead-words { grid-column: 2 / -1; min-width: 0; overflow-wrap: anywhere; }
 /* A quiet button that starts a line: its words, not its unseen edge, stand on the page's edge. */
 .btn.ghost.sm.pt-flush { margin-inline-start: calc(-1 * var(--sp-2) - 1px); }
 .portal-list.gap { gap: var(--sp-15); }
