@@ -29,7 +29,7 @@ function Hl({ text, pos, offset }: { text: string; pos: Set<number>; offset: num
  * listed under it and can be picked as usual; nothing else is.
  * `current`: the file in front, which ":12" goes to. A place in what was typed or pasted ("src/a.ts:12", lineRef.ts) goes with the file.
  */
-export function QuickOpen({ files, open, current, truncated, loading, error, onRetry, onNames, held, onLibrary, onPlaces, onPick, onBeside, onClose }: { files: string[]; open: string[]; current?: { path: string; name: string }; truncated: boolean; loading: boolean; error?: string; onRetry?(): void; /** Find a name in the project instead (Labs): "@" as the first letter. */ onNames?(q: string): void; held?: string; onLibrary?(): void; /** Several lines were pasted that name places in files (./pasted): list those instead. */ onPlaces?(text: string): void; onPick(p: string, at?: { line: number; column?: number }): void; /** Keep it beside the file being edited (Labs): ⌘/Ctrl with Enter or a press. */ onBeside?(p: string): void; onClose(): void }) {
+export function QuickOpen({ files, open, current, truncated, loading, error, onRetry, onNames, held, onLibrary, onPlaces, onNew, onPick, onBeside, onClose }: { files: string[]; open: string[]; current?: { path: string; name: string }; truncated: boolean; loading: boolean; error?: string; onRetry?(): void; /** Find a name in the project instead (Labs): "@" as the first letter. */ onNames?(q: string): void; held?: string; onLibrary?(): void; /** Several lines were pasted that name places in files (./pasted): list those instead. */ onPlaces?(text: string): void; /** Make the file that was looked for and is not there. */ onNew?(name: string): void; onPick(p: string, at?: { line: number; column?: number }): void; /** Keep it beside the file being edited (Labs): ⌘/Ctrl with Enter or a press. */ onBeside?(p: string): void; onClose(): void }) {
   const [q, setQ] = useState("");
   const [i, renderSelection] = useState(0);
   const selection = useRef(0);
@@ -61,6 +61,8 @@ export function QuickOpen({ files, open, current, truncated, loading, error, onR
     const seen = new Set(open);
     return [...open, ...files.filter((f) => !seen.has(f)).slice(0, 30)].map((path) => ({ path, score: 0, positions: [] as number[] }));
   }, [q, files, open, held, currentPath]);
+  /** What was typed, when it can be the name of a new file: not a line, a name to find or a folder. */
+  const fresh = /^[^@:]+$/.test(q.trim()) && !/[\\/]$/.test(q.trim()) ? q.trim() : "";
   const selected = Math.min(i, results.length - 1);
   const activeId = selected >= 0 ? `${listId}-${selected}` : undefined;
   const activePath = results[selected]?.path;
@@ -120,7 +122,8 @@ export function QuickOpen({ files, open, current, truncated, loading, error, onR
           {!held && error && <EmptyPanel size="compact" kind="error" title="Could not index workspace files" body={error}
             action={onRetry ? { label:"Retry file index", icon:"refresh", onClick:() => { input.current?.focus(); onRetry(); } } : undefined} />}
           {/* Said under the open tabs too: until the list is built they looked like the only files there are. */}
-          {!held && !error && (loading || !results.length) && <EmptyPanel size="inline" icon={null} title={loading ? "Indexing files…" : noMatch(q, !!current)} />}
+          {!held && !error && (loading || !results.length) && <EmptyPanel size="inline" icon={null} title={loading ? "Indexing files…" : noMatch(q, !!current)}
+            action={!loading && onNew && fresh ? { label: `New file “${fresh}”`, icon: "plus", onClick: () => { dismissed.current = true; onNew(fresh); } } : undefined} />}
           {held && !results.length && q.trim() && <EmptyPanel size="inline" icon={null} title={`No open file matches “${q}”.`} />}
           {!held && truncated && <EmptyPanel size="inline" icon={null} title={`Only the first ${files.length.toLocaleString()} files are indexed.`} />}
         </div>

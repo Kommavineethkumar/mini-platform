@@ -146,7 +146,7 @@ export function FindInFiles({ initial = "", memory, run, replace, held, onLibrar
     : err ? err
     : busy && !res ? "Searching…"
     : !res ? ""
-    : !res.groups.length ? (res.truncated ? "No matches in the files searched. Some files weren’t searched." : `No results for “${q.trim()}”.`)
+    : !res.groups.length ? (res.truncated ? "No matches in the files searched. Some files weren’t searched." : `No results for “${q.trim()}”${caseSensitive ? " with Match case on" : ""}.`)
     : `${plural(res.total, "matching line", "matching lines")} in ${plural(res.groups.length, "file", "files")}${res.truncated ? " (some files or matches couldn’t be included)" : ""}`;
 
   const statusLine = <div class={`fif-status${err && !short && !held ? " err" : ""}`} role="status" aria-live="polite" title={res && !short ? sourceNote(res.source) : undefined}>{status}</div>;
@@ -174,6 +174,7 @@ export function FindInFiles({ initial = "", memory, run, replace, held, onLibrar
         {!replacing && statusLine}
         {held && <EmptyPanel size="compact" icon="lock" title={held} attrs={{ "data-access-taken": "find-in-files" }} action={onLibrary ? { label: "Open in Library", onClick: onLibrary } : undefined} />}
         {!held && err && !short && composition === null && <div class="fif-status"><Button size="sm" onClick={retry}>Retry search</Button></div>}
+        {!held && !err && !short && !replacing && caseSensitive && res && !res.groups.length && <div class="fif-status"><Button size="sm" onClick={() => { input.current?.focus({ preventScroll: true }); changeCriteria({ caseSensitive: false }); }}>Search without Match case</Button></div>}
         {replacing ? <ReplacePane host={replace} res={short || !res?.texts ? null : res} query={q} caseSensitive={caseSensitive} focusList={listAsked} onPick={pick} onAgain={() => changeCriteria({})} onClose={dismiss}>{!res?.groups.length && statusLine}</ReplacePane> : <>
         <div ref={list} class="qo-list" id={listId} role="listbox" aria-label="Results">
           {!short && res?.groups.map((g) => {
