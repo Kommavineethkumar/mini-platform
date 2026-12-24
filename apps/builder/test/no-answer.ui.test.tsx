@@ -34,7 +34,6 @@ describe("the turn while nothing comes back", () => {
   it("tells when a request has been quiet for a while, and ends after one round of tries", async () => {
     const told: boolean[] = [];
     let calls = 0;
-    // biome-ignore lint/correctness/useYield: it never gets as far as a word
     const model = async function* (): AsyncIterable<ModelChunk> {
       calls++;
       await new Promise((r) => setTimeout(r, 23_000));
@@ -52,7 +51,6 @@ describe("the turn while nothing comes back", () => {
   });
   it("says nothing when the first word comes in time", async () => {
     const told: boolean[] = [];
-    // biome-ignore lint/correctness/useYield: only the wait matters
     const model = async function* (): AsyncIterable<ModelChunk> {
       await new Promise((r) => setTimeout(r, 1000));
       throw new Error("No.");

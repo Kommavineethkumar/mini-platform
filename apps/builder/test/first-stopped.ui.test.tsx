@@ -16,7 +16,6 @@ const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20
 const button = (words: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === words || b.getAttribute("aria-label") === words);
 
 it("stopping the first version says so on the stage, and the words are in the box again", async () => {
-  // biome-ignore lint/correctness/useYield: a model that never answers
   const complete = async function* (_m: unknown, o: { signal: AbortSignal }): AsyncIterable<ModelChunk> { await new Promise<void>((_r, no) => o.signal.addEventListener("abort", () => no(new Error("aborted")))); };
   const host: Host = {
     store: new Store(null), fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {},
