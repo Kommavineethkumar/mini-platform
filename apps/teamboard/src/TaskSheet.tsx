@@ -50,7 +50,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, linkedWork = nul
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   /** One surface (labs): where else this card lives, with its open buttons and "Make a separate copy". */
   linked?: ComponentChildren;
-  /** What was added to this task from Notes, Canvas and Creative (WorkLinks.tsx). */
+  /** What was added to this task from other apps (WorkLinks.tsx). */
   linkedWork?: ComponentChildren;
   /** One surface (labs): what the delete dialog adds for a linked card (the other places keep it), or "". */
   deleteNote?: string;
