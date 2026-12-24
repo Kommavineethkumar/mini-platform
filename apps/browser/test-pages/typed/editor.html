@@ -1,0 +1,15 @@
+<!doctype html><html lang="en"><title>Write a review</title><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 20px;color:#1d2330;background:#fff}h1{font-size:26px;line-height:1.25;margin:0 0 4px}p{margin:0 0 20px;color:#596173}label{display:block;margin:18px 0 6px;font-weight:600}input,textarea,.ed{box-sizing:border-box;width:100%;font:inherit;padding:10px 12px;border:1px solid #c4cad6;border-radius:8px;background:#fff;color:inherit}textarea,.ed{min-height:130px}button{margin-top:18px;font:inherit;font-weight:600;padding:9px 18px;border:0;border-radius:8px;background:#2450c8;color:#fff}.c{border-top:1px solid #e3e7ef;padding:12px 0}</style>
+<h1>Write a review</h1><p>This editor keeps its own copy of the words and draws itself anew after each change.</p>
+<label id="l">Your review</label><div id="wrap"></div><button id="send" type="button">Publish</button>
+<script>
+// As many editors do: the words are the editor's own list of lines; the page is only drawn from it, with a new element each time.
+let lines=[""];
+const read=(ed)=>{const p=[...ed.children].filter((x)=>x.tagName==="P");return (p.length?p.map((x)=>x.textContent):[ed.textContent]).map((s)=>s.replace(/\u200b/g,""))};
+const draw=()=>{const ed=document.createElement("div");ed.className="ed";ed.contentEditable="true";ed.setAttribute("role","textbox");ed.setAttribute("aria-labelledby","l");
+for(const s of lines){const p=document.createElement("p");p.style.margin="0";p.style.color="inherit";if(s)p.textContent=s;else p.append(document.createElement("br"));ed.append(p)}
+const had=wrap.contains(document.activeElement)||wrap.dataset.on;wrap.replaceChildren(ed);
+if(had){ed.focus();const last=ed.lastChild,g=getSelection();if(last&&g){const r=document.createRange();r.selectNodeContents(last);r.collapse(false);g.removeAllRanges();g.addRange(r)}}
+ed.oninput=()=>{lines=read(ed);wrap.dataset.on="1";draw()};
+ed.onpaste=(e)=>{e.preventDefault();const t=e.clipboardData.getData("text/plain").split("\n"),all=String(getSelection())&&ed.textContent;if(all||!lines.join(""))lines=t;else lines=[...lines.slice(0,-1),lines[lines.length-1]+t[0],...t.slice(1)];wrap.dataset.on="1";draw()}};
+draw();send.onclick=()=>{lines=[""];draw()};
+</script></html>

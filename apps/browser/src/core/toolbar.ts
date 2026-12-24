@@ -24,6 +24,10 @@ export const NOTICE_ITEM = "notices";
 export const DETAILS_ITEM = "details";
 /** The same, and the details themselves, from the menu. */
 export const DETAILS_ROW = "menu:details";
+/** The `toolbar.item` id of Keep what you type (Labs): shown while words typed on this page before are not in their box; a press opens them. */
+export const TYPED_ITEM = "typed";
+/** Everything kept, from the menu. */
+export const TYPED_LIST_ROW = "menu:typed";
 /** The `toolbar.item` id of Kept About This Page in the band's menu: opens Notes' panel about the tab in front (keptAbout.ts). */
 export const KEPT_ABOUT_ITEM = "menu:keptAbout";
 /** The `toolbar.item` id of the row the Articles app brings (src/articles.ts): follow this page's site. */
@@ -92,6 +96,9 @@ export interface ToolbarInput {
   /** Labs, Fill in your details: the words of the menu row (detailsGate.ts `detailsRow`), and the site a field on the page asks for a detail for. */
   detailsRow?: string;
   detailsOffer?: { host: string };
+  /** Labs, Keep what you type: the words of the menu row, and the site whose page has words to bring back (typedGate.ts). */
+  typedRow?: string;
+  typedOffer?: { host: string };
   /** Flow BRW-22: this tab's page may be pictured for the person (core/regionLasso.ts `canLassoRegion`): the menu offers Lasso a region. */
   lassoRegion?: boolean;
   /** Articles is installed and on, and this tab's site seems to have posts to follow (src/articles.ts `canFollow`). */
@@ -253,6 +260,9 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   if (i.detailsOffer && !i.loginOffer) {
     list.push({ id: DETAILS_ITEM, name: "Your details", title: `Fill in your details on ${i.detailsOffer.host}`.slice(0, 120), icon: "user", default: "band", text: "Fill in details" });
   }
+  if (i.typedOffer && !i.loginOffer && !i.detailsOffer) {
+    list.push({ id: TYPED_ITEM, name: "What you typed", title: `Bring back what you typed on ${i.typedOffer.host}`.slice(0, 120), icon: "edit", default: "band", text: "Bring back text" });
+  }
   if (i.loginSave) {
     // The band's text holds 16 characters (sdk/types/toolbar.ts), so the update reads shorter here than on the pane's chip.
     const text = i.loginSave.update ? "Update login" : "Save login";
@@ -299,6 +309,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web && !i.standalone && i.pageChecks === "record") m.push(MENU_RECORD_CHECK);
   if (i.comparePages) m.push(MENU_COMPARE);
   if (i.detailsRow) m.push({ id: DETAILS_ROW, label: i.detailsRow, icon: "user" });
+  if (i.typedRow) m.push({ id: TYPED_LIST_ROW, label: i.typedRow, icon: "edit" });
   if (i.web && i.lassoRegion) m.push(MENU_LASSO_REGION);
   if (i.web && !i.standalone && i.markPage) m.push(MENU_MARK_PAGE);
   if (i.web && !i.standalone && i.makeGuide) m.push(MENU_MAKE_GUIDE);
