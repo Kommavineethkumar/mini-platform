@@ -235,7 +235,7 @@
     }
   },
   "dev.mini.flashcards": {
-    "version": "0.2.0",
+    "version": "0.2.1",
     "permissions": {
       "storage.kv": {}
     }
@@ -259,7 +259,7 @@
     }
   },
   "dev.mini.island": {
-    "version": "1.1.0",
+    "version": "1.2.0",
     "permissions": {}
   },
   "dev.mini.keepintouch": {
@@ -292,7 +292,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.23.0",
+    "version": "1.25.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -316,6 +316,7 @@
           "files.picture.read.v1"
         ]
       },
+      "model": {},
       "shell.sidebar": {
         "create": "New note",
         "privacy": "private"
@@ -326,7 +327,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.4.0",
+    "version": "1.5.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
