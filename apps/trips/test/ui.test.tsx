@@ -219,10 +219,29 @@ describe("the plan", () => {
     await type("Last day", "2027-05-17");
     await save();
     expect(part("Outside these dates")).toContain("Lucca20 May");
-    expect(document.body.textContent).toContain("1 thing on the plan is now outside these dates.");
+    expect(document.body.textContent).toContain("Outside the new dates: 1 thing");
     await press("Move Lucca to another day"); await press("Mon 17 May");
     expect(part("Mon 17 May")).toContain("Lucca");
     expect(text()).not.toContain("Outside these dates");
+  });
+  it("takes the plan along when the whole trip moves, and says so first", async () => {
+    const id = await tuscany();
+    await run("trips.plan.add.v1", { trip: id, text: "10:15 Train", day: "2027-05-15" });
+    await mount({ trip: id });
+    await press("More"); await press("Edit trip…");
+    expect(dialog()?.textContent).not.toContain("Move the plan along");
+    await type("First day", "2027-05-28");
+    expect(field("Last day").value).toBe("2027-06-04"); // as long as it was
+    expect(dialog()?.textContent).toContain("1 thing on the plan goes 14 days later. Bookings keep their dates.");
+    await save();
+    expect(part("Sat 29 May")).toContain("10:15Train");
+    await press("Undo");
+    expect(part("Sat 15 May")).toContain("10:15Train");
+    // One day more in front is not another trip: the plan stays, unless the person says so.
+    await press("More"); await press("Edit trip…"); await type("First day", "2027-05-13");
+    expect(dialog()?.querySelector<HTMLInputElement>("input[type=checkbox]")?.checked).toBe(false);
+    await save();
+    expect(part("Sat 15 May")).toContain("10:15Train");
   });
   it("copies the plan as text, with codes only when ticked", async () => {
     const id = await tuscany();
@@ -284,6 +303,19 @@ describe("bookings", () => {
     await press("Read the text");
     await save();
     expect(text()).toContain("Fri 14 May, 15:00 to Mon 17 May, 11:00");
+  });
+  it("asks before Escape throws away a form that was filled in", async () => {
+    const id = await tuscany();
+    await mount({ trip: id, tab: "bookings" });
+    await press("Add booking"); await key(field("Title"), "Escape");
+    expect(dialog()).toBeNull();
+    await press("Add booking"); await type("Title", "Hotel Giotto"); await key(field("Title"), "Escape");
+    expect(text()).toContain("What you typed here will be lost.");
+    await press("Keep editing");
+    expect(field("Title").value).toBe("Hotel Giotto");
+    await key(field("Title"), "Escape"); await press("Discard"); await settle(40);
+    expect(dialog()).toBeNull();
+    expect(focused()).toBe("Add booking");
   });
   it("deletes one with a way back", async () => {
     const id = await tuscany();

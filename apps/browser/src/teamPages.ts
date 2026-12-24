@@ -1,0 +1,242 @@
+// The team's reading list: the room of the workspace or project Mini is in, what a press does, and what it says. What may be shared
+// and what is believed is in core/teamPages.ts; the list, the dialog and the line over a page in ui/TeamPages.tsx, TeamPageDialog.tsx
+// and TeamPageNote.tsx.
+//
+// Nothing goes to the team but by a press of Add in the dialog, where the person reads exactly what is sent. Which pages they have
+// open is not told: whether the page in front is on the list is worked out here, and the page is named to Mini as a shared item
+// (which shows who has it open) only from when they press Discuss, or open it from a teammate's link, until they leave it. No agent
+// action reads or writes the list, and no other app is told of it.
+import { computed, effect, signal } from "@preact/signals";
+import type { CollabRoom } from "@mini/sdk";
+import { laterKey } from "./core/readLater";
+import { TEAM_PAGES_MAX, TEAM_PAGES_ROOM, cleanWhy, findTeamPage, isNew, markedReads, teamOffer, teamPageName, teamPagesProblem, teamRows, type Offer, type Person, type Refusal, type TeamEntry, type TeamPage, type TeamReads, type TeamRow } from "./core/teamPages";
+import type { Tab } from "./core/types";
+import { mini } from "./mini";
+import { activeTab, tabs, uid } from "./state";
+import { activate, openTab } from "./tabActions";
+
+/** "none": there is no team here, so nothing about the list is shown. */
+export type TeamPagesStatus = "none" | "loading" | "unavailable" | "ready";
+export const teamPagesStatus = signal<TeamPagesStatus>("none");
+export const teamPages = signal<readonly TeamRow[]>([]);
+/** The workspace or project whose list it is, by name, and whether the person may only look. */
+export const teamPlace = signal<{ name: string; project: boolean; readOnly: boolean }>({ name: "", project: false, readOnly: true });
+/** How many pages are new to the person. None for somebody who may only look: they cannot say they read one, so the number would never go. */
+export const newTeamPages = computed(() => (teamPlace.value.readOnly ? 0 : teamPages.value.filter(isNew).length));
+/** Which list the Read later page shows. "team" counts only while there is a team. */
+export const laterSide = signal<"mine" | "team">("mine");
+/** What the dialog is asked to add or change. */
+export const teamAsk = signal<{ offer: Offer; row?: TeamRow } | null>(null);
+/** Pages whose line over the page was put away here. It comes back with the next start, until the page is marked as read. */
+const hidden = signal<ReadonlySet<string>>(new Set());
+/** The page being discussed, in the tab it is in. */
+const discussed = signal<{ key: string; tab: string; url: string } | null>(null);
+
+type Room = CollabRoom<TeamEntry, never>;
+let room: Room | null = null;
+let opening = 0;
+/** A teammate's link that came before the list did. */
+let wanted: string | null = null;
+
+const collab = () => { try { return mini.collab; } catch { return undefined; } };
+const me = (): Person | undefined => room?.scope.self;
+
+export const REFUSED: Record<Refusal, string> = {
+  private: "Pages in private tabs are not shared.",
+  notWeb: "Only web pages can go on the team reading list.",
+  here: "Only this computer can open that page, so it can’t go on the team reading list.",
+};
+const FULL = `The team reading list is full (${TEAM_PAGES_MAX} pages). Remove some, then add this one.`;
+const GONE = "That page is no longer on the team reading list.";
+/** The reason a change did not go, after what did not happen. */
+function why(e: unknown, what: string): string {
+  const code = String((e as { collabCode?: unknown } | null)?.collabCode ?? "");
+  if (code === "collab_too_large") return FULL;
+  if (code === "collab_forbidden") return `${what} Your access here is view only.`;
+  if (code === "collab_closed") return `${what} The workspace changed. Open the list again.`;
+  return `${what} Check your connection, then try again.`;
+}
+
+// ---------------------------------------------------------------- the room
+
+function look() {
+  if (!room) return;
+  const rows = teamRows(room.entries(), me()?.id), was = teamPages.peek();
+  // Set only when something a person can see changed: a confirmed write tells the room's listeners even when it did not.
+  if (JSON.stringify(rows) !== JSON.stringify(was)) teamPages.value = rows;
+  const { label, projectId } = room.scope;
+  const place = { name: label.project ?? label.workspace, project: !!projectId, readOnly: room.readOnly }, old = teamPlace.peek();
+  if (place.name !== old.name || place.project !== old.project || place.readOnly !== old.readOnly) teamPlace.value = place;
+  if (teamPagesStatus.peek() !== "ready") teamPagesStatus.value = "ready";
+  if (wanted) { const key = wanted; wanted = null; void openShared(key); }
+}
+
+function leave() {
+  room?.close();
+  room = null;
+  teamPages.value = [];
+  teamAsk.value = null;
+  discussed.value = null;
+  hidden.value = new Set();
+}
+
+/** Open the list of the team Mini is in now. Also "Try again" when it did not open. */
+export async function openTeamPages(): Promise<void> {
+  const c = collab(), turn = ++opening;
+  leave();
+  const scope = c?.scope();
+  if (!c || !scope || scope.kind === "personal") { teamPagesStatus.value = "none"; return; }
+  teamPagesStatus.value = "loading";
+  try {
+    // No presence: that somebody looks at the list, or is in the Browser at all, is nobody else's to know.
+    const next = await c.room<TeamEntry, never>(TEAM_PAGES_ROOM, { scope: "team", validate: teamPagesProblem, presenceMs: 0, notifySetConfirmation: true });
+    if (turn !== opening) { next.close(); return; }
+    room = next;
+    for (const ev of ["change", "status", "access", "replaced"] as const) next.subscribe(ev, () => { if (room === next) look(); });
+    look();
+  } catch {
+    if (turn === opening) teamPagesStatus.value = "unavailable";
+  }
+}
+
+export function startTeamPages(): () => void {
+  const c = collab();
+  const stops: ((() => void) | undefined)[] = [
+    c?.onScope((s) => {
+      if (!room || room.status === "closed" || room.scope.key !== s.key || room.scope.self?.id !== s.self?.id) void openTeamPages();
+    }),
+    mini.shared?.onOpen((key) => {
+      if (teamPagesStatus.peek() === "ready") return void openShared(key);
+      // The list is still on its way, or the workspace the link is from is.
+      wanted = key;
+    }),
+    // The page is a shared item while it is being discussed in the tab in front, and is still on the list.
+    effect(() => {
+      const d = discussed.value, t = activeTab.value;
+      const row = d && t && t.id === d.tab && laterKey(t.url) === laterKey(d.url) ? teamPages.value.find((r) => r.id === d.key) : undefined;
+      mini.shared?.show(row ? { key: row.id, title: teamPageName(row) } : null);
+      if (d && !row) discussed.value = null;
+    }),
+  ];
+  // `ready` and not `onScope`: a scope that is known already is not told again.
+  void Promise.resolve(mini.ready?.()).then(() => { if (!room && teamPagesStatus.peek() === "none") return openTeamPages(); }).catch(() => { /* outside Mini there is no team */ });
+  return () => { for (const stop of stops) stop?.(); opening++; leave(); wanted = null; teamPagesStatus.value = "none"; };
+}
+
+// ---------------------------------------------------------------- asking
+
+/** The person's ordinary tab with a page the team could be given. A private tab, and a tab an agent works in, never. */
+const theirs = (t: Tab | null | undefined): t is Tab => !!t && !t.private && !t.agent;
+
+/** Whether "Add to team reading list" belongs in the menus of this tab. */
+export const canAskTeamPage = (t: Tab | null | undefined): boolean =>
+  teamPagesStatus.value === "ready" && !teamPlace.value.readOnly && theirs(t) && typeof teamOffer(t) === "object";
+export const teamRowOf = (t: Tab | null | undefined): TeamRow | undefined => (theirs(t) ? findTeamPage(teamPages.value, t.url) : undefined);
+
+/** Show what would be shared of a page, for the person to add, or say why it cannot be. Nothing has gone anywhere yet. */
+export function askTeamPage(p: { url: string; title: string; private?: boolean }): void {
+  const offer = teamOffer(p);
+  if (typeof offer === "string") { mini.ui.toast(REFUSED[offer]); return; }
+  teamAsk.value = { offer, row: findTeamPage(teamPages.peek(), offer.url) };
+}
+export const editTeamPage = (row: TeamRow): void => {
+  const offer = teamOffer(row);
+  if (typeof offer === "object") teamAsk.value = { offer, row };
+};
+
+// ---------------------------------------------------------------- changing. Each answers why it did not happen, or null.
+
+const here = () => (room && room.status !== "closed" && !room.readOnly ? { room, self: me() } : null);
+const CLOSED = "The team reading list is not open. Try again in a moment.";
+
+/** Said by the shell: the dialog it was done in has closed, and a page the system draws would cover the Browser's own corner. */
+const said = (at: Room, id: string, words: string) => { mini.ui.toast(at.get(id)?.pending ? `${words} The team sees it when you’re back online.` : words); };
+
+export async function addTeamPage(offer: Offer, title: string, words: string): Promise<string | null> {
+  const at = here();
+  if (!at?.self) return CLOSED;
+  if (at.room.entries().filter((e) => e.id.startsWith("p:")).length >= TEAM_PAGES_MAX) return FULL;
+  const reason = cleanWhy(words), id = `p:${uid("t")}`;
+  // Its title goes through the same cleaning as the page's own.
+  const named = teamOffer({ url: offer.url, title });
+  const value: TeamPage = { v: 1, url: offer.url, title: typeof named === "object" ? named.title : "", ...(reason ? { why: reason } : {}), at: Date.now(), by: { id: at.self.id, name: at.self.name } };
+  try { await at.room.update(id, value); said(at.room, id, "Added to the team reading list."); return null; } catch (e) { return why(e, "That page was not added."); }
+}
+
+export async function changeTeamPage(id: string, title: string, words: string): Promise<string | null> {
+  const at = here(), was = at?.room.get(id);
+  if (!at) return CLOSED;
+  if (!was || !("url" in was.value) || was.by !== at.self?.id) return GONE;
+  const { why: _old, ...rest } = was.value, reason = cleanWhy(words), named = teamOffer({ url: rest.url, title });
+  try { await at.room.update(id, { ...rest, title: typeof named === "object" ? named.title : "", ...(reason ? { why: reason } : {}) }); said(at.room, id, "Saved."); return null; } catch (e) { return why(e, "That was not saved."); }
+}
+
+export async function removeTeamPage(id: string): Promise<string | null> {
+  const at = here();
+  if (!at) return CLOSED;
+  if (!at.room.get(id)) return null;
+  try { await at.room.remove(id); return null; } catch (e) { return why(e, "That page was not removed."); }
+}
+
+/** Put a page the person took off back as it was: theirs only, so it is in their own name again. */
+export async function restoreTeamPage(row: TeamRow): Promise<string | null> {
+  const at = here();
+  if (!at?.self) return CLOSED;
+  const { id, v, url, title, at: added, by, why: reason } = row;
+  try { await at.room.update(id, { v, url, title, at: added, by, ...(reason ? { why: reason } : {}) }); return null; } catch (e) { return why(e, "That page is not back."); }
+}
+
+export async function markTeamPage(id: string, read: boolean): Promise<string | null> {
+  const at = here();
+  if (!at?.self) return CLOSED;
+  const { room: r, self } = at, key = `r:${self.id}`;
+  const old = r.get(key)?.value;
+  const live = new Set(r.entries().map((e) => e.id));
+  try { await r.update(key, markedReads(old && "read" in old ? old as TeamReads : undefined, { id: self.id, name: self.name }, id, read, live)); return null; } catch (e) { return why(e, "That was not saved."); }
+}
+
+// ---------------------------------------------------------------- the line over a page, and talking about it
+
+/** The page in front, when a teammate put it on the list and this person has neither read it nor put the line away. */
+export const teamNoteFor = (t: Tab | null | undefined): TeamRow | undefined => {
+  const row = teamRowOf(t);
+  return row && isNew(row) && !hidden.value.has(row.id) ? row : undefined;
+};
+export const hideNote = (id: string): void => { hidden.value = new Set([...hidden.value, id]); };
+
+const DISCUSS_WAIT_MS = 6_000;
+/** Open the discussion of a page that is in front, or is opened for it. */
+export async function discussTeamPage(row: TeamRow): Promise<void> {
+  if (!await bringUp(row)) return;
+  // Mini says what it has on a page a moment after the page was named, unless it was named already.
+  let off = () => {};
+  const opened = await new Promise<boolean>((done) => {
+    const late = setTimeout(() => done(false), DISCUSS_WAIT_MS);
+    off = mini.shared.onInfo((i) => { if (i.available && discussed.peek()?.key === row.id) { clearTimeout(late); done(true); } });
+  });
+  off();
+  if (discussed.peek()?.key !== row.id) return;
+  if (opened) mini.shared.discuss(); else mini.ui.toast("Couldn’t open the discussion. Check your connection, then try again.");
+}
+
+/** The page in the tab in front, in one that has it already, or in a new one. From here on it is a shared item until the person leaves it. */
+async function bringUp(row: TeamRow): Promise<boolean> {
+  const has = (t: Tab | null | undefined) => theirs(t) && findTeamPage([row], t.url) !== undefined;
+  const front = activeTab.peek();
+  let id = has(front) ? front?.id : undefined;
+  try {
+    if (!id) {
+      const open = tabs.peek().tabs.find((t) => has(t) && !t.snoozedUntil);
+      if (open) { await activate(open.id); id = open.id; } else id = await openTab(row.url, { after: front?.id });
+    }
+  } catch { mini.ui.toastError("Couldn’t open that page. Try again."); return false; }
+  const at = activeTab.peek();
+  if (!at || at.id !== id) return false;
+  discussed.value = { key: row.id, tab: id, url: at.url };
+  return true;
+}
+
+async function openShared(key: string): Promise<void> {
+  const row = teamPages.peek().find((r) => r.id === key);
+  if (row) await bringUp(row); else mini.ui.toast(GONE);
+}
