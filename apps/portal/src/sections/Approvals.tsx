@@ -13,6 +13,7 @@ import type { AgentRequest, Device } from "../types";
 import { defaultKind, jointToDecide, reasonError, pendingDevices, totalWaiting, waitingLine, type QueueCounts, type QueueKind } from "../approvalsQueue";
 import { DeviceRows, JointRows, ListingDecision, ListingRows, ProjectAccessRows, QueueChips } from "./ApprovalsQueue";
 import { Fold } from "../fold";
+import "./admin.css";
 import { PORTAL_DECISION, PORTAL_OFFER_LABEL, decidedWords, noLineSentence, portalCard, type PortalOffer } from "../approvalCard";
 
 type DecisionCheck = {
@@ -91,11 +92,12 @@ export function Approvals() {
   const refresh = after(res);
 
   return (
-    <div style={{ display: "flex", height: "100%", minHeight: 480 }}>
-      <div style={{ width: 340, flex: "none", borderRight: "1px solid var(--hair)", overflow: "auto", display: "flex", flexDirection: "column" }}>
+    <div class="adm-queue">
+      <div class="adm-queue-list">
         <div style={{ padding: "var(--sp-5) var(--sp-4) var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           <div class="pt-queue-head">
-            <PageHead title="Approvals" count={projectRows ? totalWaiting(counts) : undefined} />
+            {/* The line below says the count in words, so the head does not show it a second time. */}
+            <PageHead title="Approvals" />
             <p class="muted pt-queue-count">{projectRows ? waitingLine(counts)
               : `${totalWaiting(counts)} shown in other categories. Project access not yet checked.`}</p>
           </div>
@@ -137,8 +139,9 @@ export function Approvals() {
                   </Note>}
             </div>}
       </div>
-      <div style={{ flex: 1, minWidth: 0, overflow: "auto" }}>
-        <div style={{ padding: "var(--sp-5) var(--sp-5) 0" }}><WorkspaceAccessRequests org={org} /><BlockedEscalation org={org} /></div>
+      <div class="adm-queue-main">
+        {/* Shown while there is one: "Nothing is waiting on a decision" above a request that is waiting for one reads as a contradiction. */}
+        <div class="adm-queue-notes"><WorkspaceAccessRequests org={org} /><BlockedEscalation org={org} hideEmpty /></div>
         {kind === "agent" ? (cur ? <Detail key={checkKey} r={cur} now={now} onDecided={refresh}
           getCheck={() => checks.current.get(checkKey)} setCheck={value => updateCheck(checkKey, value)} /> : (
           <div style={{ height: "100%", display: "grid", placeItems: "center" }}><EmptyState icon="hand" title="Select a request" sub="Pick one from the list to see what the agent wants to do." /></div>

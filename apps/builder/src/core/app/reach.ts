@@ -44,6 +44,7 @@ export const PREVIEW_ASK_WAIT_MS = 90_000;
 
 /** What a call says in the preview, where there is no host to reach. The app is expected to catch it and show it. */
 export const PREVIEW_FETCH_MESSAGE = "Live data shows once the app is added to Mini. This preview cannot reach the internet.";
+export const PREVIEW_SAMPLE_NOTE = "Sample data. The real data shows once the app is in your Mini.";
 export const PREVIEW_ASK_MESSAGE = "The AI answers once the app is added to Mini. This preview cannot ask it.";
 /**
  * What a call says in the smoke run, which is offline and the same every time: every `mini.fetch` and `mini.ask` fails. An
@@ -185,6 +186,8 @@ export interface ReachOptions {
   away?: { fetch: string; ask: string };
   /** The preview's own way to answer a question (through Builder's model). Absent: `away.ask`. */
   askVia?: (prompt: string, system: string) => Promise<string>;
+  /** The preview's sample answer for an address (samples.ts), as text. Never given to an installed app. */
+  sample?: (address: string) => string | undefined;
 }
 
 interface ReachConfig {
@@ -261,7 +264,11 @@ function bootReach(win: Window & { __mbReach?: unknown }, config: ReachConfig) {
         if (url.protocol !== "https:" || url.username || url.password || url.port || !sites.includes(url.hostname.toLowerCase())) {
           throw new Error(`This app may not reach ${url.hostname || "that address"}.`);
         }
-        if (!opts.live || !host) throw new Error(away.fetch);
+        if (!opts.live || !host) {
+          const sample = opts.live ? undefined : opts.sample?.(url.href);
+          if (sample === undefined) throw new Error(away.fetch);
+          return Object.freeze({ ok: true, status: 200, url: url.href, headers: Object.freeze({ get: () => null }), text: async () => sample, json: async () => JSON.parse(sample) as unknown });
+        }
         const method = String(init?.method ?? "GET").toUpperCase();
         if (!METHODS.includes(method)) throw new Error(`mini.fetch cannot use the method ${method}.`);
         const headers: Record<string, string> = {};
@@ -359,16 +366,46 @@ export interface PreviewReachConfig {
   answers: boolean;
   away: { fetch: string; ask: string };
   waitMs: number;
+  /** Sample answers (samples.ts), for addresses and other apps' actions. */
+  samples?: ReadonlyArray<{ of: string; body: string }>;
+  /** What the page says once it has used one; empty in the smoke run, where nobody reads it. */
+  sampleNote?: string;
 }
 
 /**
- * Serialised into an html app's preview: the `reach` options for the in-frame runtime. `mini.fetch` always rejects there
- * (the preview's CSP has no network, and Builder holds no `net.fetch` to lend). `mini.ask` goes to the parent as an
+ * Serialised into an html app's preview: the `reach` options for the in-frame runtime. `mini.fetch` never reaches a site there
+ * (the preview's CSP has no network, and Builder holds no `net.fetch` to lend): it answers with the app's own sample
+ * (samples.ts) and says so on the page, or rejects. `sampleUse` does the same for `mini.use` (runtime.ts `memory`). `mini.ask` goes to the parent as an
  * `ask` message on the preview channel when Builder answers them, and the reply comes back as an `ask-result` command.
  * The channel name is readable by the app's own script, so the parent treats every `ask` as coming from the app and
  * bounds it there (ui/usePreview.ts, `previewAsker`).
  */
-export function previewReach(win: Window, cfg: PreviewReachConfig): ReachOptions {
+export function previewReach(win: Window, cfg: PreviewReachConfig): ReachOptions & { sampleUse(action: string): string | undefined } {
+  let noted = false;
+  const note = () => {
+    if (noted || !cfg.sampleNote || !win.document.body) return;
+    noted = true;
+    const el = win.document.createElement("div");
+    el.setAttribute("role", "status");
+    el.setAttribute("data-mini-sample-note", "");
+    el.textContent = cfg.sampleNote;
+    // style-ok: drawn inside the person's own app, whose page has the app kit's variables and none of Mini's tokens
+    el.style.cssText = "position:fixed;inset-inline-end:12px;bottom:12px;z-index:60;max-width:calc(100vw - 24px);padding:4px 10px;border:1px solid var(--border);border-radius:999px;background:var(--card);color:var(--muted);font-size:12px;pointer-events:none";
+    win.document.body.append(el);
+  };
+  const samples = [...(cfg.samples ?? [])].sort((a, b) => b.of.length - a.of.length);
+  const sample = (address: string) => {
+    const at = address.replace(/[?#].*$/, "").replace(/\/$/, "");
+    // The address itself, or one below it: `/v1/latest` also answers for `/v1/latest/EUR`.
+    const hit = samples.find((s) => { const of = s.of.replace(/\/$/, ""); return at === of || at.startsWith(`${of}/`); });
+    if (hit) note();
+    return hit?.body;
+  };
+  const sampleUse = (action: string) => {
+    const hit = samples.find((s) => s.of === action);
+    if (hit) note();
+    return hit?.body;
+  };
   const waiting = new Map<number, { done(text: string): void; fail(e: Error): void }>();
   let next = 0;
   if (cfg.ask && cfg.answers) {
@@ -401,7 +438,7 @@ export function previewReach(win: Window, cfg: PreviewReachConfig): ReachOptions
         reject(new Error("The AI model could not answer."));
       }
     });
-  return { sites: cfg.sites, ask: cfg.ask, live: false, away: cfg.away, ...(cfg.ask && cfg.answers ? { askVia } : {}) };
+  return { sites: cfg.sites, ask: cfg.ask, live: false, away: cfg.away, sample, sampleUse, ...(cfg.ask && cfg.answers ? { askVia } : {}) };
 }
 
 /** One question from a preview, as the parent reads it. Null when the message is not a well-formed question. */

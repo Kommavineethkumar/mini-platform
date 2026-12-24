@@ -628,6 +628,8 @@ mod slim {
         launcher: Option<&'a LauncherBlock>,
         #[serde(skip_serializing_if = "Option::is_none")]
         intro: Option<&'a IntroBlock>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        extension_points: Option<&'a Value>,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         needs_computer: bool,
         #[serde(skip_serializing_if = "<[_]>::is_empty")]
@@ -704,6 +706,7 @@ mod slim {
                 topbar: m.topbar.as_ref(),
                 launcher: m.launcher.as_ref(),
                 intro: m.intro.as_ref(),
+                extension_points: m.extension_points.as_ref(),
                 needs_computer: m.needs_computer,
                 requires: &m.requires,
             }

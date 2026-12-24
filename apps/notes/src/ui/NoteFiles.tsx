@@ -7,7 +7,7 @@ import { Button, Dialog } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { api, explain } from "../api";
-import type { NoteView } from "../core";
+import { titleOf, type NoteView } from "../core";
 import { PICK_ACCEPT, importFiles, importSummary, runImport, saveTextFile, type SendImport } from "../noteFiles";
 import { exportNote, type ExportFormat, type ImportFile, type ImportReport } from "../portable";
 import type { Announce, Ref } from "./types";
@@ -15,6 +15,8 @@ import type { Announce, Ref } from "./types";
 export interface NoteFiles {
   /** Save the open note's text as a file. */
   exportAs: (format: ExportFormat) => void;
+  /** Save the open note as a PowerPoint file: each heading a slide. */
+  exportSlides: () => void;
   /** Open the file picker. Absent where importing does not apply (a shared space, or view only). */
   pick: (() => void) | undefined;
   /** The hidden picker and the import report; drawn once, by the app's root. */
@@ -37,6 +39,11 @@ export function useNoteFiles({ current, draft, canImport, load, workspace, annou
     // The frame's downloads take it from here: Notes cannot see where it lands, so it says "Saving", not "Saved".
     if (saveTextFile(file)) void mini.ui.toast(`Saving as ${file.fileName}`);
     else mini.ui.toastError("Could not save a file here. Use Copy as Markdown instead.");
+  };
+
+  const exportSlides = () => {
+    void import("@mini/deck/save").then((m) => m.saveSlides({ title: titleOf(draft), words: draft, team: mini.team ?? null })).catch(() => null)
+      .then((name) => { if (name) void mini.ui.toast(`Saving as ${name}`); else mini.ui.toastError("Could not save the slides here. Try again."); });
   };
 
   /** One import from start to report. Only one runs at a time. */
@@ -93,5 +100,5 @@ export function useNoteFiles({ current, draft, canImport, load, workspace, annou
       )}
     </>
   );
-  return { exportAs, pick: canImport ? () => input.current?.click() : undefined, view };
+  return { exportAs, exportSlides, pick: canImport ? () => input.current?.click() : undefined, view };
 }

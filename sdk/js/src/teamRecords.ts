@@ -59,6 +59,8 @@ export interface TeamRecords {
   onState(cb: () => void): () => void;
   /** The store an app's table uses. It stays the same object when sharing goes on or off. */
   store(table: string): RecordStore;
+  /** Who uses the app here, as the workspace knows them. */
+  me(): { id: string; name: string };
   /** How many private records there are, over every table. */
   countMine(): Promise<number>;
   share(o: { copy: boolean }): Promise<void>;
@@ -442,7 +444,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   }
 
   return {
-    state,
+    state, me,
     onState(cb) { stateSubs.add(cb); return () => { stateSubs.delete(cb); }; },
     store,
     async countMine() { return (await Promise.all(tables.map((t) => mine(t).load()))).reduce((n, rows) => n + rows.length, 0); },

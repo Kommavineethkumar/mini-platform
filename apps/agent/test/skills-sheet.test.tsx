@@ -4,8 +4,10 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AgentSession } from "../src/core/session";
 import type { SkillInfo } from "../src/core/types";
 import { Controller } from "../src/ui/controller";
+import { Composer } from "../src/ui/parts";
 import { SkillsSheet } from "../src/ui/SkillsSheet";
 
 const root = document.createElement("div");
@@ -33,7 +35,7 @@ function controller(tabs: unknown = TABS) {
   const c = new Controller(mini as never, { settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "local:w" } } as never);
   // The Browser's tab list and page read are offered as actions the composer can use.
   c.set({ actions: [{ id: "browser.tabs.list.v1", sideEffect: "none" }, { id: "browser.page.read.v1", sideEffect: "none" }] as never });
-  vi.spyOn(c, "attachSources").mockReturnValue([{ kind: "page", action: "browser.page.read.v1" }] as never);
+  vi.spyOn(c, "attachSources").mockReturnValue([{ kind: "page", label: "Page", action: "browser.page.read.v1" }] as never);
   return c;
 }
 
@@ -216,6 +218,70 @@ describe("Try", () => {
     await rerender(c);
     await act(async () => { tryButton("summarize")?.click(); });
     expect(spy).toHaveBeenCalledWith("summarize");
+  });
+});
+
+describe("a skill with details to fill in", () => {
+  const BODY = "## Steps\n- Draft the report\n- Send it to {{client}}";
+  /** A chat that could send: a model, and a skill whose text asks for a value. `sent` is what reached the session. */
+  function ready() {
+    const c = controller();
+    c.set({ models: [{ id: "m", provider: "p", name: "M" }] as never, modelsLoaded: true, model: "p::m" });
+    const platform = (c as unknown as { platform: { readSkill: unknown } }).platform;
+    platform.readSkill = async (id: string) => ({ ...(SKILLS.find((k) => k.id === id) as SkillInfo), body: BODY });
+    const run = vi.spyOn(AgentSession.prototype, "send").mockResolvedValue(true as never);
+    return { c, run };
+  }
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("Try asks for them over the new chat's message box, and nothing starts", async () => {
+    const { c, run } = ready();
+    await c.openSkills();
+    c.setSkillsPage(false);
+    await c.trySkill("triage");
+    expect(run).not.toHaveBeenCalled();
+    expect(c.state.skillAsk).toMatchObject({ name: "triage", inputs: [{ name: "client", label: "Client" }] });
+    expect(c.state.prefill).toMatchObject({ text: "/triage", skill: "triage" });
+    expect(c.state.skillsSheet.open).toBe(false);
+    expect(c.state.error).toBeFalsy();
+  });
+
+  it("keeps the page it was tried on as a chip until it starts", async () => {
+    const { c, run } = ready();
+    await c.openSkills();
+    vi.spyOn(c as unknown as { tabChip: () => unknown }, "tabChip").mockReturnValue({ kind: "page", label: "Release notes", text: "Notes" });
+    await c.trySkill("triage");
+    expect(run).not.toHaveBeenCalled();
+    expect(c.state.attachments).toEqual([{ kind: "page", label: "Release notes", text: "Notes" }]);
+    expect(c.state.skillAsk?.name).toBe("triage");
+    expect(c.state.skillsSheet.open).toBe(false);
+  });
+
+  it("asks when the shell's bar runs it by its whole name too", async () => {
+    const { c, run } = ready();
+    await c.loadSkills();
+    expect(await c.runSkillFromPalette("triage", true)).toEqual({ ok: true, ran: true });
+    await vi.waitFor(() => expect(c.state.skillAsk?.name).toBe("triage"));
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("starts once with the values in its text", async () => {
+    const { c, run } = ready();
+    await c.loadSkills();
+    await c.send("/triage", { skillValues: { client: "Acme" } });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(run.mock.calls[0]?.[1])).toContain("Send it to Acme");
+  });
+
+  it("shows the card in the message box, with the first detail ready to type", async () => {
+    const { c } = ready();
+    await c.loadSkills();
+    await act(async () => { render(<Composer c={c} s={c.state} />, root); });
+    await c.send("/triage");
+    await act(async () => { render(<Composer c={c} s={c.state} />, root); await new Promise((r) => setTimeout(r, 30)); });
+    await act(async () => { render(<Composer c={c} s={c.state} />, root); await new Promise((r) => setTimeout(r, 30)); });
+    expect(root.textContent).toContain("What should /triage use?");
+    expect((document.activeElement as HTMLInputElement).name).toBe("client");
   });
 });
 

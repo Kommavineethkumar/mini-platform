@@ -118,10 +118,10 @@
 
 .term .chatview .md a {
   color: var(--link);
-  text-decoration: none;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
-.term .chatview .md a:hover,
-.term .chatview .md a:focus-visible { text-decoration: underline; }
+.term .chatview .md a:hover { text-decoration-thickness: 2px; }
 .term .chatview .md a:focus-visible {
   outline: 2px solid var(--focus-ring, currentColor);
   outline-offset: 2px;

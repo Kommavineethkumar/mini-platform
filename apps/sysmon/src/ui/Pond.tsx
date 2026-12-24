@@ -55,7 +55,7 @@ function PondPicture({ pond, open, onOpen, onPoint }: { pond: Pond; open: string
           >
             {Array.from({ length: c.ripple }, (_, i) => <span key={i} class={`ring r${i + 1}`} aria-hidden="true" />)}
             <Body c={c} />
-            <span class="creature-name" aria-hidden="true">{c.name}</span>
+            <span class="creature-name" aria-hidden="true">{c.name}{c.heavy ? " · heavy" : ""}</span>
           </button>
         );
       })}
