@@ -278,9 +278,10 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       await run("pwd", 0);
 
       await sam.press(/^Shared by your team/);
+      await sam.press("New runbook…");
       const list = async () => {
-        await sam.press("Make a runbook from commands…");
-        const box = await until("the list", () => dialog("Make a runbook from commands"));
+        await sam.press("Add commands you ran…");
+        const box = await until("the list", () => dialog("Tick the ones that did the job."));
         return [...box.querySelectorAll("li")].map((li) => `${li.querySelector("input")?.checked ? "x" : "o"} ${li.querySelector("code")?.textContent}`);
       };
       // The page has read the marks of all four.
@@ -308,7 +309,7 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       await vic.press(/^Shared by your team/);
       await vic.press(/Write it down/);
       await until("both steps for Vic", () => vic.root.querySelectorAll(".bookstep").length === 2);
-      expect(vic.button("Make a runbook from commands…")).toBeUndefined();
+      expect(vic.button("New runbook…")).toBeUndefined();
     } finally { for (const p of pages.splice(0)) await p.leave(); watch?.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
   }, 120_000);
 
@@ -336,8 +337,14 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       const [undo] = await Promise.all([s.startOver(key), k.startOver(key)]);
       await all("one run-through on record", (r) => book(r)?.done === 0 && book(r)?.earlier.length === 1 && book(r)?.steps[1]?.last[0]?.text === "Used port 8081");
       for (const r of [s, k, v]) expect(book(r)).toMatchObject({ earlier: [{ run: "", done: 2 }], lastDone: { at: expect.any(Number) } });
-      await undo(); // nothing, or only Sam's of the two
-      await all("the same after Undo", (r) => book(r)?.earlier.length === 1 && book(r)?.run === book(s)?.run);
+      // Both starts are everywhere: an Undo takes back what has reached it.
+      const starts = () => held.entries().filter((e) => e.id.startsWith("o~")).sort((a, b) => b.seq - a.seq);
+      await until("both starts", () => starts().length === 2);
+      await all("the same run-through", (r) => book(r)?.run === (starts()[0]?.value as { run?: string } | undefined)?.run);
+      await undo(); // Sam's, and it takes back both
+      await all("the ticks again after Undo", (r) => book(r)?.done === 2 && book(r)?.run === "" && book(r)?.earlier.length === 0);
+      await s.startOver(key);
+      await all("started over once more", (r) => book(r)?.done === 0 && book(r)?.earlier.length === 1);
 
       // Kim restarts what she began, and takes that back: her run-through and nothing on record of it.
       await k.tick(key, ids[0], true);
@@ -357,6 +364,12 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       await until("the Portal to hold no record", () => records().length === 0);
       await again();
       await all("the runbook with its record", (r) => book(r)?.earlier.length === 1);
+      // Taken back for good: what Kim wrote on it does not stay behind.
+      await s.stop(key);
+      await until("what hangs on it", () => held.entries().every((e) => !e.id.startsWith("b~")));
+      expect(held.entries().some((e) => e.by !== minis[0].collab.scope().self?.id)).toBe(true);
+      s.close();
+      await until("the Portal to hold nothing of it", () => held.entries().length === 0);
     } finally { for (const r of rooms) r.close(); await t.end(); }
   }, 120_000);
 
