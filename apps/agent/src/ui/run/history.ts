@@ -6,7 +6,7 @@
 // up to the run.
 import type { HookLogEntry } from "../../core/hook-log";
 import type { Run, Step } from "../../core/types";
-import { isUpkeepStep, stepTitleWords } from "../../core/virtual-names";
+import { isUpkeepStep } from "../../core/virtual-names";
 import { plainLine } from "../agents/family";
 import { costSplit } from "../costSplitModel";
 import { exploreCounts, isExplore } from "./model";
@@ -155,9 +155,6 @@ export function historyOf(run: Run, w: HistoryWords, now: number, checks: readon
   const time = end === undefined ? undefined : w.dur(Math.max(0, end - run.startedAt));
   const how = run.status === "done" ? "Done" : run.status === "error" ? "It did not finish" : run.status === "interrupted" ? "Cut off" : run.status === "stopped" ? "Stopped" : run.status === "waiting" ? "Waiting for you" : "Working";
   const when = !time ? "" : live ? ` · ${time} so far` : run.status === "done" ? ` in ${time}` : ` after ${time}`;
-  const headline = [`${how}${when}.`, live ? "" : `${changesLine(runChanges(run, runs))}.`].filter(Boolean).join(" ");
+  const headline = [`${how}${when}.`, live || run.cleared ? "" : `${changesLine(runChanges(run, runs))}.`].filter(Boolean).join(" ");
   return { headline, lines, usd: run.cost?.usd ?? split?.total ?? 0, about: run.cost?.unpriced ?? split?.estimated ?? false };
 }
-
-/** What Mini calls a step of the loop's own when only its name is known, for `HistoryWords.title`. */
-export const plainTitle = (s: Step): string => stepTitleWords(s);

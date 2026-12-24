@@ -6,9 +6,11 @@
 // listed in `gaps`, in plain words, so a difference can be told from a gap.
 import { COMING_UP, SOURCES } from "./coming-up";
 import { virtualActionId } from "./gate";
+import { withoutFence } from "./old-results";
 import { hiddenIn, redactRun } from "./redact-run";
 import { searchedBy } from "./search-apps";
 import { sanitizeToolName } from "./tools";
+import { AGENT_APP_ID } from "./types";
 import type { ActionInfo, ContentBlock, ErrorClass, ModelMessage, Run, Step, StepStatus, Usage } from "./types";
 import { VIRTUAL_TOOLS } from "./virtual";
 import { DELEGATE_PARALLEL_TOOL, SEARCH_APPS } from "./virtual-names";
@@ -155,23 +157,24 @@ function saidInRun(run: Run): Said[] {
 }
 
 const CODE = /^Error \(([a-z0-9_]+)\)/;
-/** The error codes the model was told, by call. */
-function codesIn(history: readonly ModelMessage[]): Map<string, string> {
-  const out = new Map<string, string>();
+/** What the model was told of each call: the error's code, or the result's words. */
+function toldIn(history: readonly ModelMessage[]): Map<string, { code?: string; text?: string }> {
+  const out = new Map<string, { code?: string; text?: string }>();
   for (const m of history) for (const b of blocksOf(m)) {
-    if (b.type !== "tool_result" || !b.isError) continue;
+    if (b.type !== "tool_result") continue;
     const text = typeof b.content === "string" ? b.content : b.content.map((c) => (c.type === "text" ? c.text : "")).join("");
-    const code = CODE.exec(text)?.[1];
-    if (code) out.set(b.toolUseId, code);
+    out.set(b.toolUseId, b.isError ? { code: CODE.exec(text)?.[1] } : { text: withoutFence(text) });
   }
   return out;
 }
 
-async function wholeOutput(step: Step, src: RecordingSource): Promise<unknown> {
-  if (!step.outputRef?.startsWith("out:")) return step.output;
-  const text = await src.output?.(step.outputRef).catch(() => undefined);
-  if (text === undefined) return step.output;
-  try { return JSON.parse(text) as unknown; } catch { return text; }
+const parsed = (text: string): unknown => { try { return JSON.parse(text) as unknown; } catch { return text; } };
+
+/** The run keeps the start of a long output. The whole of it is stored apart, or stands in the chat as the model read it. */
+async function wholeOutput(step: Step, src: RecordingSource, told: string | undefined): Promise<unknown> {
+  const stored = async (ref: string | undefined) => (ref?.startsWith("out:") ? src.output?.(ref).catch(() => undefined) : undefined);
+  const text = await stored(step.outputRef) ?? (isCut(step.output) ? told ?? await stored(step.keptRef) : undefined);
+  return text === undefined ? step.output : parsed(text);
 }
 
 async function recordOne(run: Run, src: RecordingSource, history: readonly ModelMessage[], gaps: Set<string>): Promise<RecordedRun> {
@@ -179,7 +182,7 @@ async function recordOne(run: Run, src: RecordingSource, history: readonly Model
   const inChat = saidInChat(run, history, calls.length);
   const said = inChat ?? saidInRun(run);
   if (said.length < calls.length) gaps.add("Some of its looks for more tools are left out.");
-  const codes = codesIn(history);
+  const told = toldIn(history);
   const byUse = new Map(run.steps.flatMap((s) => (s.toolUseId ? [[s.toolUseId, s] as const] : [])));
   const turns: RecordedTurn[] = [];
   for (const [i, t] of said.entries()) {
@@ -189,14 +192,14 @@ async function recordOne(run: Run, src: RecordingSource, history: readonly Model
       const s = byUse.get(u.id);
       if (isCut(u.input)) gaps.add("Some long inputs were kept only in part.");
       if (!s) { uses.push(u); continue; }
-      const output = await wholeOutput(s, src);
+      const output = await wholeOutput(s, src, told.get(u.id)?.text);
       const cut = isCut(output);
       if (cut) gaps.add("Some long results were kept only in part.");
       const helpers = [s.subRunId, ...(s.children ?? []).map((k) => k.subRunId)].filter((x): x is string => !!x);
       uses.push({
         ...u, ...(s.action ? { action: s.action } : {}),
         result: {
-          status: s.status, ...(output === undefined ? {} : { output }), ...(s.error ? { error: s.error } : {}), ...(codes.has(u.id) ? { code: codes.get(u.id) } : {}),
+          status: s.status, ...(output === undefined ? {} : { output }), ...(s.error ? { error: s.error } : {}), ...(told.get(u.id)?.code ? { code: told.get(u.id)?.code } : {}),
           ...(s.waits?.length ? { asked: s.status === "denied" ? "denied" as const : "allowed" as const } : {}), ...(cut ? { cut: true as const } : {}),
         },
         ...(helpers.length ? { helpers } : {}),
@@ -238,6 +241,8 @@ export async function recordingOf(src: RecordingSource): Promise<RunRecording> {
   // One look over many apps asks each of them by itself: it is only on offer where those are.
   if (used.has(COMING_UP)) for (const x of SOURCES) used.add(x.list);
   if (used.has(virtualActionId(SEARCH_APPS))) { for (const id of searchedBy(src.actions)) used.add(id); gaps.add("What each app answered to a search over all of them is left out."); }
+  // Several helpers at once are on offer only where there are two things to read.
+  if (main.turns.some((t) => t.uses.some((u) => u.name === DELEGATE_PARALLEL_TOOL))) for (const a of src.actions.filter((x) => x.sideEffect === "none" && x.appId !== AGENT_APP_ID).slice(0, 2)) used.add(a.id);
   const clean = redactRun({ ...main, title: run.title, helpers }) as RecordedRun & { title: string; helpers: RecordedRun[] };
   // A call's own id and name only tie the file together: they are put back in case one read like a number to hide.
   for (const [i, r] of [main, ...helpers].entries()) {

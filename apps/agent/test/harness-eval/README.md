@@ -127,6 +127,18 @@ The suite stops starting scenarios once the budget is spent. The appended report
 
 `live-gating.test.ts` runs the real `live.test.ts` in a child vitest with `fetch` and the `codex` spawn replaced by `fake-anthropic.cjs`. It proves that without opt-in, without a backend, without a budget or with an invalid budget nothing touches the network or spawns Codex, and that a fully approved Anthropic run only makes the expected requests, against a scripted SSE endpoint. Normal `pnpm test` therefore stays offline.
 
+## A real run, again
+
+A run that went wrong on somebody's computer can be looked at here without a model. They save it (**See steps** under the
+reply, **Technical details**, **Save for replay**) and you run `pnpm replay:agent FILE`. The loop of this checkout takes the
+saved replies and results; nothing is sent, written or paid for. It names each step that comes out another way, and
+`--requests DIR` writes what the model would be sent at every turn. What a file leaves out:
+[`docs/design/agent-run-history.md`](../../../../docs/design/agent-run-history.md).
+
+`replay-run.test.ts` saves and replays every task and job of `pnpm eval:agent`. When a change to the loop makes one differ on
+purpose, the run it saved is made by the same loop, so the test stays green; when it fails, the file lacks something the loop
+now needs, and `core/run-recording.ts` has to keep it.
+
 ## Host providers
 
 `host-live.test.ts` runs the shared gate (`shared-gate.ts`) on the model providers configured in a running Mini host. The scenarios and checks are the same ones every other backend uses. It lists targets through the Agent's own `model/models` call. Every model call goes through the host's `model/complete` stream with an Agent app token, so the loop sees what production sees. The backend lives in `host-backend.ts`, behind a small `HarnessBackend` interface (`listTargets`, `complete`). `hostSource` adapts it to the gate's `Source`.

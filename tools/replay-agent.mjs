@@ -37,7 +37,7 @@ const ended = (e) => [e.status, e.reason].filter(Boolean).join(", ");
 
 export function report(r, hidden = 0) {
   const wide = Math.min(44, Math.max(4, ...r.steps.map((s) => s.title.length)));
-  const lines = [`Replayed “${r.title}” offline: ${r.modelCalls} model answers and ${r.steps.length} steps from the file. Nothing was sent, written or paid for.`, ""];
+  const lines = [`Replayed “${r.title}” offline: ${r.modelCalls} model answers and ${r.steps.length} step${r.steps.length === 1 ? "" : "s"} from the file. Nothing was sent, written or paid for.`, ""];
   for (const s of r.steps) lines.push(`${s.same ? " " : "≠"} ${String(s.n).padStart(3)}  ${s.title.slice(0, wide).padEnd(wide)}  ${s.same ? s.now : `was: ${s.was}, now: ${s.now}`}${s.why ? `\n        ${s.why.split("\n")[0].slice(0, 200)}` : ""}`);
   const most = r.calls.reduce((a, c) => (c.tokens > (a?.tokens ?? 0) ? c : a), undefined);
   lines.push("", `Ended: ${ended(r.now)}${ended(r.now) === ended(r.was) ? ", as before" : ` (before: ${ended(r.was)})`}${r.now.error ? `. ${r.now.error}` : ""}`);

@@ -94,7 +94,7 @@ export function RunHistory({ c, run }: { c: Controller; run: Run }) {
   const earlier = h.lines.length - lines.length;
   return (
     <section class="rh" aria-label="What it did">
-      <p class="rh-head">{h.headline}{cost && !run.cleared && ` It cost ${cost}.`}</p>
+      <p class="rh-head">{h.headline}{cost && ` It cost ${cost}.`}</p>
       {run.cleared
         ? <p class="muted rh-gone">You deleted the details of this run. Its answer, time and cost are still here.</p>
         : h.lines.length > 0 && (
@@ -142,7 +142,7 @@ export function RunRecordActions({ c, run }: { c: Controller; run: Run }) {
       <p class="muted rh-note" role="status">{note}</p>
       {asking && (
         <Confirm title="Delete the details of this run?" confirmLabel="Delete details"
-          body="What each step read, wrote and sent is deleted from this list. The answer, the time and the cost stay. The chat still remembers what it was told: delete the chat to remove that too. You cannot undo this."
+          body="What each step read, wrote and sent is deleted from this list. The answer, the time and the cost stay. Going back in the chat can no longer undo what it did in other apps. The chat still remembers what it was told, and Mini’s Activity has its own list: delete the chat to remove the first. You cannot undo this."
           onConfirm={async () => {
             const next = await c.store.clearRunRecord(run.id);
             if (!next) throw new Error("Could not delete the details. The run may still be going, or be gone.");

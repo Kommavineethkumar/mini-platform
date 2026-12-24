@@ -645,7 +645,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
     cost: costLabel(run.cost, run.costBudgetUsd), t: reach, checkpoint: !!run.checkpointId, grants: run.grantsUsed.length });
 
   return (
-    <div class="run"><div class="run-body" data-tech={technical ? "" : undefined}>
+    <div class="run"><div class="run-body" data-tech={technical && !run.cleared ? "" : undefined}>
       <div class="run-main" data-mini-region="run" data-mini-region-label="Run details">
         <RunAnnouncer s={s} conv={undefined} run={run} name={bot?.title.trim() || undefined} />
         <div class="run-head">
@@ -655,7 +655,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
             <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: 3 }}>
               {bot && <><b class="run-bot">{bot.title.trim() || "This bot"}</b> · </>}{from
                 ? <button type="button" class="lnk run-started" onClick={goBack}>{from.botId && <BotFaceOf s={s} id={from.botId} otherwise={null} />}{from.words}</button>
-                : <span class="run-started" ref={triggerLabel} tabIndex={triggerSource ? -1 : undefined}>{startedBy}</span>} · {runModeWords(run)}{run.model ? ` · ${run.model}` : ""} · <span style={{ whiteSpace: "nowrap" }}>started {fmtTime(run.startedAt)}</span>{(run.cost?.usd ?? 0) > 0 && <> · <span class="num">{costLabel(run.cost, run.costBudgetUsd)}</span></>}
+                : <span class="run-started" ref={triggerLabel} tabIndex={triggerSource ? -1 : undefined}>{startedBy}</span>} · {runModeWords(run)}{run.model ? ` · ${run.model}` : ""} · <span style={{ whiteSpace: "nowrap" }}>started {fmtTime(run.startedAt)}</span>{run.costBudgetUsd !== undefined && (run.cost?.usd ?? 0) > 0 && <> · <span class="num">{costLabel(run.cost, run.costBudgetUsd)}</span></>}
             </div>
           </div>
           {live && (run.takenOver
@@ -705,11 +705,12 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
         {run.review && <ReviewCard review={run.review} />}
         <ChangeSetCard c={c} run={run} />
         <div class="run-next">
-          <SaveRecipe key={run.id} c={c} run={run} live={live} />
+          {!run.cleared && <SaveRecipe key={run.id} c={c} run={run} live={live} />}
           <PlaybookRunPanel key={`pb-${run.id}`} c={c} run={run} />
         </div>
 
-        <details class="ag-fold run-tech" open={technical} onToggle={(e) => { const now = e.currentTarget.open; if (now !== technical) setTechnical(now); }}>
+        {/* Without its steps the count, the trace and the receipt would say that nothing was done. */}
+        {!run.cleared && <details class="ag-fold run-tech" open={technical} onToggle={(e) => { const now = e.currentTarget.open; if (now !== technical) setTechnical(now); }}>
           <summary>Technical details</summary>
           <div class="run-tech-body">
         <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-4)" }}>
@@ -745,7 +746,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
         </section>
         <RunRecordActions c={c} run={run} />
           </div>
-        </details>
+        </details>}
       </div>
 
       <aside class="run-side" aria-label="What it can touch">

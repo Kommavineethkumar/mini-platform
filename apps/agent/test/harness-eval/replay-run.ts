@@ -8,9 +8,9 @@ import { runTurn } from "../../src/core/loop";
 import type { RecordedResult, RecordedRun, RecordedTurn, RecordedUse, RunRecording } from "../../src/core/run-recording";
 import { estimateTokens } from "../../src/core/compact";
 import { MemoryKv } from "../../src/core/store";
+import { toolNameWords } from "../../src/core/virtual-names";
 import type { ActionInfo, AgentPlatform, MiniError, AskQuestion, AskResult, CompleteRequest, ContentBlock, InvokeExtra, InvokeResponse, Mode, ModelChunk, Run, RunContext, RunOptions, Step } from "../../src/core/types";
 import { AGENT_APP_ID } from "../../src/core/types";
-import { virtualActionId } from "../../src/core/gate";
 
 export interface ReplayedCall { n: number; run: string; request: CompleteRequest; tokens: number; recordedTokens?: number }
 export interface StepCompared { n: number; name: string; title: string; was: string; now: string; same: boolean; why?: string }
@@ -134,7 +134,7 @@ class ReplayPlatform implements AgentPlatform {
 }
 
 const WORDS: Record<string, string> = { ok: "worked", error: "failed", denied: "not allowed", stopped: "stopped", waiting: "waiting", running: "never finished" };
-const word = (s: string | undefined) => (s ? WORDS[s] ?? s : "no step");
+const word = (s: string | undefined) => (s ? WORDS[s] ?? s : "not run");
 
 function compare(rec: RunRecording, run: Run): StepCompared[] {
   const out: StepCompared[] = [];
@@ -142,8 +142,9 @@ function compare(rec: RunRecording, run: Run): StepCompared[] {
   for (const t of rec.turns) for (const u of t.uses) {
     const s: Step | undefined = now.get(u.id);
     const was = u.result?.status, is = s?.status;
-    const same = was === is;
-    out.push({ n: out.length + 1, name: u.name, title: s?.title ?? u.action ?? virtualActionId(u.name), was: word(was), now: word(is), same, ...(!same && s?.error ? { why: s.error } : {}) });
+    // A look for more tools leaves a step only sometimes: without one in the file there is nothing to compare.
+    const same = was === is || (!u.result && is === "ok");
+    out.push({ n: out.length + 1, name: u.name, title: s?.title ?? toolNameWords(u.name), was: word(was), now: word(is), same, ...(!same && s?.error ? { why: s.error } : {}) });
   }
   return out;
 }

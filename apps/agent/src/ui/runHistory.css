@@ -4,7 +4,7 @@
 .rh-gone { margin: 0; font-size: var(--fs-sm); }
 .rh-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; min-width: 0; }
 .rh-line { min-width: 0; }
-.rh-row { display: flex; align-items: flex-start; gap: var(--sp-25); width: 100%; min-height: var(--hit); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; }
+.rh-row { box-sizing: border-box; display: flex; align-items: flex-start; gap: var(--sp-25); width: 100%; min-height: var(--hit); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; }
 button.rh-row { cursor: pointer; }
 button.rh-row:hover { background: var(--sel); }
 .rh-icon, .rh-chev { flex: none; height: 1lh; display: inline-flex; align-items: center; color: var(--muted); }
