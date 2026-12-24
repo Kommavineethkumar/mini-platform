@@ -18,6 +18,7 @@ import { discussionSheet, wireDiscussions } from "../state/itemDiscussions";
 import { helpSheet } from "../state/firstDayStore";
 import { stepsSheet } from "../state/firstStepsStore";
 import { handSheet } from "../state/handWorkStore";
+import { wireWords, wordsSheet } from "../state/teamWordsStore";
 import { askSheet, wireAsk } from "../state/whoToAskStore";
 import { shapeSheet, starterSheet, storySheet } from "../state/starters";
 import { activitySheet, wireActivity } from "../state/teamActivity";
@@ -88,6 +89,7 @@ const Palette = lazyComponent(() => import("./Palette").then((m) => m.Palette), 
 const ItemDiscussion = lazyComponent(() => import("./ItemDiscussion").then((m) => m.ItemDiscussion));
 const FirstDayDialog = lazyComponent(() => import("./FirstDayDialog").then((m) => m.FirstDayDialog));
 const HandWorkDialog = lazyComponent(() => import("./HandWorkDialog").then((m) => m.HandWorkDialog));
+const TeamWordsDialog = lazyComponent(() => import("./TeamWordsDialog").then((m) => m.TeamWordsDialog));
 const WhoToAskDialog = lazyComponent(() => import("./WhoToAskDialog").then((m) => m.WhoToAskDialog));
 const FirstStepsDialog = lazyComponent(() => import("./FirstStepsDialog").then((m) => m.FirstStepsDialog));
 const ComingDialog = lazyComponent(() => import("./ComingDialog").then((m) => m.ComingDialog));
@@ -111,7 +113,7 @@ function DiscussionMount() {
 
 /** The team shelf, in any window. What is on it is read once the window is quiet, and so is what teammates say of themselves. */
 function ShelfMount() {
-  useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); wireAsk(); }), []);
+  useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); wireAsk(); wireWords(); }), []);
   useEffect(() => wireCover(), []);
   return shelfSheet.value ? <TeamShelf /> : null;
 }
@@ -152,6 +154,7 @@ export function Overlays() {
       {storySheet.value && <StoryDialog />}
       {stepsSheet.value && <FirstStepsDialog />}
       {askSheet.value && <WhoToAskDialog />}
+      {wordsSheet.value && <TeamWordsDialog />}
       {handSheet.value && <HandWorkDialog />}
       {wrapSheet.value && <WrapUpDialog />}
       {comingSheet.value && <ComingDialog />}
