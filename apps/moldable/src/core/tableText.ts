@@ -1,5 +1,5 @@
 // A table's rows found by words, and as text another program takes: tab-separated, the way a spreadsheet pastes it, a CSV file, or a Markdown table.
-import type { ViewSpec } from "./views";
+import { str, type ViewSpec } from "./views";
 
 type Table = Extract<ViewSpec, { kind: "table" }>;
 
@@ -16,13 +16,17 @@ const cell = (s: string): string => (/[\t\r\n]|^"/.test(s) ? `"${s.replace(/"/g,
 export const tableText = (columns: readonly string[], rows: Table["rows"]): string =>
   [columns, ...rows.map((r) => r.cells)].map((line) => line.map(cell).join("\t")).join("\n");
 
-/** What a cell holds, whole: the screen cuts a long value short and says only what a nested one is. The cell as shown where the row has no such field. */
+/**
+ * What a cell holds, whole: the screen cuts a long value short and says only what a nested one is. The cell as
+ * shown where the row has no such field, or the script gave the column words of its own ("sold: (r) => r.sold * 2").
+ */
 function whole(row: Table["rows"][number], column: string, shown: string): string {
   try {
     const v = row.value;
     if (Object.prototype.toString.call(v) !== "[object Object]") return shown;
     if (!Object.hasOwn(v as object, column)) return shown === "undefined" ? "" : shown;
     const x = (v as Record<string, unknown>)[column];
+    if (shown !== str(x)) return shown;
     if (x === null || x === undefined) return "";
     if (typeof x === "string") return x;
     if (typeof x === "number" || typeof x === "boolean" || typeof x === "bigint") return String(x);
