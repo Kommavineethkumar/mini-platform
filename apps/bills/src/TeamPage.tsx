@@ -1,6 +1,7 @@
 // One subscription of the team: when it renews, what was decided, who uses it and who looks after it.
-import { Button, IconButton, MenuItem, MenuSep, Popover, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, IconButton, LinkButton, MenuItem, MenuSep, Popover, useKeepFocus, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
+import { agoText, askedText, asksUse, mayAsk, questionOf } from "./asking";
 import { perYear } from "./core";
 import { fullDate } from "./days";
 import { Figures } from "./motion";
@@ -17,10 +18,12 @@ export interface TeamPageProps {
   /** It is on this person's own list too. */
   onOwn?: () => void;
   onKeep: (row: Row) => void; onPlan: (row: Row) => void; onCancelled: (row: Row) => void; onResume: (row: Row) => void;
+  /** Asks everyone whether they use it, or no longer. */
+  onAsk: (row: Row, on: boolean) => void;
   onLookAfter: (row: Row) => void; onEdit: (row: Row) => void; onStop: (row: Row) => void; onUse: (row: Row, uses: boolean | undefined) => void;
 }
 
-export function TeamPage({ row, today, subs, onOwn, onKeep, onPlan, onCancelled, onResume, onLookAfter, onEdit, onStop, onUse }: TeamPageProps) {
+export function TeamPage({ row, today, subs, onOwn, onKeep, onPlan, onCancelled, onResume, onAsk, onLookAfter, onEdit, onStop, onUse }: TeamPageProps) {
   const { me, can, team } = subs, { sub, where } = row, mine = looksAfter(sub, me), over = where === "over", price = (n: number) => sayPrice(n, sub.currency, sub.varies);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const page = useRef<HTMLDivElement>(null);
@@ -28,7 +31,7 @@ export function TeamPage({ row, today, subs, onOwn, onKeep, onPlan, onCancelled,
   const prices = row.past.length ? [{ amount: sub.amount, currency: sub.currency, until: "" }, ...row.past] : [];
   useListMotion(page, [...row.users.map((u) => u.id), ...prices.map((p) => `price ${p.until}`)]);
   const pick = (what: (row: Row) => void) => () => { setMenu(null); what(row); };
-  const days = sub.cancelDays;
+  const days = sub.cancelDays, question = questionOf(row, today), ask = can && asksUse(row, me, today);
   const facts = [
     ["In a year", price(perYear(sub, sub.amount))],
     ["Next payment", !over && fullDate(row.next)],
@@ -49,8 +52,10 @@ export function TeamPage({ row, today, subs, onOwn, onKeep, onPlan, onCancelled,
         <span class="bi-grow" />
         <IconButton icon="more" label={`More for ${sub.name}`} haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - MENU, y: r.bottom + 4 }); }} />
       </div>}
-      {!mine && where === "decide" && <p class="hint">{`${sub.owner.name} decides. Say below whether you use it.`}</p>}
-      {(!over || row.users.length > 0) && <Uses users={row.users} me={me} can={can && !over} onUse={(uses) => onUse(row, uses)} />}
+      {((!mine && where === "decide") || ask) && <p class="hint">{ask ? `${question?.by.name} asks if you use it. Say so below.` : `${sub.owner.name} decides. Say below whether you use it.`}</p>}
+      {(!over || row.users.length > 0) && <Uses users={row.users} me={me} can={can && !over} ask={ask} ago={(u) => agoText(u, row, today)} onUse={(uses) => onUse(row, uses)}
+        asked={question && <p class="hint bi-ask">{askedText(row, me, today)}{can && mine && <>{" "}<LinkButton size="inline" onClick={() => onAsk(row, false)}>Stop asking</LinkButton></>}</p>}
+        {...(can && mayAsk(row, me, today) ? { onAsk: () => onAsk(row, true) } : {})} />}
       <dl class="bi-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       {prices.length > 0 && <section>
         <h3 class="bi-group">Prices</h3>
