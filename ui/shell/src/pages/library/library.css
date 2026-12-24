@@ -51,6 +51,11 @@
 .pub-scopes .pub-card[aria-disabled="true"] { opacity: var(--op-disabled); }
 .pub-list { display: flex; flex-direction: column; gap: var(--sp-05); }
 .pub-trail { display: inline-flex; align-items: center; gap: var(--sp-2); }
+/* Rows that only say something start at the dialog's own edge; the wash of a row that can be pressed needs the room it keeps. */
+:is(.pub-stack, .pub-list) > .mini-lr:not([data-interactive]) { padding-inline: 0; }
+/* My listings: with little room, the status and Resubmit go under the words, not beside a column of them. */
+.pub-list > .mini-lr:not([data-interactive]) { flex-wrap: wrap; row-gap: var(--sp-15); }
+.pub-list > .mini-lr:not([data-interactive]) > .mini-lr-body { flex: 1 1 200px; }
 
 /* "Change it by pointing" opened this app's settings for a part (AppSettings.tsx lightAppSetting): the section or row lights up the
    way a Settings row found by search does (settingsUi.css .set-flash). */
@@ -65,13 +70,14 @@
    rows; the dense flow fills the gaps. Fading greys the icon a little; wilting greys the whole tile and lets the icon droop. The
    sentence on every tile says the same in words. */
 .grow-wrap { display: flex; flex-direction: column; gap: var(--sp-25); }
-.grow-note { display: flex; align-items: center; gap: var(--sp-25); font-size: var(--fs-sm); }
-.grow-note > span { flex: 1; }
+.grow-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-25); font-size: var(--fs-sm); }
+.grow-note > span { flex: 1 1 280px; }
 .grow-garden {
   --grow-col: 160px; /* style-ok: the narrowest tile that keeps a name and a two-line sentence readable */
   list-style: none; margin: 0; padding: 0;
   display: grid; gap: var(--sp-25);
-  grid-template-columns: repeat(auto-fill, minmax(var(--grow-col), 1fr));
+  /* Always two columns or more, so the two-column tiles of the apps used most never push out of a phone's width. */
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--grow-col), calc(50% - var(--sp-25) / 2)), 1fr));
   grid-auto-flow: row dense;
 }
 .grow-tile {
@@ -86,6 +92,7 @@
 .grow-tile:hover { border-color: var(--hair3); }
 .grow-tile[data-size="3"] { grid-column: span 2; }
 .grow-tile[data-size="4"] { grid-column: span 2; grid-row: span 2; padding: var(--sp-35); }
+.grow-name { min-width: 0; overflow-wrap: anywhere; }
 .grow-open {
   display: flex; align-items: center; gap: var(--sp-25);
   background: none; border: 0; padding: 0; margin: 0; color: var(--ink); font: inherit; text-align: start; cursor: default;
@@ -96,7 +103,7 @@
 .grow-tile[data-size="1"] .grow-name { font-weight: var(--fw-medium); }
 .grow-tile[data-size="2"] .grow-name { font-weight: var(--fw-semibold); }
 .grow-tile[data-size="3"] .grow-name { font-weight: var(--fw-semibold); font-size: var(--fs-lead); }
-.grow-tile[data-size="4"] .grow-name { font-weight: var(--fw-bold); font-size: var(--fs-head); }
+.grow-tile[data-size="4"] .grow-name { font-weight: var(--fw-semibold); font-size: var(--fs-head); }
 .grow-icon { display: flex; flex: none; transform-origin: 50% 100%; transition: transform var(--dur-slow) var(--ease), filter var(--dur-slow) var(--ease), opacity var(--dur-slow) var(--ease); }
 .grow-why { margin: 0; font-size: var(--fs-meta); }
 .grow-pill { position: relative; align-self: flex-start; }
@@ -137,6 +144,8 @@
   container-type: inline-size;
   display: flex; flex-direction: column; gap: var(--sp-35);
 }
+/* In the dark the brass is a shade deeper, so the small letters on it keep their contrast. */
+.dark .street { --st-brass: color-mix(in oklab, var(--warn) 38%, var(--raised)); }
 .st-town { display: flex; flex-direction: column; gap: var(--sp-25); }
 .st-sky {
   display: flex; align-items: baseline; gap: var(--sp-25); flex-wrap: wrap;
@@ -144,7 +153,7 @@
   border-radius: var(--r-xl) var(--r-xl) 0 0;
   background: linear-gradient(180deg, color-mix(in oklab, var(--accent) 16%, transparent), transparent);
 }
-.st-title { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.st-title { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .st-sky .muted { font-size: var(--fs-sm); }
 .st-row, .st-col { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-25); }
 .st-row { grid-template-columns: repeat(auto-fill, minmax(var(--st-shop-min), 1fr)); padding: 0 var(--sp-25); }
@@ -181,7 +190,7 @@
   background: var(--st-brass); color: var(--ink);
   font-size: var(--fs-micro); font-weight: var(--fw-semibold);
 }
-.st-lamp { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
+.st-lamp { display: inline-flex; margin-top: auto; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
 .st-lamp > i { inline-size: var(--sp-15); block-size: var(--sp-15); border-radius: var(--r-round); background: var(--line); }
 .st-lamp[data-on] { color: var(--ink); }
 .st-lamp[data-on] > i { background: var(--ok); }
@@ -191,8 +200,8 @@
   background: repeating-linear-gradient(-8deg, transparent 0 var(--sp-35), var(--st-plank) var(--sp-35) var(--sp-5));
   border-radius: var(--r-xs);
 }
-/* The maker's line sits on the planks, which take contrast from the muted ink. */
-.st-shop[data-state="boarded"] .st-maker { color: var(--ink2); }
+/* The name and the maker's line are nailed over the planks on a board of their own, so no stripe runs through the letters. */
+.st-shop[data-state="boarded"] :is(.st-name, .st-maker) { align-self: flex-start; max-width: 100%; box-sizing: border-box; padding-inline-end: var(--sp-15); background: var(--raised); color: var(--ink2); }
 .st-shop[data-state="boarded"] .st-icon { filter: grayscale(1); opacity: var(--op-soft); }
 .st-shop[data-state="boarded"] .st-lamp > i { background: var(--danger); }
 .st-shop[data-state="closed"] .st-lamp > i { background: var(--warn); }
@@ -216,14 +225,14 @@
 }
 @keyframes st-walk { from { transform: translateY(var(--sp-2)) scale(0.98); opacity: var(--op-dim); } to { transform: none; opacity: 1; } }
 .st-door-head { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; }
-.st-door-who { display: flex; flex-direction: column; gap: var(--sp-05); flex: 1; min-width: 0; }
-.st-door-name { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.st-door-who { display: flex; flex-direction: column; gap: var(--sp-05); flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.st-door-name { align-self: flex-start; margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .st-door-name:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-strong); border-radius: var(--r-xs); }
 .st-door-by, .st-door-where { font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .st-door-sum { margin: 0; font-size: var(--fs-body); }
 .st-door-why { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--danger-wash); font-size: var(--fs-sm); }
 .st-door-why[data-state="closed"] { background: var(--warn-wash); }
-.st-door-cap { margin: 0 0 var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); text-transform: uppercase; }
+.st-door-cap { margin: 0 0 var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .st-door-small { margin: 0; font-size: var(--fs-sm); }
 .st-touch { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
 .st-door-acts { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
@@ -253,6 +262,8 @@
 .lib-block-sheet[data-kind="yanked"] { background: var(--warn-wash); }
 
 /* The Updates list (LIB-07): the app's name opens its details, drawn as text, not as a button. */
+/* What an update adds can be a sentence: it wraps inside its row. */
+.lib-upd-adds > span { max-width: 100%; white-space: normal !important; overflow-wrap: anywhere; flex: 0 1 auto !important; line-height: 1.35 !important; border-radius: var(--r-md) !important; }
 .lib-upd-name {
   padding: 0;
   border: 0;
@@ -265,11 +276,42 @@
   text-align: start;
 }
 .lib-upd-name:hover { text-decoration: underline; }
+.lib-upd-name:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-strong); border-radius: var(--r-xs); }
+/* How many there are, what waits for a review, and Update all at the end of the line. In a narrow pane the words go under the two. */
+.lib-updates { container-type: inline-size; display: flex; flex-direction: column; gap: var(--sp-25); }
+.lib-upd-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); min-height: var(--hit); font-size: var(--fs-body); }
+.lib-upd-head > b { font-weight: var(--fw-semibold); }
+.lib-upd-head > .btn { margin-inline-start: auto; }
+.lib-upd-note { flex: 1 1 240px; font-size: var(--fs-sm); }
+/* An update: icon, name and buttons on the first line; what it adds, its notes and its progress have the rest of the width under them. */
+.lib-upd-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; border-top: var(--bw) solid var(--hair); }
+.lib-upd-row { display: grid; grid-template: "icon who acts" auto "icon what what" auto / auto minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-3); align-items: start; padding: var(--sp-3) 0; border-bottom: var(--bw) solid var(--hair); }
+.lib-upd-row > :first-child { grid-area: icon; }
+.lib-upd-who { grid-area: who; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-2); font-size: var(--fs-sm); }
+.lib-upd-who > .lib-upd-name { font-size: var(--fs-body); }
+.lib-upd-acts { grid-area: acts; display: inline-flex; align-items: center; gap: var(--sp-15); }
+.lib-upd-what { grid-area: what; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.lib-upd-adds { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.lib-upd-notes { font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+@container (max-width: 520px) { .lib-upd-note { order: 1; flex-basis: 100%; } }
+/* The Apps tab's quiet line about them: with no room beside the words, its buttons go under them, in line with the words. */
+.lib-ready { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-25); color: var(--ink); font-size: var(--fs-body); }
+.lib-ready-t { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.lib-ready-t > svg { flex: none; color: var(--progress); }
+.lib-ready b { font-weight: var(--fw-semibold); }
+/* What this workspace recommends: the button, then the names as a plain list. */
+.lib-rec { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); font-size: var(--fs-sm); }
+.lib-rec p { margin: 0; color: var(--muted); }
+.lib-rec ul { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.lib-rec li { padding: var(--sp-05) var(--sp-25); border: var(--bw) solid var(--hair); border-radius: var(--r-pill); overflow-wrap: anywhere; }
 
 /* LIB-27: one line per catalogue source while one is offline (CatalogSources.tsx). */
 .lib-sources ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); }
-.lib-sources li { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); font-size: var(--fs-sm); }
+.lib-sources li { display: flex; align-items: center; gap: var(--sp-25); min-height: var(--hit-lg); box-sizing: border-box; padding: var(--sp-15) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); font-size: var(--fs-sm); }
 .lib-sources li[data-state="saved"], .lib-sources li[data-state="none"] { background: var(--warn-wash); }
+.lib-src-t { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-05) var(--sp-25); overflow-wrap: anywhere; }
+.lib-src-t > * { min-width: 0; }
+.lib-sources li > :not(.lib-src-t) { flex: none; }
 .lib-sources b { font-weight: var(--fw-semibold); }
 .lib-sources p { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--muted); }
 
@@ -282,14 +324,15 @@
 /* LIB-08: an update's progress, its failure with Retry, and the "updated" mark after it, on a Library card and an Updates row. */
 .upd-status { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; font-size: var(--fs-sm); }
 .upd-status[data-state="failed"] .upd-still { color: var(--muted); }
-.upd-retry { display: inline-flex; align-items: center; gap: var(--sp-1); border: 0; font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; min-block-size: var(--hit-sm); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-pill); background: var(--danger-wash); color: var(--danger-ink); }
+.upd-retry { display: inline-flex; align-items: center; gap: var(--sp-1); border: 0; font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: var(--lh-flat); min-block-size: var(--hit-sm); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-pill); background: var(--danger-wash); color: var(--danger-ink); }
 .upd-retry:hover { box-shadow: inset 0 0 0 var(--bw) var(--danger-ink); }
 .upd-retry:disabled { opacity: var(--op-disabled); }
 
 /* LIB-14: an add-on card's foot ("Adds to Editor") and the details' diagram of the host app with the parts the add-on fills. */
-.lib-adds { font-size: var(--fs-sm); color: var(--muted); padding-top: var(--sp-15); border-top: 1px solid var(--hair); }
+.lib-adds { font-size: var(--fs-sm); color: var(--muted); padding-top: var(--sp-2); border-top: var(--bw) solid var(--hair-0); }
 .lib-host { margin: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
 .lib-host-h { font-size: var(--fs-sm); }
+.lib-host > p { margin: 0; font-size: var(--fs-sm); }
 .lib-host-box { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--r-lg); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
 .lib-host-slots { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .lib-slot { font-size: var(--fs-sm); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); background: var(--raised); box-shadow: inset 0 0 0 1px var(--accent); }
@@ -344,7 +387,7 @@
   display: inline-flex; align-items: center; justify-content: center;
   min-width: 18px; height: 18px; padding: 0 var(--sp-1); box-sizing: border-box;
   border: 1px solid var(--hair); border-radius: var(--r-xs);
-  color: var(--faint); font: inherit; font-size: var(--fs-meta); line-height: 1;
+  color: var(--faint); font: inherit; font-size: var(--fs-meta); line-height: var(--lh-flat);
   pointer-events: none;
 }
 .lib-search-x {
@@ -362,7 +405,7 @@
 
 /* Recently viewed (index.tsx): the last few apps whose details were opened, as small pills. */
 .lib-recent { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; min-width: 0; }
-.lib-recent-h { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.lib-recent-h { margin: 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .lib-recent-row { display: flex; gap: var(--sp-15); flex-wrap: wrap; margin: 0; padding: 0; list-style: none; min-width: 0; }
 .lib-recent-chip {
   display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); box-sizing: border-box;
@@ -375,7 +418,7 @@
 
 /* The details sheet's App ID row (AppDetail.tsx): the ID in the code face, with Copy beside it. */
 .lib-id { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; max-width: 100%; }
-.lib-id-t { font-family: var(--mono); font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; user-select: all; }
+.lib-id-t { font-family: var(--mono); font-feature-settings: var(--mono-features); font-size: var(--fs-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; user-select: all; }
 
 /* Why a search found this app, before what the app says about itself. */
 .lib-why { color: var(--ink); }
@@ -403,18 +446,29 @@
   .lib-search { flex: 1; }
   .lib-search > * { min-width: 100%; } /* the field's own width is an inline style */
 }
+/* With an organisation's scope in the bar it needs more room: the tabs take the first line, and scope and search share the next. */
+@container (max-width: 760px) {
+  .lib-bar:has(select) { box-shadow: none; gap: var(--sp-2); }
+  .lib-bar:has(select) > * { margin-block-end: 0; }
+  .lib-bar:has(select) > .mini-tabs { flex: 1 0 100%; box-shadow: inset 0 -1px 0 var(--hair); }
+  .lib-bar:has(select) > .lib-bar-gap { display: none; }
+  .lib-bar:has(select) > .lib-search { flex: 1; }
+  .lib-bar:has(select) > .lib-search > * { min-width: 100%; }
+}
 
 /* A card's foot: what it can reach, level across a row, under the faintest line. An empty tag row takes no room. */
 .lib-tags:empty { display: none; }
+/* An address or one long word in a summary wraps, so the two-line cut ends in an ellipsis and not in half a letter. */
+.lib-sum, .lib-lead-t p { overflow-wrap: anywhere; }
 .lib-can {
   display: flex; align-items: flex-start; gap: var(--sp-15);
   padding-top: var(--sp-2); border-top: 1px solid var(--hair-0);
-  font-size: var(--fs-sm); line-height: 1.4;
+  font-size: var(--fs-sm); line-height: var(--lh);
 }
 .lib-can > svg { flex: none; margin-top: var(--sp-05); }
 .lib-can > span { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 /* Side by side, a one-line foot keeps two lines' room, so the hairlines stay level across the row. */
-@media (min-width: 640px) { .lib-can { min-height: calc(2.8em + var(--sp-2)); box-sizing: border-box; } }
+@media (min-width: 640px) { .lib-can { min-height: calc(2em * var(--lh) + var(--sp-2)); box-sizing: border-box; } }
 /* A pressed card answers before its details open. */
 .lib-grid .lib-open:active::after { background: var(--press); }
 .lib-recent-chip:active { background: var(--press); }
@@ -424,8 +478,15 @@
 .lib-strip { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--warn-wash); font-size: var(--fs-sm); }
 .lib-strip p { margin: 0; }
 
+/* Several apps updated lately: one line, and the list it opens as rows under it (ProbationNotes.tsx). */
+.lib-trials ul { list-style: none; margin: var(--sp-1) 0 0; padding: 0 var(--sp-3); }
+.lib-trials li { display: flex; align-items: center; gap: var(--sp-25); min-height: var(--row); padding-block: var(--sp-1); font-size: var(--fs-sm); }
+.lib-trials li + li { border-top: var(--bw) solid var(--hair); }
+.lib-trials b { font-weight: var(--fw-semibold); color: var(--ink); }
+.lib-trial-t { flex: 1; min-width: 0; }
+
 /* Installed: the toggle and the text sit on the row's centre line. */
-.lib-installed .tbl td { height: 48px; vertical-align: middle; } /* style-ok: two lines of text and a 28 px icon with air around them */
+.lib-installed .tbl td { height: 48px; padding-block: var(--sp-15); vertical-align: middle; } /* style-ok: two lines of text and a 28 px icon with air around them */
 .lib-on { display: inline-flex; vertical-align: middle; }
 .lib-acts { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); vertical-align: middle; }
 /* In a narrow window, who an app is installed for gives its room to Open: when every app has one copy it says the same on each row,
@@ -433,9 +494,10 @@
 @media (max-width: 639px) { .lib-installed.is-plain .tbl :is(th, td):nth-child(2) { display: none; } }
 
 /* App settings, Granted: the permission's name, and its exact id under it. */
-.lib-cap { display: inline-flex; flex-direction: column; line-height: 1.35; padding: var(--sp-15) 0; }
+.lib-cap { display: inline-flex; flex-direction: column; line-height: var(--lh); padding: var(--sp-15) 0; }
 .lib-cap b { font-weight: var(--fw-semibold); }
-.lib-cap .mono { font-size: var(--fs-meta); }
+.lib-access .tbl td:first-child { white-space: normal; max-width: none; height: auto; }
+.lib-access .tbl td:not(:first-child) { width: 1%; }
 
 /* Technical details, folded: at the foot of an app's details and of an install review. */
 .lib-tech { font-size: var(--fs-sm); }
@@ -461,14 +523,32 @@
 .lib-touch .cmap-tiles { align-items: start; }
 .lib-touch .cmap-tile[data-state="dim"]:not([data-revoked]) { background: transparent; box-shadow: none; }
 .lib-touch .cmap-top { align-items: flex-start; }
-.lib-touch .cmap-name { white-space: normal; overflow-wrap: anywhere; }
+:is(.lib-touch, [data-testid="listing-touch"]) .cmap-name { white-space: normal; overflow-wrap: anywhere; }
+[data-testid="listing-touch"] :is(.cmap-tiles, .cmap-top) { align-items: start; }
+/* The map's heading keeps its words on one line; the key goes under it when both do not fit. */
+:is(.lib-touch, [data-testid="listing-touch"]) .cmap-title { flex: 1 1 auto; }
+/* A tile its update added: "Added" goes under a name it has no room beside, rather than break the name. */
+.lib-touch .cmap-tile[data-since] .cmap-top { flex-wrap: wrap; }
+.lib-touch .cmap-tile[data-since] .cmap-name { overflow-wrap: normal; min-width: min-content; }
 
 /* Install from file: Settings has a `.pkg-drop` of its own (settings/packageDrop.css). Once Settings had been open, its dashed
    frame and centring landed on this dialog too: a box in a box, with the drop area squeezed to its words. */
 .pkg-drop.lib-pkg { align-items: stretch; gap: var(--sp-3); padding: 0; border: 0; text-align: start; }
+.pkg-drop.lib-pkg.over .pkg-zone { border-color: var(--a-drop-edge); background: var(--a-drop); }
 
 /* App settings: a section that shows nothing for this app takes no room, so the gaps between sections stay even. */
 [data-app-section]:empty { display: none; }
+/* In a narrow pane a section's line goes under its title, and a field or a list of choices goes under the words it belongs to,
+   instead of squeezing them to a word per line. Side by side the box around the control is not there at all. */
+:is([data-app-section] > section, [data-more="actions"] section) > div:first-child { flex-wrap: wrap; }
+:is([data-app-section] .card, [data-more="actions"]) { container-type: inline-size; }
+.app-row-ctl { display: contents; }
+@container (max-width: 440px) {
+  :has(> .app-row-ctl) { flex-wrap: wrap; }
+  .lib-act { flex-direction: column; gap: var(--sp-15); }
+  .lib-act-r { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+  .app-row-ctl { display: block; flex: 1 1 100%; min-width: 0; margin-top: calc(-1 * var(--sp-2)); }
+}
 
 /* App settings, Technical details: air under the fold's own line and between its lists. Each action is its title, what it does
    and its id, stacked; whether an agent may run it stands in one column at the right, level with the title. */
@@ -483,6 +563,13 @@
 .lib-touch .cmap-key[data-k="dim"], [data-testid="listing-touch"] .cmap-key[data-k="dim"] { background: none; box-shadow: inset 0 0 0 var(--bw) var(--muted); }
 .lib-touch > .ac-cells { margin-top: var(--sp-3); }
 
+/* A part of the details sheet: its small heading, then its content with the same air after every heading. */
+.lib-sec { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; margin-top: var(--sp-1); }
+/* "your organisation's portal" standing alone as a value starts with a capital, as the values beside it do. */
+.lib-cap1 { display: inline-block; }
+.lib-cap1::first-letter { text-transform: uppercase; }
+/* The Copy button beside the ID is taller than the text: it takes no height of its own, so the ID stays level with "App ID". */
+.lib-id > .btn { margin-block: calc(-1 * var(--sp-15)); }
 /* The details sheet starts with what the app does, beside its icon, then what it helps with. */
 .lib-lead { display: flex; gap: var(--sp-3); align-items: flex-start; }
 .lib-lead-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-body); }
@@ -499,12 +586,13 @@
 .lib-shared + .lib-shared { margin-top: var(--sp-6); }
 /* An app that came to the catalogue in the last week says so before its maker. */
 .lib-new { color: var(--link); font-weight: var(--fw-semibold); }
-.lib-shared > h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.lib-shared > h3 { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 
 /* The catalogue as a list (index.tsx CatalogGrid): one app to a line under a hairline, for a person who knows what they want. The
    awning goes, the summary keeps to one line beside the icon, and what an app can reach stays on its details. */
 .lib-grid.is-list[role="list"] { grid-template-columns: minmax(0, 1fr); gap: 0; }
 .lib-grid.is-list .lib-aw, .lib-grid.is-list .lib-can { display: none; }
+.lib-grid.is-list .lib-adds { padding-top: 0; border-top: 0; }
 .lib-grid.is-list .lib-card { min-height: 0; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25); border-radius: 0; background: transparent; }
 /* The name and who made it share the first line; a long name gives way last. */
 .lib-grid.is-list .lib-name { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: var(--sp-2); }
@@ -517,3 +605,10 @@
 .lib-grid.is-list .lib-sum { -webkit-line-clamp: 1; line-clamp: 1; }
 /* Under the name, past the icon (28px) and the gap after it. */
 .lib-grid.is-list .lib-card > :not(.lib-top, .lib-aw) { margin-inline-start: calc(28px + var(--sp-25)); } /* style-ok: the icon size a row is given (index.tsx) */
+/* A card is as tall as its row needs: a lone short one no longer keeps an empty half. */
+.lib-grid[role="list"] .lib-card { min-height: 0; }
+/* A finger gets about 40 px on the two links drawn as plain text: an app's name in Updates and its website in the details. */
+:root[data-pointer="coarse"] :is(.lib-upd-name, [data-testid="listing-homepage"]) { position: relative; }
+:root[data-pointer="coarse"] :is(.lib-upd-name, [data-testid="listing-homepage"])::before { content: ""; position: absolute; inset: calc(-1 * var(--sp-3)) calc(-1 * var(--sp-2)); }
+/* "Press / to search" says nothing to someone with no keyboard under their fingers. */
+:root[data-pointer="coarse"] .lib-search-key { display: none; }

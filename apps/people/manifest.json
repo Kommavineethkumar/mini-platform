@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.people",
   "name": "People",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -794,6 +794,24 @@
       "id": "people.launcher.find.v1",
       "title": "Find a person in the launcher",
       "description": "Your contacts as a screen of Mini's launcher, for you only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "people.pick.v1",
+      "title": "People to choose from",
+      "description": "Your contacts by name for Mini's own \"Choose from People\" list, which hands an app only the name you press. For the person: an agent or another app is refused.",
       "input": {
         "type": "object",
         "properties": {

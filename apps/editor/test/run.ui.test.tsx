@@ -148,6 +148,26 @@ it("the marks move with the text, and with a file read again from the disk; what
   expect(marked()).toEqual([]); // its line is gone
 }, 20_000);
 
+it("F8 pressed in Changes is not taken by a run's errors, which lie under it", async () => {
+  await mount(); await open("a.js"); await run(); await say("task.follow", ended(1, FAILED));
+  const changes = document.createElement("div"); changes.className = "ed-commit"; root.append(changes);
+  const e = new KeyboardEvent("keydown", { key: "F8", bubbles: true, cancelable: true });
+  await act(async () => { changes.dispatchEvent(e); }); await settle();
+  expect([e.defaultPrevented, saidHere()]).toEqual([false, undefined]);
+  changes.remove(); await key("F8");
+  expect(saidHere()).toBe("wrong name");
+});
+
+it("an error's words, open at its line, go when Changes comes over the text", async () => {
+  await mount({ labsRun: true, labsCommit: true }); await open("a.js"); await run(); await say("task.follow", ended(1, FAILED));
+  await key("F8");
+  expect(saidHere()).toBe("wrong name");
+  await key("C", { code: "KeyC", altKey: true, shiftKey: true });
+  await vi.waitFor(() => expect($(".ed-commit")).not.toBeNull(), slow);
+  await settle();
+  expect(saidHere()).toBeUndefined();
+});
+
 it("F8 walks through the problems of the file's own text and the ones of the run in one order", async () => {
   await mount({ labsRun: true, labsProblems: true }); await open("bad.json");
   await vi.waitFor(() => expect($(".ed-problems-count")).not.toBeNull(), slow);

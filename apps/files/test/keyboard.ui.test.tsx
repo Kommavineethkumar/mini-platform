@@ -193,10 +193,10 @@ it("moves to the next item in Trash after Put back, and to the list when it was 
   }
   await act(async () => { await sdk.handlers.get("files.trash.open.v1")?.(); });
   const items = () => need(document.querySelector<HTMLElement>('[aria-label="Items in Trash"]'), "Trash");
-  await vi.waitFor(() => expect(items().querySelectorAll("button")).toHaveLength(2));
-  await press(need(items().querySelector<HTMLElement>("button"), "Put back"));
-  await vi.waitFor(() => expect(items().querySelectorAll("button")).toHaveLength(1));
-  expect(focused()).toBe(items().querySelector("button"));
+  await vi.waitFor(() => expect(items().querySelectorAll(".trash-back")).toHaveLength(2));
+  await press(need(items().querySelector<HTMLElement>(".trash-back"), "Put back"));
+  await vi.waitFor(() => expect(items().querySelectorAll(".trash-back")).toHaveLength(1));
+  expect(focused()).toBe(items().querySelector(".trash-back"));
   await press(focused());
   await vi.waitFor(() => expect(items().textContent).toContain("Trash is empty"));
   expect(focused()).toBe(items());

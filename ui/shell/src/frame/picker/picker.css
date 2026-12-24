@@ -26,9 +26,9 @@
 .lp-error { color: var(--danger-ink); font-size: var(--fs-sm); }
 .lp-error:empty { display: none; }
 .palette .lp-note { flex: none; font-size: var(--fs-sm); }
-.lp-ask { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-body); line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
+.lp-ask { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; white-space: pre-wrap; }
 .lp-ask > :first-child { flex: none; margin-top: var(--sp-05); }
-.lp-mark { display: inline-grid; place-items: center; flex: none; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); line-height: 1; }
+.lp-mark { display: inline-grid; place-items: center; flex: none; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); line-height: var(--lh-flat); }
 /* A tag's tint is mixed for the launcher's own ground. The chosen row is filled with the accent, so there the tag brings that ground along. */
 .lp-row-tag { display: inline-flex; flex: none; border-radius: var(--r-pill); }
 .pal-item[aria-selected="true"] .lp-row-tag { background: var(--raised); }
@@ -41,7 +41,7 @@
 .pal-item:is(.with-call, .pal-reel-card, .lp-tile) .tl { display: block; }
 .lp-detail h2 { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
 .lp-detail.wide { flex: 1; min-width: 0; padding: var(--sp-4); overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-3); outline: none; }
-.lp-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: 1.5; user-select: text; }
+.lp-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: var(--lh); user-select: text; }
 .lp-detail dl { margin: 0; display: flex; flex-direction: column; border-top: 1px solid var(--hair); }
 .lp-detail dl > div { display: flex; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-15) 0; border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); }
 .lp-detail dt { color: var(--muted); flex: none; }

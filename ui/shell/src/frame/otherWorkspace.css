@@ -12,5 +12,5 @@
 .ow-body { position: relative; flex: 1; min-height: 0; }
 .ow-wait { display: flex; align-items: center; justify-content: center; height: 100%; }
 .ow-pick { max-width: 420px; margin: 0 auto; padding: var(--sp-6) var(--sp-4); overflow: auto; max-height: 100%; }
-.ow-pick h2 { margin: 0 0 var(--sp-1); font-size: var(--fs-lg); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.ow-pick h2 { margin: 0 0 var(--sp-1); font-size: var(--fs-lead); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .ow-pick p { margin: 0 0 var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }

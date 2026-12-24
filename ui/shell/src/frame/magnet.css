@@ -33,7 +33,7 @@
 .magnet-edge[data-side="bottom"]{ bottom: 0; left: 0; right: 0; height: 3px; box-shadow: 0 -10px 28px 2px var(--progress); }
 .magnet-preview { position: absolute; z-index: 45; border-radius: var(--pane-r, var(--r-2xl)); border: 1.5px dashed var(--progress); background: var(--progress-wash); animation: magnet-in var(--t-settle) var(--ease-pop); pointer-events: none; display: flex; align-items: center; justify-content: center; font-size: var(--fs-micro); color: var(--progress-ink); }
 .magnet-preview-host { position: absolute; z-index: 89; pointer-events: none; }
-.magnet-banner { position: absolute; z-index: 95; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2) var(--sp-15) var(--sp-3); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--win-shadow); animation: magnet-in var(--t-settle) var(--ease-pop); font-size: calc(12.5px * var(--text-scale, 1)); color: var(--ink); white-space: nowrap; }
+.magnet-banner { position: absolute; z-index: 95; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2) var(--sp-15) var(--sp-3); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--win-shadow); animation: magnet-in var(--t-settle) var(--ease-pop); font-size: var(--fs-sm); color: var(--ink); white-space: nowrap; }
 .magnet-banner[data-side="left"] { left: 18px; top: 50%; translate: 0 -50%; }
 .magnet-banner[data-side="right"] { right: 18px; top: 50%; translate: 0 -50%; }
 .magnet-banner[data-side="bottom"] { bottom: 18px; left: 50%; translate: -50% 0; }
@@ -63,7 +63,7 @@
 .rsw-row .who { flex: 1; min-width: 0; }
 .rsw-row .who b { display: block; font-weight: var(--fw-semibold); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rsw-row .who small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); }
-.rsw-row .here { color: var(--progress-ink); font-size: var(--fs-meta); white-space: nowrap; }
+.rsw-row .here { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--progress-ink); font-size: var(--fs-meta); white-space: nowrap; }
 .rsw-thumb { flex: none; width: 76px; height: 46px; display: flex; gap: var(--sp-05); padding: 3px; border-radius: var(--r-sm); background: var(--hair2); }
 .rsw-thumb > span { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; border-radius: var(--r-xs); background: var(--ground); color: var(--muted); }
 .rsw-thumb.empty > span { background: transparent; }
@@ -115,7 +115,7 @@
 .zone.xz.ins-x { z-index: 46; writing-mode: vertical-rl; letter-spacing: .04em; background: color-mix(in srgb, var(--progress) 14%, var(--raised)); }
 .zone.xz.hot, .zone.xz.hot[data-drop="dock"] { opacity: 1; background: color-mix(in srgb, var(--progress) 26%, var(--raised)); box-shadow: inset 0 0 0 2px var(--progress), 0 0 18px color-mix(in srgb, var(--progress) 40%, transparent); }
 /* Beside the pointer, or drawn back toward it where the window ends, so what a drop would do can be read at the right edge too. */
-.sb-drag-ghost { position: fixed; z-index: 96; pointer-events: none; translate: min(12px, calc(100vw - var(--gx, 0px) - 100% - 8px)) 14px; display: flex; align-items: center; gap: 7px; padding: 5px 11px 5px var(--sp-2); border-radius: var(--r-pill); background: color-mix(in srgb, var(--raised) 94%, transparent); border: 1px solid var(--hair); box-shadow: var(--win-shadow); font-size: calc(12.5px * var(--text-scale, 1)); color: var(--ink); white-space: nowrap; will-change: transform; }
+.sb-drag-ghost { position: fixed; z-index: 96; pointer-events: none; translate: min(12px, calc(100vw - var(--gx, 0px) - 100% - 8px)) 14px; display: flex; align-items: center; gap: 7px; padding: 5px 11px 5px var(--sp-2); border-radius: var(--r-pill); background: color-mix(in srgb, var(--raised) 94%, transparent); border: 1px solid var(--hair); box-shadow: var(--win-shadow); font-size: var(--fs-body); color: var(--ink); white-space: nowrap; will-change: transform; }
 .sb-drag-ghost b { max-width: 200px; overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-semibold); }
 .sb-drag-ghost .hint { color: var(--progress-ink); font-weight: var(--fw-semibold); }
 

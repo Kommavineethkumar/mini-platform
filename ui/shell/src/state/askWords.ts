@@ -1,6 +1,7 @@
-// Who asks for something, and what, in words. The host writes a request's summary with the asking app's id ("dev.mini.checkin
-// wants to create a team board task (Board)"); every line the shell shows of it reads it through here: "Check-ins wants to add a
-// task to your Board: “Ask Priya for the contract”" (summaryShown.ts, glanceSafe.ts's callers, trustModel.ts `cardFor`).
+// Who asks for something, and what, in words. The host writes a request's summary with the asking app's name ("Check-ins wants to
+// create a team board task (Board)", crates/mini-host/src/app_words.rs; an older host wrote its id); every line the shell shows
+// of it reads it through here: "Check-ins wants to add a task to your Board: “Ask Priya for the contract”" (summaryShown.ts,
+// glanceSafe.ts's callers, trustModel.ts `cardFor`).
 //
 // The words must stay exactly true, since the person decides by them:
 // - the asker is the app the host says it is (`actor.appId`), never what the call says about itself; its name is the installed
@@ -78,10 +79,11 @@ export function askSentence(r: Asked): string {
   const s = typeof r.summary === "string" ? r.summary : "";
   if (r.actor?.kind !== "app") return s;
   const id = r.actor.appId;
-  const named = lookup(id)?.manifest.name;
-  const lead = [id, named].find((x) => !!x && s.startsWith(`${x} `));
+  const who = askingApp(id), named = lookup(id)?.manifest.name;
+  // The whole name before the bare one: "Notes by Acme" starts with "Notes" too.
+  const lead = [id, who, named].find((x) => !!x && s.startsWith(`${x} `));
   if (!lead) return s;
-  const who = askingApp(id), rest = s.slice(lead.length);
+  const rest = s.slice(lead.length);
   if (!rest.startsWith(" wants to ") || !r.action) return who + rest;
   const does = r.appId && ours(r.appId, lookup(r.appId)) && isMiniAppId(r.appId) && Object.hasOwn(DOES, r.action) ? DOES[r.action] : undefined;
   const input = isRecord(r.detail) && isRecord(r.detail.input) ? r.detail.input : {};
