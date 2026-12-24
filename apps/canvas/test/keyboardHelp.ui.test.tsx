@@ -9,7 +9,7 @@ import type { CanvasRoom } from "../src/collab";
 import { commands, type CommandContext } from "../src/commands";
 import { TOOL_ENTRIES } from "../src/kinds";
 import { useBoardKeys, useSnapKeys, useTidyKeys, type KeyActs, type KeyHost } from "../src/keymap";
-import { ARROWS, HELP_KEY, KeyboardHelpSheet, SHIFT, shortcutGroups, useKeyboardHelp } from "../src/KeyboardHelp";
+import { ALT, ARROWS, HELP_KEY, KeyboardHelpSheet, SHIFT, shortcutGroups, useKeyboardHelp } from "../src/KeyboardHelp";
 import type { Doc, Shape, ShapeId } from "../src/model";
 import { MENU_SHORTCUT } from "../src/navigation";
 import { Layout } from "../src/spatial";
@@ -20,10 +20,11 @@ import { rect } from "./fixtures/boards";
 const A = "a:1" as ShapeId, B = "a:2" as ShapeId, N = "a:3" as ShapeId;
 /**
  * Keys the sheet lists that other listeners own: the command menu (navigation.tsx), the sheet itself, Shift, which the
- * pointer reads during a draw or a resize (tools.ts `step`, checked below), copy, cut and paste, which arrive as the
+ * pointer reads during a draw or a resize (tools.ts `step`, checked below), Alt, which it reads during a drag
+ * (leaveCopy.test.ts), copy, cut and paste, which arrive as the
  * browser's clipboard events (boardClipboard.ui.test.tsx), and the menu key (BoardView.tsx, contextMenu.ui.test.tsx).
  */
-const ELSEWHERE = new Set([MENU_SHORTCUT, "/", HELP_KEY, SHIFT, "Mod+C", "Mod+X", "Mod+V", "Shift+F10"]);
+const ELSEWHERE = new Set([MENU_SHORTCUT, "/", HELP_KEY, SHIFT, ALT, "Mod+C", "Mod+X", "Mod+V", "Shift+F10"]);
 
 interface Chord { key: string; code: string; mod: boolean; shift: boolean; alt: boolean }
 /** A row's key in the platform's spelling, as the key presses it stands for. */

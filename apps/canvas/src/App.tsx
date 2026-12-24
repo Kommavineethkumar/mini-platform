@@ -56,6 +56,7 @@ import { useViewport, ZOOM_MAX, ZOOM_MIN } from "./useViewport";
 import { useOverview } from "./Overview";
 import type { Effect, Mode, Tool, Viewport } from "./tools";
 import { alignOps, distributeOps, tidyTargets } from "./align";
+import { leaveCopyOps } from "./leaveCopy";
 import { createSnapper } from "./snap";
 import { panned, placedRect, resizeStepOps } from "./keyMoves";
 import { useBoardKeys, useFindKey, useLineUpKey, useSnapKeys, useTidyKeys, type ZoomKey } from "./keymap";
@@ -819,6 +820,15 @@ export function App() {
     const wrote = commit(moveOps(store.current, ids, dx, dy, final), gesture.current);
     gesture.current = !final && (gesture.current || wrote);
   };
+  /** Alt held while dragging (leaveCopy.ts): the shapes stay and a copy goes where they were let go, as one undo step. */
+  const copyBy = (ids: ShapeId[], dx: number, dy: number) => {
+    // A drag that had been written before Alt was pressed was taken back since: the copy joins that same step.
+    const extend = gesture.current;
+    gesture.current = false;
+    if (!dx && !dy) return;
+    const made = leaveCopyOps(store.current, ids, nextId, dx, dy);
+    if (made.ops.length && fits(made.ops.length) && commit(made.ops, extend)) setSelection(made.ids);
+  };
   const resizeTo = (id: ShapeId, rect: Rect, final: boolean) => {
     const wrote = commit([{ op: "update", id, patch: round(localRect(id, rect)) }], gesture.current);
     gesture.current = !final && (gesture.current || wrote);
@@ -1129,7 +1139,7 @@ export function App() {
   };
   const { dispatch, finishText, keepRemovedText, local, under, sendCursor, present, say: sayAtPointer, shareView, spotlight: sendSpot, cheer: sendCheer, timer: sendTimer, vote: sendVote, ballot: sendBallot, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
     roomRef, store, mode, vpRef, toolRef, selRef, snapper, snapKeys, fresh, spaceDown, annotating, canvasRef, canvasRect, readOnly,
-    invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, resizeTo, connect, mind, portsRef,
+    invalidate, setViewport, setSelection, setEditing, setDraft, setComposeFor, commit, create, moveBy, copyBy, resizeTo, connect, mind, portsRef,
     sproutRef, sproutHot, sprout: (dir) => quickAdd(dir), turnRef, turnHot, turn: turnShape, borrowRef, borrowHot, borrow: borrowFrom, measureRef, measureHot, sayMeasure: (text) => say(text), voteRef: voteTaking, votePick: (id) => votePickRef.current(id),
     laserRef, laserEcho: (l) => laserHandle.current?.mine(l),
     connectorChanged: () => setToast("Someone moved this connector end. Drag it again from its current position."),

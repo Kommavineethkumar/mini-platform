@@ -105,6 +105,8 @@ There is no rotate handle. A shape is rotated by typing an angle into the `Rotat
 
 `Mod+D`, or `Duplicate selection` in the command menu, makes a copy of the selection 24 canvas units down and to the right of the original, and selects the copy. The copy of a frame includes everything the frame holds. Connectors between two copied shapes are copied too, and now join the copies, even if you did not select them. A connector that joins a copied shape to a shape that was not copied keeps its other end on the original shape. There is no duplicate button on the toolbar; it is a row of the right-click menu.
 
+Hold `Alt` (Option on a Mac) while dragging to leave a copy behind: the shapes stay where they are and the copy goes where you let go, selected, in the frame under its middle. `Alt` can go down or up at any point of the drag, and what counts is whether it is held when you let go. The copy takes along what `Duplicate` does, lines up with the shapes it came from as with any neighbour, and is one undo step. `Escape` leaves no copy. With `Labs: Borrow a look` on and something selected, `Alt` and a press on another shape still borrows its look: select a shape first, or press `Alt` once the drag has begun.
+
 `Delete` (the toolbar button, the `Delete` key or `Backspace`) removes the selection. Deleting a frame deletes everything inside it. Connectors attached to a deleted shape are deleted with it. All of that is a single undo step, and undoing brings the shapes and their connectors back together.
 
 New shapes go in front. `Bring to front` (`]`) and `Send to back` (`[`) move the selection to the front or the back among the shapes in the same place: inside a frame, that frame's contents; otherwise the whole board. `Bring forward` (`Shift+]`) and `Send backward` (`Shift+[`) go one step: past the next shape the selection lies over, or one place in Layers when it lies over none. They are behind `More…` in the right-click menu and in the command menu. Selected shapes keep their order relative to each other.
@@ -1409,6 +1411,7 @@ Other behaviour of editing: a new `Text` shape opens for typing immediately; any
 | Middle-button drag, or `Space` + left-drag | Pan. Works on a view-only canvas. |
 | Mouse wheel or two-finger scroll | Pan. |
 | `Mod` + wheel | Zoom around the pointer. A trackpad pinch arrives as this on a desktop browser. |
+| Hold `Alt` while dragging | Leave a copy behind: the shapes stay and the copy goes where you let go. |
 | Hold `Mod` while dragging | Snap to the 8-unit grid only (no neighbour snapping, no guides). |
 | Hold `` ` `` while dragging | No snapping. Wins over `Mod`. |
 | `Escape` while dragging | Cancel and restore the previous position or size. |
