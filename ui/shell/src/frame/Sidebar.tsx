@@ -52,6 +52,7 @@ import { currentPeekEdge } from "../state/sidebarPeek";
 import { keyOf, present, type SbEntry } from "../state/sidebarModel";
 import { currentLanes } from "../state/lanesStore";
 import { askingOf } from "../state/askPulse";
+import { engineLine } from "../state/rowFacts";
 import { keyFor } from "../state/shortcuts";
 import { RailLanes } from "./sidebar/Lanes";
 import { CurrentTabChip } from "./sidebar/CurrentTabChip";
@@ -434,7 +435,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const railLanes = rail && !!currentLanes.value;
   const show = rowShow.value;
   const railBtn = (e: SbEntry) => (
-    <button key={keyOf(e)} type="button" class={`app-btn${e.selected ? " sel" : ""}`} title={e.title} aria-label={tileLabel(e, show, { asking: askingOf(e) })} aria-current={e.selected ? "true" : undefined} onClick={() => openOnStage(() => void sidebarCommand(e, "activate"))} onContextMenu={(event) => { event.preventDefault(); onMenu({ e, x: event.clientX, y: event.clientY }); }} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}>
+    <button key={keyOf(e)} type="button" class={`app-btn${e.selected ? " sel" : ""}`} title={[e.title, engineLine(e)].filter(Boolean).join("\n")} aria-label={tileLabel(e, show, { asking: askingOf(e) })} aria-current={e.selected ? "true" : undefined} onClick={() => openOnStage(() => void sidebarCommand(e, "activate"))} onContextMenu={(event) => { event.preventDefault(); onMenu({ e, x: event.clientX, y: event.clientY }); }} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}>
       <EntryIcon e={e} agentMark={show.agent && !!e.state?.agent} />{show.unread && e.state?.unread && <span class="dot" aria-hidden="true" />}{show.audio && e.state?.audible && <span class="sb-meta" aria-hidden="true"><Icon name="speaker" size={10} /></span>}
     </button>
   );

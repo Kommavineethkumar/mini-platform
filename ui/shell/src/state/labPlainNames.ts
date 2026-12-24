@@ -54,7 +54,6 @@ export const LAB_PLAIN_NAMES: Readonly<Record<string, string>> = {
   "Arrange panes by describing": "lab-intenttile",
   "Other sites a page contacts": "lab-xray",
   "Connect two panes": "lab-cables",
-  "See which engine draws a tab": "lab-lens",
   "Finish commands as you type": "lab-copilot",
   "The day at a glance": "lab-river",
   "See an organisation before you join": "lab-door",

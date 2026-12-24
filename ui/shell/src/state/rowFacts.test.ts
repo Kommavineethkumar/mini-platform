@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { askingOf } from "./askPulse";
 import { glanceRow } from "./glanceSafe";
-import { DEFAULT_ROW_SHOW, otherMarks, parseRowShow, primaryMark, ROW_FACTS_VERSION, ROW_PROPS, rowFacts, rowLabel, rowView, sameRowShow, type RowProp, type RowShow, type RowView } from "./rowFacts";
+import { DEFAULT_ROW_SHOW, otherMarks, parseRowShow, primaryMark, ROW_FACTS_VERSION, ROW_PROPS, rowFacts, rowLabel, rowView, sameRowShow, usesTwoEngines, type RowProp, type RowShow, type RowView } from "./rowFacts";
 import { domainOf, keyOf, type SbEntry } from "./sidebarModel";
 
 const tab = (extra: Partial<SbEntry> = {}): SbEntry => ({ appId: "dev.mini.browser", id: "t1", kind: "tab", title: "Watch", url: "https://www.News.example/live?x=1", subtitle: "a subtitle a tab never shows", ...extra });
@@ -11,15 +11,17 @@ const session = (extra: Partial<SbEntry> = {}): SbEntry => ({ appId: "dev.mini.t
 const ASK = "news.example is asking to use your camera";
 const asking = (extra: Partial<SbEntry> = {}): SbEntry => tab({ subtitle: ASK, ...extra, state: { badge: "asking", ...extra.state } });
 const facts = (e: SbEntry, children = 0) => rowFacts(e, { asking: askingOf(e), children });
+/** The same row while the open tabs use two engines. */
+const mixed = (e: SbEntry) => rowFacts(e, { asking: askingOf(e), enginesMixed: true });
 const without = (...off: RowProp[]): RowShow => ({ ...DEFAULT_ROW_SHOW, ...Object.fromEntries(off.map((p) => [p, false])) });
 const ALL_OFF = without(...ROW_PROPS.map((p) => p.id));
 const SPARK = { values: [1, 2, 3] };
 
 describe("the show toggles", () => {
-  it("every property is on by default except the detail, the engine chip and the live chart", () => {
-    // Stored choices are kept: the version did not move when the engine chip and the live chart went off by default.
+  it("every property is on by default except the detail and the live chart", () => {
+    // Stored choices are kept: the version did not move when the live chart went off by default.
     expect(ROW_FACTS_VERSION).toBe(1);
-    for (const p of ROW_PROPS) expect(DEFAULT_ROW_SHOW[p.id], p.id).toBe(!["detail", "engine", "spark"].includes(p.id));
+    for (const p of ROW_PROPS) expect(DEFAULT_ROW_SHOW[p.id], p.id).toBe(!["detail", "spark"].includes(p.id));
     expect(Object.keys(DEFAULT_ROW_SHOW).sort()).toEqual(ROW_PROPS.map((p) => p.id).sort());
     expect(new Set(ROW_PROPS.map((p) => p.id)).size).toBe(ROW_PROPS.length);
   });
@@ -31,7 +33,7 @@ describe("the show toggles", () => {
   it("a stored toggle is kept, a missing one reads as its default, and anything unknown or not a boolean is dropped", () => {
     expect(parseRowShow({ unread: false })).toEqual({ ...DEFAULT_ROW_SHOW, unread: false });
     expect(parseRowShow({ detail: true, pane: false })).toEqual({ ...DEFAULT_ROW_SHOW, detail: true, pane: false });
-    const odd = parseRowShow({ unread: "no", badge: 0, detail: 1, engine: null, nope: true });
+    const odd = parseRowShow({ unread: "no", badge: 0, detail: 1, engineDot: null, nope: true });
     expect(odd).toEqual(DEFAULT_ROW_SHOW);
     expect(Object.keys(odd).sort()).toEqual(ROW_PROPS.map((p) => p.id).sort());
     expect(Object.keys(parseRowShow({ unread: false })).sort()).toEqual(ROW_PROPS.map((p) => p.id).sort());
@@ -48,7 +50,7 @@ describe("rowFacts", () => {
   it("is a closed record: every field is present for the barest entry", () => {
     const e: SbEntry = { appId: "a", id: "1", kind: "item", title: "Bare" };
     expect(rowFacts(e)).toEqual({
-      key: keyOf(e), appId: "a", kind: "item", title: "Bare", detail: "", engine: null, agent: false, loading: false, audible: false, sharing: false,
+      key: keyOf(e), appId: "a", kind: "item", title: "Bare", detail: "", engine: null, enginesMixed: false, agent: false, loading: false, audible: false, sharing: false,
       unread: false, badge: null, asking: null, spark: null, children: 0, selected: false, redacted: false,
     });
   });
@@ -76,10 +78,13 @@ describe("rowFacts", () => {
     expect(rowFacts(session({ state: { badge: "new" } })).badge).toBe("new");
   });
 
-  it("carries the engine chip, the state flags, the chart and what the caller knows", () => {
+  it("carries the engine, the state flags, the chart and what the caller knows", () => {
     const e = tab({ badge: "Chromium", selected: true, spark: SPARK, state: { agent: true, loading: true, audible: true, unread: true } });
-    expect(rowFacts(e, { asking: ASK, children: 2 })).toMatchObject({ engine: "Chromium", agent: true, loading: true, audible: true, unread: true, spark: SPARK, asking: ASK, children: 2, selected: true });
+    expect(rowFacts(e, { asking: ASK, children: 2, enginesMixed: true })).toMatchObject({ engine: "Chromium", enginesMixed: true, agent: true, loading: true, audible: true, unread: true, spark: SPARK, asking: ASK, children: 2, selected: true });
     expect(rowFacts(tab({ badge: "" })).engine).toBeNull();
+    // Only a Browser tab has an engine, and a hidden row does not say its own.
+    expect(rowFacts(session({ badge: "Chromium" })).engine).toBeNull();
+    expect(rowFacts(tab({ badge: "Chromium", redacted: true })).engine).toBeNull();
   });
 
   it("Glance-safe: a shielded session has no detail, a shielded tab keeps its site", () => {
@@ -122,12 +127,12 @@ describe("rowView with the default toggles draws what rows always drew", () => {
     expect(rowView({ ...loading, appId: "another.app" }, DEFAULT_ROW_SHOW).spinner).toBe(true);
   });
 
-  it("everything else is drawn but the engine chip and the live chart, the spinner in the Agent's colour only on an Agent row", () => {
+  it("everything else is drawn but the live chart, and the engine only while two are open, the spinner in the Agent's colour only on an Agent row", () => {
     const e = tab({ badge: "Chromium", spark: SPARK, state: { agent: true, loading: true, audible: true } });
     expect(rowView(facts(e), DEFAULT_ROW_SHOW, "left")).toEqual({
       detail: "", engine: null, agentMark: true, spinner: true, spinnerAgent: true, audible: true, sharing: false, ask: null, badge: null, unreadDot: false, spark: null, pane: "left",
     });
-    expect(rowView(facts(e), { ...DEFAULT_ROW_SHOW, engine: true, spark: true }, "left")).toEqual({
+    expect(rowView(mixed(e), { ...DEFAULT_ROW_SHOW, spark: true }, "left")).toEqual({
       detail: "", engine: "Chromium", agentMark: true, spinner: true, spinnerAgent: true, audible: true, sharing: false, ask: null, badge: null, unreadDot: false, spark: SPARK, pane: "left",
     });
     expect(rowView(facts(session({ state: { loading: true } })), DEFAULT_ROW_SHOW)).toMatchObject({ spinner: true, spinnerAgent: false, agentMark: false, pane: null });
@@ -136,14 +141,14 @@ describe("rowView with the default toggles draws what rows always drew", () => {
 });
 
 describe("rowView toggles", () => {
-  const full = facts(tab({ badge: "Chromium", spark: SPARK, state: { agent: true, loading: true, audible: true, badge: 3 } }));
+  const full = mixed(tab({ badge: "Chromium", spark: SPARK, state: { agent: true, loading: true, audible: true, badge: 3 } }));
   const dotted = facts(session({ state: { unread: true } }));
-  // Every slot on (the engine chip and the live chart are off by default), so each toggle has something to remove.
-  const ALL_ON: RowShow = { ...DEFAULT_ROW_SHOW, engine: true, spark: true };
+  // Every slot on (the live chart is off by default), so each toggle has something to remove.
+  const ALL_ON: RowShow = { ...DEFAULT_ROW_SHOW, spark: true };
   const on = rowView(full, ALL_ON, "right");
 
   it.each([
-    ["engine", { engine: null }],
+    ["engineDot", { engine: null }],
     ["agent", { agentMark: false }],
     ["activity", { spinner: false }],
     ["audio", { audible: false }],
@@ -204,17 +209,34 @@ describe("rowView.detail", () => {
   });
 });
 
+describe("usesTwoEngines", () => {
+  const usual = tab({ id: "u" });
+  const chromium = tab({ id: "c", badge: "Chromium" });
+  it("needs two open Browser tabs in different engines", () => {
+    expect(usesTwoEngines([])).toBe(false);
+    expect(usesTwoEngines([chromium])).toBe(false);
+    expect(usesTwoEngines([usual, tab({ id: "u2" })])).toBe(false);
+    expect(usesTwoEngines([chromium, tab({ id: "c2", badge: "Chromium" })])).toBe(false);
+    expect(usesTwoEngines([usual, chromium])).toBe(true);
+    expect(usesTwoEngines([chromium, tab({ id: "w", badge: "WebKit" })])).toBe(true);
+  });
+  it("counts no snoozed tab, hidden row, other kind of row or other app's tab", () => {
+    for (const other of [tab({ snoozedUntil: 5 }), tab({ redacted: true }), session(), tab({ appId: "another.app" })]) expect(usesTwoEngines([chromium, other])).toBe(false);
+  });
+});
+
 describe("primaryMark", () => {
   const none: RowView = { detail: "", engine: null, agentMark: false, spinner: false, spinnerAgent: false, audible: false, sharing: false, ask: null, badge: null, unreadDot: false, spark: null, pane: null };
-  const all: RowView = { ...none, ask: ASK, spinner: true, unreadDot: true, audible: true, badge: 3 };
+  const all: RowView = { ...none, ask: ASK, spinner: true, unreadDot: true, audible: true, badge: 3, engine: "Chromium" };
 
-  it("draws one mark at rest: needs, then activity, then unread, then audio, then the badge", () => {
+  it("draws one mark at rest: needs, then activity, then unread, then audio, then the badge, then the engine", () => {
     expect(primaryMark(none)).toBeNull();
     expect(primaryMark(all)).toBe("needs");
     expect(primaryMark({ ...all, ask: null })).toBe("activity");
     expect(primaryMark({ ...all, ask: null, spinner: false })).toBe("unread");
     expect(primaryMark({ ...all, ask: null, spinner: false, unreadDot: false })).toBe("audio");
     expect(primaryMark({ ...none, badge: 0 })).toBe("badge");
+    expect(primaryMark({ ...none, engine: "Chromium" })).toBe("engine");
   });
 
   it("the marks it does not draw are named for the tooltip, most important first", () => {
@@ -236,10 +258,10 @@ describe("rowLabel", () => {
   const before = (e: SbEntry, pane?: string, metaLabel?: string): string => {
     const sub = e.kind === "tab" ? domainOf(e.url) : e.subtitle;
     const ask = askingOf(e);
-    return [e.title, sub, e.badge, ask && !e.selected ? ask : "", e.state?.agent ? "agent" : "", e.state?.audible ? "playing audio" : "", e.state?.loading ? "loading" : "", e.state?.unread ? "unread" : "", e.state?.badge && !ask ? `badge ${e.state.badge}` : "", pane ?? "", metaLabel].filter(Boolean).join(", ");
+    return [e.title, sub, e.badge && `opened in ${e.badge}`, ask && !e.selected ? ask : "", e.state?.agent ? "agent" : "", e.state?.audible ? "playing audio" : "", e.state?.loading ? "loading" : "", e.state?.unread ? "unread" : "", e.state?.badge && !ask ? `badge ${e.state.badge}` : "", pane ?? "", metaLabel].filter(Boolean).join(", ");
   };
-  /** The toggles rows always had: everything on but the detail. The engine chip and the live chart are now off by default. */
-  const SHOWN: RowShow = { ...DEFAULT_ROW_SHOW, engine: true, spark: true };
+  /** The toggles rows always had: everything on but the detail. The live chart is now off by default. */
+  const SHOWN: RowShow = { ...DEFAULT_ROW_SHOW, spark: true };
   const off = (p: RowProp): RowShow => ({ ...SHOWN, [p]: false });
 
   const table: [string, SbEntry, string?, string?][] = [
@@ -247,7 +269,7 @@ describe("rowLabel", () => {
     ["a tab with a site", tab()],
     ["a tab with no address", tab({ url: undefined })],
     ["a session with a subtitle", session()],
-    ["an engine chip", tab({ badge: "Chromium" })],
+    ["an engine beside another", tab({ badge: "Chromium" })],
     ["an Agent row", tab({ state: { agent: true } })],
     ["audible", tab({ state: { audible: true } })],
     ["loading", session({ state: { loading: true } })],
@@ -267,29 +289,29 @@ describe("rowLabel", () => {
   ];
 
   it.each(table)("with every mark shown says what the row said before: %s", (_name, e, pane, meta) => {
-    expect(rowLabel(facts(e), SHOWN, { pane, meta })).toBe(before(e, pane, meta));
+    expect(rowLabel(mixed(e), SHOWN, { pane, meta })).toBe(before(e, pane, meta));
   });
 
-  it("with the default toggles the engine chip is neither drawn nor said", () => {
+  it("while the open tabs use one engine, it is neither drawn nor said", () => {
     expect(rowLabel(facts(tab({ badge: "Chromium" })), DEFAULT_ROW_SHOW)).toBe("Watch, news.example");
   });
 
   it("says the parts in the order rows always did", () => {
     const e = tab({ badge: "Chromium", state: { agent: true, audible: true, loading: true, unread: true, badge: 12 } });
-    expect(rowLabel(facts(e), SHOWN, { pane: "dock", meta: "kin of Notes" })).toBe("Watch, news.example, Chromium, agent, playing audio, loading, unread, badge 12, dock, kin of Notes");
+    expect(rowLabel(mixed(e), SHOWN, { pane: "dock", meta: "kin of Notes" })).toBe("Watch, news.example, opened in Chromium, agent, playing audio, loading, unread, badge 12, dock, kin of Notes");
     expect(rowLabel(facts(asking()), DEFAULT_ROW_SHOW)).toBe(`Watch, news.example, ${ASK}`);
   });
 
   it("a property that is turned off is not said either", () => {
     const e = tab({ badge: "Chromium", state: { agent: true, audible: true, loading: true, unread: true, badge: 12 } });
     const extra = { pane: "dock", meta: "kin of Notes" };
-    expect(rowLabel(facts(e), off("unread"), extra)).toBe("Watch, news.example, Chromium, agent, playing audio, loading, badge 12, dock, kin of Notes");
-    expect(rowLabel(facts(e), off("engine"), extra)).not.toContain("Chromium");
-    expect(rowLabel(facts(e), off("agent"), extra)).not.toContain("agent");
-    expect(rowLabel(facts(e), off("audio"), extra)).not.toContain("playing audio");
-    expect(rowLabel(facts(e), off("activity"), extra)).not.toContain("loading");
-    expect(rowLabel(facts(e), off("badge"), extra)).not.toContain("badge 12");
-    expect(rowLabel(facts(e), off("pane"), extra)).not.toContain("dock");
+    expect(rowLabel(mixed(e), off("unread"), extra)).toBe("Watch, news.example, opened in Chromium, agent, playing audio, loading, badge 12, dock, kin of Notes");
+    expect(rowLabel(mixed(e), off("engineDot"), extra)).not.toContain("Chromium");
+    expect(rowLabel(mixed(e), off("agent"), extra)).not.toContain("agent");
+    expect(rowLabel(mixed(e), off("audio"), extra)).not.toContain("playing audio");
+    expect(rowLabel(mixed(e), off("activity"), extra)).not.toContain("loading");
+    expect(rowLabel(mixed(e), off("badge"), extra)).not.toContain("badge 12");
+    expect(rowLabel(mixed(e), off("pane"), extra)).not.toContain("dock");
     expect(rowLabel(facts(e), ALL_OFF, extra)).toBe("Watch, news.example, kin of Notes");
   });
 
