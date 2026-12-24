@@ -5,7 +5,7 @@
 // WAI-ARIA combobox + listbox (Z1).
 import { effect } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AppIcon, Banner, BotAvatar, Button, Icon, IconButton, Kbd, MenuItem, Pill, Popover, Segmented, Tile, formatShortcut, modKey, modPressed, platformKind, popups, useExit, useFocusScope, textPx, longTip } from "@mini/kit";
+import { AppIcon, Banner, BotAvatar, Button, Icon, IconButton, Kbd, MenuItem, Pill, Popover, Segmented, Tile, formatShortcut, modPressed, platformKind, popups, useExit, useFocusScope, textPx, longTip } from "@mini/kit";
 import { useSettledText } from "../pages/common/said";
 import { LeadTile } from "./LeadTile";
 import type { ActionInfo } from "@mini/types";

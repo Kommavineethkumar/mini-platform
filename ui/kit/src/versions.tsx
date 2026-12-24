@@ -26,6 +26,7 @@ export function VersionsPrompt({ line, press, title, sub, versions, before, onKe
       <Button size="sm" haspopup="dialog" onClick={() => void show()}>{press}</Button>
       {open && (
         <Dialog title={title} sub={sub} width={520} onClose={close} footer={<Button onClick={close}>Decide later</Button>}>
+          {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
           <ul class="versions" role="list">
             {versions.map((v, i) => (
               <li key={i}>
