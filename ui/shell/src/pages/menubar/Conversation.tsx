@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconSwapButton } from "@mini/kit";
 import { answerBlocks, closeOpenMarks, type AnswerPart, type GlanceBot, type GlanceChat, type GlanceTurn } from "../../state/glanceChat";
+import { COPIED_TEXT } from "../../state/glanceFiles";
 import { sendGlanceAct } from "../../state/glancePresenter";
 
 const Parts = ({ parts }: { parts: readonly AnswerPart[] }) => <>{parts.map((p, i) => (p.as === "b" ? <strong key={i}>{p.text}</strong> : p.as === "code" ? <code key={i}>{p.text}</code> : p.text))}</>;
@@ -19,7 +20,7 @@ function Answer({ text }: { text: string }) {
 
 /** What was sent with the words, by name: the pictures themselves are in the Agent's chat. */
 const FileMarks = ({ files }: { files: NonNullable<GlanceTurn["files"]> }) => (
-  <div class="mb-you-files">{files.map((f, i) => <span key={i}><Icon name={f.kind === "image" ? "image" : "copy"} size={12} />{f.name}</span>)}</div>
+  <div class="mb-you-files">{files.map((f, i) => <span key={i}><Icon name={f.kind === "image" ? "image" : f.name === COPIED_TEXT ? "copy" : "doc"} size={12} />{f.name}</span>)}</div>
 );
 
 /** Copies the answer as it was written, Markdown and all. The icon turns into a tick for a moment, then the button is ready again. */

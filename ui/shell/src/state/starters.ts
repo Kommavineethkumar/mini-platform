@@ -7,6 +7,7 @@
 import { computed, signal } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { api, req } from "../api/client";
+import { scopeFor } from "./collabScope";
 import { readCoreRoom, teamRoomPath } from "./coreRooms";
 import { teamPlace } from "./homeTeamStore";
 import { bare } from "./inboxLogic";
@@ -14,7 +15,7 @@ import { activeTeamScope, eventIn } from "./itemDiscussions";
 import { CORE } from "./layout";
 import { STARTER_APPS } from "./starterApps";
 import type { Made } from "./starterMake";
-import { appById, connection, toast } from "./store";
+import { appById, connection, contexts, toast } from "./store";
 
 const ls = typeof localStorage === "undefined" ? undefined : localStorage;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -31,11 +32,16 @@ function store(key: string, v: unknown): void {
 export const starterSheet = signal<CollabScope | null>(null);
 /** Someone who may only look has nothing to start. */
 export const canStart = computed(() => activeTeamScope.value?.capabilities.canWrite === true);
+/** Sets are the workspace's, also when a project's shape is saved: someone who manages a project may only look at its workspace. */
+export const canKeepSet = computed(() => {
+  const tree = contexts.value;
+  return canStart.value && !!tree && scopeFor({ ...tree, active: { ...tree.active, project: undefined } }, "team")?.capabilities.canWrite === true;
+});
 export function openStarters(scope = activeTeamScope.peek()): void { if (scope?.capabilities.canWrite) starterSheet.value = scope; }
 export const closeStarters = (): void => { starterSheet.value = null; };
 /** Whose shape is being saved as a set (frame/KeepShapeDialog.tsx); null when that dialog is closed. */
 export const shapeSheet = signal<CollabScope | null>(null);
-export function openShape(scope = activeTeamScope.peek()): void { if (scope?.capabilities.canWrite) shapeSheet.value = scope; }
+export function openShape(scope = activeTeamScope.peek()): void { if (scope && canKeepSet.peek()) shapeSheet.value = scope; }
 export const closeShape = (): void => { shapeSheet.value = null; };
 /** "the project Launch", "the workspace Design". */
 export const placeName = (s: CollabScope): string => s.label.project ?? s.label.workspace;

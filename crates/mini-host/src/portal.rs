@@ -1210,8 +1210,25 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// `portal.api` `peopleHere`: the teammates' windows heard from in the workspace or project the call works in (people_here.rs).
+/// Only the place the person is in, and only what the Portal sent their account: it shares a place's presence with those who see it.
+fn people_here(state: &S, c: &mini_contract::Context) -> MiniResult<CapOutput> {
+    let (Some(account), Some(org)) = (c.account.as_deref(), c.org.as_deref()) else {
+        return Err(MiniError::invalid("This is a personal workspace, so there is no team here."));
+    };
+    let workspace = c.workspace.strip_prefix(account).and_then(|w| w.strip_prefix('/')).unwrap_or(&c.workspace);
+    let here = state.people_here.lock().map_err(|_| MiniError::new(ErrorCode::Internal, "Who is here could not be read."))?;
+    Ok(CapOutput::Json(json!({
+        "listeningSince": here.listening_since(account, org),
+        "windows": here.windows(account, org, workspace, c.project.as_deref(), now_ms()),
+    })))
+}
+
 /// `portal.api/request {account?, method?, path, query?, body?}` → `{status, body}`.
 pub async fn cap_request(state: &S, call: CapCall) -> MiniResult<CapOutput> {
+    if call.op == "peopleHere" {
+        return people_here(state, &call.context);
+    }
     if call.op != "request" {
         return Err(MiniError::not_found(format!(
             "portal.api has no operation {}.",
@@ -2019,6 +2036,11 @@ fn emit_collab(state: &S, event: &OrgEvent, account: &str, org: &str, me: Option
         return;
     };
     let payload = event.collab_payload(account, org, me);
+    if kind == "portal.collab.presence" {
+        if let Ok(mut here) = state.people_here.lock() {
+            here.hear(&payload, now_ms());
+        }
+    }
     state.emit(Event::new(kind, payload.clone()));
     if let Some(app) = event.collab_app() {
         state.emit(Event::new(kind, payload).for_app(app));
@@ -2832,6 +2854,12 @@ fn active_account(state: &S, account: &str, org: &str) -> Option<AccountRow> {
         .then_some(acct)
 }
 
+fn hear_people(state: &S, key: &Key, since: Option<i64>) {
+    if let Ok(mut here) = state.people_here.lock() {
+        here.listen(&key.0, &key.1, since);
+    }
+}
+
 async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
     let mut failures = 0u32;
     let mut last_portal_url = String::new();
@@ -2849,6 +2877,7 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
         let cursor = event_cursor(&state, &key.0, &key.1);
         let opened = open_event_stream(&state, &acct, &key.1, cursor).await;
         if matches!(opened, Ok(Some(_))) {
+            hear_people(&state, &key, Some(now_ms()));
             crate::botwork::on_resync(&state, &key.0, &key.1);
         }
         drop(state);
@@ -2901,6 +2930,9 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
                             if !active { return; }
                         }
                     }
+                }
+                if let Some(state) = weak.upgrade() {
+                    hear_people(&state, &key, None);
                 }
                 failures = failures.saturating_add(1);
             }
@@ -3867,6 +3899,36 @@ mod tests {
         drop(g);
         assert!(PollGuard::enter(&key).is_some());
         rt().lock().unwrap().remove(&key);
+    }
+
+    #[test]
+    fn who_is_here_is_remembered_for_the_place_a_worker_asks_about() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let s = &host.state;
+        let beat = |user: &str, room: &str| {
+            let event = OrgEvent::parse(&json!({"seq": 7, "type": "collab.presence", "actorId": user,
+                "scope": {"kind": "project", "workspaceId": "ws_1", "projectId": "prj_1"}, "target": {"kind": "collab", "id": room},
+                "data": {"session": "s_2", "peer": {"id": user, "name": user, "live": {"v": 1, "app": "dev.acme.board"}}}})).unwrap();
+            emit_collab(s, &event, "acc_1", "org_1", Some("me"));
+        };
+        beat("me", "core/people");
+        beat("ben", "core/people");
+        beat("vic", "dev.acme.board/main");
+        let at = |workspace: &str, project: Option<&str>| mini_contract::Context {
+            account: Some("acc_1".into()), org: Some("org_1".into()), workspace: workspace.into(), project: project.map(Into::into),
+        };
+        let ask = |c: mini_contract::Context| people_here(s, &c).map(|out| match out { CapOutput::Json(v) => v, CapOutput::Stream(_) => Value::Null });
+        let r = ask(at("acc_1/ws_1", Some("prj_1"))).unwrap();
+        assert_eq!(r["listeningSince"], Value::Null);
+        assert_eq!(r["windows"].as_array().unwrap().len(), 1);
+        assert_eq!((&r["windows"][0]["id"], &r["windows"][0]["live"]["app"]), (&json!("ben"), &json!("dev.acme.board")));
+        hear_people(s, &("acc_1".into(), "org_1".into()), Some(9));
+        let r = ask(at("ws_1", None)).unwrap();
+        assert_eq!((&r["listeningSince"], r["windows"].as_array().unwrap().len()), (&json!(9), 1));
+        assert_eq!(ask(at("ws_1", Some("prj_2"))).unwrap()["windows"], json!([]));
+        let own = mini_contract::Context { account: None, org: None, workspace: "local:ws".into(), project: None };
+        assert!(ask(own).is_err());
     }
 
     #[test]

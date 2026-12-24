@@ -11,7 +11,7 @@ export const newPage = (title: string, now = Date.now()): Page => ({ id: rid("p"
 export const copyPage = (page: Page, title: string): Page => ({ ...newPage(title), snippets: page.snippets.map((s) => newSnippet(s.kind, s.source)) });
 
 /** `title`, or "title 2" and on when a page has it already, so that no two read alike and a [[link]] finds the right one. */
-export function freeTitle(pages: readonly Page[], title: string): string {
+export function freeTitle(pages: readonly Pick<Page, "title">[], title: string): string {
   const name = title.trim() || "Untitled";
   const taken = (t: string) => pages.some((p) => same(p.title, t));
   let n = 1;

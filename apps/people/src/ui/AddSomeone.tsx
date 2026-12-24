@@ -167,7 +167,7 @@ function BlankCard() {
 /** Someone here already whom this looks like. Asked a moment after the last key, since it looks through everyone. */
 function useHere(draft: Draft | null, people: Contact[]): { id: string; name: string; next?: Contact } | null {
   const [found, setFound] = useState<{ id: string; name: string; next?: Contact } | null>(null);
-  const key = draft ? JSON.stringify([draft.name, draft.company, draft.role, draft.emails, draft.phones, draft.birthday, draft.about, draft.links, draft.addresses, draft.tags]) : "";
+  const key = draft ? JSON.stringify([draft.name, draft.company, draft.role, draft.emails, draft.phones, draft.birthday, draft.about, draft.links, draft.addresses, draft.tags, draft.zone]) : "";
   useEffect(() => {
     if (!draft) { setFound(null); return; }
     const t = window.setTimeout(() => {
