@@ -46,6 +46,7 @@ import { tellRoutines } from "@mini/sdk/routineEvents";
 import { laterReadyActions } from "./laterReadyRun";
 import { answerActions } from "./pageAnswer/worker";
 import { watchActionsForAll } from "./watch/agents";
+import { phoneUpdates } from "./watch/phone";
 import { watchChoices } from "./watch/recipes";
 
 interface Ctx {
@@ -298,6 +299,7 @@ export default {
   /** A few pages of Read later, ready at a time the person set: src/laterReadyRun.ts, documented in docs/design/reading-ready.md. */
   ...laterReadyActions,
   ...watchChoices,
+  ...phoneUpdates,
   "browser.checks.list.v1": (_input: unknown, ctx: Ctx) => listPageChecks(ctx),
   /**
    * Each open tab the person may share (never a private one). A tab in a project profile also carries `profile`: the project's
