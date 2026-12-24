@@ -3,6 +3,7 @@ import { useEffect, useState } from "preact/hooks";
 import type { ActionInfo, ActivityEvent } from "@mini/types";
 import { Button, KV, Pill, Sheet, Table, Tabs, ago } from "@mini/kit";
 import { SettingsNone } from "./SettingsNone";
+import { configPath } from "../../state/typedPath";
 import { api, hostUrl, type ExternalAgent } from "../../api/client";
 import { useAction, useLoad } from "../common/hooks";
 import { fullTime } from "../common/format";
@@ -72,12 +73,12 @@ export function Agents(props: PageProps) {
           <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.claudeCodeHttp}</Code></div>
         </>}
         {client === "codex" && <>
-          <Setting id="connect-codex" title="Codex" sub={<>Add this to <span class="mono">~/.codex/config.toml</span>.</>}
+          <Setting id="connect-codex" title="Codex" sub={<>Add this to <span class="mono">{configPath("~/.codex/config.toml")}</span>.</>}
             help="Codex starts the server itself. The first time, Mini asks you in Requests." />
           <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.codex}</Code></div>
         </>}
         {client === "cursor" && <>
-          <Setting id="connect-cursor" title="Cursor" sub={<>Add this to <span class="mono">~/.cursor/mcp.json</span>, or <span class="mono">.cursor/mcp.json</span> in a project.</>}
+          <Setting id="connect-cursor" title="Cursor" sub={<>Add this to <span class="mono">{configPath("~/.cursor/mcp.json")}</span>, or <span class="mono">{configPath(".cursor/mcp.json")}</span> in a project.</>}
             help="Cursor starts the server itself. The first time, Mini asks you in Requests." />
           <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.cursor}</Code></div>
         </>}

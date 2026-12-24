@@ -5,7 +5,7 @@ import type { ToolbarItem, ToolbarMenuEntry, ToolbarState, ToolbarSuggestion } f
 import type { Suggestion } from "./suggest";
 import { completion } from "./suggest";
 import { fieldText, securityOf } from "./url";
-import { LOOK_AGAIN_LABEL, LOOK_AGAIN_TITLE } from "./lookAgain";
+import { LOOK_AGAIN_LABEL, lookAgainTitle } from "./lookAgain";
 
 /** The `toolbar.item` id the band sends when its Reload is Look again (the same as the Browser's own button: reload, then show changes). */
 export const LOOK_AGAIN_ITEM = "lookAgain";
@@ -273,7 +273,7 @@ export function toolbarState(i: ToolbarInput): ToolbarState {
   if (i.hostedTabs) state.hostedTabs = true;
   if (i.tabStrip) state.tabStrip = i.tabStrip;
   // Only where the Browser's own control would read Look again: a web page, not loading, with a kept earlier reading.
-  if (i.lookAgain && i.web && !i.loading) state.reload = { id: LOOK_AGAIN_ITEM, label: LOOK_AGAIN_LABEL, title: LOOK_AGAIN_TITLE, dot: true };
+  if (i.lookAgain && i.web && !i.loading) state.reload = { id: LOOK_AGAIN_ITEM, label: LOOK_AGAIN_LABEL, title: lookAgainTitle(), dot: true };
   // The change chip: where the Browser's own bar would show it (a web page with unseen changes), not while the page loads.
   const ch = i.changes;
   if (ch && i.web && !i.loading && ch.count > 0 && ch.label.trim()) {

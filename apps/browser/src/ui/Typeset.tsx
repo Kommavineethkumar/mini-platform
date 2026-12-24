@@ -18,7 +18,7 @@ import { Condensed, IconButton, ZoomControl, ZoomRegion, reducedMotion } from "@
 import type { ZoomLevel } from "@mini/types";
 import type { Article, ArticleNote, Block } from "../core/reader";
 import { anchorAll, articleTerms, echoesFor, highlightsFor, marksByBlock, runsOf, type HighlightColor } from "../core/highlights";
-import { canJustify, dropCapBlock, marginFits, marginNotesByBlock, notesByBlock, piecesOf, refLabel, scaleVars, wideFigure, zoomedScale, type MarginNote } from "../core/typeset";
+import { canJustify, dropCapBlock, marginFits, marginNotesByBlock, notesByBlock, piecesOf, refLabel, scaleVars, wideFigure, zoomedScale, type MarginNote, type Piece } from "../core/typeset";
 import { anchorAt, findMatches, jumpPage, keyTurn, nextMatch, pageAtX, pageCount, pageGeom, pageLabel, pageOfAnchor, viewStart, type Anchor, type Fragment as PageFragment, type Match, type PageGeom } from "../core/typesetPages";
 import { readerFinder, type FindResult } from "../typesetFind";
 import { markFound, rangeIn } from "./findMark";
@@ -26,7 +26,9 @@ import { highlightStore, highlightsLoaded, jumpFor, loadHighlights, pendingJump,
 import { quietToast } from "../live";
 import { mini } from "../mini";
 import { HighlightBar, HighlightRail, Thought, jumpTo, useHighlightBar, type RailTab } from "./Highlights";
+import { underLinks } from "../core/readerLinks";
 import type { ReaderPrefs, ReaderZoom } from "./Reader";
+import { ReaderLink, type ReaderLinks } from "./ReaderLink";
 
 type Marks = ReturnType<typeof marksByBlock>;
 const short = (text: string, n = 60) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
@@ -40,6 +42,8 @@ export interface TypesetProps {
   /** Gathered highlights is on too: the rail (copy, Notes, All reading, the Agent) opens from the page's top corner. */
   gathered?: boolean;
   onOpenPage?(url: string, id?: string): void;
+  /** Where the article's own links open; without it they are only words. */
+  links?: ReaderLinks;
   /** The tab's zoom (Cmd + and Cmd −, the Zoom row), 1 at 100 percent: the whole page scales with it, notes and margin included. */
   pageZoom?: number;
   /** Pinch to shorten (Labs, `labsZoom`), as the plain Reader has it: the length switch, and a pinch shortens the article. */
@@ -101,16 +105,20 @@ function pageOfBox(inEl: HTMLElement, target: { getClientRects(): ArrayLike<DOMR
 const OWN_KEYS = "input,textarea,select,[contenteditable=''],[contenteditable='true'],[role='tablist'],[role='radiogroup'],[role='listbox'],[role='menu'],.hl-bar,.hl-rail";
 
 /** One block's content: its text with your highlights drawn as marks, and its note references in place. */
-function Content({ b, i, marks, notes, lit, onRef }: { b: Block; i: number; marks: Marks | null; notes: Map<string, ArticleNote>; lit: string | null; onRef(id: string): void }) {
+function Content({ b, i, marks, notes, lit, onRef, links }: { b: Block; i: number; links?: ReaderLinks; marks: Marks | null; notes: Map<string, ArticleNote>; lit: string | null; onRef(id: string): void }) {
   const runs = runsOf(b.text, marks?.get(i) ?? []);
   const refs = b.t === "code" ? [] : b.refs ?? [];
-  return <>{piecesOf(b.text, runs, refs).map((p, k) => {
+  const draw = (ps: Piece[]) => ps.map((p, k) => {
     if (p.kind === "ref") {
       const n = notes.get(p.note);
       return <button key={k} type="button" class="ts-ref" data-n={n?.label || "†"} aria-label={refLabel(n)} aria-describedby={`ts-note-${p.note}`} onClick={() => onRef(p.note)} />;
     }
     return p.id ? <mark key={k} class={`hl hl-${p.color}${p.id === lit ? " ts-lit" : ""}`} data-hl={p.id}>{p.text}</mark> : p.text;
-  })}</>;
+  });
+  const pieces = piecesOf(b.text, runs, refs);
+  if (!links || b.t === "code" || !b.links?.length) return <>{draw(pieces)}</>;
+  return <>{underLinks(pieces, b.links, (p) => (p.kind === "ref" ? null : p.text), (p, t) => (p.kind === "ref" ? p : { ...p, text: t }))
+    .map((g, k) => (g.url ? <ReaderLink key={k} url={g.url} links={links}>{draw(g.pieces)}</ReaderLink> : <Fragment key={k}>{draw(g.pieces)}</Fragment>))}</>;
 }
 
 /** The article's own note, in the margin (or under its paragraph in a narrow pane). */
@@ -163,7 +171,7 @@ function rows(blocks: readonly Block[]): { from: number; to: number }[] {
   return out;
 }
 
-export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZoom, zoom, tab }: TypesetProps) {
+export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZoom, zoom, tab, links }: TypesetProps) {
   const scrollEl = useRef<HTMLDivElement>(null);
   const paged = prefs.paged === true;
   const pageEl = useRef<HTMLDivElement>(null);
@@ -401,7 +409,7 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   // A new article, or another length, starts a new search.
   useEffect(() => { found.current = { q: "", i: -1, matches: [] }; markFound(null); }, [article.url, article.blocks, level]);
 
-  const content = (b: Block, i: number) => <Content b={b} i={i} marks={marks} notes={noteMap} lit={lit} onRef={showNote} />;
+  const content = (b: Block, i: number) => <Content b={b} i={i} marks={marks} notes={noteMap} lit={lit} onRef={showNote} links={links} />;
   const one = (b: Block, i: number, indent: boolean): JSX.Element => {
     switch (b.t) {
       case "h": {

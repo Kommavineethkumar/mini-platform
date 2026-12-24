@@ -1,5 +1,5 @@
 // A bot's working memory (`bot-mem:<id>`), key by key: see what it keeps, correct it, add to it, remove from it.
-import { Button, Chip, IconButton, Select } from "@mini/kit";
+import { Button, Chip, IconButton, Select, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { botMemorySlots } from "../../core/bot-state";
 import type { BotMemoryDoc, BotMemoryEntry, Conversation } from "../../core/types";
@@ -86,6 +86,8 @@ export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: C
   };
   const entries = Object.keys(doc?.keys ?? {});
   const rows = memRows(doc);
+  const kept = useRef<HTMLUListElement>(null);
+  useListMotion(kept, rows.map(rowId), { layout: editing ?? "" });
   const seen = Object.entries(doc?.seen ?? {});
   const lock = busy || running;
   const why = running ? "Wait for the current run to finish" : undefined;
@@ -96,9 +98,9 @@ export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: C
     <section class="bsx-memory" aria-label="Working memory inspector">
       <div class="bs-card-title">Working memory{entries.length ? <span class="muted">{entries.length} key{entries.length === 1 ? "" : "s"}</span> : null}</div>
       {failed !== undefined ? <LoadFailed what={`what ${conv.title} keeps`} reason={failed} onRetry={() => setRetry((n) => n + 1)} /> : !doc ? <div class="muted" role="status">Loading…</div> : entries.length ? (
-        <ul class="bsx-mem-list">
+        <ul ref={kept} class="bsx-mem-list">
           {rows.map(({ key: k, entry: e, slot, label }) => (
-            <li class="bsx-mem-row" key={rowId({ key: k, slot })} data-key={k}>
+            <li class="bsx-mem-row" key={rowId({ key: k, slot })} data-flip-key={rowId({ key: k, slot })} data-key={k}>
               <div class="bsx-mem-head">
                 <code class="bsx-mem-key">{k}</code>
                 {e.kind && <Chip>{KINDS.find((x) => x.value === e.kind)?.label ?? e.kind}</Chip>}

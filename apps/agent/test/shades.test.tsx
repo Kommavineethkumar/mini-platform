@@ -85,6 +85,9 @@ describe("Shades: the live line", () => {
     expect(withDictation("Fix", "")).toBe("Fix");
     expect(recognitionCtor({})).toBeNull();
     expect(dictationError("not-allowed")).toMatch(/microphone/);
+    // The switch is named where this computer keeps it.
+    expect(dictationError("not-allowed", "windows")).toContain("in Settings › Privacy & security › Microphone.");
+    expect(dictationError("not-allowed", "mac")).toContain("in System Settings › Privacy & Security › Microphone.");
   });
 });
 

@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { enterWord, formatShortcut } from "@mini/kit";
+import { formatShortcut, enterWord } from "@mini/kit";
 import { Launcher } from "./Launcher";
 import { apps, focusedId, layout, winH, winW } from "../state/store";
 import { launcher, launcherDrag, arrangeFor } from "../state/launcher";

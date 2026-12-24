@@ -18,6 +18,7 @@ import { dur } from "../common";
 import type { Controller, UiState } from "../controller";
 import { useFlowedText } from "../flow";
 import { Markdown } from "../markdown";
+import { useSentMotion } from "../motion";
 import { stepTitleMasked } from "../numbersShown";
 import { AskCard, LiveDur, QuietLiveSteps, RequestCard, STATUS_LABEL, StepsBlock } from "../parts";
 import { runEnd } from "../run/summary";
@@ -558,6 +559,19 @@ export function AllowedLine({ c, run, request }: { c: Controller; run: Run; requ
   );
 }
 
+/** What the person asked in the latest turn, and when. One just sent settles into place. */
+function Asked({ at, text }: { at: number; text: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useSentMotion(ref, at);
+  const when = new Date(at);
+  return (
+    <div ref={ref} class="pn-ask">
+      <time class="pn-when" dateTime={when.toISOString()} title={when.toLocaleString()}>{ago(at)}</time>
+      <div class="pn-prompt">{text}</div>
+    </div>
+  );
+}
+
 /** The transcript: earlier turns folded, the latest shown whole, and the handoff card while a live run waits on the person. */
 export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run | undefined }) {
   const conv = s.conv;
@@ -575,7 +589,6 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
     const loose = looseNotes(conv);
     return loose.length ? <div class="pn-turn"><Notes notes={loose} /></div> : null;
   }
-  const when = new Date(current.at);
   // The card that answers what the run waits on sits in its run, after the activity line ("Waiting for you") and the
   // agent's lead-in to it, before what the task was allowed.
   const handoff = run && (waiting || child) ? (
@@ -598,10 +611,7 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
       )}
       <div class="pn-turn" data-turn={current.id}>
         <Notes notes={current.lead} />
-        <div class="pn-ask">
-          <time class="pn-when" dateTime={when.toISOString()} title={when.toLocaleString()}>{ago(current.at)}</time>
-          <div class="pn-prompt">{turnPrompt(current, s.runs)}</div>
-        </div>
+        <Asked key={current.id} at={current.at} text={turnPrompt(current, s.runs)} />
         <Notes notes={current.notes} />
         <TurnRuns c={c} s={s} turn={current} conv={conv} needs={inTurn && run ? { runId: run.id, node: handoff } : undefined} />
       </div>

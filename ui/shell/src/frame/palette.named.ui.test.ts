@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-// An open tab whose title is what was typed is near the top of the palette, however many commands also match a little.
+// An open tab, note, file or chat named by what was typed is near the top of the palette, however many commands also match a
+// little, and one that is found late never slips under Return.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -14,10 +15,17 @@ const A = (id: string, appId: string, appName: string, title = id, description =
 const MANY = Array.from({ length: 150 }, (_, i) => A(`tools.job${i}.v1`, "dev.mini.tools", "Tools", `Job ${i}`, "Look up one entry, count what changed and hand it over to the next step for good measure"));
 let extra: ReturnType<typeof A>[] = [];
 let tabs: { id: string; title: string; url: string }[] = [];
-const invoke = async (r: InvokeRequest) => ({ status: "ok", invocation: "i", output: r.action === "browser.tabs.list.v1" ? { tabs } : {} });
+let found: Record<string, unknown> = {};
+let late: Promise<void> | null = null;
+const invoke = async (r: InvokeRequest) => {
+  if (r.action === "browser.tabs.list.v1") return { status: "ok", invocation: "i", output: { tabs } };
+  if (late) await late;
+  return { status: "ok", invocation: "i", output: found[r.action] ?? {} };
+};
+const SOURCES = [["notes.search.v1", "notes", "Notes"], ["files.search.v1", "files", "Files"], ["agent.conversations.list.v1", "agent", "Agent"]] as const;
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
-  return { ...m, api: { ...m.api, actions: async () => [A("browser.tabs.list.v1", "dev.mini.browser", "Browser", "List tabs"), ...extra, ...MANY], coreSettings: async () => ({}), invoke: (r: InvokeRequest) => invoke(r), usage: async () => ({ enabled: false, apps: [] }), usageRecord: async () => ({}), iconUrl: () => "" } };
+  return { ...m, api: { ...m.api, actions: async () => [A("browser.tabs.list.v1", "dev.mini.browser", "Browser", "List tabs"), ...SOURCES.map(([id, a, n]) => A(id, `dev.mini.${a}`, n)), ...extra, ...MANY], coreSettings: async () => ({}), invoke: (r: InvokeRequest) => invoke(r), usage: async () => ({ enabled: false, apps: [] }), usageRecord: async () => ({}), iconUrl: () => "" } };
 });
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, category: "browser", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane"] }] } }) as never;
@@ -36,7 +44,7 @@ const tab = (id: string, title: string, url = `https://${id}.test/`) => ({ id, t
 
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
-  extra = []; tabs = [];
+  extra = []; tabs = []; found = {}; late = null;
   apps.value = [app("dev.mini.browser", "Browser"), app("dev.mini.tools", "Tools")];
   contexts.value = { local: [{ id: "ws-a", name: "A" }], accounts: [], active: { workspace: "ws-a" } } as never;
   layout.value = { mode: 1, items: [] }; layoutMode.value = "shell"; usageInfo.value = null; toasts.value = [];
@@ -99,5 +107,60 @@ describe("an open tab, among many commands", () => {
     tabs = [...Array.from({ length: 6 }, (_, i) => tab(`u${i}`, `Page ${i}`, `https://x.test/lunch/${i}`)), tab("t1", "Lunch")];
     await search("lunch");
     expect(place("Lunch")).toBe(1);
+  });
+});
+
+describe("a note, file or chat, among many commands", () => {
+  const note = (title: string) => ({ "notes.search.v1": { notes: [{ id: "n1", title, text: "Soup" }] } });
+  const file = (path: string) => ({ "files.search.v1": { results: [{ path, kind: "file" }] } });
+  const chat = (title: string) => ({ "agent.conversations.list.v1": { conversations: [{ id: "c1", title }] } });
+
+  it.each([
+    ["note", note("Lunch"), "Lunch"], ["note", note("Lunch ideas"), "Lunch ideas"],
+    ["file", file("docs/lunch.md"), "lunch.md"], ["file", file("docs/lunch-ideas.md"), "lunch-ideas.md"],
+    ["chat", chat("Lunch"), "Lunch"], ["chat", chat("Lunch ideas"), "Lunch ideas"],
+  ])("a %s named by what was typed comes first", async (_, out, title) => {
+    found = out;
+    await search("lunch");
+    expect(options().length).toBeGreaterThan(120);
+    expect(place(title)).toBe(1);
+  });
+
+  it("each stand under their own heading after a command that is named as well", async () => {
+    extra = [A("tools.lunch.v1", "dev.mini.tools", "Tools", "Lunch order")];
+    tabs = [tab("t1", "Lunch menu")];
+    found = { ...note("Lunch ideas"), ...file("docs/lunch-list.md"), ...chat("Lunch plans") };
+    await search("lunch");
+    expect(titles().slice(0, 5)).toEqual(["Lunch order", "Lunch menu", "Lunch ideas", "lunch-list.md", "Lunch plans"]);
+    expect([...root.querySelectorAll('[role="group"]')].slice(0, 5).map((g) => g.getAttribute("aria-label"))).toEqual(["Actions", "Open tabs", "Notes", "Files", "Agent chats"]);
+  });
+
+  it("found only by its words inside stays below", async () => {
+    found = { "notes.search.v1": { notes: [{ id: "n1", title: "Shopping", text: "for lunch" }] } };
+    await search("lunch");
+    expect(place("Shopping")).toBeGreaterThan(100);
+  });
+});
+
+describe("a row that is found late", () => {
+  let come = () => {};
+  const selected = () => root.querySelector('[role="option"][aria-selected="true"] .a')?.textContent;
+  beforeEach(() => { late = new Promise((r) => { come = r; }); });
+
+  it("is listed first, and Return still opens the row that was there", async () => {
+    tabs = [tab("t1", "Lunch menu")];
+    found = { "notes.search.v1": { notes: [{ id: "n1", title: "Lunch" }] } };
+    await search("lunch");
+    expect(selected()).toBe("Lunch menu");
+    await flush(600); await act(async () => { come(); }); await flush(20);
+    expect(titles().slice(0, 2)).toEqual(["Lunch", "Lunch menu"]);
+    expect(selected()).toBe("Lunch menu");
+  });
+
+  it("is selected when it comes right after the typing", async () => {
+    tabs = [tab("t1", "Lunch menu")];
+    found = { "notes.search.v1": { notes: [{ id: "n1", title: "Lunch" }] } };
+    await search("lunch"); await act(async () => { come(); }); await flush(20);
+    expect(selected()).toBe("Lunch");
   });
 });

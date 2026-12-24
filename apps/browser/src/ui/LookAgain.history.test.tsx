@@ -4,7 +4,6 @@
 // it is now. Nothing shows, and nothing is read, with the switch off or in a private tab; Agent visits, pages already looked at and
 // never-store sites wear nothing.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isApplePlatform } from "@mini/kit";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
@@ -12,7 +11,6 @@ import { DEFAULT_SETTINGS, type HistoryEntry, type Settings, type Tab, type Tabs
 import type { SnapshotKv } from "../core/lookAgain";
 
 // The keys a tooltip names, as this platform calls them.
-const ALT = isApplePlatform() ? "Option" : "Alt";
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 const tabs = signal<TabsState>({ tabs: [], groups: [], activeId: null, rev: 0 });
@@ -116,7 +114,7 @@ describe("History's change chips", () => {
     await unseenChanges();
     await show();
     expect(chips().map((c) => c.textContent)).toEqual([expect.stringMatching(/^2 changes since /)]);
-    expect(row("Harbour story").title).toMatch(new RegExp(`Click opens the page at the change; ${ALT}-click opens it as it is now\\.$`));
+    expect(row("Harbour story").title).toMatch(/Click opens the page at the change; (?:Option|Alt)-click opens it as it is now\.$/);
     expect(row("Other start").title).toBe(OTHER);
     await click(row("Harbour story"));
     expect(onOpenAtChange).toHaveBeenCalledWith(STORY, undefined);

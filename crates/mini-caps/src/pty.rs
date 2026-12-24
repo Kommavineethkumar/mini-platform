@@ -1657,7 +1657,12 @@ pub fn find_on_path(name: &str) -> Option<String> {
         return None;
     }
     let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path).map(|d| d.join(name)).find(|p| is_executable(p)).map(|p| p.to_string_lossy().into_owned())
+    // On Windows a program is `ssh.exe`, and people (and Mini's SSH profiles) write `ssh`.
+    let names = if cfg!(windows) { crate::util::program_file_names(name, std::env::var("PATHEXT").ok().as_deref()) } else { vec![name.to_string()] };
+    std::env::split_paths(&path)
+        .flat_map(|d| names.iter().map(move |n| d.join(n)))
+        .find(|p| is_executable(p))
+        .map(|p| p.to_string_lossy().into_owned())
 }
 
 fn is_executable(p: &Path) -> bool {
@@ -1800,7 +1805,7 @@ fn spawn_cwd(call: &CapCall) -> MiniResult<PathBuf> {
     if !dir.is_dir() {
         return Err(MiniError::invalid("`cwd` is not a folder"));
     }
-    Ok(dir)
+    Ok(crate::util::start_folder(dir))
 }
 
 fn env_pairs(args: &Value) -> MiniResult<Vec<(String, String)>> {

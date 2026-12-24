@@ -72,6 +72,8 @@ export interface Draft {
   copyOf?: string;
   /** App notes (Labs): short lines the person keeps with this app, sent with every ask (core/appnotes.ts). */
   notes?: string[];
+  /** The icon the person chose (core/appIcon.ts). What it leaves out follows the app. */
+  icon?: import("./appIcon").IconChoice;
   /** What this app's shared records are kept under (core/app/team.ts). Made once and never changed: another key is another set of records. */
   teamKey?: string;
   /** What was sent to this Mini lately, newest first: the package's version, and the change (`Turn.id`) it was made from, so

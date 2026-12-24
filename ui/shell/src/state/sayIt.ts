@@ -4,7 +4,6 @@
 // model and nothing sent. A plan that would reach another person, spend, delete, send data out or have the Agent send something is
 // never a step that runs: it opens the existing review (the bar's own form and confirm, then the host's approval) or a draft.
 // The runtime (Voice's words, the bar, running the step) is sayItStore.ts; the bar is frame/SayItBar.tsx.
-
 import { enterWord } from "@mini/kit";
 
 export interface SayApp { id: string; name: string }

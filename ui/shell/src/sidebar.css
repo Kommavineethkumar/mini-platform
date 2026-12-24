@@ -59,6 +59,11 @@
   --sb-accent: var(--sys-accent, #0a84ff);
   --sb-red: var(--badge-red, #ff453a);
 }
+/* Windows under 200 %: the selected row's half-pixel ring drew soft and uneven, so it is one whole pixel, a third lighter (kit windows.css). */
+@media (max-resolution: 1.99dppx) and (prefers-contrast: no-preference) {
+  :root:where([data-platform="windows"]:not(.dark)) .sidebar { --sb-selshadow: inset 0 0 0 1px color-mix(in srgb, var(--sel-strong-line) 65%, transparent); }
+  .dark:where([data-platform="windows"]) .sidebar { --sb-selshadow: inset 0 0 0 1px color-mix(in srgb, var(--sel-strong-line) 65%, transparent), inset 0 1px 0 var(--highlight); }
+}
 /* Increase Contrast (the system setting or Mini's own): the selected row's keyline goes from a half pixel to a full
    hairline in --sel-strong-line, which the kit raises to --hair3 in both contrast blocks. */
 @media (prefers-contrast: more) { :root .sidebar { --sb-selshadow: inset 0 0 0 1px var(--sel-strong-line); } }
@@ -434,7 +439,7 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .upd-btn[data-state="busy"] { opacity: .6; cursor: progress; }
 .upd-btn[data-state="busy"] svg { animation: upd-spin 1s linear infinite; }
 .upd-corner { position: absolute; right: -3px; top: -3px; box-shadow: 0 0 0 1.5px var(--sb-ring, var(--bg)); }
-.upd-tip { position: fixed; z-index: var(--z-tooltip); transform: translateX(-50%); max-width: 260px; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--upd-tip, #1d1e24); color: var(--on-upd-tip, #fff); font-size: var(--fs-meta); line-height: 1.35; pointer-events: none; box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); }
+.upd-tip { position: fixed; left: 0; top: 0; z-index: var(--z-tooltip); transform: translateX(-50%); width: max-content; max-width: min(260px, calc(100vw - 16px)); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--upd-tip, #1d1e24); color: var(--on-upd-tip, #fff); font-size: var(--fs-meta); line-height: 1.35; pointer-events: none; box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); }
 .upd-tip[data-state="error"] { background: var(--danger-ink, #7a1d16); color: var(--on-ink, #fff); }
 :root[data-motion="reduced"] .upd-btn[data-state="busy"] svg { animation: none; }
 @keyframes upd-spin { to { transform: rotate(360deg); } }
