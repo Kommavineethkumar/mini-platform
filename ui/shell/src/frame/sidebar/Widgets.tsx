@@ -6,7 +6,7 @@
 // with its state line where its detail line goes. Folded, nothing is asked for, as for a sidebar that is not shown.
 // "Show one at a time" in a card's menu keeps the block to one open card, chosen by what matters now (WidgetStack.tsx).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Icon, MenuItem, MenuSep, Popover, Sheet, useCountdown, useScrollEdges, widgetThemeAttrs } from "@mini/kit";
+import { AppIcon, Icon, localKeys, MenuItem, MenuSep, Popover, Sheet, useCountdown, useScrollEdges, widgetThemeAttrs } from "@mini/kit";
 import { normalizeWidgetStyle, widgetPreset, type WidgetStyleMode } from "@mini/types";
 import type { WidgetData } from "@mini/types";
 import { api, explain } from "../../api/client";
@@ -19,6 +19,7 @@ import { SIDEBAR_WIDGETS_MAX, type GalleryWidget } from "../../state/widgetsMode
 import { recordWidgetUse } from "../../state/usage";
 import { runWidgetButton } from "../../state/widgetButton";
 import { fixWidget, widgetLine } from "../../state/widgetLine";
+import { restLine } from "../../state/widgetRest";
 import { canChoose, choiceAsk, openChoices, titleWithChoice } from "../../state/widgetOptions";
 import { instanceKey, pausedByAppOff, type SidebarWidget } from "../../state/widgetsModel";
 import { WIDGETS_FOLD } from "../../state/sidebar";
@@ -66,11 +67,7 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
   const drawn = f?.level === "glance" ? f.glance : null;
   const data = f?.level === "full" && st?.status !== "off" ? f.data as unknown as WidgetData | undefined : undefined;
   const paused = pausedByAppOff(st);
-  // A list at rest says its counts in full ("3 open, 1 overdue"): its subtitle is only the word beside the number, which a folded card does not draw.
-  const counts = data && ["list", "timeline", "empty"].includes(data.kind) ? data.glance?.text : undefined;
-  // A list that counts more than it shows says the number with its words ("20" and "tabs"), as its card does.
-  const counted = data?.subtitle && typeof data.value === "number" && (data.kind === "list" || data.kind === "timeline") ? `${data.value} ${data.subtitle}` : data?.subtitle;
-  const subtitle = paused ? "Paused" : counts ?? counted ?? (data?.kind === "metric" && data.value != null ? `${data.value}${data.unit ? ` ${data.unit}` : ""}${data.caption ? ` · ${data.caption}` : ""}` : undefined) ?? drawn?.text ?? (f?.level === "hidden" || f?.level === "redacted" ? "Hidden for privacy" : undefined);
+  const subtitle = paused ? "Paused" : (data && restLine(data)) ?? (drawn?.text && localKeys(drawn.text)) ?? (f?.level === "hidden" || f?.level === "redacted" ? "Hidden for privacy" : undefined);
   const size = w.size ?? "s";
   // At rest the state line takes the detail line's place, so a card stays one row high: in full when there is something to do about
   // it, after the detail when it only says how fresh that is. A line about a taken area is a sentence to read, so it keeps its own row.
