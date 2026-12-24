@@ -12,6 +12,7 @@ import { StainHint } from "../pages/common/StainHint";
 import { useRowMotion } from "../pages/common/hooks";
 import { agentInbox, denyRequest, dismissFinished, openAgent, requestedInboxTab, wireAgentAttention } from "../state/agentAttention";
 import { connectToTeam, inboxError, inboxItems, inboxLoading, inboxOpen, inboxTeam, inboxUnread, markInboxRead, openInboxItem, refreshInbox, wireInbox } from "../state/inbox";
+import { noteWords } from "../state/itemDiscussions";
 import { contexts, reviewRequestId } from "../state/store";
 import { focusOrigin, returnFocus } from "./focusReturn";
 import { BAND_ICON } from "./PaneCount";
@@ -76,7 +77,7 @@ const J_K: Record<string, string> = { j: "ArrowDown", k: "ArrowUp" };
 function InboxPanel({ onClose }: { onClose: () => void }) {
   const team = inboxTeam.value;
   const items = inboxItems.value;
-  const groups = group(contexts.value, items, Date.now());
+  const groups = group(contexts.value, items, Date.now(), noteWords);
   const agents = agentInbox.value;
   const agentRows = agents.flatMap((g) => g.rows);
   // With no team to show, an agent that wants something is the better thing to open on.

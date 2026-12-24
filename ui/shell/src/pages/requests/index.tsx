@@ -7,8 +7,8 @@
 // stays when newer ones push it out of the host's newest 200, as Activity's events have since round two hundred and ninety-five.
 // The request shown stays the one shown until the person answers it, picks another, or changes the tab or a filter: the list is in
 // the order of what expires first, so "the first one" is another request as soon as one that expires sooner arrives (`open`).
-import type { ComponentChildren, JSX } from "preact";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { createContext, type ComponentChildren, type JSX } from "preact";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { memo } from "preact/compat";
 import { OVERLAY_COORD_MAX, type ApprovalRequest } from "@mini/types";
 import { useBump, Badge, Banner, BotAvatar, Button, Chip, ChipGroup, Empty, ErrorNote, Field, Icon, KV, Pill, Segmented, Select, Tile } from "@mini/kit";
@@ -206,8 +206,8 @@ export function RequestsPage(props: PageProps) {
           {narrow && <div ref={backBox} style={{ padding: "var(--sp-3) var(--sp-4) 0" }}><Button icon="left" onClick={() => setSel(undefined)}>Requests</Button></div>}
           <RequestsLeash />
           {current
-            ? <Detail key={current.id} settle={chosen} follows={next} r={current} names={names} now={now} orgOf={(id) => orgName(tree.data, id.replace(/^org:/, ""))}
-                onDecided={(msg, action) => { if (action) props.toast(msg, action); else props.toast(msg); answered.current.add(current.id); if (open.current === current.id) { focusFrom.current = current.id; letGo(); } void list.reload(); }} />
+            ? <KeyWidth.Provider value={narrow ? 100 : 160}><Detail key={current.id} settle={chosen} follows={next} r={current} names={names} now={now} orgOf={(id) => orgName(tree.data, id.replace(/^org:/, ""))}
+                onDecided={(msg, action) => { if (action) props.toast(msg, action); else props.toast(msg); answered.current.add(current.id); if (open.current === current.id) { focusFrom.current = current.id; letGo(); } void list.reload(); }} /></KeyWidth.Provider>
             : (tab === "waiting" ? pending.some((r) => !isAnswered(r)) : allGroups.length > 0) && <Settled on={chosen} style={{ paddingTop: "var(--req-empty-top, 58px)" }}><Empty icon="shield" title="Select a request" sub="Pick one on the left to see who is asking and what happens if you allow it." /></Settled>}
         </div>}
       </div>
@@ -417,12 +417,12 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
         <div class="card" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           <h3 class="cap" style={{ margin: 0 }}>{r.status === "pending" ? "What happens if you allow" : "What was asked"}</h3>
           {ask ? <InstallAskLines ask={ask} /> : dv.text && <div style={{ fontSize: "var(--fs-body)" }}>{dv.text}</div>}
-          {!ask && plain.length > 0 && <KV keyWidth={160} rows={plain.map(detailRow)} />}
+          {!ask && plain.length > 0 && <Facts rows={plain.map(detailRow)} />}
           {!ask && !dv.text && dv.rows.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No more detail was given. {r.summary ? `It wants to: ${r.summary.replace(/[.\s]+$/, "")}.` : r.capability ? `It wants to use ${r.capability}.` : ""}</div>}
           {!ask && technical.length > 0 && (
             <details class="req-tech tech-disc">
               <summary>Technical details</summary>
-              <div style={{ paddingTop: "var(--sp-2)" }}><KV keyWidth={160} rows={technical.map(([a, b]) => [a, <span class="mono" style={{ fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{b}</span>])} /></div>
+              <div style={{ paddingTop: "var(--sp-2)" }}><Facts rows={technical.map(([a, b]) => [a, <span class="mono" style={{ fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{b}</span>])} /></div>
             </details>
           )}
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Every decision is saved in Activity.</div>
@@ -438,8 +438,8 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
               const look = checkLook(c.ok);
               return (
                 <div key={i} class="req-check" style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-body)", padding: "var(--sp-05) 0" }}>
-                  <span style={{ color: look.ink, display: "flex" }}><Icon name={look.icon} size={14} /></span>
-                  <span><span class="sr-only">{look.word}: </span>{c.text}</span>
+                  <span style={{ color: look.ink, display: "flex", paddingTop: "var(--sp-05)" }}><Icon name={look.icon} size={14} /></span>
+                  <span style={{ minWidth: 0, overflowWrap: "anywhere" }}><span class="sr-only">{look.word}: </span>{c.text}</span>
                 </div>
               );
             })}
@@ -449,7 +449,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
         {q && r.status === "pending" && canDecide && <QuestionForm q={q} busy={act.busy} waits={held(false)} cancelWaits={held(true)} error={act.error}
           onAnswer={(a) => void act.run(() => api.decide(r.id, "answer", undefined, undefined, a)).then((x) => { if (x) onDecided("Answered"); })}
           onCancel={() => void act.run(() => api.decide(r.id, "deny")).then((x) => { if (x) onDecided("Cancelled"); })} />}
-        {q && r.status !== "pending" && answerText(r) && <KV keyWidth={160} rows={[["Your answer", <span style={{ fontSize: "var(--fs-sm)" }}>{answerText(r)}</span>]]} />}
+        {q && r.status !== "pending" && answerText(r) && <Facts rows={[["Your answer", <span style={{ fontSize: "var(--fs-sm)" }}>{answerText(r)}</span>]]} />}
 
         {canDecide && (r.kind === "action" || r.kind === "capability" || r.kind === "credential") && (
           <details class="card req-limits tech-disc" open={limits.for !== "default" || limits.where !== "default" || undefined} style={{ padding: "var(--sp-3) var(--sp-4)" }}>
@@ -469,7 +469,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
           <Banner role="status" icon="org">Waiting for {orgOf(r.routedTo) ?? "your organisation"}'s admins to decide. You will see the outcome here.</Banner>
         )}
         {r.status !== "pending" && (
-          <KV keyWidth={160} rows={[
+          <Facts rows={[
             ["Outcome", st.text],
             ["Decided by", decidedByText(r)],
             ["When", r.decidedAt ? fullTime(r.decidedAt) : "Unknown"],
@@ -550,7 +550,7 @@ function InstallAskLines({ ask }: { ask: NonNullable<ReturnType<typeof installAs
       {ask.rows.length > 0 && (
         <details class="req-install-tech tech-disc">
           <summary>Technical details</summary>
-          <div style={{ paddingTop: "var(--sp-2)" }}><KV keyWidth={160} rows={ask.rows.map(([a, b]) => [a, <span style={{ fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{b}</span>])} /></div>
+          <div style={{ paddingTop: "var(--sp-2)" }}><Facts rows={ask.rows.map(([a, b]) => [a, <span style={{ fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{b}</span>])} /></div>
         </details>
       )}
     </>
@@ -593,6 +593,12 @@ function QuestionForm({ q, busy, waits, cancelWaits, error, onAnswer, onCancel }
 }
 
 export const NARROW_PX = 640;
+/** The room a request's labels take: in a narrow pane 160px left the values beside them a few letters to a line. */
+const KeyWidth = createContext(160);
+function Facts({ rows }: { rows: [ComponentChildren, ComponentChildren][] }) {
+  return <KV keyWidth={useContext(KeyWidth)} rows={rows} />;
+}
+
 /** True while the element is narrower than NARROW_PX. Starts from the window width so the first paint is close. */
 function useNarrow(ref: { current: HTMLElement | null }): boolean {
   const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.innerWidth < NARROW_PX);

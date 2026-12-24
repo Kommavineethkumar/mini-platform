@@ -9,6 +9,7 @@
 .notes .rail-row > svg { flex: none; color: var(--muted); }
 .notes .rail-row .rail-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .notes .rail-row .rail-count { flex: none; font-size: var(--fs-meta); font-weight: var(--fw-regular); color: var(--muted); font-variant-numeric: tabular-nums; }
+.notes .rail-row[aria-current="page"] .rail-count { color: var(--ink2); } /* on the selection fill, as the time on the open note's row */
 .notes .rail-wait { display: flex; flex-direction: column; gap: var(--sp-15); padding: 0 var(--sp-2); }
 .notes .rail-foot { margin: auto 0 0; padding: var(--sp-2); font-size: var(--fs-sm); line-height: 1.4; color: var(--muted); }
 .notes .shelf-rail .lock, .notes .shelf-head .lock, .notes .shelf-picker .lock { display: inline-flex; flex: none; color: var(--muted); }

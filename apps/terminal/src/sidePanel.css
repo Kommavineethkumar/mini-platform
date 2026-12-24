@@ -2,8 +2,8 @@
    stands where the Sessions list is; `over` (a narrow pane or the dock) it lies on top, so the terminal keeps its size. */
 .term .spanel { display: flex; flex: none; flex-direction: column; box-sizing: border-box; width: calc((var(--sp-12) * 6 + var(--sp-3)) * var(--text-scale)); /* larger text gets a wider column, not fewer letters of each command */ max-width: 60%; min-height: 0; border-left: 1px solid var(--hair); background: var(--side); color: var(--ink); }
 .term .spanel:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.term .spanel.over { position: absolute; z-index: 12; /* style-ok: over the terminal, xterm's own layers (up to 11, its scroll bar) and what floats in it, under kit menus and dialogs (30 and up) */ top: 35px; /* under the tab bar and its line */ right: 0; bottom: 0; max-width: 100%; background: var(--sheet); box-shadow: var(--pop-shadow); }
-.term .spanel-head { display: flex; flex: none; align-items: center; gap: var(--sp-2); box-sizing: border-box; min-height: 35px; /* the tab bar and the Sessions head: one line across the window */ padding: 0 var(--sp-15) 0 var(--sp-3); border-bottom: 1px solid var(--hair); }
+.term .spanel.over { position: absolute; z-index: 12; /* style-ok: over the terminal, xterm's own layers (up to 11, its scroll bar) and what floats in it, under kit menus and dialogs (30 and up) */ top: var(--bar-h); /* under the tab bar and its line */ right: 0; bottom: 0; max-width: 100%; background: var(--sheet); box-shadow: var(--pop-shadow); }
+.term .spanel-head { display: flex; flex: none; align-items: center; gap: var(--sp-2); box-sizing: border-box; min-height: var(--bar-h); /* the tab bar and the Sessions head: one line across the window */ padding: 0 var(--sp-15) 0 var(--sp-3); border-bottom: 1px solid var(--hair); }
 .term .spanel-head h2 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .term .spanel-note { flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 /* A bare count is the badge beside "Sessions"; "2 of 7" stays words. */
@@ -20,7 +20,7 @@
 .term .spanel-rows { margin: 0; padding: 0; list-style: none; }
 .term .spanel-rows:first-child { padding-top: var(--sp-15); }
 /* The folder or file stays over its rows while they scroll. */
-.term .spanel-group { display: flex; position: sticky; z-index: 1; /* style-ok: over its own rows */ top: 0; margin: 0; padding: var(--sp-25) var(--sp-2) var(--sp-1); background: var(--side); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: var(--lh); white-space: pre; }
+.term .spanel-group { display: flex; position: sticky; z-index: 1; /* style-ok: over its own rows */ top: 0; margin: 0; padding: var(--sp-25) var(--sp-2) var(--sp-1); background: linear-gradient(var(--side), var(--side)), var(--cover); /* solid under Liquid Glass too */ color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: var(--lh); white-space: pre; }
 .term .spanel.over .spanel-group { background: var(--sheet); }
 .term .spanel-group > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .term .spanel-group > .from { flex: 0 1 auto; }

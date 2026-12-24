@@ -342,7 +342,7 @@ export function ConnectFields({ c, onSubmit }: { c: ReturnType<typeof useConnect
         hint="Creating the first operator account? Enter the setup code printed in the terminal where the portal started (it works once and expires after 24 hours). For open sign-up, leave this blank. If sign-up is closed, ask for an invite." />}
       {c.busy && <ConnectProgress onCancel={c.cancel} />}
       <ErrorNote id={CONNECT_ERROR_ID} error={c.error} />
-      {c.error && c.detail && <details class="muted" style={{ fontSize: "var(--fs-meta)" }}><summary>Technical detail</summary><span class="mono">{c.detail}</span></details>}
+      {c.error && c.detail && <details class="muted set-disc" style={{ fontSize: "var(--fs-meta)" }}><summary>Technical detail</summary><span class="mono" style={{ overflowWrap: "anywhere" }}>{c.detail}</span></details>}
     </div>
   );
 }
