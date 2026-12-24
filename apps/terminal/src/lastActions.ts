@@ -54,7 +54,7 @@ export function lastActions(d: LastActionsDeps): LastActions {
       const s = id ? d.session(id) : undefined, entry = s?.last.entry;
       if (!id || !s || !entry || entry.running) return false;
       const output = s.last.lines(entry), title = d.view(id)?.title ?? "Terminal";
-      void import("./askLast").then((m) => d.send(m.askLastIntent({ entry, output, title })), () => d.toastError("Could not read the last command. Try again."));
+      void import("./askLast").then((m) => d.send(m.askLastIntent({ entry, output, title, session: id })), () => d.toastError("Could not read the last command. Try again."));
       return true;
     },
   };

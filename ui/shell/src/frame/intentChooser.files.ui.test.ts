@@ -85,6 +85,13 @@ it("shows a file in Files and opens a terminal at once", async () => {
   expect(delivered.map((d) => d.handler)).toEqual([files.id, terminal.id]);
 });
 
+it("shows what changed in the Editor at once, with the files as they were sent", async () => {
+  installed = [app("editor", "Editor", "show.changes")];
+  await send("r1", "show.changes", { paths: [`${WORKSPACE}/src/a.ts`], title: "Fix the total" });
+  expect(intentAsk.value).toBeNull();
+  expect(delivered).toEqual([{ handler: "dev.mini.editor/view:main", data: { paths: [`${WORKSPACE}/src/a.ts`], title: "Fix the total" } }]);
+});
+
 it("asks when two apps can open it, in plain words, and Always use this is for that kind of file only", async () => {
   installed = [editor, other, reader];
   const first = send("r1", "open.file", { path: `${WORKSPACE}/src/a.ts` });

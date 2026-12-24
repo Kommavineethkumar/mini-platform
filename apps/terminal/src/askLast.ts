@@ -7,6 +7,7 @@ import { failed, type CmdEntry } from "./cmdLog";
 import { outputText, took } from "./cmdStatus";
 import { findProblems, flat, shownPath } from "./problems";
 import { coverLines, masked, maskedText, startsInKey } from "./secretCover";
+import { keepableCommand } from "./setups";
 
 /** The same limit as a selection (sessions.ts `explainIntent`). */
 export const ASK_TEXT_LIMIT = 40_000;
@@ -18,6 +19,18 @@ export interface AskLast {
   output: { lines: readonly string[]; cut: boolean } | null;
   /** The session's title, for a command that was not kept. */
   title: string;
+  /** The session it ran in, so the Agent can offer to put the same command back at that prompt. */
+  session?: string;
+}
+
+/**
+ * What the Agent may offer to check again once it has changed files: this command, exactly as the person ran it, and where. Null
+ * for one that did not fail, has several lines or may hold a secret. The Agent keeps it apart from the text (launch.ts `ranOf`).
+ */
+export function ranHere(e: CmdEntry, session?: string): { command: string; cwd?: string; session?: string } | null {
+  const command = keepableCommand(e.command);
+  if (!command || command !== e.command?.trim() || maskedText(command) !== command) return null;
+  return { command, ...(e.cwd ? { cwd: e.cwd } : {}), ...(session ? { session } : {}) };
 }
 
 const clean = (v: string, max: number) => v.replace(/\p{Cc}+/gu, " ").trim().slice(0, max);
@@ -38,7 +51,7 @@ function tail(lines: readonly string[], max: number): { lines: string[]; cut: bo
   return { lines: out.reverse(), cut: false };
 }
 
-export function askLastIntent({ entry: e, output, title }: AskLast) {
+export function askLastIntent({ entry: e, output, title, session }: AskLast) {
   // 130 and 143: stopped on purpose, so there is nothing to fix.
   const broke = failed(e) && e.exit !== 130 && e.exit !== 143;
   // Twice the limit is looked at, so the edge where a line was cut (perhaps inside a secret) is never part of what is sent.
@@ -70,11 +83,12 @@ export function askLastIntent({ entry: e, output, title }: AskLast) {
     : !shown ? "\n\nIt printed nothing."
     : `${end.cut || near?.cut || output.cut ? lead : "\n\nOutput:\n"}${end.lines.join("\n")}`;
 
+  const ran = broke ? ranHere(e, session) : null;
   return {
     intent: "ask.agent" as const,
     data: {
       prompt: broke ? "Find out why this failed and fix it." : "Explain this output.",
-      attachments: [{ kind: "terminal", title: clean(command ?? title, 80) || "Terminal", text: before + after }],
+      attachments: [{ kind: "terminal", title: clean(command ?? title, 80) || "Terminal", text: before + after, ...(ran ? { ran } : {}) }],
     },
   };
 }

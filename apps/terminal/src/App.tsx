@@ -34,6 +34,7 @@ import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./se
 import { resolvePath, type FileLink } from "./shellint";
 import { useSetups, type PaneStart, type Setups } from "./setupsLab";
 import { terminalAsks } from "./openTerminal";
+import { useAgentChanges, type AgentChanges } from "./agentChangesBar";
 import { SCHEME_IDS, followPackGround, type SchemeId } from "./theme";
 import { SEAM_UNDO, SEAM_UPDATE, createTermLandings, placeSeams, reportPaste, seamSession, termSeamUndo, termSeamUpdate, type ShellNow, type TermSeamDeps } from "./seams";
 
@@ -65,6 +66,7 @@ const ChatView = lazyComponent(() => import("./ChatView").then((m) => m.ChatView
 const AGENT_APP = "dev.mini.agent";
 const OS = osOf(typeof navigator === "undefined" ? "" : navigator.platform, typeof navigator === "undefined" ? "" : navigator.userAgent);
 const MOD = OS === "mac" ? "⌘" : "Ctrl+Shift+";
+const NO_SESSIONS: readonly SessionView[] = [];
 const LAYOUT_KEY = "layout/v1";
 const PROFILES_KEY = "profiles/v1";
 const AGENT_COMMANDS_KEY = "agent-commands/v1";
@@ -407,6 +409,7 @@ export function App() {
     onShortcut: (sc) => shortcut(sc),
     onFocus: (id) => focusPane(id),
     onInput: (data, id) => {
+      agentChanges.current?.input(data, id);
       const t = tabOf(tabsRef.current, id);
       if (!t?.broadcast) return;
       for (const p of panes(t.layout)) if (p !== id) live.current.get(p)?.type(data);
@@ -443,6 +446,8 @@ export function App() {
 
   /** Labs: Commands in this session, Errors you can open, Open what just started and the others that read a command (commandLabs.tsx). */
   const commandLabs = useRef<CommandLabs | null>(null);
+  /** See what changed, after a coding agent's turn (agentChangesBar.tsx). */
+  const agentChanges = useRef<AgentChanges | null>(null);
   /** Labs: Project set-ups (setupsLab.tsx). */
   const setups = useRef<Setups | null>(null);
   /** Goes up when a list sends commands to the snippet form, so an open one starts again with them; nothing else restarts it. */
@@ -654,6 +659,7 @@ export function App() {
         return again;
       });
       const id = String(created.id);
+      agentChanges.current?.started(folder ?? (prof.cwd || undefined), created.cwd);
       if (!opening.current.has(s)) return id;
       s.bind(id, link(id), recover(id));
       // Taken while the shell was starting: it is the host's now and keeps running, but this pane sends nothing to it.
@@ -1216,7 +1222,9 @@ export function App() {
         ? params.sessionId : undefined;
     let requestedSession = sessionParam(mini.view.params);
     // "Open in Terminal" from another app (openTerminal.ts).
-    const asks = terminalAsks({ start: (o) => newSession(o), live: (id) => live.current.get(id) });
+    const asks = terminalAsks({ start: (o) => newSession(o), live: (id) => live.current.get(id),
+      session: (id) => { const v = sessionsRef.current.find((s) => s.id === id); return v && !v.ended && tabOf(tabsRef.current, id) ? { agent: !!v.agent } : null; },
+      show: (id) => { if (chatPanesRef.current.has(id)) setChatRef.current(id, false); select(id); live.current.get(id)?.focus(); } });
     const update = async (prefetched?: Parameters<typeof refresh>[0]) => {
       if (!ready || dead) return;
       if (initialized) {
@@ -1606,6 +1614,8 @@ export function App() {
     start: (setup) => newSession({ cwd: setup.cwd, name: setup.name, setup }), focus: () => activeLive()?.focus(),
   });
   setups.current = setupsLab;
+  const changes = useAgentChanges({ sessions: sessions ?? NO_SESSIONS, activeId });
+  agentChanges.current = changes;
   const actions = (
     <>
       {pill && (
@@ -1625,6 +1635,7 @@ export function App() {
           ))}
         </span>
       )}
+      {changes.button}
       {activeId && !chatPanes.has(activeId) && <IconButton icon="search" label={`Find in this session (${sk("find")})`} onClick={openFind} />}
       {/* ⋯ is the last control: splits, history, snippets, export and the settings dialogs live behind it. */}
       <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreMenu}
@@ -1774,7 +1785,7 @@ export function App() {
             {sessions !== null && tab && [...rects(onScreen(tab))].filter(([id]) => chatPanes.has(id) && !ended.has(id)).map(([id, r]) => {
               const view = sessions.find((s) => s.id === id);
               return (
-                <ChatView key={`chat-${id}`} agent={view?.agent ?? null} ended={!!view?.ended} busy={!!cmdRuns[id] && cmdRuns[id].took === undefined} onTerminal={() => setChat(id, false)}
+                <ChatView key={`chat-${id}`} agent={view?.agent ?? null} ended={!!view?.ended} busy={!!cmdRuns[id] && cmdRuns[id].took === undefined} onTerminal={() => setChat(id, false)} onFile={(f) => openFileLink({ start: 0, end: 0, path: f.path, ...(f.line ? { line: f.line } : {}), ...(f.column ? { col: f.column } : {}) }, view?.cwd || "")}
                   source={{ read: () => live.current.get(id)?.text(2000) ?? "", type: (data) => live.current.get(id)?.type(data), transcript: view?.agent?.id === "claude" ? () => readTranscript(id) : undefined }}
                   style={{ left: `calc(${r.x * 100}% + ${r.x > 0 ? GAP : 0}px)`, top: `calc(${r.y * 100}% + ${r.y > 0 ? GAP : 0}px)`, width: `calc(${r.w * 100}% - ${r.x > 0 ? GAP : 0}px)`, height: `calc(${r.h * 100}% - ${r.y > 0 ? GAP : 0}px)` }} />
               );
@@ -1865,6 +1876,7 @@ export function App() {
             {lists.list && <MenuItem icon="list" onClick={() => { setMoreMenu(null); lists.toggleCommands(); }} shortcut={sk("commands")}>Commands in this session</MenuItem>}
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); void copyLastOutput(); }}>Copy last command's output</MenuItem>}
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="refresh" onClick={() => { setMoreMenu(null); void runAgain(); }} shortcut={sk("runAgain")}>Run the last command again</MenuItem>}
+            {changes.row(() => setMoreMenu(null))}
             {lists.canFilter && <MenuItem icon="filter" onClick={() => { setMoreMenu(null); lists.filterLast(); }}>Filter the last output…</MenuItem>}
             <MenuItem icon="download" onClick={() => { setMoreMenu(null); void exportSession(); }} shortcut={sk("export")}>Export output…</MenuItem>
             {lists.cover && <CoverItem session={activeLive()} onDone={() => setMoreMenu(null)} />}
