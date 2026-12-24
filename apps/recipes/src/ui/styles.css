@@ -292,6 +292,9 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 
 /* A failed run's step and reason, above the history (flow AGT-65). */
 .rc-fail { margin: 0 var(--sp-35) var(--sp-3) 50px; /* style-ok: lines up with .rc-hist under the row's chevron */ padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
+/* Why the last run of a closed row stopped, and the step that puts it right (whyFailed.ts). */
+.rc-row-fix { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 var(--sp-35) var(--sp-3) 50px; /* style-ok: lines up with .rc-fail under the row's chevron */ color: var(--danger-ink); font-size: var(--fs-sm); }
+.rc-row-fix > span { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 .rc-fail-t { font-weight: var(--fw-semibold); }
 .rc-fail-why { overflow-wrap: anywhere; }
 .rc-fail-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-1); }
