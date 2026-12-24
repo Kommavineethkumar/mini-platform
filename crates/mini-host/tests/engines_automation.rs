@@ -991,3 +991,50 @@ async fn held_prompts_outlive_the_backstop_and_eval_and_overlay_do_not_wait_behi
     assert!(t1.elapsed() > Duration::from_secs(2), "not dismissed early: {:?}", t1.elapsed());
     assert_eq!(t.wv("answerDialog", json!({ "id": id, "requestId": rq2, "accept": true })).await.code(), "not_found");
 }
+
+#[tokio::test]
+async fn a_page_that_stays_out_keeps_its_document_and_the_other_site_is_never_asked() {
+    if !ready() {
+        return;
+    }
+    let mut t = start().await;
+    let there = |t: &T, tag: &str| format!("http://localhost:{}/pixel?tag={tag}", t.web.b);
+    let asked = |t: &T, tag: &str| t.web.seen.lock().unwrap().iter().any(|(p, _)| p.contains(tag));
+    let create = json!({ "url": t.page("/react.html"), "bounds": {"x":0,"y":0,"w":800,"h":600}, "viewInstance": "v1", "visible": false });
+    let mut kept = create.clone();
+    kept["stayOut"] = json!({ "sites": ["localhost"] });
+
+    // Without it a page's own script goes where it likes.
+    let free = t.ok("create", create).await["id"].as_str().unwrap().to_string();
+    t.loaded(&free, "/react.html").await;
+    let url = there(&t, "free");
+    t.eval(&free, &format!("location.href = {url:?}; 1")).await;
+    for _ in 0..100 {
+        if asked(&t, "free") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(asked(&t, "free"));
+
+    let id = t.ok("create", kept).await["id"].as_str().unwrap().to_string();
+    t.loaded(&id, "/react.html").await;
+    let (frame, top) = (there(&t, "frame"), there(&t, "top"));
+    t.eval(&id, &format!("(() => {{ const f = document.createElement('iframe'); f.src = {frame:?}; document.body.append(f); return 1 }})()")).await;
+    t.eval(&id, &format!("location.href = {top:?}; 1")).await;
+    let mut row = Value::Null;
+    for _ in 0..100 {
+        row = t.ok("list", json!({})).await["webviews"].as_array().unwrap().iter().find(|r| r["id"] == id.as_str()).cloned().unwrap();
+        if row["stayedOut"].is_string() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(row["stayedOut"], "site", "{row}");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!asked(&t, "frame") && !asked(&t, "top"), "{:?}", t.web.seen.lock().unwrap());
+    // No error page took its place: it still reads as the page it was.
+    assert!(t.eval(&id, "location.pathname").await.as_str().unwrap().ends_with("/react.html"));
+    t.ok("close", json!({ "id": id })).await;
+    t.ok("close", json!({ "id": free })).await;
+}
