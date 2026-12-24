@@ -5,6 +5,7 @@
 import { type Recipe, type RoutineCreateInput, type ScheduleForm, allowed, hasSchedule, resolveInputs, scheduleDays, scheduleFromArgs, validateSchedule } from "./core";
 import { CALENDAR_KINDS, isCalendarKind } from "./calendar";
 import { PAGE_EVENT, fillFor, isAppEvent, knownEvent, startsItself, suggestedFill } from "./events";
+import type { RecordStart } from "./recordStart";
 import type { AfterRef } from "./chainWords";
 import { type WatchRef, readWatch } from "./pageChange";
 import { promiseOf } from "./gallery";
@@ -33,7 +34,9 @@ export function whenArgs(f: ScheduleForm): OfferWhen {
 }
 
 /** What the new-routine sheet starts with, before the person changes or saves it. */
-export interface RoutineStart { label?: string; schedule?: ScheduleForm; event?: string; eventInputs?: Record<string, string>; /** With a page change: which of the pages the person watches. */ watch?: WatchRef; /** The recipe to run after, from "Then do…" here; never from a link. */ after?: AfterRef; /** Open the routine that does this already, if there is one (onlyOne.ts). */ onlyOne?: true }
+export interface RoutineStart {
+  /** What it waits for in an app the person made. Only Recipes itself fills this in (madeIdeas.ts), never a link. */
+  record?: RecordStart; label?: string; schedule?: ScheduleForm; event?: string; eventInputs?: Record<string, string>; /** With a page change: which of the pages the person watches. */ watch?: WatchRef; /** The recipe to run after, from "Then do…" here; never from a link. */ after?: AfterRef; /** Open the routine that does this already, if there is one (onlyOne.ts). */ onlyOne?: true }
 
 const KINDS: readonly ScheduleForm["kind"][] = ["minutes", "hours", "daily", "weekdays", "days", "cron", ...CALENDAR_KINDS];
 function scheduleOf(v: unknown): ScheduleForm | undefined {

@@ -4,12 +4,14 @@ import { plainLine, previewOf, searchNotes, snippetFor, titleSpan, type Note } f
 /** The excerpt as it is defined: the whole note made plain first, then cut around the first found word. */
 function wholeSnippet(text: string, ws: string[], radius = 48): string {
   const title = titleSpan(text);
-  const under = previewOf(title ? `T\n${text.slice(title.end)}` : text, text.length + radius * 2);
+  const under = previewOf(title ? `T\n${text.slice(title.end)}` : text, text.length * 2 + radius * 2);
   const plain = (t: string) => t.split("\n").map(plainLine).filter(Boolean).join(" ");
   const has = (t: string) => ws.some((w) => t.toLowerCase().includes(w));
   const flat = under && (has(under) || !has(plain(text.slice(title?.end ?? 0)))) ? under : plain(text);
   const low = flat.toLowerCase();
-  const at = Math.min(...ws.map((w) => low.indexOf(w)).filter((i) => i >= 0), Number.POSITIVE_INFINITY);
+  const lowAt = Math.min(...ws.map((w) => low.indexOf(w)).filter((i) => i >= 0), Number.POSITIVE_INFINITY);
+  // Lower case is longer than the text after an "İ": the word is looked for there, and cut around where it stands in the text.
+  const at = lowAt === Number.POSITIVE_INFINITY ? lowAt : [...Array(flat.length + 1).keys()].find((i) => flat.slice(0, i + 1).toLowerCase().length > lowAt) ?? flat.length;
   const whole = (i: number) => (/[\uD800-\uDBFF]/.test(flat[i - 1] ?? "") && /[\uDC00-\uDFFF]/.test(flat[i] ?? "") ? i - 1 : i);
   if (at === Number.POSITIVE_INFINITY) return flat.slice(0, whole(radius * 2));
   const lead = Math.max(0, at - 14);
@@ -35,6 +37,12 @@ describe("searching long notes", () => {
     }
     const numbered = Array.from({ length: 300 }, (_, i) => `${i}. a`).join("\n");
     for (const w of ["299", "250", "zz"]) expect(snippetFor(numbered, [w])).toBe(wholeSnippet(numbered, [w]));
+  });
+
+  it("starts at the same word after letters that lower case makes longer", () => {
+    const start = (city: string) => snippetFor(`Trip\n${`${city} `.repeat(12)}and then the ferry to the islands leaves at nine from the pier, so be there by eight with the tickets in hand`, ["ferry"]);
+    expect(start("İİİİ")).toMatch(/^…and then the ferry to/);
+    expect(start("IIII")).toBe(start("İİİİ"));
   });
 
   it("counts a word five times at most, wherever in a long note it stands", () => {

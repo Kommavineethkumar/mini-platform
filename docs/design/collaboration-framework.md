@@ -233,6 +233,18 @@ What Mini does with a shared item's comments (`ui/shell/src/state/itemDiscussion
 - **On the phone** a paired phone lists the same hand-overs, and teammates who ask the person to join them, under "From your team" in Remote's "Needs you" (`ui/shell/src/state/phoneTeam.ts`, `apps/remote/src/teamcard.ts`, `ui/TeamCards.tsx`). "On it" writes that in the item's discussion, with the person's own rights there; "Open on computer" brings the item up; "Not now" puts it away. A press is a `focus_app` for `core/team` that names an entry the phone has now, so a phone names no item of its own. The inbox's unread rows that can be answered stand there too (`ui/shell/src/state/phoneInbox.ts`): "I have this" for what is given to the person, "Give back" where they are asked for it, "Looks good" where they are asked for a look, "Got it" or "Thanks" for a thumbs up on what was written, "Reply" for words of their own, "Mark read" for the rest. A question with answers has them as buttons there, with the team that sees who picked what; the phone sends only which of them was pressed, and the pick is made as in the inbox, so a question that closed or changed meanwhile takes none. Reply first asks the computer who would read it, and the answer goes the inbox's own way, so it is told to the same people and never posted twice. What a teammate is done with, of what the person handed them, stands last there with "Open on computer" and "OK" (`theyFinished.ts`), and either press answers it for the island too. A phone that may only read sees the list and is refused when it presses; one limited to some apps, or to approvals, does not get it. While Mini is locked the phone learns how many wait and nothing else.
 - **In Portal's Messages** (`apps/portal/src/itemDiscussions.ts`) these channels read as the item ("Launch plan in Canvas"), sit in their own "About items" group, and have "Open in Canvas" in their header. Only a channel that Mini made (`open: true`) counts; a channel someone titled that way by hand never reads as an item's, and Portal refuses such a title.
 
+### A comment without a connection
+
+Added 2026-12-24 (`ui/shell/src/state/waitingComments.ts`, `frame/WaitingComments.tsx`). A comment that cannot get out leaves the box and stands above it with "Not sent yet. It goes out when you are online." It goes by itself once its account is online, also after Mini was closed and with no discussion open; then "Your comment on Launch plan is sent." says so.
+
+- **Once.** Each is written down before it is sent and carries the same `clientId` every time, so one whose answer was lost, or that two windows send, is one message. Those of one item go in the order they were written.
+- **"Edit"** puts the words back into the box, before what is there.
+- **Refused** (they may only read by now, or left the workspace): it stays, with why and "Try again".
+- **The first comment names the item to everyone**, and its owner may have made it private meanwhile. When nobody has commented yet it goes by itself only while the item is open; otherwise Mini says so and offers to open the item.
+- **Whose.** Another person who signs in here does not send it, and removing the account from this computer removes it.
+- **Where it is kept.** Local storage, `mini.discussions.waiting.v1`, with its words, until it is sent: 50 at most, 30 days. The web engine keeps it, so Mini does not encrypt it ([data-protection.md](data-protection.md)).
+- **Known limits.** Only comments. A question, a look, a hand-over and a decision still ask for a connection, and say so. A half-written comment is kept for as long as the window lives.
+
 ### The index is kept short
 
 Added 2026-12-24. The Portal takes 2 000 entries, or 4 MB, in one room and refuses the next with 413 (`MAX_ROOM_ENTRIES`, `crates/mini-portal/src/service/collab.rs`). Nothing ever left the index, so a busy team would one day have been unable to start a discussion or show whom an item is with. Now the oldest settled lines leave it (`ui/shell/src/state/discussionsTidy.ts`, rules in `sdk/types/discussionTidy.ts`).
@@ -597,6 +609,20 @@ Added 2026-12-24. "Ask with answers…", under "Ask…" in the discussion's comp
 - **Tidied.** Whoever asks or closes takes out entries that say nothing, and closing takes out what was taken back. Over 400 entries, whole closed questions go, the longest untouched first, down to 320; an open one never does. `closed` then tells that picks are missing, and the question says that they are no longer kept instead of showing a wrong result. Entries of a question whose message is not in the discussion are taken out by the next person who looks for it.
 - **Viewers and guests** see the question, the counts and the names, and have nothing to press.
 - **Known limits.** Anyone in the workspace or project can read the room, also of a discussion they are not in; it holds no words. A question cannot be changed after it was sent. In Portal's Messages it is text and cannot be answered. The inbox answers one that names the reader (see Answering in the inbox). An `ask` entry that a teammate's changed Mini writes over makes a closed question open again until it is closed once more. Whoever changes their pick in the moment it is closed loses the earlier one.
+
+### A poll for everyone
+
+A question in an item's discussion belongs to that item. A poll is for everybody in the workspace or project in front, about nothing that is open: "Polls…" in the command bar and "Ask everyone a question" in "What your team can do". It has the same question, answers (two to five), "One answer" or "Several" and count (`sdk/types/itemQuestion.ts`), and the same rows (`frame/QuestionAnswers.tsx`).
+
+* **On Home** the first poll that waits for the person stands with its answers, and one press answers it. Others are rows, and what came of a closed one is a row until "Got it", for three days at most (`frame/HomePolls.tsx`). While Mini is open elsewhere a new poll is one quiet line with "Answer". Nothing of it shows while Mini is locked or the person is presenting.
+* **Names show, and the screen says so.** The Portal tells everybody in a place who wrote each entry, so a poll without names would be a promise Mini cannot keep. The form and each open poll say "Everyone in Design sees who picked what."
+* **Where it lives.** The core room `asked`: `poll:<id>:<who asks>` holds the question, `pick:<id>:<who picked>` one person's answers. Both count only when the Portal's stamp of who wrote them is the person the id names (`sdk/types/teamPolls.ts`).
+* **An answer is for the words it was given to.** A pick names a short form of the question and its answers, so words changed afterwards never turn somebody's answer into another.
+* **It ends.** A new poll closes at the furthest time offered, a week at most, unless whoever asks picks another or "When I close it"; then it is 30 days, as for any question. Whoever asked can close it, open it again and take it out, each with Undo.
+* **Five at one time.** What closed can be read for 30 days, and is cleared when somebody asks the next one.
+* **View only.** A viewer or guest reads what others picked, and the poll says that only people who can make changes here can answer.
+
+The room is kept live by `state/askedRoom.ts` for as long as the window shows the place, with one small read when it comes up.
 
 ### Asking for a look
 
