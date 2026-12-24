@@ -20,6 +20,14 @@ The model can look back at the person's earlier chats with two of the Agent's ow
 
 They follow the same rule as the `@chat` chip (`core/chatBring.ts`): a bot, mail or task chat, the chat the run is in, and any chat with a run that may not share (a Room, a private tab, Incognito) is never searched, quoted or read, and the refusal is in plain words. What comes back is the person's and Mini's own words, handed over as untrusted data, so an earlier chat cannot give the model instructions. The code is `apps/agent/src/core/recall.ts`; the tests are `apps/agent/test/chat-recall.test.ts`.
 
+## Adding a skill from a file
+
+Drop a `SKILL.md`, or the folder it is in, on the message box or on the Skills sheet (⌘K, Browse skills), or press Add a skill in the sheet. Mini shows the skill's name and its whole text to read and change; nothing is saved, listed or run until Save skill. A name you already use asks before it replaces yours. Other files in the folder and other header lines (`allowed-tools`, `model`) are not taken, and the review says so. Skills are kept in your own skills folder on this computer, so an organisation's workspace or a remote session cannot save one.
+
+## A skill as a runbook
+
+A skill's text can carry steps, stops and details. A list under `## Steps` is shown in the chat and ticked off as it is done. A step that starts with "Check with me" (or "Wait for my OK", "Ask me before…") stops the run there, and for the whole of that run every send, publish and delete asks first, whatever the chat's mode. `{{client}}` asks for a value before the skill starts; with a single one, `/skill Acme` fills it. The Skills sheet says what the text will do while it is edited. Nothing here gives a skill more access: its words stay guidance, outside the system prompt. The code is `apps/agent/src/core/skillSteps.ts`; the tests are `test/skill-runbook.test.ts` and `test/skill-ask.test.tsx`.
+
 ## Tests and outside agents
 
 A test changes nothing real: the Test Bench, `mini agent --dry-run` and a trigger's dry run only simulate what Mini's own tools would do. An outside agent (Claude Code, Codex) works with its own tools, which Mini cannot hold back, so no test starts one, neither as the bot's model nor as its fallback or the model its check-in hands over to. The Test Bench says so before you press anything; give the bot another model to test it. If Mini cannot read the list of models, the test does not start. Real runs are unchanged. The code is `apps/agent/src/core/rehearsal.ts`; the tests are `apps/agent/test/rehearsal.test.ts`.
