@@ -25,6 +25,7 @@ import { entries } from "./sidebar";
 import { stainLabOn, wireStainLab } from "./stainLab";
 import { statusView, wireStatus } from "./status";
 import { keyOf } from "./sidebarModel";
+import { appWords } from "./askWords";
 import { appById, islandEntries, islands, navigate, openCore, openView, pendingRequests, reviewRequestId } from "./store";
 import type { OfferId } from "./trustModel";
 import { pressTopbarAction } from "./topbarActions";
@@ -70,7 +71,7 @@ const rows = computed(() => entries.value.filter((e) => appById.value.get(e.appI
 /** The pins of the sidebar, all of them, in its order. */
 const pinnedApps = computed(() => sidebarAppSet.value.pinned.map((a) => ({ appId: a.id, name: a.manifest.name })));
 
-const nameOf = (appId: string) => appById.value.get(appId)?.manifest.name ?? appId;
+const nameOf = appWords;
 const manifestOf = (appId: string) => appById.value.get(appId)?.manifest;
 
 /** The widgets (placed, and the default ones) and pinned actions installed apps still offer (menubarPrefs.ts). */

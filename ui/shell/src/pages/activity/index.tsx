@@ -10,6 +10,7 @@ import { memo } from "preact/compat";
 import type { ActionInfo, ActivityEvent } from "@mini/types";
 import { Button, Empty, ErrorCard, ErrorNote, Field, HeatGrid, Icon, KV, PageHead, Pill, SegBar, Select, Sheet, Stat, Table, formatShortcut, textPx } from "@mini/kit";
 import { api } from "../../api/client";
+import { appWords } from "../../state/askWords";
 import { actorGroup, actorIcon, actorLabel, actorSub } from "../common/actors";
 import { appNames, useApps, useContexts } from "../common/data";
 import { DenialCard } from "../common/DenialCard";
@@ -178,7 +179,7 @@ export function ActivityPage(props: PageProps) {
   const who = useMemo(() => whoOptions(externalAgents(all, connected.data ?? [])), [all, connected.data]);
   // A link to one agent that the log and the list do not know yet still filters, under its id.
   const whoItems = useMemo(() => (who.some((o) => o.value === actor) ? who : [...who, { value: actor, label: actor === "agent" ? "Any agent" : actor.startsWith("ext:") ? actor.slice(4) : actor }]), [who, actor]);
-  const appOptions = useMemo(() => [{ value: "", label: "Any app" }, ...[...new Set(all.map((e) => e.appId).filter(Boolean) as string[])].map((id) => ({ value: id, label: names[id] ?? id }))], [all, names]);
+  const appOptions = useMemo(() => [{ value: "", label: "Any app" }, ...[...new Set(all.map((e) => e.appId).filter(Boolean) as string[])].map((id) => ({ value: id, label: names[id] ?? appWords(id) }))], [all, names]);
 
   // Round two hundred and ninety-two: what each column's cells read besides their event; a change draws that column's cells again.
   // "Today" and "Yesterday" move at midnight, so the Time column reads the day itself.
@@ -220,9 +221,9 @@ export function ActivityPage(props: PageProps) {
             <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Most active apps</div>
             {top.length ? <ul class="act-top" aria-label="Most active apps">
               {top.map((t) => <li key={t.appId}>
-                <button type="button" aria-pressed={app === t.appId} aria-label={`${names[t.appId] ?? t.appId}, ${plural(t.count, "event")}`} title={app === t.appId ? "Show every app again" : "Show only this app below"} onClick={() => setApp(app === t.appId ? "" : t.appId)}>
-                  <AppIcon appId={t.appId} name={names[t.appId] ?? t.appId} size={18} />
-                  <span class="name">{names[t.appId] ?? t.appId}</span>
+                <button type="button" aria-pressed={app === t.appId} aria-label={`${names[t.appId] ?? appWords(t.appId)}, ${plural(t.count, "event")}`} title={app === t.appId ? "Show every app again" : "Show only this app below"} onClick={() => setApp(app === t.appId ? "" : t.appId)}>
+                  <AppIcon appId={t.appId} name={names[t.appId] ?? appWords(t.appId)} size={18} />
+                  <span class="name">{names[t.appId] ?? appWords(t.appId)}</span>
                   <span class="count num">{t.count.toLocaleString()}</span>
                   <span class="bar" aria-hidden="true" style={{ "--share": `${Math.round(t.share * 100)}%` } as JSX.CSSProperties} />
                 </button>
@@ -298,7 +299,7 @@ export function ActivityPage(props: PageProps) {
           <KV keyWidth={110} rows={[
             ["When", fullTime(selected.at)],
             ["Who", `${actorLabel(selected.actor, names)}${actorSub(selected.actor, names) ? ` · ${actorSub(selected.actor, names)}` : ""}`],
-            ...(selected.appId ? [["App", names[selected.appId] ?? selected.appId] as [string, any]] : []),
+            ...(selected.appId ? [["App", names[selected.appId] ?? appWords(selected.appId)] as [string, any]] : []),
             ["Result", why?.pill ?? resultView(selected).text],
             ...(workspaceName(tree.data ?? undefined, selected.context?.workspace) ? [["Workspace", workspaceName(tree.data ?? undefined, selected.context?.workspace)] as [string, any]] : []),
             ...(selOrigin ? [["Called from", <span data-call-origin={selOrigin.kind}>{selOrigin.words}</span>] as [string, ComponentChildren]] : []),

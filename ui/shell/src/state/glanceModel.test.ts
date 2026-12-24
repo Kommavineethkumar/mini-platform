@@ -45,6 +45,17 @@ describe("the glance model", () => {
     expect(m.counts).toEqual({ requests: 2, urgent: 0, activities: 0 });
   });
 
+  it("names the app that asks, not the app it asks, and says what it wants once", () => {
+    const asks = { actor: { kind: "app", appId: "dev.mini.checkin" } as never, appId: "dev.mini.teamboard", action: "teamboard.task.create.v1", summary: "dev.mini.checkin wants to create a team board task (Board)" };
+    const title = "Create a team board task", input_ = { title: "Book the room" };
+    const m = buildGlance(input({ requests: [
+      req("a", { ...asks, createdAt: 2, detail: { input: input_, card: card({ title, what: { text: title, source: "mini" }, who: { kind: "app", name: "Board" } }) } }),
+      legacy("b", { ...asks, createdAt: 1 }),
+    ] }));
+    expect(m.requests[0]).toMatchObject({ appId: "dev.mini.checkin", appName: "Check-ins", summary: "wants to add a task to your Board: “Book the room”" });
+    expect(m.requests[1]).toMatchObject({ appName: "Check-ins", summary: "wants to add a task to your Board" });
+  });
+
   it("says that something is at work to every audience, and never what", () => {
     for (const audience of ["open", "locked", "presenting", "dnd"] as const) {
       expect(buildGlance(input({ audience, busy: true })).busy).toBe(true);

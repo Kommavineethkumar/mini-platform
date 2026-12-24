@@ -8,6 +8,7 @@ import { AutoChunkSentinel, Badge, Button, Dialog, Empty, ErrorNote, Field, Icon
 import { BriefItems, Days, Facts, HeldStrip, LaterButton, MailMark, RECENT, TriageFirst, TriageMenu, TriageSum, TriageTabs, TriageUndo, TurnChip, answerBody, lastWords, lineKey, shortWhen, triageEmpty, useKeep, type Keeper, GivingStrip, useBots, type BotLines,
   triageRows, useBriefThread, useHeldSend, useTriage, useTriageKeys, type Aside, type Attention, type Line, type Turn } from "@mini/briefs";
 import type { ConversationHandle, MiniMessages } from "@mini/sdk";
+import { viaName } from "@mini/types/appNames";
 import { addressParts, noticeText, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem, type Message } from "@mini/types";
 import * as api from "../portal";
 import { mini, plainText, toPortalError } from "../host";
@@ -67,11 +68,10 @@ function ConversationFace({ c, kind, title, me }: { c?: Conversation | undefined
 }
 
 /** The bot, agent or app that wrote a message for the person, in words. Portal is where people write their own messages,
- *  so it is not named; another of Mini's apps goes by its name ("Agent"), never by its id. */
+ *  so it is not named; an app goes by its name ("Check-ins"), never by its id. */
 export function viaWords(via: string | undefined): string | undefined {
   if (!via || via === "dev.mini.portal") return undefined;
-  const app = /^dev\.mini\.([a-z0-9-]+)$/.exec(via)?.[1]?.replace(/-/g, " ");
-  return app ? app.charAt(0).toUpperCase() + app.slice(1) : via;
+  return viaName(via);
 }
 
 const conversationFocusKey = (c: Conversation) => JSON.stringify([

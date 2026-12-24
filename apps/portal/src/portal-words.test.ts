@@ -30,6 +30,8 @@ it("counts the projects in words", () => {
 it("names an app that wrote a message by its name, and Portal not at all", () => {
   expect(viaWords("dev.mini.portal")).toBeUndefined();
   expect(viaWords("dev.mini.agent")).toBe("Agent");
+  expect(viaWords("dev.mini.checkin")).toBe("Check-ins");
+  expect(viaWords("com.acme.notes")).toBe("Notes (not from Mini)");
   expect(viaWords("scout")).toBe("scout");
   expect(viaWords(undefined)).toBeUndefined();
 });
