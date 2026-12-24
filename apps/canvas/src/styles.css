@@ -511,6 +511,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .size-chip:focus-visible, .canvas-app .colour-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 /* How large the words are, at the end of the row: two letters, as quiet as the row's ground. */
 .canvas-app .size-chip { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-body); cursor: pointer; }
+.canvas-app .add-text { width: 80px; white-space: nowrap; font-size: var(--fs-sm); color: var(--ink); }
 .canvas-app .size-chip:is(:hover, [aria-expanded="true"]) { background: var(--hover); color: var(--ink); }
 /* A chip answers the pointer: it grows a little on hover and settles back as it is pressed. */
 .canvas-app .colour-chip { transition: transform var(--dur-layout) var(--ease, ease-out); }
@@ -643,6 +644,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   :root:not([data-pointer="fine"]) .canvas-app .colour-bar { height: calc(var(--hit) + 8px); }
   :root:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch) { width: var(--hit); height: var(--hit); transition: transform var(--dur-fast) var(--ease); }
   :root:not([data-pointer="fine"]) .canvas-app .size-chip { width: var(--hit); height: var(--hit); }
+  :root:not([data-pointer="fine"]) .canvas-app .add-text { width: 80px; }
   :root:not([data-pointer="fine"]) .canvas-app .review-fills { flex-wrap: wrap; }
   :root:not([data-pointer="fine"]) .canvas-app .bar .mini-seg > button { transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
   :root:not([data-pointer="fine"]) .canvas-app .bar :is(.btn, .ib):active:not(:disabled), :root:not([data-pointer="fine"]) .canvas-app .bar .mini-seg > button:active:not([aria-selected="true"]), :root:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch):active { transform: scale(.96); transition-duration: var(--dur-fast); }

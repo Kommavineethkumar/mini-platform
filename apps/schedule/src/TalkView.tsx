@@ -17,7 +17,7 @@ import {
   type Decided, type Left, type LeftOp, type LeftValue, type NextStep, type Outcome, type Step, type StepTask,
 } from "./cameOfIt";
 import { DecisionRow, OutcomeLine, RowMenu, StepForm, StepRow, type RowItem, type StepDraft } from "./OutcomeRows";
-import { copyText } from "./copyText";
+import { copyText } from "@mini/kit/src/copyText";
 import { carriedSteps, earlierTimes, isHere, type Carried, type Earlier } from "./earlier";
 import { EditLine, OWN_ESCAPE } from "./EditLine";
 import { stepsOf, type StepOf } from "./nextSteps";

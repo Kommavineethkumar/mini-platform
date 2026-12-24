@@ -389,6 +389,20 @@ export function focusSetting(id: string, root: ParentNode = document, { ms = 180
 }
 
 /**
+ * After a link has shown a row: the next Tab goes on from there, not from the top of the page, and a screen reader says the row. The
+ * row itself gets the keyboard, never its switch, and only while the keyboard is on nothing nearer than the page around the row.
+ */
+function goOnFrom(el: HTMLElement): void {
+  const at = document.activeElement;
+  if (at && at !== document.body && !(at !== el && at.contains(el))) return;
+  if (!el.hasAttribute("tabindex")) {
+    el.tabIndex = -1;
+    el.addEventListener("blur", () => el.removeAttribute("tabindex"), { once: true });
+  }
+  el.focus({ preventScroll: true });
+}
+
+/**
  * Told to the document, with the row's id, when a jump looks for a row its section is not showing. A section that can hide rows
  * behind a filter (Labs) listens and shows them all, so a link or a search pick still lands.
  */
@@ -416,17 +430,17 @@ export function useWanted(...ids: readonly string[]): boolean {
 /**
  * `focusSetting` for a row that is not on the page yet (the section is still loading): look again every `every` ms, up to `tries`
  * times. With `focus`, a row whose switch is still off limits (its value is being read) gets the keyboard once it can be used,
- * unless the person has moved on. Returns the cancel.
+ * unless the person has moved on. Without it, the row itself is where Tab goes on from (`goOnFrom`). Returns the cancel.
  */
 export function focusSettingSoon(id: string, root: ParentNode = document, { tries = 30, every = 100, focus = false }: { tries?: number; every?: number; focus?: boolean } = {}): () => void {
   let n = 0;
   let t: ReturnType<typeof setTimeout> | undefined;
   // A key, a press or typing since the pick means the person has moved on: the row still shows, and the keyboard stays with them.
-  let moved = !focus;
+  let moved = false;
   const MOVES = ["keydown", "input", "pointerdown"] as const;
   const onMove = (e: Event) => { if (!(e as KeyboardEvent).repeat) moved = true; };
   const done = () => { for (const type of MOVES) document.removeEventListener(type, onMove, true); };
-  if (focus) for (const type of MOVES) document.addEventListener(type, onMove, true);
+  for (const type of MOVES) document.addEventListener(type, onMove, true);
   const land = (from: Element | null) => {
     const el = settingEl(id, root);
     if (!el || moved || el.contains(document.activeElement) || document.activeElement !== from) { done(); return; }
@@ -436,7 +450,13 @@ export function focusSettingSoon(id: string, root: ParentNode = document, { trie
     done();
   };
   const look = () => {
-    if (focusSetting(id, root, { focus: !moved })) { land(document.activeElement); return; }
+    if (focusSetting(id, root, { focus: focus && !moved })) {
+      if (focus) { land(document.activeElement); return; }
+      const el = settingEl(id, root);
+      if (el && !moved) goOnFrom(el);
+      done();
+      return;
+    }
     if (++n >= tries) { done(); return; }
     if (n === 1) document.dispatchEvent(new CustomEvent(SETTING_WANTED, { detail: id }));
     t = setTimeout(look, every);
