@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Icon, Pill, Select, Table, Toggle } from "@mini/kit";
 import { HostError, api, type AcpRegistration, type DetectedAgent, type DetectedView, type ModelProvider } from "../../api/client";
 import { contexts, modelsTick, vaultTick } from "../../state";
+import { appById } from "../../state/store";
 import { visibleInterval } from "../../state/visibleInterval";
 import { labPremended } from "../../state/labSignals";
 import { connectError, modelKeyError, planFix, routingError } from "../common/fixPlanners";
@@ -219,7 +220,7 @@ function RemoveAssistantDialog({ name, busy, error, onClose, onConfirm }: { name
 const TERMINAL_APP = "dev.mini.terminal";
 /** Opens an assistant's own sign-in, which runs in Terminal. Without Terminal nothing failed: "terminal" says what to get first. */
 async function openSignIn(id: string) {
-  try { return await api.signInAcp(id); } catch (e) { if (e instanceof HostError && e.code === "unsupported_role") return "terminal"; throw e; }
+  try { return await api.signInAcp(id); } catch (e) { if (e instanceof HostError && e.code === "unsupported_role" && !appById.peek().has(TERMINAL_APP)) return "terminal"; throw e; }
 }
 /** What a press on Sign in says where Terminal is not installed. */
 function NeedsTerminal({ navigate }: Partial<Pick<PageProps, "navigate">>) {

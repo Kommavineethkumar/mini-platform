@@ -226,7 +226,7 @@ export function Shortcuts(props: PageProps) {
       setRec({ ...rec, message: m, taken: undefined }); say(m);
     } else {
       const m = `${formatChord(c.chord, os)} is set for ${titleOf(c.by.cmd)}.`;
-      setRec({ ...rec, message: m, taken: c }); say(`${m} Move it here, swap the two, or pick another.`);
+      setRec({ ...rec, message: m, taken: c }); say(`${m} Move it here${c.by.slot === rec.slot && bindingOf(shortcutPrefs.peek().overrides, rec.cmd, rec.slot, opts) ? ", swap the two" : ""}, or pick another.`);
     }
   };
 

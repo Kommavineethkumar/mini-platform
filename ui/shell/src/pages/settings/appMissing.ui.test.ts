@@ -53,6 +53,17 @@ describe("Sign in without Terminal", () => {
     expect(root.textContent).not.toContain("runtime host");
     expect(openApp).not.toHaveBeenCalled();
   });
+  it("does not say Terminal is missing when it is here and the host cannot run it", async () => {
+    apps.value = [{ id: "dev.mini.terminal", enabled: true, manifest: { name: "Terminal" } } as ShellApp];
+    vi.spyOn(api, "acpRegistrations").mockResolvedValue([reg]);
+    vi.spyOn(api, "signInAcp").mockRejectedValue(noTerminal());
+    const Page = () => h(AcpRegistrations, { registrations: useLoad(api.acpRegistrations, []), openApp, navigate, toast });
+    await mount(h(Page, null));
+    await vi.waitFor(() => button("Sign in"));
+    act(() => button("Sign in").click());
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toContain("Sign-in needs Terminal, which cannot run here."));
+    expect(root.textContent).not.toContain("not installed");
+  });
   it("still shows an error that is one", async () => {
     vi.spyOn(api, "detected").mockResolvedValue({ locked: false, envProviders: [], agents: [{ id: "claude", name: "Claude Code", binaryPath: "/b", state: "unreachable", reason: null, registration: reg, command: "claude", args: [] }] });
     vi.spyOn(api, "signInAcp").mockRejectedValue(new HostError(500, { code: "invalid_input", message: "Sign in did not start." }));

@@ -9,6 +9,7 @@ const SAID: readonly [RegExp, string][] = [
   [/^Enter an absolute profile directory for this runtime\.$/, "Enter the full path of the account folder."],
   [/^Could not start the (ACP executable|registered runtime)\./, "The assistant did not start. Check that it is installed on this computer."],
   [/^This registration uses a custom command\./, "This assistant is started with your own command. Sign in with that program itself."],
+  [/^Sign-in requires Mini Terminal/, "Sign-in needs Terminal, which cannot run here."],
   [/did not negotiate protocol version|does not support ACP version|invalid JSON|protocol compatibility/, "The assistant did not answer in a way Mini understands. Update it, then try again."],
   [/^Could not (read|open) (runtime|ACP) (output|input)\.$/, "Mini lost touch with the assistant. Try again."],
   [/Could not reach the ACP Registry\.$/, "Mini could not reach the public list. Check your connection, then try again."],
