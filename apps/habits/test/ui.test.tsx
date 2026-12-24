@@ -50,7 +50,9 @@ const nameOf = (e: Element) => (e.getAttribute("aria-label") ?? (e as HTMLInputE
 const controls = () => [...document.querySelectorAll<HTMLElement>("button,input")].filter((e) => !e.closest("[hidden]"));
 const names = () => controls().map(nameOf);
 const control = (name: string) => need(controls().find((e) => nameOf(e) === name) ?? controls().find((e) => nameOf(e).startsWith(name)), name);
-const press = async (name: string) => { const e = control(name); await act(async () => { e.focus(); e.click(); }); await settle(); };
+/** A dialog's own button first: the page behind it has one of the same name. */
+const inDialog = (name: string) => [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].find((b) => nameOf(b) === name);
+const press = async (name: string) => { const e = inDialog(name) ?? control(name); await act(async () => { e.focus(); e.click(); }); await settle(); };
 const type = async (name: string, text: string) => { const e = control(name) as HTMLInputElement; await act(async () => { e.focus(); e.value = text; e.dispatchEvent(new Event("input", { bubbles: true })); }); };
 const key = async (k: string) => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await settle(); };
 const open = async () => { act(() => render(<App />, root)); await settle(); };
@@ -65,7 +67,7 @@ describe("the first time", () => {
   it("offers one button and four plain starters; pressing one adds it for every day and leaves the others", async () => {
     await open();
     expect(heading()).toBe("No habits yet");
-    expect(names()).toEqual(["Add a habit", "Read", "Walk", "Drink water", "Go to bed on time"]);
+    expect(names()).toEqual(["Add habit", "Read", "Walk", "Drink water", "Go to bed on time"]);
     await press("Walk");
     expect(heading()).toBe("0 of 1 done");
     expect(text()).toContain("Every day");
@@ -75,7 +77,7 @@ describe("the first time", () => {
   });
   it("adds one from the form with the keyboard, and goes to it", async () => {
     await open();
-    await press("Add a habit");
+    await press("Add habit");
     expect(focused()).toBe("Name");
     await key("Enter");
     expect(document.body.textContent).toContain("Give the habit a name, such as Read or Walk.");
@@ -84,7 +86,7 @@ describe("the first time", () => {
     await press("4");
     await key("Escape");
     expect(document.querySelector("[role=dialog]")).toBeNull();
-    await press("Add a habit"); await type("Name", "Practise the piano"); await press("On chosen days"); await press("Wednesday"); await press("Thursday");
+    await press("Add habit"); await type("Name", "Practise the piano"); await press("On chosen days"); await press("Wednesday"); await press("Thursday");
     await act(async () => { control("Name").focus(); }); await key("Enter");
     expect(document.querySelector("[role=dialog]")).toBeNull();
     expect((await run("habits.list.v1", {})).habits[0]).toMatchObject({ name: "Practise the piano", days: ["mon", "thu", "fri"] });
@@ -92,7 +94,7 @@ describe("the first time", () => {
   });
   it("says in the form why a habit cannot be saved, and keeps what was typed", async () => {
     await run("habits.add.v1", { name: "Read" });
-    await open(); await press("Add a habit"); await type("Name", "read"); await press("Add habit");
+    await open(); await press("Add habit"); await type("Name", "read"); await press("Add habit");
     expect(document.querySelector("[role=dialog]")?.textContent).toContain("You already have a habit called Read. Give this one another name.");
     expect((control("Name") as HTMLInputElement).value).toBe("read");
   });
@@ -233,7 +235,7 @@ describe("when things change elsewhere", () => {
   it("follows a tick from the launcher or the Agent, without closing the form being filled in", async () => {
     await run("habits.add.v1", { name: "Read" });
     await open();
-    await press("Add a habit"); await type("Name", "Swim");
+    await press("Add habit"); await type("Name", "Swim");
     await run("habits.tick.v1", { name: "Read" });
     await changed();
     expect(heading()).toBe("1 of 1 done");
@@ -299,6 +301,19 @@ describe("a habit's own page", () => {
     expect(text()).toContain("Stopped today");
     await press("Start again"); await press("Back");
     expect(rows()).toEqual(["Read a book", "Walk"]);
+  });
+  it("says its three numbers and what the colours mean once a day counts, not as three zeros before", async () => {
+    await run("habits.add.v1", { name: "Read" });
+    await open(); await press("Read");
+    await settle();
+    expect(document.querySelector(".cal")).not.toBeNull();
+    expect(text()).not.toContain("in a row now");
+    expect(document.querySelector(".legend")).toBeNull();
+    await run("habits.tick.v1", { name: "Read" });
+    render(null, root); await open(); await press("Read"); await settle();
+    expect(text()).toContain("in a row now");
+    expect(text()).toContain("in the last 30 days");
+    expect(document.querySelector(".legend")?.textContent).toContain("Done");
   });
   it("opens from a widget or a link, and goes back to the list when the habit is not there", async () => {
     const { habit } = await run("habits.add.v1", { name: "Read" });

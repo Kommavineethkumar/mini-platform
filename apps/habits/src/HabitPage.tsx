@@ -93,17 +93,19 @@ export function HabitPage({ habit, version, today, onBack, onTick, onDay, onComm
       {children}
       <ErrorNote error={error} />
       <div class="detail">
-        <div class="stats">
+        {/* Three zeros say nothing about a habit that has only begun: the numbers come with the first day that counts. */}
+        {(run.count > 0 || last30.done > 0 || !!history?.best.count) && <div class="stats">
           <Stat n={<RollingTally value={run.count} />} unit={run.count === 1 ? run.unit.slice(0, -1) : run.unit} label="in a row now" size={26} />
           {history && <Stat n={<RollingTally value={history.best.count} />} unit={history.best.count === 1 ? history.best.unit.slice(0, -1) : history.best.unit} label="best run" size={26} />}
           <Stat n={<RollingTally value={last30.done} />} unit={last30.of ? `of ${last30.of}` : last30.done === 1 ? "day" : "days"} label="in the last 30 days" size={26} />
-        </div>
+        </div>}
         <section class="weeks" aria-label="Past weeks">
           {history ? <>
             {history.more && <Button kind="ghost" size="sm" onClick={() => setWeeks(weeks + WEEKS)}>Show earlier weeks</Button>}
             <Calendar history={history} habit={history.habit} today={today} onDay={onDay} />
+            {/* Nothing but "Not due" needs no key. */}
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-            <ul class="legend" role="list">{LEGEND.filter(([s]) => seen.has(s)).map(([s, plain]) => [s, s === "off" && habit.every === "week" ? "Not done" : plain] as const).map(([s, words]) => <li key={s}><span class="cell num" data-state={s} aria-hidden="true">7</span>{words}</li>)}</ul>
+            {LEGEND.some(([s]) => s !== "off" && seen.has(s)) && <ul class="legend" role="list">{LEGEND.filter(([s]) => seen.has(s)).map(([s, plain]) => [s, s === "off" && habit.every === "week" ? "Not done" : plain] as const).map(([s, words]) => <li key={s}><span class="cell num" data-state={s} aria-hidden="true">7</span>{words}</li>)}</ul>}
           </> : slow && <Skeleton height={240} radius={10} />}
         </section>
       </div>

@@ -89,13 +89,13 @@ export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStarter,
       {habits.length === 0 ? (
         <div class="first">
           {(stopped.length > 0 || deleted > 0) && <div class="first-more">{menu}</div>}
-          <Empty level={1} icon="check" title="No habits yet" sub="Add something you want to do regularly, and tick it when it is done." action={<Button kind="primary" onClick={onAdd}>Add a habit</Button>} />
+          <Empty level={1} icon="check" title="No habits yet" sub="Add something you want to do regularly, and tick it when it is done." action={<Button kind="primary" onClick={onAdd}>Add habit</Button>} />
         </div>
       ) : (
         <>
           <header class="head">
             <div class="head-text"><h1 class="t-head num" tabIndex={-1}><Counted text={tally(habits).text} /></h1><p class="muted">{longDate(today, today)}{shared.together?.away ? ` · You are away, back on ${longDate(shared.together.away, today)}` : ""}</p></div>
-            <span class="head-acts"><Button icon="plus" label="Add a habit" onClick={onAdd}><span>Add<span class="wide"> a habit</span></span></Button>{menu}</span>
+            <span class="head-acts"><Button icon="plus" label="Add habit" onClick={onAdd}><span>Add<span class="wide"> habit</span></span></Button>{menu}</span>
           </header>
           {head && <DayHeads habit={head} />}
           {due.length > 0 && <Rows habits={due} label="Today" {...rows} />}
