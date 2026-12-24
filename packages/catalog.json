@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.73.0",
-    "sha256": "6aefa12988c9cbff7f73947f56ee094cdc9bbe9f6549199cb39bd61390ff6ef2",
-    "size": 2467743,
+    "sha256": "dcd34f8942fd64e95df892f668588d2475fb58392fd8415c64af44a1809cb3d8",
+    "size": 2467774,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -18786,14 +18786,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.68.0",
+    "version": "1.69.0",
     "sha256": "2296022e084d6f11b2e6a8c396cb403bcaab3461008a334e3b1375a7717d3236",
     "size": 1457952,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.68.0",
+      "version": "1.69.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -21485,7 +21485,7 @@
         {
           "id": "browser.team.pages.v1",
           "title": "See the team's pages",
-          "description": "Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), and the notes the team keeps on whole sites. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.",
+          "description": "Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), what people wrote that they took from it, and the notes the team keeps on whole sites. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.",
           "input": {
             "type": "object",
             "properties": {}
@@ -50901,8 +50901,8 @@
   {
     "packageId": "dev.mini.keepintouch",
     "version": "0.9.0",
-    "sha256": "7e8264ffce3be204480f88b638de3f8b5e0ecb3c8b0a2b04b2bb9ed1e552b8d1",
-    "size": 302828,
+    "sha256": "6acbf3337da9b0a2bae8bc63dab8f3e2b42bd11f9f0b0571dcfe30c1e872a025",
+    "size": 302867,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
@@ -55142,14 +55142,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.59.1",
+    "version": "1.60.0",
     "sha256": "ce1d8e33e2524c33fd9841a7c9cc16b4cb7e9b0182d06b287dd2104ae30bb1b7",
     "size": 926887,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.59.1",
+      "version": "1.60.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -59400,7 +59400,7 @@
           "key": "labsTemplates",
           "type": "boolean",
           "title": "Labs: Your own templates",
-          "description": "Choose Make a template… in a note's More menu. Mini marks what changes each time, by comparing it with your other notes laid out the same way, and you press any words to change that. Start a new note from one with today's date filled in, and press Tab to go from blank to blank. Worked out on this device, where your templates stay. Off by default; also in Settings › Labs.",
+          "description": "Choose Make a template… in a note's More menu. Mini marks what changes each time, by comparing it with your other notes laid out the same way, and you press any words to change that. Start a new note from one with today's date filled in, and press Tab to go from blank to blank. In a team's workspace or project you can share one, and everyone there finds it under Your team's; a copy of it can be yours. Worked out on this device, where your templates stay until you share one. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -59560,8 +59560,8 @@
   {
     "packageId": "dev.mini.people",
     "version": "0.10.0",
-    "sha256": "71129a59fcaf49a4b1936af4f75df4580c49d2fb85f32c351f404882304642f9",
-    "size": 381183,
+    "sha256": "3a8e2c72745196b28baa83707ca7595b51ab630635cf45292c6ede0e857df912",
+    "size": 381224,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
@@ -74060,8 +74060,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.67.0",
-    "sha256": "440c77d3836f423ab1f4027aabf777a4ca04cbec0164cb8aac4e9e1f6129d718",
-    "size": 582209,
+    "sha256": "fd0086fb9c4fe807d1e305767876577b63894ab0da252159a8261c82f83842e3",
+    "size": 582247,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -86424,19 +86424,19 @@
   },
   {
     "packageId": "dev.mini.tables",
-    "version": "0.10.0",
-    "sha256": "a48a738823656888d0dc5794b28a55bbf9c0b2dd8e3020bf9b66b27d6c00b6f5",
-    "size": 499159,
+    "version": "0.11.0",
+    "sha256": "10af928526adf04026577759b9a5e6f686a473a4a3369329904f0d8c0badf59f",
+    "size": 587260,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
       "name": "Tables",
-      "version": "0.10.0",
+      "version": "0.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. Every figure is counted from the table, and pressing it shows the rows behind it. Find, sort, keep only some rows, change cells, rows and columns, and save back to the same file. Add columns from another table, or see what is new, gone and changed between two. Start a new table, paste one, or take one from a web page.",
+      "description": "Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. Every figure is counted from the table, and pressing it shows the rows behind it. Find, sort, keep only some rows, change cells, rows and columns, and save back to the same file. Add columns from another table, or see what is new, gone and changed between two. Start a new table, paste one, or take one from a web page. In a team workspace, share a copy that several people edit at once.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
