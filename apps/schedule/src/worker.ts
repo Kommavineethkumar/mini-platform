@@ -9,6 +9,8 @@ import { chatReadsPrivate, listEvents, type EventList } from "./agentEvents";
 import type { Stored } from "./model";
 import { ME_KEY, REMINDER_ACTIVITY_ID, dueReminders, joinActionId, pruneSent, readMeIds, reminderCard, reminderText, remindersOn, type Due } from "./reminders";
 import { liveAhead, type LiveAhead } from "./liveAhead";
+import { nextScreen } from "./launcherScreen";
+import type { LauncherAnswer } from "@mini/types";
 
 export type ScheduleActions = {
   "schedule.widget.next.v1": { input: Record<string, never> | undefined; output: ScheduleWidget };
@@ -16,6 +18,7 @@ export type ScheduleActions = {
   "schedule.reminder.tick.v1": { input: Record<string, never> | undefined; output: { told: number } };
   "schedule.events.list.v1": { input: { from?: string; to?: string; limit?: number } | undefined; output: EventList };
   "schedule.live.upcoming.v1": { input: Record<string, never> | undefined; output: LiveAhead };
+  "schedule.launcher.next.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
 };
 
 // Meeting reminders: one host schedule entry wakes the worker every minute while the setting is on (the host has no
@@ -116,6 +119,12 @@ export default defineWorker<ScheduleActions>({
       const locked = (e as { detail?: { reason?: unknown } } | null)?.detail?.reason === "sealed_locked";
       return { ...listEvents([], undefined, Date.now(), { includePrivate: false, incomplete: false }), problem: locked ? "Mini is locked. Unlock it, then ask again." : "Could not read your schedule. Try again." };
     }
+  },
+
+  // "Show what's next" in Mini's launcher. Only the person sees their Only me events in full; anyone else as in the list above.
+  async "schedule.launcher.next.v1"(_input, ctx) {
+    const person = ctx.actor.kind === "user" && !ctx.task;
+    return nextScreen((await readEvents(ctx)).events, person || chatReadsPrivate(ctx.settings));
   },
 
   // The app calls this, with nothing to fill in, when the setting or the person changes (it has already saved who the person is, see ME_KEY): on arms the one-minute check, off takes it away.
