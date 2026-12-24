@@ -33,6 +33,7 @@ import type { AskResult } from "../core/ownCalls";
 import { isKeptRow, KEEP_COUNTS } from "../core/recent";
 import { appLabel, readArrival } from "../core/readAloud";
 import { readAloudPressed } from "@mini/sdk/readAloud";
+import { readListen, type Listen } from "../core/keepThis";
 import { ReadAloud } from "./Reader";
 import { sendTo } from "./sendTo";
 import { useReader } from "./useReader";
@@ -127,6 +128,10 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   const [typed, setTyped] = useState<TypedDraft>({ text: "", last: "ask" });
   /** The voice message somebody asked to see: the way back from an app one was sent to. */
   const [showMessage, setShowMessage] = useState<{ id: string } | null>(null);
+  const theReader = useRef(reader);
+  theReader.current = reader;
+  /** Something kept while listening led back to a text that is gone. */
+  const [lost, setLost] = useState<Listen | null>(null);
   const handoffs = useHandoffs(), messages = useSaid(v, host, reader, handoffs);
   const { bots, target, setTarget, pictures } = useBots(host.platform, shellShown);
   const [agentOk, setAgentOk] = useState<boolean | null>(null);
@@ -185,6 +190,8 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
         setBackTo(debrief);
         return;
       }
+      const listen = readListen(p);
+      if (listen) { void theReader.current.openAt(listen.id, listen.at).then((there) => { setLost(there ? null : listen); setSection("read"); }); return; }
       const id = (p as { message?: unknown } | null | undefined)?.message;
       if (typeof id === "string" && id && id.length <= 80) { setSection("live"); setShowMessage({ id }); }
     };
@@ -253,7 +260,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
       )}
       {(section === "debrief" || holdDebrief) && <div class="vkeep" hidden={section !== "debrief"}><LazyDebrief handoffs={handoffs} messages={messages} asked={asked} onAsked={() => setAsked(null)} shown={section === "debrief"} onHold={setHoldDebrief} back={backTo} /></div>}
       {section === "live" && <Live v={v} typed={typed} setTyped={setTyped} host={host} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} pictures={pictures} target={target} showMessage={showMessage} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toastError("Could not save the voice target.")); }} onSettings={openSettings} onPage={setSection} canRead={reader.hasVoice === true} />}
-      {section === "read" && <ReadAloud reader={reader} host={host} onVoice={() => openSettings("speaker")} onDownload={() => openSettings("packs")} />}
+      {section === "read" && <ReadAloud reader={reader} host={host} lost={lost} onLost={() => setLost(null)} onVoice={() => openSettings("speaker")} onDownload={() => openSettings("packs")} />}
       {section === "settings" && <SettingsView v={v} host={host} cfg={cfg} save={save} err={saveErr} focus={focusRow} onDone={() => { setFocusRow(null); setSection(back); }} />}
     </main>
   );
