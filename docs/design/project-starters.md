@@ -301,7 +301,7 @@ Handing work over gives it away. Somebody who is out for a week wants it looked 
   Everybody in the workspace can read both, and the forms say so. An older Mini shows the status without who covers.
 
 An agent can do the same for the person, who is asked first: say that they are away and who covers, read what they look after for others,
-and read what was kept for them ([collaboration-framework.md](collaboration-framework.md), "What someone says of themselves").
+add a line to what they keep for them, and read what was kept for the person ([collaboration-framework.md](collaboration-framework.md), "What someone says of themselves").
 
 What an entry may say is `sdk/types/teamStatus.ts`, the rules are in `state/cover.ts` (pure), the reads and writes in `state/coverStore.ts`.
 
