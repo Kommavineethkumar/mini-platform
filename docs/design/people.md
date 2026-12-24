@@ -19,7 +19,8 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
    what is found goes to their AI model for that question. It is one action, `people.lookup.v1`: in the person's own chat, one
    contact, only the asked fields. Not by itself, not in the background, no writing, no list of everyone, and no other agent or
    app. Every other action refuses a caller that is an agent, or any app but People itself (and the person, and Mini drawing
-   People's launcher screen). See "Asked by the Agent".
+   People's launcher screen and its list of people, which gets names and which details exist, and one
+   detail on a press). See "Asked by the Agent".
 4. **Every change can be taken back.** An import, a merge, a removal, an edit or a tag on several people is one change with one Undo. The last ten are
    kept for 30 days under More, Recent changes; after that a removed card is gone for good.
 5. **A look before a write.** An import and a merge show what will be kept before anything is written.
@@ -27,6 +28,9 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
    and there is no link. What the person wrote under About, tags, nicknames and named days can never go in, and are not offered;
    an address and a birthday are offered and start off.
 7. **Every "same person" says why.** Same email, same phone number, or same name. No scores.
+8. **Another app gets one name, when the person picks it.** Mini's owner decided this for Schedule and Shared costs, and for no other app:
+   they may use a contact the person picks and get only that person's name. They can't list, search or keep the rest. See "Picked from
+   another app". A third app is a new decision.
 
 ## The screens
 
@@ -88,9 +92,28 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
   Every row is private, with no number, email or anything from About; its actions refuse everyone the others refuse.
 - **A photo.** The round initials on a page take one: press them (or More, "Add a photo…"), paste a picture while the page is open, or
   drop one. "Change photo…" and "Remove photo" are there after. It then stands wherever the initials did. See "Photos".
+- **Reaching them.** A row copies what is on it. Beside a number stand Text and Call, beside an email Write to: plain links
+  (`sms:`, `tel:`, `mailto:`) that the device's own apps take, and those ask before anything is sent or dialled. A fax, a code
+  such as `*21#` and a number with letters get neither (`dialled` in `ui/device.ts`).
 - **Together.** On a person's page: the next meeting, past meetings, the notes that name them and the open tasks, read from
-  Schedule, Notes and Board when the page is open. Each row says why it is there. Nothing of it is stored.
+  Schedule, Notes and Board when the page is open. A row says why it is there unless its own line shows the name. An app that is not installed
+  is said only under "Where this comes from", and with none of the three the section is not on the page. Nothing of it is stored.
 - **Keep in touch.** One quiet strip above Together, only while that app is installed and on, and not on the person's own card.
+
+## Picked from another app
+
+In Schedule (People, on an event and on "Ask which time suits") and Shared costs (a new group, and adding a person), the box for names ends in
+a small button, "Choose from People". It opens a list over the app: a box to search, up to 40 people, and the line "Schedule gets only the
+name you pick." Pressing someone closes it and puts their name in the box.
+
+- **The list is Mini's, not the app's.** The shell draws it (`ui/shell/src/frame/ContactPick.tsx`) and asks `people.pick.v1` as the person, which
+  refuses an agent and every app. The app hears one message with one name. It does not hear what was typed, how many people there are, or
+  that the list was closed.
+- **Who may ask** is `MAY_PICK_CONTACT` in `ui/shell/src/frame/contactPickFrames.ts`, matched with the frame the message came from. The list opens only right after
+  a press in that frame.
+- **When it is not there:** without People, while presenting or locked, or with someone beside the person, the button is not drawn.
+- **The name is a copy.** Changing the card later changes nothing in the other app, and an event or group that is shared shows the name to
+  the others there, as a typed one does.
 
 ## The orders of the list
 

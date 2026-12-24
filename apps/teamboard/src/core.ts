@@ -451,6 +451,8 @@ export interface SlimTask {
   comments: number;
   createdBy: string;
   updatedAt: number;
+  /** When it was made (listed tasks only). Left out for one of the board's own starting points that nobody has touched. */
+  createdAt?: number;
   /** Whether it is held up, where the board can say so (listed tasks only). A finished task never is. */
   blocked?: boolean;
   /** The titles of the open tasks it waits for. Left out when none is known. */

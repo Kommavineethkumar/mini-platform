@@ -1377,8 +1377,8 @@ function AddLine({ onCancel, onMade, onMissing, onMaking }: {
       </div>
       <div class="tl-add-sentence" aria-live="polite">
         {current ? <>{current.sentence}{endsOn ? <span class="muted"> Ends {endsOn}.</span> : current.expiresAt === null ? <span class="muted"> It has no end.</span> : null}</>
-          : previewErr ? null : draft ? <span class="muted">Writing the sentence…</span>
-          : <span class="muted">{Object.keys(touched).length ? `Still needed: ${Object.values(problems).join(" ")}` : "Fill in the fields to see the permission as one sentence."}</span>}
+          : previewErr ? null : draft ? <span class="muted tl-add-hint">Writing the sentence…</span>
+          : <span class="muted tl-add-hint">{Object.keys(touched).length ? `Still needed: ${Object.values(problems).join(" ")}` : "Fill in the fields to see the permission as one sentence."}</span>}
       </div>
       {previewErr && <div class="tl-add-err" role="alert">{previewErr}</div>}
       {current && (
