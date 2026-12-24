@@ -14,7 +14,7 @@ import {
 } from "./core/settle";
 import { runSettle, runUndo, type SettleBoard, type SettleEnd } from "./core/settleRun";
 import type { WidgetData } from "./core/types";
-import { RUNS_ASKED, TASKS_ASKED, TODO_DAYS, WRAP_KEY, dayAfter, dayOf, emptyRecord, firstTomorrow, parseRecord, withNote, type WrapInput, type WrapNote, type WrapRecord, type WrapSource } from "./core/wrapup";
+import { RUNS_ASKED, TASKS_ASKED, TODO_DAYS, WRAP_KEY, dayAfter, dayFor, dayOf, emptyRecord, firstTomorrow, parseRecord, withNote, type WrapInput, type WrapNote, type WrapRecord, type WrapSource } from "./core/wrapup";
 import type { Store } from "./store";
 
 /** While the card is open the apps are asked again after this long, at the Dashboard's next minute tick (none while hidden). */
@@ -126,7 +126,13 @@ export class WrapUp {
   }
   private unsaved(e: unknown): void { if (!this.gone) this.store.say(`Couldn't save that: ${asDashError(e).message}`, "warn"); }
 
-  note(words: string): void { const r = this.record.peek(); if (r) this.commit({ ...r, notes: withNote(r.notes, dayOf(this.now()), words) }, true); }
+  /** `from`: the day it is for, the one that open tasks are carried to. */
+  note(words: string, from?: string): void { const r = this.record.peek(); if (r) this.commit({ ...r, notes: withNote(r.notes, dayOf(this.now()), words, from) }, true); }
+  /** The day today's line is for turned out to be another one (their own working days have been read since): it goes there. */
+  noteFor(from: string): void {
+    const r = this.record.peek(), n = r?.notes.find((x) => x.day === dayOf(this.now()));
+    if (n && dayFor(n) !== from) this.note(n.text, from);
+  }
   tick(n: WrapNote): void {
     const r = this.record.peek(); if (!r) return;
     this.ticked.value = { ...n, at: this.now() };
@@ -135,7 +141,7 @@ export class WrapUp {
   untick(): void {
     const r = this.record.peek(), n = this.ticked.peek();
     this.ticked.value = null;
-    if (r && n) this.commit({ ...r, notes: withNote(r.notes, n.day, n.text) });
+    if (r && n) this.commit({ ...r, notes: withNote(r.notes, n.day, n.text, n.from) });
   }
   done(on: boolean): void { const r = this.record.peek(); if (r) this.commit({ ...r, doneOn: on ? dayOf(this.now()) : "" }); }
   from(hour: number): void { const r = this.record.peek(); if (r) this.commit({ ...r, from: hour }); }

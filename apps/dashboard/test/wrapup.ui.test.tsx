@@ -191,6 +191,31 @@ it("one thing for tomorrow: kept, shown the next morning, ticked off and unticke
   expect(root.querySelector(".wu-notes")).toBeNull();
 });
 
+it("before days off, the line is for the day the tasks go to, and shows on that day", async () => {
+  await tick(at(18, 0, 16)); // a Friday
+  const h = host();
+  let own: (v: unknown) => void = () => {};
+  h.readHours = () => new Promise((ok) => { own = ok; });
+  const m = await mountLab(root, { host: h, settings: ON });
+  store = m.store;
+  const label = () => [...root.querySelectorAll("label")].map((l) => l.textContent).find((t) => t?.startsWith("One thing for"));
+  await type("Call Dana");
+  expect(label()).toContain("One thing for Monday");
+  // Their own hours arrive after the line was written: they work on Sundays. The line goes where the tasks go.
+  await act(async () => own({ own: true, days: Array.from({ length: 16 }, (_, i) => { const d = new Date(2026, 0, 16 + i, 12); return { day: `2026-01-${String(d.getDate()).padStart(2, "0")}`, off: [5, 6].includes(d.getDay()), hours: [] }; }) }));
+  await settle();
+  expect(label()).toContain("One thing for Sunday");
+  expect(root.textContent).toContain("It shows here from Sunday until you tick it off.");
+  expect(root.textContent).not.toContain("Monday");
+  await saved(m.mem, (v) => expect(v).toMatchObject({ notes: [{ day: "2026-01-16", text: "Call Dana", from: "2026-01-18" }] }));
+  await tick(at(8, 0, 17));
+  expect(root.querySelector(".wu-notes")).toBeNull();
+  await tick(at(8, 0, 18));
+  expect(root.querySelector(".wu-notes")?.textContent).toContain("For todayCall Dana");
+  await tick(at(8, 0, 19));
+  expect(root.querySelector(".wu-notes")?.textContent).toMatch(/Written .*Call Dana/);
+});
+
 it("the hour is chosen in More, by keyboard too", async () => {
   const m = await mountLab(root, { host: host(), settings: ON });
   store = m.store;

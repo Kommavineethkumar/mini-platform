@@ -8,7 +8,7 @@ import { Button, Checkbox, Field, Icon, IconButton, MenuItem, MenuSep, Popover, 
 import { planAgain, writeCheckin } from "../core/closeDay";
 import { finishedText, type FinishedLine } from "../core/finished";
 import { carryDays, choiceOf, dayIn, hintWords, morningOf, pressWords, settledWords, stepsOf, undoable, type CarryDay, type Choice, type SettleItem, type Step } from "../core/settle";
-import { HOURS, NOTE_MAX, buildWrap, dayAfter, dayOf, hourWord, notesDue, phaseOf, type Wrap, type WrapInput, type WrapLine, type WrapNote, type WrapSource } from "../core/wrapup";
+import { HOURS, NOTE_MAX, buildWrap, dayFor, dayOf, hourWord, notesDue, phaseOf, type Wrap, type WrapInput, type WrapLine, type WrapNote, type WrapSource } from "../core/wrapup";
 import type { OpenTarget } from "../core/types";
 import type { Store } from "../store";
 import { WrapUp } from "../wrapUpState";
@@ -75,14 +75,13 @@ function Morning({ store, wrap, now, carried }: { store: Store; wrap: WrapUp; no
   if (last && now <= last.at) due.push({ ...last, off: true });
   if (!due.length && !carried) return null;
   due.sort((a, b) => a.day.localeCompare(b.day));
-  const yesterday = (day: string) => dayAfter(new Date(`${day}T12:00`).getTime()) === dayOf(now);
   return (
     <div class="wu-morning">
       {due.length > 0 && (
         <ul class="wu-notes" aria-label="What you wrote for today">
           {due.map((n) => (
             <li key={n.day} data-off={n.off ? "" : undefined}>
-              <Checkbox checked={!!n.off} onChange={(v) => (v ? wrap.tick(n) : wrap.untick())} label={<><span class="wu-when">{n.off ? "Ticked off" : yesterday(n.day) ? "For today" : `Written ${new Date(`${n.day}T12:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}`}</span>
+              <Checkbox checked={!!n.off} onChange={(v) => (v ? wrap.tick(n) : wrap.untick())} label={<><span class="wu-when">{n.off ? "Ticked off" : dayFor(n) === dayOf(now) ? "For today" : `Written ${new Date(`${n.day}T12:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}`}</span>
                 <span class="wu-note-t" dir="auto">{n.text}</span></>} />
             </li>
           ))}
@@ -117,6 +116,10 @@ function Card({ store, wrap, now, from, onDone }: { store: Store; wrap: WrapUp; 
   const w = useMemo(() => (input ? buildWrap(veiled(wrap.whole(input)), now) : null), [input, carried, now, audience.value]);
   const working = wrap.working.value;
   const days = useMemo(() => carryDays(now, undefined, working), [today, working]);
+  // What is left open goes to the next day they work, and so does the line they write: one day for both. It is first in the list.
+  const next = days[0]!;
+  // Their own working days are known once they were read: until then nothing already kept is moved.
+  useEffect(() => { if (input) wrap.noteFor(next.day); }, [next.day, !!input]);
   const [chosen, setChosen] = useState<ReadonlyMap<string, Choice>>(() => new Map());
   const steps = w && input ? stepsOf(w.settle, chosen, days, today, input.canPick === true) : [];
   // One main button at a time: while there is something to settle, that is it.
@@ -156,8 +159,8 @@ function Card({ store, wrap, now, from, onDone }: { store: Store; wrap: WrapUp; 
           </div>
         )}
         <div class="wu-line-for">
-          <Field label="One thing for tomorrow" value={words} placeholder="Write one thing to start with"
-            hint="Kept on this device. It shows here from tomorrow until you tick it off." onInput={(v) => { const t = v.slice(0, NOTE_MAX); setTyped(t); wrap.note(t); }} />
+          <Field label={`One thing for ${next.to}`} value={words} placeholder="Write one thing to start with"
+            hint={`Kept on this device. It shows here from ${next.to} until you tick it off.`} onInput={(v) => { const t = v.slice(0, NOTE_MAX); setTyped(t); wrap.note(t, next.day); }} />
         </div>
         <span class="wu-end">
           {wrap.canCheckin.value && <Button kind="ghost" title="Open Check-ins with what you finished today picked. Nothing is posted until you post it." onClick={() => go(writeCheckin(Date.now()))}>Write a check-in</Button>}

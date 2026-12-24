@@ -170,6 +170,12 @@ describe("when it shows and what is kept", () => {
     let r = { ...emptyRecord(), notes: withNote([], dayOf(NOW), "  Call   Dana ") };
     expect(notesDue(r, NOW)).toEqual([]);
     expect(notesDue(r, at(8, 0, 15))).toEqual([{ day: "2026-01-14", text: "Call Dana" }]);
+    // Written on a Friday for Monday: the weekend does not see it, Monday and every day after does.
+    const friday = { ...emptyRecord(), notes: withNote([], "2026-01-16", "Call Dana", "2026-01-19") };
+    expect([17, 18, 19, 20].map((d) => notesDue(friday, at(9, 0, d)).length)).toEqual([0, 0, 1, 1]);
+    expect(parseRecord(friday)).toEqual(friday);
+    expect(withNote([], "2026-01-14", "a", "2026-01-15")).toEqual([{ day: "2026-01-14", text: "a" }]); // simply the next day
+    expect(parseRecord({ notes: [{ day: "2026-01-14", text: "a", from: "soon" }, { day: "2026-01-13", text: "b", from: "2026-01-02" }] }).notes).toEqual([{ day: "2026-01-13", text: "b" }, { day: "2026-01-14", text: "a" }]);
     r = { ...r, notes: withNote(r.notes, "2026-01-14", "") };
     expect(r.notes).toEqual([]);
     expect(parseRecord({ from: 3, doneOn: "today", notes: [null, { day: "x", text: "a" }, { day: "2026-01-02", text: "b" }, { day: "2026-01-01", text: 4 }] })).toEqual({ from: 16, doneOn: "", notes: [{ day: "2026-01-02", text: "b" }] });
