@@ -639,6 +639,7 @@ describe("fields a person changed by hand", () => {
     expect(a.leads.get("L")?.stage).toBe("In talks");
     expect((await run("leads.list", { stage: "In talks" })).total).toBe(1);
     expect((await run("leads.list", { stage: "Talking" })).total).toBe(1);
+    expect(() => a.leads.update("L", { stage: "constructor" })).toThrow('"constructor" is not a stage');
     expect(kept(mini)).toMatchObject({ stage: "Talking" });
     a.leads.update("L", { hot: true });
     await a.flush();

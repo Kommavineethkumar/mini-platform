@@ -45,6 +45,7 @@ function declared(html: string): Record<string, Def> | null {
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const plainName = (key: string) => capital(key.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase());
 const same = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+// biome-ignore lint/suspicious/noControlCharactersInRegex: they are what is taken out
 const tidy = (s: string) => s.replace(/[<>|\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
 
 /** Kinds a field the app's own script uses may become, and still be read as it was. */

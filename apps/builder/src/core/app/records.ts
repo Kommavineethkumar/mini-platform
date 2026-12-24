@@ -373,7 +373,7 @@ export function recordTools(limits: typeof RECORD_LIMITS) {
     }
     if (f.type === "choice") {
       const found = (f.options ?? []).find((o) => same(o, String(v))) ?? f.was?.[String(v)];
-      if (!found) throw new Error(`"${text(v, 60, false)}" is not a ${name}. Use ${or(f.options ?? [])}.`);
+      if (typeof found !== "string") throw new Error(`"${text(v, 60, false)}" is not a ${name}. Use ${or(f.options ?? [])}.`);
       return found;
     }
     if (f.type === "link") {
@@ -526,7 +526,7 @@ export function recordTools(limits: typeof RECORD_LIMITS) {
     for (const f of t.fields) {
       const v = out[f.name];
       if (v === undefined) out[f.name] = empty(f);
-      else if (f.was && typeof v === "string" && Object.prototype.hasOwnProperty.call(f.was, v)) out[f.name] = f.was[v];
+      else if (f.was && typeof v === "string" && typeof f.was[v] === "string") out[f.name] = f.was[v];
     }
     return { ...out, id: r.id, createdAt: at(r.createdAt), updatedAt: at(r.updatedAt) } as AppRecord;
   };

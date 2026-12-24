@@ -94,7 +94,6 @@ export function FieldsPanel({ fields, table, nudge, show, dirty, onKeep, onClose
     return word ? `${word[0]} becomes ${word[1]}, also in what people put in.` : undefined;
   };
   return (
-    // biome-ignore lint/a11y/noNoninteractiveTabindex: it takes the keyboard as it opens, so a screen reader starts at its name
     <aside ref={root} class="bd-fields" aria-labelledby="bd-fields-h" tabIndex={-1}
       onKeyDown={(e) => { if (e.key === "Escape" && !changed && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
       <div class="bd-fields-head">
