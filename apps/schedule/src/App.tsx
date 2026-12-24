@@ -91,6 +91,8 @@ import { ORIGINS_KEY, appName, appsHere, opensWith, readOrigin, readOrigins, wit
 import { FOCUS_APP, SELF, blockFor, blockHint, startedSaid, focusData, followUpOf, followsFrom, isOwnTime, nextOn, notStarted, shortDay, standsSaid } from "./doing";
 import { eventBack, eventText, onDay } from "./sendOut";
 import { SeveralEvents } from "./SeveralEvents";
+import { PastePlan } from "./PastePlan";
+import { pasteIsOurs, readPasted, type Pasted } from "./pasted";
 import { findMany, isMany, type Many } from "./sentMany";
 import { DONE_KEY, handoffKey, readDone, readSent, sentDraft, withDone, type Sent } from "./sentIn";
 import { liveDraft, readLivePlan, type LivePlan } from "./planLive";
@@ -148,7 +150,7 @@ const ARRIVALS_MAX = 10;
 type TimingReview = { id: string; scope: string; occurrence?: Span };
 /** `line`: "Type an event" (Labs), before there is a form. `ask`: asking which time suits, from the form it goes back to; `which`: such a question.
  *  `ready`: which meeting something sent here is for (Labs), from the form it came in. */
-type Open = NewEvent | { mode: "many"; key: string; sent: Sent; many: Many } | { mode: "line" } | { mode: "ask"; from: NewEvent; chosen: Span } | { mode: "which"; id: string } | { mode: "ready"; from: NewEvent; thing: ReadyThing } | { mode: "edit"; reviewed: Stored; day: string; at: Span; seq: number; timing?: TimingReview };
+type Open = NewEvent | { mode: "many"; key: string; sent: Sent; many: Many; /** Pasted here, and not sent by an app. */ pasted?: true } | { mode: "paste" } | { mode: "line" } | { mode: "ask"; from: NewEvent; chosen: Span } | { mode: "which"; id: string } | { mode: "ready"; from: NewEvent; thing: ReadyThing } | { mode: "edit"; reviewed: Stored; day: string; at: Span; seq: number; timing?: TimingReview };
 /** A series was just moved by dragging one of its dates (or not moved at all: it is there every day anyway). Until something else
  *  happens it can still be that one date alone that goes to `to`. `value` is the series as it was, `seq` its version now. */
 type OnlyThis = { room: Room; private: boolean; id: string; value: ScheduleEvent; before: number; seq: number; from: number; to: ScheduleEvent; undo?: Undoable<Room> };
@@ -1071,11 +1073,22 @@ export function App() {
     } catch { return undefined; }
   }, []);
   const settleArrival = (key: string) => {
+    if (key.startsWith("paste/")) return; // no view params to come back
     mini.cap<{ value?: unknown }>("storage.kv", "get", { key: DONE_KEY })
       .then((r) => mini.cap("storage.kv", "set", { key: DONE_KEY, value: withDone(readDone(r?.value), key) }))
       .catch(() => { /* not remembered: a reload shows it once more, and nothing is saved by that */ });
   };
   const toldWaiting = useRef(new WeakSet<Arrival>());
+  const paste = useRef<((text: string) => boolean) | null>(null);
+  paste.current = null;
+  useEffect(() => {
+    const listen = (e: ClipboardEvent) => {
+      const text = e.defaultPrevented || !pasteIsOurs(e.target) ? "" : e.clipboardData?.getData("text/plain") ?? "";
+      if (text.trim() && paste.current?.(text)) e.preventDefault();
+    };
+    document.addEventListener("paste", listen);
+    return () => document.removeEventListener("paste", listen);
+  }, []);
   const arrive = useRef<(() => void) | null>(null);
   arrive.current = null;
   const waiting = !!open || !!moving || sharing || repeating || wentOpen;
@@ -1247,6 +1260,22 @@ export function App() {
     // The week behind the form is the one the event would land in.
     setAnchor(dayFromKey(filled.draft.date) ?? startOfDay(t));
     setOpen({ mode: "new", id: crypto.randomUUID(), ...early(filled.draft, filled.exact), sent: { key, said: filled.said, from: sent, ...(isMany(many) ? { many } : {}) } });
+  };
+  /** What was pasted here (pasted.ts): several events as the list, one as the filled form. */
+  const openPasted = ({ sent, many }: Pasted) => {
+    const key = `paste/${crypto.randomUUID()}`;
+    setNotice(null);
+    if (!isMany(many)) { openSent(key, sent, many); return; }
+    setAnchor(dayFromKey(many.rows[0]?.date ?? "") ?? startOfDay(Date.now()));
+    setOpen({ mode: "many", key, sent, many, pasted: true });
+  };
+  /** Pasted on the schedule itself, with no form or menu up. False where it is not taken. */
+  paste.current = (text) => {
+    if (waiting || moreAt || rs.status === "loading") return false;
+    if (!canCreate) { setNotice("Your role cannot add events to this schedule, so nothing was added."); return true; }
+    const found = readPasted(text, { now: Date.now(), weekStart, stored });
+    if (found.count === 0) toast("No day still ahead was found in what you pasted.", true); else openPasted(found);
+    return true;
   };
   /** "Have it ready there" (Labs, readyFor.ts): what was sent goes beside a meeting that is there already, and no event is made. */
   const readyThere = (request: NewEvent) => {
@@ -2028,7 +2057,7 @@ export function App() {
     }, (e) => { if (ownsOverlayRoom()) setNotice(explain(e)); });
   };
   const wentShown = labs.weekWent && view === "week";
-  const hasMore = offersBusy || labs.appDates || offered.length > 0 || portfolio.applies || canExport || importTo !== null || labs.shareFree || repeatShown || wentShown || (labs.everyonesDay && view === "day") || fitShown;
+  const hasMore = offersBusy || labs.appDates || offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate || labs.shareFree || repeatShown || wentShown || (labs.everyonesDay && view === "day") || fitShown;
   const moreRow = (run: () => void) => {
     setMoreAt(null);
     run();
@@ -2319,13 +2348,14 @@ export function App() {
             {offered.length > 0 && <MenuSep />}
             <MenuItem icon="flag" check={portfolio.open} onClick={() => moreRow(portfolio.toggle)}>Shared portfolio milestones</MenuItem>
           </>}
-          {(canExport || importTo !== null) && <>
+          {(canExport || importTo !== null || canCreate) && <>
             {(offered.length > 0 || portfolio.applies) && <MenuSep />}
             {canExport && <MenuItem icon="download" onClick={() => moreRow(() => (stored.some((s) => isPast(s.value, todayStart)) ? setMoving("export") : exportEvents(false)))}>Export to a calendar file</MenuItem>}
             {importTo !== null && <MenuItem icon="upload" onClick={() => moreRow(() => setMoving("import"))}>Import a calendar file</MenuItem>}
+            {canCreate && <MenuItem icon="list" onClick={() => { setMoreAt(null); setOpen({ mode: "paste" }); }}>Paste a plan…</MenuItem>}
           </>}
           {(offersBusy || labs.shareFree || repeatShown || wentShown || (labs.everyonesDay && view === "day") || fitShown) && <>
-            {(offered.length > 0 || portfolio.applies || canExport || importTo !== null) && <MenuSep />}
+            {(offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate) && <MenuSep />}
             {fitShown && <MenuItem icon="kanban" onClick={() => { setMoreAt(null); fit.setOpen(true); }}>Fit my tasks</MenuItem>}
             {repeatShown && <MenuItem icon="sync" onClick={() => moreRow(() => setRepeating(true))}>Repeat a week…</MenuItem>}
             {wentShown && <MenuItem icon="clock" onClick={() => moreRow(() => setWentOpen(true))}>Where the week went…</MenuItem>}
@@ -2594,8 +2624,9 @@ export function App() {
           onClose={() => closeNew(open)}
         />
       )}
+      {open?.mode === "paste" && <PastePlan stored={stored} now={now} weekStart={weekStart} onOpen={openPasted} onClose={() => setOpen(null)} />}
       {open?.mode === "many" && (
-        <SeveralEvents key={open.key} many={open.many} title={open.sent.title} from={open.sent.origin ?? undefined} me={me} apps={apps}
+        <SeveralEvents key={open.key} pasted={open.pasted} many={open.many} title={open.sent.title} from={open.sent.origin ?? undefined} me={me} apps={apps}
           visibility={defaultVisibility} chooseVisibility={chooseVisibility} audienceOf={audienceOf} onOpenOrigin={openOrigin} onAdd={addSent}
           onOne={() => openSent(open.key, open.sent, open.many, true)} onClose={() => { settleArrival(open.key); setOpen(null); }} />
       )}

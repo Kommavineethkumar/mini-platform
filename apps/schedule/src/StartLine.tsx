@@ -4,7 +4,8 @@ import { useMemo, useState } from "preact/hooks";
 import { Button, Field, Icon } from "@mini/kit";
 import type { Draft } from "./form";
 import type { WeekStart } from "./model";
-import { NOTHING_FOUND, opensAs, readLine, repeatSaid, typedDraft, understood } from "./typeEvent";
+import { NOTHING_FOUND, opensAs, repeatSaid, typedDraft, understood } from "./typeEvent";
+import { readTyped } from "./stretch";
 
 export interface StartLineProps {
   /** The line to type in; left out where the person does not read English, the one language it reads. */
@@ -18,12 +19,12 @@ export const readsEnglish = (language: string | undefined): boolean => /^en\b/i.
 
 function TypedStart({ base, names, now, weekStart, hour12, onOpen }: NonNullable<StartLineProps["typed"]>) {
   const [line, setLine] = useState("");
-  const read = useMemo(() => readLine(line, { now, weekStart, names }), [line, now, weekStart, names]);
+  const read = useMemo(() => readTyped(line, { now, weekStart, names }), [line, now, weekStart, names]);
   const often = repeatSaid(read, now);
   const open = () => {
     if (!line.trim()) return;
     // The clock may have moved on since the line was last drawn: "in 20 min" counts from the press.
-    const at = Date.now(), t = readLine(line, { now: at, weekStart, names });
+    const at = Date.now(), t = readTyped(line, { now: at, weekStart, names });
     onOpen(typedDraft(base(at), t), t.length !== null);
   };
   return (
