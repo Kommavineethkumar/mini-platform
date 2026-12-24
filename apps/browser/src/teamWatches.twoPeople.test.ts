@@ -29,7 +29,6 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one watched page",
     // The worker's round, over this person's own client: the Portal's route for the room is the real one.
     const ctx = {
       context: mini.context as never,
-      // biome-ignore lint/suspicious/noExplicitAny: what the host answers
       cap: async (cap: string, op: string, args?: Record<string, unknown>): Promise<unknown> => {
         if (cap === "notify") { notices.push(String(args?.text)); return {}; }
         // The web is the only thing here that is not real: a page whose words the test sets.
