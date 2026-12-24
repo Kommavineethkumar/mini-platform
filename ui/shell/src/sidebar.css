@@ -110,15 +110,19 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .search-pill .kbd { font-size: var(--fs-meta); color: var(--sb-label3); box-shadow: inset 0 0 0 1px var(--sb-sep); border-radius: var(--r-xs); padding: 0 var(--sp-1); line-height: calc(16px * var(--text-scale, 1)); }
 
 /* favourites (Arc): pinned entries, then apps */
-.sb-pins { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-2); padding-bottom: var(--sp-15); }
-/* Cap the launcher at one scrollable row when the list is for tabs. Pins stay keyboard reachable. */
-.sidebar:is(.l-browser, .l-thread:has(.th-list[data-lens="tabs"])) .sb-pins {
+/* Five to a line: four apps and "All apps" beside them, so the last tile never takes a line of its own from the list. */
+.sb-pins { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-1); padding-bottom: var(--sp-15); }
+/* The Browser layout caps the launcher at one scrollable row. Pins stay keyboard reachable. */
+.sidebar.l-browser .sb-pins {
   display: flex; overflow-x: auto; align-items: center; padding: var(--sp-1) var(--sp-05);
   scroll-snap-type: x proximity;
 }
-/* A universal descendant after :has() makes Chromium restyle the entire list on tab changes. */
-.sidebar:is(.l-browser, .l-thread:has(.th-list[data-lens="tabs"])) .sb-pins > :where(.sb-pin, .sb-pinw, .app-wrap) {
+.sidebar.l-browser .sb-pins > :where(.sb-pin, .sb-pinw, .app-wrap) {
   flex: 0 0 max(36px, var(--hit, 28px)); scroll-snap-align: start;
+}
+/* In Classic the tiles keep one place whichever app is in front. More than two lines of them scroll when the list is for tabs. */
+.sidebar.l-thread:has(.th-list[data-lens="tabs"]) .sb-pins:has(> :nth-child(11)) {
+  max-height: calc(2 * max(40px, var(--hit, 28px)) + var(--sp-1) + var(--sp-15)); overflow-y: auto;
 }
 .sb-pin { position: relative; min-height: max(40px, var(--hit, 28px)); border: 0; padding: 0; border-radius: var(--r-lg); background: transparent; display: grid; place-items: center; color: var(--sb-label); width: auto; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 .sb-pin:hover { background: var(--sb-fill2); }

@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
-import { EmptyPanel, Icon, Kbd, formatShortcut, useFocusScope } from "@mini/kit";
+import { EmptyPanel, Icon, Kbd, formatShortcut, useFocusScope, useExit } from "@mini/kit";
 import { fileIcon } from "./fileIcon";
 import { useGiveBack } from "./keyboard";
 import { FileName } from "./fileName";
@@ -47,6 +47,7 @@ export function QuickOpen({ files, open, current, truncated, loading, error, onR
   const listId = useId();
   // Tab stays in the panel (it used to walk on into the page behind it, where Escape no longer closed the panel).
   const root = useRef<HTMLDivElement>(null);
+  useExit(root);
   useFocusScope(root, { trap: true, autofocus: false, restore: false });
   useGiveBack(root);
   useEffect(() => { input.current?.focus(); }, []);

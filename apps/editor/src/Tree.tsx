@@ -2,9 +2,10 @@ import { FsEntry } from "@mini/sdk";
 import { Button, Icon, Spinner } from "@mini/kit";
 import type { JSX } from "preact";
 import { memo } from "preact/compat";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { fileIcon } from "./fileIcon";
 import { FileName } from "./fileName";
+import { useFolds } from "./motion";
 import { dirname, join } from "./paths";
 import type { TreeMarks } from "./commit/model";
 
@@ -120,7 +121,10 @@ export const Tree = memo(function Tree(p: Props) {
   useEffect(() => { setAt(null); }, [p.active]);
   const first = p.dirs[""]?.entries?.[0]?.name;
   const stop = [at, p.active].find((path) => path !== null && drawn(path, p)) ?? first;
-  p = { ...p, stop } as Props;
-  return <div class="tree" role="tree" aria-label="Files" onKeyDown={e => moveTreeFocus(e, p.onToggle)}
+  const root = useRef<HTMLDivElement>(null);
+  const { dirs, expanded, onToggle } = p;
+  const pressed = useFolds(root, (path) => !expanded.has(path) ? "" : dirs[path]?.entries ? `files:${dirs[path].entries.length}` : dirs[path]?.error ? "error" : "reading");
+  p = { ...p, stop, onToggle: (path) => { pressed(path); onToggle(path); } } as Props;
+  return <div ref={root} class="tree" role="tree" aria-label="Files" onKeyDown={e => moveTreeFocus(e, p.onToggle)}
     onFocusIn={e => { const path = (e.target as HTMLElement).dataset.path; if (path) setAt(path); }} data-mini-region="file-tree/list" data-mini-region-label="File list"><Level dir="" depth={0} p={p} /></div>;
 });

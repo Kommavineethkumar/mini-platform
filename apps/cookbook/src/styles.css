@@ -98,7 +98,7 @@ body { background: var(--ground); color: var(--ink); }
 .day + .day { border-top: var(--bw) solid var(--hair-0); }
 .day h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); min-width: 0; }
 .day h2 .muted { font-size: var(--fs-sm); font-weight: var(--fw-regular); }
-.day[data-today] h2 > span:first-child { color: var(--accent-ink); }
+.day[data-today] h2 > span:first-child { color: var(--accent-text); }
 .day[data-past] h2 > span:first-child { color: var(--muted); }
 .day-meals { display: grid; justify-items: start; gap: var(--sp-05); min-width: 0; margin-inline-start: calc(-1 * var(--sp-2)); }
 .meals { width: 100%; }

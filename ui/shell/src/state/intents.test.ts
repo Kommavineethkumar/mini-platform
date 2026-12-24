@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import type { IntentHandler } from "@mini/types";
-import { choiceNoun, defaultKey, fileFacts, fileKind, fitting, handlerApp, linkAddress, linkChoices, linkKind, noAppWords, opensDirectly, pickIndex, pinnedView, rememberedChoice, rememberedFor, summarize, withDefault } from "./intents";
+import { choiceNoun, defaultKey, fileFacts, fileKind, fitting, handlerApp, intentVerb, linkAddress, linkChoices, linkKind, noAppWords, opensDirectly, pickIndex, pinnedView, rememberedChoice, rememberedFor, summarize, withDefault } from "./intents";
 import { parseAppMessage } from "./bridgeMsg";
 
 const h = (id: string, extra: Partial<IntentHandler> = {}): IntentHandler => ({ id, intent: "open.url", appId: id.split("/")[0]!, appName: id, title: id, kind: "view", icon: "", ...extra });
@@ -89,6 +89,8 @@ describe("links from other apps (flow BRW-24)", () => {
     expect(defaultKey("share.url", { url: "https://a.example" })).toBe("share.url");
     expect(choiceNoun("open.url", { url: "https://a.example" })).toBe("web links");
     expect(choiceNoun("share.url", { url: "https://a.example" })).toBe("links");
+    expect(choiceNoun("recipe.run", { kind: "file" })).toBe("recipes");
+    expect(intentVerb("recipe.run")).toBe("Run a recipe on this");
   });
   it("uses the kind's choice first, then a choice made for every link before kinds", () => {
     const list = [h("dev.mini.browser/view:main"), h("dev.mini.preview/view:main")];

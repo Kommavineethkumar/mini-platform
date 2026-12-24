@@ -198,10 +198,19 @@ it("gives ordered tabs the sidebar and keeps workspace rows and explicit lenses 
       tab("Pin", { order: 0, pinned: true }),
       { appId: "terminal", id: "chat", kind: "chat", title: "Chat" },
     ];
+    apps.value = apps.value.map((a) => ({ ...a, manifest: { ...a.manifest, entry: { ui: "ui/index.html" }, views: [{ id: "main", title: a.manifest.name, slots: ["pane"], default: "pane" }] } })) as never;
     act(() => render(h(Sidebar, { sheet: true }), root));
     expect(rowOf("Docs")?.querySelector("img")?.getAttribute("src")).toBe(icon);
     expect(root.querySelector('.sb-pin[aria-label="Pin"]')).toBeTruthy();
-    expect(root.querySelector(".th-lens, .search-pill, .sb-pins .app-btn")).toBeNull();
+    expect(root.querySelector(".th-lens")).toBeNull();
+    // The search, the pins and the app icons are the ones the whole sidebar has, in the same order, so nothing moves under the pointer.
+    const top = () => [...root.querySelectorAll(".sb-top > .search-pill, .sb-top > .sb-pins button")].map((el) => el.getAttribute("aria-label"));
+    const focusedTop = top();
+    expect(focusedTop[0]).toContain("Search, open or ask");
+    expect(focusedTop).toContain("Pin");
+    expect(focusedTop.some((name) => name?.startsWith("All apps"))).toBe(true);
+    expect(root.querySelector(".sb-top > .search-pill + .th-head + .sb-pins")).toBeTruthy();
+    expect(root.querySelectorAll(".th-workspace button").length).toBe(1);
     const titles = () => [...root.querySelectorAll(".th-list .sb-r .t")].map((el) => el.textContent);
     expect(titles()).toEqual(["Docs", "Notes"]);
     act(() => { sidebarEntries.value = sidebarEntries.value.map((e) => ({ ...e, state: { active: e.title === "Notes" } })); });
@@ -210,6 +219,7 @@ it("gives ordered tabs the sidebar and keeps workspace rows and explicit lenses 
     const toggle = () => root.querySelector<HTMLButtonElement>(".th-workspace button");
     act(() => toggle()?.click());
     expect(rowOf("Chat")).toBeTruthy();
+    expect(top()).toEqual(focusedTop);
     expect(root.querySelector(".th-sort")).toBeTruthy();
     expect(radio("Tabs")?.getAttribute("aria-checked")).toBe("true");
     act(() => toggle()?.click());
