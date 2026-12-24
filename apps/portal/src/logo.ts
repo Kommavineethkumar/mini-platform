@@ -56,6 +56,8 @@ async function shrink(file: Blob): Promise<string> {
   return "";
 }
 
+const UNREADABLE = { problem: "Mini could not read that picture. Choose an SVG, PNG, JPEG or WebP file." };
+
 /** The logo a chosen file gives, or what is wrong with the file in words for the person. */
 export async function readLogo(file: File): Promise<{ logo: string } | { problem: string }> {
   if (file.size > MAX_FILE) return { problem: "That picture is over 10 MB. Choose a smaller one." };
@@ -64,6 +66,7 @@ export async function readLogo(file: File): Promise<{ logo: string } | { problem
       const logo = cleanSvg(await file.text());
       const problem = logoProblem(logo);
       if (!problem) return { logo };
+      if (!/^<svg[\s>]/i.test(logo)) return UNREADABLE;
       // A drawing with too much detail, or with scripts in it, still works as a picture of itself.
       const flat = await shrink(new Blob([logo], { type: "image/svg+xml" }));
       return flat ? { logo: flat } : { problem };
@@ -71,6 +74,6 @@ export async function readLogo(file: File): Promise<{ logo: string } | { problem
     const logo = await shrink(file);
     return logo ? { logo } : { problem: "That picture has too much detail for a logo. Try a simpler one." };
   } catch {
-    return { problem: "Mini could not read that picture. Choose an SVG, PNG, JPEG or WebP file." };
+    return UNREADABLE;
   }
 }

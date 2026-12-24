@@ -82,6 +82,7 @@ const LazyAddProfileDialog = lazyModule(() => import("./Identity").then((m) => m
 const LazyClearProfileDialog = lazyModule(() => import("./Identity").then((m) => m.ClearProfileDialog));
 const LazyIdentityPanel = lazyModule(() => import("./Identity").then((m) => m.IdentityPanel));
 const LazyLinkAskDialog = lazyModule(() => import("./Identity").then((m) => m.LinkAskDialog));
+const LazyPracticeDialog = lazyModule(() => import("./PracticeDialog").then((m) => m.PracticeDialog));
 const LazyDesignPickDialog = lazyModule(() => import("./DesignPickDialog").then((m) => m.DesignPickDialog));
 const LazyDownloadsPopover = lazyModule(() => import("./Downloads").then((m) => m.DownloadsPopover));
 import { AskedFromNote, AuthDialog, FileBar, PageDialog, PermissionBar, TaskPermissions } from "./Prompts";
@@ -371,6 +372,7 @@ export function Main() {
   }, []);
   const [packetOpen, setPacketOpen] = useState(false);
   const [pointedOut, setPointedOut] = useState(false);
+  const [practised, setPractised] = useState(false);
   const [packetChecksOpen, setPacketChecksOpen] = useState(false);
   const packetRevision = incomingPacketRevision.value;
   // Prompt 33: add a project profile, clear one, or ask where a project link should open.
@@ -425,6 +427,7 @@ export function Main() {
   // One answer for every place that offers Agent storage (this menu, the page menu, the toolbar menu): the view has a site to show.
   const agentStorageSite = agentSiteOf(tab).kind === "site";
   // Point it out to the Agent (Labs): only for a website, and never for a private tab or one an agent holds, whose pages are not the person's to hand over.
+  const canPractice = settings.value.labsPractice === true && web && !!tab && !tab.private && !tab.agent;
   const canPointOut = settings.value.labsDesignPick === true && web && !!tab && !tab.private && !tab.agent;
   const blockedInfo = activeBlocked.value;
   const warnedInfo = activeWarned.value;
@@ -1230,6 +1233,7 @@ export function Main() {
     downloadsBusy: busy, downloadsUnseen: unseen, closedCount: closed, inspectable, standalone, canShare: !!shareData(tab),
     walkthroughOn: walkthroughOn(),
     designPick: canPointOut,
+    practice: canPractice,
     lassoRegion: !!tab && canLassoRegion(tab),
     canSnooze: !!tab && !tab.agent && !tab.private,
     snoozed: snoozed.map((t) => ({ id: t.id, title: titleOf(t), until: snoozeLabel(t.snoozedUntil!) })),
@@ -1342,6 +1346,7 @@ export function Main() {
         case "menu:walkthrough": if (!walkthroughOn()) setWalkthroughOpen(true); break;
         case "menu:openSystem": if (tab && web) window.open(tab.url, "_blank", "noopener"); break;
         case "menu:popElement": if (tab) void popElement(tab.id); break;
+        case "menu:practice": if (tab && canPractice) void practise(tab.id); break;
         case "menu:designPick": if (tab && canPointOut) void pointOut(tab.id); break;
         case "menu:lassoRegion": if (tab && canLassoRegion(tab)) void startRegionLasso(tab.id); break;
         case KEPT_ABOUT_ITEM: if (tab) openKeptAbout(tab.id); break;
@@ -1740,6 +1745,7 @@ export function Main() {
             }}>Open in system browser</MenuItem>
             {web && tab && !standalone && !tab.private && !tab.agent && <MenuItem icon="popout" onClick={() => { setMenu(null); void popElement(tab.id); }}>Pop out part of page…</MenuItem>}
             {tab && !standalone && canPointOut && <MenuItem icon="send" onClick={() => { setMenu(null); void pointOut(tab.id); }}>Point out part of the page to the agent…</MenuItem>}
+            {tab && !standalone && canPractice && <MenuItem icon="wand" onClick={() => { setMenu(null); void practise(tab.id); }}>Practice copy of this page…</MenuItem>}
             {tab && canLassoRegion(tab) && <MenuItem icon="window" onClick={() => { setMenu(null); void startRegionLasso(tab.id); }}>Select part of the page…</MenuItem>}
             {web && tab && <PageActions tabId={tab.id} onDone={() => setMenu(null)} />}
             {inspectable && <>
@@ -1812,6 +1818,7 @@ export function Main() {
         </Popup>
       )}
       {pointedOut && <LazyDesignPickDialog />}
+      {practised && <LazyPracticeDialog />}
       {menu?.kind === "downloads" && <LazyDownloadsPopover x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
     </div>
   );
@@ -1821,6 +1828,15 @@ export function Main() {
     // The picker loads on first use; a load that fails reads like any other page that can't be popped out.
     const outcome = await import("../elementPop").then((m) => m.popOutElement(tabId)).catch((): "unavailable" => "unavailable");
     if (outcome === "unavailable") mini.ui.toastError("This page can't be popped out here.");
+  }
+
+  /** Copy the tab's page to build an action on. Loaded on first use, like the picker below. */
+  async function practise(tabId: string) {
+    setPractised(true);
+    const dialog = await import("./PracticeDialog").catch(() => null);
+    const flow = dialog && await import("../practice").catch(() => null);
+    if (!dialog || !flow) { mini.ui.toastError("This page can't be copied here."); return; }
+    dialog.tellPracticeOutcome(await flow.openPractice(tabId));
   }
 
   /** Pick a part of the tab's page and start (or add to) a draft about it for the Agent. */

@@ -8,7 +8,7 @@ const HEX = /^#[0-9a-f]{6}$/i;
 /** What an organisation chose, checked again here: the tree comes from a server someone else runs. */
 export function lookOf(org: Pick<OrgNode, "name" | "color" | "logoSvg">): TeamLook {
   const logo = org.logoSvg?.trim();
-  return { name: org.name, ...(org.color && HEX.test(org.color) ? { color: org.color } : {}), ...(logo && /^<(svg|\?xml)[\s>]/.test(logo) ? { logoSvg: logo } : {}) };
+  return { name: org.name, ...(org.color && HEX.test(org.color) ? { color: org.color } : {}), ...(logo && /^<(svg|\?xml)[\s/>]/.test(logo) ? { logoSvg: logo } : {}) };
 }
 
 /** The look of the organisation a context belongs to; null in a personal workspace and for one that is no longer in the tree. */
