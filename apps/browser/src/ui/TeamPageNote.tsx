@@ -11,6 +11,7 @@ import { discussTeamPage, teamPlace } from "../teamPages";
 import { sayOverPage } from "../pageNotice";
 import { askTake, myTake } from "../teamTakes";
 import { goToPassage, hideTeamLine, lineAt, newPassages, readTeamPage, setLineAt, theirPassages } from "../teamPassages";
+import { useStepSettle } from "./rowMotion";
 import "./TeamPages.css";
 
 export function TeamPageNote({ row, tabId, onDone }: { row: TeamRow; tabId: string; /** The line has gone with the button that was pressed: focus belongs on the page. */ onDone(): void }) {
@@ -22,6 +23,9 @@ export function TeamPageNote({ row, tabId, onDone }: { row: TeamRow; tabId: stri
   const found = steps.findIndex((s) => (s?.id ?? "") === at), i = Math.max(0, found), now = steps[i];
   const go = (quote: string) => void goToPassage(tabId, quote);
   const next = () => { const to = steps[(i + 1) % n]; setLineAt(row.id, to?.id ?? ""); if (to) go(to.quote); };
+  // Next: the words that were asked for settle where the others stood.
+  const words = useRef<HTMLSpanElement>(null);
+  useStepSettle(now?.id ?? "", () => (words.current ? [words.current] : null));
   // The last passage was taken off while its page was read already: nothing is left to say.
   useEffect(() => { if (!n) onDone(); }, [n]);
   if (!n) return null;
@@ -37,7 +41,7 @@ export function TeamPageNote({ row, tabId, onDone }: { row: TeamRow; tabId: stri
   return (
     <section class="prompt-bar tp-note" aria-label={`From ${who}, on the team reading list`}>
       <Avatar name={who} size={22} />
-      <span class="prompt-t" dir="auto" aria-live="polite"><b>{who}</b>{now
+      <span ref={words} class="prompt-t" dir="auto" aria-live="polite"><b>{who}</b>{now
         ? <>{now.say ? `: ${now.say} ` : " points out "}<q class="tp-q" title={now.quote}>{shortQuote(now.quote, 120)}</q></>
         : row.why ? <>{": "}{row.why}</> : " put this page on the team reading list."}{!now && isNeeded(row, today) && <>{" "}<span class={`tp-needed${neededNow(row.needed, today) ? " now" : ""}`}>{`${neededWords(row.needed, today)}.`}</span></>}</span>
       <span class="tp-acts">
