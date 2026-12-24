@@ -111,6 +111,9 @@ export const systemName = (p: PlatformKind = platformKind()): string => (p === "
 /** What the system calls the app that shows a person's files: "Finder", "File Explorer", or "your file manager" where there are many. */
 export const fileManagerName = (p: PlatformKind = platformKind()): string => (isApplePlatform(p) ? "Finder" : p === "windows" ? "File Explorer" : "your file manager");
 
+/** Where a program's icon shows while it runs: "the Dock", "the taskbar", or "the app launcher" on Linux. */
+export const dockName = (p: PlatformKind = platformKind()): string => (isApplePlatform(p) ? "the Dock" : p === "windows" ? "the taskbar" : "the app launcher");
+
 /** The pad a laptop's fingers move the pointer on: "trackpad" on Apple devices, "touchpad" elsewhere. */
 export const trackpadName = (p: PlatformKind = platformKind()): string => (isApplePlatform(p) ? "trackpad" : "touchpad");
 

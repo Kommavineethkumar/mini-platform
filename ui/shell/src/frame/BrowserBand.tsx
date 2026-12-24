@@ -6,7 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { createPortal } from "preact/compat";
 import type { RefObject } from "preact";
-import { Button, Checkbox, Chip, Dialog, Icon, IconButton, ListRow, MenuItem, MenuSep, Popover, Segmented, formatShortcut, listStep, useTooltip } from "@mini/kit";
+import { Button, Checkbox, Chip, Dialog, Icon, IconButton, ListRow, MenuItem, MenuSep, Popover, Segmented, formatShortcut, listStep, useTooltip, Kbd, isApplePlatform } from "@mini/kit";
 import { PILL_ICON_ONLY, TAB_SEARCH_PREFIX, fitBand, parseSuggestions, type Fit, type Placement, type ToolbarItem, type ToolbarMenuEntry, type ToolbarSuggestion } from "@mini/types/toolbar";
 import { addressPalette, setAddressPalette, addressRequest, bandView, classicSinglePane, horizontalTabApps, placedFor, hasToolbarItemChoices, moveToolbarItem, multipane, pasteIntoBar, placeToolbarItem, resetToolbarItems, setMultipane, toolbarAppName, toolbarCall, type BandView } from "../state/toolbar";
 import { entries } from "../state/sidebar";
@@ -367,6 +367,9 @@ function ReloadButton({ view }: { view: BandView }) {
 
 const ROW_ICON: Record<string, string> = { search: "search", history: "history", bookmark: "bookmark", tab: "layers", url: "globe", ask: "agent" };
 
+/** A key in the suggestions' footer: a glyph on a Mac; elsewhere a word ("Enter"), so it wears a key cap to stand apart from what it does. */
+const FootKey = ({ k }: { k: string }) => (isApplePlatform() ? <>{formatShortcut(k)}</> : <Kbd>{formatShortcut(k)}</Kbd>);
+
 /** What the footer says Enter does with the row it would take: ask Mini on the Browser's "Ask Mini" row (BRW-02), open at the change, or go. */
 export const enterWord = (r: ToolbarSuggestion | undefined) => r?.kind === "ask" ? "ask Mini" : r?.note ? "open at the change" : "go";
 
@@ -641,7 +644,7 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
               title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && r.kind !== "url" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.sub}</span>}</>}
               meta={r.label} trail={r.note && <Chip class="bb-note" size="sm" icon="eye" title={r.note.title}>{r.note.text}</Chip>} />
           ))}
-          {searchingTabs ? <div class="bb-foot"><span>↑ ↓ select</span><span>{formatShortcut("Enter")} switch tab</span></div> : <div class="bb-foot"><span>{formatShortcut("Tab")} complete</span><span>{formatShortcut("Enter")} {enterWord(moved.current ? rows[sel] : rows.find((r) => r.enter))}</span><span>{formatShortcut("Alt+Enter")} open beside</span><span>{formatShortcut("Mod+Enter")} ask the agent</span></div>}
+          {searchingTabs ? <div class="bb-foot"><span>↑ ↓ select</span><span><FootKey k="Enter" /> switch tab</span></div> : <div class="bb-foot"><span><FootKey k="Tab" /> complete</span><span><FootKey k="Enter" /> {enterWord(moved.current ? rows[sel] : rows.find((r) => r.enter))}</span><span><FootKey k="Alt+Enter" /> open beside</span><span><FootKey k="Mod+Enter" /> ask the agent</span></div>}
         </div>
       )}
     </div>

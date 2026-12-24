@@ -1,7 +1,7 @@
 import { TAB_SEARCH_PREFIX } from "@mini/types/toolbar";
 import { historyFor } from "../core/identity";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Chip, Icon, Kbd, ListRow, MenuItem, formatShortcut } from "@mini/kit";
+import { Chip, Icon, Kbd, ListRow, MenuItem, formatShortcut, isApplePlatform } from "@mini/kit";
 import { completion, type Suggestion } from "../core/suggest";
 import { displayUrl, fieldText, isWebUrl, securityOf } from "../core/url";
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
@@ -433,7 +433,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, canCommit, onGo, o
               meta={r.label}
               trail={ch && <Chip class="omni-changes" size="sm" icon="eye" title={barChipTitle(ch, t)}>{barChipText(ch, t)}</Chip>} />
           ); })}
-          {searchingTabs ? <div class="sug-foot"><span>↑ ↓ select</span><span>{formatShortcut("Enter")} switch tab</span></div> : (() => {
+          {searchingTabs ? <div class="sug-foot"><span>↑ ↓ select</span><span>{isApplePlatform() ? "↵" : <Kbd>Enter</Kbd>} switch tab</span></div> : (() => {
             // Two hints at rest; the full list (Tab completes, Alt+Enter opens beside) lives in the footer's title and still works.
             const word = enterWord(enterPick(text, rows, sel, moved.current && shownFor === text, searchChoice.value));
             const enter = formatShortcut("Enter");

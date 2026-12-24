@@ -40,8 +40,8 @@ const LABS = readFileSync(join(root, "ui/shell/src/state/labs.ts"), "utf8").spli
   // kit says it off a Mac, where this check runs.
   const said = (field) => {
     const body = new RegExp("\\n {4}get " + field + "\\(\\) \\{ return (`[^\\n]*`); \\},").exec(row)?.[1];
-    return body && new Function("formatShortcut", "keyWord", "isApplePlatform", "hyperKeys", "osOf", "platformKind", `return ${body};`)(
-      (s) => s.replace("Mod", "Ctrl").replace("ArrowUp", "↑").replace("ArrowDown", "↓"), (k) => k, () => false, () => "Ctrl+Alt+Shift+Super", () => "linux", () => "linux");
+    return body && new Function("formatShortcut", "keyWord", "isApplePlatform", "hyperKeys", "osOf", "platformKind", "dockName", `return ${body};`)(
+      (s) => s.replace("Mod", "Ctrl").replace("ArrowUp", "↑").replace("ArrowDown", "↓"), (k) => k, () => false, () => "Ctrl+Alt+Shift+Super", () => "linux", () => "linux", () => "the app launcher");
   };
   const text = (field) => said(field) ?? JSON.parse(new RegExp(`(?:^|\\n)    ${field}:\\s*("(?:[^"\\\\]|\\\\.)*")`).exec(row)?.[1] ?? assert.fail(`labs.ts: no ${field} in the row starting ${row.slice(0, 40)}`));
   return { id: text("id"), name: text("name"), sentence: text("sentence"), where: text("where"), defaultOn: /\n {4}defaultOn: true,/.test(row), kind: /switch: \{ kind: "(core|app)"/.exec(row)?.[1] };

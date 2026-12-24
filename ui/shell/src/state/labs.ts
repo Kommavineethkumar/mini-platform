@@ -5,7 +5,7 @@
 // Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
 // it off in Settings › Labs.
 import { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labLibRollBack, labTypedFields, labMolt, labUnfold, labTilt, labFledge, labTabCards } from "./labSignals";
-import { formatShortcut, isApplePlatform, keyWord, platformKind } from "@mini/kit";
+import { formatShortcut, isApplePlatform, keyWord, platformKind, dockName } from "@mini/kit";
 import { api } from "../api/client";
 import { hyperKeys, osOf } from "./shortcutsModel";
 import { appById, appInventoryRefresh, boot, eventTaps, isAuxiliaryWindow, readSetting } from "./store";
@@ -230,7 +230,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "copycall",
     name: "Copy as call",
-    get sentence() { return `${isApplePlatform() ? "Hold Option in the command bar or over an app's top-bar actions, or press" : "Press"} Show calls in the command bar's footer${isApplePlatform() ? "" : ` (${formatShortcut("Mod+Shift+.")})`}, to see the command line behind each one, ready to copy.`; },
+    get sentence() { return `${isApplePlatform() ? "Hold Option in the command bar or over an app's top-bar actions, or press" : "Press"} Show calls in the command bar's footer${isApplePlatform() ? "," : ` (${formatShortcut("Mod+Shift+.")})`} to see the command line behind each one, ready to copy.`; },
     get where() { return `Command bar (${formatShortcut("Mod+K")}) and top-bar actions, ${isApplePlatform() ? "holding Option or with" : "with"} Show calls`; },
     switch: { kind: "core", key: "labs.copycall" },
   },
@@ -637,7 +637,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "glide",
     name: "Glide",
-    sentence: "Hold Control and tap Tab to pull back from the app you are in: your open views stand on one canvas, the camera glides to the next on a spring, and letting go of Control lands you there.",
+    get sentence() { return `Hold ${keyWord("Ctrl")} and tap Tab to pull back from the app you are in: your open views stand on one canvas, the camera glides to the next on a spring, and letting go of ${keyWord("Ctrl")} lands you there.`; },
     get where() { return `${isApplePlatform() ? "Control-Tab" : "Ctrl+Tab"}, or the palette: "Glide between apps"`; },
     switch: { kind: "core", key: "labs.glide" },
   },
@@ -1848,7 +1848,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "fledge",
     name: "Fledge",
-    sentence: "Open as an app: a pane becomes an app of its own, with its own window and its own icon in the Dock, taskbar or app launcher, and comes back with Back to Mini. Only in the Mini desktop app.",
+    get sentence() { return `Open as an app: a pane becomes an app of its own, with its own window and its own icon in ${dockName()}, and comes back with Back to Mini. Only in the Mini desktop app.`; },
     where: "View options of a pane: \"Open as an app\"",
     switch: { kind: "core", key: "labs.fledge" },
   },
@@ -1866,7 +1866,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "unfold",
     name: "Unfold",
-    sentence: "When Mini starts, its glass flower pops out of Mini's icon in the Dock (on a Mac; elsewhere it rises from the bottom of the window), shoots up to the middle of the screen like jelly, squashes, blinks, and melts into warm glass that spreads into the window as Mini appears. Your desktop stays in view behind it. Any key or click ends it at once. With reduced motion the flower simply shows and fades.",
+    get sentence() { return `When Mini starts, its glass flower ${isApplePlatform() ? "pops out of Mini's icon in the Dock" : "rises from the bottom of the window"}, shoots up to the middle of the screen like jelly, squashes, blinks, and melts into warm glass that spreads into the window as Mini appears. Your desktop stays in view behind it. Any key or click ends it at once. With reduced motion the flower simply shows and fades.`; },
     where: "Each time Mini starts; turning it on here plays it once now",
     switch: { kind: "core", key: "labs.unfold" },
   },

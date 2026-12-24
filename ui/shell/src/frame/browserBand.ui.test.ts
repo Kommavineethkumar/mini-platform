@@ -318,6 +318,14 @@ it("a row the app gave a note wears it, and the footer says what Return does the
   await type("ledg");
   expect(root.querySelectorAll(".bb-sug .bb-note")).toHaveLength(0);
   expect(must(q(".bb-foot")).textContent).toContain(`${formatShortcut("Enter")} go`);
+  // The footer names this computer's keys: words on key caps on Windows, plain glyphs on a Mac.
+  vi.stubGlobal("navigator", { platform: "Win32", userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", maxTouchPoints: 0 });
+  await type("led");
+  expect([...must(q(".bb-foot")).querySelectorAll(".kbd")].map((k) => k.textContent)).toEqual(["Tab", "Enter", "Alt+Enter", "Ctrl+Enter"]);
+  vi.stubGlobal("navigator", { platform: "MacIntel", userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", maxTouchPoints: 0 });
+  await type("ledg");
+  expect(must(q(".bb-foot")).textContent).toBe("⇥ complete↵ go⌥↵ open beside⌘↵ ask the agent");
+  vi.unstubAllGlobals();
 });
 
 it("BRW-02: a question's \"Ask Mini\" row leads with the agent's mark, the footer says Return asks, and Return hands the row back", async () => {

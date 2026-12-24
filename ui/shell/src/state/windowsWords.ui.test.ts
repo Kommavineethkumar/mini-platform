@@ -29,17 +29,21 @@ describe("Labs cards", () => {
     expect(lab("reel").where).toBe("Command bar (Ctrl+K): Alt+↑ or Alt+↓, or roll the word");
     expect(lab("zoomout").where).toBe('Palette: "Zoom out to the desk", or Ctrl+Shift+D');
     expect(lab("glide").where).toContain("Ctrl+Tab,");
+    expect(lab("glide").sentence).toMatch(/^Hold Ctrl and tap Tab/);
+    expect(lab("fledge").sentence).toContain("its own icon in the taskbar,");
     expect(lab("hyper").sentence).toContain("(Ctrl+Alt+Shift+Win held together");
     expect(lab("closedtabs").sentence).toContain("the way Ctrl+Shift+T does");
     on("mac");
     for (const l of LABS) expect(`${l.sentence} ${l.where}`, l.id).not.toMatch(/Ctrl\+/);
     expect(lab("bar").where).toBe("Command bar (⌘K)");
+    expect(lab("glide").sentence).toMatch(/^Hold Control and tap Tab/);
+    expect(lab("fledge").sentence).toContain("its own icon in the Dock,");
     expect(lab("reel").where).toBe("Command bar (⌘K): ⌥↑ or ⌥↓, or roll the word");
     expect(lab("hyper").sentence).toContain("(⌃⌥⇧⌘ held together");
   });
   it("Copy as call says to hold a key only where holding it does something", () => {
     on("windows");
-    expect(lab("copycall").sentence).toBe("Press Show calls in the command bar's footer (Ctrl+Shift+.), to see the command line behind each one, ready to copy.");
+    expect(lab("copycall").sentence).toBe("Press Show calls in the command bar's footer (Ctrl+Shift+.) to see the command line behind each one, ready to copy.");
     expect(lab("copycall").where).toBe("Command bar (Ctrl+K) and top-bar actions, with Show calls");
     on("mac");
     expect(lab("copycall").sentence).toMatch(/^Hold Option in the command bar or over an app's top-bar actions, or press Show calls/);
@@ -70,7 +74,7 @@ describe("sentences", () => {
     expect(SWIPES[0]!.sub).toBe("Two fingers on a trackpad, one on a touch screen.");
   });
   it("why Alt alone cannot start an action: Windows opens menus with it, a Mac types with it", () => {
-    const why = (os: "windows" | "mac") => checkChord("Alt+J", "closeView", "key", {}, { os, capsHyper: false } as Parameters<typeof checkChord>[4]);
+    const why = (os: "windows" | "mac") => checkChord("Alt+J", "closeView", "key", {}, { os, hyper: true });
     expect(why("windows")).toEqual({ kind: "invalid", reason: "Alt with a key opens menus. Add Ctrl or Hyper." });
     expect(why("mac")).toEqual({ kind: "invalid", reason: "⌥ on its own types characters, and holding it is kept for Copy as call. Add ⌘ or ⌃ or Hyper." });
   });
