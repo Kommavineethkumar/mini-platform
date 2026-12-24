@@ -11,7 +11,7 @@
 .pt-columns { min-width: 0; margin: 0; padding: 0; border: 0; }
 .pt-bar { display: flex; align-items: center; justify-content: space-between; min-height: 28px; color: var(--muted); font-size: var(--fs-sm); }
 /* A table with many columns keeps its first rows in sight: the ticks scroll. The padding leaves room for a tick's press area and focus ring. */
-.pt-ticks { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); max-height: 132px; overflow: auto; padding: var(--sp-15) var(--sp-1); }
+.pt-ticks { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); max-height: 132px; overflow: auto; padding: var(--sp-15) var(--sp-1); margin-inline: calc(-1 * var(--sp-1)); }
 .pt-ticks > * { max-width: 100%; }
 .pt-column { display: block; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pt-preview { overflow: hidden; border-radius: var(--r-sm); background: var(--fill); }

@@ -12,8 +12,10 @@
 .ss-problem { margin: 0 0 var(--sp-2); color: var(--danger-ink); font-size: var(--fs-sm); }
 .ss-said { flex: 1 1 240px; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .ss-said:empty { flex-basis: 0; }
+/* A narrow dialog: what was done has the first line, and the buttons stay side by side under it. */
+@media (max-width: 480px) { .ss-said:not(:empty) { flex-basis: 100%; } }
 .ss-gap { flex: 1; }
 .ss-form { display: flex; flex-direction: column; gap: var(--sp-3); }
-.ss-more summary { width: fit-content; color: var(--muted); font-size: var(--fs-sm); cursor: pointer; }
+.ss-more summary { width: fit-content; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); cursor: pointer; }
 .ss-more[open] summary { margin-bottom: var(--sp-2); }
 .ss-dialog .df { flex-wrap: wrap; }
