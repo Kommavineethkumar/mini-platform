@@ -47,7 +47,8 @@
    stays at the top of the page while its switches scroll, so closing it or seeing which app they belong to never takes a scroll. */
 .lab-find { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .lab-find-f { flex: 1 1 200px; min-width: 0; max-width: 420px; }
-.lab-back { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); color: var(--ink2); font-size: var(--fs-sm); }
+.lab-back, .lab-off { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); color: var(--ink2); font-size: var(--fs-sm); }
+.lab-off { justify-content: space-between; padding: var(--sp-1) 0 var(--sp-2); }
 .lab-group { border-top: 1px solid var(--hair-0); }
 .set-group-head + .lab-group { border-top: 0; }
 .set-layout .lab-group > summary { gap: var(--sp-2); min-height: max(40px, var(--row)); color: var(--ink); font-size: var(--fs-body); }

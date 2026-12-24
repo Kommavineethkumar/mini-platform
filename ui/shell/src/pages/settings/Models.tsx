@@ -13,7 +13,7 @@ import { hasModel } from "../onboarding/logic";
 import { useAction, useLoad, useRowMotion, useWatch } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading, useStagedFix } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { PROVIDER_KINDS, ROUTING_TASKS, assistantSteps, assistantSub, detectedActions, detectedChip, detectedSub, kindLabel, modelOptions, modelsText, hasSpeech, providerBody, validateProvider, type AssistantStep, type ProviderForm, type ProviderKind } from "./modelsLogic";
+import { PROVIDER_KINDS, ROUTING_TASKS, assistantSteps, assistantSub, detectedActions, detectedChip, detectedSub, kindLabel, modelOptions, modelsText, parseModels, hasSpeech, providerBody, validateProvider, type AssistantStep, type ProviderForm, type ProviderKind } from "./modelsLogic";
 import { plainReason } from "./assistantWords";
 import { AppMissing } from "./AppMissing";
 import { AcpRegistry } from "./AcpRegistry";
@@ -23,6 +23,7 @@ import { Choice, ChoiceGroup, MoreOptions, RowMenu, SectionHead, Setting, Settin
 import { SettingsNone } from "./SettingsNone";
 import { ProviderKeyDialog } from "./ProviderKeyDialog";
 import { ProviderModelsDialog } from "./ProviderModelsDialog";
+import { checkService, connectedText, pickModels } from "./serviceCheck";
 import { canRestore, clearRoutes, movesOnRemoval, restoreProvider, routesLost, voiceUse } from "./providerUse";
 import { VOICE_APP_ID } from "./voiceModel";
 import { keyWhen, takesKey } from "./providerKey";
@@ -181,7 +182,7 @@ export function Models(props: PageProps) {
         <AcpRegistrations registrations={registrations} openApp={props.openApp} navigate={props.navigate} toast={props.toast} preset={preset} onPresetOpened={() => setPreset(undefined)} />
       </MoreOptions>
 
-      {adding && <ProviderDialog onClose={() => setAdding(false)} onSaved={() => { setAdding(false); props.toast("AI service connected."); void providers.reload(); }} />}
+      {adding && <ProviderDialog onClose={() => setAdding(false)} onSaved={(said) => { setAdding(false); props.toast(said); void providers.reload(); }} />}
       {keying && <ProviderKeyDialog provider={keying} onClose={() => setKeying(undefined)} onSaved={() => {
         props.toast(keying.apiKeyItem ? `The ${kindLabel(keying.kind)} key was changed.` : `${kindLabel(keying.kind)} has a key now.`);
         setKeying(undefined);
@@ -208,46 +209,83 @@ export function Models(props: PageProps) {
   );
 }
 
-export function ProviderDialog({ onClose, onSaved, initialKind = "anthropic" }: { onClose: () => void; onSaved: () => void; initialKind?: ProviderKind }) {
+/** Connecting a service asks for what it needs and no more: a key, or an address. The service is asked before it is kept (serviceCheck.ts),
+ *  and its own list fills in the models. Naming them, and the models for speech, wait under More details. */
+export function ProviderDialog({ onClose, onSaved, initialKind = "anthropic" }: { onClose: () => void; onSaved: (said: string) => void; initialKind?: ProviderKind }) {
   const meta = (k: ProviderKind) => PROVIDER_KINDS.find((p) => p.value === k)!;
-  const init = (k: ProviderKind): ProviderForm => ({ kind: k, baseUrl: meta(k).defaultUrl ?? "", apiKey: "", models: meta(k).sample });
+  const init = (k: ProviderKind): ProviderForm => ({ kind: k, baseUrl: meta(k).defaultUrl ?? "", apiKey: "", models: "" });
   const [f, setF] = useState<ProviderForm>(init(initialKind));
   const [errs, setErrs] = useState<ReturnType<typeof validateProvider>>({});
+  // What could not be checked: only that may be connected anyway. Any change to the form is checked again.
+  const [unsure, setUnsure] = useState<string>();
+  const [checking, setChecking] = useState(false);
   const act = useAction();
   const catalog = useAction();
+  const form = useRef<HTMLDivElement>(null);
+  const m = meta(f.kind), busy = act.busy || checking;
+  const set = (patch: Partial<ProviderForm>) => { setF((x) => ({ ...x, ...patch })); setErrs({}); setUnsure(undefined); };
   const fetchModels = async () => {
     const { kind, baseUrl, apiKey } = providerBody(f);
     const models = await catalog.run(() => api.fetchProviderCatalog({ kind, baseUrl, apiKey }));
     if (models) setF((current) => current === f ? { ...current, models: models.join(", ") } : current);
   };
-  const m = meta(f.kind);
-  const save = async () => {
-    const e = validateProvider(f);
-    setErrs(e);
-    if (Object.keys(e).length) return;
-    const ok = await act.run(() => api.addProvider(providerBody(f)));
+  /** Show what is wrong, with the keyboard on the first field that has it. */
+  const stop = (e: typeof errs) => { setErrs(e); requestAnimationFrame(() => form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()); };
+  const save = async (anyway = false) => {
+    if (busy) return;
+    // A blank Models is filled from the service's list, so it is no mistake before the service was asked.
+    const early = validateProvider(f);
+    if (!f.models.trim()) delete early.models;
+    if (Object.keys(early).length) { stop(early); return; }
+    setErrs({}); setUnsure(undefined);
+    let listed: string[] = [];
+    if (!anyway) {
+      setChecking(true);
+      const said = await checkService(f);
+      setChecking(false);
+      if (said.kind !== "ok") {
+        if (said.kind === "unsure") setUnsure(said.why);
+        if (said.field) stop({ [said.field]: said.why }); else act.setError(said.kind === "refused" ? said.why : undefined);
+        return;
+      }
+      listed = said.models;
+    }
+    const full = { ...f, models: pickModels(f, listed).join(", ") };
+    const late = validateProvider(full);
+    if (Object.keys(late).length) { stop(late); return; }
+    const ok = await act.run(() => api.addProvider(providerBody(full)));
+    if (ok === undefined) return;
     setF((x) => ({ ...x, apiKey: "" })); // never keep the key in memory longer than needed
-    if (ok !== undefined) onSaved();
+    onSaved(connectedText(f.kind, parseModels(full.models), !anyway));
   };
   return (
-    <Dialog title="Connect an AI service" sub="The key goes to the vault. Mini never shows it again." width={520} onClose={onClose}
-      footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Connecting…" : "Connect"}</Button></>}>
-      <ChoiceGroup label="AI service" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-2)" }}>
-        {PROVIDER_KINDS.map((p) => <Choice key={p.value} selected={f.kind === p.value} title={p.label} sub={p.sub} onClick={() => { if (f.kind !== p.value) { setF(init(p.value)); setErrs({}); } }} />)}
-      </ChoiceGroup>
-      {(f.kind === "ollama" || f.kind === "openai_compatible") && <Field label="Address" value={f.baseUrl} onInput={(v) => setF({ ...f, baseUrl: v })} mono placeholder="http://localhost:11434" error={errs.baseUrl} />}
-      {m.keyed && <Field label={f.kind === "openai_compatible" ? "API key (if the server needs one)" : "API key"} type="password" value={f.apiKey} onInput={(v) => setF({ ...f, apiKey: v })} mono placeholder="Paste your key" error={errs.apiKey}
-        hint={<span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><Icon name="lock" size={12} />Stored in the vault. The agent never sees it.</span>} />}
-      <Field label="Models" value={f.models} onInput={(v) => setF({ ...f, models: v })} mono placeholder={m.sample} error={errs.models} hint="Model names, separated by commas. The first is the default." />
-      <div><Button size="sm" disabled={catalog.busy || act.busy} onClick={fetchModels}>{catalog.busy ? "Fetching models…" : "Fetch models"}</Button></div>
-      {hasSpeech(f.kind) && <>
-        <Field label="Speech-to-text model (optional)" value={f.transcribe ?? ""} onInput={(v) => setF({ ...f, transcribe: v })} mono placeholder={f.kind === "openai" ? "whisper-1" : "ggml-base.en"} error={errs.transcribe}
-          hint="Voice sends recordings to this model. Use the name your server expects." />
-        <Field label="Text-to-speech model (optional)" value={f.speak ?? ""} onInput={(v) => setF({ ...f, speak: v })} mono placeholder={f.kind === "openai" ? "tts-1" : "kokoro"} error={errs.speak}
-          hint="Voice can read replies aloud with this model." />
-        <Field label="Voice (optional)" value={f.voice ?? ""} onInput={(v) => setF({ ...f, voice: v })} mono placeholder={f.kind === "openai" ? "alloy" : "af_heart"} error={errs.voice} />
-      </>}
-      <ErrorNote error={act.error ?? catalog.error} />
+    <Dialog title="Connect an AI service" sub="Mini checks that it works before it connects." width={520} onClose={() => { if (!busy) onClose(); }}
+      footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button>
+        {unsure && <Button onClick={() => void save(true)} disabled={busy}>Connect anyway</Button>}
+        <Button kind="primary" onClick={() => void save()} disabled={busy}>{checking ? "Checking…" : act.busy ? "Connecting…" : unsure ? "Check again" : "Connect"}</Button></>}>
+      <div ref={form} style={{ display: "contents" }}>
+        <ChoiceGroup label="AI service" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-2)" }}>
+          {PROVIDER_KINDS.map((p) => <Choice key={p.value} selected={f.kind === p.value} title={p.label} sub={p.sub} onClick={() => { if (f.kind !== p.value) { set(init(p.value)); act.setError(undefined); } }} />)}
+        </ChoiceGroup>
+        {(f.kind === "ollama" || f.kind === "openai_compatible") && <Field label="Address" value={f.baseUrl} onInput={(v) => set({ baseUrl: v })} onEnter={() => void save()} mono placeholder="http://localhost:11434" error={errs.baseUrl} />}
+        {m.keyed && <Field label={f.kind === "openai_compatible" ? "API key (if the server needs one)" : "API key"} type="password" value={f.apiKey} onInput={(v) => set({ apiKey: v })} onEnter={() => void save()} mono placeholder="Paste your key" error={errs.apiKey}
+          hint={<span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><Icon name="lock" size={12} />Stored in the vault. The agent never sees it.</span>} />}
+        <MoreOptions name="provider-more" summary={hasSpeech(f.kind) ? "More details · models, speech" : "More details · models"} open={!!(errs.models || errs.transcribe || errs.speak || errs.voice)}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", paddingBottom: "var(--sp-2)" }}>
+            <Field label="Models" value={f.models} onInput={(v) => set({ models: v })} mono placeholder={m.sample} error={errs.models} hint="Leave this empty to use what the service offers. Or name models, separated by commas, the default first." />
+            <div><Button size="sm" disabled={catalog.busy || busy} onClick={fetchModels}>{catalog.busy ? "Fetching models…" : "Fetch models"}</Button></div>
+            {hasSpeech(f.kind) && <>
+              <Field label="Speech-to-text model (optional)" value={f.transcribe ?? ""} onInput={(v) => set({ transcribe: v })} mono placeholder={f.kind === "openai" ? "whisper-1" : "ggml-base.en"} error={errs.transcribe}
+                hint="Voice sends recordings to this model. Use the name your server expects." />
+              <Field label="Text-to-speech model (optional)" value={f.speak ?? ""} onInput={(v) => set({ speak: v })} mono placeholder={f.kind === "openai" ? "tts-1" : "kokoro"} error={errs.speak}
+                hint="Voice can read replies aloud with this model." />
+              <Field label="Voice (optional)" value={f.voice ?? ""} onInput={(v) => set({ voice: v })} mono placeholder={f.kind === "openai" ? "alloy" : "af_heart"} error={errs.voice} />
+            </>}
+          </div>
+        </MoreOptions>
+        <ErrorNote error={act.error ?? catalog.error ?? (Object.keys(errs).length ? undefined : unsure)} />
+        <span class="sr-only" role="status">{checking ? `Checking ${kindLabel(f.kind)}.` : ""}</span>
+      </div>
     </Dialog>
   );
 }

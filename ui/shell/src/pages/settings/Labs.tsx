@@ -195,8 +195,8 @@ export function Labs(props: PageProps) {
     return free.length > 0;
   };
   const [putting, setPutting] = useState(false);
-  /** Every switch a person moved goes back to how Mini came, with one Undo for all of them. */
-  const putBack = (labs: readonly Lab[]) => {
+  /** Switches a person moved go back to how Mini came, with one Undo for all of them. `off`: all of them go off, so it says that. */
+  const putBack = (labs: readonly Lab[], off = false) => {
     if (putting) return;
     const was = new Map(labs.map((l) => [l.id, isOn(l)]));
     setPutting(flipAll(labs, (l) => (l.comesWith ? null : l.defaultOn === true), (done, left) => {
@@ -205,7 +205,8 @@ export function Labs(props: PageProps) {
       if (left.length) setOnlyOn((prev) => prev && new Set([...prev, ...left.map((l) => l.id)]));
       const not = left.length ? `${switches(left.length)} could not be put back.` : "";
       if (!done.length) { if (not) props.toast(not); return; }
-      props.toast([done.length === 1 ? `${done[0]?.name} is back to how it came.` : `${done.length} switches are back to how they came.`, not].filter(Boolean).join(" "),
+      const now = off ? "off" : `back to how ${done.length === 1 ? "it" : "they"} came`;
+      props.toast([`${done.length === 1 ? done[0]?.name : `${done.length} switches`} ${done.length === 1 ? "is" : "are"} ${now}.`, not].filter(Boolean).join(" "),
         { label: "Undo", run: () => flipAll(done, (l) => was.get(l.id) === true, (undone, stuck) => {
           if (stuck.length) props.toast(`${switches(stuck.length)} could not be changed back. Look in Settings › Labs.`);
           else if (undone.length) props.toast("Your switches are as you had them.");
@@ -320,6 +321,9 @@ export function Labs(props: PageProps) {
   const [onlyNew, setOnlyNew] = useState(false);
   const moved = LABS.filter((l) => now?.[l.id] !== undefined && !labNeeds(l, installed) && (!l.comesWith || load.data?.own.has(l.id)) && isOn(l) !== labCameOn(l));
 
+  // The ones the person turned on. Turn all off leaves what Mini came with alone.
+  const mine = moved.filter(isOn);
+
   // Offered only to a person who has not moved a switch, and it stays for the visit, so it does not vanish under the first press.
   // A tool that is already on is not one to try.
   const [starter, setStarter] = useState<readonly Lab[] | null>(null);
@@ -392,6 +396,7 @@ export function Labs(props: PageProps) {
           {setsHere(LAB_SETS)}
           {turnedOn.length > 0 && (
             <SettingGroup id="labs-on" title="Turned on">
+              {(mine.length > 1 || putting) && <div class="lab-off"><span>{mine.length > 1 ? `You turned on ${mine.length} of these.` : ""}</span><Button size="sm" busy={putting} onClick={(e) => { handOn(e, () => bar.current?.parentElement?.querySelector<HTMLElement>('[data-setting="labs-on"] [role="switch"]')); putBack(mine, true); }}>Turn all off</Button></div>}
               <LongList rows={turnedOn} idOf={(l) => l.id} words={(l) => l.name} noun={["switch", "switches"]} find={false}>{(l) => row(l, true)}</LongList>
             </SettingGroup>
           )}

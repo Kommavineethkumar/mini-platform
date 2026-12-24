@@ -266,6 +266,30 @@ describe("Settings › Labs", () => {
     expect(toggle("pond").getAttribute("aria-checked")).toBe("true");
   });
 
+  it("turns off everything the person turned on, not what Mini came with, says so once, and Undo brings it back", async () => {
+    core = { "labs.kin": false, "labs.paper": true };
+    perApp[SYSMON_APP] = { labsPond: true };
+    await mount();
+    const card = () => must(root.querySelector<HTMLElement>('[data-setting="labs-on"]'), "Turned on");
+    const button = () => [...card().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Turn all off");
+    expect(card().querySelector(".lab-off")?.textContent).toContain("You turned on 2 of these.");
+    const all = must(button(), "Turn all off");
+    all.focus();
+    act(() => all.click());
+    await vi.waitFor(() => expect(props.toast).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(props.toast.mock.lastCall?.[0]).toBe("2 switches are off.");
+    // One the person turned off, and the ones Mini comes with, stay as they are.
+    expect(core).toMatchObject({ "labs.kin": false, "labs.paper": false });
+    expect(Object.keys(core).sort()).toEqual(["labs.kin", "labs.paper"]);
+    expect(perApp[SYSMON_APP]).toEqual({ labsPond: false });
+    expect(button()).toBeUndefined();
+    expect(document.activeElement?.getAttribute("role")).toBe("switch");
+    act(() => must(props.toast.mock.lastCall?.[1] as { run: () => void } | undefined, "Undo").run());
+    await vi.waitFor(() => expect(core).toMatchObject({ "labs.kin": false, "labs.paper": true }));
+    await vi.waitFor(() => expect(perApp[SYSMON_APP]).toEqual({ labsPond: true }));
+  });
+
   it("leaves a switch that could not be put back where it was, says why on its row, and counts only the rest", async () => {
     core = { "labs.paper": true };
     perApp[SYSMON_APP] = { labsPond: true };
