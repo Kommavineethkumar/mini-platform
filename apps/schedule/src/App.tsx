@@ -173,7 +173,9 @@ import { offersNotes } from "./aroundMeeting";
 import { undoIs, undoOffered } from "./whoseUndo";
 import { bindSaver, saveDay, type SaveAnswer } from "./daySave";
 import { bindFreer, type Freer } from "./freeForApp";
-import { bindCreator, bindUndoer, createAsked, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
+import { chatReadsPrivate } from "./agentEvents";
+import { bindCreator, bindUndoer, createAsked, NOT_YOURS, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
+import { BEFORE_KEY, bindChanger, changeAsked, putBackAsked, readBefore, removeAsked, type BeforeStore, type Changer } from "./askedChange";
 import { aboutSaid, aboutThing, TERMINAL_APP, boardTaskOf, dayAsked, iconFor, kindSaid, planAsked, planDraft, taskPlace, todosOf, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
 import { localeHour12, localeWeekStart } from "./locale";
@@ -206,6 +208,8 @@ type Planned = { id: string; taskId: string | undefined; day: number; private: b
 const DAY_MS = 1440 * MINUTE;
 /** The button of the message after a delete or a move; the shell sends it back as `command toast.action`. */
 const UNDO = "Undo";
+/** How the events were that an ask from outside this screen changed (askedChange.ts). */
+const BEFORE: BeforeStore = { read: async () => readBefore(await mini.kv.get(BEFORE_KEY)), write: (all) => mini.kv.set(BEFORE_KEY, all) };
 /** The button of the message about an event that was added on a day out of sight. */
 const SHOW = "Show";
 /** The message about a move waits this long, so a nudge with the keys says where the event came to rest, once. */
@@ -1117,11 +1121,21 @@ export function App() {
   takeBrought.current = () => false;
   useEffect(() => onBroughtFiles(mini, (files) => takeBrought.current(files)), []);
   // An app, or the person, takes back the event just added (askedEvent.ts): bound the same way.
-  const undoer = useRef<((input: unknown, app: string | null) => Promise<UndoAnswer | null>) | null>(null);
+  const undoer = useRef<((input: unknown, app: string | null | undefined) => Promise<UndoAnswer | null>) | null>(null);
   undoer.current = null;
   useEffect(() => {
     bindUndoer((input, app) => (undoer.current ? undoer.current(input, app) : Promise.resolve(null)));
     return () => bindUndoer(null);
+  }, []);
+  // Moving one of the person's own events or taking it off, asked from outside this screen (askedChange.ts): bound the same way.
+  const changer = useRef<Changer | null>(null);
+  changer.current = null;
+  useEffect(() => {
+    bindChanger({
+      change: (input, app, person) => changer.current?.change(input, app, person) ?? Promise.resolve(null),
+      remove: (input, app) => changer.current?.remove(input, app) ?? Promise.resolve(null),
+    });
+    return () => bindChanger(null);
   }, []);
   // Board frees the time of a task that is done, and has it put back (freeForApp.ts): bound the same way.
   const freer = useRef<Freer | null>(null);
@@ -2184,7 +2198,15 @@ export function App() {
   };
   undoer.current = async (input, app) => {
     if (planWhere && (planWhere === "private" ? ps : rs).status === "loading") return null;
-    return undoAsked(input, app, planWhere ? roomFor(planWhere === "private") : null);
+    const room = planWhere ? roomFor(planWhere === "private") : null;
+    return await putBackAsked(input, app ?? null, room, BEFORE) ?? (app === undefined ? { removed: false, message: NOT_YOURS } : undoAsked(input, app, room));
+  };
+  const ownRoom = () => (planWhere && ownsOverlayRoom() ? roomFor(planWhere === "private") : null);
+  const ownLoading = () => planWhere !== null && (planWhere === "private" ? ps : rs).status === "loading";
+  const reads = (app: string | null, person: boolean) => person || (app === null && chatReadsPrivate(mini.settings));
+  changer.current = {
+    change: async (input, app, person) => (ownLoading() ? null : changeAsked(input, { app, reads: reads(app, person) }, ownRoom(), BEFORE, Date.now())),
+    remove: async (input, app) => (ownLoading() ? null : removeAsked(input, app, ownRoom(), BEFORE)),
   };
   saver.current = async (input) => {
     if (!blocksRead) return null;
