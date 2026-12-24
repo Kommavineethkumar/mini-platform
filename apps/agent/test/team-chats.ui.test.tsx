@@ -540,32 +540,17 @@ describe("one answer in a shared chat", () => {
   const box = () => document.querySelector<HTMLTextAreaElement>("#ag-input");
   const answer = () => pane()?.querySelector<HTMLElement>(".tc-turn.agent") ?? null;
   const opens = async () => { await pickMore("Shared chats"); await until(() => names().length === 1); await act(async () => { document.querySelector<HTMLElement>(".tc-row")?.click(); }); await until(() => pane()?.querySelectorAll(".tc-turn").length === 4); };
-  afterEach(() => { document.getSelection()?.removeAllRanges(); });
 
   it("goes in Ben's own new chat as a quote, with the shared chat, and nothing is sent", async () => {
     await (await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS))).hide();
     const { c } = await agent(team.person("usr_ben", "Ben")), send = vi.spyOn(c, "send");
     await opens();
-    const words = answer()?.querySelector(".md")?.textContent?.trim().split("\n")[0] ?? "";
     await press("Ask about this", answer());
     await until(() => box()?.value.startsWith("> "));
-    expect(words.length).toBeGreaterThan(5);
     expect(box()?.value.endsWith("\n\n")).toBe(true);
     expect(c.state.attachments).toMatchObject([{ kind: "chat", label: "Launch plan", untrusted: true }]);
     expect(c.state.conv).toBeUndefined();
     expect(send).not.toHaveBeenCalled();
-  });
-
-  it("takes only the words that are selected in it", async () => {
-    await (await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS))).hide();
-    await agent(team.person("usr_ben", "Ben"));
-    await opens();
-    const words = answer()?.querySelector(".md"), node = words && document.createTreeWalker(words, 4).nextNode();
-    if (!node) throw new Error("no words");
-    document.getSelection()?.setBaseAndExtent(node, 0, node, 2);
-    await press("Ask about this", answer());
-    await until(() => box()?.value.startsWith("> "));
-    expect(box()?.value).toBe(`> ${(node.textContent ?? "").slice(0, 2)}\n\n`);
   });
 
   it("can be copied by the one who shared it, who has the chat itself to ask in", async () => {

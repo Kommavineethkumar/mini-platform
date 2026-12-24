@@ -130,7 +130,7 @@
 .tc-turn.found { margin-block: calc(-1 * var(--sp-1)); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); }
 .tc-turn > .tc-who { color: var(--muted); font-size: var(--fs-sm); }
 .tc-turn.person > .tc-plain { align-self: flex-start; max-width: 100%; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); }
-.tc-answer { display: flex; align-items: center; gap: var(--sp-2); }
+.tc-answer { display: flex; align-items: center; gap: var(--sp-1); margin-inline-start: calc(-1 * var(--sp-15)); }
 .tc-turn.found.person > .tc-plain { padding: 0; background: none; }
 
 /* Narrow: one side at a time. */

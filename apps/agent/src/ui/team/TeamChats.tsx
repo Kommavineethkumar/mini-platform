@@ -15,7 +15,6 @@ import { copyText } from "../copy";
 import { messageBox } from "../keyFocus";
 import { Markdown } from "../markdown";
 import { quoteText } from "../MessageMenu";
-import { selectionIn } from "../notesFromChat";
 import { AskPane, AskRow } from "./Asks";
 import { type AskDesk, askTitle, useTeamAsks } from "./askDesk";
 import { CatchUp } from "./CatchUp";
@@ -257,7 +256,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
     await ready;
     if (then) c.usePrompt(then);
   };
-  // One answer, or the words selected in it, as a quote to write under. The whole chat goes along, so their agent knows the rest.
+  // One answer as a quote to write under. The whole chat goes along, so their agent knows the rest.
   const goOnNow = useRef(goOn);
   goOnNow.current = goOn;
   const about = useCallback((words: string) => void goOnNow.current(quoteText(words)), []);
@@ -392,12 +391,8 @@ const Turns = memo(function Turns({ turns, by, found, since, jump, onAsk }: { tu
   </li></Fragment>)}</ol>;
 });
 
-function AnswerActs({ text, onAsk }: { text: string; onAsk: ((words: string) => void) | undefined }) {
-  // Pressing a button can take the selection away, so it is read when the press begins.
-  const row = useRef<HTMLDivElement>(null), picked = useRef("");
-  const pick = () => selectionIn(row.current?.parentElement?.querySelector(".md"));
-  return <div class="tc-answer" ref={row} onPointerDown={() => { picked.current = pick(); }}>
-    <IconSwapButton class="sm" icon="copy" activeIcon="check" label="Copy" activeLabel="Copied" size={14} onClick={() => copyText(text)} />
-    {onAsk && <LinkButton size="sm" title="Your agent gets this chat and these words, or the part you select. Nothing is sent until you write." onClick={() => { const words = picked.current || pick(); picked.current = ""; onAsk(words || text); }}>Ask about this</LinkButton>}
-  </div>;
-}
+/** For a part of an answer there is Mini's own menu, which stands by any words that are selected. */
+const AnswerActs = ({ text, onAsk }: { text: string; onAsk: ((words: string) => void) | undefined }) => <div class="tc-answer">
+  <IconSwapButton class="sm" icon="copy" activeIcon="check" label="Copy" activeLabel="Copied" size={14} onClick={() => copyText(text)} />
+  {onAsk && <LinkButton size="sm" tone="muted" title="Starts a new chat with this chat and this answer in it. Nothing is sent until you write." onClick={() => onAsk(text)}>Ask about this</LinkButton>}
+</div>;
