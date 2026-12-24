@@ -56,6 +56,8 @@ export function chosenEvents(calendars: readonly Calendar[], o: { fromToday: boo
 
 /** The part of a room an import uses. */
 export interface ImportRoom {
+  /** "loading" until what it holds has been read. */
+  readonly status?: string;
   get(id: string): { value: ScheduleEvent; seq: number; pending?: boolean } | undefined;
   batch(ops: ({ op: "set"; id: string; value: ScheduleEvent; ifSeq?: number } | { op: "del"; id: string; ifSeq?: number })[]): Promise<void>;
 }

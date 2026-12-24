@@ -213,7 +213,7 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
         <div class="muted" style={{ padding: "var(--sp-2) var(--sp-25)", fontSize: "var(--fs-meta)" }}>{diff.complete === false ? "Partial diff: changes may exist beyond the displayed portion." : diff.isNew ? "An empty file." : "No changes to show."}</div>
       ) : (
         <div class="diff-scroll" role="region" tabIndex={0} aria-label={`Diff of ${name}`} style={{ overflowX: "auto", maxHeight: expanded ? "60vh" : undefined, overflowY: expanded ? "auto" : undefined }}>
-          <table class="diff-table" style={{ borderCollapse: "collapse", width: "100%", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", lineHeight: 1.5 }}>
+          <table class="diff-table" style={{ borderCollapse: "collapse", width: "100%", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", lineHeight: "var(--lh)" }}>
             <thead class="visually-hidden">
               <tr><th scope="col">Old line</th><th scope="col">New line</th><th scope="col">Change</th></tr>
             </thead>

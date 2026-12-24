@@ -3,6 +3,6 @@
 .sb-pick-fields { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); padding: 0 var(--sp-1); }
 .sb-pick-line { padding: 0 var(--sp-1); font-size: var(--fs-sm); color: var(--ink2); }
 .sb-pick-line.err { color: var(--danger-ink); }
-.sb-pick-zone { padding: 0 var(--sp-1); font-size: var(--fs-meta); color: var(--faint); }
+.sb-pick-zone { padding: 0 var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
 .sb-pick-acts { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-05) var(--sp-1) 0; }
 .sb-pick-acts .grow { flex: 1; }

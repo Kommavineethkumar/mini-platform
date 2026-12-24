@@ -391,7 +391,7 @@ function list(lines: string[], start: number, depth: number, key: number): { nod
 
 // ---------------------------------------------------------------- blocks
 
-const badge: JSX.CSSProperties = { fontFamily: "var(--mono)", fontSize: "var(--fs-micro)", letterSpacing: ".04em", textTransform: "uppercase", color: "var(--term-ink)", opacity: 0.75, pointerEvents: "none", userSelect: "none" };
+const badge: JSX.CSSProperties = { fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", color: "var(--term-ink)", opacity: 0.75, pointerEvents: "none", userSelect: "none" };
 
 /** Copies the table beside the pressed button as tab-separated text, as it is on screen now. */
 function copyTable(e: MouseEvent): Promise<boolean> | false {

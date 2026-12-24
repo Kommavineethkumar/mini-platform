@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.52.0",
+  "version": "0.53.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -21,8 +21,18 @@
       "title": "Schedule",
       "slots": [
         "full-page",
+        "pane",
+    {
+      "id": "meeting",
+      "title": "Meeting",
+      "slots": [
+        "sidebar-panel",
         "pane"
       ],
+      "default": "sidebar-panel",
+      "unlisted": true
+    }
+  ],
       "default": "full-page"
     }
   ],
@@ -1614,7 +1624,7 @@
       "key": "labsDuring",
       "type": "boolean",
       "title": "Labs: While a meeting is on",
-      "description": "While one of your meetings is on, its card in Up next also says which point it is at, about how many minutes each open point has, and what comes after it. Tick the point off, write down what came of it, or add a next step, without opening the event. In the last five minutes it says how many points are still open. Everyone on the schedule sees what is written, as they do in the event. Never for an Only me event or one longer than four hours. Off by default; also in Settings › Labs.",
+      "description": "While one of your meetings is on, its card in Up next also says which point it is at, about how many minutes each open point has, and what comes after it. Tick the point off, write down what came of it, or add a next step, without opening the event. In the last five minutes it says how many points are still open. Keep it beside opens the same card in the side panel, with what was written down and what you have ready, next to the call or the board. Everyone on the schedule sees what is written, as they do in the event. Never for an Only me event or one longer than four hours. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
