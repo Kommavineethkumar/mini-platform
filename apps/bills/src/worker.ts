@@ -7,6 +7,7 @@ import {
 } from "./core";
 import { currencyOf, guessCurrency, isCurrency } from "./currencies";
 import { addDays, compareDays, dateText, daysBetween, isDay, localDay, whenText } from "./days";
+import { type FileActions, fileActions } from "./fileActions";
 import { upcomingScreen, upcomingWidget } from "./glances";
 import { type Cash, plainMoney, toDecimal } from "./money";
 import { add, averageText, type BillOut, billOut, type BillPage, billPage, type CurrencyOut, currencyOut, type Decision, type MonthOut, type Overview, overview, paymentsWord, type Say, toComeText, year } from "./outlook";
@@ -17,7 +18,7 @@ interface Changed { bill: BillOut; message: string; undo: Undo }
 interface Which { id?: string; name?: string }
 interface UpcomingPayment { id: string; name: string; date: string; when: string; amount: number; estimated: boolean; waiting: boolean }
 
-export type Actions = {
+export type Actions = FileActions & {
   "bills.upcoming.v1": { input: { days?: number }; output: { today: string; until: string; summary: string; currency: string; total: number; estimated: boolean; payments: UpcomingPayment[]; decisions: Decision[] } };
   "bills.list.v1": { input: Record<string, never>; output: Overview & { summary: string } };
   "bills.bill.v1": { input: Which; output: { bill: BillOut } & BillPage };
@@ -224,6 +225,8 @@ export default defineWorker<Actions>({
     }
     throw elsewhere();
   },
+
+  ...fileActions({ readAll, values, swap, writeBook, newId, book: BOOK, bill: KEY }),
 
   async "bills.launcher.upcoming.v1"(_input, ctx) {
     const { bills, cash, decided } = await readAll(ctx);
