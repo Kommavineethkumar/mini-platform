@@ -93,7 +93,7 @@ const IS = {
   hot: has("urgent|high|late|overdue|problem|blocked|broken|critical|out of stock|dringend|hoch|überfällig|haute|en retard|urgente|alta|atrasado|acil|срочно|紧急|緊急|高"),
   wait: has("waiting|pending|on hold|paused|low|wartet|wartend|en attente|pendiente|en espera|in attesa|wacht|bekliyor|ожидание|待機|等待|保留"),
   hands: has("who|owner|assignee|assigned to|responsible|zuständig|bearbeiter|responsable|encargado|responsável|incaricato|verantwoordelijk|sorumlu|ответственный|担当|担当者|负责人|담당자"),
-  people: has("name|names|contact|person|by|customer|client|company|manager|driver|teacher|student|patient|tenant|guest|kunde|firma|fahrer|client|société|cliente|empresa|klant|müşteri|клиент|компания|ग्राहक|顧客|客户|고객"),
+  people: has("name|names|contact|person|supplier|vendor|employee|staff|lieferant|mitarbeiter|fournisseur|proveedor|fornecedor|fornitore|leverancier|tedarikçi|поставщик|供应商|仕入先|by|customer|client|company|manager|driver|teacher|student|patient|tenant|guest|kunde|firma|fahrer|client|société|cliente|empresa|klant|müşteri|клиент|компания|ग्राहक|顧客|客户|고객"),
   person: has("who|owner|assignee|assigned to|responsible|person|contact|by|company|client|customer|team|place|location|where|room|ort|firma|zuständig|responsable|lieu|société|empresa|lugar|cliente|verantwoordelijk|ответственный|担当|负责人"),
 } as const;
 

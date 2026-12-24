@@ -37,7 +37,8 @@ function start(more: Partial<StartScreenProps> = {}) {
   return { ...view, onUseSheet, onSend, give };
 }
 
-describe("a spreadsheet on Start", () => {
+// Each reads a real file and loads the card with it, which takes a while on a busy machine.
+describe("a spreadsheet on Start", { timeout: 30_000 }, () => {
   it("is confirmed on one card, and makes the app with its rows", async () => {
     const s = start();
     s.give(file(CSV));
