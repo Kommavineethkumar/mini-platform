@@ -14,6 +14,8 @@ export interface LiveFilm {
   frame: ShapeId;
   /** A card's or a step's id to its shape. */
   shapes: Record<string, ShapeId>;
+  /** The cables between them, in the order they were drawn. */
+  cables?: { from: string; to: string; shape: ShapeId }[];
   /** How the run stands, on a chat's own board. */
   now?: { at: number; now: RunNow };
 }

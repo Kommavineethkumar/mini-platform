@@ -1,0 +1,222 @@
+// Item discussions' rules: what a teammate's index entry may say, changes on top of each other, unread, order, marks, text.
+import { describe, expect, it } from "vitest";
+import type { Address, ChatMessage } from "@mini/types";
+import { discussionEntryId } from "@mini/types/itemDiscussion";
+import {
+  MARKS_MAX, applyChange, countLabel, entryValue, infoFor, keepInfos, listRows, markSeq, missedOps, parseEntry, parseMarks, patchIndex, unreadIn, withWords, type DiscussionEntry,
+} from "./itemDiscussionsLogic";
+import { continuesRun, handoverBody, linkParts, wireBody } from "./itemThreadLogic";
+
+const APP = "dev.mini.canvas", KEY = "board-1";
+const ID = discussionEntryId(APP, KEY);
+const value = { v: 1, app: APP, view: "main", key: KEY, title: "Launch plan", conversation: "cnv_1", count: 3, lastSeq: 3, lastAt: 100, lastBy: "usr_p", lastByName: "Priya" };
+const read = (over: Record<string, unknown> = {}, id = ID) => parseEntry({ id, value: { ...value, ...over }, seq: 7 });
+const kept = (over: Record<string, unknown> = {}): DiscussionEntry => { const e = read(over); if (!e) throw new Error("not a valid entry"); return e; };
+const entry = (over: Partial<DiscussionEntry> = {}): DiscussionEntry => ({ ...kept(), ...over });
+const base = { app: APP, view: "main", key: KEY, title: "Launch plan", conversation: "cnv_1" };
+const sara = { id: "usr_s", name: "Sara" }, priya = { id: "usr_p", name: "Priya" };
+
+describe("an index entry, written by a teammate", () => {
+  it("reads back what was written", () => {
+    const e = applyChange(applyChange(null, base, { kind: "hand", seq: 1, at: 50, by: sara, to: priya }), base, { kind: "resolve", at: 60, by: priya });
+    expect(parseEntry({ id: e.id, value: entryValue(e), seq: 0 })).toEqual(e);
+  });
+
+  it("carries the agent that handed it over, cleaned, and drops a name that is none", () => {
+    const e = applyChange(null, base, { kind: "hand", seq: 1, at: 50, by: sara, to: priya, via: "Claude" });
+    expect(parseEntry({ id: e.id, value: entryValue(e), seq: 0 })?.with?.via).toBe("Claude");
+    const raw = entryValue(e) as { with: Record<string, unknown> };
+    const via = (v: unknown) => parseEntry({ id: e.id, value: { ...raw, with: { ...raw.with, via: v } }, seq: 0 })?.with?.via;
+    expect([via("Cl\u202eaude\n"), via("x".repeat(200))?.length, via(3), via(" ")]).toEqual(["Claude", 80, undefined, undefined]);
+  });
+
+  it("is dropped when a part that matters is not usable", () => {
+    expect(read()).toMatchObject({ app: APP, key: KEY, title: "Launch plan", count: 3, seq: 7, last: priya });
+    const bad: Record<string, unknown>[] = [
+      { v: 2 }, { app: "a b" }, { app: 3 }, { key: "" }, { key: "x\u0000" }, { key: "k".repeat(121) }, { title: "" }, { title: 4 }, { conversation: "a/../b" }, { conversation: undefined },
+      { count: -1 }, { count: 1.5 }, { count: "3" }, { lastSeq: NaN }, { lastSeq: Infinity }, { lastSeq: 1e15 }, { lastAt: "now" }, { lastAt: -1 }, { lastAt: 1e300 }, { lastBy: "" }, { lastBy: {} },
+    ];
+    for (const b of bad) expect(read(b), JSON.stringify(b)).toBeNull();
+    for (const v of [null, 3, "x", [], [value]]) expect(parseEntry({ id: ID, value: v, seq: 1 })).toBeNull();
+  });
+
+  it("counts only under its own item's id", () => {
+    expect(read({}, "other")).toBeNull();
+    expect(read({ key: "board-2" })).toBeNull();
+  });
+
+  it("keeps the entry and drops an extra that is not usable", () => {
+    const e = kept({ view: "../x", resolved: { by: 3, at: 1 }, with: { to: "usr_p", by: "usr_s", at: "soon" }, count: 9 });
+    expect(e.view).toBeUndefined();
+    expect(e.resolved).toBeUndefined();
+    expect(e.with).toBeUndefined();
+    expect(e.count).toBe(3); // never more than there are
+  });
+
+  it("cleans names, and has a word for a missing one", () => {
+    expect(kept({ lastByName: "Pri\u202eya\n" }).last.name).toBe("Priya");
+    expect(kept({ lastByName: undefined }).last.name).toBe("A teammate");
+    expect(kept({ lastByName: "x".repeat(500) }).last.name).toHaveLength(80);
+  });
+});
+
+describe("a change on the newest entry", () => {
+  it("starts an entry with the first message", () => {
+    expect(applyChange(null, base, { kind: "said", seq: 1, at: 5, by: sara })).toMatchObject({ id: ID, count: 1, lastSeq: 1, lastAt: 5, last: sara, conversation: "cnv_1" });
+  });
+
+  it("keeps the later message when two are written at once", () => {
+    const later = applyChange(entry(), base, { kind: "said", seq: 5, at: 200, by: sara });
+    expect(later).toMatchObject({ count: 5, lastSeq: 5, lastAt: 200, last: sara });
+    expect(applyChange(later, base, { kind: "said", seq: 4, at: 150, by: priya })).toMatchObject({ count: 5, lastSeq: 5, last: sara });
+  });
+
+  it("leaves a resolved item resolved after a message, and opens it on Reopen or a hand-over", () => {
+    const done = applyChange(entry(), base, { kind: "resolve", at: 9, by: priya });
+    expect(done.resolved).toEqual({ by: priya, at: 9 });
+    expect(applyChange(done, base, { kind: "said", seq: 4, at: 10, by: sara }).resolved).toBeTruthy();
+    expect(applyChange(done, base, { kind: "reopen" }).resolved).toBeUndefined();
+    expect(applyChange(done, base, { kind: "hand", seq: 4, at: 10, by: sara, to: priya })).toMatchObject({ with: { to: priya, by: sara, at: 10 }, lastSeq: 4 });
+    expect(applyChange(done, base, { kind: "hand", seq: 4, at: 10, by: sara, to: priya }).resolved).toBeUndefined();
+  });
+
+  it("Done clears who it is with and nothing else", () => {
+    const held = applyChange(entry({ resolved: { by: priya, at: 1 } }), base, { kind: "done" });
+    expect(held.with).toBeUndefined();
+    expect(held.resolved).toBeTruthy();
+    expect(held.count).toBe(3);
+  });
+
+  it("goes back to what the Portal says when the entry claimed more, and takes the item's name now", () => {
+    expect(applyChange(entry({ lastSeq: 9999, count: 9999 }), { ...base, title: "New name" }, { kind: "heal", seq: 4, at: 7, by: sara })).toMatchObject({ count: 4, lastSeq: 4, title: "New name" });
+  });
+});
+
+describe("the index as it is read", () => {
+  const raw = (key: string, seq: number, over: Record<string, unknown> = {}) => ({ id: discussionEntryId(APP, key), value: { ...value, key, ...over }, seq, by: "usr_p", at: 1 });
+  const doc = (head: number, entries: ReturnType<typeof raw>[], o: { whole?: boolean; gone?: string[] } = {}) => ({ head, entries, gone: o.gone ?? [], whole: o.whole ?? false });
+  const keys = (m: ReadonlyMap<string, DiscussionEntry>) => [...m.values()].map((e) => `${e.key}@${e.seq}`).sort();
+
+  it("takes changes, never an older one, and lets go of what was deleted or is no longer readable", () => {
+    const one = patchIndex(new Map(), doc(2, [raw("a", 1), raw("b", 2)], { whole: true }));
+    expect(keys(one)).toEqual(["a@1", "b@2"]);
+    expect(keys(patchIndex(one, doc(3, [raw("a", 3)])))).toEqual(["a@3", "b@2"]);
+    expect(keys(patchIndex(one, doc(3, [raw("b", 1)])))).toEqual(["a@1", "b@2"]);
+    expect(keys(patchIndex(one, doc(3, [], { gone: [discussionEntryId(APP, "a")] })))).toEqual(["b@2"]);
+    expect(keys(patchIndex(one, doc(3, [raw("a", 3, { v: 2 })])))).toEqual(["b@2"]);
+  });
+
+  it("a whole read replaces what is known, but not what came after it was made", () => {
+    const now = patchIndex(new Map(), doc(9, [raw("old", 2), raw("live", 9)]));
+    expect(keys(patchIndex(now, doc(5, [raw("a", 5), raw("live", 4)], { whole: true })))).toEqual(["a@5", "live@9"]);
+  });
+
+  it("knows when an event's changes start too far on", () => {
+    expect(missedOps(4, doc(5, []), 1)).toBe(false);
+    expect(missedOps(4, doc(6, []), 1)).toBe(true);
+    expect(missedOps(4, doc(6, []), 2)).toBe(false);
+    expect(missedOps(9, doc(6, []), 1)).toBe(false);
+  });
+});
+
+describe("what is unread", () => {
+  it("is what came after my mark, and nothing when I wrote last", () => {
+    expect(unreadIn(entry(), 0, "usr_s")).toBe(3);
+    expect(unreadIn(entry(), 2, "usr_s")).toBe(1);
+    expect(unreadIn(entry(), 9, "usr_s")).toBe(0);
+    expect(unreadIn(entry(), 0, "usr_p")).toBe(0);
+  });
+
+  it("offers an item to who may write, and an existing discussion to who may only read", () => {
+    expect(infoFor(undefined, true, 0, "usr_s")).toEqual({ available: true, comments: 0, unread: 0, resolved: false });
+    expect(infoFor(undefined, false, 0, "usr_s").available).toBe(false);
+    expect(infoFor(entry(), false, 1, "usr_s")).toEqual({ available: true, comments: 3, unread: 2, resolved: false });
+  });
+
+  it("keeps the same map while nothing changed", () => {
+    const a = new Map([["x", infoFor(entry(), true, 0, "usr_s")]]);
+    expect(keepInfos(a, new Map([["x", infoFor(entry(), true, 0, "usr_s")]]))).toBe(a);
+    const b = new Map([["x", infoFor(entry(), true, 1, "usr_s")]]);
+    expect(keepInfos(a, b)).toBe(b);
+    expect(keepInfos(a, new Map())).toHaveProperty("size", 0);
+  });
+});
+
+describe("the list", () => {
+  it("puts what is with me first, then the newest, and splits resolved off", () => {
+    const old = entry({ id: "old", lastAt: 1, with: { to: sara, by: priya, at: 1 } });
+    const fresh = entry({ id: "fresh", lastAt: 9 }), mid = entry({ id: "mid", lastAt: 5, with: { to: priya, by: sara, at: 1 } });
+    const shut = entry({ id: "shut", lastAt: 99, resolved: { by: priya, at: 1 } });
+    expect(listRows([mid, shut, fresh, old], "open", "usr_s").map((e) => e.id)).toEqual(["old", "fresh", "mid"]);
+    expect(listRows([mid, shut, fresh, old], "resolved", "usr_s").map((e) => e.id)).toEqual(["shut"]);
+  });
+});
+
+describe("read marks on this computer", () => {
+  it("move forward only, and are kept per person", () => {
+    const a = markSeq({}, "acc|me", "c1", 3);
+    expect(a).toEqual({ "acc|me": { c1: 3 } });
+    expect(markSeq(a, "acc|me", "c1", 2)).toBe(a);
+    expect(markSeq(a, "acc|you", "c1", 1)).toEqual({ "acc|me": { c1: 3 }, "acc|you": { c1: 1 } });
+  });
+
+  it("keep the newest when there are too many", () => {
+    let all = {};
+    for (let i = 0; i <= MARKS_MAX; i++) all = markSeq(all, "w", `c${i}`, 1);
+    all = markSeq(all, "w", "c1", 2);
+    const kept = Object.keys((all as Record<string, object>).w);
+    expect(kept).toHaveLength(MARKS_MAX);
+    expect(kept).not.toContain("c0");
+    expect(kept.at(-1)).toBe("c1");
+  });
+
+  it("read back only what is a mark", () => {
+    expect(parseMarks({ w: { a: 1, b: "2", c: -1 }, x: 3 })).toEqual({ w: { a: 1 } });
+    for (const v of [null, [], "x"]) expect(parseMarks(v)).toEqual({});
+  });
+});
+
+describe("text", () => {
+  it("finds web addresses and nothing else", () => {
+    expect(linkParts("see https://a.example/x?y=1, or (http://b.example/z).")).toEqual([
+      { text: "see " }, { url: "https://a.example/x?y=1" }, { text: ", or (" }, { url: "http://b.example/z" }, { text: ")." },
+    ]);
+    for (const t of ["javascript:alert(1)", "file:///etc/passwd", "<b>x</b>", "https://", "https://user:pw@a.example"]) expect(linkParts(t), t).toEqual([{ text: t }]);
+    expect(linkParts("")).toEqual([]);
+    expect(linkParts("https://a.example/w_(x)")).toEqual([{ url: "https://a.example/w_(x)" }]);
+  });
+
+  it("sends a picked name as its address, and never guesses between two of one name", () => {
+    const p1 = { address: "user:p1" as Address, name: "Priya" }, p2 = { address: "user:p2" as Address, name: "Priya" }, pl = { address: "user:pl" as Address, name: "Priya Lal" };
+    expect(wireBody("  hey @Priya, and @Priya Lal ", [p1, pl, p1])).toBe("hey @{user:p1}, and @{user:pl}");
+    expect(wireBody("hey @Priya", [p1, p2])).toBe("hey @Priya");
+    expect(wireBody("mail me@Priya", [p1])).toBe("mail me@Priya");
+  });
+
+  it("words a hand-over, with and without a note", () => {
+    expect(handoverBody("usr_p", " the last slide ")).toBe("@{user:usr_p} over to you: the last slide");
+    expect(handoverBody("usr_p", " ")).toBe("@{user:usr_p} over to you.");
+    expect(withWords({ to: priya, by: sara, at: 1 }, "usr_x")).toBe("With Priya, from Sara");
+    expect(withWords({ to: priya, by: sara, at: 1 }, "usr_p")).toBe("With you, from Sara");
+    expect(withWords({ to: priya, by: sara, at: 1 }, "usr_s")).toBe("With Priya, from you");
+    expect(withWords({ to: priya, by: sara, at: 1, via: "Claude" }, "usr_p")).toBe("With you, from Sara via Claude");
+  });
+
+  it("names the count button", () => {
+    expect(countLabel({ available: true, comments: 3, unread: 1, resolved: false })).toBe("Discussion, 3 comments, 1 unread");
+    expect(countLabel({ available: true, comments: 1, unread: 0, resolved: true })).toBe("Discussion, 1 comment, resolved");
+  });
+
+  it("groups one person's messages within five minutes", () => {
+    const at = new Date(2026, 0, 5, 10).getTime();
+    const m = (from: string, t: number, o = {}) => ({ from, at: t, ...o }) as ChatMessage;
+    expect(continuesRun(m("user:a", at), m("user:a", at + 60_000))).toBe(true);
+    expect(continuesRun(m("user:a", at), m("user:b", at + 60_000))).toBe(false);
+    expect(continuesRun(m("user:a", at), m("user:a", at + 6 * 60_000))).toBe(false);
+    expect(continuesRun(m("user:a", at), m("user:a", at + 1, { subject: "handover" }))).toBe(false);
+    expect(continuesRun(undefined, m("user:a", at))).toBe(false);
+    // What her agent wrote does not run on from what she wrote, or its name would not show.
+    expect(continuesRun(m("user:a", at), m("user:a", at + 1, { via: "external:Claude" }))).toBe(false);
+    expect(continuesRun(m("user:a", at, { via: "external:Claude" }), m("user:a", at + 1, { via: "external:Claude" }))).toBe(true);
+  });
+});

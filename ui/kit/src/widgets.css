@@ -84,6 +84,9 @@
 .wg-solid .wv { --wv-ink: var(--wg-solid-ink); --wv-ink-2: var(--wg-solid-ink-2); --wv-hair: var(--wg-solid-hair); }
 /* Scrolls down only: a row's 6px hover bleed past the text must not add a sideways scrollbar under the list. */
 .wv-main { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; }
+/* A row's hover wash and focus ring reach 6px past its words (.wv-row). The parts that scroll are that much wider on both sides, so they do
+   not cut the wash square or take the sides off the ring; the words stay where they were. Every host pads its card by 6px or more. */
+.wg-body, .wv-main { margin-inline: calc(-1 * var(--sp-15)); padding-inline: var(--sp-15); }
 .wv .num, .wv-value, .wv-when, .wv-time, .wv-badge { font-variant-numeric: tabular-nums; }
 .wv-accent { color: var(--wg-accent-ink, var(--accent-text)); }
 
@@ -106,7 +109,7 @@ button.wv-row:hover { background: var(--hover); }
 button.wv-row:active:not(:disabled) { background-color: var(--press); }
 .wv-row:focus-visible, .wv-act:focus-visible, .wv-foot:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -2px; }
 .wv-bullet { width: 13px; height: 13px; flex: none; border-radius: var(--r-round); box-shadow: inset 0 0 0 1.4px color-mix(in srgb, var(--wv-ink-2) 80%, transparent); display: grid; place-items: center; color: #fff; }
-.wv-bullet[data-tint="ok"] { background: var(--ok); box-shadow: none; }
+.wv-bullet[data-tint="ok"] { background: var(--ok-fill); box-shadow: none; }
 .wv-bullet[data-tint="accent"] { box-shadow: inset 0 0 0 1.6px var(--wg-accent, var(--accent)); }
 .wv-bullet[data-tint="agent"] { box-shadow: inset 0 0 0 1.6px var(--agent); }
 .wv-bullet[data-tint="warn"] { box-shadow: inset 0 0 0 1.6px var(--warn-ink); }
@@ -123,7 +126,22 @@ button.wv-row:active:not(:disabled) { background-color: var(--press); }
 .wv-act:hover:not(:disabled) { background: var(--sel); }
 /* Rest is --fill2 and hover --sel (about the same strength as --press), so the press is a step past the fill, as the icon button's is. */
 .wv-act:active:not(:disabled) { background-color: color-mix(in srgb, var(--fill2), var(--ink) 14%); }
+.wv-act { display: inline-flex; align-items: center; gap: var(--sp-1); }
+/* The tick box of a row that can be finished in place: a ring at rest, the tick shows on hover and focus, filled while it works. */
+.wv-tick { position: relative; flex: none; width: 17px; height: 17px; padding: 0; border: 1.5px solid color-mix(in srgb, var(--wv-ink-2) 80%, transparent); border-radius: var(--r-round); display: grid; place-items: center; background: none; color: transparent; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+button.wv-tick::after { content: ""; position: absolute; inset: -5px; }
+button.wv-tick:hover, button.wv-tick:focus-visible { color: var(--ok-ink, var(--ok)); border-color: var(--ok); }
+button.wv-tick:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 2px; }
+button.wv-tick[data-busy], button.wv-tick:active { color: var(--raised); background: var(--ok); border-color: var(--ok); }
+.wv-acts { flex: none; display: flex; flex-direction: column; gap: var(--sp-15); margin-top: var(--sp-15); min-width: 0; }
+.wv-acts-row { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.wv-add { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; min-height: 30px; padding: 0 var(--sp-1) 0 var(--sp-2); border-radius: var(--r-pill); background: var(--fill2); color: var(--wv-ink-2); }
+.wv-add:focus-within { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -1px; }
+.wv-add input { flex: 1; min-width: 0; min-height: 26px; padding: 0; border: 0; outline: 0; background: none; color: var(--wv-ink); font: inherit; font-size: var(--fs-sm); }
+.wv-add input::placeholder { color: var(--wv-ink-2); opacity: 1; }
 .wv-act-t { flex: none; font-size: calc(11.5px * var(--text-scale, 1)); color: var(--wv-ink-2); }
+/* An app names its own action: a long name keeps to half the row, so the title beside it is still read. */
+.wv-li > :is(.wv-act, .wv-act-t) { max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wv-agenda .wv-row { align-items: flex-start; min-height: 38px; padding-top: var(--sp-15); padding-bottom: var(--sp-15); }
 .wv-agenda .wv-ic { margin-top: 1px; }
 
@@ -155,6 +173,8 @@ button.wv-row:active:not(:disabled) { background-color: var(--press); }
 .wg[data-wsize="l"] .wv-sum .wv-ring-c, .wg[data-wsize="xl"] .wv-sum .wv-ring-c { font-size: var(--fs-head); }
 .wv-progress:not(.wv) { flex: 1; display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
 .wv-ptext { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+/* Beside the ring of a small card the words are all there is to read, so they wrap instead of being cut. */
+.wv-s .wv-ptext .wv-cap { white-space: normal; }
 .wv-pval { font-size: var(--fs-head); font-weight: var(--fw-bold); letter-spacing: -.02em; }
 .wv-of { font-size: calc(12.5px * var(--text-scale, 1)); font-weight: var(--fw-medium); color: var(--wv-ink-2); letter-spacing: 0; }
 .wv-pdetail { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; }
@@ -162,8 +182,12 @@ button.wv-row:active:not(:disabled) { background-color: var(--press); }
 .wv-pbig { font-size: calc(26px * var(--text-scale, 1)); font-weight: var(--fw-bold); letter-spacing: -.03em; line-height: 1.1; }
 
 .wv-empty { flex: 1; display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; color: var(--wv-ink-2); min-height: 0; }
+/* The whole widget when it is empty: one column, as wide as the card, so its box to type into does not run past the edge. */
+.wv.wv-empty { flex-wrap: nowrap; align-items: stretch; }
 .wv-empty-ic { width: 22px; height: 22px; border-radius: var(--r-round); display: grid; place-items: center; background: var(--fill2); color: var(--wv-ink-2); flex: none; }
 .wv-empty-t { flex: 1; min-width: 0; }
+/* In a small card the button goes under the words, instead of leaving them a word's width beside it. */
+.wv-empty > .wv-empty-t { flex-basis: calc(var(--sp-10) * 2.5); }
 .wv-foot { flex: none; margin-top: var(--sp-15); padding: var(--sp-15) 0 0; border: 0; border-top: .5px solid var(--wv-hair); background: none; width: 100%; display: flex; align-items: center; gap: var(--sp-1); font: inherit; font-size: calc(11.5px * var(--text-scale, 1)); color: var(--wv-ink-2); text-align: left; }
 button.wv-foot:hover { color: var(--wv-ink); }
 
@@ -243,3 +267,31 @@ button.wv-foot:hover { color: var(--wv-ink); }
 .wg[data-wsize="m"] .wg-hd, .wg[data-wsize="s"] .wg-hd { margin-bottom: var(--sp-15); }
 .wv-more { font-size: calc(11.5px * var(--text-scale, 1)); color: var(--wv-ink-2); padding: 5px 0 0; }
 .wv-more-li { border-bottom: 0; }
+.wg[data-wsize="m"] .wv-more { padding-top: 1px; }
+
+/* large: the glass pane is a band across the top (what it is, how many, the date), and the rows have the whole width under it */
+.wg[data-wlay="top"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+.wg[data-wlay="top"] .wg-glass { margin: var(--sp-2) var(--sp-2) 0; padding: var(--sp-2) var(--sp-3) var(--sp-25); }
+.wg[data-wlay="top"] .wg-solid { padding: var(--sp-25) var(--sp-5) var(--sp-3); background: linear-gradient(180deg, color-mix(in srgb, var(--wg-solid-pane) 0%, transparent) 0, var(--wg-solid-pane) 14px); }
+.wg[data-wlay="top"] .wg-tools { top: var(--sp-35); right: var(--sp-35); color: var(--wg-ink-3); }
+.wg[data-wlay="top"] .wv-sum { flex-direction: row; align-items: baseline; gap: var(--sp-2); margin-top: calc(-1 * var(--sp-15)); }
+.wg[data-wlay="top"] .wv-sum-progress:has(.wv-ring) { align-items: center; }
+.wg[data-wlay="top"] .wv-sum .wv-value { font-size: calc(var(--fs-lead) * 2); }
+.wg[data-wlay="top"] .wv-sum .wv-ring-c { font-size: var(--fs-meta); }
+.wg[data-wlay="top"] .wv-sum-head { flex: none; max-width: 100%; }
+.wg[data-wlay="top"] .wv-label { flex: 0 1 auto; min-width: 0; }
+.wg[data-wlay="top"] .wv-sum-meta { flex: none; margin: 0 0 0 auto; padding: 0; }
+.wv-pring { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-2); min-width: 0; min-height: 0; text-align: center; }
+.wg[data-wlay="top"] .wv-pring .wv-ring-c { font-size: calc(var(--fs-body) * 2); }
+
+/* How the rows share the room they have (widgetRoom.ts): a long title takes a second line, or many rows keep to one line each, the second
+   line's words at the end of the first. */
+.wv-list[data-rows] .wv-row { box-sizing: border-box; }
+.wv-list[data-rows="line"] .wv-row { min-height: 28px; padding-block: var(--sp-05); }
+.wv-list[data-rows="line"] .wv-t { flex-direction: row; align-items: baseline; gap: var(--sp-25); }
+.wv-list[data-rows="line"] .wv-title { flex: 0 1 auto; }
+.wv-list[data-rows="line"] :is(.wv-sub, .wv-when) { flex: 0 99 auto; min-width: calc(var(--sp-10) * 2); margin-left: auto; text-align: right; }
+.wv-list[data-rows="roomy"] .wv-title, .wv-s:not(:has(.wv-acts)) .wv-first .wv-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+.wv-foot-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wv-foot > :is(svg, .wv-foot-n) { flex: none; }
+.wv-foot-n { margin-left: auto; white-space: nowrap; }

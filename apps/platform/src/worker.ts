@@ -3,6 +3,8 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide, type LauncherChange, type LauncherSettings } from "@mini/types";
 import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen, shortenRequest, storeKey, storeValue, webRequest } from "./core";
 import { logAnswer, logPlan, type LogAsk } from "./commits";
+import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscussion, type TeamItems } from "./team";
+import { handOver, keepOnShelf, reply, takeOffShelf, type ItemInput } from "./teamWrite";
 
 type Empty = Record<string, never>;
 type Json = Record<string, unknown>;
@@ -31,7 +33,14 @@ export type Actions = {
   "platform.reminder.set.v1": { input: { id?: string; text: string; at?: string; every?: string; daily?: string; tzOffsetMinutes?: number }; output: Reminder };
   "platform.reminder.list.v1": { input: Empty; output: { reminders: Reminder[] } };
   "platform.reminder.remove.v1": { input: { id: string }; output: { removed: boolean } };
-  "platform.reminder.fire.v1": { input: { id: string }; output: { shown: boolean } };
+  "platform.reminder.fire.v1": { input: { id: string; due?: boolean }; output: { shown: boolean } };
+  "platform.team.items.v1": { input: { show?: string; limit?: number }; output: TeamItems };
+  "platform.team.discussion.read.v1": { input: Asked & { limit?: number; before?: number }; output: TeamDiscussion };
+  "platform.team.discussion.join.v1": { input: Asked; output: { joined: boolean } };
+  "platform.team.discussion.reply.v1": { input: ItemInput & { text: string; mention?: string[] }; output: { sent: true; seq: number; notReached?: string[]; note?: string } };
+  "platform.team.item.handover.v1": { input: ItemInput & { to: string; note?: string }; output: { to: string; told: boolean; note?: string } };
+  "platform.team.shelf.keep.v1": { input: ItemInput & { note?: string }; output: { kept: boolean; note?: string } };
+  "platform.team.shelf.remove.v1": { input: ItemInput; output: { removed: boolean } };
 };
 
 type Schedule = { id: string; action: string; describe?: string; nextAt?: number | null; input?: { id?: string } };
@@ -184,11 +193,31 @@ export default defineWorker<Actions>({
       await waitFor(ctx, id, words, at);
       return { shown: false };
     }
-    await ctx.cap("notify", "toast", { text: `Reminder: ${words}` });
-    if (at && timer) {
-      await ctx.cap("schedule", "remove", { id: scheduleId(id) });
-      await ctx.cap("storage.kv", "delete", { key: REMINDER_PREFIX + id });
+    // An open window counts a timer down to the second and says when it is over; it moves a reminder on only once its time has come.
+    const over = timer || (input.due === true && !!at && at <= Date.now() + 1_000);
+    if (input.due === true && !over) return { shown: false };
+    if (!at || !over) {
+      await ctx.cap("notify", "toast", { text: `Reminder: ${words}` });
+      return { shown: true };
     }
+    // Two windows and the timer can all come for it: the one that takes it off is the one that shows it.
+    const gone = await ctx.cap<{ removed?: boolean } | null>("schedule", "remove", { id: scheduleId(id) });
+    if (gone?.removed === false) return { shown: false };
+    try {
+      await ctx.cap("notify", "toast", { text: `Reminder: ${words}` });
+    } catch (e) {
+      await waitFor(ctx, id, words, Date.now());
+      throw e;
+    }
+    await ctx.cap("storage.kv", "delete", { key: REMINDER_PREFIX + id });
     return { shown: true };
   },
+
+  "platform.team.items.v1": (input, ctx) => listItems(ctx, input),
+  "platform.team.discussion.read.v1": (input, ctx) => readDiscussion(ctx, input),
+  "platform.team.discussion.join.v1": (input, ctx) => joinDiscussion(ctx, input),
+  "platform.team.discussion.reply.v1": (input, ctx) => reply(ctx, input),
+  "platform.team.item.handover.v1": (input, ctx) => handOver(ctx, input),
+  "platform.team.shelf.keep.v1": (input, ctx) => keepOnShelf(ctx, input),
+  "platform.team.shelf.remove.v1": (input, ctx) => takeOffShelf(ctx, input),
 });

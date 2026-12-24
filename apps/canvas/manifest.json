@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.canvas",
   "name": "Canvas",
-  "version": "0.9.0",
+  "version": "0.12.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a local workspace it stays on this device.",
   "icon": "icon.svg",
@@ -393,7 +393,7 @@
     {
       "id": "boards",
       "title": "Canvas",
-      "description": "How many shapes are on your canvas and when you last changed it. Names and text stay hidden when Mini is locked.",
+      "description": "Your boards, the one changed last first, each opening where you changed it. Names and text stay hidden when Mini is locked.",
       "action": "canvas.widget.boards.v1",
       "sizes": ["s", "m"],
       "defaultSize": "s",
@@ -405,12 +405,57 @@
         "kind": "list",
         "title": "Recent boards",
         "private": true,
-        "glance": { "text": "41 shapes", "icon": "lay1" },
+        "value": 3,
+        "subtitle": "boards",
+        "glance": {
+          "text": "49 shapes",
+          "icon": "lay1"
+        },
         "items": [
-          { "id": "personal-0", "title": "Personal canvas", "subtitle": "28 shapes · 3 frames", "time": 1700000000000, "icon": "lay1", "private": true, "open": { "app": "dev.mini.canvas", "view": "main" } },
-          { "id": "workspace-1", "title": "Team canvas", "subtitle": "13 shapes · 1 frame", "time": 1699990000000, "icon": "lay1", "private": true, "open": { "app": "dev.mini.canvas", "view": "main" } }
+          {
+            "id": "canvas.copy.a",
+            "title": "Kitchen plan",
+            "subtitle": "8 shapes",
+            "time": 1700000000000,
+            "icon": "lay1",
+            "private": true,
+            "open": {
+              "app": "dev.mini.canvas",
+              "view": "main"
+            }
+          },
+          {
+            "id": "personal-0",
+            "title": "Personal canvas",
+            "subtitle": "28 shapes · 3 frames",
+            "time": 1699991000000,
+            "icon": "lay1",
+            "private": true,
+            "open": {
+              "app": "dev.mini.canvas",
+              "view": "main"
+            }
+          },
+          {
+            "id": "canvas.copy.b",
+            "title": "Workshop, second try",
+            "subtitle": "13 shapes · 1 frame",
+            "time": 1699810000000,
+            "icon": "lay1",
+            "private": true,
+            "open": {
+              "app": "dev.mini.canvas",
+              "view": "main"
+            }
+          }
         ],
-        "footer": { "text": "Open Canvas", "open": { "app": "dev.mini.canvas", "view": "main" } }
+        "footer": {
+          "text": "Open Canvas",
+          "open": {
+            "app": "dev.mini.canvas",
+            "view": "main"
+          }
+        }
       }
     }
   ],
@@ -566,7 +611,7 @@
       "key": "labsLineUp",
       "type": "boolean",
       "title": "Labs: Line up",
-      "description": "Tidy a loose selection into a neat grid in one step: select notes or shapes and choose Line up in the Arrange menu or press Alt+G. The note that follows switches to colour columns or, while a dot vote's votes are shown, most dots first, and Put back returns them. Each is one undo step. Off by default; also in Settings › Labs.",
+      "description": "After you tidy up a selection (Tidy up in the Arrange menu, or Alt+G), a small note switches it to colour columns or, while a dot vote's votes are shown, most dots first, and Put back returns everything. Each is one undo step. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -607,9 +652,9 @@
     {
       "key": "labsGaps",
       "type": "boolean",
-      "title": "Labs: Even gaps",
-      "description": "While you move a shape among others in a row or a column, it also snaps where the space beside it matches a space already there: halfway between two neighbours, or one more step along an evenly spaced row. The equal spaces are marked with their size while you hold it. Off by default; also in Settings › Labs.",
-      "default": false
+      "title": "Distances while moving",
+      "description": "While you move a shape, see how far it is from the nearest shapes. In a row or a column it also settles where the spaces are equal, and marks them. Also in Settings › Labs, as Even gaps.",
+      "default": true
     },
     {
       "key": "labsTallies",

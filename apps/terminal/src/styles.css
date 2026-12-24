@@ -5,6 +5,9 @@ body { overflow: hidden; }
 
 /* Restraint-first terminal chrome: flat 34px bar, edge-to-edge --term-bg viewport, quiet session list. */
 .term {
+  /* The bar of tabs and the heads beside it: 34 px and the line, an even height, so a 24 px tab and a 26 px button start on a whole
+     pixel. One number for all of them, so their lines meet for a finger too. */
+  --bar-h: max(35px, calc(var(--icon-hit) + 9px));
   display: flex;
   height: 100%;
   min-width: 0;
@@ -17,8 +20,7 @@ body { overflow: hidden; }
   flex: none;
   display: flex;
   align-items: center;
-  /* 34 px and the line: an even height, so a 24 px tab and a 26 px button start on a whole pixel, and the Sessions head's line meets this one. */
-  height: max(35px, calc(var(--icon-hit) + 9px));
+  height: var(--bar-h);
   background: var(--side);
   border-bottom: 1px solid var(--hair);
 }
@@ -115,7 +117,7 @@ body { overflow: hidden; }
   background: var(--side);
 }
 .term .side .head {
-  height: 35px;
+  height: var(--bar-h);
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -160,6 +162,8 @@ body { overflow: hidden; }
 .term .srow[aria-current="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .term .srow .t { flex: 1; min-width: 0; }
 .term .srow .t b { display: flex; gap: var(--sp-15); font-weight: var(--fw-medium); font-size: calc(12.5px * var(--text-scale)); font-family: var(--mono); color: var(--ink); white-space: nowrap; }
+.term .srow .tdup { color: var(--muted); font-variant-numeric: tabular-nums; } /* quiet, as on the tab */
+.term .srow[aria-current="true"] .tdup { color: var(--ink2); }
 .term .srow .sname { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .term .srow .t > span { display: block; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -179,6 +183,9 @@ body { overflow: hidden; }
 .term .overlay[data-ended-pane] { padding: var(--sp-2); overflow: auto; align-items: safe center; }
 .term .overlay[data-ended-pane] > .mini-empty-panel { padding-inline: var(--sp-2); }
 /* The folder a new session opens in: its own line, in the terminal's letters, never broken at the middle of a name if it can be helped. */
+/* What was run there last, set as the folder above it is: a long command is cut, and whole in the title. */
+.term .endrun { display: block; margin-top: var(--sp-2); }
+.term .endrun-cmd { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--fs-sm)/var(--lh) var(--mono); color: var(--ink2); }
 .term .endcwd { display: block; font: var(--fs-sm)/var(--lh) var(--mono); color: var(--ink2); overflow-wrap: anywhere; }
 /* No room beside the words in a narrow view: the banner's button goes under them. */
 @media (max-width: 480px) {
@@ -218,17 +225,17 @@ body { overflow: hidden; }
   background: var(--c-pop-c, var(--pop));
   box-shadow: var(--c-pop-sh, var(--pop-shadow));
 }
-.term .findbar .findq { width: 180px; min-width: 40px; flex: 1 1 96px; height: 26px; border-radius: var(--c-field-r, var(--r-sm)); font-size: calc(12.5px * var(--text-scale)); }
+.term .findbar .findq { width: 180px; min-width: 40px; flex: 1 1 96px; height: max(26px, var(--hit-sm)); border-radius: var(--c-field-r, var(--r-sm)); font-size: calc(12.5px * var(--text-scale)); }
 .term .findbar .findfield { position: relative; display: flex; align-items: center; width: calc(var(--sp-12) * 4); flex: 1 1 calc(var(--sp-12) * 2); min-width: var(--sp-10); }
 .term .findbar .findfield .findq { flex: 1 1 auto; width: auto; min-width: 0; border-radius: var(--r-pill); padding-inline: calc(var(--sp-6) + var(--sp-1)) calc(var(--sp-10) + var(--sp-1)); }
 .term .findbar .findicon { position: absolute; inset-inline-start: var(--sp-25); display: inline-flex; color: var(--muted); pointer-events: none; }
 .term .findbar .findkey { position: absolute; inset-inline-end: var(--sp-15); display: inline-flex; pointer-events: none; }
 .term .findbar .findn { min-width: 56px; text-align: right; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .term .findbar .findn[data-empty="true"] { color: var(--danger-ink, var(--muted)); }
-.term .findbar .fbtn { min-height: 24px; min-width: 24px; padding: 0 5px; border-radius: var(--c-btn-r, 5px); border: 0; background: transparent; color: var(--muted); font: 600 calc(11.5px * var(--text-scale)) var(--mono); cursor: pointer; }
+.term .findbar .fbtn { min-height: var(--hit-sm); min-width: var(--hit-sm); padding: 0 5px; border-radius: var(--c-btn-r, 5px); border: 0; background: transparent; color: var(--muted); font: 600 calc(11.5px * var(--text-scale)) var(--mono); cursor: pointer; }
 .term .findbar .fbtn:hover { background: var(--hover); }
 .term .findbar .fbtn[aria-pressed="true"] { background: var(--sel); color: var(--ink); }
-.term .findbar .ib { width: 24px; height: 24px; min-width: 24px; min-height: 24px; border-radius: var(--c-btn-r, 5px); }
+.term .findbar .ib { width: var(--hit-sm); height: var(--hit-sm); min-width: var(--hit-sm); min-height: var(--hit-sm); border-radius: var(--c-btn-r, 5px); }
 
 /* Command history */
 .term .histpick { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 4; width: min(520px, calc(100% - 16px)); max-height: calc(100% - 16px); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--sheet)); border: 1px solid var(--hair); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
@@ -274,7 +281,7 @@ body { overflow: hidden; }
 /* ---- tabs (always shown), split panes, broadcast, shell-integration marks */
 .term .tabs .tab { cursor: default; user-select: none; padding: 0 var(--sp-1) 0 9px; max-width: calc(220px * var(--text-scale)); }
 .term .tabs .tab .tlabel { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.term .tabs .tab .tcount { font: 500 var(--fs-micro)/1 var(--mono); color: var(--faint); padding: var(--sp-05) var(--sp-1); border-radius: var(--c-badge-r, var(--r-xs)); background: var(--c-badge-c, var(--fill2)); }
+.term .tabs .tab .tcount { font: 500 var(--fs-micro)/1 var(--mono); color: var(--muted); padding: var(--sp-05) var(--sp-1); border-radius: var(--c-badge-r, var(--r-xs)); background: var(--c-badge-c, var(--fill2)); }
 .term .tabs .tab .tclose { display: inline-flex; align-items: center; justify-content: center; width: var(--hit-sm); height: var(--hit-sm); border: 0; border-radius: var(--c-btn-r, var(--r-xs)); background: transparent; color: var(--faint); cursor: pointer; opacity: 0; padding: 0; }
 .term .tabs .tab:is(:hover, :focus-within) .tclose, .term .tabs .tab[aria-selected="true"] .tclose { opacity: 1; }
 .term .tabs .tab .tclose:focus-visible { opacity: 1; outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -340,6 +347,10 @@ body { overflow: hidden; }
 .term .snippick .snipname > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .term .snippick .snipmore { flex: none; font-weight: var(--fw-regular); font-size: var(--fs-meta); color: var(--muted); }
 .term .snippick .sniprow .cmd { grid-area: cmd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Commands from the history, offered under the saved ones. */
+.term .snippick .snipoffers { display: grid; flex: none; }
+.term .snippick .snipoffer { width: 100%; border: 0; background: transparent; color: var(--muted); font: inherit; text-align: start; min-height: 28px; }
+.term .snippick .snipoffer:hover { background: var(--hover); color: var(--ink); }
 .term .snippick .snipedit { grid-area: edit; display: inline-flex; gap: var(--sp-15); opacity: 0; }
 .term .snippick .sniprow:hover .snipedit, .term .snippick .sniprow[aria-selected="true"] .snipedit { opacity: 1; }
 .term .snippick .sniprow:focus-within .snipedit { opacity: 1; }
@@ -349,6 +360,9 @@ body { overflow: hidden; }
 .term .snipform > :is(.histn, .histfoot) { padding-inline: 0; } /* one left edge with the labels and fields */
 .term .snipform > .histfoot { display: block; } /* a sentence: as a flex row it broke after the {{name}} */
 .term .snipacts { display: flex; justify-content: flex-end; gap: var(--sp-2); }
+/* A dialog spaces its own parts; the browser's margins on a paragraph came on top. */
+.term .mini-dialog .db > p { margin: 0; }
+.term .mini-dialog .db > p[role="alert"] { color: var(--danger-ink); } /* as in Set-ups: it did not work */
 .pform { display: flex; flex-direction: column; gap: var(--sp-25); }
 .pform .pfield { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
 .pform .inp { font-family: var(--mono); font-size: calc(12.5px * var(--text-scale)); }
@@ -422,6 +436,7 @@ body { overflow: hidden; }
   display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25);
   border: 1px solid var(--hair2); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); color: var(--ink); pointer-events: none; /* dashed is the pane that would change; the words sit on a plain card */
 }
+:root[data-material="liquid"] .term .bar-dry { background: var(--pop); } /* --raised is clear there, and what is under the strip read through its words */
 .term .bar-dry-cap { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
 .term .bar-dry-tag { flex: none; padding: var(--sp-05) var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .term .bar-dry-pane .bar-dry-tag { padding: var(--sp-1) var(--sp-25); background: linear-gradient(color-mix(in srgb, var(--accent) 16%, transparent), color-mix(in srgb, var(--accent) 16%, transparent)), var(--term-bg); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); }
@@ -474,7 +489,7 @@ body { overflow: hidden; }
 
 /* Chat view: the pane's agent session as a conversation. Warm paper surface, one centred column, a rounded composer. */
 .term .viewswitch { display: inline-flex; margin-right: var(--sp-1); padding: var(--sp-05); gap: var(--sp-05); border-radius: var(--r-pill); background: var(--fill2); }
-.term .viewswitch button { border: 0; border-radius: var(--r-pill); padding: var(--sp-05) var(--sp-25); background: transparent; color: var(--muted); font: var(--fw-medium) var(--fs-sm)/1.5 var(--sans); cursor: pointer; transition: color var(--dur-fast) var(--ease); } /* a family, not `inherit`: with it the whole line was dropped, and the words stood at the page's size */
+.term .viewswitch button { min-height: calc(var(--seg-h) - var(--sp-1)); /* taller for a finger, inside the bar */ border: 0; border-radius: var(--r-pill); padding: var(--sp-05) var(--sp-25); background: transparent; color: var(--muted); font: var(--fw-medium) var(--fs-sm)/1.5 var(--sans); cursor: pointer; transition: color var(--dur-fast) var(--ease); } /* a family, not `inherit`: with it the whole line was dropped, and the words stood at the page's size */
 .term .viewswitch button:hover { color: var(--ink); }
 .term .viewswitch button[aria-pressed="true"] { background: var(--pill); color: var(--ink); box-shadow: var(--pill-shadow); }
 .term .viewswitch button:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 1px; }

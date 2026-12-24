@@ -7,6 +7,7 @@ import * as api from "../portal";
 import { toPortalError } from "../host";
 import { Async, EmptyState, MoreMenu, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
+import { useSharedProject } from "../sharedProject";
 import {
   HEALTH, HEALTH_FROM_LABEL, HEALTH_KIND, HEALTH_LABEL, PROJECT_STATUSES, STATUS_KIND, STATUS_LABEL, canDeleteUpdate, canEditProject, canPostUpdate, dueText, isClosed,
   isBotTask, isHealth, isOverdue, milestoneErrors, milestoneOverdue, milestonePct, projectPatch, sortMilestones, updateErrors, UPDATE_MAX_BODY, type ProjectRow,
@@ -47,6 +48,7 @@ export function ProjectSheet(props: ProjectSheetProps) {
 function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose, onChanged }: ProjectSheetProps) {
   const s = useSession();
   const isProject = row.kind === "project" && !!row.projectId;
+  useSharedProject(row, s);
   const [tab, setTab] = useState<Tab>(isProject ? tabFrom(initialTab) ?? "home" : "overview");
   const [editing, setEditing] = useState(false);
   const [exporting, setExporting] = useState(false);

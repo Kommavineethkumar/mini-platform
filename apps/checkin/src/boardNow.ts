@@ -1,5 +1,4 @@
-// How the project's Board stands right now, for the two places in Check-ins that say so: "Waiting for you" (waitingForYou.ts) and
-// the line beside a blocker's task (TaskStanding.tsx). One reading of the Board answers both. It is read when the page opens,
+// How the project's Board stands right now, for the line beside a blocker's task (TaskStanding.tsx). It is read when the page opens,
 // when the person comes back to it (at most once in a while), and once more for a task the last reading did not have yet.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";

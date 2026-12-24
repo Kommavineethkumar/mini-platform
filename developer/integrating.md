@@ -129,6 +129,14 @@ async "captour.receive.v1"(input, ctx) {
 
 The host already checks `data` against the shape of the standard intents (`create.note` needs a non-empty `text`, `share.url` an absolute URL that is not `javascript:`), and refuses anything over 3 MB. Your own intents only need to be an object, so check the rest yourself.
 
+When an action makes something the person may want to see, say which view shows it. After the send, Mini says "Sent to Notes" with an **Open** that opens it:
+
+```json
+{ "intent": "create.note", "title": "New note", "action": "notes.create.v1", "result": { "view": "main", "params": { "noteId": "$.id" } } }
+```
+
+`result.params` values are written like `map`'s, but read from your action's **output**. If a value is missing there, no Open is offered. The app that sent it is not told.
+
 ### Standard intents
 
 | Intent | `data` |
@@ -139,7 +147,25 @@ The host already checks `data` against the shape of the standard intents (`creat
 | `open.url` | `{url}` |
 | `create.note` | `{text, title?}` |
 | `create.task` | `{title, notes?, due?}` |
+| `create.event` | `{title, notes?, start?, end?, url?}` (`start` and `end`: unix ms or a local ISO string such as `2026-12-28T10:00`; `url` is http or https) |
 | `ask.agent` | `{prompt, attachments?: [{kind, title, text?, url?}]}` |
+
+### The way back
+
+`share.text`, `share.url`, `create.note`, `create.task`, `create.event`, `ask.agent` and `focus.start` may also carry `back: {view, params}`: the view params that open the thing again in **your** app. Keep it to ids (at most 4 KB of JSON), never content.
+
+```ts
+await mini.intents.send({ intent: "create.event", data: { title: note.title, back: { view: "main", params: { noteId: note.id } } } });
+```
+
+When you receive one, read it with `parseIntentBack` and open it only in the app Mini named as the sender (`from`), never one named in the data. Say where the thing came from, and let the person go back to it (`openView` needs `shell.views`):
+
+```ts
+const back = parseIntentBack(data.back);
+if (from && back) mini.ui.openView({ app: from, view: back.view, params: back.params });
+```
+
+An older app may send none, so the thing must stand on its own without it.
 
 Your own intents use a vendor prefix: `acme.invoice.create`. The chooser lists handlers installed in the current context.
 
@@ -199,7 +225,7 @@ export function todayWidget(todayMl: number, yesterdayMl: number, goalMl: number
 | `title?` | `string` | Card title. Defaults to the widget's title. |
 | `subtitle?` | `string` | A short line under the title. |
 | `updatedAt?` | `number` | When the data was computed, in milliseconds since the epoch. |
-| `value?` | `string \| number` | metric. On a chart, `value` is the figure above it, like a week's total; without one it is the newest point. |
+| `value?` | `string \| number` | metric. On a chart, `value` is the figure above it, like a week's total; without one it is the newest point. On a list, the whole count when `items` holds only the first rows ("+14 more"). |
 | `unit?` | `string` | Unit shown next to a metric value, such as `ml`. |
 | `delta?` | `{ value: number; good?: boolean; }` | Change against a previous value; `good` says whether up is good news. |
 | `caption?` | `string` | A line under a metric. |
@@ -212,6 +238,8 @@ export function todayWidget(todayMl: number, yesterdayMl: number, goalMl: number
 | `progress?` | `{ value: number; max: number; label?: string; }` | Progress bar: `value` of `max`, with an optional `label`. |
 | `footer?` | `{ text: string; open?: WidgetOpen; }` | A line at the bottom; with `open` it is a link to a view. |
 | `empty?` | `{ text: string; action?: WidgetAction; }` | The text (and optional button) of an `empty` card. |
+| `actions?` | `WidgetAction[]` | Buttons for the widget as a whole, any kind, at most three: "Pause", "Lock now". The first is also offered in the menu bar. |
+| `add?` | `WidgetAdd` | A box to type one line into, any kind. |
 | `private?` | `boolean` | `true`: the title, value, rows, series and text of the widget are redacted as a whole. `false`: they may show (AK9). |
 | `glance?` | `{ text?: string; icon?: string; tint?: WidgetTint; }` | What the island, the top bar and a locked or shared screen show: an icon, a tint and at most 24 characters. Required in practice for `secret` widgets (AK9). |
 <!-- sdk:end -->

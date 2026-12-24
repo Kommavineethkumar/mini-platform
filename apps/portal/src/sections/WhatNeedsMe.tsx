@@ -1,7 +1,7 @@
 import { Button, Pill } from "@mini/kit";
-import type { NeedDue, NeedItem } from "../whatNeedsMe";
+import type { NeedDue, NeedItem, UnreadMessages } from "../whatNeedsMe";
 import { talkWords } from "../unreadTalk";
-import { fmtTime } from "../util";
+import { fmtTime, plural } from "../util";
 
 // The rows of Home's "Needs you" list that are not inbox notices (those are drawn by CollaborationInbox, which owns
 // their read state): the approvals line, a task that is due, the due date on any row, and the one empty state.
@@ -23,6 +23,20 @@ export function ApprovalsRow({ count, onOpen }: { count: number; onOpen?: (() =>
         <span class="pt-need-due">Someone is waiting for an approver to decide.</span>
       </div>
       {onOpen && <Button size="sm" onClick={onOpen}>Open approvals</Button>}
+    </li>
+  );
+}
+
+/** Messages nobody has read yet, as one line: which ones is what Messages is for. */
+export function UnreadRow({ unread, onOpen }: { unread: UnreadMessages; onOpen: () => void }) {
+  return (
+    <li class="portal-row pt-need" data-need="unread">
+      <Pill kind="neutral">Messages</Pill>
+      <div class="pt-need-body">
+        <b>{plural(unread.count, "unread message")}</b>
+        <span class="pt-need-due">In {plural(unread.conversations, "conversation")}.</span>
+      </div>
+      <Button size="sm" onClick={onOpen}>Open messages</Button>
     </li>
   );
 }

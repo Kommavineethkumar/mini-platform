@@ -11,6 +11,7 @@ import { blockedByServer } from "./triage";
 import { isDay, shortDay } from "./plan";
 import { SinceLine } from "./SinceYou";
 import { NewMark } from "./NewComments";
+import { StepsBadge } from "./StepsBadge";
 import { PickBox } from "./SelectBar";
 import type { Several } from "./SelectBar";
 
@@ -98,6 +99,7 @@ export function TableView(p: {
                   <span class="tv-tags">
                     <BlockedPill task={t} />
                     <RiskPills task={t} personal={p.personal} />
+                    <StepsBadge task={t} />
                     {labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}
                     <NewMark taskId={t.id} alone />
                   </span>

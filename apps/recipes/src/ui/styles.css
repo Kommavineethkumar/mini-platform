@@ -12,19 +12,27 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-tab { display: flex; flex-direction: column; gap: var(--sp-35); min-width: 0; }
 .rc-head { display: flex; align-items: center; gap: var(--sp-25); }
 .rc-head .grow { flex: 1; }
-.rc-bar { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; }
-.rc-bar .grow { flex: 1; }
+.rc-bar { display: flex; align-items: center; min-width: 0; }
 
-.rc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: var(--sp-3); }
-.rc.compact .rc-grid { grid-template-columns: 1fr; }
+/* The gallery (ui/Gallery.tsx): a heading and small cards for each chore. */
+.rc-gal { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--sp-5) var(--sp-2); min-width: 0; }
+.rc.compact .rc-gal { grid-template-columns: minmax(0, 1fr); }
+/* A chore with one recipe takes one place, so two of them share a line. */
+.rc-sec:not([data-one]) { grid-column: 1 / -1; }
+.rc-sec { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.rc-sec-h { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); padding: 0 var(--sp-05); }
+.rc-sec-h h2 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh); color: var(--ink2); }
+.rc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--sp-2); }
+.rc.compact .rc-grid { grid-template-columns: minmax(0, 1fr); }
+.rc:not(.compact) .rc-sec.start .rc-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 .rc-card {
   position: relative;
-  padding: var(--sp-35) var(--sp-4) var(--sp-3);
+  min-width: 0;
+  padding: var(--sp-25) var(--sp-3);
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
-  min-height: 148px;
+  gap: var(--sp-05);
   cursor: pointer;
   text-align: left;
   background: var(--raised);
@@ -37,11 +45,17 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 }
 .rc-card:hover { background: var(--raised2); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair2)); }
 .rc-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.rc-card .top { display: flex; align-items: center; gap: var(--sp-15); }
-.rc-card .title { font-weight: var(--fw-semibold); font-size: calc(13.5px * var(--text-scale)); letter-spacing: -.01em; color: var(--ink); }
-.rc-card .desc { color: var(--muted); font-size: calc(12.5px * var(--text-scale)); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.rc-card .meta { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); align-items: center; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); margin-top: auto; font-variant-numeric: tabular-nums; }
+.rc-card .top { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+.rc-card .title { flex: 1; min-width: 0; font-weight: var(--fw-semibold); font-size: var(--fs-body); letter-spacing: -.01em; color: var(--ink); overflow-wrap: anywhere; }
+.rc-card .desc { color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-sec.start .desc { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; white-space: normal; }
+.rc-card .meta { display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); align-items: center; font-size: var(--fs-meta); color: var(--muted); margin-top: auto; font-variant-numeric: tabular-nums; }
+.rc-card .meta:empty { display: none; }
 .rc-card .meta span { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.rc-card .meta .itself { color: var(--ink2); }
+.rc-card .meta .open { margin-left: auto; color: var(--ink2); font-weight: var(--fw-medium); }
+/* The words under the title say which app is missing. */
+.rc-card .missing[title] { outline: 0; }
 
 .rc-tiles { display: inline-flex; gap: var(--sp-1); align-items: center; }
 .rc-tile {
@@ -69,7 +83,6 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   /* --muted on --fill2 is 4.08:1 in Tint dark; --ink2 keeps the kind label at AA in every pack. */
   color: var(--ink2);
 }
-.rc-kind.routine { background: var(--agent-wash); color: var(--agent-ink); box-shadow: none; }
 
 .rc-list { display: flex; flex-direction: column; gap: var(--sp-2); }
 .rc-list > .card, .rc-list > * { border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); border: 0; background: var(--c-card-c, var(--raised)); }
@@ -261,8 +274,13 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 @media (max-width: 640px) {
   .rc-row { flex-wrap: wrap; gap: var(--sp-2); }
   .rc-row .rc-row-open { flex-basis: calc(100% - 50px); }
+  .rc-row .s { gap: 0 var(--sp-25); }
+  /* More stays beside the name. Pause and Run now are in it, and have a line of their own while the row is open. */
+  .rc-row > .mini-ib { order: 1; }
+  .rc-row > :not(.rc-row-open, .mini-ib) { order: 2; }
+  .rc-row .rc-row-acts { padding-left: calc(var(--icon-hit) + var(--sp-3)); }
+  .rc-row:not(.open, .busy) .rc-row-acts { display: none; }
   .rc-edit-row { grid-template-columns: 1fr 1fr; }
-  .rc-card .meta { flex-wrap: wrap; }
 }
 
 @media (prefers-reduced-motion: reduce) { .rc-card, .rc-day, .rc-side .item { transition: none; } }
@@ -276,7 +294,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-fail { margin: 0 var(--sp-35) var(--sp-3) 50px; /* style-ok: lines up with .rc-hist under the row's chevron */ padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
 .rc-fail-t { font-weight: var(--fw-semibold); }
 .rc-fail-why { overflow-wrap: anywhere; }
-.rc-fail-acts { display: flex; gap: var(--sp-2); margin-top: var(--sp-1); }
+.rc-fail-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-1); }
 
 /* Recently deleted, from More: what can be put back, one row each. */
 .rd { margin: 0; padding: 0; list-style: none; }
@@ -307,7 +325,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-skip-day { padding-left: var(--sp-6); }
 
 /* The event trigger picker: app events grouped by app, with a search (flow AGT-67). */
-.rc-evt, .rc-evt-app { border: 0; margin: 0; padding: 0; min-width: 0; }
+.rc-evt { border: 0; margin: 0; padding: 0; min-width: 0; }
 .rc-evt { display: flex; flex-direction: column; gap: var(--sp-15); }
 .rc-evt-now { display: flex; align-items: center; gap: var(--sp-2); }
 .rc-evt-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -319,6 +337,9 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-evt-opt[aria-pressed="true"] { background: var(--sel-strong); box-shadow: inset 0 0 0 1.5px var(--ink2); font-weight: var(--fw-medium); } /* style-ok: the chosen row's edge */
 .rc-evt-opt code { overflow-wrap: anywhere; }
 .rc-evt-foot { display: flex; gap: var(--sp-2); }
+.rc-ev-in { display: flex; flex-direction: column; gap: var(--sp-15); }
+.rc-ev-in + .rc-ev-in { margin-top: var(--sp-2); }
+.rc-evt > legend { padding: 0; }
 
 /* The bar knows the pane: a dry run drawn while the command bar is open over Recipes (BarDryRun.tsx). Only drawn, never pressed. */
 .rc-card.dry-mark, .rc-row.dry-mark { outline: 2px dashed var(--accent); outline-offset: var(--sp-1); border-radius: var(--r-lg); }
@@ -401,13 +422,17 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 
 /* "Run a recipe on this" (ui/PickRecipe.tsx): one row a recipe. */
 .pk { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-2); }
-.pk-row { width: 100%; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-25) var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 var(--bw) var(--hair)); color: var(--ink); font: inherit; text-align: left; cursor: default; }
+.pk-row { width: 100%; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-25) var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--raised); box-shadow: var(--c-card-sh, 0 0 0 var(--bw) var(--hair)); color: var(--ink); font: inherit; text-align: left; cursor: default; }
 .pk-row:hover { background: var(--raised2); box-shadow: var(--c-card-sh, 0 0 0 var(--bw) var(--hair2)); }
 .pk-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .pk-row > svg { flex: none; color: var(--muted); }
 .pk-what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .pk-t { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .pk-d { color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Recipes that suit a schedule, where there is no routine yet (ui/RoutineOffers.tsx). */
+.rc-offers { width: 380px; max-width: 100%; display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); margin-top: var(--sp-2); }
+.rc-offers > .pk { width: 100%; }
 
 /* An input that holds a note or a folder (ui/ThingField.tsx): the field, and the list it opens. */
 .tf { display: flex; align-items: center; gap: var(--sp-1); }
@@ -563,7 +588,20 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rdid-left { display: block; }
 .rdid-undo { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
 .rdid-plan { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.rdid-stays { overflow-wrap: anywhere; }
+.rdid > .rc-ask { margin-top: var(--sp-1); }
 .rdid-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .rdid-fold { min-width: 0; }
 .rdid-fold > .rc-more { padding-bottom: var(--sp-1); }
 .rc-hist > .rdid-fold:not(:first-child) > .h { border-top: 1px solid var(--hair); }
+
+/* The recipes a team shares (ui/Team.tsx). */
+.rt-lead { flex: 1; min-width: min(100%, 240px); /* style-ok: the search drops below before the words get narrower */ margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+/* A teammate's name can be long: it is cut short on the card, and whole in the sheet, where it wraps. */
+.rc-card .meta .rt-who { min-width: 0; max-width: 100%; }
+.rc-card .meta .rt-who > span { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); color: var(--ink2); font-size: var(--fs-sm); }
+.rt-say { flex: 1; min-width: min(100%, 180px); /* style-ok: the button drops below before the words get narrower */ overflow-wrap: anywhere; }
+.rf-note.ok { color: var(--ok-ink); }
+.rt-goes { padding-top: var(--sp-3); border-top: var(--bw) solid var(--hair); }
+.rt-goes-t { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }

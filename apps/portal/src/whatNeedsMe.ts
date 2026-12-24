@@ -10,7 +10,8 @@
 //     many more are unread there;
 //   * a task that is due AND has a notice about it is one row: the notice (it carries the actions), with the due date on it.
 import { isHandoverNote } from "@mini/briefs/handover";
-import type { OrgNotification } from "@mini/types";
+import type { Address, Conversation, OrgNotification } from "@mini/types";
+import { unreadOf } from "@mini/sdk/conversations";
 import { FILTER_LABEL, INBOX_FILTERS, inboxKind, type InboxFilter, type InboxKind } from "./inboxFilter";
 import { dueText, isDueSoon, isMine, isOverdue } from "./projects";
 import type { RunHandoff } from "./runHandoffs";
@@ -21,6 +22,7 @@ import { bare } from "./util";
 export interface NeedDue { date: string; text: string; overdue: boolean }
 export type NeedItem =
   | { type: "approvals"; key: string; count: number }
+  | { type: "unread"; key: string; unread: UnreadMessages }
   | { type: "task"; key: string; task: OrgTask; due: NeedDue }
   | { type: "talk"; key: string; talk: TalkRow }
   /** A run a teammate offers, or (`answered`) the answer to one this person offered. */
@@ -39,6 +41,17 @@ export interface NeedsInput {
   talks?: readonly TalkRow[] | undefined;
   /** Agent runs offered to this person, and the answers to those they offered. */
   offers?: { waiting: readonly RunHandoff[]; answered: readonly RunHandoff[] } | undefined;
+  /** This person's conversations, for what is unread in them; `undefined` for someone who may not open Messages. */
+  conversations?: readonly Pick<Conversation, "id" | "mine">[] | undefined;
+}
+
+/** Unread messages by conversation, for this person: `conversation` is where to go when there is only one. */
+export interface UnreadMessages { count: number; conversations: number; conversation?: string }
+
+/** What is unread, leaving out the conversations that `told` already covers (a mention that is a row of its own). */
+export function unreadIn(list: readonly Pick<Conversation, "id" | "mine">[], me: Address, told: ReadonlySet<string> = new Set()): UnreadMessages {
+  const open = list.flatMap((c) => { const n = told.has(c.id) ? 0 : unreadOf(c, me); return n > 0 ? [{ id: c.id, n }] : []; });
+  return { count: open.reduce((sum, c) => sum + c.n, 0), conversations: open.length, ...(open.length === 1 && open[0] ? { conversation: open[0].id } : {}) };
 }
 
 /** How many rows show before "Show all (N)": five keeps Home calm (docs/dev/SIMPLE_FIRST.md). */
@@ -117,6 +130,7 @@ function rank(i: NeedItem): number {
   if (i.type === "approvals") return 0;
   if (i.type === "offer") return i.answered ? 3 : 2;
   if (i.type === "talk") return 3;
+  if (i.type === "unread") return 3;
   if (i.due?.overdue) return 1;
   if (i.type === "notice" && !i.notice.readAt) return i.kind === "review" ? 2 : 3;
   return i.due ? 4 : 5;
@@ -133,6 +147,12 @@ export function whatNeedsMe(input: NeedsInput): { items: NeedItem[]; waiting: nu
   const notices = joinHandovers(uniqueNotices(input.notifications));
   const items: NeedItem[] = [];
   if (input.approvals && input.approvals > 0) items.push({ type: "approvals", key: "approvals", count: input.approvals });
+  // A mention is a row of its own, so its conversation is not counted a second time.
+  const told = new Set(input.notifications.flatMap((n) => (n.kind === "message" && !n.readAt ? [n.conversationId] : [])));
+  // Direct messages say who wrote (`talks`); channels and mail are one row together.
+  for (const t of input.talks ?? []) told.add(t.id);
+  const unread = unreadIn(input.conversations ?? [], `user:${input.meId}` as Address, told);
+  if (unread.count > 0) items.push({ type: "unread", key: "unread", unread });
   const due = input.tasks
     .filter((t) => isNeededTask(t, input.meId, input.today))
     .sort((a, b) => (a.due ?? "").localeCompare(b.due ?? "") || a.title.localeCompare(b.title));

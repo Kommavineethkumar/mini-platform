@@ -1,39 +1,28 @@
-// The top-bar inbox: one button with the unread count, the panel of the team's Portal notifications, and the compact
-// stack of teammates who are online. State is in state/inbox.ts, the rules in state/inboxLogic.ts.
+// The top-bar inbox: one button with the unread count, the panel of the team's Portal notifications. Beside it
+// stand the teammates who are here (PeopleHere.tsx). State is in state/inbox.ts, the rules in state/inboxLogic.ts.
 
 import { signal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Avatar, Banner, Button, Empty, Icon, IconButton, Popover, StatePanel, Tabs, useBump, useKeepFocus, useScrollEdges } from "@mini/kit";
-import { badgeText, flatten, group, inboxLabel, presenceLabel, whenText } from "../state/inboxLogic";
+import { badgeText, flatten, group, inboxLabel, whenText } from "../state/inboxLogic";
 import { AGENTS_EMPTY, needsCount, type AgentRow } from "../state/agentAttentionLogic";
 import { AppIcon } from "../pages/common/ui";
 import { StainHint } from "../pages/common/StainHint";
 import { useRowMotion } from "../pages/common/hooks";
 import { agentInbox, denyRequest, dismissFinished, openAgent, requestedInboxTab, wireAgentAttention } from "../state/agentAttention";
-import { connectToTeam, inboxError, inboxItems, inboxLoading, inboxOpen, inboxTeam, inboxUnread, markInboxRead, openInboxItem, refreshInbox, teammatesOnline, wireInbox } from "../state/inbox";
+import { connectToTeam, inboxError, inboxItems, inboxLoading, inboxOpen, inboxTeam, inboxUnread, markInboxRead, openInboxItem, refreshInbox, wireInbox } from "../state/inbox";
+import { noteWords } from "../state/itemDiscussions";
 import { answering, closeAnswer, heldRows, keepOpenRow, withHeld } from "../state/inboxAnswer";
 import { contexts, reviewRequestId } from "../state/store";
 import { InboxAnswer, InboxAnswerButton, InboxSaid, answerRow } from "./InboxAnswer";
 import { focusOrigin, returnFocus } from "./focusReturn";
 import { BAND_ICON } from "./PaneCount";
+import { FramePeopleHere, PresenceStack } from "./PeopleHere";
+import { wireJoinMe } from "../state/joinMe";
+import { wirePeopleHere } from "../state/peopleHere";
 import "./inbox.css";
 import "./toastRow.css";
-
-const STACK_MAX = 4;
-
-export function PresenceStack() {
-  const people = teammatesOnline.value;
-  if (!inboxTeam.value || !people.length) return null;
-  const shown = people.slice(0, STACK_MAX);
-  const extra = people.length - shown.length;
-  return (
-    <span class="tb-presence nodrag" role="img" aria-label={presenceLabel(people)} title={presenceLabel(people)}>
-      {shown.map((p) => <span class="tb-presence-av" key={p.id} aria-hidden="true"><Avatar name={p.name} size={20} /></span>)}
-      {extra > 0 && <span class="tb-presence-more" aria-hidden="true">+{extra}</span>}
-    </span>
-  );
-}
 
 /** How many inbox buttons are on screen; with none, FrameInbox shows the panel by itself. */
 const buttons = signal(0);
@@ -92,7 +81,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   const team = inboxTeam.value;
   const items = inboxItems.value;
   // A row somebody answers, or just answered, stays where it is while the news comes in.
-  const groups = group(contexts.value, withHeld(items, heldRows(), team), Date.now());
+  const groups = group(contexts.value, withHeld(items, heldRows(), team), Date.now(), noteWords);
   useEffect(() => { keepOpenRow(); return keepOpenRow; }, [team?.org]);
   const agents = agentInbox.value;
   const agentRows = agents.flatMap((g) => g.rows);
@@ -289,8 +278,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
  *  its own, "Open inbox" (palette) opens the panel at the window's top right. */
 export function FrameInbox() {
   useEffect(() => { wireInbox(); wireAgentAttention(); }, []);
-  if (buttons.value > 0 || !inboxOpen.value) return null;
-  return <LoneInbox />;
+  return <><FramePeopleHere />{buttons.value === 0 && inboxOpen.value && <LoneInbox />}</>;
 }
 
 function LoneInbox() {
@@ -302,6 +290,6 @@ function LoneInbox() {
 
 /** The one mount point in the top bar. */
 export function TopbarInbox() {
-  useEffect(() => { wireInbox(); wireAgentAttention(); }, []);
+  useEffect(() => { wireInbox(); wireAgentAttention(); wirePeopleHere(); wireJoinMe(); }, []);
   return <span class="tb-inbox-wrap nodrag" data-rest-scope=""><PresenceStack /><InboxButton quiet /></span>;
 }

@@ -113,6 +113,18 @@ describe("whatNeedsMe", () => {
     expect(r.items.find((x) => x.key === "n:a2")).toMatchObject({ also: [] });
   });
 
+  it("adds one line for unread messages, without the conversations a mention already names", () => {
+    const chat = (id: string, unread: number, who = ME) => ({ id, mine: [{ address: `user:${who}` as const, unread, readSeq: 0 }] }) as never;
+    const r = whatNeedsMe({ meId: ME, today, tasks: [task("late", "2026-12-01")], conversations: [chat("c1", 4), chat("c2", 2), chat("c3", 1), chat("c4", 0), chat("c5", 9, "u2")],
+      notifications: [note("m1", { kind: "message", conversationId: "c1", messageId: "x1", createdAt: 5 })] });
+    expect(keys(r)).toEqual(["t:late", "n:m1", "unread"]);
+    expect(r.waiting).toBe(3);
+    expect(r.items.at(-1)).toMatchObject({ unread: { count: 3, conversations: 2 } });
+    // With one conversation, the button goes straight to it. With nothing unread there is no line.
+    expect(whatNeedsMe({ meId: ME, today, tasks: [], notifications: [], conversations: [chat("c2", 2)] }).items).toEqual([{ type: "unread", key: "unread", unread: { count: 2, conversations: 1, conversation: "c2" } }]);
+    expect(whatNeedsMe({ meId: ME, today, tasks: [], notifications: [], conversations: [chat("c4", 0)] }).items).toEqual([]);
+  });
+
   it("offers chips only when there is more than one kind, counts what still waits, and filters", () => {
     const r = whatNeedsMe({ meId: ME, today, approvals: 1, tasks: [task("late", "2026-12-01")], notifications: [
       note("m1", { kind: "message", conversationId: "c1", messageId: "x1" }),

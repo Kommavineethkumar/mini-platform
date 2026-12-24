@@ -28,8 +28,18 @@
 .msg-row-title { flex: 1; min-width: 0; font-size: var(--fs-body); }
 .msg-row[data-unread] .msg-row-title { font-weight: 650; }
 .msg-row-time { flex: none; font-size: var(--fs-meta); color: var(--muted); }
+.msg-row-app { flex: 0 1 auto; max-width: 40%; font-size: var(--fs-meta); color: var(--muted); }
 .msg-row-line { font-size: var(--fs-sm); color: var(--muted); min-width: 0; }
 .msg-row[data-unread] .msg-row-line { color: var(--ink2); }
+/* Discussions of items, under the conversations people started. The line stays in sight at the foot of a long list, so what is unread there is never out of view. */
+.msg-group { position: sticky; bottom: 0; background: var(--ground); }
+.msg-group-head { width: 100%; display: flex; align-items: center; gap: var(--sp-15); min-height: max(36px, var(--row)); padding: var(--sp-15) var(--sp-2); border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: left; }
+button.msg-group-head { cursor: pointer; border-radius: var(--c-row-r, var(--r-md)); }
+button.msg-group-head:hover { background: var(--c-row-hov-c, var(--hover)); }
+button.msg-group-head:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.msg-group-head > .mini-badge { margin-inline-start: auto; }
+/* A row the keyboard reaches never stops behind that line. */
+.msg-rows[data-grouped] { scroll-padding-bottom: calc(max(36px, var(--row)) + var(--sp-2)); }
 .msg-note { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-3) var(--sp-35); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 
 .msg-thread { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
@@ -65,6 +75,11 @@ button.msg-mention { cursor: pointer; }
 button.msg-mention:hover { text-decoration: underline; }
 button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .msg-mention[data-me] { color: var(--agent-ink); background: var(--agent-wash); font-weight: var(--fw-semibold); }
+/* A link to an item in a message, as the item: one line, and as wide as the message at most. */
+.msg-item-link { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; box-sizing: border-box; padding: 0 var(--sp-15); border: 1px solid var(--hair2); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-sm); vertical-align: bottom; cursor: pointer; }
+.msg-item-link:hover { border-color: var(--hair3); }
+.msg-item-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.msg-item-link > svg { flex: none; color: var(--ink2); }
 .msg-notice { margin: var(--sp-15) var(--sp-4); padding: var(--sp-15) var(--sp-25); display: flex; align-items: baseline; gap: var(--sp-15); flex-wrap: wrap; font-size: var(--fs-sm); color: var(--ink2); background: var(--c-card-c, var(--raised)); border-radius: var(--c-card-r, var(--r-md)); box-shadow: var(--c-card-sh, none); border: 1px dashed var(--hair3); }
 .msg-notice time { margin-left: auto; font-size: var(--fs-meta); }
 .msg-readonly { border-top: 1px solid var(--hair); }
@@ -101,11 +116,14 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 .msg-field { display: flex; flex-direction: column; gap: var(--sp-1); position: relative; }
 .msg-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-height: var(--field-h); height: auto; padding: 3px var(--sp-15); }
 .mini-dialog:has(.msg-field) .mini-seg { align-self: flex-start; } /* the kinds are a small choice, not a bar across the dialog */
-.msg-chips[data-error] { border-color: var(--danger); }
+.msg-chips[data-error] { outline: var(--bw-strong) solid var(--danger); outline-offset: -1px; } /* the field has no border to colour: .inp draws its edge as a shadow */
 .msg-chips input { flex: 1; min-width: 120px; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--field-fs); padding: var(--sp-05); }
 .msg-chips:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.msg-chip { display: inline-flex; align-items: center; gap: var(--sp-05); padding: 1px var(--sp-05) 1px var(--sp-2); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--sel); font-size: var(--fs-sm); max-width: 100%; }
-.msg-chip-x { border: 0; background: transparent; color: var(--muted); border-radius: var(--r-pill); width: var(--hit-sm); height: var(--hit-sm); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.msg-chip { display: inline-flex; align-items: center; gap: var(--sp-05); padding: 1px var(--sp-05) 1px var(--sp-2); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--sel); font-size: var(--fs-sm); max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
+/* A repeated name is told apart by the end of its address, so the address wraps instead of being cut. */
+.msg-chip > .ell { white-space: normal; }
+.msg-chip-x { flex: none; border: 0; background: transparent; color: var(--muted); border-radius: var(--r-pill); width: var(--hit-sm); height: var(--hit-sm); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.msg-chip-x:hover { background: var(--hover); color: var(--ink); }
 .msg-chip-x:focus-visible { outline: 2px solid var(--focus-ring); }
 .msg-error { color: var(--danger-ink); }
 

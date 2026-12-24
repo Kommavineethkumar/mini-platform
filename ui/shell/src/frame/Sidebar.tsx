@@ -1,7 +1,7 @@
 // The core sidebar (S1). Mini draws it; apps only publish entries (`shell.sidebar`, CONTRACT § 3.4).
 // Layouts the person switches between from the sidebar's menu or Settings › General (`sidebar.layout`, per
 // window): Thread (the default: Day, Stacks and Tabs lenses, adapting to the open app and the split panes), Arc-style
-// ("Browser"), Day and Stacks, then To do (an inbox) and Sites. Around them: the workspace switcher, search, apps, the sidebar
+// ("Browser"), Day and Stacks, then To do (an inbox). Around them: the workspace switcher, search, apps, the sidebar
 // panel slot, the run card and the footer. Styles: sidebar.css.
 import { anchorOf, slowUse } from "../state/firstHints";
 import { toggleSidebar } from "./TopBand";
@@ -46,10 +46,8 @@ import { labSiteCards } from "../state/labSignals";
 import { CardOffer } from "./sidebar/CardOffer";
 import { TapeList, TimeRibbon } from "./sidebar/Tape";
 import { InboxList } from "./sidebar/Inbox";
-import { SitesList } from "./sidebar/Sites";
 import { sidebarLayoutEntries as entries, lensFor, lensIsAuto, now, rowShow } from "../state/sidebar";
 import { horizontalTabApps, sidebarTabsFor, toolbarStates } from "../state/toolbar";
-import { tabDrag } from "../state/tabDrag";
 import { currentPeekEdge } from "../state/sidebarPeek";
 import { keyOf, present, type SbEntry } from "../state/sidebarModel";
 import { currentLanes } from "../state/lanesStore";
@@ -66,6 +64,7 @@ import { useNewTabReveal } from "./sidebar/useNewTabReveal";
 import { EntryIcon, onListKey, tileLabel } from "./sidebar/rows";
 import { sidebarCommand } from "./sidebar/commands";
 import { dropOnPinStrip, leave, overPinStrip, PIN_STRIP, sbDrop } from "./sidebar/dnd";
+import { PinFirst } from "./sidebar/PinFirst";
 import { useAttentionHold } from "./sidebar/attentionHold";
 import { EntryMenu, SnoozeMenu, type MenuAt } from "./sidebar/rows";
 import { SnoozePicker } from "./sidebar/SnoozePicker";
@@ -110,7 +109,7 @@ function LayoutMenu({ x, y, onClose, scope }: { x: number; y: number; onClose: (
   const cur = sidebarLayout.value;
   const labs = LAB_LAYOUTS.filter((l) => (l.lab === "journal" && labJournal.value) || (l.lab === "tape" && labTape.value));
   const pick = (l: SidebarLayout) => () => { onClose(); setSidebarLayout(l, "window"); };
-  const ICON: Record<SidebarLayout, string> = { thread: "branch", rooms: "columns", browser: "list", day: "clock", stacks: "layers", zero: "check", sites: "globe", journal: "book", tape: "history" };
+  const ICON: Record<SidebarLayout, string> = { thread: "branch", rooms: "columns", browser: "list", day: "clock", stacks: "layers", zero: "check", journal: "book", tape: "history" };
   const stage = shellStageMode.value;
   const strip = stage === "launcher-strip";
   const filled = shellSkin.value === "sidebar";
@@ -234,6 +233,8 @@ function PendingAppButton({ a, big, tab }: { a: SetupApp; big?: boolean; tab?: 0
 }
 
 // ---------------------------------------------------------------- the sidebar
+/** The layouts that show pinned tabs as tiles above their list. */
+const PINS_ABOVE: ReadonlySet<SidebarLayout> = new Set(["browser", "thread", "day", "stacks"]);
 type Menu = { kind: "ctx" | "acct" | "layout"; x: number; y: number } | null;
 
 /** The "All apps" button of the rail, of the apps row and the last tile of the pinned row: the kit tooltip with its shortcut as keycaps (the OS `title` carries the same words in "native" mode). `tab`: its tabIndex in a `RovingStrip`. */
@@ -349,7 +350,6 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
     return () => { sidebarTabsFor.value = null; };
   }, [tabScope, sheet, peek]);
   const pins = usePins();
-  const tabPins = tabScope ? pins.filter((e) => e.appId === tabScope && e.kind === "tab") : [];
   const root = useRef<HTMLElement>(null);
   // The palette's "Go to workspace…" opens the menu under the workspace button (or the rail's icon).
   useEffect(() => {
@@ -483,21 +483,6 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           <IconButton icon="sidebar" label="Show sidebar" shortcut={keyFor("toggleSidebar") ?? undefined} expanded={!!sidebarSheet.value} onClick={() => { sidebarSheet.value = true; }} />
           <IconButton icon="layers" label={`Workspace: ${label.workspace}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any, 40) })} />
         </div>
-      ) : tabScope ? (
-        <div class="sb-top" data-mini-region="shell.sidebar.top" data-mini-region-label="Tab actions">
-          <ThreadHeader compact>
-            {tabSearch && <button ref={searchButton} type="button" class="sb-ib th-tab-search" aria-label="Search tabs" title="Search tabs (/)"
-              aria-keyshortcuts="/" aria-expanded={searchOpen} onClick={searchOpen ? closeSearch : tabSearch.show}
-              onKeyDown={(e) => {
-                if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing) { e.preventDefault(); tabSearch.show(); }
-              }}>
-              <Icon name="search" size={18} />
-            </button>}
-          </ThreadHeader>
-          {tabPins.length > 0 && <RovingStrip count={tabPins.length} class="sb-pins" label="Pinned tabs" pinDrop>
-            {(tab) => tabPins.map((e, i) => <PinButton key={keyOf(e)} e={e} tab={tab(i)} onMenu={onMenu} />)}
-          </RovingStrip>}
-        </div>
       ) : (
         <div class="sb-top" data-mini-region="shell.sidebar.top" data-mini-region-label="Search and apps">
           <button type="button" class="search-pill" onClick={(e) => {
@@ -509,13 +494,26 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
             <Icon name="search" size={13} /><span class="t">Search, open or ask</span><span class="kbd" data-rest="hover">{formatShortcut("Mod+K")}</span>
           </button>
           {!placed && lay === "day" && <DayHeader />}
-          {!placed && lay === "thread" && <ThreadHeader />}
+          {/* The focused tab list has the tabs' own buttons in the row where the lens stands. The rest of this block is the same in
+              both, so the search and the app icons stay where they were when a browser comes to the front. */}
+          {!placed && lay === "thread" && (tabScope ? (
+            <ThreadHeader compact>
+              {tabSearch && <button ref={searchButton} type="button" class="sb-ib th-tab-search" aria-label="Search tabs" title="Search tabs (/)"
+                aria-keyshortcuts="/" aria-expanded={searchOpen} onClick={searchOpen ? closeSearch : tabSearch.show}
+                onKeyDown={(e) => {
+                  if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing) { e.preventDefault(); tabSearch.show(); }
+                }}>
+                <Icon name="search" size={18} />
+              </button>}
+            </ThreadHeader>
+          ) : <ThreadHeader />)}
           {/* Day and Stacks list no pinned tab (they are not of an hour or a pile), and their apps have a row of their own: only the pins. */}
           {!placed && (lay === "day" || lay === "stacks") && pins.length > 0 && (
             <RovingStrip count={pins.length} class="sb-pins" label="Pinned" pinDrop>
               {(tab) => pins.map((e, i) => <PinButton key={keyOf(e)} e={e} tab={tab(i)} onMenu={onMenu} />)}
             </RovingStrip>
           )}
+          {!placed && pins.length === 0 && PINS_ABOVE.has(lay) && <PinFirst />}
           {/* One row: the pins, then "All apps" as its last tile (the other pins wait in the launcher's Pinned section). */}
           {!placed && (lay === "browser" || lay === "thread") && (favApps.length + pins.length + pending.length + apps_.length > 0) && (
             <RovingStrip count={pins.length + favApps.length + pending.length + (apps_.length > 0 ? 1 : 0)} class="sb-pins" label="Favourites and apps" pinDrop data-mini-region="shell.sidebar.pins" data-mini-region-label="Favourites">
@@ -533,32 +531,24 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       {project && <ProjectHead key={project.team ?? project.id} p={project} />}
       {loose && <LooseHead />}
       {!placed && !rail && !locked && !strip && !detached && <ProjectsShelf compact={!!tabScope} />}
-      {!placed && !rail && !tabScope && <PinnedLayouts />}
+      {!placed && !rail && <PinnedLayouts />}
       {/* Going back to an open app is one press in every layout; the Browser layout has the same rows in its list, with their items. */}
       {!placed && !rail && !locked && lay !== "browser" && <OpenAppsAbove />}
 
       <div class="sb-listwrap" style={railFit ? { minHeight: `${railFit.tabsPx}px` } : undefined}>
         <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} data-arrows={placed || (!rail && !OWN_KEYS.has(lay)) ? "" : undefined} onKeyDown={placed || (!rail && !OWN_KEYS.has(lay)) ? onListKey : undefined} aria-label={project ? project.name : loose ? "Not in a project" : lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Groups" : "Tabs and items"}>
-          {rail ? (railLanes ? <RailLanes button={railBtn} rest={railTabs} /> : railTabs.map(railBtn)) : project ? <ProjectList p={project} onMenu={onMenu} /> : loose ? <LooseList onMenu={onMenu} /> : lay === "thread" ? <ThreadList key={tabScope} onMenu={onMenu} tabScope={tabScope} search={tabSearch} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "journal" ? <JournalList /> : lay === "tape" ? <TapeList /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
+          {rail ? (railLanes ? <RailLanes button={railBtn} rest={railTabs} /> : railTabs.map(railBtn)) : project ? <ProjectList p={project} onMenu={onMenu} /> : loose ? <LooseList onMenu={onMenu} /> : lay === "thread" ? <ThreadList key={tabScope} onMenu={onMenu} tabScope={tabScope} search={tabSearch} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "journal" ? <JournalList /> : lay === "tape" ? <TapeList /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
         </nav>
         <CurrentTabChip list={listRef} rail={rail} />
       </div>
 
-      {tabScope && tabDrag.value ? (
-        <RovingStrip count={row.shown.length} class="sb-apps" label="Apps">
-          {(tab) => row.shown.map((a, i) => <AppButton key={a.id} a={a} tab={tab(i)} />)}
-        </RovingStrip>
-      ) : canFocusTabs && (
+      {canFocusTabs && (
         <div class="th-workspace">
           {/* Not "Workspace": the workspace is the switcher at the top, and this only shows more, or less, of the sidebar.
               No tip: the words say it, and on Linux a tip closing as the button changes could leave the button blank. */}
           <button type="button" class="sb-allapps" onClick={() => setWorkspaceApp(tabScope)}>
             <Icon name={tabScope ? "layers" : "list"} size={15} /><span class="t">{tabScope ? "Show everything" : "Show only tabs"}</span>
           </button>
-          {tabScope && <>
-            <IconButton icon="search" label={shortcutTitle("Search, open or ask", "Mod+K")} onClick={() => { sidebarSheet.value = false; paletteOpen.value = true; }} />
-            <IconButton icon="grid" label="All apps" onClick={openLauncher} />
-          </>}
         </div>
       )}
       {!rail && !tabScope && <SidebarWidgets />}

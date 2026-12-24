@@ -162,9 +162,10 @@ button { -webkit-tap-highlight-color: transparent; }
 .isl-scrim { position: fixed; inset: 0; z-index: 30; }
 .isl-run { display: flex; align-items: center; gap: var(--sp-2); font-size: calc(12.5px * var(--text-scale)); min-height: max(30px, var(--hit)); margin: 0 -6px; padding: 0 var(--sp-15) !important; border-radius: var(--r-md); transition: background-color var(--dur-fast) var(--ease); }
 .isl-run:hover { background: var(--hover) !important; }
-.isl-need { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-lg); background: var(--agent-wash); font-size: calc(12.5px * var(--text-scale)); }
+.isl-need { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-lg); background: var(--agent-wash); font-size: calc(12.5px * var(--text-scale)); }
 .isl-need .s { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.isl-need-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* What is asked keeps a readable width: with three or four answers, or in a narrow window, the last ones go under it. */
+.isl-need-body { flex: 1 1 150px; min-width: 0; display: flex; flex-direction: column; }
 
 /* ---------------------------------------------------------------- panes */
 .main { position: absolute; left: var(--sbw); right: var(--card-gap); top: var(--band-h); bottom: var(--card-gap); }
@@ -347,6 +348,8 @@ button { -webkit-tap-highlight-color: transparent; }
   .shell.setup > .sidebar, .shell.setup > .setup-drag { display: none; }
 }
 .boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: var(--sp-3); color: var(--muted); text-align: center; padding: var(--sp-6); background: var(--ground); }
+/* Its words are centred, so the fold (.tech-disc, whose summary is a row) stands in the middle too. */
+.boot .tech-disc > summary { width: fit-content; margin-inline: auto; }
 /* A full-window screen in place of the shell (frame/WindowCaption.tsx `BootDrag`): a band-high strip drags the window,
    and on Windows the window buttons sit at its right end as they do in the band. */
 .boot-drag { position: absolute; top: 0; left: 0; right: 0; height: var(--band-h); display: flex; justify-content: flex-end; }
@@ -633,6 +636,10 @@ body { overscroll-behavior: none; }
 /* The band's window switcher and the focused room's pill (frame/TopBand.tsx). */
 .tb-win { position: relative; display: inline-flex; }
 .tb-collab { display: inline-flex; min-width: 0; }
+/* In a workspace this person can edit there is nothing to point out: the icon rests like the ones beside it. View only, a personal
+   copy and being offline keep the kit's ring. */
+.tb-collab .collab-pill[data-compact][data-state="edit"]:not([data-offline], [aria-expanded="true"]) { border-color: transparent; background: transparent; }
+.tb-collab .collab-pill[data-compact][data-state="edit"]:not([data-offline]):hover { background: var(--hover); }
 @media (max-width: 720px) { .tb-win { display: none; } }
 
 /* ---------------------------------------------------------------- one continuous shell plane

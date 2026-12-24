@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AppNotification, ContextsTree, OrgNotification } from "@mini/types";
-import { applyPresence, arrivalSentence, arrivals, badgeText, flatten, group, inboxLabel, isCanvasChat, itemKey, markRead, mergeOrg, sameWork, workKey, onlineIn, presenceLabel, pruneBook, targetOf, toItems, unreadCount, whenText, PRESENCE_TTL_MS, type PresenceBook } from "./inboxLogic";
+import { applyPresence, arrivalSentence, arrivals, badgeText, flatten, group, inboxLabel, isCanvasChat, isDiscussion, itemKey, markRead, mergeOrg, sameWork, workKey, onlineIn, presenceLabel, pruneBook, targetOf, toItems, unreadCount, view, whenText, PRESENCE_TTL_MS, type PresenceBook } from "./inboxLogic";
 
 const base = { title: "Ship v1", sender: "Asha", workspaceId: "ws_1", projectId: "prj_1" };
 const task = (id: string, createdAt: number, readAt: number | null = null): OrgNotification => ({ ...base, id, createdAt, readAt, body: "hi", kind: "task", taskId: "t_" + id, commentId: "c1" });
@@ -138,6 +138,30 @@ describe("actionable queue (Prompt 22)", () => {
     const [c] = items(canvas("n4", 4));
     expect(isCanvasChat(c.note)).toBe(true);
     expect(targetOf(c)).toEqual({ appId: "dev.mini.canvas", viewId: "main", context: { account: "acc", org: "org_1", workspace: "acc/ws_1" }, params: { chat: true, conversation: "cv_room", message: "ms_n4" } });
+  });
+});
+
+describe("a mention in an item's discussion", () => {
+  const noted = (title: string, projectId: string | null = null): OrgNotification => ({ ...base, id: "d1", createdAt: 1, readAt: null, body: "@you", kind: "message", conversationId: "cv_1", messageId: "ms_1", title, projectId }) as OrgNotification;
+  const words = (item?: string) => ({ app: (id: string) => (id === "dev.mini.canvas" ? "Canvas" : undefined), item: () => item });
+  const row = (title: string, w = words()) => view(tree, items(noted(title)), 60_000, w);
+
+  it("reads as the item's name where it is known, else as the app's", () => {
+    expect(row("comments:dev.mini.canvas:launch", words("Launch plan"))).toMatchObject({ what: "mentioned you in", title: "Launch plan", openLabel: "Open in Canvas" });
+    expect(row("comments:dev.mini.canvas:launch").title).toBe("a discussion in Canvas");
+    expect(row("comments:dev.mini.canvas:launch").label).toContain("mentioned you in a discussion in Canvas.");
+    expect(row("comments:dev.gone.app:x")).toMatchObject({ title: "a discussion in App", openLabel: "Open" });
+  });
+
+  it("never shows the channel's own title, even one nobody can read", () => {
+    for (const t of ["comments:dev.mini.canvas:launch", "comments:dev.mini.canvas:~abc", "comments:<b>:x", "comments:"]) {
+      const v = view(tree, items(noted(t)), 60_000);
+      expect(`${v.title} ${v.label} ${v.openLabel}`, t).not.toMatch(/comments:|dev\.mini|cv_1|~abc/);
+    }
+    expect(isDiscussion(noted("comments:core:x"))).toBe(false);
+    expect(isDiscussion(noted("design"))).toBe(false);
+    // One that leads to no item is still read where all messages are.
+    expect(targetOf(items(noted("comments:")) [0]).appId).toBe("dev.mini.portal");
   });
 });
 

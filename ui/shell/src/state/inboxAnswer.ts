@@ -93,7 +93,7 @@ export interface Look {
   /** What was said, in people's names. */
   quote?: string | undefined;
   /** Where a task handed over stands, and what is next, in the giver's words. */
-  stands?: string; next?: string;
+  stands?: string; next?: string; know?: string | undefined;
   /** The reader's own earlier answer. */
   mine?: string | undefined;
   /** Who is told and who can read it, or why there is nothing to answer. */
@@ -152,7 +152,7 @@ const givenTask = (item: InboxItem, me: string) => ({ meId: me, sender: item.not
 function taskLook(now: Handed, may: boolean): Look {
   const yours = now.kind === "yours" ? now : undefined, open = may && !!yours?.giver && !yours.taken;
   return {
-    ...(yours ? { stands: yours.stands, next: yours.next } : {}),
+    ...(yours ? { stands: yours.stands, next: yours.next, know: yours.know } : {}),
     says: !may && yours && !yours.taken ? READ_ONLY : handedWords(now) || "Nobody is waiting to hear that you have this.",
     ...(open ? { giver: yours?.giver?.name } : {}),
   };

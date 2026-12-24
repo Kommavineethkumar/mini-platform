@@ -9,13 +9,16 @@
 .th-workspace { padding: var(--sp-1) var(--sp-3); }
 :is(.th-tab-actions, .th-workspace) .sb-allapps { flex: 1; min-width: 0; color: var(--sb-label); }
 :where(.th-tab-actions, .th-workspace) .sb-allapps .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* As tall as the lens (.th-lens), whose place these two take: the app icons below stay where they are when a browser comes to the front. */
+:is(.th-tab-actions, .th-app) { min-height: calc(var(--hit-sm, 24px) + 2 * var(--sp-05)); }
+.th-tab-actions .sb-allapps { min-height: 0; align-self: stretch; }
 .th-tab-actions .sb-ib { position: relative; color: var(--sb-label2); }
 .th-tab-search[aria-expanded="true"] { background: var(--sb-fill2); }
 .th-tab-actions:has(.th-tab-search) { gap: 0; }
 .th-tab-actions:has(.th-tab-search) .sb-allapps { padding-inline: var(--sp-1) 0; gap: var(--sp-05); }
 .th-tab-actions .sb-ib[data-dot]::after { content: ""; position: absolute; top: 2px; right: 2px; width: 5px; height: 5px; border-radius: var(--r-round); background: var(--sb-accent); }
 .th-head { display: flex; flex-direction: column; gap: var(--sp-15); }
-.th-app { display: flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm, 24px); padding: 0 0 0 var(--sp-1); min-width: 0; }
+.th-app { display: flex; align-items: center; gap: var(--sp-15); padding: 0 0 0 var(--sp-1); min-width: 0; }
 .th-app .nm { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: -.005em; }
 .th-app .sb-ib { color: var(--sb-label2); }
 /* The app's own colour, pulled toward the label colour: alone, a dark accent on the dark sidebar's hover fill is under 2:1. */

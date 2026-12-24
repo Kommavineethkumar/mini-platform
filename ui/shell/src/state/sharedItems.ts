@@ -63,12 +63,13 @@ export function askShared(itemId: string, act: SharedAsk): void {
 
 /**
  * Open the item a teammate has open, discussed or handed over. All three come from somebody else: the app must be one of this
- * workspace's, the view one it lists (else its first), and the key is the only thing the app is given.
+ * workspace's, the view one it lists (else its first), and the key is the only thing the app is given. `context`: where the item
+ * is, one of the person's own places (a link to it names one); the window goes there first, and the answer is then null.
  */
-export function openShared(appId: string, key: string, viewId?: string): string | null {
+export function openShared(appId: string, key: string, viewId?: string, context?: Context): string | null {
   const app = appById.peek().get(appId);
   const clean = parseSharedKey(key);
   if (appId === CORE || !app || !clean) return null;
   const view = app.manifest.views.find((v) => v.id === viewId && v.unlisted !== true)?.id;
-  return openView({ appId, ...(view ? { viewId: view } : {}), params: { [SHARED_PARAM]: clean } });
+  return openView({ appId, ...(view ? { viewId: view } : {}), params: { [SHARED_PARAM]: clean }, ...(context ? { context } : {}) });
 }
