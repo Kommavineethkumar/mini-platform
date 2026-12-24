@@ -7,7 +7,7 @@
 .canvas-app .made-mark.mark-room { visibility: hidden; pointer-events: none; }
 @media (pointer: coarse) { .canvas-app .made-mark.mark-room { min-height: 28px; } }
 /* Under another mark the gap is the pill's own, not the wider one that clears the resize handle. */
-.canvas-app .plan-pins .mark-room + .plan-mark, .canvas-app .plan-mark + .plan-mark, .canvas-app .mark-room + .mark-room, .canvas-app .mark-line .plan-mark { margin-top: var(--sp-1); }
+.canvas-app .plan-mark + .plan-mark, .canvas-app .mark-room + .mark-room, .canvas-app .mark-line .plan-mark, .canvas-app .plan-pins .mark-room + .plan-mark { margin-top: var(--sp-1); }
 /* A task, the team's event and the person's own time under one small note: the two times share a line, and the person's own is its icon
    until it is pointed at or has the focus. It opens to the left, so the other one stays under the pointer. */
 .canvas-app .mark-line { display: flex; align-items: center; gap: var(--sp-1); }
