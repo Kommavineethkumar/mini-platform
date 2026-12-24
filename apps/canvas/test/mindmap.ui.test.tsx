@@ -24,6 +24,7 @@ vi.mock("@mini/sdk", async (actual) => {
 import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
+import { commands, type CommandContext } from "../src/commands";
 import { isBox, isConnector, validShape, type BoxShape, type Shape, type ShapeId } from "../src/model";
 import { reach } from "./fixtures/boardMenus";
 import { isMindNode, mindForest } from "../src/mindTree";
@@ -229,6 +230,18 @@ describe("building a mind map from the keyboard", () => {
     await key("z", { ctrlKey: true });
     expect(await maps()).toEqual(["Plan(A,B(B1))"]);
     expect(await lines()).toBe(3);
+  });
+
+  it("deleting a branch keeps a locked node in it, and > makes the words of a node larger rather than typing", async () => {
+    await plan();
+    await key("Tab");
+    await type("B1", "Enter");
+    await key(">", { shiftKey: true });
+    expect((await boxOf("B1")).textSize).toBe("large");
+    await act(async () => { await commands.list().find((c) => c.id === "layers.lock")?.run({} as CommandContext); });
+    await key("ArrowLeft");
+    await key("Delete");
+    expect((await maps()).sort()).toEqual(["B1", "Plan(A)"]);
   });
 
   it("folds a branch with Ctrl+. and brings it back, keeping what is under it", async () => {

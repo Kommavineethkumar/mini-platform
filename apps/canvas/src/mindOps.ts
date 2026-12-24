@@ -12,6 +12,7 @@ import { nodeSize, type Measure } from "./graph/measure";
 import { relayoutMindMap, step } from "./graph/mindmap";
 import { walkTree, type Box, type TreeNode } from "./graph/types";
 import { branchSides, nodeOfKind, treeToBoard, type BoardTarget, type PlaceResult } from "./graphBoard";
+import { isLocked } from "./layerFlags";
 import { dirOfRoot, isMindNode, mindForest, mindTree, subtreeOf } from "./mindTree";
 import {
   CONNECTOR_STROKE, MAX_TEXT, attached, buildTree, connectorsOf, edgePos, isConnector, transact,
@@ -249,15 +250,17 @@ export function addSiblingOps(ctx: MindCtx, id: ShapeId, where: "after" | "befor
 }
 
 /**
- * The nodes gone with everything under them and every connector on any of those. Nothing else moves: the layout makes
- * room and never takes it back. The selection goes to the sibling after (else before), else the parent.
+ * The nodes gone with everything under them and every connector on any of those, but for the locked nodes: each stays where
+ * it is with the lines between those that stay, and `kept` names them. Nothing else moves: the layout makes room and never
+ * takes it back. The selection goes to the sibling after (else before), else the parent. Null when no picked id is a node.
  */
-export function removeNodeOps(ctx: MindCtx, ids: readonly ShapeId[]): MindEdit | null {
+export function removeNodeOps(ctx: MindCtx, ids: readonly ShapeId[]): (MindEdit & { kept: ShapeId[] }) | null {
   const forest = mindForest(ctx.doc), picked = ids.filter((id) => forest.nodes.has(id));
   const first = picked[0], n = first && forest.nodes.get(first);
   if (!n) return null;
-  const gone = new Set<ShapeId>();
-  for (const id of picked) for (const s of subtreeOf(forest, id)) gone.add(s);
+  const gone = new Set<ShapeId>(), kept = new Set<ShapeId>();
+  // A locked node that was picked keeps its branch; one under a branch that goes stays by itself.
+  for (const id of picked) for (const s of isLocked(ctx.doc.get(id)) ? [id] : subtreeOf(forest, id)) (isLocked(ctx.doc.get(s)) ? kept : gone).add(s);
   const lines = connectorsOf(ctx.doc, gone);
   const ops: DocOp[] = [...lines, ...gone].map((id) => ({ op: "delete", id }));
   const parent = n.parent ? forest.nodes.get(n.parent) : undefined;
@@ -266,7 +269,8 @@ export function removeNodeOps(ctx: MindCtx, ids: readonly ShapeId[]): MindEdit |
     const group = parent.children.filter((c) => forest.nodes.get(c)?.side === n.side), i = group.indexOf(n.id);
     select = [...group.slice(i + 1), ...group.slice(0, i).reverse(), parent.id].find((c) => !gone.has(c));
   }
-  return { ops, ...(select ? { select } : {}) };
+  if (!gone.size) select = undefined;
+  return { ops, kept: [...kept], ...(select ? { select } : {}) };
 }
 
 /** `id` one place earlier (`by` -1) or later among its siblings on its side. Null at the end of the row. */
