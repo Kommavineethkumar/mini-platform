@@ -140,7 +140,13 @@ it waits with `Make a task` and `Make an app from this` behind `Use this card`.
 Creative is one of the apps `Send to…` offers for words and for a page, as `Start a session about this`. It opens the same sheet
 as below, over the list: `From Notes: <title>` with the way back (`Open in Notes`, or `Open example.com` for a page), and a starting card
 for each list item or paragraph (at most 30; the sheet says how many more there were), or for a page its title with its address and
-what it says. Nothing starts until `Start session`. Anything but a web page's address is refused in words.
+what it says. Nothing starts until `Start session`.
+
+With a session open, the sheet is `Add to this session` instead, over that session: pick the lane, leave out what you do not want, and
+`Add 3 cards` puts them on the board as your own cards, in one step that `Undo` takes back (`3 cards from Notes added to Decided`).
+`A new session`, beside the session's name under `Where it goes`, starts one as above.
+
+Anything but a web page's address is refused in words.
 
 ### Hand-offs to Canvas and Builder, and from them
 

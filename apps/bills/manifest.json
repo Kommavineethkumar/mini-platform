@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.bills",
   "name": "Bills",
-  "version": "0.6.0",
+  "version": "0.8.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3009,6 +3009,30 @@
                 },
                 "about": {
                   "type": "string"
+                },
+                "costBefore": {
+                  "type": "array",
+                  "description": "What it cost before, the newest first",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "cost": {
+                        "type": "number"
+                      },
+                      "currency": {
+                        "type": "string"
+                      },
+                      "until": {
+                        "type": "string",
+                        "description": "The day the price changed, YYYY-MM-DD"
+                      }
+                    },
+                    "required": [
+                      "cost",
+                      "currency",
+                      "until"
+                    ]
+                  }
                 },
                 "usedBy": {
                   "type": "array",

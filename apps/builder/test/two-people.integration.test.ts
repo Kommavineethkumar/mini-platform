@@ -105,6 +105,13 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shows an app, Ben says what he thi
     await until("both at Vic's", () => vt.now("tasks", "t1").record?.title === "Water all plants");
     expect(vt.canWrite()).toBe(false);
     await expect(vt.put("tasks", { id: "t2" })).rejects.toThrow();
+    // Which part one of them has selected is there for the others while it lasts, also from Vic, who only looks.
+    bt.point({ label: "Heading: Habits", path: "h1" }, second.version);
+    expect(await until("what Ben points at, at Asha's", () => at.points(second.version)[0])).toMatchObject({ by: "Ben", label: "Heading: Habits", path: "h1" });
+    vt.point({ label: "Button: Add", path: "button" }, second.version);
+    await until("both at Asha's", () => at.points(second.version).length === 2);
+    bt.point(undefined, second.version); vt.point(undefined, second.version);
+    await until("nothing at Asha's", () => at.points(second.version).length === 0);
     await bt.drop("tasks", "t1");
     await until("it to be gone at Asha's", () => at.count() === 0);
     await at.put("tasks", { id: "t3", title: "Left behind" });

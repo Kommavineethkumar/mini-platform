@@ -68,15 +68,20 @@ It is there where Builder is open in a workspace or project, and nothing about i
 
 An app that keeps records for a team can't be judged by one person alone: does the board fill up, does the other one see who took a job?
 
-1. **Try it together** is under any app that keeps records in tables ([records](builder-app-records.md)), and in the maker's window.
-   The app starts again, and what anyone adds to it this way is there for everyone who does the same, at once. The line under it says
-   who is here: "Ben is here too. You see what each other adds."
+1. **Try it together** is under the app, and in the maker's window. An app that keeps records in tables
+   ([records](builder-app-records.md)) starts again, and what anyone adds to it this way is there for everyone who does the same, at once. The line under it says
+   who is here: "Ben is here too. You see what each other adds and selects."
 2. The app's own code runs as it will when it is finished and its records are shared ([shared records](builder-team-data.md)): it reads
    who added a record, and `mini.people()` gives the names of those who are trying it.
 3. They are records to try with. Nobody's own records are read, and none of these go into an app that someone copies or adds. They stay
    when the maker shows a newer version, or suggests one, so the same example can be tried with both. **Clear…** takes them away for
    everyone, and asks first. They also go when the maker stops showing the app.
 4. Without that press the app is tried alone, as before: what is typed in it stays in its frame and is not kept.
+
+5. **Select a part**, which is how a comment gets its place, also shows it to whoever tries the same version at that moment: a dashed ring
+   in the app, in the colour that this person has all over Mini, with their name on it, and "Ben points at Button: Add" under the app.
+   **Go to it** brings it into view. It lasts as long as the part is selected, and is never stored. This works in every app, with
+   records or without.
 
 ### Handing an app over
 
@@ -91,6 +96,13 @@ For when someone goes on leave, changes teams or has done their part.
    version 4", and are Ben's to tick off. In Asha's window, **See theirs** opens it.
 4. Asha's app and the chat with Builder behind it stay where they are. When the app keeps records, its key for shared ones goes along
    ([shared records](builder-team-data.md)): what the workspace shares in it opens in Ben's too.
+
+### Hearing of it without opening Builder
+
+The team's **What changed**, on the home page and in the command bar, has a line for an app that someone did something to: "Asha showed
+version 3", "Ben thinks version 3 looks good", "Chen commented". A press opens the app. It says what was done, never what was written, and
+nothing is said of what someone took back, or of the maker's ticks on comments that a new version answers. It follows Mini's own
+rules ([What changed](collaboration-framework.md)): someone who keeps what they have open to themselves is not in it.
 
 ### Asking for an app
 
@@ -120,6 +132,7 @@ to a teammate. Only an app that its maker shows is ever named there.
 | What people add while they try it together | `src/core/teamTry.ts`, `src/ui/TeamTogether.tsx` |
 | What the answers say, in words | `src/core/teamAnswers.ts` |
 | Two versions to choose from, and who prefers which | `src/core/teamPicks.ts` |
+| What the team's "What changed" says of an app | `src/core/teamDid.ts` |
 | Opening them, what is new, the shared item | `src/ui/useTeamApps.ts` |
 | Start's list, the teammate's screen, the maker's window | `src/ui/TeamShelf.tsx`, `TeamAppView.tsx`, `TeamDialog.tsx` |
 | The app in its frame, and what changed in it | `src/ui/TeamPreview.tsx`, `src/core/whereChanged.ts` |
