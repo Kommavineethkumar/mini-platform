@@ -11,6 +11,7 @@ import type { ReadyResult } from "../teamReady";
 import { type Standing, type TeamRecipe, changesIn, recipeDigest, standing, withNotesOf } from "../teamRecipes";
 import { type RoutineRow, api } from "./api";
 import { whenWords } from "./fresh";
+import { AskedOfTeam, askMatches } from "./Asks";
 import { AppTiles, type CatalogueStatus, DiscussButton } from "./parts";
 import { ReadyLines, type ShareRun } from "./Ready";
 import { RecipeResults, ResultCards, resultMatches } from "./Results";
@@ -31,16 +32,17 @@ const YOURS: CameIn = { it: "The recipe", any: "A shared recipe", waits: "shared
 /** With this many or fewer there is nothing to search. */
 const FEW = 8;
 
-export function SharedTab({ team, ready, recipes, installed, catalogue, compact, bar, onOpen, onShareRun, onMine }: {
+export function SharedTab({ team, ready, recipes, installed, catalogue, compact, bar, onOpen, onAsk, onShareRun, onMine }: {
   team: Team; /** Results of this person that they could share. */ ready: readonly ReadyResult[]; recipes: readonly Recipe[] | null; installed: Set<string>; catalogue?: CatalogueStatus; compact: boolean;
   /** Where the search field is, for the "/" key. */
-  bar: RefObject<HTMLDivElement>; onOpen: (key: string) => void; onShareRun: ShareRun; onMine: () => void;
+  bar: RefObject<HTMLDivElement>; onOpen: (key: string) => void; /** Look at a question, or answer it. */ onAsk: (key: string, answer?: boolean) => void; onShareRun: ShareRun; onMine: () => void;
 }) {
   const [q, setQ] = useState("");
   const s = q.trim().toLowerCase();
   const shown = team.items.filter((t) => !s || `${t.opened.recipe.title} ${t.opened.recipe.description} ${t.by}`.toLowerCase().includes(s));
   const results = team.results.filter((r) => !s || resultMatches(r, s));
-  const found = shown.length + results.length, some = team.results.length > 0;
+  const asks = team.asks.filter((a) => !s || askMatches(a, s));
+  const found = shown.length + results.length + asks.length, some = team.results.length + team.asks.length > 0;
   const clear = () => { setQ(""); bar.current?.querySelector("input")?.focus({ preventScroll: true }); };
   const grid = useRovingGrid(shown.length);
   useListMotion(grid.props.ref, shown.map((t) => t.key), { view: q });
@@ -63,7 +65,7 @@ export function SharedTab({ team, ready, recipes, installed, catalogue, compact,
     <>
       <div ref={bar} class="rc-bar">
         <p class="rt-lead">Shared with everyone in {team.name}.{team.items.length > 0 && ` Open ${some ? "a recipe" : "one"} to see what it does before you add a copy.`}</p>
-        {(q || team.items.length + team.results.length > FEW) && (
+        {(q || team.items.length + team.results.length + team.asks.length > FEW) && (
           <div class="rc-search">
             <Field value={q} onInput={setQ} placeholder={some ? "Search what is shared" : "Search shared recipes"} icon="search" width={compact ? "100%" : 220}
               trailing={q ? <IconButton icon="x" size={12} label="Clear search" onClick={clear} /> : <span aria-hidden="true"><Kbd>/</Kbd></span>} />
@@ -73,6 +75,7 @@ export function SharedTab({ team, ready, recipes, installed, catalogue, compact,
       {away}
       <div class="sr-only" role="status">{s && found ? `${found} shared ${found === 1 ? (some ? "item" : "recipe") : some ? "items" : "recipes"} found` : ""}</div>
       {!s && <ReadyLines onTab team={team} ready={ready} onShare={onShareRun} />}
+      <AskedOfTeam team={team} asks={asks} view={s} onOpen={onAsk} />
       {results.length > 0 && <ResultCards results={results} offline={team.offline} view={s} onOpen={onOpen} />}
       {some && shown.length > 0 && <div class="rc-sec-h"><h2>Recipes</h2></div>}
       {found === 0 ? <Empty icon="search" title="No matches" sub={`Nothing shared mentions “${q.trim()}”.`} action={<Button icon="x" onClick={clear}>Clear search</Button>} /> : shown.length > 0 && (

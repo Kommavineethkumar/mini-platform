@@ -17,6 +17,7 @@ import { PickRecipe } from "./PickRecipe";
 import { ChooseRecipe } from "./ChooseRecipe";
 import { HeartbeatSheet } from "./Heartbeat";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
+import { AskSheet } from "./Asks";
 import { ResultSheet, ShareResultButton, ShareResultDialog } from "./Results";
 import { Gallery, type GalleryHandle } from "./Gallery";
 import { GroupsButton } from "./GroupsButton";
@@ -25,6 +26,7 @@ import { RunsToTell } from "./Runners";
 import { useReady } from "./Ready";
 import { SharedTab, TeamSheet, sharingNote } from "./Team";
 import { useSharedItem, useSharedOpen } from "./sharedItem";
+import { isAskKey } from "../teamAsks";
 import { isResultKey } from "../teamResults";
 import { useTeam } from "./useTeam";
 import { StatusPill, useData } from "./parts";
@@ -69,6 +71,8 @@ type Panel =
   | { kind: "shared"; key: string; /** To suggest the changes made to a copy of it. */ suggest?: boolean }
   /** What a teammate's run made. */
   | { kind: "result"; key: string }
+  /** What someone asks the team. */
+  | { kind: "ask"; key: string; /** Opened to answer it. */ answer?: boolean }
   /** "New routine": which recipe should run by itself. */
   | { kind: "choose"; /** "Then do…": the recipe it will run after. */ after?: string }
   /** `key` names the draft (drafts.ts): the recipe's id, or one of its own for a new recipe. */
@@ -103,7 +107,7 @@ export function App() {
   const [panel, setPanel] = useState<Panel>(() => params.recipeId ? opened(params.recipeId, params) : params.conversationId ? { kind: "heartbeat", ...botPreset({ ...params, conversationId: params.conversationId }) } : params.edit === "new" ? { kind: "edit", key: newDraftKey() } : pickFor(params) ?? { kind: "none" });
   // Another workspace, or access that ended: a shared recipe does not stay on screen.
   const teamGone = !team || team.phase === "failed";
-  useEffect(() => { setPanel((p) => (p.kind === "shared" || p.kind === "result" ? { kind: "none" } : p)); }, [teamGone, team?.id]);
+  useEffect(() => { setPanel((p) => (p.kind === "shared" || p.kind === "result" || p.kind === "ask" ? { kind: "none" } : p)); }, [teamGone, team?.id]);
   const panelNow = useRef(panel);
   panelNow.current = panel;
   // Offered from another app ("Do this every week?"): a routine that does it already opens in place of a second one.
@@ -123,8 +127,9 @@ export function App() {
   const [asking, setAsking] = useState(false);
   const onShow = panel.kind === "shared" ? team?.items.find((t) => t.key === panel.key) : panel.kind === "detail" ? team?.own(panel.id) : undefined;
   const result = panel.kind === "result" ? team?.results.find((r) => r.key === panel.key) : undefined;
-  const discuss = useSharedItem(result ?? (onShow && { key: onShow.key, title: onShow.opened.recipe.title, waiting: onShow.waiting }));
-  const openShared = (key: string) => setPanel({ kind: isResultKey(key) ? "result" : "shared", key });
+  const question = panel.kind === "ask" ? team?.asks.find((a) => a.key === panel.key) : undefined;
+  const discuss = useSharedItem(result ?? (question && { key: question.key, title: question.text, waiting: question.waiting }) ?? (onShow && { key: onShow.key, title: onShow.opened.recipe.title, waiting: onShow.waiting }));
+  const openShared = (key: string) => setPanel({ kind: isResultKey(key) ? "result" : isAskKey(key) ? "ask" : "shared", key });
   useSharedOpen({ team, ready: d.recipes !== null, held: () => held.current(), onWait: () => { setPanel({ kind: "none" }); setTab("shared"); }, onOpen: openShared });
   const newRecipe = () => { setAsking(false); setPanel({ kind: "edit", key: newDraftKey() }); };
   const drafts = useDrafts({
@@ -313,7 +318,7 @@ export function App() {
 
   const find = (id: string) => d.recipes?.find((r) => r.id === id);
   // The shell names the app; the title reports what is open: the recipe or routine in a panel, else the tab.
-  const activeTitle = activeContext(panel, tab, d.recipes ?? [], d.routines ?? [], team?.items.find((t) => panel.kind === "shared" && t.key === panel.key)?.opened.recipe.title ?? result?.title);
+  const activeTitle = activeContext(panel, tab, d.recipes ?? [], d.routines ?? [], team?.items.find((t) => panel.kind === "shared" && t.key === panel.key)?.opened.recipe.title ?? result?.title ?? question?.text);
   useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Recipes"); } catch { /* not hosted */ } }, [activeTitle]);
   const tz = deviceTzOffset();
   const close = () => {
@@ -343,7 +348,7 @@ export function App() {
       setHeadMenu(headMenu ? null : { x: b.right - HEAD_MENU_WIDTH, y: b.bottom + 4 });
     }} />;
   const tabs = <Tabs<Tab> label="Recipes and routines" value={tab} onChange={setTab} items={[{ value: "recipes", label: "Recipes" }, { value: "routines", label: <>Routines{d.routines?.length ? <span class="rc-sub"> {d.routines.length}</span> : null}</> },
-    ...(team ? [{ value: "shared" as const, label: <>Shared{team.items.length + team.results.length ? <span class="rc-sub"> {team.items.length + team.results.length}</span> : null}</> }] : [])]} />;
+    ...(team ? [{ value: "shared" as const, label: <>Shared{team.items.length + team.results.length + team.asks.length ? <span class="rc-sub"> {team.items.length + team.results.length + team.asks.length}</span> : null}</> }] : [])]} />;
 
   // The search, and the way to a group, stay in sight while the recipes scroll.
   const head = `rc-head${tab === "recipes" && !compact ? " rc-stay" : ""}`;
@@ -400,7 +405,7 @@ export function App() {
 
           <div ref={tabPanel} class="rc-tab">
           {tab === "shared" && team ? (
-            <SharedTab team={team} ready={ready} onShareRun={shareResult} recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} compact={compact} bar={barRef} onOpen={openShared} onMine={() => { setQ(""); setTab("recipes"); }} />
+            <SharedTab team={team} ready={ready} onShareRun={shareResult} recipes={d.recipes} installed={d.installed} catalogue={d.catalogue} compact={compact} bar={barRef} onOpen={openShared} onAsk={(key, answer) => setPanel({ kind: "ask", key, answer })} onMine={() => { setQ(""); setTab("recipes"); }} />
           ) : tab === "recipes" ? (
             <>
               {d.error && <ErrorNote error={d.error} />}
@@ -467,6 +472,7 @@ export function App() {
           }} />
       )}
       {panel.kind === "result" && team && <ResultSheet key={team.id} itemKey={panel.key} team={team} discuss={discuss} onOpen={openShared} onClose={close} />}
+      {panel.kind === "ask" && team && <AskSheet key={`${team.id} ${panel.key}`} itemKey={panel.key} answer={panel.answer} team={team} recipes={d.recipes ?? []} discuss={discuss} onHeld={onHeld} onRecipe={(id) => setPanel({ kind: "detail", id })} onClose={close} />}
       {panel.kind === "edit" && (!panel.id || d.recipes) && (
         <Editor key={`${panel.key}${panel.draft ? " kept" : ""}`} recipe={panel.id ? find(panel.id) : undefined} draft={panel.draft} idea={panel.idea} starter={!!panel.thing || panel.starter} actions={d.actions} routines={d.routines ?? []}
           onHeld={onHeld} asking={asking} onKeep={() => setAsking(false)}
@@ -755,7 +761,7 @@ function activeContext(panel: Panel, tab: Tab, recipes: Recipe[], routines: Rout
     case "start": return panel.start.title;
     case "routine": return routineLabel(panel.routineId) ?? recipeTitle(panel.recipeId) ?? "New routine";
     case "heartbeat": return routineLabel(panel.routineId) ?? panel.label ?? "Chat routine";
-    case "shared": case "result": return shared ?? TAB_TITLE.shared;
+    case "shared": case "result": case "ask": return shared ?? TAB_TITLE.shared;
     default: return TAB_TITLE[tab];
   }
 }
