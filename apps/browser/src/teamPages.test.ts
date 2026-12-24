@@ -14,7 +14,7 @@ const went = vi.fn(async (_tab: string, _quote: string) => "found");
 vi.mock("./passageOpen", () => ({ showPassage: went }));
 /** What was said over the page (pageNotice.ts), newest last. */
 const said = vi.hoisted(() => [] as { text: string; action?: { label: string; run(): void } }[]);
-vi.mock("./pageNotice", () => ({ sayOverPage: (text: string, action?: { label: string; run(): void }) => { said.push({ text, action }); } }));
+vi.mock("./pageNotice", async (orig) => ({ ...(await orig<typeof import("./pageNotice")>()), sayOverPage: (text: string, action?: { label: string; run(): void }) => { said.push({ text, action }); } }));
 vi.mock("./mini", async (orig) => ({ ...(await orig<typeof import("./mini")>()), standalone: false }));
 
 import "./ui/TeamPageDialog";

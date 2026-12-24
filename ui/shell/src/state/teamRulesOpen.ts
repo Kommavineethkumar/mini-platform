@@ -2,9 +2,10 @@
 // is loaded when there is something to look at (teamRulesRun.ts, frame/RulesDialog.tsx).
 import { signal } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
-import { RULE_VIA } from "@mini/types/teamRules";
+import { RULES_LEAVE, RULE_VIA, type Moment } from "@mini/types/teamRules";
 import { activeTeamScope } from "./itemDiscussions";
 import { PREVIEW } from "./packPreview";
+import { momentTaps, type DoneItem } from "./sharedItems";
 import { eventTaps, isRuntimeWindow } from "./store";
 
 /** Whose rules the dialog shows, and whether it opens at what they did; null when it is closed. */
@@ -32,10 +33,16 @@ function onEvent(ev: MiniEvent): void {
   // A second window hears the same events: the main one sees to them.
   else if (!isRuntimeWindow && ruleMayStart(ev)) void Promise.all([engine(), store()]).then(([m, s]) => { loaded = s; m.heard(ev); }, () => undefined);
 }
+/** What this person did about an item in this window: it is told nowhere else, so this window sees to it. */
+function onMoment(item: DoneItem, moment: Moment | null): void {
+  if (item.scope.kind === "personal" || RULES_LEAVE.has(item.appId)) return;
+  void Promise.all([engine(), store()]).then(([m, s]) => { loaded = s; m.happened(item, moment); }, () => undefined);
+}
 let wired = false;
 /** Once in every window. */
 export function wireRules(): void {
   if (wired || PREVIEW) return;
   wired = true;
   eventTaps.add(onEvent);
+  momentTaps.add(onMoment);
 }
