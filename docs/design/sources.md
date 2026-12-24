@@ -62,6 +62,9 @@ A line that names no place (`Source: Voice`, a chat, a page number without a fil
   picks, from a row opened in the sources list.
 * **A quote added to a note** whose last quote is from the same place (the same citation to the letter) joins it above that one
   line, so the citation stays the last line, where Stream reads it (`apps/notes/src/capture/add.ts`).
+* **On the PDF itself** (Labs, the Reader's `labsEchoes`): the Reader asks Notes which notes quote the open PDF and marks those
+  passages in its margin. `apps/notes/src/about/echoes.ts` reads the same source lines back and answers the Reader alone
+  ([cross-app-flow.md](cross-app-flow.md), "What the Reader sends out").
 
 ## Where you used it
 

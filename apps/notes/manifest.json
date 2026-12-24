@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.43.0",
+  "version": "1.44.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1889,7 +1889,7 @@
             "items": {
               "type": "object"
             },
-            "description": "Only the sections that hold something: an id, a title, how many notes belong (total) and the most recently edited of them (notes: id, title, kind, a short snippet)"
+            "description": "Only the sections that hold something: an id, a title, how many notes belong (total) and the most recently edited of them (notes: id, title, kind, a short snippet). Only when the Reader app itself asks about a document, each note also has quotes: the words it quotes from that document, their page, and up to 300 characters written beside them"
           }
         },
         "required": [

@@ -866,13 +866,20 @@
       "type": "boolean",
       "title": "Labs: Put a PDF where it belongs",
       "description": "When you open a bill, a receipt, a booking or a recipe, a small paper tag hangs at the top of the first page. Press it to look over what it read, then add it to Bills, Spending, Belongings, Trips or Cookbook. The tag is then stamped with where it went. It shows only when Reader is sure what the paper is, and only for apps you have. Read on this device by rules, without an assistant, in English only. Card numbers, bank details, addresses and the file itself are never sent. Off by default; also in Settings › Labs.",
-        "default": false
-      },
-      {
+      "default": false
+    },
+    {
       "key": "labsLearnWords",
       "type": "boolean",
       "title": "Labs: Learn a PDF's words",
       "description": "Learn the words a PDF defines with Flashcards, and see the page get lighter as you do. More › Terms in this PDF makes a deck of them, each with the PDF's own meaning, and you choose which go. Each word then has a dotted line on the page that gets shorter as you learn it and is gone once you know it. Rest on a word at any time to see its meaning. Brings Terms explained with it. Nothing is sent until you press Add or Learn it, and the file never is. Needs Flashcards, and a PDF saved in your workspace. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsEchoes",
+      "type": "boolean",
+      "title": "Labs: Where your notes quote this PDF",
+      "description": "Open a PDF you saved words from, and each passage your notes quote has a faint pencil bracket beside it. Rest on one, or press it, to read what you wrote there and to open the note. More steps through them all. Reads your own notes on this device; nothing in the PDF or in Notes is changed, and nothing is shown while you present. PDFs in your workspace only. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],
@@ -891,7 +898,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "For five Labs switches of Reader, each off until you turn it on. Nothing from a PDF goes to another app before you press a button to add or save it there. Fill in and sign: Files saves the filled copy beside the original. Turn words into a task, event or card: the words you selected go to Board, Schedule or Flashcards, to Board and Schedule with the PDF's title and page. Read to here: the PDF's title, the page you will stop at and a length or a time go to Focus or Schedule. Put a PDF where it belongs: the lines you see on the tag go to Bills, Spending, Belongings, Trips or Cookbook. Learn a PDF's words: the words you choose go to Flashcards with the PDF's own meanings, in a deck named after the PDF. Undo takes some of these back. While a switch is on, Reader also asks these apps for open times, how the things you added stand now, how well you know the words, the names of your decks, which currency an app keeps and which trips are ahead. Apart from the filled copy, the file and where you keep it are never sent",
+      "reason": "For six Labs switches of Reader, each off until you turn it on. Nothing from a PDF goes to another app before you press a button to add or save it there. Fill in and sign: Files saves the filled copy beside the original. Turn words into a task, event or card: the words you selected go to Board, Schedule or Flashcards, to Board and Schedule with the PDF's title and page. Read to here: the PDF's title, the page you will stop at and a length or a time go to Focus or Schedule. Put a PDF where it belongs: the lines you see on the tag go to Bills, Spending, Belongings, Trips or Cookbook. Learn a PDF's words: the words you choose go to Flashcards with the PDF's own meanings, in a deck named after the PDF. Undo takes some of these back. Where your notes quote this PDF: when a PDF opens and when you come back to Reader, Notes gets the PDF's path in your workspace, to say which of your notes quote it. That stays on this device. While a switch is on, Reader also asks these apps for open times, how the things you added stand now, how well you know the words, the names of your decks, which currency an app keeps and which trips are ahead. Apart from the filled copy, the file is never sent, and where you keep it is told only to Notes",
       "actions": [
         "files.pdf.keep.v1",
         "teamboard.task.create.v1",
@@ -904,6 +911,7 @@
         "flashcards.deck.get.v1",
         "flashcards.decks.list.v1",
         "focus.session.start.v1",
+        "notes.about.v1",
         "bills.upcoming.v1",
         "bills.add.v1",
         "bills.restore.v1",
@@ -924,7 +932,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Open Notes when you choose Save PDF to Notes, Where you used this PDF or Send to Notes, Canvas when you map a study or put excerpts on a board, Creative when you take excerpts into a session, the Browser when you choose Open the web page, and, with a Labs switch of Reader on, the app you added something to when you go to it there"
+      "reason": "Open Notes when you choose Save PDF to Notes, Where you used this PDF, Send to Notes or a note that quotes the PDF, Canvas when you map a study or put excerpts on a board, Creative when you take excerpts into a session, the Browser when you choose Open the web page, and, with a Labs switch of Reader on, the app you added something to when you go to it there"
     },
     {
       "id": "shell.sidebar",

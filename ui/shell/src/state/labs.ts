@@ -447,6 +447,7 @@ export type LabId =
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
+  | "pdfechoes"
   | "learnwords"
   | "collectpage" | "earliertimes" | "afterwards" | "during";
 
@@ -1352,6 +1353,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Make a Flashcards deck of the words a PDF defines. Each word then has a dotted line on the page that gets shorter as you learn it, and is gone once you know it. Rest on a word at any time to see its meaning.",
     where: "Reader, with a PDF of your workspace open: More › Terms in this PDF, or point at a term",
     switch: { kind: "app", app: READER_APP, key: "labsLearnWords" },
+  },
+  {
+    id: "pdfechoes",
+    name: "Where your notes quote this PDF",
+    sentence: "When you open a PDF you saved words from, a faint pencil bracket stands beside each passage your notes quote. Rest on it to read what you wrote, and open the note from there.",
+    where: "Reader, with a PDF of your workspace open that a note quotes: the bracket left of the words, and More",
+    switch: { kind: "app", app: READER_APP, key: "labsEchoes" },
   },
   {
     id: "papertag",

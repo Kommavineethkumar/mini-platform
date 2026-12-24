@@ -42,6 +42,7 @@ src/sitting/         Read to here (Labs): the ribbon at the page to stop at, its
 src/paper/           put a PDF where it belongs (Labs): a tag on a bill, receipt, booking or recipe that adds it to another app
 src/fill/            fill in and sign (Labs): finding lines and boxes, the drafts, the signature, and the writer of the filled copy (fill/pdf/)
 src/learn/           a PDF's own words learned with Flashcards (Labs), and the lines under them that go as they are known
+src/echoes/          where your notes quote this PDF (Labs): pencil brackets in the margin, and the slip that opens from one
 src/reviewMarks/     review notes on the page (Labs): underlined passages and their numbered markers
 src/stage/           present from your phone (Labs): the pad on the paired phone, and the black screen
 src/worker.ts        library, progress, preferences, widget (QuickJS worker, no pdf.js)
@@ -165,6 +166,16 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   Kept on this device: the deck's id and each term's card id, so a changed card or a renamed deck is still found. A deck of the
   same name that is the person's own, or shared, is left alone and "(2)" is used. A PDF that was renamed or moved finds its deck
   again on the next press of the button, and sends nothing twice. Answers are given in Flashcards only.
+* **Where your notes quote this PDF** (`labsEchoes`, `src/echoes/`). When a PDF of the workspace opens, and when the Reader comes
+  back into sight, Notes is asked once which notes quote it (`notes.about.v1`, with the path alone; `useQuotes.ts`). Its answer
+  stays in memory. The quotes are found again by their words (`passageSeek.ts`), and each has a pencil bracket (`pencil.ts`) in the
+  white space left of its lines: the page's margin, or the gutter for a right column. Under 28 px of margin it is a tick on the
+  page's edge (`place.ts`). Words that are gone, and a note about a page as a whole, have theirs at the top of the page the note
+  names. Resting on a bracket or pressing it opens a slip with what the person wrote beside the quote and *Open the note*; notes on
+  the same words share a bracket and the slip turns through them. More › *Quoted in 3 notes* steps through the passages. The slip
+  stands outside the document and `reader.selection.v1` never takes its words for the PDF's (`switch.ts` `slipSelected`). Nothing
+  shows while presenting. In the reading view the brackets stand before each page's section (`Reflow`'s `beside`), not in it. A
+  PDF that was renamed is asked about by its path now, so notes that name the old one are not found.
 
 ### Together
 

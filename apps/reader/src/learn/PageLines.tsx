@@ -5,6 +5,7 @@ import { useLayoutEffect, useState } from "preact/hooks";
 import { joinLines, type UnitBox } from "../labs/passage";
 import type { TermIndex } from "../labs/terms";
 import { rectsFor } from "../view/MarksLayer";
+import { penUnder, usePensOn } from "../view/onPage";
 import type { DrawnPage } from "../view/PageView";
 import { lineOf, useKnown } from "./known";
 import { wordsOn } from "./lines";
@@ -21,9 +22,11 @@ export function PageLines({ drawn, index }: { drawn: DrawnPage; index: TermIndex
     const over = el();
     setPlaced(over && text && words ? wordsOn(text.items, index, page, (k) => known.steps.has(k)).map((w) => ({ key: w.key, boxes: joinLines(rectsFor(text.divs, w.ranges, over)).filter(level) })) : []);
   }, [text, index, words]);
+  // Words a pen line runs under already (passon/) have no second line. Their card still says how well they are known.
+  const pens = usePensOn(el, placed.length > 0);
   return (
     <div class="learn-lines" aria-hidden="true">
-      {placed.map((w) => w.boxes.map((b, i) => <i key={`${w.key} ${i}`} class="learn-line" data-term={w.key} {...lineOf(known, w.key)} style={{ left: `${b.x * 100}%`, top: `${(b.y + b.h) * 100}%`, width: `${b.w * 100}%` }} />))}
+      {placed.map((w) => w.boxes.map((b, i) => !penUnder(b, pens) && <i key={`${w.key} ${i}`} class="learn-line" data-term={w.key} {...lineOf(known, w.key)} style={{ left: `${b.x * 100}%`, top: `${(b.y + b.h) * 100}%`, width: `${b.w * 100}%` }} />))}
     </div>
   );
 }
