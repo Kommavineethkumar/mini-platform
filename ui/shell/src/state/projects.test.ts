@@ -155,7 +155,7 @@ describe("where a project's downloads go", () => {
   it("is a folder name all three systems can keep", () => {
     expect(["Lisbon", "Q3: plan / budget?", "..hidden", "../../etc", "a\u202Eb\nc", "Trip.", "con", "com1.x", "///", "résumé 📄"].map(folderName))
       .toEqual(["Lisbon", "Q3 plan budget", "hidden", "etc", "a b c", "Trip", "Project con", "Project com1.x", "Project", "résumé 📄"]);
-    for (const n of ["x".repeat(59) + " y", "a. . ."]) expect(folderName(folderName(n))).toBe(folderName(n));
+    for (const n of [`${"x".repeat(59)} y`, "a. . ."]) expect(folderName(folderName(n))).toBe(folderName(n));
   });
   it("is read back with care, and gone when nothing is said any more", () => {
     const read = (downloads: unknown) => parseProjects(JSON.stringify({ v: 1, projects: [{ ...project("trip"), downloads }] })).state.projects[0]?.downloads;
