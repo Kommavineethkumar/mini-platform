@@ -2215,7 +2215,15 @@ export default { async "calc.clone.v1"() {
 "#,
         json!([action("calc.clone.v1")]),
     );
-    let out = run(&QuickJsExecutor::new(Limits::default()), &a, "calc.clone.v1", json!({}), Arc::new(FakeEnv::default())).await.unwrap();
+    let out = run(
+        &QuickJsExecutor::new(Limits::default()),
+        &a,
+        "calc.clone.v1",
+        json!({}),
+        Arc::new(FakeEnv::default()),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         out,
         json!({
