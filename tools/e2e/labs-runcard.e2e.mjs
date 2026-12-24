@@ -39,26 +39,32 @@ const ready = async (o) => {
   if (await fresh.count()) await fresh.first().click();
   await o.frame.locator(".pane-term:not(.hidden) .xterm-rows").first().waitFor();
   await until("a prompt", async () => /[$#] ?$/m.test(await screen(o.frame)) || await screen(o.frame));
-  await o.frame.locator(".pane-term:not(.hidden)").first().click();
+  await o.frame.locator(".pane-term:visible").first().click();
   return o;
 };
 const start = async ({ settings = ON, ...rest } = {}) => ready(await t.open(APP, { w: 1000, h: 600, ...rest, settings }));
 const pill = (f) => f.locator(".cmdpill"), card = (f) => f.getByRole("dialog", { name: "About the last command" });
 const run = async (o, line, ends = /Done|Failed|Stopped/) => {
+  const prompts = (sc) => sc.split("\n").filter((l) => l.startsWith("shop $")).length, before = prompts(await screen(o.frame));
+  await until("the terminal has the keyboard", () => o.frame.evaluate(() => document.activeElement.classList.contains("xterm-helper-textarea")));
   await o.page.keyboard.type(line);
   await o.page.keyboard.press("Enter");
+  await until(`“${line}” began`, async () => { const sc = await screen(o.frame); return prompts(sc) > before || !sc.trimEnd().endsWith("$ " + line) || sc; });
   await until(`“${line}” ended`, async () => { const s = await pill(o.frame).textContent().catch(() => ""), sc = await screen(o.frame); return (ends.test(s) && sc.trimEnd().split("\n").at(-1).endsWith("$")) || `${s} ${sc}`; });
 };
 const opened = async (o) => { await pill(o.frame).click(); await card(o.frame).waitFor(); };
+/** The buttons, once those that wait for the list of other apps are there. */
+const shows = (f, want) => until(`the buttons ${want}`, async () => { const got = await names(f); return JSON.stringify(got.slice(0, want.length)) === JSON.stringify(want) || got; });
 const names = (f) => card(f).getByRole("button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") ?? e.textContent));
 const files = () => readdirSync(W).filter((n) => n.endsWith(".csv"));
+const sessions = async () => { const r = await fetch(`${t.host.url}/api/v1/actions/invoke`, { method: "POST", headers: { authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: JSON.stringify({ action: "terminal.sessions.v1", input: {} }) }); return (await r.json()).output?.sessions ?? []; };
 const finish = async () => {
   const o = now;
   if (!o) return;
   now = null;
   const panes = o.frame.locator(".srow, .pane-term");
   await o.page.keyboard.press("Escape");
-  for (let i = 0; i < 6 && await panes.count(); i++) { await o.frame.locator(".pane-term:not(.hidden)").first().click({ position: { x: 5, y: 5 } }).catch(() => {}); await o.page.keyboard.press("Control+Shift+W"); await o.page.waitForTimeout(250); }
+  for (let i = 0; i < 12 && ((await panes.count()) || (await sessions()).length); i++) { await o.frame.locator(".pane-term:visible").first().click({ position: { x: 5, y: 5 } }).catch(() => {}); await o.page.keyboard.press("Control+Shift+W"); await o.page.waitForTimeout(250); }
   await o.page.close();
 };
 const check = (name, fn) => plain(name, async () => { try { await fn(); } finally { await finish(); } });
@@ -95,7 +101,7 @@ try {
     const o = await start({ theme, w, h, ...(size === "dock" ? { slot: "dock" } : {}) }), { page, frame } = o, at = `${size}-${theme}`;
     await run(o, "bash ./boxes");
     await opened(o);
-    assert.equal((await names(frame))[2], "Open in Tables");
+    await shows(frame, ["Show where it started", "Copy as a table", "Open in Tables"]);
     assert.equal(await frame.evaluate(() => document.activeElement.textContent), "Open in Tables");
     const box = await card(frame).boundingBox(), view = await page.locator("#frame").boundingBox();
     assert.ok(box.x >= view.x && box.x + box.width <= view.x + view.width, "all of the card is in sight");
@@ -103,15 +109,16 @@ try {
     await page.keyboard.press("Escape");
     await run(o, "echo hello");
     await opened(o);
-    assert.deepEqual(await names(frame), ["Show where it started", "Run again", "Save to Notes"]);
+    await shows(frame, ["Show where it started", "Run again", "Save to Notes"]);
     await snap(page, `${at}-plain`);
     await page.keyboard.press("Escape");
     await run(o, "bash ./check");
     await opened(o);
-    assert.equal((await names(frame))[1], "Ask the Agent");
+    await shows(frame, ["Show where it started", "Ask the Agent"]);
     await snap(page, `${at}-failed`);
     await page.keyboard.press("Escape");
     if (size === "dock") return;
+    await until("the terminal has the keyboard", () => frame.evaluate(() => document.activeElement.classList.contains("xterm-helper-textarea")));
     await page.keyboard.type("bash ./wait"); await page.keyboard.press("Enter");
     await until("it runs", async () => /Running/.test(await pill(frame).textContent()));
     await opened(o);
@@ -156,7 +163,8 @@ try {
     assert.equal(readFileSync(join(W, name), "utf8").split("\r\n")[3], 'c0ffee254b91,shop-worker,"""node worker.js""",3 minutes ago,Exited (1) 2 minutes ago,,worker');
     await snap(page, "mini-tables");
     const kept = readFileSync(join(W, name), "utf8");
-    await frame.locator(".pane-term:not(.hidden)").first().click();
+    await page.getByRole("button", { name: /^Terminal/ }).first().click(); // Tables stands where Terminal was
+    await frame.locator(".pane-term:visible").first().click();
     await opened(o);
     await card(frame).getByRole("button", { name: "Open in Tables" }).click();
     await until("a second file", async () => files().length === 2);

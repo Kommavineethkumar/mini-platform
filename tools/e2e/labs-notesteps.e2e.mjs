@@ -53,7 +53,8 @@ echo "shop {{version}}" > RELEASE.txt
 const SERVER = "# Set up the server\n\nStart it, and look at it from another tab:\n\n```bash\nsleep 300\necho ready && \\\n  echo 'really ready'\n```\n";
 
 const panel = (f) => f.locator(".spanel"), step = (f, n) => f.locator(".nstep").nth(n - 1);
-const says = (f, n, word) => until(`step ${n} says ${word}`, async () => { const s = (await step(f, n).textContent()) ?? ""; return s.includes(word) || s; });
+/** A time is what the machine made of it: "Done · 1s" is any "Done". */
+const says = (f, n, word) => until(`step ${n} says ${word}`, async () => { const s = (await step(f, n).textContent()) ?? ""; return s.includes(word.replace(/ · \d+s$/, "")) || s; });
 const screen = (f) => f.evaluate(() => [...document.querySelectorAll(".pane-term:not(.hidden) .xterm-rows > div")].map((r) => r.textContent.replace(/\u00a0/g, " ").trimEnd()).join("\n"));
 const shows = (f, text) => until(`the screen shows ${text}`, async () => { const s = await screen(f); return s.includes(text) || s; });
 const press = (f, name) => f.getByRole("button", { name, exact: true }).click();
@@ -157,7 +158,7 @@ try {
     await says(f, 4, "Running");
     await says(f, 4, "Failed · exit 3");
     // Something else in between says nothing about it.
-    await f.locator(".pane-term:not(.hidden)").first().click();
+    await f.locator(".pane-term:visible").first().click();
     await type("ls\n");
     await shows(f, "RELEASE.txt");
     await says(f, 4, "Failed · exit 3");
@@ -170,16 +171,16 @@ try {
 
   await check("a skipped step ends it, and the results go into the note, seen in Notes, and out again with Undo", async () => {
     await press(f, "Skip");
-    await until("the closing line", async () => { const s = await panel(f).locator(".spanel-foot").textContent(); return /4 of 5 steps done, 1 skipped · \ds/.test(s) || s; });
+    await until("the closing line", async () => { const s = await panel(f).locator(".spanel-foot").textContent(); return /4 of 5 steps done, 1 skipped · (?:\d+s|under 1s)/.test(s) || s; });
     await snap(page, "steps-over");
     await press(f, "Save the results to the note");
     await f.getByText("Saved to the note").waitFor();
     await page.getByText("Saved the results to the note").first().waitFor();
     await snap(page, "steps-saved");
     const { note } = await act("notes.get.v1", { id });
-    assert.match(note.text, /never on a Friday\.\n\n## Runs\n\n\*\*.+\*\*: 4 of 5 steps done\. The commands took \ds\.\n- Step 4 was changed first\. This ran: `\.\/ship\.sh --force`\n- Step 5 was skipped: `\.\/tell\.sh team@shop\.example`\n\n## 1\. Check/);
+    assert.match(note.text, /never on a Friday\.\n\n## Runs\n\n\*\*.+\*\*: 4 of 5 steps done\. The commands took (?:\d+s|under 1s)\.\n- Step 4 was changed first\. This ran: `\.\/ship\.sh --force`\n- Step 5 was skipped: `\.\/tell\.sh team@shop\.example`\n\n## 1\. Check/);
     await page.getByRole("button", { name: "Show the note" }).click();
-    await notes.locator(".editor").getByText(/4 of 5 steps done/).first().waitFor();
+    await until("the results in Notes", async () => notes.evaluate(() => /4 of 5 steps done/.test([...document.querySelectorAll(".editor textarea")].map((x) => x.value).join("\n") + document.querySelector(".editor").textContent)));
     await snap(page, "notes-results");
   });
 
@@ -240,18 +241,20 @@ try {
     await p.close();
   });
 
+  await act("notes.create.v1", { text: RELEASE.replace("Release the shop", "Release the site") });
   await check("something typed at the prompt is never written over", async () => {
     const { page: p, frame } = await terminal();
     await menu(frame, /Work through a note/);
-    await frame.getByText("Release the blog").click();
+    await frame.getByText("Release the site").click();
     await frame.locator(".nstep").first().waitFor();
-    await frame.locator(".pane-term:not(.hidden)").first().click();
+    await frame.locator(".pane-term:visible").first().click();
     await p.keyboard.type("echo mine");
     await shows(frame, "$ echo mine");
     await press(frame, "Put at the prompt");
     await until("it says so", async () => p.evaluate(() => window.__shell.toasts.some((x) => x.startsWith("Something is typed"))));
     assert.match(await screen(frame), /\$ echo mine$/m);
-    await p.keyboard.press("Escape");
+    await frame.locator(".pane-term:visible").first().click();
+    await p.keyboard.press("Control+u");
     await p.close();
   });
 
@@ -261,7 +264,7 @@ try {
       await menu(frame, /Work through a note/);
       await frame.locator(".spanel-rows li").first().waitFor();
       await snap(p, `dock-list-${theme}`);
-      await frame.getByText("Release the blog").click();
+      await frame.getByText("Release the site").click();
       await frame.locator(".nstep").first().waitFor();
       await snap(p, `dock-steps-${theme}`);
       if (theme === "light") {
@@ -271,7 +274,7 @@ try {
         await p.keyboard.press("Enter");
         await shows(frame, "v");
         await snap(p, "dock-aside");
-        await frame.getByRole("button", { name: /Steps of Release the blog, 1 of 5 done/ }).click();
+        await frame.getByRole("button", { name: /Steps of Release the site, 1 of 5 done/ }).click();
         await says(frame, 1, "Done");
         await snap(p, "dock-back");
       }

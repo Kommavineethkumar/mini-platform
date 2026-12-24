@@ -46,7 +46,8 @@ const start = async (o = {}) => {
   const { page, frame } = await t.open(APP, { w: 1000, h: 600, settings: { labsRunTime: true, renderer: "dom", ...settings }, ...rest });
   await frame.getByRole("button", { name: /^New tab/ }).click();
   await shows(frame, /\$ ?$/m);
-  await frame.locator(".pane-term:not(.hidden)").first().click();
+  // A tab of the check before may still be going away.
+  await until("the new terminal has the keyboard", async () => { await frame.locator(".pane-term:visible").last().click({ timeout: 500 }).catch(() => {}); return frame.evaluate(() => document.activeElement.classList.contains("xterm-helper-textarea")); });
   await type(page, "cd shop");
   await shows(frame, "shop $");
   return { page, frame };
@@ -129,7 +130,7 @@ try {
       assert.equal(await dialog.getByRole("radio", { name: "5 min", exact: true }).getAttribute("aria-checked"), "true");
       await snap(page, `plan-${name}`);
       await dialog.getByText("Another time").click();
-      await dialog.getByLabel("Day").waitFor();
+      await dialog.getByLabel("Day", { exact: true }).last().waitFor();
       await dialog.getByLabel("Command", { exact: true }).fill("deploy --token abc123");
       await dialog.getByText(/holds a password or a key/).waitFor();
       assert.equal(await dialog.getByRole("button", { name: "Add to Schedule" }).isDisabled(), true);
@@ -145,7 +146,7 @@ try {
     const { page, frame } = await t.open(APP, { shell: "Terminal", w: 1300, h: 760 });
     await frame.getByRole("button", { name: /^New tab/ }).click();
     await shows(frame, /\$ ?$/m);
-    await frame.locator(".pane-term:not(.hidden)").first().click();
+    await frame.locator(".pane-term:visible").first().click();
     await type(page, "cd shop"); await shows(frame, "shop $");
     await type(page, "sh release.sh");
     await saysPill(frame, /about 4 min left/);
@@ -189,7 +190,7 @@ try {
     await list.getByText("Removed, and taken off your Schedule.").waitFor();
     assert.deepEqual(await stored(PLANS), []);
     await snap(page, "mini-list-empty");
-    await list.getByRole("button", { name: "Close" }).click();
+    await list.getByText("Close", { exact: true }).click();
     assert.doesNotMatch(await rows(page, back), /Planned commands/);
 
     // Once more, taken back from the message.
