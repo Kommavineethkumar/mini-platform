@@ -137,6 +137,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   fanoutcreative: "Send the cards marked To build to Builder and get an app for each.",
   liveahead: "Live sessions planned in Schedule show on Creative's home.",
   elsewhere: "Find and open sessions in your other projects and workspaces.",
+  take: "Take chosen cards, or a session's shape, to another project.",
   trailcreative: "A session shows the boards and apps it came from.",
   // Other apps
   stream: "See everything you wrote in Notes as one timeline.",
@@ -366,7 +367,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   tidytags: "Rename or join tags across all your notes, and find ones that are nearly the same.",
   noteparts: "Put a long note in order by its headings, or make one part its own note.",
   noteformat: "Make words bold, a link, a list or a heading without typing marks.",
-  notecomments: "Comment on words in a shared note, and see what your team said about them.",
+  notecomments: "Comment on words in a shared note, or suggest other words to your team.",
   notereads: "Ask teammates to read a shared note, and see who has.",
   // Files
   comparefiles: "See which of two files is newer and what differs between them.",
@@ -408,6 +409,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   appdates: "Trips, bills, chores and birthdays show beside your events, from the apps you pick.",
   datetime: "Set aside an hour before a trip, a bill or a chore, and move it when the date moves.",
   otherschedules: "Your own events from every workspace in one schedule, and what clashes. Only you see them.",
+  datedone: "Mark a chore or a bill done from Schedule, and undo it there.",
   weekwent: "Says how the week's hours went on your events, beside the week before.",
   during: "Says which point your meeting is at, and takes a line on what came of it.",
   afterwards: "Plans a follow-up with what was left, or sends what came of a meeting to another app.",

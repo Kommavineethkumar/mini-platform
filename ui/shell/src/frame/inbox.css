@@ -68,10 +68,10 @@
 /* While a reply is written the row's own buttons step aside, so there is one Send and nothing else to press by mistake. */
 .inbox-row:has(.inbox-say) .inbox-actions { visibility: hidden; }
 /* When to have it back and what to mute, offered in the row: a word, then its choices. */
-.inbox-more { flex: 1 0 100%; display: grid; row-gap: var(--sp-15); min-width: 0; margin: var(--sp-15) 0 var(--sp-1); padding: 0; border: 0; scroll-margin-bottom: var(--sp-5); }
+.inbox-more { flex: 1 0 100%; display: grid; row-gap: var(--sp-2); min-width: 0; margin: var(--sp-15) 0 var(--sp-1); padding: 0; border: 0; scroll-margin-bottom: var(--sp-5); }
 .inbox-more-line { display: grid; grid-template-columns: 4em minmax(0, 1fr); align-items: baseline; font-size: var(--fs-sm); }
 .inbox-more-name { color: var(--muted); }
-.inbox-more-set { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; }
+.inbox-more-set { display: flex; flex-wrap: wrap; gap: var(--sp-15); min-width: 0; }
 /* What is snoozed and what is muted: a quiet line each at the end, and under it what is away. */
 .inbox-aside { margin: var(--sp-1) var(--sp-1) 0; }
 .inbox-aside .mini-disc-title { font-size: var(--fs-sm); color: var(--muted); }

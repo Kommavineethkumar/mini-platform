@@ -26,6 +26,8 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
   which fills the card in. The person sends it. **Ask one person…** is Mini's own hand over, for the question alone.
 - **Team guidelines**, in the **More** menu, is one text about how the team works. Anyone who can write here can write or change it. A person
   reads it and turns on **Use in my chats**; from their next message their own agent follows it in their chats here.
+- **An agent can look in shared chats** when its person asks what a teammate found, or before long work a teammate may have done already. The
+  step reads "Looked for “invoice” in shared chats", and the answer can link to the chat it came from, which opens it under Shared chats.
 - The sharer gets **Open my chat**, **Update…** (with how many newer messages there are), **Hand over…** (Mini's own, which asks one
   teammate to take it on) and **Stop sharing…**. An owner or admin, or a
   manager in a project, can also stop one that someone else shared. Stopping asks first.
@@ -75,6 +77,11 @@ under the same rule: it does not change permissions or safety rules. It is liste
 of what a message sends, where it can be left out of one message. A bot, a mail and a task never follow it, since they work for others too. A sub-agent has what
 its parent has. A project has its own and doesn't take the workspace's. A text that looks like it holds a key or password is refused.
 
+**An agent that looks in shared chats** reads what its person can read on the Shared chats page, and changes nothing there. What it reads is
+marked untrusted, like a web page, with the check for hidden orders that a page gets: words in a teammate's chat can't make it act. Only a chat the
+person started has the tool, in the workspace or project that is on screen; a bot, a mail, a task and a sub-agent don't have it. The step kept in the person's chat has the names of
+the chats it found and who shared them, and none of their messages. Nobody is told who looked. A chat that is no longer shared can't be found.
+
 ## Data
 
 | Room | Entries |
@@ -102,12 +109,12 @@ messages that went and those left out, and which rooms still need clearing. The 
 
 The rooms open with the page or the dialog, and with a chat this device shared, to show what is suggested for it. The room
 of what is being worked on also opens while a chat the person chose to show is working. Any other chat opens no
-room. The prompts' room opens with their page and when `/` is typed in a team workspace. The room of the guidelines opens with their dialog, and while someone who turned them on has the Agent open. The room of questions opens with Shared chats and with a chat that asked one. An open question goes after 7 days, a closed one after a day.
+room. The prompts' room opens with their page and when `/` is typed in a team workspace. The room of the guidelines opens with their dialog, and while someone who turned them on has the Agent open. An agent that looks in shared chats opens the list and the copies it reads, and closes them. The room of questions opens with Shared chats and with a chat that asked one. An open question goes after 7 days, a closed one after a day.
 Suggestions go when their chat is no longer shared, and 14 days after they were used.
 
 ## Limits
 
-512 KB and 2,000 messages a chat, 120 characters of name, 200 of note, 40 lines of checklist with 240 characters each, 2,000 of a suggestion. 100 prompts, 6,000 characters each. 3,000 characters of guidelines. 10 open questions a person, 1,500 characters and 12 choices each, 2,000 characters an answer. An own chat
+512 KB and 2,000 messages a chat, 120 characters of name, 200 of note, 40 lines of checklist with 240 characters each, 2,000 of a suggestion. 100 prompts, 6,000 characters each. 3,000 characters of guidelines. 10 open questions a person, 1,500 characters and 12 choices each, 2,000 characters an answer. One look by an agent lists 10 chats, reads through the 24 that changed last, takes 12 seconds at most and reads 24,000 characters of one chat. An own chat
 takes what an attachment may hold (40,000 characters): the checklist first, then the newest messages, and the chip says it was cut.
 
 ## Known gaps
@@ -117,6 +124,7 @@ takes what an attachment may hold (40,000 characters): the checklist first, then
 - Another device of the same person does not know which chat is behind a share, so it can stop sharing
   but not update, and shows suggestions on the shared chat's page only.
 - The agent waits 30 minutes for an answer, whoever was asked. Asking the team doesn't make it wait longer.
+- An agent looks for the words themselves, not for what they mean, and only while the Agent is open.
 - Guidelines are turned on for one device at a time. An older version of them isn't kept once a teammate has changed them.
 - Another device of the same person shows the question under Shared chats, but not on the card.
 - If the sharer's device never opens Shared chats again after a half-finished share, those pieces stay in the workspace, unlisted.
