@@ -12,14 +12,17 @@ import { KIND_NAME } from "./kinds";
 import { isBox, isConnector, isKnown, type Doc, type ShapeId } from "./model";
 import { kindOf, RESHAPE_KINDS, reshapable, type ReshapeKind } from "./reshape";
 import type { OrderSide } from "./stacking";
+import { isHidden, isLocked, type LayerFlag } from "./layerFlags";
 import { TIDY_UP_KEY } from "./Tidy";
-import { ToolIcon } from "./toolIcons";
+import { OpenLock, ToolIcon } from "./toolIcons";
 
 /** One row: its words, the key that does the same, and what it does. */
 export interface ContextRow {
   label: string; run: () => void; icon?: string; keys?: string; danger?: boolean;
   /** The drawing of a kind of shape beside the words, and whether it is what the selection is now. */
   shape?: ReshapeKind; now?: boolean;
+  /** An open lock beside the words. */
+  unlocks?: boolean;
   /** The row opens these in place of the menu's own, rather than doing anything itself. */
   choices?: readonly ContextRow[];
 }
@@ -55,6 +58,8 @@ export interface ContextActs {
   /** Open the picker of things from other apps. */
   apps?(): void;
   commandMenu(): void;
+  /** Lock or hide what the menu is for, or undo that (layerFlags.ts). */
+  flag(flag: LayerFlag, on: boolean): void;
 }
 
 const editLabel = (doc: Doc, id: ShapeId): string => {
@@ -82,6 +87,8 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
     ...(moreAlike(o.doc, o.order, o.selection, "kind") ? [{ label: alikeLabel(o.doc, o.selection), run: () => a.selectAlike("kind") }] : []),
     ...(moreAlike(o.doc, o.order, o.selection, "colour") ? [{ label: "Select all in this colour", run: () => a.selectAlike("colour") }] : []),
   ];
+  // Locked, and picked in Layers: free again first, and until then nothing that would change it.
+  if (!o.readOnly && o.selection.length > 0 && o.selection.every((id) => isLocked(o.doc.get(id)))) return { groups: [[unlockRow(a)], [copy, link], [...same, zoom]], more: [] };
   const made = o.task ? [o.task] : [];
   const time = o.time ? [o.time] : [];
   const opens = o.open ? [o.open] : [];
@@ -97,8 +104,15 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
     { label: "Bring forward", keys: "Shift+]", run: () => a.order("forward") },
     { label: "Send backward", keys: "Shift+[", run: () => a.order("backward") },
   ];
+  // Of several, those not locked yet are locked, and those that are can be let go; the same for hiding.
+  const some = (is: (s: ReturnType<Doc["get"]>) => boolean) => o.selection.some((id) => is(o.doc.get(id)));
+  const flags: ContextRow[] = [
+    ...(some((s) => !isLocked(s)) ? [{ label: "Lock in place", icon: "lock", run: () => a.flag("locked", true) }] : []),
+    ...(some(isLocked) ? [unlockRow(a)] : []),
+    some((s) => !isHidden(s)) ? { label: "Hide", icon: "eyeoff", run: () => a.flag("hidden", true) } : { label: "Show", icon: "eye", run: () => a.flag("hidden", false) },
+  ];
   const tidy: ContextRow[] = (o.loose ?? 0) > 1 ? [{ label: frame ? "Tidy up this frame" : "Tidy up", icon: "grid", keys: TIDY_UP_KEY, run: a.tidyUp }] : [];
-  return { more: [...time, ...(o.task ? [link] : []), ...task, ...(frame ? tidy : []), ...steps, ...change, ...around, ...off, ...same, zoom], groups: [
+  return { more: [...time, ...(o.task ? [link] : []), ...task, ...(frame ? tidy : []), ...steps, ...change, ...around, ...off, ...flags, ...same, zoom], groups: [
     opens.length ? opens : only !== undefined && isKnown(o.doc.get(only)) ? [{ label: editLabel(o.doc, only), icon: "edit", run: () => a.edit(only) }] : tidy,
     [
       { label: "Cut", keys: "Mod+X", run: a.cut },
@@ -113,6 +127,14 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
     o.task ? made : [link],
     [{ label: "Delete", icon: "trash", keys: "Delete", danger: true, run: a.remove }],
   ] };
+}
+
+const unlockRow = (a: ContextActs): ContextRow => ({ label: "Unlock", unlocks: true, run: () => a.flag("locked", false) });
+
+/** The rows on a locked shape: Unlock, then those of the board, as a press goes through it to what is behind. */
+export function lockedRows(o: { count: number; readOnly: boolean; apps?: boolean }, a: ContextActs): ContextMenu {
+  const board = boardRows(o, a);
+  return o.readOnly ? board : { ...board, groups: [[unlockRow(a)], ...board.groups] };
 }
 
 /** The rows for the empty board, at the point the menu was opened. `apps`: things from other apps can be added (Labs). */
@@ -138,7 +160,7 @@ export function BoardContextMenu({ x, y, label, menu, onClose }: { x: number; y:
   const press = (row: ContextRow) => { onClose(); void Promise.resolve().then(row.run); };
   const item = (row: ContextRow) => (
     <MenuItem key={row.label} icon={row.icon} shortcut={row.keys && hintText(row.keys)} danger={row.danger} check={row.now} onClick={() => { if (row.choices) setChoices(row.choices); else press(row); }}>
-      {row.shape ? <span class="shape-pick"><ToolIcon tool={row.shape} />{row.label}</span> : row.label}
+      {row.unlocks ? <span class="shape-pick"><OpenLock />{row.label}</span> : row.shape ? <span class="shape-pick"><ToolIcon tool={row.shape} />{row.label}</span> : row.label}
     </MenuItem>
   );
   if (choices) return <Popover x={x} y={y} width={240} onClose={onClose} label={label}><span ref={mark} hidden />{choices.map(item)}</Popover>;

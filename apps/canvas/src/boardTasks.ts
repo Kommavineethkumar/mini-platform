@@ -223,7 +223,7 @@ export interface TaskPlace { account?: string; org?: string; workspace: string; 
 export const taskPlace = (scope: CollabScope | undefined): TaskPlace | undefined => (!scope || scope.kind === "personal" || !scope.account ? undefined : {
   account: scope.account, ...(scope.orgId ? { org: scope.orgId } : {}), workspace: scope.workspaceId, ...(scope.projectId ? { project: scope.projectId } : {}),
 });
-const samePlace = (a: TaskPlace, b: Partial<TaskPlace> | null): boolean => !!b && a.account === b.account && a.org === b.org && a.workspace === b.workspace && a.project === b.project;
+export const samePlace = (a: TaskPlace, b: Partial<TaskPlace> | null): boolean => !!b && a.account === b.account && a.org === b.org && a.workspace === b.workspace && a.project === b.project;
 export const contextNow = (): Partial<TaskPlace> | null => { try { return mini.context as Partial<TaskPlace>; } catch { return null; /* not hosted yet */ } };
 
 /** Opens the task on its Board: the one at `place`, or where Canvas is now. Says why when it could not, else null. */
