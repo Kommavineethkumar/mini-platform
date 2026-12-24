@@ -611,9 +611,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .beside-page .md [data-line] { cursor: text; }
 /* In the narrower page a table scrolls sideways rather than break its words. */
 .ed .beside-page .md :is(th, td) { overflow-wrap: break-word; }
-.ed .beside-page .md li.task input { cursor: pointer; }
+.mini-root .md li.task input:enabled { cursor: pointer; }
 /* A task under a task steps in by its box, so the levels read apart. */
-.ed .beside-page .md li.task > ul:has(> .task) { padding-left: 2.9em; /* style-ok: one box's step, in the page's own text size as the lists above */ }
+.mini-root .md li.task > ul:has(> .task) { padding-left: 2.9em; /* style-ok: one box's step, in the page's own text size as the lists above */ }
 .ed .beside-bar { position: absolute; top: 0; bottom: 0; left: var(--beside-x); width: 11px; transform: translateX(-6px); z-index: 2; cursor: col-resize; touch-action: none; /* style-ok: over the text's scrollbar and the page's edge, under the Editor's own panels */ }
 .ed .beside-bar::before { content: ""; position: absolute; top: 0; bottom: 0; left: 5px; width: 1px; background: var(--hair); }
 .ed .beside-bar:is(:hover, :active, :focus-visible)::before { left: 4px; width: 3px; background: var(--faint); }
