@@ -3,11 +3,17 @@
 //! * **Only on a press.** One `menubar.picture` message takes one picture. Nothing watches the screen, and no app, agent or page can
 //!   ask: the message is taken from the menu bar window alone (`app.rs`).
 //! * **The person sees it first.** The picture goes back to the box, next to the words, and leaves with them or not at all.
-//! * **Nothing is kept.** The system writes the picture to a private folder that is removed as soon as it is read.
+//! * **Nothing is kept.** The system writes the picture to a private folder that is removed as soon as it is read, or it never leaves memory.
 //!
 //! macOS takes it with the system's own `screencapture`: its crosshair for a part of the screen, its highlight for a window, Escape to
-//! give up. macOS asks the person once whether Mini may record the screen, the first time they use this. Linux takes the whole screen
-//! where the display is X11. Windows and Wayland cannot yet, and the box offers nothing there ([`offered`]).
+//! give up. macOS asks the person once whether Mini may record the screen, the first time they use this. Windows copies the screens and
+//! the person chooses on that copy (`win.rs`): nothing is written to a file, and the clipboard is left alone. Linux takes the whole
+//! screen where the display is X11. Wayland cannot yet, and the box offers nothing there ([`offered`]).
+
+#[cfg(any(windows, test))]
+mod pick;
+#[cfg(windows)]
+mod win;
 
 use base64::Engine;
 use serde_json::{json, Value};
@@ -53,14 +59,14 @@ pub type Screen = (f64, f64, f64, f64);
 
 /// The largest picture handed to the box. A 6K screen as a JPEG is a few megabytes; the box makes it smaller before it is sent.
 pub const MAX_BYTES: usize = 24 * 1024 * 1024;
-/// How long the system's crosshair may wait for the person.
+/// How long the crosshair may wait for the person.
 pub const GIVE_UP: std::time::Duration = std::time::Duration::from_secs(180);
 /// The menu bar window has to be gone from the screen before the picture is taken.
 pub const SETTLE: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// What this computer can take a picture of. Empty: the box does not offer it.
 pub fn offered() -> &'static [Want] {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     {
         &[Want::Window, Want::Area, Want::Screen]
     }
@@ -73,7 +79,7 @@ pub fn offered() -> &'static [Want] {
             &[]
         }
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     {
         &[]
     }
@@ -211,7 +217,19 @@ pub fn take(want: Want, screen: Screen, done: impl FnOnce(Outcome) + Send + 'sta
     });
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+/// Windows: copied and chosen on its own thread, which has its own window.
+#[cfg(windows)]
+pub fn take(want: Want, screen: Screen, done: impl FnOnce(Outcome) + Send + 'static) {
+    std::thread::spawn(move || {
+        std::thread::sleep(SETTLE);
+        done(win::picture(want, screen).unwrap_or_else(|e| {
+            tracing::warn!("could not take a picture of the screen: {e}");
+            Outcome::Failed
+        }));
+    });
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 pub fn take(_want: Want, _screen: Screen, done: impl FnOnce(Outcome) + Send + 'static) {
     done(Outcome::Failed);
 }
