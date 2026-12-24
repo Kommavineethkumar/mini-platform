@@ -224,6 +224,7 @@ export type LabId =
   | "stepnarrate"
   | "librollback"
   | "typedfields"
+  | "wentto"
   | "framerefused"
   | "droplet"
   | "fanout"
