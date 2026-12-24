@@ -136,8 +136,8 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .pill[data-urgent] + .vbtn::before { display: none; }
 .vbtn:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
 /* Under a finger the pill is as tall as the band's own controls there (44 px; the shell keeps that slot and centres it). */
-:root[data-pointer="coarse"] .pill-wrap { height: var(--hit); border-radius: var(--c-card-r, var(--r-pill)); }
-:root[data-pointer="coarse"] .pill { height: calc(var(--hit) - 2px); border-radius: var(--c-row-r, var(--r-pill)); }
+:root[data-pointer="coarse"] .pill-wrap { height: var(--hit); border-radius: var(--c-card-r, 22px); }
+:root[data-pointer="coarse"] .pill { height: calc(var(--hit) - 2px); border-radius: var(--c-row-r, 21px); }
 :root[data-pointer="coarse"] .vbtn { height: calc(var(--hit) - 2px); border-radius: 0 var(--r-pill) var(--r-pill) 0; }
 /* Under Liquid Glass the pill is one of the band's glass capsules (data-glass, Dock.tsx): as tall as they are, with
    their hairline edge in the theme's ink (solid under Increase Contrast), no surface or shadow of its own (the glass

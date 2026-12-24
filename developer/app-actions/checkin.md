@@ -7,7 +7,7 @@ Agree on check-in days and on questions of your team’s own, share project chec
 | Action | What it does | |
 | --- | --- | --- |
 | [Draft a check-in](#draft-a-check-in) | Drafts a check-in from your tasks: what was finished since your last check-in (or in the last 7 days), what is likely next, at most 7, and what is blocked. | Reads |
-| [Who has what while somebody is away](#who-has-what-while-somebody-is-away) | What teammates who are away handed over in this project, the day each is back, who has or was asked to take each thing, and what is with nobody. | Reads |
+| [Show who has what while somebody is away](#show-who-has-what-while-somebody-is-away) | What teammates who are away handed over in this project, the day each is back, who has or was asked to take each thing, and what is with nobody. | Reads |
 | [Preview a recurring project check](#preview-a-recurring-project-check) | Shows what a weekly check of overdue test tasks and stale reviews would gather, who would read it and when it runs, without saving anything. | Reads |
 | [List recurring project checks](#list-recurring-project-checks) | Recurring checks with when they run next, what each run gathered, what failed and who saw the result. | Reads |
 | [Schedule a recurring project check](#schedule-a-recurring-project-check) | Saves and schedules the previewed check for the current project. | Changes |
@@ -34,7 +34,7 @@ It takes nothing.
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
-## Who has what while somebody is away
+## Show who has what while somebody is away
 
 `checkin.handovers.list.v1`
 

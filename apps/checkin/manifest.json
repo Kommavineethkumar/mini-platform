@@ -97,7 +97,7 @@
     },
     {
       "id": "checkin.handovers.list.v1",
-      "title": "Who has what while somebody is away",
+      "title": "Show who has what while somebody is away",
       "description": "What teammates who are away handed over in this project, the day each is back, who has or was asked to take each thing, and what is with nobody. Goes by what this computer last saw, so `known` is false until Check-ins has been open here.",
       "input": {
         "type": "object",
