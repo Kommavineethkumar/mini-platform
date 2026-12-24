@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Field, Icon, Pill, ProgressLine, Select, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
 import { useAction } from "../common/hooks";
@@ -15,6 +15,8 @@ import { RelayDevices } from "./Devices";
 import { RelayFollowHostApps } from "./FollowHostApps";
 import { openView } from "../../state/store";
 import { useRelayStatus } from "./useRelayStatus";
+
+const QUICK_KIND = CONNECTION_KINDS.find((k) => k.value === "quick");
 
 /** A startup step's state in words, for a screen reader: on screen only its icon and colour say it. */
 const STEP_STATE: Record<CheckpointState, string> = { done: "Done", error: "Failed", active: "In progress", pending: "Not started" };
@@ -35,6 +37,16 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
   const [pairEpoch, setPairEpoch] = useState(0);
   const [accounts, setAccounts] = useState<AccountChoice[]>([]);
   const [accountsFailed, setAccountsFailed] = useState(false);
+  // The two ways that need a server or a Cloudflare account wait behind one button, unless one of them is the one in use.
+  const [otherWays, setOtherWays] = useState(false);
+  const kindGroup = useRef<HTMLDivElement>(null);
+  const showOtherWays = useRef(false);
+  // The button goes once pressed: the keyboard moves on to the chosen card.
+  useLayoutEffect(() => {
+    if (!otherWays || !showOtherWays.current) return;
+    showOtherWays.current = false;
+    kindGroup.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus();
+  }, [otherWays]);
   const direct = (draft.mode ?? load.data?.config.mode) === "direct";
   // Only direct mode needs the list, for the sign-in account picker.
   useEffect(() => {
@@ -46,7 +58,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
 
   const data = load.data;
   if (load.unavailable) return <><SectionHead title="Use Mini remotely" sub="Open this Mini from your phone or another computer." /><SettingGroup><div class="set-row muted" style={{ fontSize: "var(--fs-sm)" }}>Remote access can only be changed on the computer Mini runs on, not from this device.</div></SettingGroup><RelayFollowHostApps /></>;
-  if (!data) return load.error ? <ErrorState title="Mini cannot read remote access" error={load.error} cause={load.cause} onRetry={load.reload} safe="Your paired devices and settings were not changed." /> : <Loading />;
+  if (!data) return load.error ? <ErrorState title="Mini cannot read remote access" error={load.error} cause={load.cause} onRetry={load.reload} safe="Your devices and settings were not changed." /> : <Loading />;
   const { status, capabilities } = data;
   const config = { ...data.config, ...draft };
   const active = status.state === "running" || status.state === "starting";
@@ -92,9 +104,10 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
   const prog = deriveRelayProgress(status, config, capabilities);
   const statusText = status.state === "running" ? "Other devices can open this Mini."
     : status.state === "starting" ? "Getting an address…"
-    : needs.length ? "Finish the steps below first." : "Nobody can reach this Mini from outside.";
+    : needs.length ? "Finish the steps below first." : "Nobody can reach this Mini from outside. Turn it on to connect a device.";
   const on = status.state === "running";
-  const devicesNow = <Setting id="relay-protocol" title="Devices now" sub={pairedSessionsText(status.sessions ?? 0)} />;
+  // Nothing can connect while it is off, so the ways in and what is connected wait until there is something to show.
+  const devicesNow = (status.sessions ?? 0) > 0 && <Setting id="relay-protocol" title="Devices now" sub={pairedSessionsText(status.sessions ?? 0)} />;
   const pairing = <RelayPairing key={`${status.state}:${status.url}:${pairEpoch}:${!!load.error}`} enabled={!blocked && on && !!status.url} toast={props.toast} />;
   return <>
     <SectionHead title="Use Mini remotely" sub="Open this Mini from your phone or another computer."
@@ -104,7 +117,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
         control={<div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" }}>
           <span role="status" aria-live="polite"><Pill dot kind={status.state === "running" ? "ok" : status.state === "error" ? "danger" : "neutral"}>{({ stopped: "Off", starting: "Starting…", running: "On", error: "Not working" })[status.state]}</Pill></span>
           {active ? <Button disabled={stopAction.busy} onClick={() => void stop()}>Turn off</Button>
-            : <Button kind="primary" disabled={blocked || cannotRun} onClick={() => void save(true)}>Turn on</Button>}
+            : <Button kind="primary" disabled={blocked || cannotRun} onClick={() => void save(true)}>Turn on remote access</Button>}
           {(load.error || cannotRun) && <Button icon="refresh" disabled={load.loading || stopAction.busy} onClick={() => void load.reload()}>Check again</Button>}
         </div>} />
       {needs.length > 0 && <div class="set-row" data-testid="relay-needs" style={{ display: "block" }}>
@@ -147,28 +160,31 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
           </div>
         </div>
       </div>}
-      {!on && devicesNow}
     </SettingGroup>
     {/* On: letting a device in is what comes next, so it is straight after Turn off; how it is reached is set up by then. */}
     {on && <>
       {pairing}
       <SettingGroup id="relay-address">
         {status.url && (
-          <Setting id="relay-url" title="Address" sub={<><Code>{status.url}</Code><div style={{ marginTop: "var(--sp-1)" }}>{data.config.mode === "direct" ? "Open it in a browser on the other device to sign in or pair." : "To let a new device in, use Pair another device above. For a bookmark that keeps working, use Persistent link."}</div></>}
+          <Setting id="relay-url" title="Address" sub={<><Code>{status.url}</Code><div style={{ marginTop: "var(--sp-1)" }}>{data.config.mode === "direct" ? "Open it in a browser on the other device to sign in or connect." : "To let a new device in, use Connect another device above. For a bookmark that keeps working, use Persistent link."}</div></>}
             control={<Button icon="copy" disabled={blocked} onClick={() => void copy(status.url!, "Address copied")}>Copy address</Button>} />
         )}
         {devicesNow}
       </SettingGroup>
     </>}
     <SettingGroup id="relay-kind" title="How devices reach this computer">
+      {config.mode === "quick" && !otherWays && QUICK_KIND && (
+        <Setting title={QUICK_KIND.title} sub={QUICK_KIND.sub}
+          control={<Button kind="ghost" expanded={false} disabled={blocked} onClick={() => { showOtherWays.current = true; setOtherWays(true); }}>Other ways to connect</Button>} />
+      )}
       {/* Arrow keys choose between the cards, as in any radio group, skipping one the host cannot run; the choice is a
           draft until Save or Start, so moving through them costs nothing. */}
-      <ChoiceGroup label="How devices reach this computer" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: "var(--sp-25)", padding: "var(--sp-2) 0 var(--sp-3)" }}>
+      {(config.mode !== "quick" || otherWays) && <div ref={kindGroup}><ChoiceGroup label="How devices reach this computer" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: "var(--sp-25)", padding: "var(--sp-2) 0 var(--sp-3)" }}>
         {CONNECTION_KINDS.map((k) => (
           <Choice name={k.value} selected={config.mode === k.value} title={k.title} sub={k.value === "named" && namedUnavailable ? NAMED_UNSUPPORTED : k.sub} disabled={blocked || (k.value === "named" && namedUnavailable)}
-            onClick={() => { if (config.mode !== k.value) { change({ mode: k.value }); setToken(""); } }} />
+            onClick={() => { setOtherWays(true); if (config.mode !== k.value) { change({ mode: k.value }); setToken(""); } }} />
         ))}
-      </ChoiceGroup>
+      </ChoiceGroup></div>}
       {config.mode === "quick" && <p class="relay-kind-note">{QUICK_TUNNEL_LIMIT}</p>}
       {direct && <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch" }}>
         <Field label="Address" value={config.publicUrl ?? ""} disabled={blocked} onInput={(publicUrl) => change({ publicUrl })} placeholder="https://mini.example.com" hint="The https address of your server, which passes visits on to Mini." />
@@ -185,8 +201,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
         <Code>{status.originPort || config.originPort ? `http://127.0.0.1:${status.originPort || config.originPort}` : "Shown once Mini knows it."}</Code>
       </div>}
     </SettingGroup>
-    {!on && pairing}
-    {(status.state === "running" || (status.sessions ?? 0) > 0) && !load.error && <RelaySessions count={status.sessions ?? 0} onRevoke={load.reload} />}
+    {(status.sessions ?? 0) > 0 && !load.error && <RelaySessions count={status.sessions ?? 0} onRevoke={load.reload} />}
     <RelayDevices sessions={status.sessions ?? 0} />
     <SettingGroup id="relay-startup" title="When Mini runs">
       <Setting id="relay-autostart" title="Turn on remote access when Mini starts"
@@ -251,7 +266,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
     </MoreOptions>
     {/* Only while there is something to save; it then stays in sight at the bottom of the pane, however long the page is. */}
     {dirty && <div class="relay-save">
-      <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>You have unsaved changes.{active && restartsRelay(draft, token) ? " Saving restarts remote access and signs paired devices out." : ""}</span>
+      <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>You have unsaved changes.{active && restartsRelay(draft, token) ? " Saving restarts remote access and signs connected devices out." : ""}</span>
       <Button kind="primary" disabled={blocked || unsupported} onClick={() => void save(false)}>Save settings</Button>
       <ErrorNote error={act.error} />
     </div>}
