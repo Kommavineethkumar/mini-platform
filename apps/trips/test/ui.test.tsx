@@ -98,6 +98,23 @@ describe("the trips", () => {
     await press("Undo");
     expect(text()).toContain("Where to next?");
   });
+  it("takes the days of the next trip from its name too, and leaves days chosen by hand alone", async () => {
+    await tuscany(); await mount();
+    await press("Add trip");
+    await type("Name", "Lisbon 3 to 7 June");
+    expect(dialog()?.textContent).toContain("Lisbon, 3 to 7 June, 4 nights");
+    expect([field("First day").value, field("Last day").value]).toEqual(["2027-06-03", "2027-06-07"]);
+    await key(field("Name"), "Enter");
+    expect(dialog()).toBeNull(); expect(focused()).toBe("Lisbon"); expect(text()).toContain("3 to 7 June");
+    await press("All trips"); await press("Add trip");
+    await type("Name", "Rome 10 to 12 June"); await type("Last day", "2027-06-14");
+    expect([field("Name").value, field("First day").value, field("Last day").value]).toEqual(["Rome", "2027-06-10", "2027-06-14"]);
+    await type("Name", "Rome 1 to 2 July");
+    expect(field("First day").value).toBe("2027-06-10");
+    await type("Name", "Rome"); await type("First day", ""); await type("Last day", ""); await type("Name", "Rome 31 June");
+    await key(field("Name"), "Enter");
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("June has 30 days.");
+  });
   it("makes a trip with its days and a packing list from one line", async () => {
     await mount();
     await type("Where to and when", "Lisbon 3 to 7 June");
