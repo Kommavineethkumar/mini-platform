@@ -8,6 +8,9 @@ Canvas and Creative; the rest of Builder is described in its code (`apps/builder
 Start asks one question, `What do you want to make?`, with one box and `Make it`. The box has the keyboard when Start opens.
 Enter makes the app; Shift+Enter starts a new line.
 
+With no model chosen, Start says so with `Choose a model`; `Make it` keeps the words in the box and makes nothing, and the notice
+goes by itself once a model is chosen. Leaving `Start from a template` without choosing comes back to Start.
+
 Under the box, `Or start from an idea` has six cards for work: Project tracker, Request desk, Team leave, Meeting follow-ups,
 Customer list and Decision log. Each says what you get, and pressing one puts a whole brief in the box: what the app keeps, its
 screens, search and filter, editing, and a widget or a reminder. Nothing is sent until the person presses `Make it`. The briefs

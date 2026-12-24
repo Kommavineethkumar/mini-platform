@@ -54,16 +54,16 @@ export function moreRows(scope: MoreScope): MoreRow[] {
     return rows.filter((r): r is MoreRow => r !== false);
   }
   const rows: (MoreRow | false)[] = [
-    scope.visual && { label: "Edit the page", to: "visual" },
-    { label: "Home widget", to: "widget" },
-    scope.bot && { label: "Try the bot", to: "bot" },
-    { label: "Check before sharing", to: "readiness" },
-    { label: "What it can access", to: "problems" },
-    { label: "Export a copy", to: "ship" },
-    scope.org && { label: "Share with my team", to: "workshop" },
-    scope.send === true && !scope.visual && { label: "Send to…", to: "send" },
-    { label: "Keyboard shortcuts", to: "keys" },
-    { label: "Code", to: "code", dev: true },
+    scope.visual && { label: "Edit the page", to: "visual", icon: "edit" },
+    { label: "Home widget", to: "widget", icon: "layers" },
+    scope.bot && { label: "Try the bot", to: "bot", icon: "agent" },
+    { label: "Check before sharing", to: "readiness", icon: "check" },
+    { label: "What it can access", to: "problems", icon: "shield" },
+    { label: "Export a copy", to: "ship", icon: "download" },
+    scope.org && { label: "Share with my team", to: "workshop", icon: "users" },
+    scope.send === true && !scope.visual && { label: "Send to…", to: "send", icon: "send" },
+    { label: "Keyboard shortcuts", to: "keys", icon: "keyboard" },
+    { label: "Code", to: "code", icon: "code", dev: true },
   ];
   return rows.filter((r): r is MoreRow => r !== false);
 }

@@ -620,7 +620,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
         )}
         <TextArea ariaLabel={planQuestion && !running ? "Your answer" : "Ask for a change"} placeholder={running ? (lineUp ? (lineFull ? "Five changes are lined up; wait for one to start" : "Type the next change to line up") : "Type your next change while this one finishes") : planQuestion ? "Type your answer" : pinned.length > 0 ? (pinned.length === 1 ? "What should change about it?" : "What should change about them?") : unsent && turns.length === 0 ? "Say it another way" : "Ask for a change"}
           rows={2} value={text} onInput={setText} />
-        <div class="bd-thread-send">
+        <div class="bd-thread-send" data-running={running ? "" : undefined}>
           {text.trim() && (
             <Button kind="ghost" size="sm" class="bd-ask-btn" title="Clear what you typed"
               onClick={() => { setText(""); boxRef.current?.querySelector("textarea")?.focus(); }}>Clear</Button>

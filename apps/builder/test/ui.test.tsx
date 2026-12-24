@@ -259,7 +259,8 @@ describe("the side nav", () => {
     const nav = root.querySelector('nav[aria-label="Builder tools"]')!;
     expect(nav).toBeTruthy();
     expect(nav.querySelector(".bd-org")!.textContent).toContain(draftOf("focus").name);
-    expect(nav.querySelector(".bd-me")!.textContent).toBe(`Draft${draftOf("focus").id} ${draftOf("focus").version}`);
+    expect(nav.querySelector(".bd-me")!.textContent).toBe(`DraftVersion ${draftOf("focus").version}`);
+    expect(nav.querySelector(".bd-me")?.getAttribute("title")).toContain(draftOf("focus").id);
     const items = [...nav.querySelectorAll("button")].map((b) => b.textContent?.trim().replace(/\d+$/, ""));
     expect(items).toEqual(["Compose", "Code", "Widget", "Visual", "Problems", "Readiness", "Bot", "Ship"]);
     expect([...nav.querySelectorAll("[aria-current]")].map((b) => b.textContent?.trim())).toEqual(["Compose"]);
@@ -267,7 +268,7 @@ describe("the side nav", () => {
     await go("Ship");
     expect([...nav.querySelectorAll("[aria-current]")].map((b) => b.textContent?.trim())).toEqual(["Ship"]);
     expect(root.querySelector(".bd-eye")!.textContent).toBe("Builder › Ship");
-    expect(root.querySelector(".bd-title")!.textContent).toBe("Ship");
+    expect(root.querySelector(".bd-title")!.textContent).toBe("Export a copy");
   });
   it("shows the number of problems on Problems and says it to a screen reader", async () => {
     await open();
