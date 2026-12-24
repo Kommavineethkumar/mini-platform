@@ -1262,7 +1262,7 @@ it("keeps the words offline and when the list is full, and shares them after all
   await mount();
   await act(() => amy.setOnline(false)); await settle();
   await arrive(words());
-  expect(share()?.textContent).toContain("You're offline. You can share this when you're connected.");
+  expect(share()?.textContent).toContain("You are offline. You can share this when you are back online.");
   expect(button(share(), "Share file")?.disabled).toBe(true);
   expect(button(share(), "Save as a file")).not.toBeNull();
   await act(() => amy.setOnline(true)); await settle();

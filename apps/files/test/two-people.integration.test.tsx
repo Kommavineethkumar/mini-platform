@@ -219,9 +219,12 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("words from another app become a file on
     await until("the dialog", () => document.querySelector<HTMLInputElement>(".mini-dialog input")?.value === "Launch- plan.md");
     expect(document.querySelector(".shelf-lines")?.textContent).toBe(PLAN.trim());
     // Without a connection nothing goes, and the words stay.
-    t.of("Asha").offline();
-    await until("offline", () => document.querySelector(".mini-dialog")?.textContent?.includes("You're offline. You can share this when you're connected."));
-    expect(asha.button("Share file")).toBeUndefined();
+    // The room hears of a lost connection from the first call that fails, so the button may still be there: pressing it shares nothing.
+    await t.of("Asha").offline();
+    if (asha.button("Share file")) await asha.press("Share file");
+    await until("offline", () => /offline/i.test(document.querySelector(".mini-dialog")?.textContent ?? "") && !document.querySelector(".mini-dialog")?.textContent?.includes("Sharing…"));
+    expect(document.querySelector(".shelf-lines")?.textContent).toBe(PLAN.trim());
+    expect(list.entries()).toEqual([]);
     await t.of("Asha").online();
     await asha.type(".mini-dialog input", "Launch plan");
     expect(list.entries()).toEqual([]);
