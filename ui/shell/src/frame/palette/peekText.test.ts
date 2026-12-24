@@ -58,7 +58,8 @@ describe("the typed words", () => {
   });
   const marked = (text: string, query: string) => markParts(text, markWords(query)).filter((p) => p.hit).map((p) => p.t);
   it("are not the little words of a longer query", () => {
-    expect(marked("To do: a budget to do", "do the budget")).toEqual(["budget"]);
+    expect(marked("To do: the other budget to do", "do the budget")).toEqual(["budget"]);
+    expect(marked("plans/2027", "/")).toEqual([]);
     expect(marked("Chapter 12 of the plan", "plan 12")).toEqual(["12", "plan"]);
   });
   it("mark a little word that is all there is only where a word starts", () => {

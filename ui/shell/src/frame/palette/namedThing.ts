@@ -6,7 +6,7 @@ import type { CrossHit } from "../../state/crossSearch";
 import type { PaletteItem } from "../../state/rank";
 import { fold } from "../../state/words";
 import type { PaletteGroup } from "./bar";
-import { offered } from "./mention";
+import { kindOf, offered } from "./mention";
 
 /** A name in the question, and where it stands with its quotes. */
 export interface Named { start: number; end: number; name: string }
@@ -55,7 +55,7 @@ export function thingNamed(names: readonly Named[], found: readonly CrossHit[], 
   return null;
 }
 
-export const suggestRow = (it: PaletteItem, s: Suggested): PaletteItem => ({ id: `${SUGGEST}${s.hit.id}`, kind: "agent", title: `Add “${it.title}” to your question`, sub: it.sub, icon: it.icon, data: { mention: s.hit, at: s.at } });
+export const suggestRow = (it: PaletteItem, s: Suggested): PaletteItem => ({ id: `${SUGGEST}${s.hit.id}`, kind: "view", title: `Add “${it.title}” to your question`, sub: kindOf(s.hit), icon: it.icon, data: { mention: s.hit, at: s.at } });
 /** Where the name stands that a suggested row would replace. */
 export const suggestedAt = (it: PaletteItem | undefined): Named | null => (it?.id.startsWith(SUGGEST) ? (it.data as { at: Named }).at : null);
 

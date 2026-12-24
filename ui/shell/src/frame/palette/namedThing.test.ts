@@ -38,7 +38,7 @@ describe("the thing it names", () => {
     const s = thingNamed(namesIn("summarise budget"), [note("Budget")], ACTIONS);
     if (!s) throw new Error("no thing");
     const row = suggestRow({ id: "x", kind: "note", title: "Budget" }, s), ask = { id: "agent:ask", kind: "agent" as const, title: "Ask" }, here = { id: "agent:here", kind: "agent" as const, title: "Here" };
-    expect(suggestedAt(row)?.start).toBe(10);
+    expect([row.title, row.sub, suggestedAt(row)?.start]).toEqual(["Add “Budget” to your question", "Note", 10]);
     expect(placeSuggested([{ kind: "agent", title: "Agent", items: [ask, here] }], row)[0]?.items.map((i) => i.id)).toEqual(["agent:ask", row.id, "agent:here"]);
     expect(placeSuggested([{ kind: "note", title: "Notes", items: [] }], row)[0]?.items).toEqual([]);
   });

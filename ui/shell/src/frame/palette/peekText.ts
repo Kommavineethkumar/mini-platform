@@ -162,9 +162,11 @@ export function typedWords(query: string): string[] {
 
 /** Up to this many letters stand in the middle of any word, and "do" is in every "To do". */
 const SHORT = 2;
-/** The typed words worth marking: what was typed for its own sake, so the one- and two-letter words of a longer query are left. */
+/** Longer words that say nothing by themselves, and are in every text. */
+const LITTLE: ReadonlySet<string> = new Set(["the", "and", "for", "with", "from", "that", "this", "are", "was"]);
+/** The typed words worth marking: what was typed for its own sake, so the little words of a longer query are left. */
 export function markWords(query: string): string[] {
-  const words = typedWords(query), long = words.filter((w) => w.length > SHORT || !/^\p{Script=Latin}+$/u.test(w));
+  const words = typedWords(query).filter((w) => /[\p{L}\p{N}]/u.test(w)), long = words.filter((w) => !LITTLE.has(w) && (w.length > SHORT || !/^\p{Script=Latin}+$/u.test(w)));
   return long.length ? long : words;
 }
 const quoted = (w: string): string => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
