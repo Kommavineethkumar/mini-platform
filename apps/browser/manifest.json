@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3154,6 +3154,55 @@
       "handler": "ui"
     },
     {
+      "id": "browser.launcher.tabs.v1",
+      "title": "Switch tabs in the launcher",
+      "description": "The open tabs as a screen of Mini's launcher. To read tabs, use browser.tabs.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "browser.launcher.pages.v1",
+      "title": "Search bookmarks and history in the launcher",
+      "description": "Bookmarks and visited pages as a screen of Mini's launcher. To read them, use browser.bookmarks.list.v1 and browser.history.search.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "reads": "sealed",
+      "handler": "worker"
+    },
+    {
       "id": "browser.kept.list.v1",
       "title": "List kept things",
       "description": "Lists bookmarks (and highlighted pages when Labs' Gathered highlights is on) as kept.items rows for Notes, newest first. Never history, open tabs or anything from a private tab.",
@@ -3255,6 +3304,60 @@
       "handler": "worker"
     }
   ],
+  "launcher": {
+    "commands": [
+      {
+        "id": "tabs",
+        "title": "Switch to a tab",
+        "subtitle": "Find an open tab and go to it",
+        "icon": "globe",
+        "keywords": [
+          "open tabs",
+          "search tabs",
+          "browser"
+        ],
+        "mode": "screen",
+        "action": "browser.launcher.tabs.v1"
+      },
+      {
+        "id": "pages",
+        "title": "Search bookmarks and history",
+        "subtitle": "Find a page you saved or visited",
+        "icon": "bookmark",
+        "keywords": [
+          "find page",
+          "visited",
+          "favourites",
+          "recent pages"
+        ],
+        "mode": "screen",
+        "action": "browser.launcher.pages.v1"
+      },
+      {
+        "id": "bookmark",
+        "title": "Bookmark a link",
+        "icon": "plus",
+        "keywords": [
+          "save link",
+          "add bookmark"
+        ],
+        "mode": "run",
+        "action": "browser.bookmark.add.v1",
+        "arguments": [
+          {
+            "name": "url",
+            "title": "Link",
+            "required": true
+          },
+          {
+            "name": "folder",
+            "title": "Folder"
+          }
+        ],
+        "default": false
+      }
+    ]
+  },
   "widgets": [
     {
       "id": "tabs",

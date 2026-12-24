@@ -43,6 +43,12 @@ Use this to build for Mini with the `mini` command. Mini's own scaffold, check a
 - Give each action the lowest `sideEffect` that is true: `none` (reads or computes), `local` (changes data on this device), `external` (reaches a site or sends something), `destructive` (deletes or cannot be undone).
 - Do not add network access unless the app cannot work without it, and name the hosts.
 
+## Put it in the launcher
+
+- Add one to three `launcher.commands` for what people do most: `run` an action, `open` a view, or answer with a `screen` (a list to search, drawn by Mini) from an action with `sideEffect: "none"`. Titles start with a verb.
+- On a row, put opening first, then copying, then changes with `after: "refresh"`, and anything that deletes last with `tone: "danger"`. Test the answer with `checkLauncherScreen`.
+- The fields, the limits and a whole example are in `developer/launcher.md`.
+
 ## Installing
 
 - Never run `mini app install` with `--yes` on your own. The install review is where the person sees what the app can do and says yes. Hand them the `.minipkg` and tell them to open it in Mini, or run `mini app install <file>` and let them approve it.
