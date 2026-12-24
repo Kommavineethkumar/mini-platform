@@ -33,6 +33,14 @@ describe("a data file", () => {
   });
 });
 
+describe("a file that holds no text", () => {
+  it("is not opened as one, and a spreadsheet says what to do instead", () => {
+    for (const name of ["Orders.xlsx", "old.XLS", "sheet.ods", "Budget.numbers"]) expect(() => readData(name, "PK\u0003\u0004\u0000"), name).toThrow("Save it as CSV and open that");
+    for (const [name, body] of [["photo.png", "\uFFFDPNG\r\n\u001a\n\u0000\u0000"], ["report.pdf", "%PDF-1.7\n1 0 obj"], ["data.zip", "PK\u0003\u0004abc"], ["notes.txt", "a\u0000b\u0000"]] as const) expect(() => readData(name, body), name).toThrow("It is not a text file.");
+    expect(readData("PK.csv", "PK,n\nx,1")).toEqual([{ PK: "x", n: 1 }]);
+  });
+});
+
 describe("a table pasted from a spreadsheet", () => {
   it("is records named by its headings", () => {
     expect(pastedTable('City\tSold\nOslo\t12\n"New\nYork"\t1,200\n')).toEqual([{ City: "Oslo", Sold: 12 }, { City: "New\nYork", Sold: "1,200" }]);

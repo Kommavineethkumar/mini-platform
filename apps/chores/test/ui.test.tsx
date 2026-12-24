@@ -16,6 +16,9 @@ const shell = vi.hoisted(() => ({
   listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
   settings: {} as Record<string, unknown>, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(),
 }));
+const drawn = vi.hoisted(() => [] as string[]);
+/** The words a row says are made each time it is drawn. */
+vi.mock("../src/days", async (real) => { const days = await real<typeof import("../src/days")>(); return { ...days, spokenDates: (said: string) => { drawn.push(said.split(",")[0] ?? ""); return days.spokenDates(said); } }; });
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
@@ -93,6 +96,32 @@ describe("a chore marked done", () => {
     const seen = await moving(async () => { await press("Dismiss"); await settle(180); });
     expect(group("Due")).not.toContain("Water the plants");
     expect(seen).toContain(row());
+  });
+});
+
+describe("a long list", () => {
+  it("draws only the row that changed again", async () => {
+    for (let i = 0; i < 30; i++) await run("chores.add.v1", { name: `Chore ${i}`, rhythm: "1 week", lastDone: "2026-12-20" });
+    await mount();
+    drawn.length = 0;
+    await press("Add chore");
+    await key(await type("What needs doing", "Descale the kettle"), "Enter");
+    expect(group("Due")).toContain("Descale the kettle");
+    expect([...new Set(drawn)]).toEqual(["Descale the kettle"]);
+    drawn.length = 0;
+    await press("Mark Chore 7 done");
+    expect(has("Chore 7, marked done")).toBe(true);
+    expect([...new Set(drawn)]).toEqual(["Chore 7"]);
+  });
+
+  it("does what its list asks for now, from a row that was drawn long ago", async () => {
+    for (const name of ["Sweep", "Mop"]) await run("chores.add.v1", { name, rhythm: "1 week", lastDone: "2026-12-20" });
+    await mount();
+    await press("Mark Sweep done");
+    await press("Mark Mop done");
+    await press("Mop, marked done");
+    expect((await run("chores.last.v1", { name: "Mop" }) as unknown as { total: number }).total).toBe(2);
+    expect(has("Sweep, marked done")).toBe(true);
   });
 });
 

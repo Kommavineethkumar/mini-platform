@@ -8,9 +8,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { type BroughtFile, onBroughtFiles } from "@mini/sdk/broughtFile";
 import { DATES_LIMITS } from "@mini/sdk/dates";
-import { addToProject, Banner, Button, Kbd, CollabStatusPill, Dialog, EmptyPanel, Field, Icon, IconButton, MenuGroup, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, useCanAddToProject, useCollabRoom, useListMotion, useMenuGroups, useSettle, actionsHere, mayWriteHere, oneRead } from "@mini/kit";
+import { addToProject, Banner, Button, Kbd, CollabStatusPill, Dialog, EmptyPanel, Field, Icon, IconButton, MenuGroup, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, Spinner, openLinksLab, useCanAddToProject, useCollabRoom, useListMotion, useMenuGroups, useSettle, actionsHere, mayWriteHere, oneRead } from "@mini/kit";
 import { EventDialog, type Doing, type EventDialogProps, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
 import { openLinksAsGroup } from "./openLinks";
+import { withWayBack } from "./openTogether";
 import type { CollabScope } from "@mini/types";
 import { shortcutFor, type Shortcut } from "./keys";
 import { WorkHoursDialog } from "./WorkHoursDialog";
@@ -432,6 +433,8 @@ export function App() {
     if (view === "agenda") searchRegion.current?.querySelector("input")?.focus();
   }, [view]);
   const [open, setOpen] = useState<Open | null>(null);
+  // Open links together (Labs): an event's links open the tab group it already has.
+  const linksTogether = openLinksLab.use();
   /** "Get ready" (Labs) was put away for these, until Schedule opens again. */
   const [hiddenReady, setHiddenReady] = useState<ReadonlySet<string>>(new Set());
   /** The import window, or the export's question, is open. */
@@ -3324,7 +3327,7 @@ export function App() {
           onSave={(value, visibility) => saveEdit(editing, open.seq, value, visibility, open.timing)}
           away={awayFor(editing.id, true, editing.value.host)}
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
-          openLinks={openMeetingLinks}
+          openLinks={withWayBack(openMeetingLinks, { eventId: editing.id, day: open.day }, mini)} linksTogether={linksTogether}
           who={whoFor()} folds={foldsFor(editing, open.day)}
           onlyMeNote={onlyMeNote}
           finder={finderFor(editing.id, open.at, true)}

@@ -59,6 +59,8 @@ import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, 
 import { activate, closedCount, closedList, closeTab, copyAndToast, loadClosed, newTab, openFolderAsGroup, openTab, openToolTab, reopenClosedGroup, reopenClosedTab, reopenClosedWindow, switchableTabs } from "../tabActions";
 import { elementView } from "../elementView";
 import { canCompare, compareOn, openCompare } from "../compareOpen";
+import { goBackFrom, groupBackWords } from "../groupBack";
+import { handleOpenLinksIntent } from "../openLinksIntent";
 import { TYPED_ROW, mayKeepTyped, openTypedList, typedList, typedOffer, typedOn, typedPanel, watchTypedLab } from "../typedGate";
 import { detailsDialog, detailsOffer, detailsOn, detailsPanel, detailsRow, openDetails, watchDetailsLab } from "../detailsGate";
 import { goToMoment, openVideoNotes, toggleVideoNotes, videoChip, videoHere, videoNotesOn, videoPanelOpen, watchVideoNotesLab } from "../videoNotesGate";
@@ -189,6 +191,8 @@ const LazyWatchOffer = lazyModule(() => import("./WatchOffer").then((m) => m.Wat
 const LazySiteCardDialog = lazyModule(() => import("./SiteCardDialog").then((m) => m.SiteCardDialog));
 const LazyDesignPickDialog = lazyModule(() => import("./DesignPickDialog").then((m) => m.DesignPickDialog));
 const LazySiteSearches = lazyModule(() => import("./SiteSearches").then((m) => m.SiteSearchesDialog));
+// Add from a page (Labs): fetched only once the person asks for it.
+const LazyPageOffersDialog = lazyModule(() => import("./PageOffersDialog").then((m) => m.PageOffersDialog));
 const LazyPageAnswerDialog = lazyModule(() => import("./PageAnswerDialog").then((m) => m.PageAnswerDialog));
 const LazyCollectionsPage = lazyModule(() => import("./Collections").then((m) => m.CollectionsPage));
 const LazyCollectDialog = lazyModule(() => import("./CollectDialog").then((m) => m.CollectDialog));
@@ -249,6 +253,7 @@ import { OPEN_PDF_ITEM, OPEN_PDF_LABEL, openPdfInReader, pdfInTab } from "../ope
 import { PdfNote } from "./PdfNote";
 import { answerPanel, canAsk, endLost } from "../pageAnswer/ask";
 import { canTakeTables, tablesTab } from "../pageTables";
+import { mayUsePage, offersTab } from "../offersOpen";
 import { addPageDates, canTakeDates } from "../pageDates";
 import { allSitesFor, canAddSite, siteFor, siteMenuLabel, siteSearchPanel, startSiteSearches } from "../siteSearches";
 import { siteSuggestions, siteTarget } from "../core/siteSearch";
@@ -259,7 +264,7 @@ import { LookAgainPage } from "./LookAgainPage";
 import { dismissLookAgain, openAtChange, openNewTabAtChange, reloadOrLookAgain } from "../lookAgainReload";
 import { bandRowChanges, showTabChanges } from "../lookAgainBar";
 import { barChipText, barChipTitle, opensAtChange } from "../core/lookAgainBar";
-import { changePanel, closeChanges, dismissPlaceReturn, hasKeptReading, lookingAgainFor, noteFor, openChanges, placeReturnFor } from "../lookAgain";
+import { changePanel, closeChanges, dismissPlaceReturn, hasKeptReading, lookAgainOn, lookingAgainFor, noteFor, openChanges, placeReturnFor } from "../lookAgain";
 import { changeLabel } from "../core/lookAgain";
 import { returnLabel, returnQuietText } from "../core/lookAgainPlace";
 import { PeekBar, dismissPeek, startPeek } from "./Peek";
@@ -288,7 +293,7 @@ import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, shareData } from "../cor
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
 import { DATES_ITEM, DATES_LABEL } from "../core/toolbar";
 import { PAGE_LINKS_ITEM } from "../core/toolbar";
-import { TAKE_NOTES_ITEM, VIDEO_NOTES_ITEM, VIDEO_NOTES_LABEL, VIDEO_NOTES_ROW, HIDDEN_ITEM, TYPED_ITEM, TYPED_LIST_ROW, REFRESH_ITEM, REFRESH_LABEL, REFRESH_SUB, DETAILS_ITEM, DETAILS_ROW, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, LAYOUT_ITEM, MENU_GROUPS, PACK_CHECKS_ITEM, PACK_ITEM, READ_ALOUD_ITEM, ANSWER_ITEM, ANSWER_LABEL, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PART_CODE_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
+import { TAKE_NOTES_ITEM, VIDEO_NOTES_ITEM, VIDEO_NOTES_LABEL, VIDEO_NOTES_ROW, HIDDEN_ITEM, TYPED_ITEM, TYPED_LIST_ROW, REFRESH_ITEM, REFRESH_LABEL, REFRESH_SUB, DETAILS_ITEM, DETAILS_ROW, FOLLOW_SITE_ITEM, GROUP_BACK_ITEM, KEPT_ABOUT_ITEM, LAYOUT_ITEM, MENU_GROUPS, PACK_CHECKS_ITEM, PACK_ITEM, OFFERS_ITEM, OFFERS_LABEL, READ_ALOUD_ITEM, ANSWER_ITEM, ANSWER_LABEL, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PART_CODE_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { COLLECT_ITEM, COLLECTIONS_ITEM, COLLECT_LABEL } from "../core/toolbar";
 import { WATCHED_ITEM, WATCH_PAGE_ITEM } from "../core/toolbar";
 import { postShell } from "../shell";
@@ -601,6 +606,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   const canPractice = settings.value.labsPractice === true && web && !!tab && !tab.private && !tab.agent;
   // Compare pages (Labs): offered from the person's own tabs, once two pages are open.
   const canComparePages = compareOn.value && !!tab && !tab.private && !tab.agent && canCompare();
+  // Open links together (Labs): the way back to what this tab's group was opened from.
+  const groupBack = groupBackWords(tab ?? undefined);
   const canWatchPart = web && !!tab && !tab.private && !tab.agent;
   const canPointOut = settings.value.labsDesignPick === true && web && !!tab && !tab.private && !tab.agent;
   // Translate a page (Labs): the page itself, so not while Reader is over it; never a private tab or an agent's.
@@ -618,6 +625,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   const canTables = !stopped && canTakeTables(tab, info, engInfo);
   const canDates = !stopped && canTakeDates(tab, info, engInfo);
   const canTake = !stopped && canCollect(tab, info, engInfo);
+  // Add from a page (Labs): wherever a page can be read for its tables.
+  const canOffers = !stopped && mayUsePage(tab, info, engInfo);
   // With the Labs switch for Save what's on this page on, that row does this job (into a folder of its own), so only one of the two shows.
   const canFiles = !stopped && !canTake && canTakeFiles(tab, info, engInfo);
   const siteSearchLabel = !stopped && canAddSite(tab) ? siteMenuLabel(tab.url) : undefined;
@@ -818,6 +827,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         // Notes on a video (Labs): a link to a moment goes there in the tab that has the video open already.
         openIn: async (url, id, opts) => (id.kind === "personal" && await goToMoment(url)) || openIn(url, id, opts),
         ...(settings.peek().labsSameTab ? { goToOpen: async (url, id, openedBy) => (id.kind === "personal" && await goToMoment(url)) || goToOpenPage(url, id, openedBy, say) } : {}) });
+      void handleOpenLinksIntent(i as { intent: string; data: unknown; from?: unknown });
     });
     // Downloads in progress show as a status item in Mini's top band; clicking it opens the downloads list. One that takes a while
     // is a live entry with its progress and Cancel instead (downloadActivity.ts), so the count steps back while that is up.
@@ -1562,6 +1572,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     refreshOnSave: refreshHere ? refreshesOnSave(tab) : undefined,
     darkPage: darkNow,
     comparePages: canComparePages,
+    groupBack,
     detailsRow: detailsOn.value ? detailsRow(tab) : undefined,
     detailsOffer: detailsHere ? { host: detailsHere.host } : undefined,
     typedRow: typedOn.value ? TYPED_ROW : undefined,
@@ -1579,6 +1590,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     collect: canTake,
     addCard: canAddCard(tab),
     tables: canTables,
+    offers: canOffers,
     pageAnswer: canAnswer,
     dates: canDates,
     files: canFiles,
@@ -1740,6 +1752,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         case "menu:popElement": if (tab) void popElement(tab.id); break;
         case REFRESH_ITEM: if (tab) setRefreshOnSave(tab, !refreshesOnSave(tab)); break;
         case "menu:pageChecks": case "menu:recordCheck": void import("../pagecheck/ui/PageCheck").then((m) => (id === "menu:pageChecks" ? m.showChecks() : m.beginRecording())).catch(toastErr); break;
+        case GROUP_BACK_ITEM: await goBackFrom(tab?.id).catch(toastErr); break;
         case "menu:pageCalls": void import("../pagecalls/ui/PageCalls").then((m) => m.showCalls()).catch(toastErr); break;
         case "menu:compare": await openCompare().catch(toastErr); break;
         case DETAILS_ITEM: case DETAILS_ROW: { const p = popupAt(anchor, 360, innerWidth); openDetails(tab, p.x, p.y); break; }
@@ -1761,6 +1774,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         case COLLECTIONS_ITEM: await openInternal("collections"); break;
         case "menu:makeGuide": if (tab) makeGuide(tab.id); break;
         case "menu:collect": if (tab) collectFrom(tab.id); break;
+        case OFFERS_ITEM: if (tab && canOffers) offersTab.value = tab.id; break;
         case ANSWER_ITEM: if (tab && canAnswer) answerPanel.value = { url: tab.url, title: tab.title, tabId: tab.id }; break;
         case TABLES_ITEM: if (tab && canTables) tablesTab.value = tab.id; break;
         case DATES_ITEM: if (tab && canDates) void addPageDates(tab.id); break;
@@ -1984,7 +1998,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       )}
 
       {/* Look again (Labs): the diff panel the change chip opens. Nothing with the switch off. */}
-      <LookAgainPanel tab={tab} />
+      <LookAgainPanel tab={tab} watch={canWatch(tab) ? { label: watchLabel(tab.url), open: () => watchTab(tab) } : undefined} />
       {/* Look again (Labs): the linked pages that changed, from the chip beside it. Nothing with the switch off. */}
       {tab && <LookAgainLinksPanel tab={tab} onOpen={(u, how) => {
         if (how === "plain") void navigate(tab.id, u);
@@ -2202,6 +2216,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
           <MenuItem icon="bookmark" onClick={() => { setMenu(null); void openInternal("bookmarks"); }}>Bookmarks</MenuItem>
           <MenuItem icon="download" onClick={() => { setMenu(null); runCommand("browser.downloads"); }}>{busy ? `Downloads, ${busy} in progress` : "Downloads"}</MenuItem>
           <MenuSep />
+          {groupBack && <MenuItem icon="left" onClick={() => { setMenu(null); void goBackFrom(tab?.id).catch(toastErr); }}>{groupBack}</MenuItem>}
           {web && (
             // biome-ignore lint/a11y/useSemanticElements: A fieldset changes the menu’s Tab-to-leave behavior into form navigation.
             <div class="row" role="group" aria-label="Zoom" style={{ justifyContent: "space-between" }}>
@@ -2231,7 +2246,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
             <MenuItem icon="book" onClick={() => { setMenu(null); void openInternal("readlater"); }}>Read later</MenuItem>
             <MenuItem icon="layers" onClick={() => { setMenu(null); void openInternal("collections"); }}>Collections</MenuItem>
             {jobs.value.length > 0 && <MenuItem icon="agent" onClick={() => { setMenu(null); void openInternal("answers"); }}>Answers</MenuItem>}
-            {watched.value.length > 0 && <MenuItem icon="eye" onClick={() => { setMenu(null); void openWatched().catch(toastErr); }}>{WATCHED_LABEL}</MenuItem>}
+            {(watched.value.length > 0 || lookAgainOn.value) && <MenuItem icon="eye" onClick={() => { setMenu(null); void openWatched().catch(toastErr); }}>{WATCHED_LABEL}</MenuItem>}
             {watchesPages.value && <MenuItem icon="eye" onClick={() => { setMenu(null); void openInternal("updates"); }}>Page updates</MenuItem>}
             {!standalone && canWatch(tab) && <MenuItem icon="eye" onClick={() => { setMenu(null); watchTab(tab); }}>{watchLabel(tab.url)}</MenuItem>}
             {/* Its place at rest went to Send to…; the address field's and a tab's own menu have it at once. */}
@@ -2256,11 +2271,12 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
                 {!standalone && canPractice && <MenuItem icon="copy" onClick={() => { setMenu(null); void practise(tab.id); }}>Practice copy of this page…</MenuItem>}
                 {agentStorageSite && <MenuItem icon="db" onClick={() => runCommand("browser.agentStorage")}>Agent storage</MenuItem>}
               </MenuGroup>
-              <MenuGroup {...MENU_GROUPS.save} groups={menuGroups} flat={!canMarkPage && !canGuide && !canTake && !canAnswer && !canTables && !canFiles && !canDates && !canAddCard(tab)}>
+              <MenuGroup {...MENU_GROUPS.save} groups={menuGroups} flat={!canMarkPage && !canGuide && !canTake && !canOffers && !canAnswer && !canTables && !canFiles && !canDates && !canAddCard(tab)}>
                 <PageActions part="save" tabId={tab.id} onDone={() => setMenu(null)} />
                 {canAddCard(tab) && <MenuItem icon="layers" onClick={() => { setMenu(null); void collectPage(tab.id).catch(toastErr); }}>{COLLECT_LABEL}</MenuItem>}
                 {canMarkPage && <MenuItem icon="image" onClick={() => { setMenu(null); markUp(tab.id); }}>Take a picture of this page…</MenuItem>}
                 {canTake && <MenuItem icon="folder" onClick={() => { setMenu(null); collectFrom(tab.id); }}>Save what’s on this page…</MenuItem>}
+                {canOffers && <MenuItem icon="box" onClick={() => { setMenu(null); offersTab.value = tab.id; }}>{OFFERS_LABEL}</MenuItem>}
                 {canAnswer && <MenuItem icon="eye" onClick={() => { setMenu(null); answerPanel.value = { url: tab.url, title: tab.title, tabId: tab.id }; }}>{ANSWER_LABEL}</MenuItem>}
                 {canTables && <MenuItem icon="grid" onClick={() => { setMenu(null); tablesTab.value = tab.id; }}>{TABLES_LABEL}</MenuItem>}
                 {canFiles && <MenuItem icon="download" onClick={() => { setMenu(null); filesTab.value = tab.id; }}>{FILES_LABEL}</MenuItem>}
@@ -2352,6 +2368,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       )}
       {pageMenu && <PageContextMenu menu={pageMenu} onClose={() => setPageMenu(null)} onAgentStorage={() => runCommand("browser.agentStorage")}
         onTranslate={canTranslate && tab?.id === pageMenu.tabId ? () => void translateTab(pageMenu.tabId) : undefined}
+        onUsePage={canOffers && tab?.id === pageMenu.tabId ? () => { offersTab.value = pageMenu.tabId; } : undefined}
         onLiveCard={siteCardsOn.value && tab?.id === pageMenu.tabId && mayHaveCard(tab) ? (at) => void pickCard(pageMenu.tabId, at) : undefined}
         onWatchPart={canWatchPart && tab?.id === pageMenu.tabId ? (at) => void pickWatched(pageMenu.tabId, at) : undefined} />}
       {findTabs.value && <FindInTabs text={findTabs.value.text} onGo={goToHit} onClose={() => { findTabs.value = null; }} />}
@@ -2401,6 +2418,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       {practised && <LazyPracticeDialog />}
       {answerPanel.value && <LazyPageAnswerDialog />}
       {tablesTab.value && <LazyPageTablesDialog />}
+      {offersTab.value && <LazyPageOffersDialog />}
       {collecting.value && <LazyCollectDialog />}
       {filesTab.value && <LazyPageFilesDialog />}
       {siteSearchPanel.value && <LazySiteSearches />}
