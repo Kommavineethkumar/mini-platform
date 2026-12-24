@@ -782,6 +782,8 @@ section.dr-work, div.dr-work { padding: 0; }
   .col.over { outline: 2px dashed Highlight; outline-offset: -2px; }
   .ms-bar { border: 1px solid CanvasText; }
   .drop-line, .tl-today, .ms-bar i, .tb-undo-bar { forced-color-adjust: none; background: Highlight; }
+  /* These draw their edge as a shadow, which the system drops. */
+  .tb-team-log, .tb-undo, .quick, .tpl-card, .dep-pick, .decision-panel, .tags:has(.tag-in) { border: 1px solid CanvasText; }
   .swatch, .bs-dots i { forced-color-adjust: none; outline: 1px solid CanvasText; }
   .col-dot { forced-color-adjust: none; }
 }
