@@ -57,7 +57,7 @@ const textOf = (v: unknown, name: string, max: number): string => {
 const flag = (v: unknown, name: string): boolean | undefined => { if (v === undefined || v === null) return undefined; if (typeof v !== "boolean") throw invalid(`${name} must be true or false.`); return v; };
 
 /** The parts of a watch the caller chose, checked. Only what was given is in it. */
-function chosen(input: WatchInput): Partial<Pick<Watch, "ask" | "title" | "every" | "at" | "once" | "tell" | "allowModel" | "ref">> & { days?: number } {
+function chosen(input: WatchInput, own = false): Partial<Pick<Watch, "ask" | "title" | "every" | "at" | "once" | "tell" | "allowModel" | "ref">> & { days?: number } {
   const out: ReturnType<typeof chosen> = {};
   if (input.ask !== undefined) out.ask = textOf(input.ask, "ask", ASK_MAX);
   if (input.title !== undefined) out.title = textOf(input.title, "title", TITLE_MAX);
@@ -75,7 +75,7 @@ function chosen(input: WatchInput): Partial<Pick<Watch, "ask" | "title" | "every
   const once = flag(input.once, "once"), allow = flag(input.allowModel, "allowModel");
   if (once !== undefined) out.once = once;
   if (allow !== undefined) out.allowModel = allow;
-  if (input.tell !== undefined) { if (input.tell !== "notice" && input.tell !== "quiet") throw invalid('tell must be "notice" or "quiet".'); out.tell = input.tell; }
+  if (input.tell !== undefined) { if (input.tell !== "notice" && input.tell !== "quiet" && !(input.tell === "off" && own)) throw invalid('tell must be "notice" or "quiet".'); out.tell = input.tell; }
   if (input.days !== undefined) { if (typeof input.days !== "number" || !Number.isInteger(input.days) || input.days < 1 || input.days > DAYS_MAX) throw invalid(`days must be a whole number from 1 to ${DAYS_MAX}.`); out.days = input.days; }
   return out;
 }
@@ -201,7 +201,7 @@ export const watchActions = {
   },
 
   async "browser.watch.create.v1"(input: WatchInput | undefined, ctx: Ctx) {
-    const who = ownerOf(ctx), given = chosen(input ?? {}), url = await pageToWatch(ctx, input ?? {}), now = Date.now();
+    const who = ownerOf(ctx), given = chosen(input ?? {}, who.kind === "person"), url = await pageToWatch(ctx, input ?? {}), now = Date.now();
     const ask = given.ask ?? "", rule = ruleOf(ask), every = given.every ?? 60;
     let call: string | undefined;
     if (input?.call !== undefined) {
@@ -282,7 +282,7 @@ export const watchActions = {
   /** Every watch the caller may see, or those of one page, one `ref` or one id. The ones that need the person first, then the newest. */
   async "browser.watch.list.v1"(input: { id?: unknown; url?: unknown; ref?: unknown } | undefined, ctx: Ctx) {
     const who = ownerOf(ctx), url = input?.url === undefined ? undefined : watchUrl(input.url);
-    const watches = (await readWatches(ctx)).filter((w) => visible(w, who) && (input?.id === undefined || w.id === input.id) && (url === undefined || w.url === url) && (input?.ref === undefined || w.ref === input.ref));
+    const watches = (await readWatches(ctx)).filter((w) => visible(w, who) && (w.tell !== "off" || w.id === input?.id || (!!w.ref && w.ref === input?.ref)) && (input?.id === undefined || w.id === input.id) && (url === undefined || w.url === url) && (input?.ref === undefined || w.ref === input.ref));
     return { watches: watches.sort((a, b) => Number(!!b.problem?.told) - Number(!!a.problem?.told) || b.createdAt - a.createdAt).map(shown) };
   },
 
@@ -320,7 +320,7 @@ export const watchActions = {
     // Those whose last day passed end first, and say so.
     await changeWatches(ctx, (watches) => {
       const over = watches.filter((w) => w.status === "on" && w.until <= from).map((w) => ended(w, from));
-      return over.length ? { watches: watches.map((w) => over.find((o) => o.watch.id === w.id)?.watch ?? w), result: over.length, events: over.map((o) => o.event) } : null;
+      return over.length ? { watches: watches.map((w) => over.find((o) => o.watch.id === w.id)?.watch ?? w), result: over.length, events: over.filter((o) => o.watch.tell !== "off").map((o) => o.event) } : null;
     });
     const due = (await readWatches(ctx)).filter((w) => w.status === "on" && (w.nextAt ?? 0) <= from + 30_000).sort((x, y) => (x.nextAt ?? 0) - (y.nextAt ?? 0));
     const matched: { event: WatchEvent; watch: Watch }[] = [];

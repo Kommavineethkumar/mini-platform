@@ -3,7 +3,8 @@
 // O(1) settled/no-given fast-path tracking, zero-alloc single-pass neighbour() selection, and no-op bailouts.
 import { addPlace, dropStaleGiven, forgetPlace, forgetSpot, givePlace, isGivenPlace, isGonePlace, isMorePlaces, isSpot, keepSpot, markMoved, markPlaceMoved, matchesPrimarySpot, rehome, restorePlace, settleHome, settleHomes, takeBackPlace, type PrimarySpotReview, type Spot } from "./place";
 import { momentOf, readRepeat, type SnoozeRepeat } from "@mini/types/snoozeRepeat";
-import { returnsAt, sameSnoozeState, snoozeStateFor, snoozeStateOf, type SnoozeState } from "./snooze";
+import { awake, returnsAt, sameSnoozeState, snoozeStateFor, snoozeStateOf, type SnoozeState } from "./snooze";
+import { isSnoozeBack, isSnoozeChange, type SnoozeBack } from "./snoozeChange";
 import { GROUP_COLORS, type Group, type Tab, type TabsState } from "./types";
 import { historyTitle } from "./history";
 import { MAX_GROUP_NAME, suggestGroupNameFor } from "./groupName";
@@ -123,7 +124,7 @@ function propagateSummaryReplace(src: readonly Tab[], out: readonly Tab[], prevT
   const nPeek = nextTab.peek ? 1 : 0;
   const pSnooze = prevTab.snoozedUntil ? 1 : 0;
   const nSnooze = nextTab.snoozedUntil ? 1 : 0;
-  if (pPriv === nPriv && pAgent === nAgent && pPeek === nPeek && pSnooze === nSnooze && (!pSnooze || (prevTab.snoozedUntil === nextTab.snoozedUntil && prevTab.snoozeRepeat === nextTab.snoozeRepeat))) {
+  if (pPriv === nPriv && pAgent === nAgent && pPeek === nPeek && pSnooze === nSnooze && (!pSnooze || (prevTab.snoozedUntil === nextTab.snoozedUntil && prevTab.snoozeRepeat === nextTab.snoozeRepeat && prevTab.snoozeChange === nextTab.snoozeChange))) {
     summaryCache.set(out, prev);
     return;
   }
@@ -295,7 +296,7 @@ export function tabName(v: unknown): string {
 const OPTIONAL: { [K in keyof Tab]?: (v: unknown) => boolean } = {
   name: (v) => str(v) && v !== "" && tabName(v) === v,
   group: strOrNull, control: isControl, paused: bool, sleeping: bool, zoom: num, muted: bool, muteAsk: num, openedAt: num,
-  parentId: strOrNull, openedBy: isOpenedBy, forkedFrom: (v) => str(v) && !!v, snoozedUntil: numOrNull, snoozeRepeat: (v) => readRepeat(v) !== null, snoozeDay: (v) => str(v) && momentOf(v, "12:00") !== null, run: isRun, profile: str, engine: strOrNull, home: isTabHome, given: isGivenPlace,
+  parentId: strOrNull, openedBy: isOpenedBy, forkedFrom: (v) => str(v) && !!v, snoozedUntil: numOrNull, snoozeRepeat: (v) => readRepeat(v) !== null, snoozeDay: (v) => str(v) && momentOf(v, "12:00") !== null, snoozeChange: isSnoozeChange, snoozeBack: isSnoozeBack, snoozeSpot: isSpot, run: isRun, profile: str, engine: strOrNull, home: isTabHome, given: isGivenPlace,
 };
 
 const optionalFields = Object.entries(OPTIONAL) as [keyof Tab, (v: unknown) => boolean][];
@@ -417,13 +418,17 @@ export type TabAction =
   | { type: "control"; id: string; control: "agent" | "person"; paused?: boolean }
   | { type: "release"; id: string }
   /** `repeat`: a rule to come back on, null to come back once; left out, a tab that repeats goes on doing so. */
-  | { type: "snooze"; id: string; until: number; now: number; repeat?: SnoozeRepeat | null }
+  | { type: "snooze"; id: string; until: number; now: number; repeat?: SnoozeRepeat | null; /** Until the page changes; `latest`: the person chose `until` as the latest day. */ change?: { latest: boolean }; /** Where the person is on the page. */ spot?: Spot | null }
   /** The tab no longer comes back again and again. One that is snoozed still comes back this once. */
   | { type: "stopRepeat"; id: string }
   /** Undo of a snooze: the tab as it was, only while it is as that snooze left it. */
   | { type: "undoSnooze"; id: string; was: SnoozeState; expected: SnoozeState; now: number }
   | { type: "unsnooze"; id: string; now: number; expected?: SnoozeReview }
   | { type: "wakeDue"; now: number }
+  /** Tabs that waited for a change (`since` names the wait): back with a reason, or away until their latest day like any other. */
+  | { type: "snoozeChanged"; items: readonly { id: string; since: number; back?: SnoozeBack }[]; now: number }
+  /** The person has seen why a tab is back, or its page is at the place it was left at. */
+  | { type: "snoozeSeen"; id: string; what: "snoozeBack" | "snoozeSpot" }
   /** Sidebar drag: `groupId` string = into that group (made when missing), null = out of any group, undefined = unchanged; `order` = index in the tab list. */
   | { type: "moveTo"; id: string; groupId?: string | null; order?: number; name?: string; autoNamed?: true; now?: number }
   | { type: "closePrivate" }
@@ -866,7 +871,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       const idx = findTabIndex(s.tabs, a.id);
       if (idx < 0) return s;
       const t = nth(s.tabs, idx);
-      const nextTab = { ...t, lastActive: a.now, sleeping: false, snoozedUntil: null, ...(t.snoozeDay ? { snoozeDay: undefined } : {}) };
+      const nextTab = { ...t, lastActive: a.now, sleeping: false, ...awake(t) };
       const tabs = replaceTabAt(s.tabs, idx, nextTab);
       setIndexHint(tabs, a.id, idx);
       return bump(s, { tabs, activeId: a.id });
@@ -1043,7 +1048,11 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       const idx = findTabIndex(s.tabs, a.id);
       if (idx < 0 || !(a.until > a.now)) return s;
       const t = nth(s.tabs, idx);
-      const tabs = replaceTabAt(s.tabs, idx, { ...t, ...snoozeStateFor(t, a.until, a.repeat), sleeping: false });
+      const tabs = replaceTabAt(s.tabs, idx, {
+        ...t, ...snoozeStateFor(t, a.until, a.repeat), sleeping: false,
+        ...(a.change ? { snoozeChange: { since: a.now, latest: a.change.latest } } : t.snoozeChange ? { snoozeChange: undefined } : {}),
+        ...(t.snoozeBack ? { snoozeBack: undefined } : {}), ...(a.spot ? { snoozeSpot: a.spot } : {}),
+      });
       const activeId = s.activeId === a.id ? neighbour(tabs, t) : s.activeId;
       return bump(s, { tabs, activeId });
     }
@@ -1064,7 +1073,22 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       if (idx < 0) return s;
       const tab = nth(s.tabs, idx);
       if (!tab.snoozedUntil || (a.expected && !sameSnooze(tab, a.expected))) return s;
-      return bump(s, { tabs: replaceTabAt(s.tabs, idx, { ...tab, snoozedUntil: null, ...(tab.snoozeDay ? { snoozeDay: undefined } : {}), lastActive: a.now }) });
+      return bump(s, { tabs: replaceTabAt(s.tabs, idx, { ...tab, ...awake(tab), lastActive: a.now }) });
+    }
+    case "snoozeChanged": {
+      let tabs = s.tabs;
+      for (const item of a.items) {
+        const idx = findTabIndex(tabs, item.id), t = idx < 0 ? undefined : nth(tabs, idx);
+        // Opened, closed or snoozed again meanwhile: the person's word stands.
+        if (!t || t.snoozeChange?.since !== item.since) continue;
+        tabs = replaceTabAt(tabs, idx, item.back ? { ...t, ...awake(t), snoozeBack: item.back, lastActive: a.now } : { ...t, snoozeChange: undefined });
+      }
+      return tabs === s.tabs ? s : bump(s, { tabs });
+    }
+    case "snoozeSeen": {
+      const idx = findTabIndex(s.tabs, a.id);
+      if (idx < 0 || !nth(s.tabs, idx)[a.what]) return s;
+      return bump(s, { tabs: replaceTabAt(s.tabs, idx, { ...nth(s.tabs, idx), [a.what]: undefined }) });
     }
     case "wakeDue": {
       if (summaryCache.get(s.tabs)?.snoozedCount === 0) return s;
@@ -1075,7 +1099,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
         if (!back || (back > a.now && back === x.snoozedUntil)) continue;
         if (!next) next = s.tabs.slice();
         // Not due: only its time moved, because the person's clock did (a trip, or a change of the clocks).
-        next[i] = back > a.now ? { ...x, snoozedUntil: back } : { ...x, snoozedUntil: null, ...(x.snoozeDay ? { snoozeDay: undefined } : {}), lastActive: a.now };
+        next[i] = back > a.now ? { ...x, snoozedUntil: back } : { ...x, ...awake(x), ...(x.snoozeChange ? { snoozeBack: { why: "date", at: a.now } } : {}), lastActive: a.now };
       }
       if (!next) return s;
       shareIndex(s.tabs, next);

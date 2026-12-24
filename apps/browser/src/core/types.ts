@@ -1,6 +1,7 @@
 // Shared data model. Pure types, used by the UI and the worker.
 import type { SnoozeRepeat } from "@mini/types/snoozeRepeat";
 import type { GivenPlace, MorePlace, Spot } from "./place";
+import type { SnoozeBack, SnoozeChange } from "./snoozeChange";
 
 export interface Tab {
   id: string;
@@ -60,6 +61,12 @@ export interface Tab {
    * `snoozedUntil` was worked out in the time zone of that moment; the day keeps "9:00 on Monday" true after a trip (core/snooze.ts).
    */
   snoozeDay?: string;
+  /** While snoozed: the tab waits for its page to change, and `snoozedUntil` is the latest it stays away (core/snoozeChange.ts). */
+  snoozeChange?: SnoozeChange;
+  /** Why a tab that waited for a change is back, and what changed. Gone once the person has put the line away or snoozes the tab again. */
+  snoozeBack?: SnoozeBack;
+  /** Where the person was on the page when it was snoozed, to be there again when it is back (snoozeSpot.ts). */
+  snoozeSpot?: Spot;
   /**
    * Agent tabs: the run that drives the tab now, so its visits carry the run's name in History. `foundBy` (Kin): the chat
    * whose run that is, when the Agent may name it (core/kinFound.ts); the tab publishes it as a `found` link.

@@ -13,6 +13,7 @@ import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
 import { dissolveConflict, planGroupEdits, type GroupEdit } from "./core/groupEdit";
 import { profileNameOf, readProfiles, type ProjectProfile } from "./core/identity";
 import { backWords, returnsAt } from "./core/snooze";
+import { changedWords, keepsDateWords } from "./core/snoozeChange";
 import { emptyTabs, tabsReducer } from "./core/tabs";
 import { EXPORT_CHARS_AGENT, EXPORT_CHARS_PERSON, tabsMarkdown } from "./core/tabsMarkdown";
 import { duplicateOf } from "./core/sameTabs";
@@ -28,6 +29,7 @@ import { teamAnswer } from "./core/teamAnswer";
 import { TEAM_PAGES_ROOM } from "./core/teamPages";
 import { teamRoomProblem } from "./core/teamRoom";
 import { readTeamCopy } from "./teamCopy";
+import { tendWaits } from "./snoozeWatch";
 import { tellRoutines } from "@mini/sdk/routineEvents";
 import { watchActions } from "./watch/worker";
 
@@ -131,6 +133,37 @@ function groupEditsOf(input: { edit?: unknown; dissolve?: unknown } | undefined)
     }
   }
   return { edit, dissolve };
+}
+
+/** The sidebar's rows of tabs that came back. */
+async function showBack(ctx: Ctx, state: TabsState, ids: string[], now: number): Promise<void> {
+  try {
+    const held = ((await ctx.cap("shell.sidebar", "list"))?.entries ?? []) as SidebarEntry[];
+    const entries = wakeEntries(state, held, ids, now);
+    if (entries.length) await ctx.cap("shell.sidebar", "upsert", { entries });
+  } catch { /* the sidebar catches up when a Browser view opens */ }
+}
+
+/** Pages that are away until they change (snoozeWatch.ts): those that did come back, however many, with one notice. */
+async function wakeChanged(ctx: Ctx, state: TabsState): Promise<{ state: TabsState; back: number }> {
+  const { outcomes, finish } = await tendWaits(ctx, state.tabs).catch(() => ({ outcomes: [], finish: async () => {} }));
+  if (!outcomes.length) return { state, back: 0 };
+  const now = Date.now();
+  const { state: next, result: hit } = await updateSharedTabs(ctx, (current) => {
+    const hit = current.tabs.flatMap((t) => { const o = outcomes.find((x) => x.id === t.id && x.since === t.snoozeChange?.since); return o ? [{ tab: t, ...o }] : []; });
+    return { state: hit.length ? tabsReducer(current, { type: "snoozeChanged", items: hit.map(({ id, since, back }) => ({ id, since, ...(back ? { back } : {}) })), now }) : current, result: hit };
+  });
+  await finish();
+  const back = hit.filter((h) => h.back), first = back[0];
+  if (first?.back) {
+    await showBack(ctx, next, back.map((h) => h.id), now);
+    const one = back.length === 1, view = { appId: "dev.mini.browser", viewId: "main", params: { tabId: first.id } };
+    const text = one ? changedWords(pageTitle(first.tab).slice(0, 40), first.back) : backWords(back.map((h) => pageTitle(h.tab)));
+    // The person waits for this one, so it also goes out as a system notification when no Mini window is in front.
+    await ctx.cap("notify", "toast", { text, action: "Open", view, deliver: true }).catch(() => {});
+  }
+  for (const h of hit) if (h.why && h.tab.snoozedUntil) await ctx.cap("notify", "toast", { text: keepsDateWords(pageTitle(h.tab).slice(0, 40), h.why, h.tab.snoozedUntil) }).catch(() => {});
+  return { state: next, back: back.length };
 }
 
 const id = (p: string) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -331,18 +364,17 @@ export default {
    */
   async "browser.snooze.wake.v1"(_input: unknown, ctx: Ctx) {
     const now = Date.now();
-    const { state: next, result: due } = await updateSharedTabs(ctx, (current) => {
+    let { state: next, result: due } = await updateSharedTabs(ctx, (current) => {
       const due = current.tabs.filter((t) => !t.private && (returnsAt(t) ?? Infinity) <= now);
       return { state: due.length ? tabsReducer(current, { type: "wakeDue", now }) : current, result: due };
     });
     if (due.length) {
-      try {
-        const held = ((await ctx.cap("shell.sidebar", "list"))?.entries ?? []) as SidebarEntry[];
-        const entries = wakeEntries(next, held, due.map((t) => t.id), now);
-        if (entries.length) await ctx.cap("shell.sidebar", "upsert", { entries });
-      } catch { /* the sidebar catches up when a Browser view opens */ }
+      await showBack(ctx, next, due.map((t) => t.id), now);
       await ctx.cap("notify", "toast", { text: backWords(due.map(pageTitle)) }).catch(() => {});
     }
+    // Timed returns are done; pages that wait for a change may have to be read, which takes a while.
+    const { state: after, back } = await wakeChanged(ctx, next);
+    next = after;
     const hasSnoozed = (state: TabsState | undefined) => state?.tabs.some((t) => !t.private && !!t.snoozedUntil);
     if (!hasSnoozed(next)) {
       try {
@@ -355,7 +387,7 @@ export default {
         }
       } catch { /* the Browser also manages this schedule while its view is open */ }
     }
-    return { woken: due.length };
+    return { woken: due.length + back };
   },
 
   /** The "Open tabs" widget: the same tab list the UI keeps (never private tabs), and whether a closed tab can come back. */

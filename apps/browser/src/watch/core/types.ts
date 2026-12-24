@@ -64,8 +64,11 @@ export interface Watch {
   at?: string;
   /** Stop after the first match. */
   once: boolean;
-  /** `notice`: Mini tells the person. `quiet`: only the event is kept, for a feature that tells in its own way. */
-  tell: "notice" | "quiet";
+  /**
+   * `notice`: Mini tells the person. `quiet`: only the event is kept, for a feature that tells in its own way. `off`: not even that, and
+   * the watch is in no list; only for the Browser's own use of a page's checks (snoozeWatch.ts).
+   */
+  tell: "notice" | "quiet" | "off";
   /** The person agreed that the page's text goes to their model for this watch. */
   allowModel: boolean;
   owner: WatchOwner;

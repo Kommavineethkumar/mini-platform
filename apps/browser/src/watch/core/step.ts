@@ -28,7 +28,7 @@ export function failed(w: Watch, code: ProblemCode, o: { now: number; ms: number
     ...w, fails, lastAt: o.now, nextAt: due(w, nextAfterFail(w, fails, code, o.now, o.retryAfter)),
     problem: { code, since, at: o.now, ...(tell || w.problem?.told ? { told: true as const } : {}) },
   };
-  return { watch, check: { at: o.now, result: "failed", problem: code, ms: o.ms }, events: tell ? [{ kind: "trouble", at: o.now, watch: about(w), problem: code }] : [], notice: false };
+  return { watch, check: { at: o.now, result: "failed", problem: code, ms: o.ms }, events: tell && w.tell !== "off" ? [{ kind: "trouble", at: o.now, watch: about(w), problem: code }] : [], notice: false };
 }
 
 export interface Look {
@@ -92,7 +92,7 @@ export function settle(w: Watch, seen: Look, now: Reading, verdict: Verdict | nu
   const result: Check["result"] = matched ? "match" : verdict.met === null ? "unsure" : first && !verdict.met ? "first" : verdict.met ? "true" : "no";
   return {
     watch, check: { at: o.now, result, via: now.via, ms: o.ms, ...lines, ...(verdict.met && verdict.quote ? { quote: verdict.quote } : {}) },
-    memory: { lines: now.lines, at: o.now, via: now.via }, events, notice,
+    memory: { lines: now.lines, at: o.now, via: now.via }, events: w.tell === "off" ? [] : events, notice,
   };
 }
 
