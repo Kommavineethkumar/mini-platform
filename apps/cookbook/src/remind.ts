@@ -15,6 +15,10 @@ const TOLD = "reminded";
 
 export interface Reminder { on: boolean; /** "09:00", on the person's own clock. */ at: string }
 export const isClock = (v: unknown): v is string => typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+/** A time as the person's own clock writes it: "9:00 AM" or "09:00". */
+export const clock = (at: string): string => new Date(2000, 0, 1, Number(at.slice(0, 2)), Number(at.slice(3))).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+/** The time now, as "18:05". */
+export const clockNow = (at: Date): string => `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
 export const readReminder = (s: Record<string, unknown> | undefined): Reminder => ({ on: s?.remind === true, at: isClock(s?.remindAt) ? s.remindAt : DEFAULT_AT });
 
 type Cap = <T>(capability: string, op: string, args?: unknown) => Promise<T>;
@@ -35,7 +39,7 @@ export async function remind(ctx: WorkerCtx, say: (day: string) => Promise<{ tex
   const r = readReminder(ctx.settings), now = new Date(), day = dayOf(now);
   await keepReminder(ctx.cap, r);
   // A run missed yesterday and caught up in the small hours, or one set before a clock change, waits for its own time today.
-  const early = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}` < r.at;
+  const early = clockNow(now) < r.at;
   if (!r.on || early || (await ctx.cap<{ value: unknown }>("storage.kv", "get", { key: TOLD })).value === day) return { sent: false };
   const said = await say(day);
   if (!said) return { sent: false };

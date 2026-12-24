@@ -39,19 +39,20 @@ const BROWSER_MENU_ITEMS: NativeAppMenuItem[] = [
   { id: "browser.reader", label: "Toggle Reader", shortcut: "Shift+r" },
   { id: "browser.bookmark", label: "Bookmark Page", shortcut: "d" },
   { id: "browser.copyMarkdownLink", label: "Copy Page Link as Markdown", shortcut: "Alt+Shift+c" },
+  { id: "browser.sendPage", label: "Send Page to…", shortcut: "Alt+Shift+s" },
   { id: "browser.readLater", label: "Read Page Later", shortcut: "Shift+b" },
   { id: "browser.history", label: "Show History", shortcut: "y" },
   { id: "browser.downloads", label: "Show Downloads", shortcut: "Shift+j" },
-  { separator: true },
+  // No line here: the desktop takes 32 items, lines included, and this menu is full.
   { id: "browser.back", label: "Back", shortcut: "[" },
   { id: "browser.forward", label: "Forward", shortcut: "]" },
   { id: "browser.prevTab", label: "Previous Tab", shortcut: "Shift+[" },
   { id: "browser.nextTab", label: "Next Tab", shortcut: "Shift+]" },
-  // No line here: the desktop takes 32 items, lines included, and this menu is full.
+  // No line here, for the same reason.
   { id: "browser.zoomIn", label: "Zoom In", shortcut: "=" },
   { id: "browser.zoomOut", label: "Zoom Out", shortcut: "-" },
   { id: "browser.zoomReset", label: "Actual Size", shortcut: "0" },
-  // No line here: the menu holds `MAX_MENU_ITEMS`, lines included, and Read Page Later took the last place.
+  // Nor here: the menu holds `MAX_MENU_ITEMS`, lines included.
   { id: "browser.inspect", label: "Developer Tools", shortcut: "Shift+i" },
   { id: "browser.inspectPick", label: "Inspect Element", shortcut: "Shift+c" },
   { id: "browser.agentStorage", label: "Agent Storage", shortcut: "Alt+k" },

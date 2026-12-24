@@ -1,0 +1,7 @@
+.notice-sec { border-top: 1px solid var(--hair); padding: var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-1); }
+.notice-said { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.notice-said .mini-icon, .notice-said svg { flex: none; }
+/* Its words line up with the ones above and below, as Forget this site does. */
+.notice-back { align-self: flex-start; margin-left: calc(var(--sp-2) * -1); }
+.notice-note { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.notice-site { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: 28px; font-size: var(--fs-sm); }

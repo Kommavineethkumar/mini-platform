@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.bills",
   "name": "Bills",
-  "version": "0.9.0",
+  "version": "0.11.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -45,12 +45,17 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Write a payment into Spending when you ask for it",
+      "reason": "Write a payment into Spending when you ask for it, and show the time you set aside for a bill in Schedule",
       "actions": [
         "spending.add.v1",
         "spending.linked.v1",
-        "spending.linked.update.v1"
+        "spending.linked.update.v1",
+        "schedule.about.list.v1"
       ]
+    },
+    {
+      "id": "shell.views",
+      "reason": "Open Schedule when you set time aside for a bill"
     }
   ],
   "provides": [
