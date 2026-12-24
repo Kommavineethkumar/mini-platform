@@ -3,14 +3,15 @@ import { BusyButton, Button, Dialog, ErrorNote, SettingRow, Toggle } from "@mini
 import { useState } from "preact/hooks";
 import { dayInWords } from "./days";
 import { type Desk, type GroupFull, messageOf } from "./shared";
+import { useSaving } from "./useSaving";
 
 export function SpendingDialog({ desk, group: g, onSave, onClose }: { desk: Desk; group: GroupFull; onSave: (on: boolean) => Promise<void>; onClose: () => void }) {
   const { spending, today } = desk, was = !!g.intoSpending, blocked = !(spending.there && spending.ready);
-  const [on, setOn] = useState(was), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const [on, setOn] = useState(was), [error, setError] = useState<string | null>(null), { busy, begin, end } = useSaving();
   async function save(): Promise<void> {
     if (on === was) { onClose(); return; }
-    setBusy(true);
-    try { await onSave(on); } catch (e) { setError(messageOf(e)); setBusy(false); }
+    if (!begin()) return;
+    try { await onSave(on); } catch (e) { setError(messageOf(e)); end(); }
   }
   const why = spending.there ? spending.why : "Spending is not here now, so your shares wait.";
   return (
