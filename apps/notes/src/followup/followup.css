@@ -2,9 +2,9 @@
 .follow-row { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); margin-bottom: var(--sp-1); }
 .follow-row > :first-child { margin-right: auto; }
 .follow-cap { margin: 0; padding: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
-.follow-say { margin: 0; font-size: var(--fs-body); line-height: 1.5; }
-.follow-marks { margin: var(--sp-2) 0 0; padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--wash); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
-.follow-message textarea { line-height: 1.5; }
+.follow-say { margin: 0; font-size: var(--fs-body); line-height: var(--lh); }
+.follow-marks { margin: var(--sp-2) 0 0; padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--wash); font-family: var(--mono); font-size: var(--fs-sm); line-height: var(--lh-loose); white-space: pre-wrap; overflow-wrap: anywhere; }
+.follow-message textarea { line-height: var(--lh); }
 .follow-lines { display: flex; flex-direction: column; gap: var(--sp-4); }
 .follow-hint { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .follow-part, .follow-who { min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -12,5 +12,5 @@
 .follow-ticks { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; overflow-wrap: anywhere; }
 .follow-who { display: grid; grid-template-columns: minmax(0, 88px) minmax(0, 1fr); gap: var(--sp-2) var(--sp-3); }
 .follow-who + .follow-who { margin-top: var(--sp-3); }
-.follow-name { font-size: var(--fs-sm); line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
-.follow-said { flex: 1; min-width: 0; font-size: var(--fs-sm); line-height: 1.4; color: var(--muted); }
+.follow-name { font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); overflow-wrap: anywhere; }
+.follow-said { flex: 1; min-width: 0; font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
