@@ -41,6 +41,7 @@ import { appPartCount, appPartDefs, appPartMarksStatus, appPartSays, type AppPar
 import { partMarksSay } from "../settings/partMarks";
 import { MoreOptions } from "../settings/SettingsUi";
 import { OWN_FOCUS, focusIsLost } from "../common/keepPlace";
+import { labCountFor } from "../settings/labsGroups";
 import { isAppLabKey, isFoldedKey, libraryFormDefs } from "./labKeys";
 import "../settings/partFilter.css";
 
@@ -62,6 +63,8 @@ export function AppSettings(props: {
    * Round one hundred and seventy-two: with the app and those areas, so the ledger can show their lines.
    */
   openLedger?: (at: LedgerAreas) => void;
+  /** Open this app's group in Settings › Labs. */
+  openLabs?: (appId: string) => void;
 }) {
   const app = useLoad(() => api.app(props.appId), [props.appId, appsSignal.value]);
   const [values, setValues] = useState<Record<string, string | boolean>>({});
@@ -247,6 +250,7 @@ export function AppSettings(props: {
   if (!a) return <Page><Body><BackLink label="Library" onClick={props.onBack} /><Loading /></Body></Page>;
 
   const m = a.manifest;
+  const labCount = labCountFor(a.id);
   const rich = a as typeof a & { kind?: string; listing?: { summary?: string; screenshots?: Screenshot[] } | null; updatePolicy?: { value: string; source: "org" | "person" | "default"; locked: boolean }; updateHistory?: HistoryRow[]; updateError?: { message: string } | null };
   const shots = rich.listing?.screenshots ?? [];
   const inside = insideApp(m);
@@ -444,6 +448,14 @@ export function AppSettings(props: {
         </Section>
           {!app.loading && !app.error && a.id === props.appId && m.id === a.id && m.version === a.version && <AppConnections manifest={m} />}
         </MoreOptions>
+
+        {props.openLabs && labCount > 0 && (
+          <div data-app-section="labs"><Section title="Experiments" sub={`New ideas for ${m.name}, each with its own switch.`}>
+            <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
+              <SettingRow first title={labCount === 1 ? "1 experiment in Labs" : `${labCount} experiments in Labs`} control={<Button onClick={() => props.openLabs?.(a.id)}>See experiments</Button>} />
+            </div>
+          </Section></div>
+        )}
 
         {labTouch.value && <AppAgentTouch appId={a.id} appName={m.name} actions={m.actions} onYeses={setAgentYeses} onOpenLine={props.openLedgerLine} readAgain={agentsRead} />}
 

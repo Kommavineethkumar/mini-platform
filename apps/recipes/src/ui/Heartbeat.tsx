@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type Mode, type Routine, type ScheduleForm, deviceZone, describeSchedule, deviceTzOffset, defaultCatchUp, newId, parseSchedulePreset, validateSchedule, validZone, zoneOffsetAt } from "../core";
 import { tzName } from "./RoutineSheet";
 import { type RoutineRow, api, explain } from "./api";
+import { useHeld } from "./drafts";
 import { DayPicker, EventTrigger } from "./parts";
 
 type Kind = "interval" | "daily" | "weekdays" | "days" | "cron";
@@ -13,7 +14,7 @@ type Kind = "interval" | "daily" | "weekdays" | "days" | "cron";
  * `initialSchedule` is a schedule in words (Bot Studio's suggestion, a Portal hint) and `initialMode` the bot's own mode,
  * so a bot that asks before acting keeps doing so. A heartbeat never runs in Full: it is clamped to Ask.
  */
-export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initialPrompt, initialSchedule, initialMode, onClose, onSaved }: { routine?: RoutineRow; presetChat?: string; bot?: boolean; initialLabel?: string; initialPrompt?: string; initialSchedule?: string; initialMode?: Mode; onClose: () => void; onSaved: () => void }) {
+export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initialPrompt, initialSchedule, initialMode, onClose, onSaved, onHeld }: { routine?: RoutineRow; presetChat?: string; bot?: boolean; initialLabel?: string; initialPrompt?: string; initialSchedule?: string; initialMode?: Mode; onClose: () => void; onSaved: () => void; onHeld?: (held: boolean) => void }) {
   const sug: ScheduleForm = routine?.schedule ?? parseSchedulePreset(initialSchedule) ?? { kind: "weekdays", at: "09:00" };
   const [label, setLabel] = useState(routine?.label ?? initialLabel ?? "");
   const [chat, paintChat] = useState(routine?.heartbeat?.conversationId ?? presetChat ?? "");
@@ -69,6 +70,9 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
   const startMode = routine?.mode ?? initialMode ?? (bot ? "read" : "ask");
   const [mode, setMode] = useState<Mode>(startMode === "full" ? "ask" : startMode);
   const [busy, setBusy] = useState(false);
+  const words = JSON.stringify([label, chat, prompt, kind, every, unit, at, days, cron, mode, catchUp, respectFocus, trigger, cooldown, botTitle, botRole, botInstructions]);
+  const [asOpened] = useState(words);
+  useHeld(busy || botPending || words !== asOpened, onHeld);
   const saving = useRef(false);
   const active = useRef(true);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);

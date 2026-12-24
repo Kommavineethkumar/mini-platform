@@ -19,7 +19,16 @@ pub const DEFAULT_TTL_SEC: i64 = 30 * 24 * 3600;
 pub const MAX_TTL_SEC: i64 = 365 * 24 * 3600;
 pub const MIN_TTL_SEC: i64 = 60;
 /// `document`: one revision of a PDF under review (Prompt 32, `service::document_review`): its bytes and page text.
-const KINDS: &[&str] = &["conversation", "run", "note", "report", "document"];
+/// `page`: an organisation page (D93), below.
+const KINDS: &[&str] = &["conversation", "run", "note", "report", "document", PAGE_KIND];
+
+/// An organisation page (D93): something a member wrote, published for everyone in the organisation, or in one of its
+/// workspaces, to read. It is the one kind that is not a picture of a moment: its author or an organisation admin brings it
+/// up to date (`update_page`), it stays until it is taken down unless the data policy sets a ceiling, and it never has a link
+/// that opens without signing in. It belongs to an organisation or a team workspace, never to a project (D86's address).
+pub(crate) const PAGE_KIND: &str = "page";
+/// The expiry of a page nothing else limits: 9999-12-31, so one column still says when anything shared ends.
+pub(crate) const PAGE_NO_EXPIRY: i64 = 253_402_214_400_000;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -43,7 +52,7 @@ pub struct SnapshotIn {
     pub redact: Option<bool>,
 }
 
-pub(crate) fn meta(tx: &mut dyn Tx, s: &SnapshotRow) -> MiniResult<Value> {
+pub(crate) fn meta(tx: &mut Tx<'_>, s: &SnapshotRow) -> MiniResult<Value> {
     let by = match tx.user_by_id(&s.created_by)? {
         Some(u) => json!({"id": u.id, "name": u.name}),
         None => json!({"id": s.created_by, "name": "Unknown"}),
@@ -54,6 +63,7 @@ pub(crate) fn meta(tx: &mut dyn Tx, s: &SnapshotRow) -> MiniResult<Value> {
         "createdAt": s.created_at, "expiresAt": s.expires_at, "revokedAt": s.revoked_at, "bytes": s.content.len(),
         // Always present (null when not pinned), so a client can tell this portal knows about pins from one that predates them.
         "pinnedAt": s.pinned_at, "pinnedBy": s.pinned_by,
+        "revision": s.revision, "updatedAt": s.updated_at, "updatedBy": s.updated_by,
     }))
 }
 
@@ -76,7 +86,7 @@ fn secrets_error(found: &[(&str, redact::Finding)]) -> MiniError {
 }
 
 /// May `user` see the snapshot's workspace / project (true when it has none)?
-fn scope_visible(tx: &mut dyn Tx, user: &User, s: &SnapshotRow) -> bool {
+fn scope_visible(tx: &mut Tx<'_>, user: &User, s: &SnapshotRow) -> bool {
     if let Some(p) = &s.project_id {
         return perm::can(tx, user, Perm::ViewProject, &Target::Project(p.clone())).unwrap_or(false);
     }
@@ -94,7 +104,7 @@ pub(super) struct Retention {
 }
 
 impl Retention {
-    pub(super) fn of(tx: &mut dyn Tx, org_id: &str, now: i64) -> MiniResult<Self> {
+    pub(super) fn of(tx: &mut Tx<'_>, org_id: &str, now: i64) -> MiniResult<Self> {
         let data_policy = tx.policy_published(org_id, PolicyArea::Data)?.map(|p| p.json).unwrap_or(Value::Null);
         let days = |key: &str| data_policy.get(key).and_then(Value::as_i64).filter(|d| *d > 0);
         Ok(Self {
@@ -114,18 +124,18 @@ impl Retention {
 /// A report published into another team's project at a team boundary (Prompt 52). The two teams' approvals of
 /// exactly this text for exactly this project are the authority, so the publisher's own reach into the project is
 /// not asked for. The text must already be clean: what lands has to be what was approved, so nothing is rewritten.
-pub(super) fn publish_report(tx: &mut dyn Tx, publisher: &User, project: &Project, title: &str, content: &str, now: i64) -> MiniResult<SnapshotRow> {
+pub(super) fn publish_report(tx: &mut Tx<'_>, publisher: &User, project: &Project, title: &str, content: &str, now: i64) -> MiniResult<SnapshotRow> {
     publish_project_report(tx, publisher, project, title, "report", content, now)
 }
 
 pub(crate) const TASK_PROPOSAL_KIND: &str = "task_edit_proposal";
 
 /// Written only by the task proposal route after checking the author's reviewed task revision.
-pub(crate) fn publish_project_proposal(tx: &mut dyn Tx, author: &User, project: &Project, content: &str, now: i64) -> MiniResult<SnapshotRow> {
+pub(crate) fn publish_project_proposal(tx: &mut Tx<'_>, author: &User, project: &Project, content: &str, now: i64) -> MiniResult<SnapshotRow> {
     publish_project_report(tx, author, project, "Task edit proposal", TASK_PROPOSAL_KIND, content, now)
 }
 
-fn publish_project_report(tx: &mut dyn Tx, publisher: &User, project: &Project, title: &str, kind: &str, content: &str, now: i64) -> MiniResult<SnapshotRow> {
+fn publish_project_report(tx: &mut Tx<'_>, publisher: &User, project: &Project, title: &str, kind: &str, content: &str, now: i64) -> MiniResult<SnapshotRow> {
     let title = clean_title(title)?;
     let found: Vec<(&str, redact::Finding)> =
         redact::scan(&title).into_iter().map(|f| ("title", f)).chain(redact::scan(content).into_iter().map(|f| ("content", f))).collect();
@@ -150,6 +160,9 @@ fn publish_project_report(tx: &mut dyn Tx, publisher: &User, project: &Project, 
         revoked_by: None,
         pinned_at: None,
         pinned_by: None,
+        revision: 1,
+        updated_at: None,
+        updated_by: None,
     };
     tx.insert_snapshot(&row)?;
     audit(
@@ -170,7 +183,7 @@ fn publish_project_report(tx: &mut dyn Tx, publisher: &User, project: &Project, 
 /// One revision of a PDF under review (Prompt 32): an org-visible, project-scoped `document` snapshot, opened by id
 /// only (no link is handed out), so only people who can see the project can open it. The caller has already scanned
 /// the title, file name and page text for secrets; the base64 PDF bytes are not text and are not scanned.
-pub(super) fn publish_document(tx: &mut dyn Tx, author: &User, project: &Project, title: &str, content: String, now: i64) -> MiniResult<SnapshotRow> {
+pub(super) fn publish_document(tx: &mut Tx<'_>, author: &User, project: &Project, title: &str, content: String, now: i64) -> MiniResult<SnapshotRow> {
     let title = clean_title(title)?;
     if content.len() > MAX_CONTENT_BYTES {
         return Err(MiniError::invalid(format!("A shared revision is limited to {} KB, PDF and page text together.", MAX_CONTENT_BYTES / 1024)));
@@ -192,6 +205,9 @@ pub(super) fn publish_document(tx: &mut dyn Tx, author: &User, project: &Project
         revoked_by: None,
         pinned_at: None,
         pinned_by: None,
+        revision: 1,
+        updated_at: None,
+        updated_by: None,
     };
     tx.insert_snapshot(&row)?;
     audit(
@@ -209,14 +225,14 @@ pub(super) fn publish_document(tx: &mut dyn Tx, author: &User, project: &Project
     Ok(row)
 }
 
-pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: SnapshotIn, public_url: Option<&str>) -> MiniResult<Value> {
+pub fn create(tx: &mut Tx<'_>, user: &User, org_key: &str, input: SnapshotIn, public_url: Option<&str>) -> MiniResult<Value> {
     create_with_token(tx, user, org_key, input, public_url, random_token())
 }
 
 /// [`create`] with a link token the caller drew with [`random_token`], so a project import can write links among the
 /// artifacts it creates before each one exists (`service::project_transfer`).
 pub(crate) fn create_with_token(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     org_key: &str,
     input: SnapshotIn,
@@ -227,7 +243,7 @@ pub(crate) fn create_with_token(
 }
 
 fn create_at_id(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     org_key: &str,
     input: SnapshotIn,
@@ -251,6 +267,13 @@ fn create_at_id(
     if input.content.len() > MAX_CONTENT_BYTES {
         return Err(MiniError::invalid(format!("A snapshot is limited to {} KB of content.", MAX_CONTENT_BYTES / 1024)));
     }
+    let page = input.kind == PAGE_KIND;
+    if page && (visibility != "org" || input.project_id.as_deref().is_some_and(|p| !p.is_empty())) {
+        return Err(MiniError::invalid("A page is for the whole organization or one of its workspaces, and is opened by signing in."));
+    }
+    if page && (input.expires_at.is_some() || input.expires_in_sec.is_some()) {
+        return Err(MiniError::invalid("A page stays until it is taken down."));
+    }
     let now = now_ms();
     let retention = Retention::of(tx, &org.id, now)?;
     let max_expiry = retention.max_expiry;
@@ -269,6 +292,8 @@ fn create_at_id(
             return Err(MiniError::invalid("expiresInSec exceeds maxSnapshotRetentionDays."));
         }
         expiry
+    } else if page {
+        max_expiry.unwrap_or(PAGE_NO_EXPIRY)
     } else {
         retention.default_expiry(now)
     };
@@ -290,21 +315,8 @@ fn create_at_id(
         perm::require(tx, user, Perm::ViewWorkspace, &Target::Workspace(w.id.clone()))?;
     }
 
-    // secrets: refuse, or replace when the caller asked for it
     let mut content = input.content;
-    let mut found: Vec<(&str, redact::Finding)> = Vec::new();
-    let title_hits = redact::scan(&title);
-    let content_hits = redact::scan(&content);
-    found.extend(title_hits.iter().cloned().map(|f| ("title", f)));
-    found.extend(content_hits.iter().cloned().map(|f| ("content", f)));
-    let redactions = found.len();
-    if redactions > 0 {
-        if input.redact != Some(true) {
-            return Err(secrets_error(&found));
-        }
-        title = redact::redact(&title, &title_hits);
-        content = redact::redact(&content, &content_hits);
-    }
+    let redactions = clear_secrets(&mut title, &mut content, input.redact == Some(true))?;
 
     let row = SnapshotRow {
         id,
@@ -323,6 +335,9 @@ fn create_at_id(
         revoked_by: None,
         pinned_at: None,
         pinned_by: None,
+        revision: 1,
+        updated_at: None,
+        updated_by: None,
     };
     tx.insert_snapshot(&row)?;
     audit(
@@ -347,6 +362,85 @@ fn create_at_id(
     }))
 }
 
+/// Secrets in what is about to be shared: refused, or replaced when the caller asked for it. How many were replaced.
+fn clear_secrets(title: &mut String, content: &mut String, replace: bool) -> MiniResult<usize> {
+    let title_hits = redact::scan(title);
+    let content_hits = redact::scan(content);
+    let found: Vec<(&str, redact::Finding)> =
+        title_hits.iter().cloned().map(|f| ("title", f)).chain(content_hits.iter().cloned().map(|f| ("content", f))).collect();
+    if !found.is_empty() {
+        if !replace {
+            return Err(secrets_error(&found));
+        }
+        *title = redact::redact(title, &title_hits);
+        *content = redact::redact(content, &content_hits);
+    }
+    Ok(found.len())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PageIn {
+    pub title: String,
+    pub content: String,
+    /// The revision the writer last saw. Someone else's newer one is never written over.
+    pub revision: i64,
+    #[serde(default)]
+    pub redact: Option<bool>,
+}
+
+/// `PUT /orgs/{org}/snapshots/{id} {title, content, revision, redact?}`: a new revision of an organisation page, by its author
+/// or an organisation admin. Where it is shared never changes here. Anything that is not a page a reader could open answers
+/// `404`, and a page someone changed since `409` with the revision it is at.
+pub fn update_page(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: PageIn) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::CreateSnapshot, &Target::Org(org.id.clone()))?;
+    let now = now_ms();
+    let admin = perm::can(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
+    let page = tx
+        .snapshot_by_id(id)?
+        .filter(|s| s.org_id == org.id && s.kind == PAGE_KIND && live(s, now))
+        .filter(|s| admin || s.created_by == user.id || scope_visible(tx, user, s))
+        .ok_or_else(|| MiniError::not_found("This page does not exist or was taken down."))?;
+    if page.created_by != user.id && !admin {
+        return Err(MiniError::forbidden("Only the person who published this page or an organization admin can change it."));
+    }
+    if !scope_visible(tx, user, &page) {
+        return Err(MiniError::forbidden("You are no longer in the workspace this page is for."));
+    }
+    let mut title = clean_title(&input.title)?;
+    let mut content = input.content;
+    if content.trim().is_empty() {
+        return Err(MiniError::invalid("content is empty."));
+    }
+    if content.len() > MAX_CONTENT_BYTES {
+        return Err(MiniError::invalid(format!("A page is limited to {} KB of content.", MAX_CONTENT_BYTES / 1024)));
+    }
+    let redactions = clear_secrets(&mut title, &mut content, input.redact == Some(true))?;
+    if page.revision == input.revision && page.title == title && page.content == content {
+        return Ok(json!({"snapshot": meta(tx, &page)?, "changed": false, "redactions": redactions}));
+    }
+    let expires_at = Retention::of(tx, &org.id, now)?.max_expiry.unwrap_or(PAGE_NO_EXPIRY);
+    if page.revision != input.revision || !tx.update_page(&page.id, input.revision, &title, &content, expires_at, now, &user.id)? {
+        return Err(MiniError::new(ErrorCode::Conflict, "Someone changed this page since you last saw it.")
+            .with_detail(json!({"code": "page_changed", "revision": page.revision})));
+    }
+    let page = tx.snapshot_by_id(&page.id)?.ok_or_else(|| MiniError::not_found("This page does not exist or was taken down."))?;
+    audit(
+        tx,
+        Some(&org.id),
+        Some(user),
+        "snapshot.update",
+        "snapshot",
+        &page.id,
+        json!({
+            "title": page.title, "kind": page.kind, "visibility": page.visibility, "bytes": page.content.len(),
+            "workspaceId": page.workspace_id, "projectId": page.project_id, "revision": page.revision, "redactions": redactions,
+        }),
+    )?;
+    Ok(json!({"snapshot": meta(tx, &page)?, "changed": true, "redactions": redactions}))
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AnswerShareIn {
@@ -354,7 +448,7 @@ pub struct AnswerShareIn {
     pub content: String,
 }
 
-fn answer_scope(tx: &mut dyn Tx, user: &User, project_id: &str) -> MiniResult<Project> {
+fn answer_scope(tx: &mut Tx<'_>, user: &User, project_id: &str) -> MiniResult<Project> {
     let project = tx.project_by_id(project_id)?.ok_or_else(|| MiniError::not_found("Project not found."))?;
     perm::require(tx, user, Perm::ViewProject, &Target::Project(project.id.clone()))?;
     perm::require(tx, user, Perm::CreateSnapshot, &Target::Org(project.org_id.clone()))?;
@@ -391,7 +485,7 @@ fn answer_receipt(row: &SnapshotRow, now: i64) -> Value {
     })
 }
 
-pub fn share_answer(tx: &mut dyn Tx, user: &User, project_id: &str, attempt: &str, input: AnswerShareIn) -> MiniResult<Value> {
+pub fn share_answer(tx: &mut Tx<'_>, user: &User, project_id: &str, attempt: &str, input: AnswerShareIn) -> MiniResult<Value> {
     let project = answer_scope(tx, user, project_id)?;
     let (id, at) = answer_attempt(user, attempt)?;
     let title = clean_title(&input.title)?;
@@ -417,7 +511,7 @@ pub fn share_answer(tx: &mut dyn Tx, user: &User, project_id: &str, attempt: &st
     Ok(answer_receipt(&row, now_ms()))
 }
 
-pub fn read_answer_share(tx: &mut dyn Tx, user: &User, project_id: &str, attempt: &str) -> MiniResult<Value> {
+pub fn read_answer_share(tx: &mut Tx<'_>, user: &User, project_id: &str, attempt: &str) -> MiniResult<Value> {
     let project = answer_scope(tx, user, project_id)?;
     let (id, _) = answer_attempt(user, attempt)?;
     let row = tx.snapshot_by_id(&id)?.filter(|r| is_answer_snapshot(r, user, &project))
@@ -425,27 +519,54 @@ pub fn read_answer_share(tx: &mut dyn Tx, user: &User, project_id: &str, attempt
     Ok(answer_receipt(&row, now_ms()))
 }
 
+/// What `GET /orgs/{org}/snapshots` narrows its list by. Each is optional; a page of the list is `limit` and `before`.
+#[derive(Debug, Default, Deserialize)]
+pub struct ListQuery {
+    pub kind: Option<String>,
+    pub workspace: Option<String>,
+    pub project: Option<String>,
+    /// `1`: only what the caller shared.
+    pub mine: Option<u8>,
+    pub limit: Option<usize>,
+    /// Only those shared before this time (a listed `createdAt`).
+    pub before: Option<i64>,
+}
+
+impl ListQuery {
+    fn takes(&self, s: &SnapshotRow, user: &User) -> bool {
+        let is = |want: &Option<String>, have: Option<&str>| want.as_deref().filter(|w| !w.is_empty()).is_none_or(|w| have == Some(w));
+        is(&self.kind, Some(&s.kind))
+            && is(&self.workspace, s.workspace_id.as_deref())
+            && is(&self.project, s.project_id.as_deref())
+            && (self.mine != Some(1) || s.created_by == user.id)
+            && self.before.is_none_or(|b| s.created_at < b)
+    }
+}
+
 /// Active snapshots of the org that `user` may see: their own, everything for org admins, and the others'
 /// whose workspace / project (if any) the user can see.
-pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn list(tx: &mut Tx<'_>, user: &User, org_key: &str, q: &ListQuery) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let admin = perm::can(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     let now = now_ms();
     let mut out = Vec::new();
     for s in tx.snapshots_for_org(&org.id)? {
-        if !live(&s, now) {
+        if !live(&s, now) || !q.takes(&s, user) {
             continue;
         }
         if s.created_by == user.id || admin || scope_visible(tx, user, &s) {
             out.push(meta(tx, &s)?);
+            if q.limit.is_some_and(|n| out.len() >= n.clamp(1, 100)) {
+                break;
+            }
         }
     }
     Ok(json!({"snapshots": out}))
 }
 
 /// Retained payload bytes, including expired and revoked rows, are visible only to policy administrators.
-pub fn storage_usage(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn storage_usage(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::EditPolicies, &Target::Org(org.id.clone()))?;
     let used = tx.snapshot_payload_bytes(&org.id)?;
@@ -456,7 +577,7 @@ pub fn storage_usage(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<
 }
 
 /// `GET /snapshots/{token}`: the snapshot, when it is live and `viewer` may open it.
-pub fn open(tx: &mut dyn Tx, viewer: Option<&User>, token: &str) -> MiniResult<Value> {
+pub fn open(tx: &mut Tx<'_>, viewer: Option<&User>, token: &str) -> MiniResult<Value> {
     let gone = || MiniError::not_found("This snapshot link is expired, revoked or does not exist.");
     if token.is_empty() || token.len() > 200 {
         return Err(gone());
@@ -490,7 +611,7 @@ pub fn open(tx: &mut dyn Tx, viewer: Option<&User>, token: &str) -> MiniResult<V
 }
 
 /// `DELETE /orgs/{org}/snapshots/{id}`: the creator or an org owner/admin revokes it at once.
-pub fn revoke(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
+pub fn revoke(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let s = tx.snapshot_by_id(id)?.filter(|s| s.org_id == org.id).ok_or_else(|| MiniError::not_found("Snapshot not found."))?;
@@ -515,7 +636,7 @@ pub struct PinIn {
 /// `POST /orgs/{org}/snapshots/{id}/pin {pinned}`: pin a live project-scoped snapshot to that project's home, or unpin it.
 /// Someone who cannot see the project gets the same `404` as for a snapshot that does not exist; among those who can, only
 /// the person who shared it or a manager of the project (project manager, workspace or org admin) may change the pin.
-pub fn pin(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: PinIn) -> MiniResult<Value> {
+pub fn pin(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: PinIn) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let now = now_ms();

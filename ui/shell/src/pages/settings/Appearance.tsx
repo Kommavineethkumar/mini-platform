@@ -144,7 +144,7 @@ export function Appearance(props: PageProps) {
         <AppLooksSettings />
       </MoreOptions>
       <SettingGroup title="Sidebar" sub={sidebarNote}>
-        {can("layout") && <Setting id="sidebar-layout" title="Sidebar layout" sub="How the sidebar lists your apps, tabs and day." help="Classic puts your stacks on today's timeline, with Day, Stacks and Tabs one tap apart, and follows the open app and your split panes; Browser lists favourites, tabs and your apps' sections; Day puts today on a timeline; Stacks keeps one pile on screen; To do lists open and snoozed items as an inbox. Each window remembers its own."
+        {can("layout") && <Setting id="sidebar-layout" title="Sidebar layout" sub="How the sidebar lists your apps, tabs and day." help="Classic puts your groups on today's timeline, with Day, Groups and Tabs one tap apart, and follows the open app and your split panes; Browser lists favourites, tabs and your apps' sections; Day puts today on a timeline; Groups keeps one group on screen; To do lists open and snoozed items as an inbox. Each window remembers its own."
           control={<Segmented<SidebarLayout> label="Sidebar layout" value={sidebarLayout.value} onChange={(v) => setSidebarLayout(v, "default")} items={LAYOUTS.map((l) => ({ value: l.id, label: l.label }))} />} />}
         {can("collapse") && <Setting id="sidebar" title="Sidebar" sub="Collapse the sidebar for more room."
           control={<Segmented<"full" | "rail"> label="Sidebar" value={collapsed || sidebarHidden.value ? "rail" : "full"} onChange={(v) => setSidebarCollapsed(v === "rail")} items={[{ value: "full", label: "Expanded" }, { value: "rail", label: "Collapsed" }]} />} />}
@@ -153,10 +153,10 @@ export function Appearance(props: PageProps) {
             hideSidebarOnCollapse.value = v === "hidden";
             if (sidebarCollapsed.value || sidebarHidden.value) setSidebarCollapsed(true);
           }} items={[{ value: "rail", label: "Show icons" }, { value: "hidden", label: "Hide completely" }]} />} />}
-        {can("collapse") && <Setting id="sidebar-motion" title="Sidebar toggle style" sub="Instant snaps the page in one frame; Overlay floats the sidebar without resizing the page; Slide glides both."
+        {can("collapse") && <Setting id="sidebar-motion" title="Sidebar toggle style" sub="Instant snaps the page in one frame; Overlay floats the sidebar without resizing the page, until you press Keep sidebar open; Slide glides both."
           control={<Segmented<SidebarToggleStyle> label="Sidebar toggle style" value={sidebarToggleStyle.value} onChange={(v) => {
             sidebarToggleStyle.value = v;
-            if (v === "overlay") { sidebarHidden.value = true; }
+            if (v === "overlay") setSidebarCollapsed(true);
           }} items={[{ value: "instant", label: "Instant" }, { value: "overlay", label: "Overlay" }, { value: "slide", label: "Slide" }]} />} />}
         <Setting id="side-panel" title="Side panel" sub="Where a view you keep beside your work sits. In a narrow window it moves into the sidebar."
           control={<Segmented<ToolsSide> label="Side panel" value={toolsSide.value} onChange={setToolsSide} items={[{ value: "right", label: "Right of the window" }, { value: "left", label: "Inside the sidebar" }]} />} />

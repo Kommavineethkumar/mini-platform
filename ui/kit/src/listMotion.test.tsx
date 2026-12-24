@@ -1,0 +1,170 @@
+// @vitest-environment happy-dom
+// useListMotion: what the person adds, removes, pins or moves is followed by the eye; anything else is simply there.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { useRef } from "preact/hooks";
+import { act } from "preact/test-utils";
+import { applyMotion, clearGhosts, keptOrder, LIST_FEW, markActed, personActed, useListMotion, type ListMotionOptions } from "./index";
+
+const ROW = 40;
+interface Played { el: HTMLElement; frames: Keyframe[]; opts: KeyframeAnimationOptions; onfinish: (() => void) | null; oncancel: (() => void) | null; cancel: () => void }
+let played: Played[] = [];
+let root: HTMLElement;
+const proto = HTMLElement.prototype as unknown as { animate?: unknown };
+
+beforeEach(() => {
+  played = [];
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  proto.animate = function (this: HTMLElement, frames: Keyframe[], opts: KeyframeAnimationOptions) {
+    const a: Played = { el: this, frames, opts, onfinish: null, oncancel: null, cancel: () => a.oncancel?.() };
+    played.push(a);
+    return a;
+  };
+  // Layout stand-in: a row is 40 px tall, at its index among the rows of the list.
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const rows = [...document.querySelectorAll("[data-flip-key]")];
+    const top = Math.max(0, rows.indexOf(this)) * ROW;
+    return { left: 0, top, right: 100, bottom: top + ROW, width: 100, height: ROW, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+  });
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  applyMotion("full");
+  // Nothing pressed lately: a key typed in a text box clears the mark a test before this one left.
+  const box = document.createElement("input");
+  root.append(box);
+  box.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true }));
+  box.remove();
+});
+afterEach(() => {
+  clearGhosts();
+  act(() => { render(null, root); });
+  root.remove();
+  delete proto.animate;
+  applyMotion("system");
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+function List({ rows, ...opts }: { rows: string[] } & ListMotionOptions) {
+  const ref = useRef<HTMLUListElement>(null);
+  useListMotion(ref, rows, opts);
+  return <ul ref={ref}>{rows.map((k) => <li key={k} data-flip-key={k} id={k}>{k}</li>)}</ul>;
+}
+const show = (rows: string[], opts: ListMotionOptions = {}) => act(() => { render(<List rows={rows} {...opts} />, root); });
+const press = () => { root.dispatchEvent(new MouseEvent("click", { bubbles: true })); };
+const of = (id: string) => played.filter((p) => p.el.id === id);
+const copies = () => [...root.querySelectorAll<HTMLElement>("[data-exit]")];
+
+describe("useListMotion", () => {
+  it("a removed row fades where it stood and the ones under it slide up", () => {
+    show(["a", "b", "c"]); press(); show(["a", "c"]);
+    expect(of("a")).toEqual([]);
+    expect(of("c")[0]?.frames[0]).toEqual({ transform: "translate(0px, 40px)" });
+    expect(copies().map((n) => n.textContent)).toEqual(["b"]);
+    const copy = copies()[0] as HTMLElement;
+    expect(copy.hasAttribute("inert")).toBe(true);
+    expect(copy.getAttribute("aria-hidden")).toBe("true");
+    expect(copy.id).toBe("");
+    expect(copy.style.position).toBe("absolute");
+  });
+
+  it("a new row settles in and the ones under it make room", () => {
+    show(["a", "c"]); press(); show(["a", "b", "c"]);
+    expect(of("b")[0]?.frames[0]).toMatchObject({ opacity: 0 });
+    expect(of("b")[0]?.opts.fill).toBe("backwards");
+    expect(of("c")[0]?.frames[0]).toEqual({ transform: "translate(0px, -40px)" });
+  });
+
+  it("a row that overtakes the others travels above them, and leaves no style behind", () => {
+    show(["a", "b", "c", "d"]); press(); show(["c", "a", "b", "d"]);
+    const c = root.querySelector<HTMLElement>("#c") as HTMLElement;
+    expect(of("c")[0]?.frames[0]).toEqual({ transform: "translate(0px, 80px)" });
+    expect(c.style.zIndex).toBe("1");
+    expect(root.querySelector<HTMLElement>("#a")?.style.zIndex).toBe("");
+    of("c")[0]?.onfinish?.();
+    expect(c.getAttribute("style") ?? "").toBe("");
+  });
+
+  it("stays still when the person did nothing here: a sync, an agent, another window", () => {
+    show(["a", "b", "c"]); show(["a", "c"]);
+    expect(played).toEqual([]);
+    expect(copies()).toEqual([]);
+    press(); vi.advanceTimersByTime(5000); show(["a"]);
+    expect(played).toEqual([]);
+  });
+
+  it("stays still while someone types, even just after a press", () => {
+    show(["a", "b", "c"]); press();
+    const input = document.createElement("input");
+    root.append(input);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true }));
+    show(["b"]);
+    expect(played).toEqual([]);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(personActed()).toBe(true);
+    input.remove();
+  });
+
+  it("another view, a sort or a flood of rows settles the list as a whole", () => {
+    const settled = () => { const p = played.splice(0); expect(p.map((x) => x.el.tagName)).toEqual(["UL"]); expect(copies()).toEqual([]); };
+    show(["a", "b"], { view: "all" }); press(); show(["b"], { view: "pinned" });
+    settled();
+    press(); show(["b", ...Array.from({ length: LIST_FEW + 1 }, (_, i) => `n${i}`)], { view: "pinned" });
+    settled();
+    show(["a", "b", "c", "d", "e", "f"], { view: "sorted" }); played.length = 0;
+    press(); show(["f", "e", "d", "c", "b", "a"], { view: "sorted" });
+    settled();
+  });
+
+  it("a row that opens moves only the rows it pushes", () => {
+    let open = false;
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      const i = ["a", "b", "c"].indexOf(this.id), top = Math.max(0, i) * ROW + (open && i > 0 ? 100 : 0);
+      return { left: 0, top, right: 100, bottom: top + ROW, width: 100, height: ROW, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+    });
+    show(["a", "b", "c"], { layout: "" }); press();
+    // The old places are read while rendering and the new ones after; in between, the opened row grew.
+    const read = vi.mocked(HTMLElement.prototype.getBoundingClientRect);
+    const place = read.getMockImplementation() as (this: HTMLElement) => DOMRect;
+    let reads = 0;
+    read.mockImplementation(function (this: HTMLElement) { if (++reads > 3) open = true; return place.call(this); });
+    show(["a", "b", "c"], { layout: "a" });
+    expect(of("a")).toEqual([]);
+    expect(of("b")[0]?.frames[0]).toEqual({ transform: "translate(0px, -100px)" });
+    expect(of("c")[0]?.frames[0]).toEqual({ transform: "translate(0px, -100px)" });
+  });
+
+  it("reduced motion keeps the fades and slides nothing; off does nothing", () => {
+    applyMotion("reduced");
+    show(["a", "b", "c"]); press(); show(["a", "c", "d"]);
+    expect(of("c")).toEqual([]);
+    expect(of("d")[0]?.frames).toEqual([{ opacity: 0 }, { opacity: 1 }]);
+    expect(copies()).toHaveLength(1);
+    clearGhosts(); played.length = 0;
+    applyMotion("off");
+    press(); show(["a"]);
+    expect(played).toEqual([]);
+    expect(copies()).toEqual([]);
+  });
+
+  it("everything ends by itself when the window never says so", () => {
+    show(["a", "b", "c"]); press(); show(["c", "a"]);
+    expect(copies()).toHaveLength(1);
+    vi.advanceTimersByTime(2000);
+    expect(copies()).toEqual([]);
+    expect(root.querySelector<HTMLElement>("#c")?.getAttribute("style") ?? "").toBe("");
+  });
+
+  it("a press the shell draws counts once it is marked", () => {
+    show(["a", "b"]); markActed(); show(["b"]);
+    expect(of("b")).toHaveLength(1);
+  });
+});
+
+describe("keptOrder", () => {
+  it("names the fewest rows as the ones that moved", () => {
+    expect([...keptOrder(["a", "b", "c", "d"], ["d", "a", "b", "c"])].sort()).toEqual(["a", "b", "c"]);
+    expect([...keptOrder(["a", "b", "c"], ["b", "c", "x", "a"])].sort()).toEqual(["b", "c"]);
+    expect([...keptOrder([], ["a"])]).toEqual([]);
+  });
+});

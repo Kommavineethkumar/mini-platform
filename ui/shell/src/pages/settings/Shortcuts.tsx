@@ -196,7 +196,7 @@ export function Shortcuts(props: PageProps) {
     const lost = clash.find((x) => x.others.some((o) => o.cmd === e.cmd));
     const recHere = rec?.cmd === e.cmd ? rec : null;
     return (
-      <div key={e.cmd} class="set-row sc-row" data-cmd={e.cmd} data-recording={recHere ? "" : undefined}>
+      <div key={e.cmd} class="set-row sc-row" data-cmd={e.cmd} data-setting={`key.${e.cmd}`} data-recording={recHere ? "" : undefined}>
         <div class="tx">
           <div class="ti">{e.title}{changed && <span class="sc-mark">Changed</span>}</div>
           {lost ? <div class="su sc-warn">Also set for {titleOf(lost.winner.cmd)}, which wins. Record a new key.</div> : e.sub && <div class="su">{e.sub}</div>}
@@ -275,7 +275,7 @@ export function Shortcuts(props: PageProps) {
 
       <Gestures catalog={catalog} toast={(text) => props.toast(text)} />
 
-      <SettingGroup id="shortcuts-list" title="Actions" sub="Grouped by app. Apps add their own actions here as they bring them. The standard keys for jumping to a workspace, making a stack and full screen work inside an app or a page too. A workspace or stack key you change works inside an app too, but not on a web page. Other keys you change work while the sidebar or Mini's own window has the keyboard.">
+      <SettingGroup id="shortcuts-list" title="Actions" sub="Grouped by app. Apps add their own actions here as they bring them. The standard keys for jumping to a workspace, making a group and full screen work inside an app or a page too. A workspace or group key you change works inside an app too, but not on a web page. Other keys you change work while the sidebar or Mini's own window has the keyboard.">
         <div class="sc-find" data-setting="find-action" ref={findBox}
           onKeyDown={(e) => { if (e.key === "Escape" && q && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); e.stopPropagation(); setQ(""); say("Find cleared."); } }}>
           <Field ariaLabel="Find an action" placeholder="Find an action" icon="search" value={q} onInput={setQ}

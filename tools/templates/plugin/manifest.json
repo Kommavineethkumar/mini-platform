@@ -14,16 +14,24 @@
   ],
   "contributes": {
     "__POINT__": [
-      { "id": "__NS__", "title": "__TITLE__", "handlers": { "call": "__NS__.handle.v1" } }
+      { "id": "__NS__", "title": "__TITLE__", "handlers": { "run": "__NS__.handle.v1" } }
     ]
   },
   "actions": [
     {
       "id": "__NS__.handle.v1",
-      "title": "Answer a call from __HOST__",
-      "description": "The host calls this action for the contribution above. Change what it does and what it returns to match the host's extension point.",
-      "input": { "type": "object", "properties": { "value": { "type": "string" } } },
-      "output": { "type": "object", "properties": { "value": { "type": "string" } }, "required": ["value"] },
+      "title": "__TITLE__",
+      "description": "Runs when the person picks the row above in __HOST__. It is handed the text they are working on and sends back the text to put in its place, a line to show, or both.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": { "type": "string", "description": "The selection, or the whole file with nothing selected" },
+          "scope": { "type": "string", "enum": ["selection", "file"] },
+          "name": { "type": "string", "description": "The file's name" },
+          "language": { "type": "string" }
+        }
+      },
+      "output": { "type": "object", "properties": { "text": { "type": "string" }, "message": { "type": "string" } } },
       "sideEffect": "none",
       "handler": "worker"
     }__MANIFEST_ACTIONS__

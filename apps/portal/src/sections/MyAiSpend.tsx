@@ -5,7 +5,8 @@ import { formatUsd, utilization } from "../gateway";
 
 /** A spend bar. `level` "none" draws an empty full-width track (no limit). */
 export function Meter({ pct, level, label }: { pct: number; level: string; label: string }) {
-  if (level === "none") return <div class="portal-meter" data-level={level} aria-hidden="true"><span style={{ width: "100%" }} /></div>;
+  // No limit, nothing to fill: a full bar would read as a budget all spent.
+  if (level === "none") return <div class="portal-meter" data-level={level} aria-hidden="true" />;
   return <div class="portal-meter" data-level={level} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}><span style={{ width: `${pct}%` }} /></div>;
 }
 

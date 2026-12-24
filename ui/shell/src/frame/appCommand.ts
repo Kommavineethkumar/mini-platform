@@ -3,11 +3,13 @@
 // (state/uiFrames.ts: main view first, sidebar-panel last); a frame that answers `not_found` or does not answer
 // passes it on. With no frame open, the app's main view is opened first (the person clicked its item).
 import { callFrame, frameById, framesOf, post, waitReady, type FrameCtx } from "./bridge";
-import { appById, focused, hiddenFrames, layout, openView, toast } from "../state/store";
+import { sameContext } from "../state/contextSwitch";
+import { activeContext, appById, focused, hiddenFrames, layout, openView, toast } from "../state/store";
 import { isNoHandler, orderFrames } from "../state/uiFrames";
 
 function locate(appId: string) {
-  return framesOf(appId).map((ctx) => {
+  // Only frames of the workspace in front: one kept warm from another, or shown beside it (D103), has other rows and other data.
+  return framesOf(appId).filter((ctx) => !ctx.context || !activeContext.value || sameContext(ctx.context, activeContext.value)).map((ctx) => {
     const item = layout.value.items.find((i) => i.id === ctx.itemId);
     if (item) return { ctx, viewId: item.viewId, slot: item.slot as string, ready: ctx.ready };
     const h = hiddenFrames.value.find((x) => x.id === ctx.itemId);

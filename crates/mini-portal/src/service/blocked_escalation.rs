@@ -49,28 +49,28 @@ fn clean_id(v: &str, what: &str) -> MiniResult<String> {
 }
 
 /// Does `user_id` hold the permission this decision kind needs on the deciding team *right now*?
-pub fn qualifies(tx: &mut dyn Tx, user_id: &str, wo: &EscWorkOrder, kind: &str) -> bool {
+pub fn qualifies(tx: &mut Tx<'_>, user_id: &str, wo: &EscWorkOrder, kind: &str) -> bool {
     let Ok(Some(user)) = tx.user_by_id(user_id) else { return false };
     perm::can(tx, &user, kind_perm(kind), &Target::Workspace(wo.decider_ws.clone())).unwrap_or(false)
 }
 
-fn can_see(tx: &mut dyn Tx, user: &User, wo: &EscWorkOrder) -> bool {
+fn can_see(tx: &mut Tx<'_>, user: &User, wo: &EscWorkOrder) -> bool {
     [&wo.requester_ws, &wo.decider_ws]
         .iter()
         .any(|ws| perm::can(tx, user, Perm::ViewWorkspace, &Target::Workspace((*ws).clone())).unwrap_or(false))
 }
 
-fn must_work_order(tx: &mut dyn Tx, org_id: &str, id: &str) -> MiniResult<EscWorkOrder> {
+fn must_work_order(tx: &mut Tx<'_>, org_id: &str, id: &str) -> MiniResult<EscWorkOrder> {
     tx.esc_work_order(org_id, id)?.ok_or_else(|| MiniError::not_found("Work order not found."))
 }
 
-fn must_decision(tx: &mut dyn Tx, id: &str) -> MiniResult<(EscDecision, EscWorkOrder)> {
+fn must_decision(tx: &mut Tx<'_>, id: &str) -> MiniResult<(EscDecision, EscWorkOrder)> {
     let d = tx.esc_decision(id)?.ok_or_else(|| MiniError::not_found("Decision not found."))?;
     let wo = must_work_order(tx, &d.org_id, &d.work_order_id)?;
     Ok((d, wo))
 }
 
-fn ws_in_org(tx: &mut dyn Tx, org_id: &str, id: &str) -> MiniResult<crate::model::Workspace> {
+fn ws_in_org(tx: &mut Tx<'_>, org_id: &str, id: &str) -> MiniResult<crate::model::Workspace> {
     match tx.workspace_by_id(id)? {
         Some(w) if w.org_id == org_id => Ok(w),
         _ => Err(MiniError::invalid("Workspace does not belong to this organization.")),
@@ -78,7 +78,7 @@ fn ws_in_org(tx: &mut dyn Tx, org_id: &str, id: &str) -> MiniResult<crate::model
 }
 
 /// An owner must be a person who can at least see the deciding team. Authority to *decide* is checked when they act.
-fn check_owner(tx: &mut dyn Tx, decider_ws: &str, id: &Value, what: &str) -> MiniResult<Option<String>> {
+fn check_owner(tx: &mut Tx<'_>, decider_ws: &str, id: &Value, what: &str) -> MiniResult<Option<String>> {
     let Some(id) = id.as_str().filter(|s| !s.is_empty()) else { return Ok(None) };
     let user = tx.user_by_id(id)?.ok_or_else(|| MiniError::invalid(format!("{what} is not a person in this portal.")))?;
     if !perm::can(tx, &user, Perm::ViewWorkspace, &Target::Workspace(decider_ws.to_owned()))? {
@@ -91,7 +91,7 @@ fn check_owner(tx: &mut dyn Tx, decider_ws: &str, id: &Value, what: &str) -> Min
 
 /// Creates or updates the owners of a work order. Only an admin of the deciding team may name them; the two teams of a work
 /// order never change after it is created, so authority cannot move silently.
-pub fn put_work_order(tx: &mut dyn Tx, user: &User, org_key: &str, work_order_id: &str, body: Value, now: i64) -> MiniResult<Value> {
+pub fn put_work_order(tx: &mut Tx<'_>, user: &User, org_key: &str, work_order_id: &str, body: Value, now: i64) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     let id = clean_id(work_order_id, "workOrderId")?;
     let existing = tx.esc_work_order(&org.id, &id)?;
@@ -114,7 +114,7 @@ pub fn put_work_order(tx: &mut dyn Tx, user: &User, org_key: &str, work_order_id
         }
     };
     perm::require(tx, user, Perm::ManageWorkspace, &Target::Workspace(decider.clone()))?;
-    let pick = |tx: &mut dyn Tx, key: &str, what: &str, keep: Option<&String>| -> MiniResult<Option<String>> {
+    let pick = |tx: &mut Tx<'_>, key: &str, what: &str, keep: Option<&String>| -> MiniResult<Option<String>> {
         match body.get(key) {
             None => Ok(keep.cloned()),
             Some(Value::Null) => Ok(None),
@@ -155,7 +155,7 @@ pub fn put_work_order(tx: &mut dyn Tx, user: &User, org_key: &str, work_order_id
 }
 
 /// The primary owner (or an admin of the deciding team) marks the primary owner away or back.
-pub fn set_primary_away(tx: &mut dyn Tx, user: &User, org_key: &str, work_order_id: &str, away: bool, now: i64) -> MiniResult<Value> {
+pub fn set_primary_away(tx: &mut Tx<'_>, user: &User, org_key: &str, work_order_id: &str, away: bool, now: i64) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     let mut wo = must_work_order(tx, &org.id, work_order_id)?;
     let is_primary = wo.primary_user.as_deref() == Some(user.id.as_str());
@@ -175,7 +175,7 @@ pub fn set_primary_away(tx: &mut dyn Tx, user: &User, org_key: &str, work_order_
 // ---------------------------------------------------------------- registering a pending decision
 
 /// Registers a pending decision with its deadline. Registering the same `decisionRef` again changes nothing.
-pub fn register_decision(tx: &mut dyn Tx, user: &User, org_key: &str, work_order_id: &str, body: Value, now: i64) -> MiniResult<Value> {
+pub fn register_decision(tx: &mut Tx<'_>, user: &User, org_key: &str, work_order_id: &str, body: Value, now: i64) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     let wo = must_work_order(tx, &org.id, work_order_id)?;
     let allowed = [&wo.decider_ws, &wo.requester_ws]
@@ -231,7 +231,7 @@ struct Route {
 }
 
 /// Who should hold an escalation now. Primary if present and qualified; else the fallback if they qualify; else nobody.
-fn choose(tx: &mut dyn Tx, wo: &EscWorkOrder, kind: &str) -> Route {
+fn choose(tx: &mut Tx<'_>, wo: &EscWorkOrder, kind: &str) -> Route {
     let why_not_primary = match &wo.primary_user {
         None => "primary_not_named",
         Some(_) if wo.primary_away => "primary_away",
@@ -249,7 +249,7 @@ fn choose(tx: &mut dyn Tx, wo: &EscWorkOrder, kind: &str) -> Route {
 /// Runs the escalation rules for one org at time `now`. Safe to run any number of times: a blocked decision gets exactly one
 /// escalation (a guarded insert), an unacknowledged one moves only when its holder stopped qualifying, and nothing is ever
 /// resolved here. Returns what changed.
-pub fn wake(tx: &mut dyn Tx, org_id: &str, now: i64) -> MiniResult<Value> {
+pub fn wake(tx: &mut Tx<'_>, org_id: &str, now: i64) -> MiniResult<Value> {
     let (mut created, mut rerouted) = (Vec::new(), Vec::new());
     for d in tx.esc_due(org_id, now)? {
         let Some(wo) = tx.esc_work_order(org_id, &d.work_order_id)? else { continue };
@@ -285,7 +285,7 @@ enum Move {
 
 /// The change a wake would make to one overdue decision, or `None` when it would leave it alone. Reads only, so the
 /// same rule decides both what [`wake`] writes and whether [`wake_due`] asks for a write at all.
-fn next_move(tx: &mut dyn Tx, d: &EscDecision, wo: &EscWorkOrder) -> Option<Move> {
+fn next_move(tx: &mut Tx<'_>, d: &EscDecision, wo: &EscWorkOrder) -> Option<Move> {
     if d.escalated_at.is_none() {
         return Some(Move::Create(choose(tx, wo, &d.kind)));
     }
@@ -304,7 +304,7 @@ fn next_move(tx: &mut dyn Tx, d: &EscDecision, wo: &EscWorkOrder) -> Option<Move
 
 /// Would [`wake_all`] change anything at `now`? Reads only. An overdue decision stays pending until a person resolves
 /// it, so "something is overdue" is true for as long as it waits; this says whether there is anything left to *do*.
-pub fn wake_due(tx: &mut dyn Tx, now: i64) -> MiniResult<bool> {
+pub fn wake_due(tx: &mut Tx<'_>, now: i64) -> MiniResult<bool> {
     for org in tx.esc_orgs_due(now)? {
         for d in tx.esc_due(&org, now)? {
             let Some(wo) = tx.esc_work_order(&org, &d.work_order_id)? else { continue };
@@ -317,7 +317,7 @@ pub fn wake_due(tx: &mut dyn Tx, now: i64) -> MiniResult<bool> {
 }
 
 /// The portal's periodic sweep: [`wake`] for every org with something overdue.
-pub fn wake_all(tx: &mut dyn Tx, now: i64) -> MiniResult<usize> {
+pub fn wake_all(tx: &mut Tx<'_>, now: i64) -> MiniResult<usize> {
     let mut changed = 0;
     for org in tx.esc_orgs_due(now)? {
         let r = wake(tx, &org, now)?;
@@ -327,7 +327,7 @@ pub fn wake_all(tx: &mut dyn Tx, now: i64) -> MiniResult<usize> {
 }
 
 /// `POST /orgs/{org}/escalations/wake` for org admins: the same wake, on demand.
-pub fn wake_org(tx: &mut dyn Tx, user: &User, org_key: &str, now: i64) -> MiniResult<Value> {
+pub fn wake_org(tx: &mut Tx<'_>, user: &User, org_key: &str, now: i64) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     wake(tx, &org.id, now)
@@ -336,7 +336,7 @@ pub fn wake_org(tx: &mut dyn Tx, user: &User, org_key: &str, now: i64) -> MiniRe
 // ---------------------------------------------------------------- acting
 
 /// The person an escalation was routed to confirms they have it. Visible to both teams; the first acknowledgement stands.
-pub fn acknowledge(tx: &mut dyn Tx, user: &User, id: &str, now: i64) -> MiniResult<Value> {
+pub fn acknowledge(tx: &mut Tx<'_>, user: &User, id: &str, now: i64) -> MiniResult<Value> {
     let (d, wo) = must_decision(tx, id)?;
     if !can_see(tx, user, &wo) && d.route_user.as_deref() != Some(user.id.as_str()) {
         return Err(MiniError::not_found("Decision not found."));
@@ -363,7 +363,7 @@ pub fn acknowledge(tx: &mut dyn Tx, user: &User, id: &str, now: i64) -> MiniResu
 
 /// Records the outcome of a pending decision. Anyone who independently qualifies for this decision on the deciding team
 /// may do it, named owner or not; nobody else can, however the escalation was routed.
-pub fn resolve(tx: &mut dyn Tx, user: &User, id: &str, outcome: &str, now: i64) -> MiniResult<Value> {
+pub fn resolve(tx: &mut Tx<'_>, user: &User, id: &str, outcome: &str, now: i64) -> MiniResult<Value> {
     let (d, wo) = must_decision(tx, id)?;
     if !can_see(tx, user, &wo) {
         return Err(MiniError::not_found("Decision not found."));
@@ -395,7 +395,7 @@ fn not_eligible() -> MiniError {
 }
 
 /// `409` for a response that arrives after someone else resolved the decision. Says who and when, nothing private.
-fn already_resolved(tx: &mut dyn Tx, d: &EscDecision) -> MiniResult<MiniError> {
+fn already_resolved(tx: &mut Tx<'_>, d: &EscDecision) -> MiniResult<MiniError> {
     let by = brief(tx, d.resolved_by.as_deref())?;
     Ok(typed(ErrorCode::Conflict, "escalation_already_resolved",
         "This was already decided, so your response was not applied.",
@@ -405,7 +405,7 @@ fn already_resolved(tx: &mut dyn Tx, d: &EscDecision) -> MiniResult<MiniError> {
 // ---------------------------------------------------------------- reading
 
 /// Decisions the caller's teams can see. `workOrderId` narrows to one job; `routedToMe` to what waits on the caller.
-pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str, work_order: Option<&str>, routed_to_me: bool, now: i64) -> MiniResult<Value> {
+pub fn list(tx: &mut Tx<'_>, user: &User, org_key: &str, work_order: Option<&str>, routed_to_me: bool, now: i64) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     let mut out = Vec::new();
     for d in tx.esc_decisions(&org.id)? {
@@ -428,7 +428,7 @@ pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str, work_order: Option<&str
     Ok(json!({"decisions": out}))
 }
 
-pub fn get_work_order(tx: &mut dyn Tx, user: &User, org_key: &str, work_order_id: &str) -> MiniResult<Value> {
+pub fn get_work_order(tx: &mut Tx<'_>, user: &User, org_key: &str, work_order_id: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     let wo = must_work_order(tx, &org.id, work_order_id)?;
     if !can_see(tx, user, &wo) {
@@ -437,7 +437,7 @@ pub fn get_work_order(tx: &mut dyn Tx, user: &User, org_key: &str, work_order_id
     work_order_json(tx, &wo)
 }
 
-fn brief(tx: &mut dyn Tx, id: Option<&str>) -> MiniResult<Value> {
+fn brief(tx: &mut Tx<'_>, id: Option<&str>) -> MiniResult<Value> {
     // names only: no email, nothing from either team's private content
     Ok(match id {
         None => Value::Null,
@@ -448,14 +448,14 @@ fn brief(tx: &mut dyn Tx, id: Option<&str>) -> MiniResult<Value> {
     })
 }
 
-fn team(tx: &mut dyn Tx, id: &str) -> MiniResult<Value> {
+fn team(tx: &mut Tx<'_>, id: &str) -> MiniResult<Value> {
     Ok(match tx.workspace_by_id(id)? {
         Some(w) => json!({"id": w.id, "name": w.name}),
         None => json!({"id": id, "name": "Unknown"}),
     })
 }
 
-fn work_order_json(tx: &mut dyn Tx, wo: &EscWorkOrder) -> MiniResult<Value> {
+fn work_order_json(tx: &mut Tx<'_>, wo: &EscWorkOrder) -> MiniResult<Value> {
     Ok(json!({"workOrder": {
         "id": wo.work_order_id,
         "requesterTeam": team(tx, &wo.requester_ws)?,
@@ -467,7 +467,7 @@ fn work_order_json(tx: &mut dyn Tx, wo: &EscWorkOrder) -> MiniResult<Value> {
     }}))
 }
 
-fn decision_json(tx: &mut dyn Tx, d: &EscDecision, wo: &EscWorkOrder, now: i64) -> MiniResult<Value> {
+fn decision_json(tx: &mut Tx<'_>, d: &EscDecision, wo: &EscWorkOrder, now: i64) -> MiniResult<Value> {
     let pending = d.status == "pending";
     let blocked = pending && now >= d.deadline_at;
     let requester = team(tx, &wo.requester_ws)?;

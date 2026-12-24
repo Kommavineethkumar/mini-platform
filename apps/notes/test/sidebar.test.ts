@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Note, sidebarEntries } from "../src/core";
+import { type Note, noteActions, sidebarEntries } from "../src/core";
 
 const n = (id: string, text: string, over: Partial<Note> = {}): Note => ({ id, text, pinned: false, createdAt: 1, updatedAt: 1, ...over });
 
@@ -8,7 +8,7 @@ describe("sidebar entries", () => {
     const e = sidebarEntries([n("a", "Groceries\noat milk", { pinned: true, updatedAt: 5 }), n("b", "Ideas"), n("c", "# Launch\n- portal", { pinned: true, updatedAt: 9 })]);
     expect(e.map((x) => [x.id, x.kind, x.title, x.subtitle])).toEqual([["c", "item", "Launch", "- portal"], ["a", "item", "Groceries", "oat milk"]]);
     expect(e[0]!.lastActiveAt).toBe(9);
-    expect(e[0]!.actions).toEqual([{ id: "unpin", label: "Unpin" }, { id: "spot", label: "Remember this spot" }]);
+    expect(e[0]!.actions).toEqual([{ id: "unpin", label: "Unpin" }, { id: "rename", label: "Rename…" }, { id: "spot", label: "Remember this spot" }]);
     expect(sidebarEntries([n("x", "only text", { pinned: true })])[0]).not.toHaveProperty("subtitle");
   });
 });
@@ -24,13 +24,14 @@ describe("worker publishes pinned notes", () => {
     const published: any[] = [];
     const base = f.ctx.cap.bind(f.ctx);
     f.ctx.cap = (async (capability: string, op: string, args: any) => {
+      if (capability === "shell.sidebar" && op === "list") return { entries: [] };
       if (capability === "shell.sidebar") { published.push({ op, args }); return { count: args.entries.length }; }
       return base(capability, op, args);
     }) as any;
     const w = worker as any;
     const { id } = await w["notes.create.v1"]({ text: "Plain" }, f.ctx);
-    // Unpinned, it is a recent row (flow TAB-30): its title only, no preview and no menu.
-    expect(published).toEqual([{ op: "set", args: { entries: [{ id, kind: "item", title: "Plain", lastActiveAt: expect.any(Number) }] } }]);
+    // Unpinned, it is a recent row (flow TAB-30): its title only, no preview.
+    expect(published).toEqual([{ op: "set", args: { entries: [{ id, kind: "item", title: "Plain", lastActiveAt: expect.any(Number), actions: noteActions(false) }] } }]);
     await w["notes.update.v1"]({ id, pinned: true }, f.ctx);
     expect(published.at(-1)).toEqual({ op: "set", args: { entries: [expect.objectContaining({ id, kind: "item", title: "Plain" })] } });
     await w["notes.delete.v1"]({ id }, f.ctx);
@@ -82,6 +83,7 @@ describe("the worker publishes cites", () => {
     const published: any[] = [];
     const base = f.ctx.cap.bind(f.ctx);
     f.ctx.cap = (async (capability: string, op: string, args: any) => {
+      if (capability === "shell.sidebar" && op === "list") return { entries: [] };
       if (capability === "shell.sidebar") { published.push(args.entries); return { count: args.entries.length }; }
       return base(capability, op, args);
     }) as any;
@@ -135,6 +137,7 @@ describe("Kin: a note saved from a Browser tab cites that tab (CONTRACT § 3.4 `
     const published: SidebarEntry[][] = [];
     const base = f.ctx.cap.bind(f.ctx);
     f.ctx.cap = (async (capability: string, op: string, args?: unknown) => {
+      if (capability === "shell.sidebar" && op === "list") return { entries: [] };
       if (capability === "shell.sidebar") { const { entries } = args as { entries: SidebarEntry[] }; published.push(entries); return { count: entries.length }; }
       return base(capability, op, args);
     }) as WorkerCtx["cap"];
@@ -143,7 +146,7 @@ describe("Kin: a note saved from a Browser tab cites that tab (CONTRACT § 3.4 `
     const { id, note } = await w["notes.create.v1"]({ text: "Ring buffers\nhttps://example.test/rb\n\nquote", kinFrom: "t7" }, f.ctx);
     expect(note.source).toEqual({ appId: "dev.mini.browser", id: "t7" });
     // Unpinned, it is only a recent row, which cites nothing.
-    expect(published).toEqual([[{ id, kind: "item", title: "Ring buffers", lastActiveAt: expect.any(Number) }]]);
+    expect(published).toEqual([[{ id, kind: "item", title: "Ring buffers", lastActiveAt: expect.any(Number), actions: noteActions(false) }]]);
     f.ctx.actor = { kind: "user" };
     await w["notes.update.v1"]({ id, pinned: true }, f.ctx);
     expect(published.at(-1)?.find((x) => x.id === id)?.from).toEqual([{ rel: "cites", id: "t7", appId: "dev.mini.browser" }]);
@@ -164,6 +167,7 @@ describe("Kin: a note saved from a Browser tab cites that tab (CONTRACT § 3.4 `
     const published: SidebarEntry[][] = [];
     const base = f.ctx.cap.bind(f.ctx);
     f.ctx.cap = (async (capability: string, op: string, args?: unknown) => {
+      if (capability === "shell.sidebar" && op === "list") return { entries: [] };
       if (capability === "shell.sidebar") { const { entries } = args as { entries: SidebarEntry[] }; published.push(entries); return { count: entries.length }; }
       return base(capability, op, args);
     }) as WorkerCtx["cap"];
@@ -245,6 +249,7 @@ describe("Kin: a note saved from a Browser tab keeps the page it cited (`create.
     const published: SidebarEntry[][] = [];
     const base = f.ctx.cap.bind(f.ctx);
     f.ctx.cap = (async (capability: string, op: string, args?: unknown) => {
+      if (capability === "shell.sidebar" && op === "list") return { entries: [] };
       if (capability === "shell.sidebar") { const { entries } = args as { entries: SidebarEntry[] }; published.push(entries); return { count: entries.length }; }
       return base(capability, op, args);
     }) as WorkerCtx["cap"];
@@ -301,6 +306,7 @@ describe("Kin: a note an Agent run created is made by its chat (CONTRACT § 3.4 
     const published: SidebarEntry[][] = [];
     const base = f.ctx.cap.bind(f.ctx);
     f.ctx.cap = (async (capability: string, op: string, args?: unknown) => {
+      if (capability === "shell.sidebar" && op === "list") return { entries: [] };
       if (capability === "shell.sidebar") { const { entries } = args as { entries: SidebarEntry[] }; published.push(entries); return { count: entries.length }; }
       return base(capability, op, args);
     }) as WorkerCtx["cap"];
@@ -368,6 +374,7 @@ describe("Kin: a copy Passing paper made is forked from its note (CONTRACT § 3.
     const published: SidebarEntry[][] = [];
     const base = f.ctx.cap.bind(f.ctx);
     f.ctx.cap = (async (capability: string, op: string, args?: unknown) => {
+      if (capability === "shell.sidebar" && op === "list") return { entries: [] };
       if (capability === "shell.sidebar") { const { entries } = args as { entries: SidebarEntry[] }; published.push(entries); return { count: entries.length }; }
       return base(capability, op, args);
     }) as WorkerCtx["cap"];
@@ -398,25 +405,23 @@ describe("recently edited notes in the sidebar (flow TAB-30)", () => {
       n("b", "Pinned plan", { pinned: true, updatedAt: 40 }),
       n("c", "Gone", { updatedAt: 50, trashedAt: 51 }),
       n("d", "", { updatedAt: 20 }),
-      ...["e", "f", "g", "h"].map((id, i) => n(id, `Note ${id}`, { updatedAt: 10 - i })),
+      ...Array.from("efghijkl", (id, i) => n(id, `Note ${id}`, { updatedAt: 10 - i })),
     ];
     const e = recentEntries(notes);
     expect(e).toEqual([
       { id: "a", kind: "item", title: "Standup Dec 3", lastActiveAt: 30 },
       { id: "d", kind: "item", title: "Untitled", lastActiveAt: 20 },
-      { id: "e", kind: "item", title: "Note e", lastActiveAt: 10 },
-      { id: "f", kind: "item", title: "Note f", lastActiveAt: 9 },
-      { id: "g", kind: "item", title: "Note g", lastActiveAt: 8 },
-    ]);
+      ...Array.from("efghijk", (id, i) => ({ id, kind: "item", title: `Note ${id}`, lastActiveAt: 10 - i })),
+    ].map((r) => ({ ...r, actions: [{ id: "pin", label: "Pin" }, { id: "rename", label: "Rename…" }] })));
     expect(e).toHaveLength(RECENT_IN_SIDEBAR);
-    // Nothing of a note's text but its title leaves Notes: no subtitle, no menu, no kin.
+    // Nothing of a note's text but its title leaves Notes: no subtitle, no kin.
     expect(JSON.stringify(e)).not.toContain("secret");
-    for (const row of e) expect(Object.keys(row).sort()).toEqual(["id", "kind", "lastActiveAt", "title"]);
+    for (const row of e) expect(Object.keys(row).sort()).toEqual(["actions", "id", "kind", "lastActiveAt", "title"]);
   });
 
   it("picks from the newest few edits, so a window read gives the same rows as the whole library; ties keep the order given", async () => {
     const { recentEntries, RECENT_WINDOW } = await import("../src/core");
-    // Ten pinned notes edited last fill the window: the older unpinned ones are not recent any more.
+    // Pinned notes edited last fill the window: the older unpinned ones are not recent any more.
     const pins = Array.from({ length: RECENT_WINDOW }, (_, i) => n(`p${i}`, `Pin ${i}`, { pinned: true, updatedAt: 100 + i }));
     const old = [n("o1", "Old one", { updatedAt: 5 })];
     expect(recentEntries([...pins, ...old])).toEqual([]);
@@ -432,6 +437,7 @@ describe("recently edited notes in the sidebar (flow TAB-30)", () => {
     const published: SidebarEntry[][] = [];
     const base = f.ctx.cap.bind(f.ctx);
     f.ctx.cap = (async (capability: string, op: string, args?: unknown) => {
+      if (capability === "shell.sidebar" && op === "list") return { entries: [] };
       if (capability === "shell.sidebar") { const { entries } = args as { entries: SidebarEntry[] }; published.push(entries); return { count: entries.length }; }
       return base(capability, op, args);
     }) as WorkerCtx["cap"];
@@ -452,8 +458,8 @@ describe("recently edited notes in the sidebar (flow TAB-30)", () => {
       await w["notes.update.v1"]({ id: b, pinned: true }, f.ctx);
       // One row per note: the pinned row (with its menu) first, the recent ones after it.
       expect(ids(published.at(-1))).toEqual([b, a]);
-      expect(published.at(-1)?.[0]).toHaveProperty("actions");
-      expect(published.at(-1)?.[1]).not.toHaveProperty("actions");
+      expect(published.at(-1)?.[0]?.actions?.[0]?.id).toBe("unpin");
+      expect(published.at(-1)?.[1]?.actions?.[0]?.id).toBe("pin");
       t += 10;
       await w["notes.delete.v1"]({ id: a }, f.ctx);
       expect(ids(published.at(-1))).toEqual([b]);

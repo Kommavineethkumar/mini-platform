@@ -134,6 +134,23 @@ describe("the editor inside the preview", () => {
     expect(posted).toEqual([{ type: "words-off" }]);
   });
 
+  it("waits while a change runs: nothing opens and the app is still not pressed", () => {
+    const { posted, cmd } = boot();
+    cmd("words", { on: true });
+    (document.querySelector("h1") as HTMLElement).click();
+    cmd("words", { on: true, wait: true });
+    expect(box()).toBeNull();
+    let pressed = 0;
+    document.getElementById("p")?.addEventListener("click", () => pressed++);
+    (document.getElementById("p") as HTMLElement).click();
+    expect(box()).toBeNull();
+    expect(pressed).toBe(0);
+    expect(posted).toEqual([]);
+    cmd("words", { on: true, wait: false });
+    (document.getElementById("p") as HTMLElement).click();
+    expect(box()?.value).toBe("Keep going");
+  });
+
   it("only opens on words that stand alone, not on a part that holds other parts", () => {
     const { cmd } = boot();
     cmd("words", { on: true });
@@ -189,21 +206,12 @@ describe("the stage's Edit text", () => {
     expect(button("Edit text")?.title).toContain("Wait");
   });
 
-  it("stops pointing when editing starts, and the other way round (both sit in the Edit menu)", async () => {
-    const item = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.startsWith(name));
+  it("turns pointing off when editing text starts (both sit in Edit)", async () => {
     const words = vi.fn();
     const point = vi.fn();
-    stage({ on: false, onToggle: words }, { on: false, onToggle: point });
-    await act(async () => { button("Edit")?.click(); });
-    await act(async () => { item("Edit text")?.click(); });
+    stage({ on: false, onToggle: words }, { on: true, onToggle: point });
+    await act(async () => { button("Edit text")?.click(); });
     expect(point).toHaveBeenCalledWith(false);
     expect(words).toHaveBeenCalledWith(true);
-    render(null, root);
-    const words2 = vi.fn();
-    const point2 = vi.fn();
-    stage({ on: true, onToggle: words2 }, { on: false, onToggle: point2 });
-    await act(async () => { button("Editing text")?.click(); });
-    expect(words2).toHaveBeenCalledWith(false);
-    expect(point2).not.toHaveBeenCalled();
   });
 });

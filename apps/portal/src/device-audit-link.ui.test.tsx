@@ -44,7 +44,7 @@ it("opens the audit log with the linked filters and range", async () => {
   expect(query.get("action")).toBe("device");
   expect(query.get("target")).toBe("dev_linux");
   expect(query.has("since")).toBe(false);
-  await vi.waitFor(() => expect(root.textContent).toContain("device.approve"));
+  await vi.waitFor(() => expect(root.textContent).toContain("Approved a device"));
 });
 
 it("keeps the usual empty filters when the log is opened on its own", async () => {

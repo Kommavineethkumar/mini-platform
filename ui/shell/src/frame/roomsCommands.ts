@@ -248,7 +248,7 @@ export function kinLoosePaletteCommands(): PaletteRow[] {
   return sets.map((t, i) => {
     const name = kinLooseName(t);
     return {
-      name, title: labels[i] ?? "Stack loose tabs from one thread", sub: "Loose tabs that came from one another, in one new stack, with Undo",
+      name, title: labels[i] ?? "Group loose tabs from one thread", sub: "Loose tabs that came from one another, in one new group, with Undo",
       keywords: ["kin", "stack", "loose", "tidy", "group", "thread", "tabs", "related"], icon: "layers",
       available: () => kinLooseTargets().some((x) => kinLooseName(x) === name),
     };
@@ -263,7 +263,7 @@ export function runKinLooseCommand(name: string): boolean {
   if (!name.startsWith(KIN_LOOSE_PREFIX)) return false;
   close();
   const t = kinLooseTargets().find((x) => kinLooseName(x) === name);
-  if (!t) return notOffered("Those tabs are no longer loose together, so no stack was made.");
+  if (!t) return notOffered("Those tabs are no longer loose together, so no group was made.");
   void stackTabs(t);
   return true;
 }
@@ -284,7 +284,7 @@ export function kinNotNowPaletteCommands(): PaletteRow[] {
   return sets.map((t, i) => {
     const name = kinNotNowName(t);
     return {
-      name, title: `Not now: ${labels[i] ?? "Stack loose tabs from one thread"}`, sub: "Stop offering to stack these tabs for now, with Undo",
+      name, title: `Not now: ${labels[i] ?? "Group loose tabs from one thread"}`, sub: "Stop offering to group these tabs for now, with Undo",
       keywords: ["not now", "later", "dismiss", "hide", "keep loose", "loose", "stack", "tidy", "tabs", "related", "kin"], icon: "x",
       available: () => kinLooseTargets().some((x) => kinNotNowName(x) === name),
     };
@@ -298,7 +298,7 @@ export function runKinNotNowCommand(name: string): boolean {
   if (!name.startsWith(KIN_NOT_NOW_PREFIX)) return false;
   close();
   const t = kinLooseTargets().find((x) => kinNotNowName(x) === name);
-  if (!t) return notOffered("Those tabs are no longer offered as a stack, so nothing changed.");
+  if (!t) return notOffered("Those tabs are no longer offered as a group, so nothing changed.");
   notNowLoose(t);
   return true;
 }
@@ -639,8 +639,8 @@ export const ROOMS_COMMANDS: Record<string, () => void> = {
   "rooms.kinFewer": () => { setKinAllNow(false); },
   "rooms.kinBeside": openKinBesideNow,
   "rooms.kinChat": openKinChatNow,
-  "rooms.kinStack": () => { close(); const p = kinStackTarget(); if (p) void stackTabs(p); else notOffered("No tabs related to what is in front can be stacked here."); },
-  "rooms.kinLoose": () => { close(); const t = kinLooseTarget(); if (t) void stackTabs(t); else notOffered("No loose tabs from one thread to stack here."); },
+  "rooms.kinStack": () => { close(); const p = kinStackTarget(); if (p) void stackTabs(p); else notOffered("No tabs related to what is in front can be grouped here."); },
+  "rooms.kinLoose": () => { close(); const t = kinLooseTarget(); if (t) void stackTabs(t); else notOffered("No loose tabs from one thread to group here."); },
   // Rooms that drift (labs.drift): the Room list's order, kept on this device.
   // Flow TAB-18: every room's tabs in one list, newest first (the sidebar comes into view as a sheet when hidden), or rooms again.
   "rooms.allTabs": () => { close(); if (!sidebarShown.peek()) sidebarSheet.value = true; setRoomsFlat(true); },
@@ -656,13 +656,13 @@ export const ROOMS_PALETTE_COMMANDS: PaletteRow[] = [
   { name: "rooms.leave", title: "Leave this room", sub: "Keep the panes on screen without a room", keywords: ["room", "rooms", "leave", "loose"], icon: "columns", available: () => !!currentRoom.value },
   { name: "rooms.share", title: "Share this room…", sub: "Send how its panes are set out to someone. Its tabs, chats and files stay here", keywords: ["room", "rooms", "share", "send", "layout", "team"], icon: "send", available: () => !!currentRoom.value && canShareRoom() },
   { name: "rooms.use", title: "Show Rooms in the sidebar", sub: "Your pane arrangements as tiny screens", keywords: ["room", "rooms", "sidebar", "layout", "spaces"], icon: "columns", available: () => sidebarLayout.value !== "rooms" },
-  { name: "rooms.classic", title: "Back to Classic sidebar", sub: "Thread + Lens: today's stacks on a timeline", keywords: ["classic", "thread", "lens", "sidebar", "layout", "rooms"], icon: "branch", available: () => sidebarLayout.value === "rooms" },
+  { name: "rooms.classic", title: "Back to Classic sidebar", sub: "Today's groups on a timeline", keywords: ["classic", "thread", "lens", "sidebar", "layout", "rooms"], icon: "branch", available: () => sidebarLayout.value === "rooms" },
   // Round two hundred and seventy-three: "Kin" is our name for the lab, so the titles say what they do; it stays a search word.
   { name: "rooms.kin", title: "Show what is related to this", sub: "Where what is in front came from and what came from it, in the sidebar", keywords: ["kin", "thread", "related", "related tabs", "show related", "opened from", "where", "came from", "provenance", "tab", "rooms"], icon: "branch", available: () => { const k = kinTarget(); return !!k && kinShown.value !== k; } },
   { name: "rooms.kinHide", title: "Hide related", sub: "Show all tabs in the sidebar again", keywords: ["kin", "thread", "related", "related tabs", "hide", "done", "all tabs"], icon: "branch", available: () => labKin.value && kinLayout() && kinShown.value !== null },
   { name: "rooms.kinAll", get title() { const t = kinAllTarget(); return t ? `Show all ${t.whole} related on this thread` : "Show all related on this thread"; }, sub: "List the whole thread in the sidebar, not only the nearest", keywords: ["kin", "related", "thread", "show all", "all", "more", "whole", "expand", "list"], icon: "branch", available: () => kinAllTarget()?.all === false },
   { name: "rooms.kinFewer", title: "Show fewer related on this thread", sub: "List only the nearest related in the sidebar again", keywords: ["kin", "related", "thread", "show fewer", "fewer", "less", "collapse", "list"], icon: "branch", available: () => kinAllTarget()?.all === true },
-  { name: "rooms.kinStack", get title() { const p = kinStackTarget(); return p ? kinStackTitle(p) : "Stack tabs from this thread"; }, sub: "The tab in front with the tabs it came from and opened, in one new stack, with Undo", keywords: ["kin", "stack", "group", "thread", "related", "tidy", "tabs", "rooms"], icon: "layers", available: () => kinStackTarget() !== null },
+  { name: "rooms.kinStack", get title() { const p = kinStackTarget(); return p ? kinStackTitle(p) : "Group tabs from this thread"; }, sub: "The tab in front with the tabs it came from and opened, in one new group, with Undo", keywords: ["kin", "stack", "group", "thread", "related", "tidy", "tabs", "rooms"], icon: "layers", available: () => kinStackTarget() !== null },
   { name: "rooms.kinBeside", get title() { return kinBesideTitle(kinBesideTarget()); }, get sub() { return kinBesideSub(kinBesideTarget()); }, keywords: ["kin", "related", "side by side", "beside", "split", "panes", "thread", "chat", "note", "terminal", "rooms"], icon: "beside", available: () => kinBesideTarget() !== null },
   { name: "rooms.kinChat", get title() { return kinChatTarget()?.chat.title ?? "Open the chat this came from"; }, get sub() { const t = kinChatTarget(); return t ? `${t.chat.name}, in the Agent` : "The Agent chat whose run found, made or started what is in front"; }, get keywords() { return kinChatKeywords(); }, icon: "agent", available: () => kinChatTarget() !== null },
   { name: "rooms.allTabs", title: "All tabs of every room", sub: "Every room's tabs in one list in the sidebar, newest first", keywords: ["all tabs", "every tab", "flatten", "flat", "rooms", "list", "newest"], icon: "list", available: () => sidebarLayout.value === "rooms" && rooms.value.length > 0 && !roomsFlat.value },

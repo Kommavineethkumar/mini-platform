@@ -756,6 +756,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       handles: !roomRef.current?.readOnly && m.kind !== "dragging",
       guides: guides.guides,
       grid: true,
+      crisp: true,
       ...(flat ? {} : { depth: true }),
       ...(flowing.look ? { flow: flowing.look } : {}),
       ...(lighting.list ? { lanterns: lighting.list } : {}),

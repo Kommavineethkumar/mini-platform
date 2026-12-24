@@ -1,0 +1,101 @@
+// @vitest-environment happy-dom
+// More › About this app (docs/design/builder-no-code.md, part 2): what it says comes from the app itself, an offer writes in the
+// chat box and sends nothing, and the check says what went wrong in words with a way to ask for a fix.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SmokeResult } from "../src/core/app/smoke";
+import { viewsOf } from "../src/core/app/planread";
+import { fieldWords, inMini, keptThings, reachOf, screensOf, whatItDoes } from "../src/core/appDetails";
+import type { AppDraft } from "../src/core/types";
+import { AppDetails, type AppDetailsProps } from "../src/ui/AppDetails";
+
+const tables = `<script type="application/json" data-mini-tables>{"deals":{"one":"deal","title":"company","fields":{"value":"number","company":"text!","followUp":"date"}}}</script>`;
+const page = (head: string, script: string) => `<!doctype html><html lang="en"><head><title>Deals</title>${head}</head><body><h1>Deals</h1><script>${script}</script></body></html>`;
+const plan = "APP: Deals\n\nVIEWS:\n- **Board**: every deal by stage\n- Report: what is open this month\n\nFEATURES:\n- Add a deal\n- Move a deal to its next stage\n\nDONE WHEN:\n- A new deal shows";
+const app = (html: string, over: Partial<AppDraft> = {}): AppDraft => ({
+  html, header: { name: "Deals", description: "Deals by stage.", icon: "users", permissions: [] },
+  turns: [
+    { ask: "Deals", say: "Made it.", status: "done", at: 1, plan } as AppDraft["turns"][number],
+    { ask: "Export", say: "Done.", status: "done", at: 2, plan: "CHANGE: Export the deals as a file" } as AppDraft["turns"][number],
+  ],
+  head: 1, snapshots: {}, ...over,
+});
+const plain = app(page("", "document.title"));
+const rich = app(page(tables, `mini.table("deals").all(); localStorage.setItem("app:widget", "{}");`));
+
+describe("what the sheet says", () => {
+  it("names what the app keeps, the record's own name first, in words", () => {
+    expect(fieldWords("followUp")).toBe("follow up");
+    expect(fieldWords("due_date")).toBe("due date");
+    expect(keptThings(rich)).toEqual([{ name: "Deals", fields: "Company, value, follow up" }]);
+    expect(keptThings(plain)).toEqual([]);
+  });
+
+  it("offers only what the app does not do yet", () => {
+    expect(inMini(plain).offers.map((o) => o.key)).toEqual(["records", "widget", "add", "reminders"]);
+    expect(inMini(rich).offers.map((o) => o.key)).toEqual(["add", "reminders"]);
+    expect(inMini(rich).now.join(" ")).toMatch(/widget.*look up its deals/);
+  });
+
+  it("reads the screens and what you can do from the plans up to the version on screen", () => {
+    expect(screensOf(plain)).toEqual([{ name: "Board", about: "Every deal by stage" }, { name: "Report", about: "What is open this month" }]);
+    expect(viewsOf("VIEWS: One view\nFEATURES:\n- Add")).toEqual([]);
+    expect(whatItDoes(plain)).toEqual(["Add a deal", "Move a deal to its next stage", "Export the deals as a file"]);
+    expect(whatItDoes({ ...plain, head: 0 })).not.toContain("Export the deals as a file");
+  });
+
+  it("puts what Mini asks about first", () => {
+    const net = app(page("", `mini.net.fetch("https://api.example.com/a"); localStorage.setItem("a", "1");`), {
+      header: { name: "Deals", description: "", icon: "users", permissions: [], uses: [{ id: "net.fetch", reason: "Rates.", hosts: ["api.example.com"] }] },
+    });
+    const reach = reachOf(net);
+    expect(reach[0]).toMatchObject({ id: "net.fetch", asks: true });
+    expect(reach.slice(1).every((r) => !r.asks)).toBe(true);
+  });
+});
+
+let root: HTMLElement;
+beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
+afterEach(() => { render(null, root); root.remove(); });
+const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === label);
+const press = (label: string) => act(async () => { button(label)?.click(); await new Promise((r) => setTimeout(r, 0)); });
+const passed: SmokeResult = { run: { fixture: "Smoke run", passed: true, steps: [] }, problems: [], sample: {} };
+async function show(over: Partial<AppDetailsProps> = {}) {
+  const p: AppDetailsProps = {
+    name: "Deals", version: "Version 2", description: "Deals by stage.", app: rich, check: async () => passed,
+    onAsk: vi.fn(), onDownload: vi.fn(async () => {}), onClose: vi.fn(), ...over,
+  };
+  await act(async () => { render(<AppDetails {...p} />, root); });
+  return p;
+}
+
+describe("what the sheet does", () => {
+  it("an offer closes the sheet and hands its words to the chat box", async () => {
+    const p = await show();
+    await press("Remind me");
+    expect(p.onClose).toHaveBeenCalledOnce();
+    expect(p.onAsk).toHaveBeenCalledWith("Remind me with a notification when something in this app is due.");
+  });
+
+  it("says when the check finds nothing", async () => {
+    await show();
+    await press("Check");
+    expect(root.textContent).toContain("No problems found");
+    expect(button("Check again")).toBeTruthy();
+  });
+
+  it("says what is wrong and asks for a fix in the chat", async () => {
+    const p = await show({ check: async () => ({ ...passed, problems: [{ code: "js.error", severity: "error", message: "count is not defined" }] }) });
+    await press("Check");
+    expect(root.textContent).toContain("count is not defined");
+    await press("Ask for a fix");
+    expect(p.onAsk).toHaveBeenCalledWith("Fix this: count is not defined");
+  });
+
+  it("says why a copy could not be saved", async () => {
+    await show({ onDownload: async () => { throw new Error("The app is too large to save."); } });
+    await press("Download");
+    expect(root.querySelector('[role="alert"]')?.textContent).toBe("The app is too large to save.");
+  });
+});

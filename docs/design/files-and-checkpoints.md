@@ -11,6 +11,12 @@
 - `files.checkpoint.*` create, list, diff and restore snapshots. Restore takes a safety checkpoint of the current file before replacing it.
 - Recent file records, workspace-relative bookmarks, checkpoint records and snapshot text live in the app's workspace-scoped `storage.kv` namespace.
 
+## Open places in Mini's sidebar
+
+Each Files view that shows a file or folder the person chose has one row in Mini's sidebar, and each row has its own view (`src/openPlaces.ts`, over `@mini/sdk/openItems`). The row's key is the file's path, or the folder's path with a `/` after it; a view is opened on a place with `{ path }` or `{ folder }`. Moving around in a view, a rename and a move keep the same row under its new name. The top folder, with no file or only the one Files opened by itself, is home and has no row. Closing a row with unsaved edits asks first.
+
+Mini lets hidden views go to save memory. On `lifecycle discarding` Files keeps an unsaved edit in `storage.kv` (`files:draft:<hash of the path>`, `src/draftKeep.ts`), never in the file, and brings it back when the file is opened again. If the file changed meanwhile, saving still stops at the conflict. The copy is deleted once the edit is saved or discarded.
+
 ## Off-limits paths
 
 `src/policy.ts` normalizes paths to workspace-relative segments and rejects NUL bytes, drive or outside absolute paths, and every `..` segment. It blocks credential stores and private key material including `.ssh`, `.gnupg`, `.aws`, `.kube`, `.config/gcloud`, `Library/Keychains`, `Application Support/Mini`, `.local/share/mini`, token and credential directories, `.env*`, `*.pem` and `*.key`. Directory rows may still be shown with a blocked badge so the person can understand why access is refused; reads, searches, writes, bookmarks and checkpoints stop at the guard. `host.fs` independently confines resolved paths to the granted workspace root.
