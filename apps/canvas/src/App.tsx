@@ -91,6 +91,7 @@ import type { CardFace } from "@mini/boardkit";
 import { CardEditor, besideCard } from "./CardEditor";
 import { cardMeasureFor, cardName, cardOf, editCard, type CardChange } from "./cards";
 import { isChatBoard } from "./chatBoard";
+import { sweepGone } from "./chatGone";
 import { fontOf } from "./textFit";
 import { outsideOn } from "./outside";
 import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from "./duplicate";
@@ -1456,6 +1457,11 @@ export function App() {
     room, roomRef, copyBoard, openBoard: setCopyBoard, openRoom: (name) => (dupDeps.current as DuplicateDeps).open(name),
     kvApi, workspaceNow, sidebarApi, me: () => { try { return mini.view.instance ?? ""; } catch { return ""; /* not hosted yet */ } }, setToast, explain,
   });
+  // A deleted chat's board that was still open, and written again, goes when Canvas shows another one (chatGone.ts).
+  useEffect(() => {
+    const k = kvApi(), ws = workspaceNow();
+    if (room && k && ws) void sweepGone(k, ws, copyBoard).catch(() => { /* done again when the next board opens */ });
+  }, [room]);
   noteCopy.current = boards.can ? boards.note : () => {};
   dropCopy.current = boards.can ? boards.drop : () => {};
   const { stageSize, boundsNow, boardReady, togglePin, pinnedNow } = usePins({
