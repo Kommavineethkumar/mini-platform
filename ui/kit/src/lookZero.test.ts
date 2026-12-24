@@ -18,6 +18,8 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // A dialog opened from inside a sheet that scrolls is not cut off by the sheet's faded edges (tokens.css).
+  ".mini-sheet .db:is([data-more-top], [data-more-bottom]):has(.mini-dialog, .mini-sheet){-webkit-mask-image: none;mask-image: none;}",
   // Tabs in a sheet or dialog that scrolls keep their height instead of being squeezed to nothing (tokens.css).
   ":is(.mini-sheet, .mini-dialog) .db > .mini-tabs{flex: none;}",
   // The row the keys are on is lit in a menu that was opened with the mouse too (tokens.css).
