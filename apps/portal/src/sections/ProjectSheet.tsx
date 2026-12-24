@@ -622,13 +622,14 @@ function Milestones({ row, today, fromRoadmap, fromLink, onChanged }: { row: Pro
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)" }}>Checkpoints with a due date. Tasks are linked to a milestone on the board.</span>
-        {may && <Button kind="primary" icon="plus" size="sm" onClick={() => setEditing({})}>New milestone</Button>}
+        {/* As with check-ins: with none yet the empty state holds the button. */}
+        {may && res.data?.length !== 0 && <Button kind="primary" icon="plus" size="sm" onClick={() => setEditing({})}>New milestone</Button>}
       </div>
       {latestListMissing && <Note icon="info">{fromRoadmap ? "The milestone you opened from the roadmap isn't in this list." : "The milestone you opened isn't in this list. It may have been deleted."}</Note>}
       {linked && <div><Button size="sm" kind="ghost" pressed={first}
         onClick={() => setUnpinnedId(first ? linked.id : undefined)}>Selected milestone first</Button></div>}
       <Async res={res} rows={3} isEmpty={(d) => d.length === 0}
-        empty={<EmptyState icon="flag" title="No milestones yet" sub={may ? "Press New milestone to add the first checkpoint this project is working towards." : "A project manager adds milestones."} />}>
+        empty={<EmptyState icon="flag" title="No milestones yet" sub={may ? "Add the first checkpoint this project is working towards." : "A project manager adds milestones."} action={may ? <Button kind="primary" onClick={() => setEditing({})}>New milestone</Button> : undefined} />}>
         {(list) => {
           const shown = first && linked ? [linked, ...sortMilestones(list.filter(m => m !== linked))] : sortMilestones(list);
           return (
