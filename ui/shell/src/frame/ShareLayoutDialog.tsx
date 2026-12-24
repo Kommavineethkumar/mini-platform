@@ -79,8 +79,8 @@ function Dialog() {
   const asFile = () => { const f = layoutFile(picked); downloadText(f.name, f.text); toast(`Saved ${f.name}. Send it any way you like; they open it from the layout picker.`, { icon: "check" }); close(); };
 
   return (
-    <div ref={modal} class="sl-modal" data-mle-ui="" onPointerDown={(e) => { if (e.target === e.currentTarget) close(); }} onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
-      <div ref={box} class="sl-dialog" role="dialog" aria-modal="true" aria-labelledby="sl-t">
+    <div ref={modal} class="sl-modal" data-mle-ui="" onPointerDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <div ref={box} class="sl-dialog" role="dialog" onKeyDown={(e) => { if (e.key === "Escape") close(); }} aria-modal="true" aria-labelledby="sl-t">
         <h2 id="sl-t">{d.mode === "person" ? `Share “${b.name}”` : `Make “${b.name}” a team layout`}</h2>
         <div class="sl-sub">{d.mode === "person"
           ? "They get a copy in their layout picker under “Shared with me”. Nothing of theirs changes until they apply it. Content is never included: no files, tabs or conversations."

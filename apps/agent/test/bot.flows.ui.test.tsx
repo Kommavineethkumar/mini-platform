@@ -150,7 +150,7 @@ describe("Bot · studio-saving", () => {
       await h.open(c, scout, "triggers");
       const before = snapshot(data, scout);
       await h.click(h.field("Delete trigger: Deploys", automation()));
-      await h.click(h.field("Disable trigger: Alerts", automation()));
+      await h.click(h.field("Turn off trigger: Alerts", automation()));
       expect(snapshot(data, scout)).toBe(before);
       expect(waiting(automation())).toBe(true);
       await h.click(h.button("Save automation", automation()));

@@ -1,5 +1,5 @@
 // Over the message box of a chat its owner shared: the message a teammate suggested, to use or dismiss. It also tells the checklist
-// there which lines teammates took on. Loaded only with a chat
+// there which lines teammates took on, were asked for or can't do. Loaded only with a chat
 // this device shared, so a person who only chats opens no room. docs/design/agent-shared-chats.md
 import { Avatar, Button, IconButton, LinkButton } from "@mini/kit";
 import type { CollabScope } from "@mini/sdk";
@@ -19,10 +19,14 @@ export function TipLine({ c, scope, chatId, shares, todo, where, onHelp, onSee }
   const host = useTeamChats(c, scope, false, true, false, todo.length > 0);
   const [busy, setBusy] = useState(false);
   const mine = host ? host.rows.filter((r) => shares.includes(r.id) && r.by.id === host.me?.id) : [];
-  const help = host ? helpersOf(todo, mine.map((r) => r.id), (id, text) => { const chat = mine.find((r) => r.id === id); return chat && host.part(chat, text); }) : new Map<string, Helper>();
-  const tell = useRef(onHelp), said = JSON.stringify([where, ...help]);
+  const help = host ? helpersOf(todo, mine.map((r) => r.id), (id, text) => {
+    const chat = mine.find((r) => r.id === id), part = chat && host.part(chat, text), want = chat && !part ? host.want(chat, text) : undefined;
+    return part ? { name: part.by.name, is: part.is } : want && { name: want.is === "asked" ? want.to.name : want.by.name, is: want.is };
+  }) : new Map<string, Helper>();
+  const tell = useRef(onHelp), said = JSON.stringify([where, ...help]), see = useRef(onSee);
+  see.current = onSee;
   tell.current = onHelp;
-  useEffect(() => { tell.current(help.size ? { on: help, tell: (text, name) => void c.useSuggestion(chatId, leaveIt(text, name, where)) } : undefined); }, [said]);
+  useEffect(() => { tell.current(help.size ? { on: help, tell: (text, name) => void c.useSuggestion(chatId, leaveIt(text, name, where)), see: (chat) => see.current(chat) } : undefined); }, [said]);
   useEffect(() => () => tell.current(undefined), []);
   if (!host) return null;
   const waiting = mine.flatMap((r) => host.tips(r).waiting), tip = waiting[0];

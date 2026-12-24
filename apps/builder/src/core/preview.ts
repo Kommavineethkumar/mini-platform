@@ -232,7 +232,7 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const real = Boolean(o.real) && !o.smoke;
   const derived = deriveCaps(page, [], []);
   const notify = derived.caps.includes("notify");
-  const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, use: usesActions(page), uses: calledUses(page), loop: DIALOG_LOOP_MESSAGE, tried: Boolean(o.tried) && !o.together && !o.smoke && !real ? TRIED_CHARS : 0 };
+  const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, use: usesActions(page), uses: calledUses(page), loop: DIALOG_LOOP_MESSAGE, tried: o.tried && !o.together && !o.smoke && !real ? TRIED_CHARS : 0 };
   // The internet and the AI model (app/reach.ts): never the real thing here. The smoke run is offline and the same every time.
   const reachConfig: PreviewReachConfig = {
     channel,

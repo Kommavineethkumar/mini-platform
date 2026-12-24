@@ -936,7 +936,7 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
           {folded ? <MenuItem icon="more" onClick={reveal}>{MORE_LABEL}</MenuItem> : (
             <>
               <MenuSep />
-              <MenuItem icon="gear" onClick={() => { close(); setCustomize(true); }}>Customize toolbar…</MenuItem>
+              <MenuItem icon="gear" onClick={() => { close(); setCustomize(true); }}>Customise toolbar…</MenuItem>
               {/* Open in new window and Open beside are in that menu: here too, they were two rows for one thing. */}
               {pane && <MenuItem icon="sliders" onClick={() => { const at0 = at; close(); setViewMenu({ x: at0?.x ?? 8, y: at0?.y ?? 52 }); }}>View options…</MenuItem>}
             </>
@@ -960,7 +960,7 @@ function Customize({ view, fit, onClose }: { view: BandView; fit: Fit | null; on
   const wanted = placed?.band.length ?? 0;
   const fits = fit ? fit.shown.length : wanted;
   return (
-    <Dialog title="Customize toolbar" sub={`Choose where each ${name} item goes: in the top bar, in the More menu, or nowhere. ${wanted > fits ? `${fits} of ${wanted} fit at this width; the rest wait in the menu.` : "Items that don't fit at a narrow width wait in the menu."}`} width={520} onClose={onClose}
+    <Dialog title="Customise toolbar" sub={`Choose where each ${name} item goes: in the top bar, in the More menu, or nowhere. ${wanted > fits ? `${fits} of ${wanted} fit at this width; the rest wait in the menu.` : "Items that don't fit at a narrow width wait in the menu."}`} width={520} onClose={onClose}
       footer={<><Button kind="ghost" disabled={!hasToolbarItemChoices(appId)} onClick={() => void resetToolbarItems(appId)}>Reset to default</Button><span style={{ flex: 1 }} /><Button kind="primary" onClick={onClose}>Done</Button></>}>
       <ul class="bb-cust" aria-label="Items">
         {all.map((it, i) => (

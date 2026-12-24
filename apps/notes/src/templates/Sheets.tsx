@@ -1,7 +1,7 @@
 // "Your own templates" (labs): its two side sheets. MakeSheet turns the open note into a template; ManageSheet lists the ones
 // there are, to edit, rename, delete or share, and under them those of the team (TeamList.tsx).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, ErrorNote, Field, IconButton, Segmented, Sheet, Spinner } from "@mini/kit";
+import { AskLeave, Button, ErrorNote, Field, IconButton, Segmented, Sheet, Spinner } from "@mini/kit";
 import { titleOf } from "../core";
 import { BlankText } from "./BlankText";
 import { MAX_NAME, blanksIn, blanksOf, freeName, isToday, nameTaken, type Template } from "./model";
@@ -152,8 +152,8 @@ function EditSheet({ was, templates, onSave, onBack }: { was: Template; template
   const [busy, setBusy] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const taken = !busy && nameTaken(name, templates, was.id), changed = name.trim() !== was.name || text !== was.text;
-  // A first Escape or Close with changes asks; it never throws them away.
-  const leave = () => { if (changed && !leaving) setLeaving(true); else onBack(); };
+  // A first Escape or Close with changes asks; it never throws them away, however often it is pressed.
+  const leave = () => { if (busy) return; if (changed) setLeaving(true); else onBack(); };
   const save = async () => {
     if (busy || taken || !name.trim() || !text.trim()) return;
     if (!changed) { onBack(); return; }
@@ -163,9 +163,9 @@ function EditSheet({ was, templates, onSave, onBack }: { was: Template; template
   };
   return (
     <Sheet title="Edit template" sub={was.name} width={520} scrim onClose={leave} footer={
-      <>
-        <span class="tpl-foot" role="status">{leaving ? "Your changes are not saved." : ""}</span>
-        <Button onClick={leaving ? onBack : leave}>{leaving ? "Discard changes" : "Cancel"}</Button>
+      leaving ? <AskLeave class="tpl-foot" question="Your changes are not saved." stay="Keep editing" leave="Discard changes" onStay={() => setLeaving(false)} onLeave={onBack} /> : <>
+        <span class="tpl-foot" />
+        <Button onClick={leave}>Cancel</Button>
         <Button kind="primary" busy={busy} disabled={busy || taken || !name.trim() || !text.trim()} onClick={() => void save()}>Save changes</Button>
       </>}>
       {error && <ErrorNote error={error} />}

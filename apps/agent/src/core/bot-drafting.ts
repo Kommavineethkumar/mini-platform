@@ -38,7 +38,7 @@ const REPLY_MAX = 60_000;
 
 const NOTHING_CHANGED = "Nothing was changed.";
 const fail = (why: DraftFailure, message: string): { ok: false; why: DraftFailure; message: string } => ({ ok: false, why, message });
-const NO_MODEL = fail("no-model", "There is no model to draft with. Add one in Settings › Models, or fill the fields in yourself.");
+const NO_MODEL = fail("no-model", "There is no model to draft with. Add one in Settings › Agent › Models, or fill the fields in yourself.");
 const UNREADABLE = fail("unusable", `The model's reply could not be read as a draft. ${NOTHING_CHANGED}`);
 const STOPPED = fail("stopped", `Drafting was stopped. ${NOTHING_CHANGED}`);
 

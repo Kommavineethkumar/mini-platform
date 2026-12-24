@@ -358,7 +358,7 @@ pub fn offer(tx: &mut Tx<'_>, user: &User, org_key: &str, input: OfferIn) -> Out
     }
     for id in &summary.evidence {
         if !can_open(tx, user, &org.id, id)? {
-            let e = MiniError::forbidden("Evidence must be organization snapshots you can open.")
+            let e = MiniError::forbidden("Evidence must be organisation snapshots you can open.")
                 .with_detail(json!({"reason": "evidence_not_accessible", "snapshotIds": [id]}));
             return refuse(tx, &org.id, user, target, "offer", e);
         }
@@ -532,7 +532,7 @@ pub fn prepare_continuation(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &st
     }
     if let Some(previous) = tx.handoff_preparation_by_request(id, &key)? {
         if previous.canceled_at.is_some() {
-            return Err(refusal(ErrorCode::Conflict, "preparation_canceled", "This preparation was canceled."));
+            return Err(refusal(ErrorCode::Conflict, "preparation_canceled", "This preparation was cancelled."));
         }
         if previous.instruction != instruction {
             return Err(refusal(ErrorCode::Conflict, "preparation_changed", "This request already names a different reviewed step."));

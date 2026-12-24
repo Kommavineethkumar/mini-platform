@@ -16,7 +16,7 @@ import type { Conversation, ConvItem, Run } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
 import { preloadLazyModules } from "../src/ui/lazy";
-import { headerMoreNames, openHeaderMore, pickMore } from "./headerMore";
+import { closeHeaderMore, headerMoreButton, headerMoreNames, openHeaderMore, pickMore } from "./headerMore";
 import { teamMessages } from "./teamMessages";
 import { type Person, type Team, teamRooms } from "./teamRooms";
 
@@ -96,6 +96,12 @@ describe("sharing a chat", () => {
     const page = await agent(amy, PLAN, RUNS);
     await openHeaderMore();
     expect(headerMoreNames()).toEqual(expect.arrayContaining(["Share with Design…", "Shared chats"]));
+    // What a team sets once waits behind More…, so the menu a person opens has ten rows at most.
+    expect(headerMoreNames()).toEqual(expect.arrayContaining(["Team prompts", "Team guidelines", "Side question"]));
+    await closeHeaderMore();
+    await act(async () => { headerMoreButton()?.click(); });
+    expect(headerMoreNames().length).toBeLessThanOrEqual(10);
+    expect(headerMoreNames()).not.toContain("Team prompts");
     expect(amy.opened).toEqual([]);
     await act(() => { amy.move({ kind: "personal", key: "personal:ws_1" }); });
     expect(headerMoreNames().filter((n) => /share/i.test(n))).toEqual([]);
@@ -459,7 +465,7 @@ describe("going on with a teammate's chat", () => {
       await press(take, pane());
       await until(() => line().includes("You are on this"));
       await until(() => team.held(WANTS_ROOM).length === 0 && inbox("usr_ben").length === 0);
-      expect(row()).not.toContain("Asks you");
+      expect(row()).toContain("You are on 1 step");
       await ben.hide();
     });
 
@@ -478,20 +484,26 @@ describe("going on with a teammate's chat", () => {
       expect(inbox("usr_amy")[0]).toMatch(/^user:usr_ben in chats shared by Amy: @\{user:usr_amy\} Can't take on the step you asked for\.\n/);
       await ben.hide();
 
+      // The checklist in her own chat says it too, and leads to where she asks someone else.
+      const mine = () => document.querySelector(".todo .todo-help")?.textContent;
       await amy.show();
-      await opens();
+      await until(() => mine()?.includes("Ben can't do this"));
+      await press("Ask someone else to do this: Book the hall");
       await until(() => line().includes("Ben can't do this") && row().includes("1 step needs someone else"));
       expect(inbox("usr_amy")).toHaveLength(1);
       await amyAsks("usr_cy", "Cy");
       await until(() => inbox("usr_amy").length === 0 && inbox("usr_cy").length === 1);
+      await amy.hide();
+      await amy.show();
+      await until(() => mine()?.includes("You asked Cy"));
+      expect(button("Tell my agent that Cy is on this: Book the hall")).toBeUndefined();
+      await opens();
+      await until(() => button("Take back", pane())?.disabled === false);
       await press("Take back", pane());
       await until(() => team.held(WANTS_ROOM).length === 0);
     });
 
-    it("asks nobody any more once an update has the line done", async () => {
-      const amy = await shareWith();
-      await opens();
-      await amyAsks();
+    const doneNow = async (amy: Awaited<ReturnType<typeof shareWith>>) => {
       const conv = amy.c.state.conv;
       if (!conv?.todo) throw new Error("no checklist");
       await amy.c.store.saveConversation({ ...structuredClone(conv), todo: conv.todo.map((t) => t.text === "Book the hall" ? { ...t, status: "done" } : t).concat({ ...structuredClone(conv.todo[0]), text: "Send the invites", status: "pending" } as never) } as never);
@@ -499,7 +511,30 @@ describe("going on with a teammate's chat", () => {
       await press("Update…", pane());
       await until(() => dialog()?.textContent?.includes("Send the invites") && !button("Update shared chat", dialog())?.disabled);
       await press("Update shared chat", dialog());
-      await until(() => !dialog() && team.held(WANTS_ROOM).length === 0);
+      await until(() => !dialog());
+    };
+    it("asks nobody any more once an update has the line done", async () => {
+      const amy = await shareWith();
+      await opens();
+      await amyAsks();
+      await doneNow(amy);
+      await until(() => team.held(WANTS_ROOM).length === 0);
+    });
+
+    it("has nobody on a line any more once an update has it done", async () => {
+      const amy = await shareWith();
+      await amy.hide();
+      const ben = await agent(team.person("usr_ben", "Ben"));
+      await opens();
+      await until(() => button(take, pane())?.disabled === false);
+      await press(take, pane());
+      await until(() => row().includes("You are on 1 step"));
+      await ben.hide();
+      await amy.show();
+      await opens();
+      await until(() => line().includes("Ben is on this"));
+      await doneNow(amy);
+      await until(() => team.held(PARTS_ROOM).length === 0);
     });
 
     it("says so when the names can't be read, and when there is nobody to ask", async () => {

@@ -12,7 +12,7 @@
 //
 // The one button only does what its label says, and only on a press: Try again runs the same save again, Copy the text puts
 // the text that is open onto the clipboard. Nothing widens what Notes or the Agent may do: a missing storage permission is
-// named and left to the person in Settings › Apps.
+// named and left to the person in Library › Installed.
 
 export type NoteSaveFailureKind = "full" | "readonly" | "tooLong" | "tooBig" | "noStorage" | "gone" | "trashed" | "host" | "other";
 /** The card's one button: run the save again, or copy the open text to the clipboard. */
@@ -97,7 +97,7 @@ export function noteSaveFailureCard({ error, isNew }: NoteSaveFailureInput): Not
         "Make it shorter, for example by moving part of it into another note. Notes saves again as you type.");
     case "noStorage":
       return card("Notes is not allowed to store data, so it could not save.",
-        "To save notes, allow storage for Notes in Settings › Apps.");
+        "To save notes, allow storage for Notes in Library › Installed.");
     case "gone":
       return card("This note was deleted after you opened it, so there was nothing to save into.",
         "Copy the text, then paste it into a new note to keep it.", "copy");
