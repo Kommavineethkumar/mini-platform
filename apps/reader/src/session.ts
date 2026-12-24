@@ -12,6 +12,7 @@ import { hostRead, openWorkspaceBytes, SLICE_BYTES, type RangeSource } from "./r
 import { extractModel, loadInfo, loadOutline } from "./reading/extract";
 import type { ReadingModel } from "./reading/model";
 import { buildOutline, guessTitle, usableTitle, type OutlineItem } from "./reading/queries";
+import { keptRecord } from "./shelf/keep";
 import { basename, hostPath, requirePdfPath } from "./policy";
 import { readPrint } from "./home/home";
 import { docProperties, type DocProperties } from "./view/docinfo";
@@ -518,7 +519,9 @@ export class ReaderSession {
       // Capture before reading storage: this write may finish while an older library response is still on its way.
       const pending = this.pendingPositions.get(positionKey(this.state.path, saveTo.context));
       try {
-        const rec = (await api.library(30, saveTo.context)).documents.find((d) => d.path === this.state.path);
+        const path = this.state.path;
+        // One of a project's PDFs keeps its place after it has left the recents (shelf/keep.ts).
+        const rec = (await api.library(30, saveTo.context)).documents.find((d) => d.path === path) ?? await keptRecord(path, saveTo.context?.workspace);
         if (stale()) return this.state;
         // A malformed position is not evidence that beginning at page one is a new reading place.
         const readablePosition = !rec || (Number.isSafeInteger(rec.page) && Number.isSafeInteger(rec.pages) &&

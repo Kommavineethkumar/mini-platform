@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.73.0",
+    "version": "1.74.0",
     "sha256": "80fb8c3645ea5068200071bdade1d1963e48853fcaa4cc90eccee1d72812203e",
     "size": 2167352,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.73.0",
+      "version": "1.74.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18793,14 +18793,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.68.0",
+    "version": "1.69.0",
     "sha256": "2296022e084d6f11b2e6a8c396cb403bcaab3461008a334e3b1375a7717d3236",
     "size": 1457952,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.68.0",
+      "version": "1.69.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -21492,7 +21492,7 @@
         {
           "id": "browser.team.pages.v1",
           "title": "See the team's pages",
-          "description": "Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), and the notes the team keeps on whole sites. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.",
+          "description": "Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), what people wrote that they took from it, and the notes the team keeps on whole sites. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.",
           "input": {
             "type": "object",
             "properties": {}

@@ -17,7 +17,7 @@ import { CORE } from "./layout";
 import { PREVIEW } from "./packPreview";
 import { peopleHere } from "./peopleHere";
 import { selfWindowId } from "./runtimeBus";
-import { contexts, eventTaps } from "./store";
+import { contexts, eventTaps, toast } from "./store";
 import { reachable } from "./teamShelf";
 import { cleanStatus, isAway, isOver, parseStatus, statusEntryId, statusSays, statusValue, whoSees, type End, type TeamStatus } from "./teamStatusLogic";
 import { visibleInterval } from "./visibleInterval";
@@ -189,7 +189,7 @@ async function tell(said: Said | null, at: number): Promise<string | null> {
       put(scope, { entries });
     }
   } catch (e) { return whyNot(e); }
-  // Who covers is about the work in this workspace.
+  // Who covers is about the work in this workspace: `tellOthers` looks at who does in each of the others.
   const { cover: _here, ...everywhere } = said ?? { text: "", at };
   keepTodo(todoKey(scope), rest.length ? { at, said: said && everywhere, places: rest, account: scope.account as string } : null);
   freshAt = at;
@@ -247,7 +247,13 @@ function tellOthers(): Promise<void> {
       const scope = untracked(() => workspaceScope(place));
       try {
         // Left over from before: the person may have said something newer from another computer since.
-        if (scope?.capabilities.canWrite && (todo.at === freshAt || !(await saidLater(scope, me, todo.at)))) await writeCoreRoom(scope, "status", session, [opFor(me, todo.said)]);
+        const was = scope?.capabilities.canWrite ? (await readCoreRoom(scope, "status"))?.entries.map(parse).find((s) => s?.who === me) : undefined;
+        if (scope?.capabilities.canWrite && (todo.at === freshAt || !was || was.at <= todo.at)) {
+          // Somebody may look after their work there, until a day of its own. They do so for as long as that end stays the same.
+          const cover = was && !isOver(was, Date.now()) ? was.cover : undefined, stays = !!cover && !!todo.said && was?.until === todo.said.until;
+          await writeCoreRoom(scope, "status", session, [opFor(me, todo.said && { ...todo.said, ...(stays && cover ? { cover } : {}) })]);
+          if (cover && !stays) toast(`${cover.name} no longer covers for you in ${scope.label.workspace ?? "another workspace"}`);
+        }
         told(key, todo.at, place);
       } catch (e) {
         // Refused: asking again changes nothing. Out of reach: it stays in the list.
@@ -256,10 +262,6 @@ function tellOthers(): Promise<void> {
     }
   })().finally(() => { telling = null; });
   return telling;
-}
-async function saidLater(scope: CollabScope, me: string, at: number): Promise<boolean> {
-  const mine = (await readCoreRoom(scope, "status"))?.entries.map(parse).find((s) => s?.who === me);
-  return !!mine && mine.at > at;
 }
 
 // ---------------------------------------------------------------- wiring

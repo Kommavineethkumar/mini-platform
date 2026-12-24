@@ -4,6 +4,7 @@ import { mini } from "@mini/sdk";
 import { BusyButton, Button, Dialog, EmptyPanel, ErrorNote, Skeleton, Waiting } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { toBuyText } from "./answers";
+import { BuyAgainDialog } from "./BuyAgainDialog";
 import { call, type Desk, type ShopList, words } from "./api";
 import type { Side } from "./PlanDialog";
 import { counted } from "./sentences";
@@ -21,7 +22,7 @@ const notice = (s: SharedShopping): string => (s.offline ? "You are offline. Wha
 export function ShoppingTab({ list, shared, trips, side, onSide, desk, onList, hasPlan, onPlan }: {
   list: ListOut; shared?: SharedShopping; trips?: Trips; side: Side; onSide: (s: Side) => void; desk: Desk; onList: (l: ListOut) => void; hasPlan: boolean; onPlan: () => void;
 }) {
-  const [moving, setMoving] = useState(false), [going, setGoing] = useState(false);
+  const [moving, setMoving] = useState(false), [going, setGoing] = useState(false), [again, setAgain] = useState(false);
   const there = shared?.shop?.list.left ?? 0, movable = !!shared?.shop?.mayWrite && list.left > 0;
   const own: ShopList = {
     list, mayWrite: true,
@@ -31,6 +32,7 @@ export function ShoppingTab({ list, shared, trips, side, onSide, desk, onList, h
     remove: (what) => call("cookbook.shopping.remove.v1", what),
   };
   const onShared = !!shared && side === "shared", ready = onShared && !!shared.shop;
+  const offer = !!shared?.shop?.mayWrite && !!shared.again?.things.length;
   // Mini draws who else has it open around the shared list. Nothing of one's own list has a name for anyone else.
   useOnShow("shopping", ready ? "Shopping list" : null);
 
@@ -60,11 +62,15 @@ export function ShoppingTab({ list, shared, trips, side, onSide, desk, onList, h
         : <>
           {note && <p class="muted" role="status">{note}</p>}
           <ShoppingPage key="shared" shop={shared.shop} desk={desk} top={trips && <TripsLine trips={trips} desk={desk} onChange={() => setGoing(true)} />}
-            more={trips?.mayWrite ? [{ label: trips.own ? "Change when you go shopping" : "Say when you go shopping", icon: "cal", onSelect: () => setGoing(true) }] : []} empty={
+            more={[
+              ...(offer ? [{ label: "Buy again", icon: "refresh" as const, onSelect: () => setAgain(true) }] : []),
+              ...(trips?.mayWrite ? [{ label: trips.own ? "Change when you go shopping" : "Say when you go shopping", icon: "cal" as const, onSelect: () => setGoing(true) }] : []),
+            ]} empty={
             <EmptyPanel size="compact" icon="users" title="One list for all of you" body={shared.shop.mayWrite ? `Everyone in ${shared.place} can add to it, and sees what is ticked off while someone is shopping.` : "Nothing is on it yet."}
-              secondary={movable ? { label: `Move ${counted(list.left, "thing")} from your list`, onClick: () => setMoving(true) } : undefined} />} />
+              secondary={offer ? { label: "Buy something again", onClick: () => setAgain(true) } : movable ? { label: `Move ${counted(list.left, "thing")} from your list`, onClick: () => setMoving(true) } : undefined} />} />
         </>}
       {going && trips && <TripDialog trips={trips} desk={desk} onClose={() => setGoing(false)} />}
+      {again && shared?.again && <BuyAgainDialog again={shared.again} desk={desk} onClose={() => setAgain(false)} />}
       {moving && shared && <MoveDialog count={list.left} shared={shared} onMove={move} onClose={() => setMoving(false)} />}
     </>
   );
