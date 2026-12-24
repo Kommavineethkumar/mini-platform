@@ -8,7 +8,7 @@ import { AGENT_APP_ID, type ActionLayout, controllableApps, fmtCountdown, liveSt
 import { ActionSheet } from "./ActionSheet";
 import { notePocketUse } from "./pocketUse";
 import { AppGlyph, FeedbackIcon, Panel, stripKeys, useNow } from "./bits";
-import { QuickOffers, RequestCard } from "./Requests";
+import { QuickOffers, RequestCard, inAskedOrder } from "./Requests";
 import type { RemoteCtl } from "./state";
 import { TopbarList, alertCount } from "./Topbar";
 
@@ -188,7 +188,8 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
   const close = useCallback(() => { setOpen(null); setAllActions(false); }, []);
   const strip = layout === "strip";
   const app = ctl.target.app;
-  const reqs = ctl.snapshot.requests;
+  // The host lists the newest first: here the one that has waited longest keeps the buttons when others arrive.
+  const reqs = inAskedOrder(ctl.snapshot.requests);
   const toggle = (o: Open) => { ctl.haptic(); setAllActions(false); setOpen((x) => (x === o ? null : o)); };
   const alerts = ctl.settings.showTopbarActivities ? alertCount(ctl.snapshot) : 0;
   const { dnd, presenting } = ctl.snapshot.shell;
@@ -254,7 +255,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
         ) : (
           <div class="tb-scrub" onKeyDown={stripKeys}>
             {open === "apps" && <AppSwitcher ctl={ctl} onPick={close} compact />}
-            {open === "needs" && reqs.map((r) => <RequestCard key={r.id} ctl={ctl} req={r} compact />)}
+            {open === "needs" && reqs.map((r, i) => <RequestCard key={r.id} ctl={ctl} req={r} compact place={i} />)}
             {open === "needs" && !reqs.length && <span class="muted">Nothing needs you.</span>}
             {open === "topbar" && <TopbarList ctl={ctl} compact />}
           </div>
@@ -280,7 +281,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
                 <span class="pulse" aria-hidden="true" />Needs you<span class="num">{reqs.length}</span>
               </button>
               {first && !strip ? null : first && first.kind !== "question" ? (
-                <QuickOffers ctl={ctl} req={first} />
+                <QuickOffers key={first.id} ctl={ctl} req={first} />
               ) : first ? (
                 <button type="button" class="tb-btn sm ok" onClick={() => toggle("needs")}><Icon name="info" size={12} />Answer</button>
               ) : null}

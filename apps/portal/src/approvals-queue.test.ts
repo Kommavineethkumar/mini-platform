@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearPortalGetCache } from "./portal";
 import { Approvals } from "./sections/Approvals";
 import { ConfirmHost, ToastHost } from "./kitx";
+import { GUARD_MS } from "@mini/kit";
 import { SessionProvider, useBoot } from "./session";
 import { defaultKind, jointToDecide, listingSub, listingTitle, pendingDevices, reasonError, totalWaiting, waitingLine } from "./approvalsQueue";
 import type { Device } from "./types";
@@ -68,6 +69,8 @@ vi.mock("./host", async (orig) => {
 const root = document.createElement("div");
 const findText = (t: string) => vi.waitFor(() => expect(root.textContent).toContain(t));
 const buttons = (label: string) => [...root.querySelectorAll<HTMLElement>("button")].filter((b) => b.textContent?.trim() === label);
+/** Past the click-through guard: a button that allows waits this long once what it allows comes into view. */
+const guard = () => act(async () => { await new Promise((r) => setTimeout(r, GUARD_MS + 30)); });
 const press = (label: string) => act(() => { buttons(label).at(-1)?.click(); });
 function Harness({ active = true, account = "acct" }: { active?: boolean; account?: string }) {
   const { boot } = useBoot(account, "acme", { section: "approvals", params: {} }, () => {});
@@ -117,6 +120,7 @@ describe("Approvals queue", () => {
     state.listings = [{ ...listing("l1", "Focus timer"), requestedBy: { id: "me", name: "Me" } }, listing("l2", "Notes")];
     mount();
     await findText("You submitted this. You can approve it yourself");
+    await guard();
     press("Approve");
     await vi.waitFor(() => expect(state.posts).toEqual([{ path: "/listings/l1/decide", body: { decision: "approve" } }]));
   });
@@ -152,6 +156,7 @@ describe("Approvals queue", () => {
   it("approves a listing without a reason", async () => {
     mount();
     await findText("Focus timer 0.1.0");
+    await guard();
     press("Approve");
     await vi.waitFor(() => expect(state.posts).toEqual([{ path: "/listings/l1/decide", body: { decision: "approve" } }]));
   });
@@ -159,6 +164,7 @@ describe("Approvals queue", () => {
   it("never applies the previous catalog decision after selecting another listing before repaint", async () => {
     mount();
     await findText("Focus timer 0.1.0");
+    await guard();
     const details = () => root.querySelector(".pt-queue-detail");
     const approve = () => [...(details()?.querySelectorAll("button") ?? [])].find(button => button.textContent?.trim() === "Approve");
     const oldApprove = approve();
@@ -169,6 +175,7 @@ describe("Approvals queue", () => {
     await act(async () => { next?.click(); oldApprove?.click(); });
     expect(state.posts).toEqual([]);
     expect(details()?.textContent).toContain("Notes");
+    await guard();
     await act(async () => approve()?.click());
     await vi.waitFor(() => expect(state.posts).toEqual([{ path: "/listings/l2/decide", body: { decision: "approve" } }]));
   });
@@ -190,6 +197,7 @@ describe("Approvals queue", () => {
     }];
     mount();
     await findText("Send the report to ops@example.com");
+    await guard();
     expect(root.textContent).toContain("Asked by Ada on studio-mac");
     expect([...root.querySelectorAll(".pt-card-cell dt")].map((d) => d.textContent)).toEqual(["What", "Where", "Cost", "Undo"]);
     expect(root.textContent).toContain("Hello team");
@@ -231,6 +239,7 @@ describe("Approvals queue", () => {
     }];
     mount();
     await findText("Send the report to ops@acme.test");
+    await guard();
     expect(buttons("Allow for this task, ops@acme.test only")).toHaveLength(1);
     expect(buttons("Allow once")).toHaveLength(1);
     expect(root.textContent).toContain("or the rest of this task if you allow it for the task. It makes no lasting rule on Ada's Mac");
@@ -246,6 +255,7 @@ describe("Approvals queue", () => {
     const show = (active: boolean) => act(() => render(h(Harness, { active }), root));
     await show(true);
     await findText("Review fixture change");
+    await guard();
     await press("Allow once");
     await findText("Allow a high-risk action once?");
     expect(state.posts).toHaveLength(0);
@@ -272,6 +282,7 @@ describe("Approvals queue", () => {
     state.heldAgentDecision = held;
     await mount();
     await findText("Review one fixture change");
+    await guard();
     try {
       const input = root.querySelector<HTMLInputElement>('input[placeholder="Required when denying"]');
       if (!input) throw new Error("Missing Agent decision reason");
@@ -310,6 +321,7 @@ describe("Approvals queue", () => {
     state.checkAgent = read;
     await mount();
     await findText(request.summary);
+    await guard();
     await press("Allow once");
     await act(async () => { lose(uncertain); await reply.catch(() => {}); });
     await findText("Portal did not confirm this decision.");
@@ -329,6 +341,7 @@ describe("Approvals queue", () => {
       await findText(request.summary);
       await act(async () => { finishRead({ request: observed }); await heldRead; await new Promise(resolve => setTimeout(resolve, 0)); });
       expect(root.textContent).not.toContain("Portal recorded:");
+      await guard();
       expect(allow()?.disabled).toBe(false);
     } else if (recorded) {
       const words = outcome === "recorded for task" ? "Allowed for this task" : outcome === "recorded denial" ? "Not allowed" : outcome === "expired" ? "Expired" : "Allowed once";
@@ -365,6 +378,7 @@ describe("Approvals queue", () => {
     try {
       await show(true);
       await findText("Apply approved fixture edit");
+      await guard();
       await press("Allow once");
       expect(state.posts).toEqual([{ path: "/agent-requests/late/decide", body: { decision: "allow" } }]);
       await show(false);
