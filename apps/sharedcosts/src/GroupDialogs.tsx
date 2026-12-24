@@ -36,12 +36,14 @@ export function NewGroupDialog({ name: given = "", currency: usual, trip, onSave
   );
 }
 
-export function EditGroupDialog({ group: g, onSave, onClose }: { group: GroupFull; onSave: (g: { name: string; currency: string }) => Promise<void>; onClose: () => void }) {
-  const [name, setName] = useState(g.name), [currency, setCurrency] = useState(g.currency);
+export function EditGroupDialog({ group: g, onSave, onClose }: { group: GroupFull; onSave: (g: { name?: string; currency?: string }) => Promise<void>; onClose: () => void }) {
+  const had = useRef(g), [name, setName] = useState(g.name), [currency, setCurrency] = useState(g.currency);
   const [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false), fixed = g.entries.length > 0 || !!g.shared;
   async function save(): Promise<void> {
     setBusy(true);
-    try { await onSave({ name, currency }); } catch (e) { setError(messageOf(e)); setBusy(false); }
+    // Only what was changed: a teammate may have given the group another name meanwhile.
+    const { name: hadName, currency: hadCurrency } = had.current;
+    try { await onSave({ ...(name === hadName ? {} : { name }), ...(currency === hadCurrency ? {} : { currency }) }); } catch (e) { setError(messageOf(e)); setBusy(false); }
   }
   return (
     <Dialog title="Name and currency" width={400} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
