@@ -24,6 +24,7 @@ import { DayStrip, DaysLine, dayCells, dayValue, type WgDays } from "./widgetDay
 import { textWidth, useFit } from "./widgetFit";
 import { crowds, planRows, SIDE_WIDTH, type RowForm, type RowPlan, type RowWords } from "./widgetRoom";
 import { useRowMenu } from "./widgetRowMenu";
+import { Said, useSaid } from "./widgetSaid";
 
 export type WgSize = "s" | "m" | "l" | "xl";
 export type WgMode = "auto" | "light" | "dark";
@@ -403,7 +404,7 @@ function ListView({ d, act, max: room, now, form, under, wraps, count = true, un
 
 /** For a surface that puts something between a widget's rows and its buttons (the menu bar window): the parts of `WidgetBody`, and how many rows there are in all. */
 export { ADD_SAID_MS, ADD_WAIT_MS } from "./widgetAddBox";
-export { DaysLine, dayCells, dayValue };
+export { DaysLine, Said, dayCells, dayValue, useSaid };
 export { ListView as WidgetRows, Acts as WidgetActs, wholeCount as widgetCount };
 
 function MetricView({ d, big }: { d: WgData; big?: boolean }) {
@@ -752,8 +753,8 @@ export function WidgetDetail(p: WidgetBodyProps & { size: WgSize }) {
         <div class="wv-pdetail">
           <span class="wv-pbig"><span class="num">{wgNumber(pr.value)}</span><span class="wv-of"> of {wgNumber(pr.max)}</span></span>
           {pr.label && <span class="wv-sub">{pr.label}</span>}
-          {/* A label that already says what is left ("12 min left") is not said twice. */}
-          {!/\bleft\b/i.test(pr.label ?? "") && <span class="wv-when num wv-accent">{wgNumber(left)} left</span>}
+          {/* A label that already says what is left ("12 min left") is not said twice, and what is finished has no "0 left". */}
+          {left > 0 && !/\bleft\b/i.test(pr.label ?? "") && <span class="wv-when num wv-accent">{wgNumber(left)} left</span>}
         </div>
       );
       break;
@@ -794,13 +795,20 @@ export function HiddenBody({ text }: { text: string }) {
   return <div class="wv wv-hidden" role="status"><Icon name="eyeoff" size={16} /><span>{text}</span></div>;
 }
 
-/** The line under a widget that is out of date, paused, failing or off, with its one fix. */
-export function WidgetStateLine({ tone = "warn", icon, text, action, role = "status", class: cls }: { tone?: "warn" | "danger" | "muted"; icon?: string; text: string; action?: { label: string; onClick: () => void }; role?: "status" | "alert"; class?: string }) {
+/** The size of a state line's words (widgets.css). */
+const STATE_PX = 11.5;
+/**
+ * The line under a widget that is out of date, paused, failing or off, with its one fix. Where the whole has no room its last part
+ * leaves (widgetSay.ts); the tooltip and a screen reader keep all of it. `short` is what the button is called in a small card.
+ */
+export function WidgetStateLine({ tone = "warn", icon, text, action, role = "status", class: cls }: { tone?: "warn" | "danger" | "muted"; icon?: string; text: string; action?: { label: string; short?: string; onClick: () => void }; role?: "status" | "alert"; class?: string }) {
+  const words = useRef<HTMLSpanElement>(null);
+  const said = useSaid(words, STATE_PX);
   return (
     <div class={`wv-state ${tone}${cls ? ` ${cls}` : ""}`} role={role}>
       {icon && <Icon name={icon} size={12} />}
-      <span class="t" title={text}>{text}</span>
-      {action && <button type="button" onClick={action.onClick}>{action.label}</button>}
+      <span ref={words} class="t" title={text}><Said text={text} said={said(text)} /></span>
+      {action && <button type="button" aria-label={action.short ? action.label : undefined} onClick={action.onClick}>{action.short ? <><span class="wv-state-l">{action.label}</span><span class="wv-state-s">{action.short}</span></> : action.label}</button>}
     </div>
   );
 }

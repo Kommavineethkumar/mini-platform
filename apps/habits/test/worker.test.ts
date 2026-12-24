@@ -249,6 +249,8 @@ describe("the widget", () => {
     expect(w.items?.[0]?.action?.input).toEqual({ id: water.id, date: "2026-12-24", add: 1 });
     await run("habits.skip.v1", { id: water.id });
     expect((await widget()).items?.map((i) => i.badge)).toEqual(["Done", "Skipped"]);
+    // Nothing is left: the folded card and the menu bar say so, not a count.
+    expect(await widget()).toMatchObject({ progress: { value: 1, max: 1, label: "All done today" }, glance: { text: "All done", tint: "ok" } });
   });
   it("skips today from the row, and takes back a tick or a skip that was a mistake", async () => {
     await add({ name: "Read" }); await add({ name: "Drink water", amount: 2 });
