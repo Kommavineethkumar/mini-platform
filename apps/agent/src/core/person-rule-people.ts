@@ -26,7 +26,11 @@ export const isMail = (s: string) => s.length <= 254 && mailsIn(s)[0] === s;
 /** An address or a number that can stand beside a name. */
 export const isAddress = (s: string): boolean => isMail(s) || isPhone(s);
 /** "Slee+news@X.com" reaches slee@x.com. */
-const mailbox = (s: string) => fold(s).replace(/\+[^@]*(?=@)/, "");
+const mailbox = (s: string) => {
+  const [name, at = ""] = fold(s).replace(/\+[^@]*(?=@)/, "").split("@");
+  // Gmail does not look at dots.
+  return /^(?:gmail|googlemail)\.com$/.test(at) ? `${name.replace(/\./g, "")}@gmail.com` : `${name}@${at}`;
+};
 
 /** Whether an address or a number is one that the rule has. "@acme.com" is everybody there. */
 const isAt = (said: string, at: string): boolean => {
@@ -65,6 +69,8 @@ export function mayBeSame(shown: string, person: string): boolean {
   if (!few.length) return true;
   // The same name in another script cannot be told apart: Wang Wei is 王伟.
   if (!SCRIPTS.some((s) => s.test(shown) && s.test(person))) return true;
+  // "slee" and "saml" are how Sam Lee signs in.
+  if (few.length === 1 && many.length > 1) { const h = few[0], [f, l] = [many[0], many[many.length - 1]]; if (h.length > 2 && [f + l, l + f, f[0] + l, l + f[0], f + l[0]].includes(h)) return true; }
   const fits = (x: string, y: string) => x === y || (x.length === 1 || y.length === 1 ? x[0] === y[0] : Math.min(x.length, y.length) > 2 && (x.startsWith(y) || y.startsWith(x)));
   return few.every((x) => many.some((y) => fits(x, y)));
 }
@@ -85,25 +91,39 @@ export interface Recipients {
   told: Recipient[];
   /** Addresses in fields that do not say what they are for. */
   stray: Recipient[];
+  /** Short texts in such fields, any of which may be a name. */
+  names: string[];
+  /** The account it is made with, or so it seems. */
+  account: Recipient[];
   /** Something names a recipient in a way that is not read here: a whole message in one field, a list too long to finish. */
   hidden: boolean;
 }
 
-const KEY = /^(?:to|cc|bcc|recipients?|attendees?|guests?|invitees?|people|persons?|participants?|members?|contacts?|with|who|emails?|address(?:es)?|names?|mention|assignee|phone|phone_?number|user|users|channel|chat|conversation|handle|username|displayname|.*(?:recipient|attendee|guest|invitee|participant).*|.*(?:e?mails?|phone))$/i;
+/** A field's name in one form: "ccAddresses", "cc-addresses" and "h:cc" are cc_addresses, cc_addresses and cc. */
+const keyOf = (k: string) => k.replace(/^h:/i, "").replace(/([a-z\d])([A-Z])/g, "$1_$2").replace(/[^\p{L}\p{N}]+/gu, "_").toLowerCase().replace(/^_|_$/g, "");
+const KEY = /^(?:(?:to|ccs?|bccs?)(?:_(?!date|time|day)\w+)?|(?:\w+_)?(?:to|with)|recipients?|attendees?|guests?|invitees?|people|persons?|participants?|members?|contacts?|who|e?mails?|address(?:es)?|names?|mentions?|assignees?|reviewers?|collaborators?|notify|group|team|target|dm|phone(?:_?numbers?)?|users?|channel|chat|conversation|handle|display_?name|\w*(?:recipient|attendee|guest|invitee|participant)\w*|\w*(?:e?mails?|phone))$/;
 /** Who sends, and what the message holds: nobody it goes to. */
-const NOT_WHOM = /^(?:from|from_?\w+|\w*sender\w*|reply_?to|signature|attachments?|files?|account\w*|author\w*|owner\w*|me|self|organi[sz]er|creator|created_?by|calendar\w*|user_?\w*e?mail|medium|via|provider)$/i;
-const TEXT = /^(?:body|text|html|content|message|subject|title|summary|description|notes?|comment|caption|snippet|quoted\w*|markdown|plain)$/i;
+const NOT_WHOM = /^(?:from|from_\w+|\w*sender\w*|(?:in_)?reply_to\w*|references|\w*message_id|list_\w+|\w*_ts|\w*timestamp|\w*unsubscribe\w*|\w*recipient_type|phone_number_id|signature|attachments?|files?|author\w*|owner\w*|me|self|organi[sz]er|creator|created_by|calendar\w*|user_google_email|medium|via|provider)$/;
+/** The account a call is made with, as a rule. It is whom it goes to only when nothing else is. */
+const ACCOUNT = /^(?:user_?\w*e?mail|account\w*|user_id|user_?name)$/;
+const TEXT = /^(?:\w*(?:body|html|text|content|markdown)\w*|message|subject|title|summary|description|notes?|comment|caption|snippet|quoted\w*|plain)$/;
 /** Whole messages in one field, with their "To:" inside. */
-const RAW = /^(?:raw|mime|rfc822|eml)$/i;
-const BARE = /^(?:names?|displayname)$/i;
-const NAME = /^(?:(?:display|full)_?)?name$/i, AT = /(?:e?mail|address|phone|number)$/i;
-const MEDIUM = /^(?:e-?mail|mail|sms|text|whatsapp|slack|telegram|signal|push|phone|call|chat|dm|teams)$/i;
-const ID_LIKE = /^(?:[a-z]{1,8}[_:-])?(?=[^\s@]*\d)[0-9a-z_-]{8,}$/i;
+const RAW = /^(?:raw|mime|rfc822|eml)$/;
+/** The talk a message belongs to. Beside somebody it is addressed to, it says nothing more. */
+const TALK = /^(?:\w*(?:conversation|thread|chat|topic|parent))_ids?$|^conversation$/;
+const BARE = /^(?:names?|display_?name)$/;
+const NAME = /^(?:(\w+)_)?name$/, AT = /^(?:(\w+)_)?(?:e?mail|address|phone|phone_number|number)$/, ADDRESS = /(?:^|_)address(?:es)?$/;
+const MEDIUM = /^(?:e-?mail|mail|sms|text|whatsapp|slack|telegram|signal|push|phone|call|chat|dm|teams|individual)$/i;
+const ID_LIKE = /^(?:(?:[A-Za-z]{1,8}[_:-])?(?=[^\s@]*\d)[0-9A-Za-z_-]{8,}|[UCDGW][A-Z0-9]{7,})$/;
+/** "17:00" in a field called "to" is no name. */
+const WHEN = /^\d{1,4}[-:.]\d\d(?:\D|$)/;
 const MOST = 2000, LONG_TEXT = 320, MOST_TEXT = 100_000;
 
 /** A name on an address that says nothing: the address again, or a user name ("slee", "SLee"). */
 const says = (name: string, at: string): boolean => !!name && !isMail(name) && !isPhone(name) && !(!/\s/.test(name) && fold(name).replace(/[^\p{L}\p{N}]/gu, "") === fold(at).split("@")[0].replace(/[^\p{L}\p{N}]/gu, "") && !/^\p{Lu}\p{Ll}+$/u.test(name));
-const one = (name: string, at: string, loose = false): Recipient => ({ at, ...(says(name, at) ? { name } : {}), ...(loose ? { loose: true as const } : {}) });
+/** "15550109999@c.us" is a number on WhatsApp. */
+const numberOf = (at: string) => { const m = /^(\d{7,15})@(?:c\.us|s\.whatsapp\.net)$/i.exec(at); return m ? `+${m[1]}` : at; };
+const one = (name: string, at: string, loose = false): Recipient => ({ at: numberOf(at), ...(says(name, at) ? { name } : {}), ...(loose ? { loose: true as const } : {}) });
 
 /** The people in one text: "Sam Lee <slee@x.com>, bob@x.com". */
 function peopleIn(typed: string): Recipient[] {
@@ -121,7 +141,7 @@ function peopleIn(typed: string): Recipient[] {
       const name = part.replace(mails[0], " ").replace(/\?\S*$/, "").replace(/\b(?:mailto|smtp|sip):|[<>()[\]"']/gi, " ").replace(/\s+/g, " ").trim();
       const shown = name.length <= 80 ? name : "";
       if (last && shown) { out[out.length - 1] = one(`${last}, ${shown}`, mails[0], true); } else out.push(one(shown, mails[0]));
-    } else if (mails.length) out.push(...mails.map((at) => ({ at })));
+    } else if (mails.length) out.push(...mails.map((at) => one("", at)));
     else if (list) {
       const bare = part.replace(SCHEME, "").replace(/^[<("'[\s]+|[>)"'\]\s]+$/g, ""), m = /^(.*?)\s*[<(]\s*(\+?[\d\s().-]{7,}?)$/.exec(bare);
       if (!bare || /^me$/i.test(bare)) continue;
@@ -134,64 +154,75 @@ function peopleIn(typed: string): Recipient[] {
 }
 
 export function recipientsOf(input: unknown): Recipients {
-  const told: Recipient[] = [], stray: Recipient[] = [];
+  const told: Recipient[] = [], stray: Recipient[] = [], account: Recipient[] = [], names: string[] = [], talk: Recipient[] = [];
   let hidden = false, seen = 0;
-  const cut = () => { if (told.length + stray.length < MOST && seen < 20_000) return false; hidden = true; return true; };
-  const say = (v: string | number, key: string, whom: boolean, inWhom: boolean) => {
-    const text = String(v);
-    if (!text.trim() || !whom || (/^(?:channel|via)$/i.test(key) && MEDIUM.test(text.trim()))) {
-      if (whom || TEXT.test(key) || typeof v !== "string") return;
-      // Nothing says what this is for: an address in it is a doubt.
-      if (text.length > MOST_TEXT) hidden ||= text.includes("@");
-      const s = plain(text.slice(0, MOST_TEXT)).replace(/(^|\n)\s*(?:to|cc|bcc)\s*:/gi, "$1"), number = s.replace(SCHEME, "").trim();
-      const mails = mailsIn(s);
-      if (mails.length) stray.push(...(mails.length === 1 ? peopleIn(s).filter((r) => r.at) : mails.map((at) => ({ at }))));
-      else if (isPhone(number) && !/^\d{4}-\d\d-\d\d/.test(number) && /^\+|[\s().-]/.test(number)) stray.push({ at: number });
-      return;
-    }
+  const cut = () => { if (told.length + stray.length + names.length < MOST && seen < 20_000) return false; hidden = true; return true; };
+  /** A text in a field that does not say what it is for: an address in it is a doubt, and so is a name alone. */
+  const wonder = (v: string) => {
+    if (v.length > MOST_TEXT) hidden ||= v.includes("@");
+    const s = plain(v.slice(0, MOST_TEXT)).replace(/(^|\n)[ \t]{0,20}(?:to|cc|bcc)[ \t]{0,20}:/gi, "$1"), number = s.replace(SCHEME, "").trim(), mails = mailsIn(s);
+    if (mails.length) stray.push(...(mails.length === 1 ? peopleIn(s).filter((r) => r.at) : mails.map((at) => one("", at))));
+    else if (isPhone(number) && !WHEN.test(number) && (number.startsWith("+") || /[\s()-]/.test(number))) stray.push({ at: number });
+    else if (s.length <= 80) names.push(s.trim());
+  };
+  const say = (v: string | number, key: string, inWhom: boolean, into: Recipient[]) => {
+    const text = String(v), s = text.slice(0, MOST_TEXT), word = text.trim();
+    if (!word || WHEN.test(word) || MEDIUM.test(word)) return;
     if (text.length > MOST_TEXT) hidden = true;
-    const s = text.slice(0, MOST_TEXT), id = /ids?$/i.test(key) || /^\d+$/.test(text);
-    const got = peopleIn(s);
-    // A sentence in a field called "email" is the mail.
-    if (/mails?$/i.test(key) && got.every((r) => !r.at) && s.trim().split(/\s+/).length > 4) return;
-    for (const r of got) told.push(r.at || !(id || ID_LIKE.test(r.name ?? "")) ? { ...r, ...(BARE.test(key) && !inWhom && !r.at ? { bare: true as const } : {}) } : { ...r, id: true });
+    // An id in a field for ids is no number to call, unless it is written as one.
+    const id = (/(?:^|_)ids?$/.test(key) && !/^\+|@/.test(word)) || /^\d{1,6}$/.test(word), got = peopleIn(s);
+    // A sentence in a field called "email" is the mail, and "5 Main St" is a place.
+    if (got.every((r) => !r.at) && ((/mails?$/.test(key) && word.split(/\s+/).length > 4) || (ADDRESS.test(key) && !id))) return;
+    for (const r of got) {
+      const isId = id || (!r.at && ID_LIKE.test(r.name ?? ""));
+      (isId && TALK.test(key) ? talk : into).push(isId ? { name: r.name ?? r.at, id: true } : { ...r, ...(BARE.test(key) && !inWhom && !r.at ? { bare: true as const } : {}) });
+    }
   };
   const walk = (v: unknown, key: string, whom: boolean, inWhom: boolean, depth: number) => {
     seen++;
     if (cut()) return;
     if (depth > 12) { hidden = true; return; }
-    if (typeof v === "string" || (typeof v === "number" && whom)) say(v, key, whom, inWhom);
+    if (typeof v === "string" || (typeof v === "number" && whom)) { if (whom) say(v, key, inWhom, told); else if (typeof v === "string") wonder(v); }
     else if (Array.isArray(v)) for (const x of v) walk(x, key, whom, inWhom, depth + 1);
     else if (isRecord(v)) {
-      // A mail's own headers: { name: "From", value: "me@acme.com" }.
-      if ("value" in v && typeof v.name === "string" && NOT_WHOM.test(v.name.replace(/-/g, "_"))) return;
-      // { name: "Bob", email: "b1@acme.com" } is one person, and so is { "b1@acme.com": "Bob" }.
-      const keys = Object.keys(v), nameKey = keys.find((k) => NAME.test(k) && typeof v[k] === "string"), atKey = keys.find((k) => AT.test(k) && typeof v[k] === "string" && peopleIn(v[k] as string).length === 1 && !!peopleIn(v[k] as string)[0].at);
-      const pair = nameKey !== undefined && atKey !== undefined;
-      if (pair) told.push(one((v[nameKey] as string).trim(), peopleIn(v[atKey] as string)[0].at!));
-      for (const [k, x] of Object.entries(v)) {
-        if (pair && (k === nameKey || k === atKey)) continue;
-        if (NOT_WHOM.test(k)) continue;
+      const fields = Object.entries(v).map(([k, x]) => [keyOf(k), x, k] as const);
+      // A mail's own headers: { name: "From", value: "me@acme.com" }. And a part of its text: { type: "text/html", value: "…" }.
+      if ("value" in v && ((typeof v.name === "string" && NOT_WHOM.test(keyOf(v.name))) || (typeof v.type === "string" && v.type.startsWith("text/")))) return;
+      // { name: "Bob", email: "b1@acme.com" } is one person, and so are { to_name, to_email } and { "b1@acme.com": "Bob" }.
+      const paired = new Set<string>();
+      for (const [k, x] of fields) {
+        const m = AT.exec(k), before = (m?.[1] ?? "").replace(/^(?:display|full)$/, "");
+        if (!m || typeof x !== "string" || NOT_WHOM.test(k) || ACCOUNT.test(k)) continue;
+        const got = peopleIn(x), other = fields.find(([n, y]) => { const w = NAME.exec(n); return !!w && !paired.has(n) && typeof y === "string" && (w[1] ?? "").replace(/^(?:display|full)$/, "") === before; });
+        if (got.length !== 1 || !got[0].at || !other) continue;
+        told.push(one((other[1] as string).trim(), got[0].at));
+        paired.add(k).add(other[0]);
+      }
+      for (const [k, x, raw] of fields) {
+        if (paired.has(k) || NOT_WHOM.test(k)) continue;
         if (RAW.test(k)) { if (typeof x === "string" && x.trim()) hidden = true; continue; }
-        const at = k.includes("@") ? mailsIn(plain(k))[0] : undefined;
+        if (typeof x === "string" && TEXT.test(k)) continue;
+        if (ACCOUNT.test(k)) { for (const y of Array.isArray(x) ? x : [x]) if (typeof y === "string" || typeof y === "number") say(y, k, true, account); continue; }
+        const at = raw.includes("@") ? mailsIn(plain(raw))[0] : undefined;
         if (at) { (whom ? told : stray).push(one(typeof x === "string" ? x.trim() : "", at)); continue; }
-        const to = KEY.test(k.replace(/[_-]?(?:ids?|list)$/i, ""));
-        walk(x, k, to, inWhom || whom, depth + 1);
+        walk(x, k, KEY.test(k) || KEY.test(k.replace(/_?(?:ids?|list)$/, "")), inWhom || whom, depth + 1);
       }
     }
   };
   walk(input, "", false, false, 0);
-  return { told, stray, hidden };
+  const somebody = told.some((r) => !r.bare);
+  return { told: somebody ? told : [...told, ...talk, ...account], stray, names, account: somebody ? account : [], hidden };
 }
 
-/** Whom a command writes to: the addresses in its words, and the words themselves. */
+const decoded = (w: string) => { if (!/%[0-9a-f]{2}/i.test(w)) return w; try { return decodeURIComponent(w); } catch { return w; } };
+/** Whom a command writes to: the addresses and numbers in its words, and the words themselves. */
 export function inCommand(c: Command): { at: Recipient[]; words: string[]; hidden: boolean } {
-  const words = c.words.slice(1).map((w) => plain(w.slice(0, 20_000)));
+  const words = c.words.slice(1).map((w) => plain(decoded(w.slice(0, 20_000)))), piece = (w: string) => w.split(/[=&"'{}:,[\]]+/);
   return {
-    at: words.flatMap((w) => (w.includes("@") ? mailsIn(w).map((at) => ({ at })) : isPhone(w.replace(SCHEME, "")) ? [{ at: w.replace(SCHEME, "") }] : [])),
-    words,
+    at: words.flatMap((w) => [...(w.includes("@") ? mailsIn(w).map((at) => one("", at)) : []), ...[w.replace(SCHEME, ""), ...piece(w)].filter((x) => isPhone(x.trim()) && digits(x).length >= 9).slice(0, 50).map((x) => ({ at: x.trim() }))]),
+    words: [...words, ...words.filter((w) => w.includes("=") && !/\s/.test(w)).map((w) => w.slice(w.lastIndexOf("=") + 1))],
     // Taken from a file or another command: whom it goes to is not in the words.
-    hidden: words.some((w) => /[$`]|^@/.test(w)),
+    hidden: words.some((w) => /[$`]|^@|=@|^\d*<[^@]*$|^--[\w-]*file(?:=|$)/.test(w)) || (/^(?:sendmail|msmtp)$/.test(c.program) && words.includes("-t")),
   };
 }
 
@@ -211,7 +242,7 @@ export function whoIs(people: readonly string[], doubt: WhoDoubt) {
   const named = (r: Recipient): boolean => who.some((n) => n.name && ((r.name && hasName(r.name, n.name)) || (r.at && hasName(local(r.at), n.name))));
   /** An address that is not known to be somebody else's may be theirs ("slee@acme.com" is Sam Lee). */
   const maybe = (r: Recipient): boolean => {
-    if (!r.at) return /\p{L}/u.test(r.name ?? "") && who.some((n) => n.name && !SCRIPTS.some((s) => s.test(r.name!) && s.test(n.name!)));
+    if (!r.at) return /\p{L}/u.test(r.name ?? "") && who.some((n) => n.name && mayBeSame(r.name!, n.name));
     const mail = r.at.includes("@"), of = who.find((n) => n.name && !(mail ? hasMail(n) : hasPhone(n)) && (!r.name || mayBeSame(r.name, n.name)));
     if (!of) return false;
     doubt.address = r.at.slice(0, 60); doubt.who = of.name;

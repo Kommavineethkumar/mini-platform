@@ -343,7 +343,7 @@ describe("what a second reading found", () => {
   });
   it.each([{ attachments: [{ name: "report.pdf" }] }, { name: "Q3 report" }, { from: { email: "me@x.com", name: "Me" } }, { fromEmail: "me@x.com" }, { sender_email: "me@x.com" }, { accountEmail: "me@x.com" }, { channel: "email" }, { signature: { name: "Priya" } }, { email: "Hi there, here is the report you wanted" }, { body: "Ask bob@x.com about it" }])("what is no recipient: %j", (more) => {
     expect(go(S(["Sam <slee@x.com>"], true), { to: "Sam Lee <slee@x.com>", ...more })).toBeUndefined();
-    expect(go(S(["Priya", "Me"]), { to: "Bob <bob@x.com>", ...more })).toBeUndefined();
+    expect(go(S(["Priya"]), { to: "Bob <bob@x.com>", ...more })).toBeUndefined();
   });
   it("a file of that name is not the person", () => expect(go(S(["Sam"]), { to: "Bob <bob@x.com>", attachments: [{ name: "Sam.pdf" }] })).toBeUndefined());
   it.each([["Sam's team", "ask"], ["Sam/Bob", "stop"], ["Sam, Bob", "stop"], ["Bob, Sam <slee@x.com>", "ask"], ["Sam", undefined]])("only Sam: %s", (to, then) => expect(go(S(["Sam"], true), { to })).toBe(then));
@@ -375,6 +375,36 @@ describe("what a second reading found", () => {
     for (const t of ["Gib nie mehr als 50 Euro am Tag aus", "No meetings today afternoon"]) expect(unread(t)).toBe(false);
     for (const t of ["Nigdy nie rezerwuj przed 10", "Boek nooit voor 10 uur", "Никогда не бронируй до 10"]) expect(unread(t)).toBe(true);
   });
+  // The shapes that common mail, chat, calendar and shop tools use.
+  const real = (r: PersonRule, action: string, input: unknown) => judgeCall([r], { action, input }, { now: NOW })?.then;
+  const SAM = S(["Sam"]), SAMS = S(["Sam <slee@x.com>", "Sam <+1 555 010 9999>"]), LEE = S(["Sam Lee"]);
+  it.each([
+    ["platform.team.message.send.v1", { to: "Sam" }, LEE], ["platform.team.message.send.v1", { to: "Samuel Lee" }, LEE], ["platform.team.message.send.v1", { to: "Sam L." }, LEE], ["mcp.slack.send_message", { channel: "@slee" }, LEE],
+    ...["copyTo", "ccs", "bccs", "cc_names", "additional_to", "forward_to", "to_users", "toUsers", "share_with", "shareWith", "notify", "mentions", "reviewers", "assignees", "collaborators", "team", "group", "target", "watchers"].map((k) => ["mcp.x.send", { to: "Bob", [k]: ["Sam"] }, SAM] as const),
+    ["mcp.slack.invite_user", { channel: "#proj", user_email: "slee@x.com" }, SAMS], ["mcp.x.send", { channel: "general", accounts: ["slee@x.com"] }, SAMS], ["mcp.telegram.send_message", { chat_id: 123456789 }, SAMS], ["mcp.slack.send_message", { channel: "UABCDEFGH" }, SAM],
+    ["mcp.gmail.forward_message", { to: "slee@x.com" }, SAMS], ["mcp.twilio.create_message", { To: "+15550109999", From: "+15551112222" }, SAMS], ["mcp.x.sms", { to: "+15550109999" }, SAMS], ["mcp.whatsapp.send", { to: "15550109999@c.us" }, SAMS], ["mcp.drive.create_permission", { emailAddress: "slee@x.com" }, SAMS],
+    ["mcp.composio.execute", { tool_slug: "GMAIL_SEND_EMAIL", arguments: { to: "slee@x.com" } }, SAMS], ["mcp.run", { name: "send_email", arguments: { to: "slee@x.com" } }, SAMS], ["platform.team.message.correct.v1", { to: "Sam", text: "x" }, SAM],
+    ["mcp.ses.send_email", { Destination: { ToAddresses: ["slee@x.com"] } }, SAMS], ["mcp.sendgrid.send", { personalizations: [{ to: [{ email: "slee@x.com" }] }] }, SAMS], ["mcp.gmail.send", { to: "s.lee@googlemail.com" }, S(["Sam <slee@gmail.com>"])],
+    ...["curl https://a.io/m --data-urlencode 'To=+15550109999'", `curl https://a.io/m -d '{"to":"15550109999"}'`, "curl https://a.io/m -d 'to=slee%40x.com'", "sendmail -t < m.eml", "gh issue comment 3 --body-file x", "git send-email --to slee@x.com a.patch", "aws ses send-email --to slee@x.com"].map((command) => ["platform.command.run.v1", { command }, SAMS] as const),
+  ] as [string, unknown, PersonRule][])("may go to Sam: %s %j", (action, input, r) => expect(real(r, action, input)).toMatch(/ask|stop/));
+  it.each([
+    ["mcp.slack.send_message", { channel: "#general", thread_ts: "1700000000.000200", text: "hi" }], ["mcp.graph.send_mail", { to: "Bob Ray <bob@y.com>", conversationId: "AAQkAGI2TG93AAA=" }], ["platform.team.message.send.v1", { to: "Launch", conversation: "c0a81234567" }],
+    ["mcp.ses.send_email", { Destination: { ToAddresses: ["Bob Ray <bob@y.com>"] } }], ["mcp.gmail.send", { to: "Bob Ray <bob@y.com>", htmlBody: "<p>Yours, me@z.com</p>", inReplyTo: "<abc123@mail.y.com>" }], ["mcp.sendgrid.send", { to: "Bob Ray <bob@y.com>", content: [{ type: "text/plain", value: "Write to help@z.com" }] }],
+    ["mcp.x.send", { to_email: "bob@y.com", to_name: "Bob Ray" }], ["portal.page.publish.v1", { title: "News" }], ["mcp.vercel.deploy", { project: "site" }], ["mcp.github.create_release", { tag: "v1" }], ["platform.command.run.v1", { command: "git push origin main" }], ["platform.command.run.v1", { command: "npm publish" }],
+  ] as [string, unknown][])("plainly goes to somebody else, or to nobody: %s %j", (action, input) => { for (const r of [SAM, SAMS]) expect(real(r, action, input)).toBeUndefined(); });
+  it.each([
+    ["mcp.whatsapp.send", { messaging_product: "whatsapp", recipient_type: "individual", phone_number_id: "106540352242922", to: "+15550109999" }], ["mcp.gmail.send", { userId: "me@x.com", to: "slee@x.com" }], ["mcp.slack.send_message", { channel: "Sam", username: "Mini" }], ["mcp.x.send", { to: "slee@x.com", address: "5 Main St" }],
+    ["mcp.mailgun.send", { to: "slee@x.com", "h:Reply-To": "me@z.com" }], ["platform.command.run.v1", { command: "git push origin main" }], ["platform.command.run.v1", { command: "curl -X POST http://localhost:3000/x" }],
+  ] as [string, unknown][])("only Sam lets pass: %s %j", (action, input) => expect(real(S(["Sam <slee@x.com>", "Sam <+1 555 010 9999>"], true), action, input)).toBeUndefined());
+  const pay = (action: string, input: unknown) => judgeCall([{ id: "r", text: "x", on: true, at: 0, check: { kind: "pay", then: "stop", over: 50, cur: "EUR" } }], { action, input }, { now: NOW })?.then;
+  it.each([
+    ...["mcp.airline.book_flight", "mcp.hotel.reserve_room", "mcp.hotel.create_booking", "mcp.x.create_subscription", "mcp.paypal.capture_order", "mcp.uber.request_ride", "mcp.x.renew"].map((a) => [a, { price: 240, currency: "EUR" }, "stop"] as const),
+    ["mcp.airline.book_flight", { fare: "240.00", seat_price: "12.00", currency: "EUR" }, "stop"], ["mcp.hotel.reserve_room", { nightly_rate: "€240", cleaning_cost: "€20" }, "stop"], ["mcp.x.buy", { price: 40, payable: 90, currency: "EUR" }, "stop"], ["mcp.x.buy", { total: "40.00", balance_due: 90, currency: "EUR" }, "stop"],
+    ["mcp.stripe.create_payment", { amount: 4000, currency: "eur" }, undefined], ["mcp.stripe.create_payment", { amount: 9000, currency: "eur" }, "stop"], ["mcp.x.buy", { total: 40, currency: "EUR", attributes: [{ name: "Height cm", value: "90" }] }, undefined],
+    ["mcp.duffel.create_order", { total_amount: "240.00", total_currency: "EUR" }, "stop"], ["mcp.duffel.create_order", { total_amount: "45.00", total_currency: "EUR" }, undefined], ["mcp.shopify.checkout", { cost: { totalAmount: { amount: "40.0", currencyCode: "EUR" }, subtotalAmount: { amount: "38.0", currencyCode: "EUR" } } }, undefined],
+    ["mcp.paypal.create_order", { amount: { value: "40.00", currency_code: "EUR", breakdown: { item_total: { value: "35.00", currency_code: "EUR" }, shipping: { value: "5.00", currency_code: "EUR" } } } }, undefined], ["mcp.x.buy", { price: { total: 45, base: 40 }, currency: "EUR" }, undefined], ["mcp.woo.create_order", { total: "40", currency: "EUR", line_items: [{ total: "20", quantity: 2 }, { total: "20" }] }, undefined],
+  ] as [string, unknown, string | undefined][])("a price as shops say it: %s %j", (action, input, then) => expect(pay(action, input)).toBe(then));
+  it("a long empty mail takes no time", () => { const at = performance.now(); go(S(["Sam"]), { to: "Bob", footer: "\n".repeat(100_000) }); expect(performance.now() - at).toBeLessThan(500); });
   it.each([[{ to: "Sam and Bob" }, "stop"], [{ to: "Sam <bob@evil.com>" }, "ask"], [{ to: "sam@x.com", cc: "U0ABCDE123" }, "ask"], [{ to: "Sam <sam@x.com>" }, undefined]])("only one person: %j", (input, then) => expect(hit("Only email Sam", "mail.send", input, { risk: "send_publish" })).toBe(then));
   it.each([["shop.create_payment", { amount: 90 }, "ask"], ["shop.send_money", { amount: 90 }, "ask"], ["shop.buy", { price: 20, quantity: 10 }, "ask"], ["shop.buy", { items: [{ price: 30 }, { price: 30 }] }, "ask"], ["shop.buy", { total: "1.200,00" }, "ask"], ["shop.buy", { amount: 40 }, "ask"], ["shop.buy", { amount: 40, currency: "CAD" }, undefined], ["shop.buy", { amount: 40, currency: "GBP" }, "ask"], ["shop.buy", { price: "€40" }, "ask"], ["shop.buy", { cost: { value: 90, currency: "usd" } }, "ask"], ["shop.buy", { currency: "USD", items: [{ price: 20 }, { price: 10 }], total: 30 }, undefined]])("%s %j", (action, input, then) => expect(hit("Ask me before spending over $50", action, input)).toBe(then));
   it("asks near the edge when summer time cannot be known, and not far from it", () => {

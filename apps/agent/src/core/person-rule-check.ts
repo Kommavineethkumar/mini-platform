@@ -6,7 +6,7 @@
 // click on a website goes on to do is not in the call, so it is not seen here; the agent has read the rule, and the sheet says so.
 import { classifyActionRisk } from "./permissions";
 import { moneyWords } from "./money-words";
-import { commandsOf, deletes, installs, sends, type Command } from "./ready-hooks";
+import { commandsOf, deletes, DOWNLOADERS, installs, MAILERS, sends, type Command } from "./ready-hooks";
 import type { PersonRule, RuleCheck, RuleKind, RuleOutcome, RuleWhen } from "./person-rules";
 import { fold, inCommand, recipientsOf, whoIs, type Recipients, type WhoDoubt } from "./person-rule-people";
 import { amountOf } from "./stain-amount";
@@ -200,6 +200,12 @@ const NOT_BOOKING = new Set(["delete", "remove", "cancel", "list", "get", "searc
 const PAYS = new Set(["buy", "pay", "purchase", "checkout", "subscribe", "transfer", "donate", "payout", "spend", "charge"]);
 const PAY_THING = new Set(["payment", "payments", "charge", "money", "donation"]);
 const PAY_DOES = new Set(["create", "make", "send", "submit", "add", "place", "confirm", "initiate", "execute", "new"]);
+/** What costs money when the call says a price. */
+const PAY_PRICED = new Set(["book", "reserve", "booking", "bookings", "reservation", "subscription", "capture", "request", "ride", "order", "reorder", "top", "topup", "renew", "upgrade", "rent", "hire"]);
+/** Sending by another word than the ones a risk is read from (permissions.ts). */
+const SENDS = new Set(["forward", "sms", "dm", "whatsapp"]);
+const SEND_THING = new Set(["message", "messages", "comment", "comments", "email", "emails", "mail", "permission", "permissions"]);
+const SEND_DOES = new Set(["create", "add", "new", "write", "correct", "submit", "insert"]);
 /** The loop's own tools and notes: the agent's bookkeeping, not a step a rule is about. */
 const OWN = /^(?:agent\.(?!mail\.send|bash_background)|platform\.(?:notify|guide|actions)\.)/;
 
@@ -221,9 +227,9 @@ export function kindsOf(c: RuledCall): Set<RuleKind> {
   if (risk === "read") return out;
   out.add("change");
   if (risk === "destructive") out.add("delete");
-  if (risk === "send_publish") out.add("send");
+  if (risk === "send_publish" || verbs.some((w) => SENDS.has(w)) || (verbs.some((w) => SEND_THING.has(w)) && verbs.some((w) => SEND_DOES.has(w)))) out.add("send");
   if (verbs.some((w) => w === "install")) out.add("install");
-  if (verbs.some((w) => PAYS.has(w)) || (words.some((w) => PAY_THING.has(w)) && verbs.some((w) => PAY_DOES.has(w))) || (verbs.includes("order") && verbs.some((w) => w === "create" || w === "place" || w === "submit"))) out.add("pay");
+  if (verbs.some((w) => PAYS.has(w)) || (verbs.some((w) => PAY_PRICED.has(w)) && hasPrice(c.input)) || (words.some((w) => PAY_THING.has(w)) && verbs.some((w) => PAY_DOES.has(w))) || (verbs.includes("order") && verbs.some((w) => w === "create" || w === "place" || w === "submit"))) out.add("pay");
   if (BOOKS.test(c.action) || (words.some((w) => BOOK_THING.has(w)) && verbs.some((w) => BOOK_DOES.has(w)) && !words.some((w) => NOT_BOOKING.has(w)))) {
     const answer = isRecord(c.input) ? c.input.answer ?? c.input.response ?? c.input.responseStatus : undefined;
     if (typeof answer !== "string" || !/^(?:cannot|can'?t|no\b|declin)/i.test(answer)) out.add("book");
@@ -252,6 +258,7 @@ function textAt(input: unknown, key: RegExp): string[] {
 /** What Mini could not make out, to say so in the question. */
 export interface Doubt extends WhoDoubt { money?: true }
 
+const TO_ALL = new Set(["publish", "deploy", "release", "tweet", "post", "upload"]);
 function peopleHit(check: RuleCheck, c: Judged, doubt: Doubt): boolean | "unclear" {
   const who = whoIs(check.people ?? [], doubt);
   // A command says whom it writes to among its words, if it does.
@@ -264,9 +271,13 @@ function peopleHit(check: RuleCheck, c: Judged, doubt: Doubt): boolean | "unclea
     if (each.includes(false)) return true;
     if (hidden || each.includes("unclear")) return "unclear";
     if (each.length) return false;
-    return all.every((x) => who.exactly(x.words[x.words.length - 1] ?? "")) ? false : alone || inText ? "unclear" : true;
+    if (all.every((x) => who.exactly(x.words[x.words.length - 1] ?? ""))) return false;
+    if (alone || inText) return "unclear";
+    // A push or a release goes to nobody by name. A request to somewhere may be a message.
+    const live = c.commands.filter(sends);
+    return live.some((x) => MAILERS.has(x.program)) ? true : live.some((x) => DOWNLOADERS.has(x.program) && !x.args.some((a) => /^(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/]|$)/i.test(a))) ? "unclear" : false;
   }
-  const { told, stray, hidden } = c.to ??= recipientsOf(c.input);
+  const { told, stray, names, account, hidden } = c.to ??= recipientsOf(c.input);
   const real = told.filter((r) => !r.id && !r.bare), bare = told.filter((r) => r.bare), ids = told.some((r) => r.id);
   if (check.othersOnly) {
     const each = real.map(who.only);
@@ -276,7 +287,9 @@ function peopleHit(check: RuleCheck, c: Judged, doubt: Doubt): boolean | "unclea
   }
   if (real.some(who.is) || (!real.length && bare.some(who.is))) return true;
   if (check.kind === "book" && textAt(c.input, TITLE).some(who.mentioned)) return true;
-  if (told.some((r) => !r.bare && who.maybe(r)) || hidden || ids || stray.some((r) => who.is(r) || who.maybe(r))) return "unclear";
+  if (told.some((r) => !r.bare && who.maybe(r)) || hidden || ids || stray.some((r) => who.is(r) || who.maybe(r)) || account.some(who.is) || names.some(who.exactly)) return "unclear";
+  // A page, a post or a release goes to nobody by name.
+  if (!told.length && wordsIn(c).slice(1).some((w) => TO_ALL.has(w)) && !wordsIn(c).some((w) => w === "reply" || w === "message")) return false;
   // A name alone may be the name of anything.
   return check.kind === "book" || real.length ? false : "unclear";
 }
@@ -302,7 +315,14 @@ function siteHit(sites: readonly string[], c: Judged): boolean {
 
 /** The words of a field's name: "numberOfNights" is number, of, nights. */
 const partsOf = (key: string) => key.replace(/([a-z\d])([A-Z])/g, "$1_$2").toLowerCase().split(/[^a-z\d]+/).filter(Boolean);
-const COST = new Set(["amount", "total", "price", "cost", "sum", "value"]);
+const COST = new Set(["amount", "total", "price", "cost", "sum", "value", "fare", "payable", "due", "charge", "subtotal"]);
+const isCost = (parts: readonly string[]) => COST.has(parts[parts.length - 1] ?? "") || /(?:nightly|daily|hourly|weekly|monthly|night|day|room|hour) rate$/.test(parts.join(" ")) || (parts.some((p) => MINOR.has(p)) && parts.some((p) => COST.has(p)));
+/** Services that count in cents. */
+const IN_CENTS = /stripe|razorpay|adyen|checkout_com|square/i;
+/** Whether a call says a price at all. */
+function hasPrice(input: unknown, depth = 0): boolean {
+  return isRecord(input) ? depth < 5 && Object.entries(input).some(([k, v]) => (isCost(partsOf(k)) && k !== "value" && v !== null && v !== "" && typeof v !== "boolean") || hasPrice(v, depth + 1)) : Array.isArray(input) && depth < 5 && input.slice(0, 50).some((x) => hasPrice(x, depth + 1));
+}
 /** Not what this costs: what it cost before, what comes off, how much it may cost. */
 const NOT_COST = new Set(["discount", "saving", "savings", "refund", "credit", "original", "list", "was", "before", "max", "min", "maximum", "minimum", "limit", "budget", "balance", "old", "previous", "compare"]);
 /** What comes on top of a price. */
@@ -313,37 +333,50 @@ const MANY = new Set("quantity qty count units pieces nights days weeks months h
  * Whether a call costs more than the rule's amount. It is unclear when the money is another one (nothing here knows today's
  * rates), when the call does not say which it is, and when there are several prices or pieces and no total.
  */
-function costHit(input: unknown, over: number, cur = ""): boolean | "unclear" {
-  const found: { n: number; cur: string }[] = [];
-  let totals = 0, many = false;
-  const walk = (v: unknown, key: string, money: string, depth: number, per = 1) => {
+function costHit(c: RuledCall, over: number, cur = ""): boolean | "unclear" {
+  const found: { n: number; cur: string }[] = [], cents = IN_CENTS.test(wordsIn(c).join("_")) ? 100 : 1;
+  // How many totals there are, by how deep they stand: an order's own total outweighs those of its lines.
+  const totals = new Map<number, number>();
+  let many = false;
+  const walk = (v: unknown, key: string, leaf: string, money: string, depth: number, per = cents) => {
     if (depth > 8 || found.length > 2000) { found.push({ n: NaN, cur: "" }); return; }
-    const parts = partsOf(key), named = COST.has(parts[parts.length - 1] ?? "") || (parts.some((p) => MINOR.has(p)) && parts.some((p) => COST.has(p)));
-    if (parts.some((p) => NOT_COST.has(p))) return;
+    const parts = partsOf(key), named = isCost(parts);
+    if (parts.some((p) => NOT_COST.has(p)) && !parts.includes("due")) return;
     if (typeof v === "number" || typeof v === "string") {
-      if (typeof v === "string" && named && /^\s*(?:free|gratis|kostenlos|gratuit|included)\s*$/i.test(v)) { found.push({ n: 0, cur: "" }); return; }
+      if (typeof v === "string" && (/^\s*\d{4}-\d\d/.test(v) || (named && /^\s*(?:free|gratis|kostenlos|gratuit|included)\s*$/i.test(v)))) { if (!/\d/.test(v)) found.push({ n: 0, cur: "" }); return; }
       const said = typeof v === "string" ? amountOf(v.trim().replace(/^-\s*/, ""), true) : Number.isFinite(v) ? { num: String(Math.abs(v)), cur: "" } : undefined;
       if (!said) { if (named && typeof v === "string" && /\d/.test(v)) found.push({ n: NaN, cur: "" }); return; }
-      const n = Number(said.num) / (parts.some((p) => MINOR.has(p)) ? 100 : per);
+      const n = Number(said.num) / (parts.some((p) => MINOR.has(p)) || /^unit_amount(?:_value)*$/.test(parts.join("_")) ? 100 : per);
       if (parts.some((p) => ON_TOP.has(p))) { if (n > 0) many = true; if (n > over) found.push({ n: NaN, cur: "" }); }
-      else if (named) { found.push({ n, cur: said.cur || money }); if (/^(?:(?:grand|order|invoice) )?total(?: (?:amount|price|cost|value|minor|cents))*$|^amount (?:due|total)$/.test(parts.join(" "))) totals++; }
-      else if (parts.some((p) => MANY.has(p)) && n > 1) many = true;
-    } else if (Array.isArray(v)) for (const x of v) walk(x, "", money, depth + 1);
+      else if (named) {
+        found.push({ n, cur: said.cur || money });
+        if (/^(?:(?:grand|order|invoice) )?total(?: (?:amount|price|cost|value|minor|cents))*$|^(?:amount|balance) (?:due|total)$|^payable$/.test(partsOf(leaf).join(" "))) totals.set(depth, (totals.get(depth) ?? 0) + 1);
+      } else if (parts.some((p) => MANY.has(p)) && n * per > 1) many = true;
+    } else if (Array.isArray(v)) for (const x of v) walk(x, "", "", money, depth + 1);
     else if (isRecord(v)) {
-      const said = Object.entries(v).find(([k, x]) => /^(?:currency|currency_?code|cur)$/i.test(k) && typeof x === "string" && x.trim())?.[1] as string | undefined;
+      const said = Object.entries(v).find(([k, x]) => /^(?:\w+ )?currency(?: code)?$|^cur$/.test(partsOf(k).join(" ")) && typeof x === "string" && x.trim())?.[1] as string | undefined;
       const mine = said ? amountOf(/^[A-Za-z]{3}$/.test(said.trim()) ? `1 ${said.trim().toUpperCase()}` : `${said.trim()}1`)?.cur ?? "?" : money;
       // { units: 40, nanos: 500000000 } and { value: 4000, exponent: 2 } are both one amount.
-      if (named && typeof v.nanos === "number" && Number.isFinite(Number(v.units ?? 0))) { walk(Number(v.units ?? 0) + v.nanos / 1e9, key, mine, depth + 1); return; }
+      if (named && typeof v.nanos === "number" && Number.isFinite(Number(v.units ?? 0))) { walk(Number(v.units ?? 0) + v.nanos / 1e9, key, leaf, mine, depth + 1, 1); return; }
       const exp = [v.exponent, v.decimals, v.scale, v.precision].find((x): x is number => typeof x === "number" && x > 0 && x < 9);
-      for (const [k, x] of Object.entries(v)) if (!(exp && /^(?:exponent|decimals|scale|precision)$/.test(k))) walk(x, named && !partsOf(k).some((p) => MANY.has(p)) ? `${key}_${k}_value` : k, mine, depth + 1, named && exp ? 10 ** exp : 1);
+      // An amount with its own parts under it is their total.
+      const whole = named && "value" in v && Object.keys(v).some((k) => /breakdown|details|parts|lines/i.test(k));
+      for (const [k, x] of Object.entries(v)) {
+        if (exp && /^(?:exponent|decimals|scale|precision)$/.test(k)) continue;
+        // { name: "Height", value: "90" } is no money.
+        if (k === "value" && !named && !said) continue;
+        const money2 = named && !partsOf(k).some((p) => MANY.has(p));
+        walk(x, money2 ? `${key}_${k}_value` : k, whole && k === "value" ? "total" : money2 && (k === "value" || k === "amount") ? leaf : k, mine, depth + 1, named && exp ? 10 ** exp : per);
+      }
     }
   };
-  walk(input, "", "", 0);
+  walk(c.input, "", "", "", 0);
   found.forEach((x) => { if (x.n === 0) x.cur = cur; });
-  const same = (c: string) => !cur || (!!c && sameCurrency(c, cur));
+  const same = (x: string) => !cur || (!!x && sameCurrency(x, cur));
   if (found.some((x) => x.n > over && same(x.cur))) return true;
   if (!found.length || found.some((x) => Number.isNaN(x.n) || !same(x.cur))) return "unclear";
-  return totals > 1 || (!totals && (many || found.length > 1)) ? "unclear" : false;
+  const top = totals.size ? totals.get(Math.min(...totals.keys())) : 0;
+  return top !== 1 && (top || many || found.length > 1) ? "unclear" : false;
 }
 
 // ---------------------------------------------------------------- one rule, one call
@@ -357,7 +390,7 @@ function checkHits(check: RuleCheck, c: Judged, clock: RuleClock, doubt: Doubt =
   const part = (hit: boolean | "unclear"): boolean => { if (hit === "unclear") unclear = true; return hit !== false; };
   if (check.people?.length && !part(peopleHit(check, c, doubt))) return false;
   if (check.over !== undefined) {
-    const cost = costHit(c.input, check.over, check.cur);
+    const cost = costHit(c, check.over, check.cur);
     if (cost === "unclear") doubt.money = true;
     if (!part(cost)) return false;
   }
@@ -387,6 +420,9 @@ function callsIn(c: RuledCall): RuledCall[] {
     if (Array.isArray(v)) for (const x of v) walk(x, depth + 1);
     else if (isRecord(v)) {
       const id = v.action ?? v.actionId;
+      // Another service's tool by its name: { tool_slug: "GMAIL_SEND_EMAIL", arguments: { … } }.
+      const tool = [v.tool_name, v.toolName, v.tool_slug, v.tool, v.name].find((x): x is string => typeof x === "string" && /^[A-Za-z][\w-]{2,80}$/.test(x)), args = v.arguments ?? v.args ?? v.parameters ?? v.input;
+      if (id === undefined && tool && isRecord(args)) out.push({ action: `mcp.${tool}`, input: args, ...(c.host ? { host: c.host } : {}) });
       if (typeof id === "string" && ACTION_ID.test(id)) out.push({ action: id, input: v.input ?? v.args ?? v.arguments ?? {}, ...(c.host ? { host: c.host } : {}) });
       for (const x of Object.values(v)) walk(x, depth + 1);
     }
