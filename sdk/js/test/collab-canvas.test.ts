@@ -43,7 +43,7 @@ function mergingPortal() {
         return {};
       }
       if (p.gate) await p.gate;
-      const applied: any[] = [], rejected: any[] = [], numbered: WireOp[] = [];
+      const applied: unknown[] = [], rejected: unknown[] = [], numbered: WireOp[] = [];
       (body.ops as any[]).forEach((op, i) => {
         const refused = p.refuse?.(op);
         if (refused) { rejected.push({ i, code: refused }); return; }

@@ -10,6 +10,7 @@ import { NEXT_ROOM } from "../src/core/team/next";
 import { type Part, PARTS_ROOM } from "../src/core/team/parts";
 import { PROMPTS_ROOM, type TeamPrompt } from "../src/core/team/prompts";
 import { CHATS_ROOM, type SharedChat } from "../src/core/team/shared";
+import { WATCH_ROOM } from "../src/core/team/watch";
 import type { Conversation, ConvItem, Run } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
@@ -481,7 +482,7 @@ describe("going on with a teammate's chat", () => {
 
 describe("whether a shared chat is being worked on", () => {
   const opens = async () => { await pickMore("Shared chats"); await until(() => names().length === 1); await act(async () => { document.querySelector<HTMLElement>(".tc-row")?.click(); }); await until(() => pane()?.querySelectorAll(".tc-turn").length === 4); };
-  const toggle = () => pane()?.querySelector<HTMLButtonElement>("[role=switch]");
+  const toggle = () => document.querySelector<HTMLButtonElement>(`[role=switch][aria-label="Show when your agent is working"]`);
   const works = async (c: Controller, running: boolean) => { await act(async () => { const live = c.state.sessions.c1; (c as unknown as { set(p: object): void }).set({ sessions: { ...c.state.sessions, c1: { ...(live ?? { queue: [] }), running } } }); }); };
 
   it("is shown only once Amy turned it on, says no words of the chat, and stops when she turns it off", async () => {
@@ -666,6 +667,107 @@ describe("what a team keeps at the top", () => {
     await until(() => names().join() === "Venue,Launch plan");
     expect(heads()).toEqual([]);
     expect(list()).toHaveLength(2);
+  });
+});
+
+describe("following a teammate's chat", () => {
+  const follow = () => pane()?.querySelector<HTMLInputElement>('input[aria-label="Tell me when this is updated"], [role=switch][aria-label="Tell me when this is updated"]');
+  const opens = async () => {
+    await pickMore("Shared chats");
+    await until(() => document.querySelector(".tc-row"));
+    await act(async () => { document.querySelector<HTMLElement>(".tc-row")?.click(); });
+    await until(() => pane()?.querySelector(".tc-turn"));
+  };
+  const updates = async (amy: Awaited<ReturnType<typeof agent>>, id: string, words: string) => {
+    await amy.show();
+    await act(async () => { await amy.c.open("c1"); });
+    await amy.c.store.saveRun(run(`r-${id}`, words));
+    const now = amy.c.state.conv;
+    if (!now) throw new Error("no chat");
+    await amy.c.store.saveConversation({ ...structuredClone(now), items: [...now.items, said(`u-${id}`, "And now?"), answered(`i-${id}`, `r-${id}`)] });
+    await act(async () => { await amy.c.load(); await amy.c.open("c1"); });
+    await pickMore("Share with Design…");
+    await until(() => button("Update shared chat", dialog())?.disabled === false);
+  };
+
+  it("tells Ben in his inbox while his Agent is closed, Amy sees who is told, and it is read once he has seen it", async () => {
+    const amy = await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS));
+    await amy.hide();
+    const ben = await agent(team.person("usr_ben", "Ben"));
+    await opens();
+    await until(() => follow()?.disabled === false);
+    expect(pane()?.textContent).toContain("People in Design can see that you follow it.");
+    await act(async () => { follow()?.click(); });
+    await until(() => team.held(WATCH_ROOM).length === 1);
+    await ben.hide();
+
+    await updates(amy, "one", "Friday, then.");
+    await until(() => dialog()?.textContent?.includes("Ben follows this, and is told in Mini's inbox when you change what is in it."));
+    await press("Update shared chat", dialog());
+    await until(() => !dialog());
+    await until(() => inbox("usr_ben").length === 1);
+    expect(inbox("usr_ben")[0]).toBe(`user:usr_amy in chats Ben follows: @{user:usr_ben} Updated a chat you follow.\nmini://open?app=dev.mini.agent&item=${list()[0]?.id}&ws=ws_1`);
+    expect(net.everything()).not.toMatch(/Launch|Friday/);
+    expect(inbox("usr_amy")).toEqual([]);
+    // Another name is nothing to read.
+    await pickMore("Share with Design…");
+    await until(() => button("Update shared chat", dialog())?.disabled === false);
+    await type(dialog()?.querySelector<HTMLInputElement>("input"), "Launch");
+    await press("Update shared chat", dialog());
+    await until(() => !dialog() && list()[0]?.version === 3);
+    await settle(30);
+    expect(inbox("usr_ben")).toHaveLength(1);
+    await amy.hide();
+
+    // The list alone doesn't count as having seen it, nor does a window nobody is at.
+    await ben.show();
+    await pickMore("Shared chats");
+    await until(() => document.querySelector(".tc-row")?.textContent?.includes("Updated"));
+    await settle(130);
+    expect(inbox("usr_ben")).toHaveLength(1);
+    const there = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    await act(async () => { document.querySelector<HTMLElement>(".tc-row")?.click(); });
+    await until(() => pane()?.textContent?.includes("Friday"));
+    await settle(130);
+    expect(inbox("usr_ben")).toHaveLength(1);
+    await act(async () => { window.dispatchEvent(new Event("pointermove")); });
+    await until(() => inbox("usr_ben").length === 0);
+    there.mockRestore();
+
+    // He stops following, and hears nothing of the next one.
+    await until(() => follow()?.disabled === false);
+    await act(async () => { follow()?.click(); });
+    await until(() => team.held(WATCH_ROOM).length === 0);
+    await ben.hide();
+    await updates(amy, "two", "Or Monday.");
+    expect(dialog()?.textContent).not.toContain("told in Mini's inbox");
+    await press("Update shared chat", dialog());
+    await until(() => !dialog());
+    await settle(30);
+    expect(inbox("usr_ben")).toEqual([]);
+  });
+
+  it("isn't offered on one's own chat, nor to someone who may only look, and goes when sharing stops", async () => {
+    const amy = await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS));
+    await opens();
+    expect(follow()).toBeNull();
+    await amy.hide();
+    const zoe = await agent(team.person("usr_zoe", "Zoe", "viewer"));
+    await opens();
+    expect(follow()).toBeNull();
+    await zoe.hide();
+    const ben = await agent(team.person("usr_ben", "Ben"));
+    await opens();
+    await until(() => follow()?.disabled === false);
+    await act(async () => { follow()?.click(); });
+    await until(() => team.held(WATCH_ROOM).length === 1);
+    await ben.hide();
+    await amy.show();
+    await opens();
+    await until(() => button("Stop sharing…", pane())?.disabled === false);
+    await press("Stop sharing…", pane());
+    await press("Stop sharing", dialog());
+    await until(() => !list().length && !team.held(WATCH_ROOM).length);
   });
 });
 

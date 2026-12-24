@@ -2,7 +2,7 @@
 // What a team's rules do, against a small stand-in for the Portal: when one runs and when it does not, once for each thing done, what
 // it writes, and taking it back. teamRules.e2e.test.ts does the same with several people on the real Portal.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ruleId, ruleValue, rulesOf, runsOf, type RuleWords } from "@mini/types/teamRules";
+import { ruleId, ruleValue, rulesOf, runsOf, undoable, type RuleWords } from "@mini/types/teamRules";
 
 type Entry = { value: unknown; seq: number; by: string; at: number };
 type Task = Record<string, unknown> & { id: string; title: string; column: string; assignee: string | null; updatedAt: number; createdAt: number; commentCount: number };
@@ -31,13 +31,14 @@ vi.mock("../api/client", async (orig) => {
     const no = portal.down ? 502 : portal.refuse[what];
     if (no) throw new m.HostError(no, { code: no === 502 ? "upstream_error" : no === 403 ? "forbidden" : "blocked_by_dependencies", message: "This task waits for another one." } as never);
     if (path.startsWith("orgs/")) return { tasks: Object.values(portal.tasks).filter((t) => t.assignee === "user:u_ben").map((t) => ({ ...t, done: t.column === "done", scope: { workspace: { id: "ws" }, project: null } })) };
+    if (method === "GET" && path.endsWith("/board")) return { board: { columns: [{ id: "todo" }, { id: "review" }, { id: "done" }] }, tasks: structuredClone(Object.values(portal.tasks)) };
     if (!id) { const t = { commentCount: 0, assignee: null, column: "todo", ...sent, id: `new${++portal.seq}`, updatedAt: portal.seq, createdAt: Date.now() } as Task; portal.tasks[t.id] = t; return { task: t }; }
     const t = portal.tasks[id];
     if (!t) throw new m.HostError(404, { code: "not_found", message: "gone" } as never);
     if (more) { t.commentCount++; return {}; }
     if (method === "PATCH") { const b = portal.before; portal.before = null; b?.(); }
-    const { base, ...body } = sent ?? {}, was = (base as { labels?: unknown } | undefined)?.labels;
-    if (was && JSON.stringify(was) !== JSON.stringify(t.labels ?? [])) throw new m.HostError(409, { code: "conflict", message: "A teammate changed labels." } as never);
+    const { base, ...body } = sent ?? {};
+    for (const [k, was] of Object.entries(base ?? {})) if (k in body && JSON.stringify(was) !== JSON.stringify(t[k] ?? (k === "labels" ? [] : null))) throw new m.HostError(409, { code: "conflict", message: `A teammate changed ${k}.`, detail: { reason: "field_conflict", field: k } } as never);
     if (method === "PATCH") Object.assign(t, body, { updatedAt: ++portal.seq });
     if (method === "DELETE") { delete portal.tasks[id]; return {}; }
     return { task: structuredClone(t), standing: { done: t.column === "done", columnName: NAMES[t.column] ?? t.column } };
@@ -284,6 +285,12 @@ describe("when a step does not go through", () => {
 });
 
 describe("labels", () => {
+  it("leaves a task with whoever a teammate gives it to between the look and the write", async () => {
+    rule("g", { when: { on: "moved", column: REVIEW }, does: [{ do: "give", to: PRIYA }] }); task("t2");
+    portal.before = () => { (portal.tasks.t2 as Task).assignee = "user:u_zoe"; };
+    await move("t2", "review");
+    expect([portal.tasks.t2?.assignee, did()[0]]).toEqual(["user:u_zoe", ["Not given to Priya: somebody else passed it on meanwhile"]]);
+  });
   it("runs only for a task that has the label, and adds one beside those it has", async () => {
     rule("r", { when: { on: "moved", column: REVIEW, label: "Design" }, does: [{ do: "label", label: "Look" }] }); task("t1", { labels: ["web"] }); task("t2", { labels: ["design", "web"] });
     await move("t1", "review");
@@ -299,6 +306,66 @@ describe("labels", () => {
     portal.before = () => { (portal.tasks.t1 as Task).labels = ["web", "urgent"]; };
     await move("t1", "review");
     expect([portal.tasks.t1?.labels, did()]).toEqual([["web", "urgent", "Look"], [["Added the label Look"]]]);
+  });
+});
+
+describe("when a whole set of tasks is finished", () => {
+  const LAUNCH = { id: "m1", name: "Launch" }, looks = () => Object.values(portal.rooms).flatMap((r) => Object.entries(r)).filter(([id]) => id.startsWith("look:"));
+  it("runs with the last one, once for the same tasks, and is about the set", async () => {
+    rule("r", { when: { on: "all", milestone: LAUNCH }, does: [{ do: "task", title: "Thank everybody for", to: "none" }] });
+    for (const id of ["t1", "t2"]) task(id, { milestoneId: "m1" });
+    task("t3");
+    await move("t1", "done");
+    expect(runs()).toEqual([]);
+    await move("t2", "done");
+    expect(did()).toEqual([["Added the task “Thank everybody for: Launch”"]]);
+    expect(runs()[0]).toMatchObject({ item: { key: "t2" } });
+    await move("t2", "todo");
+    await wait(20 * 60_000);
+    await move("t2", "done");
+    expect(runs()).toHaveLength(1);
+    // Another one in it is another set.
+    task("t4", { milestoneId: "m1" });
+    await move("t4", "done");
+    expect(runs()).toHaveLength(2);
+  });
+  it("does nothing for a task outside it", async () => {
+    rule("r", { when: { on: "all", label: "Design" }, does: [{ do: "look" }] });
+    task("t1", { labels: ["Design"], column: "done" }); task("t2", { labels: ["Web"] });
+    await move("t2", "done");
+    expect(runs()).toEqual([]);
+  });
+  it("starts a look back that says a rule did, and takes it back while nobody has written", async () => {
+    rule("r", { when: { on: "all", label: "Design" }, does: [{ do: "look" }] });
+    task("t1", { labels: ["design"] });
+    await move("t1", "done");
+    expect(did()).toEqual([["Started a look back on “Design”"]]);
+    const [[id, e] = []] = looks();
+    expect(e?.value).toMatchObject({ about: "Design", via: "Team rule", name: "Ben" });
+    expect(id).toBeTruthy();
+    const [run] = runs();
+    if (!run) throw new Error("no run");
+    await undoRun(activeTeamScope.value as never, run);
+    expect([looks(), runs()[0]?.state]).toEqual([[], "undone"]);
+  });
+  it("starts none while three are open, and says so", async () => {
+    rule("r", { when: { on: "done" }, does: [{ do: "look" }] });
+    for (const id of ["t1", "t2", "t3", "t4"]) { task(id); await move(id, "done"); }
+    expect(did().flat().filter((w) => w.startsWith("Started"))).toHaveLength(3);
+    expect(did().flat().find((w) => w.startsWith("No look back was started: "))).toBeTruthy();
+  });
+});
+
+describe("a day for a task", () => {
+  it("is given to one that has none, and taken away again while it is still that day", async () => {
+    rule("r", { when: { on: "moved", column: REVIEW }, does: [{ do: "due", days: 2 }] });
+    task("t1"); task("t2", { due: "2027-03-20" }); task("t3");
+    for (const id of ["t1", "t2", "t3"]) await move(id, "review");
+    expect(did()).toHaveLength(2);
+    expect([portal.tasks.t1?.due, portal.tasks.t2?.due]).toEqual(["2027-03-03", "2027-03-20"]);
+    (portal.tasks.t3 as Task).due = "2027-03-09";
+    for (const r of runs()) await undoRun(activeTeamScope.value as never, r);
+    expect([portal.tasks.t1?.due, portal.tasks.t3?.due]).toEqual([null, "2027-03-09"]);
   });
 });
 
@@ -399,6 +466,15 @@ describe("taking it back", () => {
     portal.refuse = {};
     expect(await undoRun(activeTeamScope.value as never, runs()[0] as never)).toBe("What the rule did is taken back");
     expect([portal.tasks.t1?.assignee, runs()[0]?.state]).toEqual([null, "undone"]);
+  });
+  it("does not give back what a teammate passes on in that moment, and does not say it was taken back", async () => {
+    rule("r", { when: { on: "moved", column: REVIEW }, does: [{ do: "give", to: PRIYA }] }); task("t1");
+    await move("t1", "review");
+    portal.before = () => { (portal.tasks.t1 as Task).assignee = "user:u_zoe"; };
+    await undo();
+    expect(portal.tasks.t1?.assignee).toBe("user:u_zoe");
+    expect(toasts.value.at(-1)?.text).toBe("Nothing was taken back: somebody has changed it since");
+    expect(runs().map((r) => [r.state, undoable(r)])).toEqual([["done", false]]);
   });
   it("leaves what somebody has worked on since", async () => {
     rule("r", ALL); task("t1");

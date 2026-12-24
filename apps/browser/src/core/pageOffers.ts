@@ -9,6 +9,8 @@
 // Cookbook reads a recipe from its headings, People a card from its lines, Trips a place from "Venue:" and "Address:".
 import { sourceUrl } from "@mini/sdk";
 import type { IntentDataMap } from "@mini/types";
+import type { PageBill } from "../shop/core/bill";
+import { moneyText } from "./compareValues";
 import { cellText, type PageTable } from "./pageTables";
 
 export const OFFER_LIMITS = { events: 20, contacts: 12, places: 12, recipes: 5, tables: 20, title: 160, line: 300, about: 1500, ingredients: 100, steps: 60, step: 1000 } as const;
@@ -29,8 +31,10 @@ export interface RecipeOffer extends Named { kind: "recipe"; serves?: number; ma
 /** `site`: the page's own address for them, when it is on the web. */
 export interface ContactOffer extends Named { kind: "contact"; name?: string; role?: string; company?: string; emails: string[]; phones: string[]; address?: string; site?: string; business: boolean }
 export interface PlaceOffer extends Named { kind: "place"; name?: string; sort: "stay" | "sight" | "venue"; address: string; phone?: string }
+/** A subscription or a bill, as shop/core/bill.ts read it. Its title is the service. */
+export interface BillOffer extends Named { kind: "bill"; bill: PageBill }
 export interface TableOffer extends Named { kind: "table"; table: PageTable }
-export type Offer = EventOffer | RecipeOffer | ContactOffer | PlaceOffer | TableOffer;
+export type Offer = EventOffer | RecipeOffer | ContactOffer | PlaceOffer | BillOffer | TableOffer;
 export type OfferKind = Offer["kind"];
 /** The page they were read from. `url` is fit to hand on: no session, sign-in or campaign field. */
 export interface OfferPage { url: string; title: string }
@@ -234,7 +238,7 @@ function corrected(c: ContactOffer, shown: readonly ContactOffer[]): ContactOffe
 const STATUS = (v: unknown): EventOffer["status"] => { const s = all(v).map(String).join(" "); return /EventCancelled/i.test(s) ? "cancelled" : /EventPostponed/i.test(s) ? "postponed" : undefined; };
 
 /** What a page answered, as things to hand on: checked, best first, each once. Null when it is no answer. */
-export function readOffers(raw: unknown, tables: readonly PageTable[], now: number): (PageOffers & { url: string }) | null {
+export function readOffers(raw: unknown, tables: readonly PageTable[], now: number, bill: PageBill | null = null): (PageOffers & { url: string }) | null {
   const r = rec(raw);
   if (r?.v !== 1 || r.failed === true || typeof r.url !== "string") return null;
   const url = r.url.slice(0, 8192), page: OfferPage = { url: sourceUrl(url) ?? "", title: line(r.title, 200) }, h1 = line(r.h1, OFFER_LIMITS.title), site = line(r.site, 120);
@@ -293,7 +297,7 @@ export function readOffers(raw: unknown, tables: readonly PageTable[], now: numb
     places.push({ kind: "place", title: a.name || a.address, sort: "venue", address: a.address, ...(a.name ? { name: a.name, seen: true as const } : {}) });
   }
 
-  const T = OFFER_LIMITS, offers: Offer[] = [...recipes.slice(0, T.recipes), ...sorted.slice(0, T.events), ...contacts.slice(0, T.contacts), ...places.slice(0, T.places), ...tables.slice(0, T.tables).map((table): TableOffer => ({ kind: "table", title: table.name, table }))];
+  const T = OFFER_LIMITS, offers: Offer[] = [...recipes.slice(0, T.recipes), ...sorted.slice(0, T.events), ...(bill ? [{ kind: "bill" as const, title: line(bill.title, 120) || page.title || host, bill }] : []), ...contacts.slice(0, T.contacts), ...places.slice(0, T.places), ...tables.slice(0, T.tables).map((table): TableOffer => ({ kind: "table", title: table.name, table }))];
   return { url, page, offers, more: Math.max(0, sorted.length - T.events) };
 }
 
@@ -314,6 +318,21 @@ export function whenLine(e: Pick<EventOffer, "start" | "end">, now: number, loca
   return `${from} to ${timed(e.end) ? (b === a ? time(e.end) : `${b}, ${time(e.end)}`) : b}`;
 }
 
+const PERIOD = (p: { every: number; unit: string }): string => (p.every === 1 ? `every ${p.unit}` : `every ${p.every} ${p.unit}s`);
+const paid = (p: { amount: number; currency: string; guessed?: true }): string => {
+  let digits = 2;
+  try { digits = new Intl.NumberFormat("en", { style: "currency", currency: p.currency }).resolvedOptions().maximumFractionDigits ?? 2; } catch { /* not a currency here */ }
+  return moneyText(p.amount / 10 ** digits, p.currency);
+};
+/** What a bill's row says: one price in full, or how many there are to choose from in Bills. */
+function billLines({ prices, due, next, said, trial }: PageBill, now: number, locale?: string): string[] {
+  const [first] = prices, when = next ? whenLine({ start: next }, now, locale).replace(/, no time given$/, "") : said ?? "";
+  return [
+    first ? (prices.length === 1 ? `${paid(first)} ${PERIOD(first)}` : `${prices.length} prices on this page. You choose yours in Bills.`) : due ? `${paid(due)} to pay` : "",
+    trial && "until" in trial ? `Free trial until ${when}` : when && (due ? `Due ${when}` : `Next payment ${when}`),
+  ].filter((x): x is string => !!x);
+}
+
 /** The lines under a row's name. */
 export function detailLines(o: Offer, now: number, locale?: string): string[] {
   switch (o.kind) {
@@ -321,6 +340,7 @@ export function detailLines(o: Offer, now: number, locale?: string): string[] {
     case "recipe": return [[o.serves ? plural(o.serves, "serving") : o.makes ? `Makes ${o.makes}` : "", o.minutes ? long(o.minutes) : "", o.ingredients.length ? plural(o.ingredients.length, "ingredient") : ""].filter(Boolean).join(", ")].filter(Boolean);
     case "contact": return [[o.role, o.company].filter(Boolean).join(", "), [...o.emails, ...o.phones].filter((x) => x !== o.title).join(", "), o.address ?? ""].filter(Boolean);
     case "place": return o.name ? [o.address, ...(o.phone ? [o.phone] : [])] : o.phone ? [o.phone] : [];
+    case "bill": return billLines(o.bill, now, locale);
     case "table": return [`${plural(o.table.columns.length, "column")}, ${plural(o.table.rows.length, "row")}${o.table.cut.rows || o.table.cut.cols ? ", cut to what Mini reads at once" : ""}`];
   }
 }
@@ -341,6 +361,7 @@ export function offerText(o: Exclude<Offer, TableOffer>, page: OfferPage, now: n
       ...(o.makes || o.about ? ["", "Notes", ...(o.makes ? [`Makes ${o.makes}`] : []), ...(o.about ? [o.about] : [])] : []),
     ].join("\n");
     case "contact": return [o.name, o.role, o.company, ...o.emails, ...o.phones.map((p) => `Phone: ${p}`), o.address && `Address: ${o.address}`, o.site ?? page.url].filter(Boolean).join("\n");
+    case "bill": return [o.title, ...(o.bill.prices.length > 1 ? o.bill.prices.map((p) => `${p.plan ? `${p.plan}: ` : ""}${paid(p)} ${PERIOD(p)}`) : billLines(o.bill, now, locale).slice(0, 1)), ...billLines(o.bill, now, locale).slice(1), page.url].filter(Boolean).join("\n");
     case "place": return [o.name && `${{ stay: "Accommodation", sight: "Attraction", venue: "Venue" }[o.sort]}: ${o.name}`, `Address: ${o.address}`, o.phone && `Phone: ${o.phone}`, page.url].filter(Boolean).join("\n");
   }
 }
@@ -357,6 +378,8 @@ export function cutBytes(s: string, max: number): string {
 }
 export type OfferSend =
   | { intent: "create.event"; data: IntentDataMap["create.event"] }
+  /** What the bill's reader said, and the page (CONTRACT § 3.8). Bills opens its form with it. */
+  | { intent: "create.bill"; data: PageBill & { url: string } }
   /** `url` and `app` say where the text is from: Cookbook and Notes read them. */
   | { intent: "share.text"; data: IntentDataMap["share.text"] & { url: string; app: string } }
 
@@ -373,6 +396,7 @@ export function sendOf(o: Offer, page: OfferPage, now: number, as: "own" | "plac
     const notes = [o.status === "postponed" ? "The page says this was postponed." : "", o.where ? `Where: ${o.where}` : "", o.about ?? "", `From: ${page.title ? `${page.title}, ` : ""}${page.url}`].filter(Boolean).join("\n\n");
     return { intent: "create.event", data: { title: cutBytes(o.title, 500), notes: cutBytes(notes, 20_000), ...(o.start !== undefined ? { start: o.start } : {}), ...(o.end !== undefined ? { end: o.end } : {}), url: page.url, ...back(page, o) } };
   }
+  if (o.kind === "bill") return { intent: "create.bill", data: { ...o.bill, title: cutBytes(o.title, 500), url: page.url } };
   const it = as === "place" && o.kind === "contact" && o.address ? { kind: "place" as const, title: o.title, sort: "venue" as const, address: o.address, ...(o.name ? { name: o.name } : {}), ...(o.phones[0] ? { phone: o.phones[0] } : {}) } : o;
   return { intent: "share.text", data: { text: offerText(it, page, now), title: cutBytes(o.title, 500), url: page.url, app: "Browser", ...back(page, o) } };
 }
