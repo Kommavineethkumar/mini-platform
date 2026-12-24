@@ -1,10 +1,9 @@
 // One group: its costs by day, and beside them (behind a tab in a narrow pane) who pays whom and each one's balance.
-import { Button, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, LinkButton, Popover, RollingTally, Segmented, SETTLE_SM, Skeleton, useKeepFocus, useListMotion, useSettle } from "@mini/kit";
+import { Button, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, LinkButton, Popover, RollingTally, Segmented, SETTLE_SM, Skeleton, useKeepFocus, useListMotion, useSettle, RollingFigures } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import type { PayOut } from "./answers";
 import { EntryList } from "./EntryList";
 import { andWords } from "./group";
-import { Figures } from "./motion";
 import { CameAgain, DidItCome, IsItRight } from "./Questions";
 import { budgetIn, type Desk, type EntryOut, type GroupFull, minorOf, personCalled, sharedBy, type Sharing } from "./shared";
 import { WhoAreYou } from "./ShareDialog";
@@ -43,7 +42,7 @@ export function GroupPage({ desk, group: g, sharing, newest, onBack, onAsk, onEn
         <IconButton icon="left" label="All groups" onClick={onBack} />
         <div class="head-text">
           <h1 class="t-head" tabIndex={-1}>{g.name}</h1>
-          <p class="muted" aria-hidden="true"><Figures text={state} /></p><p class="sr-only" aria-live="polite">{state}</p>
+          <p class="muted" aria-hidden="true"><RollingFigures text={state} /></p><p class="sr-only" aria-live="polite">{state}</p>
           {g.shared && <p class="muted shared"><Icon name="users" size={13} /><span>{sharedLine(g.shared, fixed, !!sharing?.offline)}</span></p>}
         </div>
         <div class="head-acts">
@@ -133,7 +132,7 @@ function Balances({ desk, group: g, onExplain, onBudget }: { desk: Desk; group: 
         {g.people.map((p) => (
           <li key={p.id}>
             <button type="button" class="balance" title="See how it adds up" aria-haspopup="dialog" onClick={() => onExplain(p.name)}>
-              <span class="balance-text"><b>{p.me ? "You" : p.name}</b> <Figures text={stateWords(minorOf(p.balance, g.currency), p.me, g.currency, desk.say)} /></span>
+              <span class="balance-text"><b>{p.me ? "You" : p.name}</b> <RollingFigures text={stateWords(minorOf(p.balance, g.currency), p.me, g.currency, desk.say)} /></span>
               {/* The same as the words: to the right gets back, to the left owes. */}
               <span class="scale" aria-hidden="true"><span style={{ "--part": Math.abs(p.balance) / most }} data-side={p.balance > 0 ? "back" : p.balance < 0 ? "owes" : "even"} /></span>
               <Icon name="right" size={12} />
@@ -142,7 +141,7 @@ function Balances({ desk, group: g, onExplain, onBudget }: { desk: Desk; group: 
         ))}
       </ul>
       {g.budget && g.costs > 0 && <span class="budget" aria-hidden="true"><span style={{ "--part": Math.min(1, g.total / g.budget.amount) }} data-over={g.budget.left < 0 ? "" : undefined} /></span>}
-      {g.costs > 0 && <p class="all muted"><Figures text={`${g.budget ? budgetIn(g, desk.say) : `${say(minorOf(g.total, g.currency))} spent in all`}.${me ? ` Your share is ${say(mine)}.` : ""}`} /></p>}
+      {g.costs > 0 && <p class="all muted"><RollingFigures text={`${g.budget ? budgetIn(g, desk.say) : `${say(minorOf(g.total, g.currency))} spent in all`}.${me ? ` Your share is ${say(mine)}.` : ""}`} /></p>}
       {g.budget && g.costs > 0 && onBudget && <p class="by"><LinkButton haspopup="dialog" onClick={onBudget}>Change the budget</LinkButton></p>}
     </section>
   );
