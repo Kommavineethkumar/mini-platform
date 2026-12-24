@@ -1,6 +1,7 @@
 // The Admin overview's two summary rows (PTL-24): what waits for an approver and how long the oldest has waited, and the
 // server's health in one line. Pure, from records the Overview already reads (`agent-requests?status=pending`,
 // `listings/pending`) and, for a server operator, the existing `GET /admin/health` report.
+import { healthWords } from "./adminWords";
 import type { HealthReport } from "./portal";
 import type { AgentRequest, Listing } from "./types";
 
@@ -29,7 +30,8 @@ export function waitingRow(agent: readonly Pick<AgentRequest, "createdAt">[], li
 
 export interface HealthRow { healthy: boolean; title: string; line: string; pill: string }
 
-/** The server's components in one row: "Provider, Backups and Database · All reporting · Healthy", or which need attention. */
+/** The server's components in one row: "Provider, Backups and Database · All reporting · Healthy", or "Server health" and
+ *  which of them need attention: a list that names the working ones too reads as if all of them had failed. */
 export function healthRow(report: Pick<HealthReport, "overall" | "components">): HealthRow | null {
   const parts = Array.isArray(report?.components) ? report.components : [];
   if (parts.length === 0) return null;
@@ -37,6 +39,6 @@ export function healthRow(report: Pick<HealthReport, "overall" | "components">):
   const title = labels.length === 1 ? String(labels[0]) : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
   const bad = parts.filter((c) => c.status !== "healthy");
   if (report.overall === "healthy" && bad.length === 0) return { healthy: true, title, line: "All reporting", pill: "Healthy" };
-  const named = bad.map((c) => `${c.label || c.id} ${c.status}`);
-  return { healthy: false, title, line: bad.length ? named.join(" · ") : "The server reports something needs attention", pill: "Needs attention" };
+  const named = bad.map((c) => `${c.label || c.id}: ${healthWords(c.status).toLowerCase()}`);
+  return { healthy: false, title: "Server health", line: bad.length ? named.join(" · ") : "The server reports something needs attention", pill: "Needs attention" };
 }
