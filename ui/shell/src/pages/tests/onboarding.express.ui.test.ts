@@ -88,7 +88,7 @@ describe("Welcome and the opening steps", () => {
     auditAria();
   });
 
-  it("moves between the cards with the arrow keys, and Enter or a click opens the chosen one in place", async () => {
+  it("moves between the cards with the arrow keys, and the chosen one is open in place, so Tab reaches its button", async () => {
     mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
     const radio = (v: string) => need<HTMLButtonElement>(`[data-path="${v}"] [role="radio"]`);
@@ -98,10 +98,9 @@ describe("Welcome and the opening steps", () => {
     expect(radio("me").getAttribute("aria-checked")).toBe("false");
     expect([radio("me"), radio("org"), radio("portal")].map((r) => r.tabIndex)).toEqual([-1, 0, -1]);
     expect(document.activeElement).toBe(radio("org"));
-    // Moving does not open: For me's buttons are gone, and Join has none yet.
+    // For me's buttons are gone and Join has its own: a choice with nothing to press after it is a dead end for the keyboard.
     expect(button("Quick start")).toBeUndefined();
-    expect(document.querySelector("[data-onb-path-open]")).toBeNull();
-    await key(radio("org"), "Enter");
+    expect(document.querySelector('[data-path="org"] [data-onb-continue="org"]')).not.toBeNull();
     expect(document.querySelector("[data-onb-path-open]")?.getAttribute("data-onb-path-open")).toBe("org");
     expect(need('[data-path="org"]').textContent).toContain("You see what your organisation manages");
     expect(radio("org").getAttribute("aria-describedby")).toBe("onb-path-org");
@@ -112,8 +111,6 @@ describe("Welcome and the opening steps", () => {
     expect(document.querySelector("[data-onb-path-open]")?.getAttribute("data-onb-path-open")).toBe("portal");
     await key(radio("portal"), "Home");
     expect(radio("me").getAttribute("aria-checked")).toBe("true");
-    expect(button("Quick start")).toBeUndefined(); // one card is open at a time: Team portal was the last one opened
-    await key(radio("me"), " ");
     expect(button("Quick start")).toBeTruthy();
     auditAria();
   });
@@ -568,7 +565,7 @@ describe("Team portal: 1-click launcher", () => {
     expect(text()).toContain("Use your portal’s HTTPS address");
     expect(register).not.toHaveBeenCalled();
     await click(button("Back"));
-    expect(button("Team server")?.getAttribute("aria-selected")).toBe("true");
+    expect(button("Team server")?.getAttribute("aria-checked")).toBe("true");
     expect(start).not.toHaveBeenCalled();
   });
 

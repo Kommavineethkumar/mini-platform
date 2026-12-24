@@ -9,8 +9,8 @@
 import "./onboarding.css";
 import "./stage.css";
 import { LeadTile } from "../../frame/LeadTile";
-import { type ComponentChildren, Fragment, isValidElement, toChildArray } from "preact";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
+import { type ComponentChildren, createContext, Fragment, isValidElement, toChildArray } from "preact";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
 import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, StatePanel, Stepper, Tile, useScrollEdges } from "@mini/kit";
 import { goalMissing, type AccountNode, type CatalogEntry, type StartGoal } from "@mini/types";
 import { api, type DataProtectionStatus, type DetectedState, type DetectedView, type EnvProvider, type InstallReview, type ProviderDiscovery } from "../../api/client";
@@ -247,6 +247,7 @@ export function OnboardingPage(props: PageProps) {
         {labBackdrop.value && step !== "welcome" && <div class="onb-progress" aria-hidden="true"><i style={{ transform: `scaleX(${step === "done" ? 1 : Math.min(1, Math.max(0.04, (info.index - 1) / Math.max(1, info.total - 1)))})` }} /></div>}
         <div class={`card onb-card${wide && stepsOf(start, step, express, without) ? " has-rail" : ""}`}>
           <OnboardingStepper start={start} step={step} express={express} wide={wide} without={without} />
+          <SayHeading.Provider value={setAnnounce}>
           <fieldset key={step} ref={stepRef} tabIndex={-1} class={`onb-step ${dir.current > 0 ? "fwd" : "back"}`} aria-label={label}>
             {step === "welcome" && <Welcome {...ctx} next={() => begin()} onPath={begin} onQuick={quickStart} onLook={setLooking} catalog={cat.data} installed={installedIds} onFifteen={keepFifteen} />}
             {step === "workspace" && <Workspace {...ctx} name={name} onName={setName} />}
@@ -259,6 +260,7 @@ export function OnboardingPage(props: PageProps) {
             {step === "portal" && <PortalHelp {...ctx} initialLocation={portal?.initialPortal === "" ? "server" : "local"} onConnect={(initialPortal, setupCode, login) => { setPortal((prev) => ({ initialPortal, setupCode, ...(login ?? (prev && prev.initialPortal === initialPortal ? { email: prev.email, password: prev.password } : undefined)) })); next(); }} />}
             {step === "done" && <Done {...ctx} picked={picked} express={express} onRows={setRows} onCheer={setCheer} onGoal={setGoal} modelNote={quickNote} modelsLooked={modelsLooked} />}
           </fieldset>
+          </SayHeading.Provider>
           <div class="sr-only" role="status" data-onb-announce>{announce}</div>
         </div>
         {!labBackdrop.value && <Preview view={inHand ? "goal" : previewView(step, step === "welcome" ? looking : start, installing)} goal={inHand} name={naming ? name : tree?.local.find((w) => w.id === tree.active.workspace)?.name ?? name} apps={drawn} />}
@@ -315,10 +317,15 @@ function inReadingOrder(right: ComponentChildren): ComponentChildren {
   return toChildArray((right.props as { children?: ComponentChildren }).children).reverse();
 }
 
+/** Reads a step's heading out. A step can change its heading while it shows (the last one, once it knows the goals). */
+const SayHeading = createContext<(title: string) => void>(() => {});
+
 function Frame({ title, sub, children, left, right }: { title: string; sub?: string; children?: any; left?: any; right?: any }) {
   // A step taller than the window scrolls inside it: the cut edge fades (kit .mini-scroll-fade), and the buttons stay in view.
   const body = useRef<HTMLDivElement>(null);
   useScrollEdges(body);
+  const say = useContext(SayHeading);
+  useEffect(() => say(title), [title]);
   return (
     <>
       <div class="onb-head">
@@ -338,21 +345,19 @@ export const SwapIcon = ({ k, name, size = 13 }: { k: string; name: string; size
 
 // ------------------------------------------------------------------ welcome: three paths as cards (flow ONB-02)
 // For me is the large lead card and starts chosen and open, so Quick start stays one press away. The cards are one radio
-// group: the arrow keys (and Home, End) move the choice, Enter, Space or a click opens the chosen card in place with its
-// short detail and its buttons, and Enter on an open card runs its first button.
+// group: the arrow keys (and Home, End), Space or a click choose a card. The chosen one opens in place with its short detail and
+// its buttons, so Tab goes from the choice to what it does, and Enter on it runs its first button.
 function Welcome(c: Ctx & { onPath: (s: Start) => void; onLook?: (s: Start) => void; onQuick: () => Promise<void>; catalog?: CatalogEntry[]; installed?: string[]; onFifteen?: (answers: FifteenAnswers, undone: ChoiceId[], startedAt: number) => void }) {
   const [busy, setBusy] = useState(false);
   const [sel, setSel] = useState<Start>(c.start);
-  const [open, setOpen] = useState<Start>(c.start);
   useEffect(() => { c.onLook?.(sel); }, [sel]); // the picture beside the choices follows the one in hand
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const quick = async () => { if (busy) return; setBusy(true); try { await c.onQuick(); } finally { setBusy(false); } };
   const primary = (v: Start) => { if (busy) return; if (v === "me") void quick(); else c.onPath(v); };
-  const choose = (v: Start) => { setSel(v); setOpen(v); };
   const onKey = (e: KeyboardEvent, i: number, v: Start) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      if (open === v && sel === v && e.key === "Enter") primary(v); else choose(v);
+      if (sel === v && e.key === "Enter") primary(v); else setSel(v);
       return;
     }
     const n = moveChoice(e.key, i, WELCOME_PATHS.length);
@@ -368,17 +373,17 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onLook?: (s: Start) => v
       <p class="muted onb-desc onb-lede">A calm browser, an agent that asks first, and apps that work together. <span class="onb-ask">How do you want to use it?</span></p>
       <div class="onb-bento" role="radiogroup" aria-label="How do you want to use Mini" data-onb-paths>
         {WELCOME_PATHS.map((p, i) => {
-          const on = sel === p.v, shown = on && open === p.v;
+          const on = sel === p.v;
           return (
-            <div class={`onb-mode-card onb-path${on ? " on" : ""}${p.lead ? " lead" : ""}${shown ? " open" : ""}`} data-path={p.v}>
+            <div class={`onb-mode-card onb-path${on ? " on" : ""}${p.lead ? " lead" : ""}${on ? " open" : ""}`} data-path={p.v}>
               {/* biome-ignore lint/a11y/useSemanticElements: a roving-tabindex radio card whose detail opens in place below it, per the ARIA radio group pattern */}
               <button type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} class="onb-mode-hit onb-press" ref={(el) => { refs.current[i] = el; }}
-                aria-describedby={shown ? `onb-path-${p.v}` : undefined} onClick={() => choose(p.v)} onKeyDown={(e) => onKey(e as unknown as KeyboardEvent, i, p.v)}>
+                aria-describedby={on ? `onb-path-${p.v}` : undefined} onClick={() => setSel(p.v)} onKeyDown={(e) => onKey(e as unknown as KeyboardEvent, i, p.v)}>
                 <span class="onb-tile" aria-hidden="true"><Icon name={p.icon} size={p.lead ? 18 : 16} /></span>
                 <span class="onb-mode-tx"><b>{p.title}{p.lead && <span class="onb-lead-tag">Recommended</span>}</b><span class="muted onb-desc">{p.sub}</span></span>
                 <span class="onb-pick" aria-hidden="true"><Icon name="check" size={12} stroke={2} /></span>
               </button>
-              {shown && (
+              {on && (
                 <div class="onb-path-more" id={`onb-path-${p.v}`} data-onb-path-open={p.v}>
                   {p.v !== "me" && <p class="muted onb-desc onb-fine">{p.detail}</p>}
                   {p.v === "me" ? (
@@ -818,7 +823,7 @@ export function ModelStep(c: Ctx) {
               <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>What it may do on its own</div>
               <div class="muted onb-desc" style={{ fontSize: "var(--fs-sm)", marginTop: 1 }}>{modeInfo?.sub}</div>
             </div>
-            <Segmented<AgentMode> label="Agent mode" value={mode} onChange={setMode} items={AGENT_MODES.map((m) => ({ value: m.value, label: m.value === "ask" ? "Ask first" : m.title }))} />
+            <Segmented<AgentMode> kind="choice" label="What it may do on its own" value={mode} onChange={setMode} items={AGENT_MODES.map((m) => ({ value: m.value, label: m.value === "ask" ? "Ask first" : m.title }))} />
           </div>
           <div class="onb-note"><Icon name="lock" size={13} />Keys go to the vault. The agent never sees them, and everything it does is in Activity.</div>
         </div>
@@ -1189,7 +1194,7 @@ export function PortalHelp(c: Ctx & { initialLocation?: "local" | "server"; onCo
           <Icon name="right" size={13} />
         </Button></>}>
       <fieldset style={{ border: 0, padding: 0, margin: 0 }} disabled={act.busy}>
-        <Segmented<"local" | "server"> label="Portal location" value={location} onChange={setLocation}
+        <Segmented<"local" | "server"> kind="choice" label="Where the portal runs" value={location} onChange={setLocation}
           items={[{ value: "local", label: "This computer" }, { value: "server", label: "Team server" }]} />
       </fieldset>
       {location === "local" ? (
@@ -1418,7 +1423,7 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
   const installs = total > 0 && (
     <fieldset class="onb-list" aria-label="Starter apps">
       {busy && goals.length === 0 && progressLine}
-      <div class="sr-only" role="status" aria-live="polite">{busy ? `${settled} of ${total} apps ready` : ready === total ? `${total} apps set up` : `${ready} of ${total} apps set up`}</div>
+      <div class="sr-only" role="status" aria-live="polite">{busy ? "Adding your starter apps" : ready === total ? `${total} apps set up` : `${ready} of ${total} apps set up`}</div>
       <div class="onb-rows">
         {sortFirstParty((cat.data ?? []).filter((e) => rows[e.packageId])).map((e) => {
           const st = rows[e.packageId]!;
