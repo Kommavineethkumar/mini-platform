@@ -460,7 +460,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .pane-bar .grow { flex: 1; }
 .ed .pane-bar .what { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ed .pane-bar .what:empty { display: none; }
-/* No room beside the switch: what is compared gets a line of its own instead of three letters. */
+/* No room beside the switch: what is compared gets a line of its own instead of three letters. The Diff view's switch is long, so
+   it asks for its own room and not for the window's. */
+.ed .diff-bar { flex-wrap: wrap; }
 @media (max-width: 560px) { .ed .pane-bar { flex-wrap: wrap; } .ed .pane-bar .what { order: 1; flex: 1 0 100%; } }
 .ed .pane-bar .num { flex: none; font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); }
 .ed .pane-bar .add { color: var(--ok-ink); }
@@ -636,6 +638,30 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed.compact .status:has(.ed-problems-count) :is(.sb.pick, .sb.lines) { display: none; }
 .ed.compact .status:has(.ed-problems-count) .sb { white-space: nowrap; }
 @media (forced-colors: active) { .ed .cm-problem { text-decoration-color: Highlight; } }
+
+/* Errors from your last run, in the code (Labs, runerrors/): a wavy line at the place, a dot beside the line number, one item in the bar and its list. */
+.ed .cm-lastrun-mark { text-decoration: underline wavy var(--danger); text-decoration-thickness: var(--bw); text-underline-offset: 3px; text-decoration-skip-ink: none; }
+.ed .cm-lastrun-mark.cm-lastrun-warning { text-decoration-color: var(--warn); }
+.ed .cm-lineNumbers .cm-gutterElement.cm-lastrun-error { position: relative; color: var(--danger-ink); }
+.ed .cm-lineNumbers .cm-gutterElement.cm-lastrun-error::before { content: ""; position: absolute; left: var(--sp-05); top: 50%; width: var(--sp-15); height: var(--sp-15); margin-top: calc(var(--sp-15) / -2); border-radius: var(--r-round); background: var(--danger); }
+.ed .cm-lineNumbers .cm-gutterElement.cm-lastrun-warning { color: var(--warn-ink); }
+.ed .cm-lineNumbers .cm-gutterElement.cm-lastrun-warning::before { background: var(--warn); }
+.ed .cm-editor:has(.cm-lastrun-mark) .cm-gutters { background: var(--ed-surface, var(--ground)); }
+.ed .ed-problem p.ed-lastrun-from { margin-top: var(--sp-05); color: var(--muted); font-size: var(--fs-meta); }
+.ed .ed-lastrun { display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }
+.ed .ed-lastrun button { display: inline-flex; align-items: center; gap: var(--sp-1); border: 0; padding: 0; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
+.ed .ed-lastrun .ed-lastrun-more { padding: 0 var(--sp-05); }
+.ed .ed-lastrun[data-tone="danger"] { color: var(--danger-ink); }
+.ed .ed-lastrun[data-tone="ok"] { color: var(--ok-ink); }
+.ed .ed-lastrun .ed-lastrun-next:hover { text-decoration: underline; }
+.ed .ed-lastrun button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
+.ed-lastrun-head { padding: var(--sp-15) var(--sp-2) var(--sp-05); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); color: var(--ink); }
+.ed-lastrun-file { padding: var(--sp-15) var(--sp-2) var(--sp-05); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; font-size: var(--fs-meta); color: var(--muted); }
+.ed-lastrun-note { margin: 0; padding: var(--sp-05) var(--sp-2) var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
+/* A narrow pane keeps this whole and lets go of what is said elsewhere. */
+.ed.compact .status:has(.ed-lastrun) :is(.sb.lang, .sb.lines) { display: none; }
+.ed.compact .status:has(.ed-lastrun) .sb { white-space: nowrap; }
+@media (forced-colors: active) { .ed .cm-lastrun-mark { text-decoration-color: Highlight; } .ed .cm-lineNumbers .cm-gutterElement.cm-lastrun-error::before { background: Highlight; } }
 /* Lines you can work with (Labs, lines/): the commands, and how the first lines would read beside them. */
 .ed .qo.lines { width: min(620px, calc(100% - 24px)); }
 .ed .lines-t { color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
@@ -678,6 +704,16 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .gitc .gitc-ask { margin-left: auto; }
 .ed .gitc-gone { display: flex; flex-direction: column; min-height: calc(120px * var(--text-scale)); overflow: auto; }
 .ed-was-next { margin-right: auto; min-width: 0; }
+
+.ed .gitc .gitc-head { padding: var(--sp-2) var(--sp-25) var(--sp-05); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.ed .gitc .gitc-fold .n { font-weight: var(--fw-medium); }
+.ed .gitc .gitc-tick { flex: none; display: inline-flex; color: var(--ok-ink); }
+.ed .gitc .gitc-done { margin-left: var(--sp-25); }
+.ed .gitc .gitc-ask + .gitc-ask { margin-left: 0; }
+.ed .gitc .ver .n { flex: 0 1 auto; font-weight: var(--fw-medium); }
+.ed .gitc .ver .d { flex: 1 100000 0; }
+.ed .gitc .ver :is(.when, .short) { flex: none; font-variant-numeric: tabular-nums; }
+.ed .gitc .ver .short { font-family: var(--mono); }
 
 /* Recent files on the welcome screen: a quiet list under the one primary action */
 .ed .welcome-recent { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-05); width: 100%; margin-top: var(--sp-3); text-align: left; }
