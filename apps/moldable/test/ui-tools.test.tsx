@@ -108,7 +108,7 @@ describe("Tools", () => {
     expect(must(t.ui.byText("button", "New view")).classList.contains("primary")).toBe(false);
     expect(must(t.ui.byText("button", "Save")).classList.contains("primary")).toBe(true);
     expect(t.ui.host.textContent).not.toContain("Priority");
-    expect(must(t.ui.q(".sf-tool-title")).getAttribute("title")).toBe("Tab order: 3");
+    expect(must(t.ui.q(".sf-tool-title")).hasAttribute("title")).toBe(false);
   });
 
   it("selects the view a navigation request names", async () => {

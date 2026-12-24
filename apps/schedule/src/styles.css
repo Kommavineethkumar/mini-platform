@@ -120,7 +120,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .month-ev .mini-icon, .schedule-app .month-ev svg { flex: none; }
 .schedule-app .month-more { padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
 .schedule-app .month-open:hover, .schedule-app .month-more:hover { background: var(--hover); } /* not var(--row, ...): --row is the row height, so that drew nothing */
-.schedule-app .month-ev:hover { filter: brightness(0.97); }
+/* A darker wash cannot be seen on a dark ground, so an event answers the pointer with a ring in its own colour. */
+@media (hover: hover) {
+  .schedule-app .month-ev:hover, .schedule-app .ev-body:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k, var(--muted)) 45%, transparent); }
+  .schedule-app button.ov-chip:hover { background: var(--hover); }
+}
 .schedule-app .month-open:focus-visible, .schedule-app .month-ev:focus-visible, .schedule-app .month-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 @media (max-width: 640px) { .schedule-app .month-ev .when { display: none; } }
 
@@ -139,7 +143,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .row-title { flex: 1; }
 /* How long the event lasts: a quiet note beside its title. */
 .schedule-app .row-len { flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-.schedule-app .row-who { flex: none; color: var(--muted); font-size: var(--fs-sm); }
+.schedule-app .row-who { flex: none; max-width: 40%; overflow-wrap: anywhere; color: var(--muted); font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- dialog (rendered inside .schedule-app) */
 .event-form { display: flex; flex-direction: column; gap: var(--sp-3); }
@@ -348,6 +352,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .schedule-app .next .card { scroll-snap-align: start; }
   .schedule-app .row-open { flex-wrap: wrap; gap: var(--sp-05) var(--sp-25); }
   .schedule-app .row-time { width: auto; }
+  /* What is on now, and the way to join it, go under the event instead of squeezing its title out. */
+  .schedule-app .row { flex-wrap: wrap; row-gap: 0; }
+  .schedule-app .row > .row-open { flex-basis: 100%; }
+  .schedule-app .row > :not(.row-open) { margin-bottom: var(--sp-15); }
+  .schedule-app .row > .row-open + * { margin-left: var(--sp-2); }
   .event-form .when-row { grid-template-columns: 1fr 1fr; }
   .event-form .when-row > :first-child { grid-column: 1 / -1; }
   /* The four kinds fit side by side by their words alone. */
@@ -388,6 +397,20 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .who-name:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .who-more { color: var(--muted); }
 @media (max-width: 420px) { .who-group { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------------------------------------------------------------- what to talk about (talk.ts) */
+.talk-list { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; }
+.talk-row { display: flex; align-items: flex-start; gap: var(--sp-1); min-width: 0; }
+.talk-point, .talk-edit { flex: 1; min-width: 0; padding: var(--sp-1) 0; overflow-wrap: anywhere; }
+.talk-point .who-more { font-size: var(--fs-sm); }
+.talk-row.done .talk-text { color: var(--muted); }
+.talk-read { display: flex; gap: var(--sp-2); margin: 0; font-size: var(--fs-body); }
+.talk-mark { flex: none; display: grid; place-items: center; width: 14px; height: 1lh; }
+.talk-mark:empty::before { content: ""; width: 4px; height: 4px; border-radius: var(--r-round); background: var(--muted); }
+.talk-edit, .talk-add { margin: 0; border: 0; }
+.talk-add { display: flex; min-width: 0; padding: 0; flex-direction: column; gap: var(--sp-2); }
+.talk-add textarea { display: block; width: 100%; box-sizing: border-box; max-height: 9lh; resize: none; field-sizing: content; }
+.talk-foot, .talk-quiet, .talk-said { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; }
 
 /* On the calendar: a question to this person in words, or an envelope where there is no room for them. */
 .schedule-app .ev-ask { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; font-size: var(--fs-micro); font-weight: var(--fw-semibold); }
