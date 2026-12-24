@@ -75,7 +75,7 @@ function fastParseHttpUrl(raw: string): ParsedUrl | null {
 
   // Pathname
   let hasPath = false;
-  let pathStart = i;
+  const pathStart = i;
   if (i < len && raw.charCodeAt(i) === 47 /* / */) {
     hasPath = true;
     let prevSlash = true;

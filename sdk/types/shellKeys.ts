@@ -50,13 +50,13 @@ export const isHyperCode = (v: unknown): v is string => typeof v === "string" &&
 export const isShellKey = (v: unknown): v is ShellKey => typeof v === "string" && (SHELL_KEYS as readonly string[]).includes(v);
 
 // Lab keys: a few of the shell's own keys belong to a lab and act on the window only while that lab is on: ⌘⇧G (Ctrl+Shift+G
-// elsewhere) for the cue sheet (`labs.cuesheet`) and ⌘⇧H (Ctrl+Shift+H) for the Commons (`labs.commons`). Like Glide's chord
-// they are not reserved: the shell says which of them it keeps right now with `shell.keys {keys}`, per frame, and only then
+// elsewhere) for the cue sheet (`labs.cuesheet`), ⌘⇧H (Ctrl+Shift+H) for the Commons (`labs.commons`) and ⌘⇧D (Ctrl+Shift+D) for
+// Zoom out to the desk (`labs.zoomout`). Like Glide's chord they are not reserved: the shell says which of them it keeps right now with `shell.keys {keys}`, per frame, and only then
 // does a frame's runtime (sdk/js/src/shellKeys.ts `installLabKeys`) forward a press of one as `shell.labkey {combo}`. With the
 // lab off, or in an app that keeps the key for itself, the frame is not told about it and the key is the app's own.
 
 /** The lab keys a frame may forward, in the shell's shortcut-table spelling. */
-export const LAB_KEYS = ["Mod+Shift+G", "Mod+Shift+H"] as const;
+export const LAB_KEYS = ["Mod+Shift+G", "Mod+Shift+H", "Mod+Shift+D"] as const;
 export type LabKey = (typeof LAB_KEYS)[number];
 export const isLabKey = (v: unknown): v is LabKey => typeof v === "string" && (LAB_KEYS as readonly string[]).includes(v);
 
@@ -69,6 +69,7 @@ export function labKeyOf(e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" |
   if (!mod || !e.shiftKey || e.altKey) return null;
   if (e.code === "KeyG") return "Mod+Shift+G";
   if (e.code === "KeyH") return "Mod+Shift+H";
+  if (e.code === "KeyD") return "Mod+Shift+D";
   return null;
 }
 
@@ -78,10 +79,10 @@ export function labKeyOf(e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" |
 // keys; a key the person moved travels as a `RunChord` (below).
 
 const DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
-/** Everywhere: Ctrl+` (the last app). Mac: Ctrl+1..9 (jump) and Ctrl+⌘N (stack). Windows and Linux: Alt+1..9, Ctrl+Shift+S and F11. Names are the registry's chord text. */
+/** Everywhere: Ctrl+` (the last app) and Ctrl+Shift+` (into the sidebar and back). Mac: Ctrl+1..9 (jump) and Ctrl+⌘N (stack). Windows and Linux: Alt+1..9, Ctrl+Shift+S and F11. Names are the registry's chord text. */
 export const RUN_KEYS = [
   ...DIGITS.map((n) => `Ctrl+${n}` as const), "Ctrl+Mod+N",
-  ...DIGITS.map((n) => `Alt+${n}` as const), "Mod+Shift+S", "F11", "Ctrl+`",
+  ...DIGITS.map((n) => `Alt+${n}` as const), "Mod+Shift+S", "F11", "Ctrl+`", "Ctrl+Shift+`",
 ] as const;
 export type RunKey = (typeof RUN_KEYS)[number];
 export const isRunKey = (v: unknown): v is RunKey => typeof v === "string" && (RUN_KEYS as readonly string[]).includes(v);
@@ -110,7 +111,7 @@ export const isRunName = (v: unknown): v is string => typeof v === "string" && v
  * Ctrl+Alt is AltGr on Windows, so a digit with Ctrl and Alt together is never a jump.
  */
 export function runKeyOf(e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">, mac: boolean): RunKey | null {
-  if (e.code === "Backquote") return e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey ? "Ctrl+`" : null;
+  if (e.code === "Backquote") return !e.ctrlKey || e.altKey || e.metaKey ? null : e.shiftKey ? "Ctrl+Shift+`" : "Ctrl+`";
   const digit = /^Digit([1-9])$/.exec(e.code)?.[1];
   if (mac) {
     if (e.altKey || e.shiftKey || !e.ctrlKey) return null;

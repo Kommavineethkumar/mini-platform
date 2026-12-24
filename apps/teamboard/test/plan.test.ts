@@ -62,6 +62,7 @@ describe("milestones", () => {
     const list = [ms("late", { dueDate: "2026-12-01" }), ms("closed", { status: "closed", dueDate: "2026-01-01" }), ms("none"), ms("soon", { dueDate: "2026-11-20" })];
     expect(orderMilestones(list).map((m) => m.id)).toEqual(["soon", "late", "none", "closed"]);
     expect(milestoneOption(ms("x", { title: "Beta", status: "closed" }), { done: 2, total: 4 })).toBe("Beta (closed) · 2/4");
+    expect(milestoneOption(ms("x", { title: "Beta" }), { done: 0, total: 0 })).toBe("Beta");
   });
 
   it("adjusts the counts right after a move into or out of the last column", () => {

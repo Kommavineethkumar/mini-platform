@@ -36,9 +36,10 @@ describe("bridge message validation", () => {
     expect(ok({ mini: 1, type: "shell.run", key: 3 })).toBeNull();
     expect(ok({ mini: 1, type: "shell.run" })).toBeNull();
   });
-  it("accepts a forwarded lab key only by its name (the cue sheet's and the Commons' keys)", () => {
+  it("accepts a forwarded lab key only by its name (the cue sheet's, the Commons' and the desk's keys)", () => {
     expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+Shift+G" })).toEqual({ type: "shell.labkey", combo: "Mod+Shift+G" });
     expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+Shift+H", key: "h", code: "KeyH" })).toEqual({ type: "shell.labkey", combo: "Mod+Shift+H" });
+    expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+Shift+D" })).toEqual({ type: "shell.labkey", combo: "Mod+Shift+D" });
     // A reserved combo is not a lab key, and a lab key is not a reserved combo.
     expect(ok({ mini: 1, type: "shell.labkey", combo: "Mod+K" })).toBeNull();
     expect(ok({ mini: 1, type: "shell.key", combo: "Mod+Shift+G" })).toBeNull();

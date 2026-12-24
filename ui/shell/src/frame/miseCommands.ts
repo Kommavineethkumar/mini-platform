@@ -20,7 +20,7 @@ export function misePaletteCommands(): Row[] {
   if (!labMise.value) return [];
   const rows: Row[] = miseProposals.value.slice(0, MISE_ROWS).map((p) => ({
     name: `${MISE_PREFIX}${p.key}`, title: p.title, sub: `${p.because} Opens ${miseApps(p.layout, appName)}.`, icon: "columns",
-    keywords: ["desk", "set the desk", "set up", "mise en place", "prepare", "arrange", "panes", "meeting", "labs", ...words(p.name)],
+    keywords: ["desk", "set the desk", "set up", "mise en place", "prepare", "arrange", "panes", "meeting", "next thing", "suggestion", "labs", ...words(p.name)],
     available: () => labMise.value,
   }));
   if (canPutBack.value) rows.push({ name: MISE_PUT_BACK, title: "Put the panes back", sub: "Undo the desk Mini set up, back to the panes you had", keywords: ["put back", "undo", "desk", "mise en place", "restore", "panes"], icon: "refresh", available: () => canPutBack.value });

@@ -8,6 +8,9 @@ Canvas and Creative; the rest of Builder is described in its code (`apps/builder
 Start asks one question, `What do you want to make?`, with one box and `Make it`. The box has the keyboard when Start opens.
 Enter makes the app; Shift+Enter starts a new line.
 
+With no model chosen, Start says so with `Choose a model`; `Make it` keeps the words in the box and makes nothing, and the notice
+goes by itself once a model is chosen. Leaving `Start from a template` without choosing comes back to Start.
+
 Under the box, `Or start from an idea` has six cards for work: Project tracker, Request desk, Team leave, Meeting follow-ups,
 Customer list and Decision log. Each says what you get, and pressing one puts a whole brief in the box: what the app keeps, its
 screens, search and filter, editing, and a widget or a reminder. Nothing is sent until the person presses `Make it`. The briefs
@@ -29,7 +32,8 @@ to use them on.
 **About this app** (More) is one sheet with what the app does, what it does in Mini and what it could do, its screens, the
 lists it keeps, and what it can use, marking what Mini asks about first. All of it is read from the app, so it cannot say
 something the package does not do. An offer such as "Show it on the Dashboard" writes the ask in the chat box; nothing is sent
-until you send it. `Check` opens the app out of sight and looks for errors, and `Download` saves a `.minipkg`. The studio's
+until you send it. `Change` beside a screen, `Add a detail` beside a list and `Add a screen` start a sentence in the chat box,
+such as "On the Report screen, ", for you to finish; words you had already typed stay above it. `Check` opens the app out of sight and looks for errors, and `Download` saves a `.minipkg`. The studio's
 Widget, Readiness, Problems and Ship panes are still there, under More, For developers.
 
 **Publish** says whether this Mini already has the app and which of the chat's versions it is, what the app will be able to do, and has one main

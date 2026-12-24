@@ -26,6 +26,8 @@ export interface Parked {
   hide: (id: string) => void;
   /** Thoughts something is being made of now, so a second press does nothing. */
   making: Set<string>;
+  /** The next attempt for a thought whose earlier ones are known to have made nothing, by what was being made. */
+  failedTries: Map<string, number>;
 }
 
 export function useParked(on: boolean, workspace: string | undefined): Parked {
@@ -34,6 +36,7 @@ export function useParked(on: boolean, workspace: string | undefined): Parked {
   const [unsaved, setUnsaved] = useState<{ workspace: string; thought: Thought; why: string }[]>([]);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const making = useRef(new Set<string>());
+  const failedTries = useRef(new Map<string, number>());
   const at = useRef<string>();
   at.current = on ? workspace : undefined;
   // One write at a time, in the order they were asked, so an earlier answer never lands on a later one.
@@ -105,5 +108,6 @@ export function useParked(on: boolean, workspace: string | undefined): Parked {
     },
     hide: (id) => setHiddenId(id, true),
     making: making.current,
+    failedTries: failedTries.current,
   };
 }

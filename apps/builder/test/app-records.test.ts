@@ -364,6 +364,25 @@ describe("trying the app", () => {
   });
 });
 
+describe("an edit form that saves every field", () => {
+  it("keeps what someone else changed while it was open, and what the person changed", async () => {
+    const mini = fakeMini({ "tb:leads:A": { id: "A", company: "Acme", stage: "New", value: 1, createdAt: 1, updatedAt: 1 } });
+    const { leads, flush } = await app(mini);
+    const opened = leads.get("A") as Rec;
+    await worker(mini)("leads.update", { id: "A", stage: "Won" });
+    await settle();
+    // A form gives text, also for a number.
+    const form = { company: "Acme", stage: "New", value: "2", hot: false, tags: [] };
+    const edit = leads.update as unknown as (id: string, patch: object, opened?: object) => Rec;
+    expect(edit("A", form, opened)).toMatchObject({ stage: "Won", value: 2, company: "Acme" });
+    await flush();
+    expect(mini.kv.get("tb:leads:A")).toMatchObject({ stage: "Won", value: 2 });
+    // Without it, everything given is what the person means; and going back on purpose works.
+    expect(edit("A", { stage: "New" })).toMatchObject({ stage: "New" });
+    expect(edit("A", { stage: "Talking", value: 2 }, leads.get("A") as Rec)).toMatchObject({ stage: "Talking" });
+  });
+});
+
 describe("the actions while the records are shared (docs/design/builder-team-data.md)", () => {
   const shared = (over: Record<string, unknown> = {}) => fakeMini({
     "tb:leads:A": { id: "A", company: "Private", createdAt: 1, updatedAt: 1 },
@@ -434,7 +453,7 @@ describe("files kept with a record (core/app/files.ts)", () => {
     const claim = a.claims.add({ what: "Taxi", receipt: kept });
     await a.flush();
     await settle();
-    expect(keysOf(mini)).toEqual([`fl:${kept.id}`]);
+    expect(keysOf(mini)).toEqual([`fl:${kept.id}:0`]);
     expect(mini.kv.get(`tb:claims:${claim.id}`)).toMatchObject({ receipt: kept });
     const again = await openFiles(mini);
     const src = await again.mini.fileUrl(again.claims.all()[0]?.receipt);
@@ -452,18 +471,32 @@ describe("files kept with a record (core/app/files.ts)", () => {
     expect(a.claims.add({ what: "Taxi" }).receipt).toBeNull();
   });
 
+  it("keeps a file near the limit in pieces Mini's storage takes, and reads it back whole", async () => {
+    const mini = fakeMini();
+    const a = await openFiles(mini);
+    const big = new Uint8Array(FILE_LIMITS.bytes - 10).map((_, i) => i % 251);
+    const kept = await a.mini.keepFile(new Blob([big], { type: "application/pdf" }));
+    a.claims.add({ what: "Contract", receipt: kept });
+    await a.flush();
+    await settle();
+    expect(keysOf(mini)).toHaveLength(3);
+    for (const k of keysOf(mini)) expect(JSON.stringify(mini.kv.get(k)).length).toBeLessThan(1024 * 1024);
+    const src = await (await openFiles(mini)).mini.fileUrl(kept);
+    expect(atob(src.split(",")[1] ?? "").length).toBe(big.length);
+  });
+
   it("goes a day after no record names it, and never once records were shared", async () => {
     const old = `${(Date.now() - 2 * FILE_LIMITS.spare).toString(36)}aaaaaa`;
     const fresh = `${Date.now().toString(36)}bbbbbb`;
     const used = `${(Date.now() - 2 * FILE_LIMITS.spare).toString(36)}cccccc`;
     const seed = {
-      [`fl:${old}`]: "data:a/b;base64,", [`fl:${fresh}`]: "data:a/b;base64,", [`fl:${used}`]: "data:a/b;base64,",
+      [`fl:${old}:0`]: "data:a/b;base64,", [`fl:${fresh}:0`]: "data:a/b;base64,", [`fl:${used}:0`]: "data:a/b;base64,",
       "tb:claims:c1": { id: "c1", createdAt: 1, updatedAt: 1, what: "Taxi", receipt: { id: used, name: "t.pdf", type: "a/b", size: 0 } },
     };
     const mini = fakeMini(seed);
     await openFiles(mini);
     await settle();
-    expect(keysOf(mini).sort()).toEqual([`fl:${fresh}`, `fl:${used}`].sort());
+    expect(keysOf(mini).sort()).toEqual([`fl:${fresh}:0`, `fl:${used}:0`].sort());
     const shared = fakeMini({ ...seed, "team/v1/in-use": null });
     await openFiles(shared);
     await settle();

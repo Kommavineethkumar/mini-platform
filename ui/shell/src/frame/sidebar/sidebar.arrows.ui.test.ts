@@ -210,3 +210,13 @@ it("a peek and the Overlay host's sheet stay non-modal", () => {
   expect(host.querySelector("aside")?.hasAttribute("aria-modal")).toBe(false);
   act(() => render(null, host));
 });
+
+it("the arrows ask for the focus ring: the last thing this document saw may be a click", () => {
+  act(() => render(h(Sidebar, { sheet: false }), root));
+  const spec = must(row("Spec"), "Spec row");
+  act(() => spec.focus());
+  const focus = vi.spyOn(HTMLElement.prototype, "focus");
+  press(spec, "ArrowDown");
+  expect(focus.mock.lastCall).toEqual([{ focusVisible: true }]);
+  focus.mockRestore();
+});

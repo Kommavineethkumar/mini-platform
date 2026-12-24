@@ -8,6 +8,9 @@ describe("styles.css", () => {
   it("does not style the bare .ready class: the kit puts it on every tab list and switch once it has measured", () => {
     expect(css).not.toMatch(/(^|[\s,}])\.ready\b/m);
   });
+  it("does not style the bare .st class: it is the kit's line under a sheet's title, which would get a card's box", () => {
+    expect(css).not.toMatch(/(^|[\s,}])\.st\s*[{,]/m);
+  });
   it("writes no colour: only tokens", () => {
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(css).not.toMatch(/\b(rgb|rgba|hsl|hsla)\(/);

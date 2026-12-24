@@ -6,7 +6,7 @@ import { actionIds, placeOf, samePlace } from "./focusTasks";
 import { MAKE_ACTION, makeInput, makeKey, readFailure, readMade, THOUGHT_MAX, type Made, type Make, type Thought } from "./parkedThoughts";
 import type { Parked } from "./useParked";
 
-const FIRST = 5, MORE = 10;
+const FIRST = 3, MORE = 10;
 /** How long "Parked" stays beside the count. */
 const SAID_MS = 2500;
 /** How long a press waits for the person's own answer when a rule of theirs asks first. */
@@ -68,6 +68,8 @@ export function ParkedList({ parked, workspace, project, shared }: { parked: Par
   const [busy, setBusy] = useState<Busy[]>([]);
   const [line, setLine] = useState("");
   const [problem, setProblem] = useState("");
+  /** A thought whose last attempt ended with no word on whether it was made: the person looks, and may make it anyway. */
+  const [doubt, setDoubt] = useState<{ t: Thought; make: Make; next: number }>();
   const [cleared, setCleared] = useState<Thought[]>([]);
   // A line that was half written when the block ended is still here to finish.
   const [unfinished] = useState(() => parked.draft.trim() !== "");
@@ -133,18 +135,22 @@ export function ParkedList({ parked, workspace, project, shared }: { parked: Par
   const make = async (t: Thought, kind: Make) => {
     if (parked.making.has(t.id)) return;
     parked.making.add(t.id);
-    setProblem(""); setLine("");
+    setProblem(""); setLine(""); setDoubt(undefined);
     setBusy((b) => [...b, { id: t.id, make: kind }]);
     const place = placeOf(mini.context), until = Date.now() + ASK_MS;
     const still = () => alive.current && samePlace(place, placeOf(mini.context));
     const send = (attempt: number): Promise<Made> => mini.cap("actions.invoke", "invoke", {
       action: MAKE_ACTION[kind], input: makeInput(kind, t.text, workspace), waitMs: 0, idempotencyKey: makeKey(kind, t.id, attempt),
     }).then(readMade, readFailure);
-    let end: Made | undefined;
+    let end: Made | undefined, last = 0;
     // Each attempt has its own key; one that failed is known to have made nothing before the next is sent.
-    for (let attempt = 0; attempt < 20 && still(); ) {
+    // It goes on from the ones that failed here before: their keys belong to the board that was in front then.
+    const tried = `${kind}:${t.id}`, first = parked.failedTries.get(tried) ?? 0;
+    for (let attempt = first; attempt < first + 20 && still(); ) {
+      last = attempt;
       const got = await send(attempt);
       if (got.is === "again") { attempt++; continue; }
+      if (got.is === "refused") parked.failedTries.set(tried, attempt + 1);
       if (got.is !== "ask") { end = got; break; }
       if (alive.current) setBusy((b) => b.map((x) => (x.id === t.id ? { ...x, asking: true } : x)));
       const answer = await answerTo(got.request, () => still() && Date.now() < until);
@@ -161,7 +167,10 @@ export function ParkedList({ parked, workspace, project, shared }: { parked: Par
     if (!alive.current) return;
     setBusy((b) => b.filter((x) => x.id !== t.id));
     if (end?.is === "made") setLine(kind === "task" ? `${quote(t)} is on the Team board.` : `${quote(t)} is in Notes.`);
-    else if (end?.is === "unsure") setProblem(`Mini could not confirm ${quote(t)}. Look in ${PLACE[kind]} before you try again.`);
+    else if (end?.is === "unsure") {
+      setProblem(`Mini could not confirm ${quote(t)}. Look in ${PLACE[kind]} before you try again.`);
+      if (end.over) setDoubt({ t, make: kind, next: last + 1 });
+    }
     else if (end?.is === "refused") setProblem(`${kind === "task" ? "The task was not made" : "The note was not kept"}: ${end.message}`);
   };
 
@@ -194,6 +203,7 @@ export function ParkedList({ parked, workspace, project, shared }: { parked: Par
     {any && shared && can.includes("task") && <p class="parked-note">A task goes on the Team board, where others in this workspace can see it.</p>}
     <p class="parked-said" ref={undo}><span role="status">{line}</span>{cleared.length > 0 && <LinkButton onClick={() => void bringBack()}>Undo clear</LinkButton>}</p>
     {problem && <p role="alert" class="error">{problem}</p>}
+    {problem && doubt && parked.thoughts.some((t) => t.id === doubt.t.id) && <p class="lab-line">Not there? <LinkButton size="inline" onClick={() => { parked.failedTries.set(`${doubt.make}:${doubt.t.id}`, doubt.next); void make(doubt.t, doubt.make); }}>{doubt.make === "task" ? "Make the task again" : "Keep the note again"}</LinkButton></p>}
   </section>;
 }
 

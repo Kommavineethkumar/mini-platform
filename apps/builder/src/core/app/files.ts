@@ -8,7 +8,7 @@
 // `fileKeeper` is serialised into the page with `toString()`: it may not reference anything outside its own body.
 import type { AppRecord, TableSpec } from "./records";
 
-/** kv prefix of a file's content, a data address. */
+/** kv prefix of a file's content, a data address in pieces: `fl:<id>:<0, 1, 2>`. */
 export const FILE_PREFIX = "fl:";
 
 export const FILE_LIMITS = {
@@ -19,6 +19,8 @@ export const FILE_LIMITS = {
   /** A picture smaller than this stays as it is. */
   small: 400_000,
   name: 120,
+  /** Characters of one stored piece: Mini's storage takes values up to 1 MB (`crates/mini-caps/src/kv.rs`). */
+  piece: 900_000,
   /** A file no record names is kept this long, for Undo. */
   spare: 24 * 60 * 60_000,
 } as const;
@@ -62,7 +64,7 @@ export function fileKeeper(host: FileHost, prefix: string, limits: typeof FILE_L
         canvas.height = Math.max(1, Math.round(picture.naturalHeight * scale));
         const pen = canvas.getContext("2d");
         if (!pen) return done(null);
-        // A see-through picture would turn black as a JPEG.
+        // style-ok: the paper under a picture. A see-through picture would turn black as a JPEG.
         pen.fillStyle = "#fff";
         pen.fillRect(0, 0, canvas.width, canvas.height);
         pen.drawImage(picture, 0, 0, canvas.width, canvas.height);
@@ -76,7 +78,9 @@ export function fileKeeper(host: FileHost, prefix: string, limits: typeof FILE_L
   const save = (id: string, tries: number) => {
     const address = going.get(id);
     if (address === undefined) return;
-    void call("set", { key: `${prefix}${id}`, value: address }).then(
+    const pieces: Record<string, string> = {};
+    for (let i = 0; i * limits.piece < address.length; i++) pieces[`${prefix}${id}:${i}`] = address.slice(i * limits.piece, (i + 1) * limits.piece);
+    void call("setMany", { entries: pieces }).then(
       () => void going.delete(id),
       (err: unknown) => {
         if (tries === 0) trouble(`Could not save a file: ${err instanceof Error ? err.message : String(err)}`);
@@ -114,8 +118,9 @@ export function fileKeeper(host: FileHost, prefix: string, limits: typeof FILE_L
       if (typeof id !== "string" || !id) throw new Error("There is no file here.");
       const here = waiting.get(id) ?? going.get(id);
       if (here) return here;
-      const saved = ((await call("get", { key: `${prefix}${id}` })) as { value?: unknown } | null)?.value;
-      if (typeof saved !== "string" || !saved.startsWith("data:")) throw new Error("This file is not on this computer. It stays with the person who added it.");
+      const pieces = ((await call("getPrefix", { prefix: `${prefix}${id}:`, limit: 10 })) as { entries?: Array<{ key: string; value: unknown }> } | null)?.entries ?? [];
+      const saved = pieces.sort((a, b) => (a.key < b.key ? -1 : 1)).map((p) => String(p.value)).join("");
+      if (!saved.startsWith("data:")) throw new Error("This file is not on this computer. It stays with the person who added it.");
       return saved;
     },
     /** A record was saved: its files go to storage. */
@@ -138,7 +143,7 @@ export function fileKeeper(host: FileHost, prefix: string, limits: typeof FILE_L
         for (const f of t.fields) if (f.type === "file") for (const r of rowsOf(t.name)) named.add(String((r[f.name] as { id?: unknown } | null)?.id));
       // An id starts with the moment it was made (records.ts `id`): eight letters and digits until the year 2059.
       const gone = keys.filter((k) => {
-        const id = k.slice(prefix.length);
+        const id = k.slice(prefix.length).split(":")[0] ?? "";
         const made = Number.parseInt(id.slice(0, 8), 36);
         return !named.has(id) && Number.isFinite(made) && now - made > limits.spare;
       });
@@ -151,7 +156,7 @@ export function fileKeeper(host: FileHost, prefix: string, limits: typeof FILE_L
 export const FILES_PLAN_TEXT = `A file field keeps a picture or a document with its record (a receipt, a photo of the item, a signed form): the person picks or drops it, the app shows a picture small and larger on a click, and anything else as its name with a Save button. Up to 2 MB each, large photos are made smaller by themselves; it stays on the computer of who added it, so in a shared app teammates see only its name.`;
 
 /** How the builder writes them (records.ts `RECORDS_BUILD_TEXT`). */
-export const FILES_BUILD_TEXT = `- Pictures and documents: a field of type "file". From <input type="file" accept="image/*,application/pdf"> or a drop: const kept = await mini.keepFile(input.files[0]), in try/catch (its message is for the person), then claims.add({ ..., receipt: kept }). The field reads as null or { id, name, type, size }. To show or save it: const src = await mini.fileUrl(claim.receipt), in try/catch, for img.src when type starts with "image/", or for a link with download = claim.receipt.name. Set it to null to take the file away. Never put file contents in another field, in localStorage or in an example, and never require one: records also come from Mini's Agent and from imports, without files. Do not read every picture to draw a list of many; read each when its row shows or opens.`;
+export const FILES_BUILD_TEXT = `- Pictures and documents: a "file" field, null or { id, name, type, size }. const kept = await mini.keepFile(input.files[0]) from a file input or a drop, in try/catch (its message is for the person), then claims.add({ ..., receipt: kept }). const src = await mini.fileUrl(claim.receipt), in try/catch, is for img.src when type starts with "image/", else for a link with download = receipt.name. null takes it away. Never require one or put its content anywhere else.`;
 
 /** `mini.keepFile` or `mini.fileUrl` in a script. */
 export const FILE_USE = /(?<![\w$.])mini\s*\.\s*(?:keepFile|fileUrl)(?![\w$])/;

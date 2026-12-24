@@ -5241,7 +5241,7 @@
           "key": "labsPorthole",
           "type": "boolean",
           "title": "Labs: Porthole",
-          "description": "A card over the message box for each run: the plan as a checklist that fills in as steps finish, a small window onto the page or app it is working in, a short status line, fold and Stop. Off by default; also in Settings › Labs.",
+          "description": "The live preview in the chat follows a run through every app it opens, keeps the places it has been, and stays for a while after the run ends. Without it the preview is there for Browser pages only. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -12481,14 +12481,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.6.0",
-    "sha256": "b7475a228c4311ee9a3656849cc6c4ebe856c4ca0962b408519d15e6a1c2903c",
-    "size": 443487,
+    "version": "1.7.0",
+    "sha256": "dc9814913ec1e3a8b9ac14eaaea67045b93f8ffcdca39054d7efa75a58f44a47",
+    "size": 445557,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.6.0",
+      "version": "1.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -12878,7 +12878,7 @@
           "key": "labsWrapup",
           "type": "boolean",
           "title": "Labs: Wrap up the day",
-          "description": "From 4 PM until midnight, a card at the top of the Dashboard shows what your apps recorded as finished today, what is still open, and what is first tomorrow, with one line you can write for tomorrow. You can change the hour on the card. Not shown on a dashboard your organization sets. Off by default; also in Settings › Labs.",
+          "description": "From 4 PM until midnight, a card at the top of the Dashboard shows what your apps recorded as finished today, what is still open, and what comes first on Schedule tomorrow, with one line you can write for tomorrow. You can change the hour on the card. In a team workspace, focus blocks are left out, and the first event can be one you are not on. Not shown on a dashboard your organization sets. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -14403,14 +14403,14 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.3.0",
-    "sha256": "3ede06f7f4a0d1d20168f5096f2b94a03920767191f0f1c8b2d692bf05b4312f",
-    "size": 184645,
+    "version": "0.5.0",
+    "sha256": "9466d3b47b9926e4e89f7edcc357f77d728e43b19063d0244021705405e925ae",
+    "size": 185756,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.3.0",
+      "version": "0.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -14821,8 +14821,93 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "focus.launcher.timer.v1",
+          "title": "Show the focus timer in the launcher",
+          "description": "The focus block as a screen of Mini's launcher. To read it, use focus.session.status.v1.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "screen": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "screen"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
         }
       ],
+      "launcher": {
+        "commands": [
+          {
+            "id": "start",
+            "title": "Start a focus block",
+            "icon": "play",
+            "keywords": [
+              "focus",
+              "timer",
+              "pomodoro",
+              "deep work"
+            ],
+            "mode": "run",
+            "action": "focus.session.start.v1",
+            "arguments": [
+              {
+                "name": "title",
+                "title": "Working on"
+              },
+              {
+                "name": "minutes",
+                "title": "Length",
+                "options": [
+                  {
+                    "value": "15",
+                    "title": "15 minutes"
+                  },
+                  {
+                    "value": "25",
+                    "title": "25 minutes"
+                  },
+                  {
+                    "value": "50",
+                    "title": "50 minutes"
+                  },
+                  {
+                    "value": "60",
+                    "title": "60 minutes"
+                  },
+                  {
+                    "value": "90",
+                    "title": "90 minutes"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "timer",
+            "title": "Show my focus timer",
+            "subtitle": "Time left, with pause and finish",
+            "icon": "clock",
+            "keywords": [
+              "focus",
+              "pause focus",
+              "stop focus",
+              "time left"
+            ],
+            "mode": "screen",
+            "action": "focus.launcher.timer.v1"
+          }
+        ]
+      },
       "intents": [
         {
           "intent": "focus.start",
@@ -14855,12 +14940,17 @@
           },
           "placements": [
             "sidebar",
+            "menubar",
             "dashboard"
           ],
           "preview": {
             "kind": "markdown",
             "title": "Focus",
-            "markdown": "Focus · Idle"
+            "glance": {
+              "text": "12 min left",
+              "icon": "clock"
+            },
+            "markdown": "Focus · 12m left"
           },
           "privacy": "private"
         }
@@ -18261,14 +18351,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "sha256": "0f6afbfc65cf6989360ab438833f370664beb44779af0164d6379cd36e38a2e6",
     "size": 862179,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19017,20 +19107,34 @@
           "title": "Labs: Terms explained",
           "description": "Rest on a term a PDF defines, or a short form such as SLA, to see the PDF's own words for it, with its page and a way there and back. The reading view marks the first use on each page, and More › Terms in this PDF lists them all. Found on this device; nothing is explained that the PDF does not define itself. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsPageBeside",
+          "type": "boolean",
+          "title": "Labs: Keep a page beside",
+          "description": "Keep one page of a PDF in view, such as definitions or a price table, while you read on. It opens beside the pages, or under them in a narrow window, and one press swaps the two. It goes when you close it or the PDF. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsCopyTable",
+          "type": "boolean",
+          "title": "Labs: Copy a table as cells",
+          "description": "Point at a table in a PDF, or use More › Tables in this PDF, to look over its cells, then copy them for a spreadsheet or save them as a CSV file. Works for tables with or without lines, and says when the columns are a guess. A table that is a picture is not found. Read on this device. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ]
     }
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.6.0",
+    "version": "1.7.0",
     "sha256": "c813b47f503d291e3c56b436cfffdca072057c6f6d8b16af00d35f5d9b68a69a",
     "size": 224276,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.6.0",
+      "version": "1.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -20285,6 +20389,20 @@
           "type": "boolean",
           "title": "Labs: What this run found",
           "description": "A run in a routine's history opens to show what each step returned, in readable form, and what is different from the last good run before it. Only what the history already keeps. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsRecipeFile",
+          "type": "boolean",
+          "title": "Labs: Share a recipe as a file",
+          "description": "Save a recipe as a file from its More menu, and open one from More in Recipes or by dropping it there. A file is shown step by step before anything is saved: what each step can do, which apps it needs and what the agent is asked. It never runs by itself. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsStepRetry",
+          "type": "boolean",
+          "title": "Labs: When a step fails",
+          "description": "Each step in a recipe's editor gets a choice for when it fails: stop, try again, or carry on without it. Only steps Mini has checked just read can be tried again, because repeating a change could do it twice. A run says what happened. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -22514,14 +22632,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.5.0",
+    "version": "1.6.0",
     "sha256": "7fc2fc62398b59fa01fc81cdd9e2afd02bf4df8416a19381d037c74f55ddac84",
     "size": 515018,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.5.0",
+      "version": "1.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -23440,6 +23558,27 @@
           "type": "boolean",
           "title": "Labs: Errors you can open",
           "description": "When a command fails, Terminal reads what it printed for errors that name a file and a line, and lists them so you can open each one in place. It reads them on this computer and sends nothing anywhere. Works with common compilers, linters and test runners. Needs shell integration. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsLocalSite",
+          "type": "boolean",
+          "title": "Labs: Open what just started",
+          "description": "When a command that is still running prints a web address on this computer, such as http://localhost:5173, a button beside the status opens it in Mini's Browser. Nothing opens until you press it, and the button goes away when the command ends. Needs shell integration. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsOutputFilter",
+          "type": "boolean",
+          "title": "Labs: Only the lines that match",
+          "description": "Read a long output without running the command again: open More, then Filter the last output, and type to see only the lines that match, with their numbers. You can hide the matching lines instead, add the lines around each one, copy what is left, and press a line to go to it. Needs shell integration. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsCoverSecrets",
+          "type": "boolean",
+          "title": "Labs: Cover secrets on screen",
+          "description": "For when you share your screen: values in the terminal that look like keys, tokens or passwords are covered by a solid block. Press a block to show that value for 10 seconds, or use Secrets covered in More to stop in one session. This is a help, not a guarantee: it can miss a secret, and it does not cover Chat view, tab names, command history or anything outside Terminal. Copying still copies the real text. Off by default; also in Settings › Labs.",
           "default": false
         },
         {

@@ -129,6 +129,10 @@ shell test suite.
   "Back to <room>" (or "Back to the desk"; left out once that desk is gone) and "Close fork" while you are in a fork you
   have not kept. They run the same code as the buttons. Rewind's dialog sits above the command bar, so while it is open the
   row is reached by a shortcut or the menu; `rewindPick` in state/deskTapeStore.ts says where its scrubber stands.
+- Saved at once: making, keeping and closing a fork each write the rooms straight away (`flushRooms`), and a room change still waiting
+  for its autosave is written when the window is hidden or goes away (state/roomsStore.ts `saveRoomsNow`).
+- The same moment again: the second fork is "Fork of Research at 2:20 PM (2)" (no two rooms get one name), and Rewind the desk says
+  the moment was forked before and offers "Open that fork" beside "Fork from here".
 - Missing: the run and everything scopes (an agent-log prefix: CRITIQUE's "moment" needs an append-only agent log, which
   Mini does not keep), scroll and selection inside a pane, the address's query (the tape never keeps it), archived copies of
   pages, a "Fork from here" button on the Tape sidebar's own frames, and the command bar drawn above Rewind the desk.
@@ -325,8 +329,11 @@ shell test suite.
   the tab's title, its site). Apps drawn inside Mini's own page, the browser shell and private panes always get the card. Pictures are
   kept in memory only (at most 12), never written anywhere, and dropped on lock, Presenting, Glance-safe, a workspace switch or the lab
   turning off; while Presenting or someone may be looking none are shown. The desk says this in its legend line.
-- Missing: the native macOS menu has no key equivalent for ⌘⇧D, and app frames do not forward it (it is not in `SHELL_KEYS`), so the
-  key works while the shell has the keyboard and the palette works everywhere; pop-out windows, saved layouts and the launcher strip
+- The key inside an app: ⌘⇧D is one of the lab keys an app frame forwards while its lab is on (`LAB_KEYS`, frame/labKeys.ts; "Keys that
+  reach the shell" below), and on Windows and Linux a Browser page hands it over too. The Terminal (split), the Agent (changes), the Browser
+  (its own ⌘D, bookmark, ignores Shift) and the Canvas (⌘D, duplicate, likewise) keep it for themselves while the keyboard is in them.
+- Missing: the native macOS menu has no key equivalent for ⌘⇧D, so on a Mac it does nothing while the keyboard is in a web page (the
+  palette works everywhere); pop-out windows, saved layouts and the launcher strip
   from the hub's mock are not on the desk (only rooms and the screen); drag-to-merge a pop-out onto the window's edge; reordering panes
   inside a room on the desk; a live or periodically refreshed thumbnail (needs ScreenCaptureKit / Graphics Capture / PipeWire in the
   host); Ctrl-scroll to zoom out from the window itself (native pages and app frames take the wheel). Not yet looked at in a running
@@ -2786,10 +2793,9 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   the host's unchanged message from an older host). Three cases read differently: a local workspace that never had a folder
   ("This workspace doesn't have a folder yet, so Files has nothing to show."), one whose folder Files listed before and that is
   now gone ("The folder this workspace used was moved, renamed or removed, so Files can't find it."; Files remembers per
-  workspace in its own `storage.kv`, key `files.folderSeen`, that it once listed the folder), and a team workspace, which has
-  no folder on this device (`detail.unboundWorkspace`, or a workspace id that is not `local:`): it says that only the person
-  can give a folder to a workspace of their own, in Settings › Workspaces, and shows no button rather than a dead one. The
-  first two offer **Choose folder**, which uses the existing folder pick: Settings › Workspaces, now opened straight on that
+  workspace in its own `storage.kv`, key `files.folderSeen`, that it once listed the folder), and a team workspace that
+  has no folder on this computer yet (`detail.unboundWorkspace`, or a workspace id that is not `local:`; D104). All three
+  offer **Choose folder**, which uses the existing folder pick: Settings › Workspaces, now opened straight on that
   workspace's dialog ("Choose a folder for <name>") with focus on the folder field. While the state shows, Files looks again
   every 3 s while its view is on screen (`mini.activeInterval`, which also runs when the view comes back), and when the window
   gets focus, so once a folder is saved the tree loads without a reload, the first file previews as on open, and a toast says
@@ -2804,15 +2810,14 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   apps/files/src/App.tsx (detection in `loadFolder`/`openFile`, the retry effect, the empty state);
   ui/shell/src/pages/settings/workspacesLogic.ts (`folderPickFrom`: params `{section: "workspaces", edit, focus: "folder", n}`,
   `n` makes each press a new opening) and pages/settings/Workspaces.tsx (opens the dialog once per press, focuses the folder
-  field, Enter saves, toast "Folder set for <name>"; unknown or team ids open nothing).
+  field, Enter saves, toast "Folder set for <name>"; a team id opens its own folder dialog, D104; unknown ids open nothing).
 - Tests: apps/files/test/no-folder.test.ts (reading the reason in its three shapes, other refusals ignored, the three cases
-  each one sentence and different), apps/files/test/no-folder.ui.test.tsx (never, gone, gone while open, team with no button,
+  each one sentence and different), apps/files/test/no-folder.ui.test.tsx (never, gone, gone while open, team,
   focus and spoken text, Choose folder's target, the tree loading on the next look, a file opened by path, other errors
   unchanged), ui/shell/src/pages/tests/workspaceFolderPick.ui.test.ts (`folderPickFrom`, the dialog on the folder field, saving,
-  a closed dialog staying closed, a team id opening nothing).
+  a closed dialog staying closed, a team workspace's folder).
 - Left: the mock's step 3 is a native folder chooser ("~/harbour selected"); Mini has none, so the folder is typed as a path in
-  the existing dialog. A team workspace cannot have a folder on this device at all (the host binds folders only for local
-  workspaces), so that case can only say so. A folder chosen in another window is found on the next look (up to 3 s), not at
+  the existing dialog. A folder chosen in another window is found on the next look (up to 3 s), not at
   once: the shell sends apps no event when a workspace's folder changes. Not yet looked at in a running Mini.
 
 ## App blocked by an admin or yanked (`portal.html`, flow LIB-23; core Labs `libblocked`, off by default)
@@ -4787,9 +4792,10 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   1.0.0 is new. Mini is trying it out for 18 more hours and keeps the version before it ready, in case it fails to start."
 - Behind a Labs switch, off: "Roll back a new version" (core `labs.librollback`, appended at the end of LABS, with its signal,
   labs.ui test and Settings search words). It adds Roll back to that note, with a confirmation; on yes the shell calls
-  `api.started(app, false, "you chose Roll back in the Library")`, the only request that rolls back, and says "<app> is back on
-  <version>." or, with the failure tone, that nothing was changed. Off because the host has no rollback request of the
-  person's own: this one is recorded in the update history, the update error and the activity log as a failed start.
+  `api.rollBackApp(app)` (`POST /apps/{id}/rollback`, the person's own request) and says "<app> is back on <version>.", or why
+  the host refused. The update history and the activity log say the person rolled it back, no update error is kept, and
+  `auto-safe` does not put that version in again. On a host without the request it says that rolling back needs a newer Mini;
+  it never reports the version as failing to start. (Until 2026-12-24 it did, through `api.started` with ok false.)
 - Built, LIB-13 (frame/sidebar/Widgets.tsx, `pausedByAppOff` in state/widgetsModel.ts): a sidebar widget whose app is off
   keeps its tile, its subtitle reads "Paused", the body says "<widget> is paused while <app> is off.", and the existing status
   line keeps Turn on. A widget that is gone (not just off) is not called paused.
@@ -5054,8 +5060,9 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   alone under a "‹ Settings" button, which has the keyboard; the button (or Escape outside a field) goes back to the list with
   that section's row focused. A link that names a section opens on it. Wider, nothing changes.
 - On by default: SET-11, SET-35 and SET-37 work in the web UI, need nothing from the Rust host, send nothing new off the device and
-  give the agent nothing new. SET-34 is behind the lab because it needs the host: crates/mini-contract's manifest schema refuses a
-  setting of type json and its `SettingDef` keeps no `min` or `max`, so no installed app can reach the form with either yet.
+  give the agent nothing new. SET-34 is behind the lab because it was built before the host could carry it. Since 2026-12-24 the
+  manifest schema takes a setting of type json and `SettingDef` keeps `min` and `max`, and the host checks both on save
+  (CONTRACT § 2 "Settings"). With the lab off a json setting is named but not edited, and the form never sends it.
 - Code: ui/shell/src/pages/settings/ThemePacks.tsx, packContrast.ts (`packWeakestContrast`, `contrastLine`), SettingsUi.tsx
   (`Setting` `lock`, `OrgLock`, `orgLockText`, `activeOrgName`), settingsUi.css, Notifications.tsx, Background.tsx, Developer.tsx,
   index.tsx (`data-drill`, the back bar, focus), styles.css (the 440px drill-down), search.ts; pages/library/typedFields.ts,
@@ -5066,7 +5073,7 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   (not run here: no Chrome in this environment).
 - Left: SET-11's live preview of a dropped pack (the picker already previews the chosen pack). SET-35's policy-note panel ("Read
   why"), "who" finer than the organisation and "when" (the policy carries neither), and the org banner on Privacy (another lane
-  owns Privacy's data rows). SET-34 shows nothing until the host's schema and `SettingDef` carry `json`, `min` and `max`.
+  owns Privacy's data rows). SET-34: no bundled app declares a json setting or a range yet.
 
 ## Flows SYN-04, SYN-05, SYN-07, SYN-10 and SYN-11: Relay devices, session details, chip menu, last connected, follow host apps (on by default, no Labs entry)
 - What was there on main: Remembered devices listed with scope, dates and an immediate Forget; Paired devices with Revoke; the top-bar
