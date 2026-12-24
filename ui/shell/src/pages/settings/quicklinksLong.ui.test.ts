@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Settings › General › Quicklinks with many of them: six, then the rest on a press, a find field, and the row being worked on never
-// leaves from under the keyboard. Settings › Notifications › Alerts in the top bar: the same list for its apps.
+// leaves from under the keyboard. Settings › Notifications › What each app may show: the same list for its apps.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -8,7 +8,7 @@ import { api } from "../../api/client";
 import { overview } from "../../state/proactive";
 import { must } from "../../testSupport";
 import { QuicklinksEditor } from "./Quicklinks";
-import { TopbarAlerts } from "./TopbarAlerts";
+import { NotificationApps } from "./NotificationApps";
 
 let root: HTMLElement;
 const save = vi.fn(async (_key: string, _value: unknown) => {});
@@ -85,9 +85,9 @@ describe("top bar alerts", () => {
   it("shows six apps and any that was changed, and finds one by its alert", async () => {
     vi.spyOn(api, "coreSettings").mockResolvedValue({});
     vi.spyOn(api, "proactive").mockResolvedValue({ dnd: false, policy: { allowed: true }, apps: Array.from({ length: 12 }, (_, i) => app(i + 1, i === 9)) } as never);
-    act(() => render(h(TopbarAlerts, { toast: vi.fn() }), root)); await settle();
+    act(() => render(h(NotificationApps, { toast: vi.fn() }), root)); await settle();
     expect(shown()).toEqual(["app1", "app2", "app3", "app4", "app5", "app6", "app10"]);
-    expect([...root.querySelectorAll('[role="group"][aria-label="Show"] button')].map((b) => b.textContent)).toEqual(["All12", "Allowed11", "Muted1"]);
+    expect([...root.querySelectorAll('[role="group"][aria-label="Show"] button')].map((b) => b.textContent)).toEqual(["All12", "On11", "Off1"]);
     type(find("Find an app"), "build");
     expect(shown()).toEqual(["app11"]);
     type(find("Find an app"), "");

@@ -107,7 +107,9 @@ describe("the Access table", () => {
     const tile = must(root.querySelector<HTMLElement>('[data-cap="schedule"]'));
     expect(tile.tagName).toBe("BUTTON");
     expect(tile.textContent).toContain("Not allowed. Press to allow it.");
-    // What the app never asked for is only out of reach.
+    // What the app never asked for is only out of reach, and in the whole map.
+    expect(root.querySelector('[data-cap="vault"]')).toBeNull();
+    await press(must(root.querySelector<HTMLElement>(".cmap-more")));
     expect(must(root.querySelector('[data-cap="vault"]')).tagName).toBe("DIV");
     await press(tile);
     expect(must(dialog()).textContent).toContain("Allow Schedule for Habits?");

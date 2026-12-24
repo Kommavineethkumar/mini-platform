@@ -382,7 +382,7 @@ describe("Model step: zero-config", () => {
     expect(m.auto).toHaveBeenCalledWith({ kind: "ollama" });
     expect(must(document.querySelector('[data-detect="rt:ollama"]')).textContent).toContain("Connected");
     expect(text()).not.toContain("The key is in the vault");
-    expect(text()).toMatch(/Browser, Notes, Files, Editor, Terminal, Recipes, Vault and Team Board work right away/);
+    expect(text()).toMatch(/Browser, Notes, Files, Editor, Terminal, Recipes, Vault and Board work right away/);
     auditAria();
   });
 

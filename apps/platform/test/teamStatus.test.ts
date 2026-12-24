@@ -41,6 +41,25 @@ describe("platform.team.status", () => {
     expect(await clear(p)).toMatchObject({ cleared: true, coverEnded: "Ben" });
   });
 
+  it("names who covers and what they should know, in this workspace only", async () => {
+    const p = fakePortal({ workspaces: others }), until = "2026-12-28";
+    expect(await set(p, { text: "Away", until, cover: "Ben", note: " The demo is on Friday\r\nAsk Vic for the room " })).toMatchObject({ until, cover: "Ben" });
+    expect(mine(p)).toMatchObject({ day: until, via: "Mini agent", cover: { id: "u_ben", name: "Ben", note: "The demo is on Friday\nAsk Vic for the room" } });
+    expect(mine(p, "status/w2")).not.toHaveProperty("cover");
+    // Somebody else takes over: the one before is named, because they are told nothing.
+    expect(await set(p, { text: "Away", until, cover: "ben@acme.test" })).not.toHaveProperty("coverEnded");
+    expect(await set(p, { text: "Still away", until })).toMatchObject({ cover: "Ben" });
+    expect(await set(p, { text: "Away", until: "2026-12-29" })).toMatchObject({ coverEnded: "Ben" });
+  });
+
+  it("refuses somebody who cannot cover, a cover without an end and a note for nobody, before anything is sent", async () => {
+    const p = fakePortal({}), until = "2026-12-28";
+    for (const [input, says] of [[{ cover: "Vic" }, /not change things in it/], [{ cover: "Asha" }, /who is away/], [{ note: "Hello" }, /Name them in cover/], [{ cover: "Ben", until: "cleared" }, /until when/], [{ cover: "Ben", note: "x".repeat(601) }, /600/], [{ cover: "Ben", note: 7 }, /600/]] as const)
+      await expect(set(p, { text: "Away", until, ...input }), JSON.stringify(input)).rejects.toMatchObject({ code: "invalid_input", message: expect.stringMatching(says) });
+    await expect(set(p, { text: "Away", until, cover: "Nobody" })).rejects.toMatchObject({ code: "not_found" });
+    expect(p.sent).toEqual([]);
+  });
+
   it("ends at a time with its zone", async () => {
     const p = fakePortal({}), until = new Date(NOW + HOUR).toISOString();
     expect(await set(p, { text: "In a meeting", until })).toMatchObject({ until, workspaces: ["Product"] });

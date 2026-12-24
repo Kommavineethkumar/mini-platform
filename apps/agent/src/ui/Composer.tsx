@@ -23,6 +23,8 @@ import { pastMessages, recallStep, type Recalled } from "./pastMessages";
 import { BUILTIN_TEMPLATES, UI_SLASH_COMMANDS, mentionAt, savedWords, type AtMention, type MentionKind } from "../core/templates";
 import { CHAT_MODE_INFO, CHAT_MODES, chatModeOf, foldsWork, type ChatMode } from "../core/chat-mode";
 import { INTERACTION_MODES, type BudgetQuestion, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate, type RunOwnerView } from "../core/types";
+import { worthLooking } from "../core/team/asked";
+import { SHARED_REF } from "../core/team/next";
 import { slashPrompts, type TeamPrompt } from "../core/team/prompts";
 import { readSettings } from "../core/settings";
 import { modelKey } from "../platform/common";
@@ -46,7 +48,7 @@ import { PICKER_ACCEPT, dragHasFiles, imageFiles, imageSrc, shortName } from "./
 import { OFFICE_ACCEPT, OFFICE_ATTACH, droppedPdf, officeFiles } from "./officeText";
 import { takeSkillDrop } from "./skillDrop";
 import { lazyModule } from "./lazy";
-import { TeamDoor } from "./team/door";
+import { type Door, TeamDoor } from "./team/door";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { ContextStrip, DictateButton, Listening, NowStrip, ToolChips, useDictation, useShades } from "./Shades";
 import { dictationOffered, recognitionCtor } from "./shadesModel";
@@ -71,6 +73,7 @@ const LazyFromYourWork = lazyModule(() => import("./yourwork/FromYourWork").then
 const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
 /** Reads the prompts a team shares. Fetched with the first "/" in a team workspace. */
 const LazyPromptList = lazyModule(() => import("./team/PromptList").then((m) => m.PromptList));
+const LazyAskedLine = lazyModule(() => import("./team/AskedLine").then((m) => m.AskedLine));
 
 // ---------------------------------------------------------------- menus
 
@@ -1389,6 +1392,13 @@ function useTeamSlash(text: string, s: UiState) {
   return { list, scope: door && text.startsWith("/") ? door.scope : undefined, onPrompts: useCallback(setFound, []) };
 }
 
+/** The team to look for a chat about the same thing, from a new chat's first words on. No room is opened before those. */
+function useAskedBefore(text: string, on: boolean): Door | undefined {
+  const door = useContext(TeamDoor), began = useRef(false);
+  if (door && on && !began.current && worthLooking(text)) began.current = true;
+  return on && began.current ? door : undefined;
+}
+
 /** `to` is the bot this composer writes to, by name: the box is labelled and, while nothing is running, hinted with it. */
 /** How long a chat's saved draft may take to read before the composer says that it waits for it. */
 const DRAFT_WAIT_MS = 700;
@@ -1842,6 +1852,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   };
   const sources = c.attachSources();
   const team = useTeamSlash(text, s);
+  const asked = useAskedBefore(text, !convId && !s.failedSend && !draftLocked);
   const slashAll = slashSuggestions(text, s.skills ?? [], s.templates ?? [], 40, team.list);
   // AGT-30: All / Mine / Team over the list when team skills are about, and "Save last run as skill…" under it.
   const teamChips = slashAll.length > 0 && hasTeamSkills(s.skills ?? []);
@@ -2387,6 +2398,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               }
             }}
           />
+          {/* Under the words, so it is the next stop after them. */}
+          {asked && <LazyAskedLine key={asked.scope.key} c={c} scope={asked.scope} text={text} held={s.attachments.flatMap((a) => a.kind === "chat" && a.refId?.startsWith(SHARED_REF) ? [a.refId.slice(SHARED_REF.length)] : [])} onSee={asked.see} />}
           <input ref={picker} type="file" accept={PICKER_ACCEPT} multiple hidden aria-hidden="true" tabIndex={-1} class="visually-hidden" data-image-picker
             onChange={(e) => { const el = e.currentTarget; takeImages(imageFiles({ files: el.files }), "Image"); el.value = ""; }} />
           <input ref={docPicker} type="file" accept={OFFICE_ACCEPT} multiple hidden aria-hidden="true" tabIndex={-1} class="visually-hidden" data-office-picker

@@ -51,4 +51,10 @@ describe("changing a shape's kind", () => {
     const back = transact(step.doc, step.inverse).doc as Map<ShapeId, BoxShape>;
     expect([...back]).toEqual([...doc]);
   });
+
+  it("leaves a locked shape what it is, and offers nothing for locked ones alone", () => {
+    const held: Doc = new Map([[A, rect({ locked: true })], [S, rect()]]);
+    expect(reshapeOps(held, [A, S], "pill").map((o) => o.id)).toEqual([S]);
+    expect(canReshape(held, [A], "pill")).toBe(false);
+  });
 });

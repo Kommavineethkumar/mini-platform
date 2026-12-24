@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.cookbook",
   "name": "Cookbook",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1076,6 +1076,36 @@
               "required": [
                 "name",
                 "for"
+              ]
+            }
+          },
+          "leftOver": {
+            "type": "array",
+            "description": "What teammates said is left over of the dinners of the last days, the latest first",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "The day of the dinner, YYYY-MM-DD"
+                },
+                "when": {
+                  "type": "string",
+                  "description": "Like “yesterday”"
+                },
+                "portions": {
+                  "type": "integer",
+                  "description": "Portions nobody has yet. 0 when the person has some of it and the rest is taken"
+                }
+              },
+              "required": [
+                "name",
+                "date",
+                "when",
+                "portions"
               ]
             }
           },
