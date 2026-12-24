@@ -374,10 +374,11 @@ export const progressMasked = (line: string, run?: Pick<Run, "steps">, mask: (te
  * masked before the card cuts the task to a title or the report to a few lines. The child given is never changed, and the
  * task the child was sent and its stored report stay as written. `run` is the child's own run, when it is loaded.
  */
-export function childMasked<T extends Pick<FanoutChild, "task" | "summary" | "lastAction">>(child: T, run?: Pick<Run, "steps">): T {
+export function childMasked<T extends Pick<FanoutChild, "task" | "title" | "summary" | "lastAction">>(child: T, run?: Pick<Run, "steps">): T {
   return {
     ...child,
     task: numbersMasked(child.task),
+    ...(child.title === undefined ? {} : { title: numbersMasked(child.title) }),
     ...(child.summary === undefined ? {} : { summary: numbersMasked(child.summary) }),
     // Round two hundred and sixty: its last action is the engine's progress line, cut at 120 characters, so a number the
     // cut ran through is hidden too, read against the child's own run where it is loaded (`progressCut`).
@@ -392,7 +393,7 @@ export function childMasked<T extends Pick<FanoutChild, "task" | "summary" | "la
  * (`childMasked`). Its name, ids, state and children are kept; the piece given is never changed, and the task the sub-agent
  * was sent, its report and its run stay as written. `run` is the piece's own run (`runId`), when it is loaded.
  */
-export function agentMasked<T extends { task: string; preview?: string; live?: string }>(node: T, run?: Pick<Run, "steps">, runs?: RunsShown): T {
+export function agentMasked<T extends { task: string; title?: string; preview?: string; live?: string }>(node: T, run?: Pick<Run, "steps">, runs?: RunsShown): T {
   // Round two hundred and sixty: while it works, its preview is the engine's progress line (`live`), cut at 120 characters,
   // so a number the cut ran through is hidden too, read against its own run where it is loaded (`progressCut`), before the
   // line is made plain as the list shows it.
@@ -404,6 +405,7 @@ export function agentMasked<T extends { task: string; preview?: string; live?: s
   return {
     ...node,
     task: numbersMasked(node.task),
+    ...(node.title === undefined ? {} : { title: numbersMasked(node.title) }),
     ...(preview === undefined ? {} : { preview: numbersMasked(preview) }),
   };
 }

@@ -11,9 +11,10 @@ import { recipesFor } from "./recipeThis";
 export const readPageSelection = (tabId: string) => evalIn<string>(tabId, 'String(window.getSelection?.() ?? "").trim().slice(0, 4000)');
 /** How much of a page's text "Save page to Notes" reads for the sheet's "Whole page" choice. */
 export const NOTE_PAGE_TEXT = 20_000;
+export const readPageText = (tabId: string) => evalIn<unknown>(tabId, `String(document.body?.innerText ?? "").slice(0, ${NOTE_PAGE_TEXT})`);
 /** How much of a selection Voice says without opening. */
 const SAY_MAX = 600;
-export type PageAction = "askPage" | "askSelection" | "notePage" | "noteSelection" | "sendSelection" | "editor" | "recipe" | "speak";
+export type PageAction = "askPage" | "askSelection" | "notePage" | "noteSelection" | "sendSelection" | "editor" | "recipe" | "makeApp" | "speak";
 export function capturePageActionSource(tabId: string) {
   const tab = tabs.value.tabs.find(t => t.id === tabId);
   if (!tab) return undefined;
@@ -43,6 +44,7 @@ export async function sharePageAction(tabId: string, action: PageAction, selecte
   try {
     if (action === "recipe") { mini.ui.openView(recipesFor(tab)); return; }
     if (source.loading) { quietToast("Wait for this page to finish loading before sharing."); return; }
+    if (action === "makeApp") { await (await import("./makeAppThis")).makeAppThis(tab, selected, source); return; }
     const title = tab.title || tab.url;
     let text: string;
     if (action === "askPage") {
@@ -55,7 +57,7 @@ export async function sharePageAction(tabId: string, action: PageAction, selecte
       }
       text = read;
     } else if (action === "notePage") {
-      const read = await evalIn<unknown>(tabId, `String(document.body?.innerText ?? "").slice(0, ${NOTE_PAGE_TEXT})`).catch(() => undefined);
+      const read = await readPageText(tabId).catch(() => undefined);
       if (typeof read !== "string") {
         quietToast(isCurrentPageActionSource(source)
           ? "Browser couldn’t read this page for Notes. Try again after it loads, or save a selection."

@@ -84,7 +84,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   listnotes: "Paste a list and each line becomes a sticky note.",
   speakernotes: "Write notes for each slide and read them while you present.",
   boardthings: "Tasks, notes, events and files on a board, as they are now.",
-  boardtime: "Plan time or a team event from a sticky note, and open a board for a meeting.",
+  boardtime: "Plan time, team events and timelines on a board, and open one for a meeting.",
   pour: "An Add button at the top of the board keeps the shapes you use most.",
   doorway: "See people arrive on a board and leave it.",
   typeset: "Sets an article like a book page, with notes in the margin.",
@@ -110,6 +110,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   appsends: "Apps you make can add a task or a note to your other apps. Mini asks you each time.",
   appopens: "Press a note, task, event or file in an app you made, and it opens in its own app.",
   appsources: "Choose what an app you made may read from your notes, tasks, files and events.",
+  apprealpreview: "See your real notes or tasks in an app you are making, before you add it to Mini.",
   allsizes: "See your app on a phone, a tablet and a wide screen at once.",
   lineup: "Type your next changes while one is being made. They run in order.",
   wherechanged: "Points out each part of your app that just changed.",
@@ -429,6 +430,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   // Widgets
   widgetglance: "One key shows all your widgets over what you are doing, with their buttons working.",
   keepwidget: "Keeps one widget, like a shopping list, in sight over the app you are in.",
+  // Every app
+  makeapp: "Turns a note, table, task, event, file or page into an app that remembers where it came from.",
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
   fittasks: "Finds time in your week for the Board tasks and dated to-dos you tick, before they are due.",
