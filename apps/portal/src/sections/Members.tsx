@@ -297,7 +297,7 @@ const EXPIRY = [{ value: "1", label: "In 1 day" }, { value: "3", label: "In 3 da
 export function CodeRow({ label, value }: { label: string; value: string }) {
   return (
     <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
-      <span class="muted" style={{ width: 80, fontSize: "var(--fs-sm)" }}>{label}</span>
+      <span class="muted" style={{ flex: "none", minWidth: 80, whiteSpace: "nowrap", fontSize: "var(--fs-sm)" }}>{label}</span>
       <input class="inp mono" readOnly aria-label={label} value={value} onFocus={(e) => (e.target as HTMLInputElement).select()} style={{ fontSize: "var(--fs-sm)" }} /><CopyButton text={value} />
     </div>
   );
@@ -719,7 +719,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   const pendingCount = emails.length + parseEmails(draft, emails).emails.length;
   return (
     <Dialog title={`Invite people to ${s.org.name}`} sub="Each person gets their own invitation." width={600} onClose={close}
-      footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button disabled={busy} onClick={() => void viewSaved()}>Resume saved batch</Button><Button kind="primary" disabled={busy || (!emails.length && !draft.trim())} onClick={send}>{operation === "create" ? "Creating…" : pendingCount > 1 ? `Create ${pendingCount} invites` : "Create invite"}</Button></>}>
+      footer={<><Button kind="ghost" disabled={busy} onClick={() => void viewSaved()}>Resume saved batch</Button><span style={{ flex: 1 }} /><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" title={!emails.length && !draft.trim() ? "Add at least one email address first" : undefined} disabled={busy || (!emails.length && !draft.trim())} onClick={send}>{operation === "create" ? "Creating…" : pendingCount > 1 ? `Create ${pendingCount} invites` : "Create invite"}</Button></>}>
       {resuming}
       <div>
         <label class="lbl" for="invite-emails">People</label>

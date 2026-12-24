@@ -1482,6 +1482,7 @@ function MembersPanel({ conv, msgs, me, names, directory, onClose, onChanged, on
     if (!ok) return;
     if (await change({ remove: mine.length ? mine : [me] })) onLeft();
   };
+  const emailOf = useMemo(() => new Map(directory.map((p) => [p.address, p.email])), [directory]);
   const ordered = [...conv.members].sort((a, b) => (a === me ? -1 : b === me ? 1 : whoText(a, names).localeCompare(whoText(b, names))));
   return (
     <Sheet title="Members" sub={`${conv.members.length} in ${conversationTitle(conv as MailItem, names, me)}`} onClose={onClose}
@@ -1489,10 +1490,13 @@ function MembersPanel({ conv, msgs, me, names, directory, onClose, onChanged, on
       <ul class="msg-members" aria-label="Members">
         {ordered.map((a) => {
           const l = addressLabel(a, names);
+          // Someone in this organisation is known by email; the address itself is only for people and bots who have none here.
+          const email = a === me ? s.me.user.email : emailOf.get(a);
           return (
-            <li key={a}>
+            <li key={a} title={a}>
+              <Avatar name={a === me ? s.me.user.name || s.me.user.email : addressLabel(a, names).name} size={28} />
               <span class="msg-member-name ell">{whoText(a, names, me)}{l.host && a !== me ? <span class="msg-host">@{l.host}</span> : null}</span>
-              <code class="muted ell">{a}</code>
+              {email ? <span class="muted ell msg-member-id">{email}</span> : <code class="muted ell msg-member-id">{a}</code>}
               {manage && a !== me && <IconButton icon="x" label={`Remove ${whoText(a, names)}`} disabled={busy} onClick={() => void change({ remove: [a] })} />}
             </li>
           );
