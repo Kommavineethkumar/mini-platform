@@ -6,8 +6,8 @@
 // `about/match.ts` `parseAddress`, so a page is "the same page" here exactly when Notes would say so.
 //
 // What may leave: a bookmark's title, the host it is on (as the Bookmarks page shows it), its folder name, when it was
-// added and its address (only in `open.params`, re-checked); a highlighted page's title, the first highlight's text and
-// how many there are. Never: history, open tabs, a reader's own note beside a highlight, where a page came from, a
+// added and its address (only in `open.params`, re-checked); a highlighted page's title, the first highlight's text (also in
+// `open.params.quote`, so the row opens at the passage) and how many there are. Never: history, open tabs, a reader's own note beside a highlight, where a page came from, a
 // bookmark made in a private tab (`Bookmark.private`), any address that is not a plain http(s) address.
 import {
   keptHashId as hashId,
@@ -38,17 +38,35 @@ export const ABOUT_MAX = 50;
 /** "Bookmarks from this site" shows at most this many rows, with the true total. */
 export const SITE_CAP = 5;
 
-/** The Browser's main view: `{ url }` opens that address (or shows the tab already on it), as any app's hand-off does. */
+/** The Browser's main view: `{ url, quote? }` opens that address (or shows the tab already on it), at the quoted words when given. */
 export const KEPT_VIEW = "main";
+
+/** The most of a highlight's words a row carries: enough to find the passage, small enough for the 1 KB of params. */
+const QUOTE_MAX = 300;
+
+/** The start of a passage as one line of whole words, at most `max` characters: words to look for, so nothing is added at a cut. */
+function quoteStart(text: string, max: number): string {
+  // `plain` folds the text but ends a cut with an ellipsis, which the page does not have: it is given room, and cut here.
+  const one = plain(text.slice(0, max * 8), max * 8);
+  if (one.length <= max) return one;
+  const cut = one.slice(0, max), at = cut.lastIndexOf(" ");
+  return (at > 0 ? cut.slice(0, at) : cut.replace(/[\ud800-\udbff]$/, "")).trim();
+}
 
 /**
  * Where a row opens: the Browser's main view with the stored address, only when it is a plain http(s) address
- * (`parseAddress`) and the params fit the spec's 1 KB. Null otherwise, and the row is left out.
+ * (`parseAddress`) and the params fit the spec's 1 KB. Null otherwise, and the row is left out. With `quote` (a highlight's
+ * words) the page opens at the passage; what does not fit is cut, and an address that leaves no room opens the page alone.
  */
-export function openAt(url: string): KeptItem["open"] | null {
+export function openAt(url: string, quote = ""): KeptItem["open"] | null {
   if (!/^https?:\/\//i.test(url) || !parseAddress(url)) return null;
-  const params = { url };
-  return utf8Length(JSON.stringify(params)) <= KEPT_LIMITS.params ? { view: KEPT_VIEW, params } : null;
+  const fits = (params: Record<string, string>) => utf8Length(JSON.stringify(params)) <= KEPT_LIMITS.params;
+  for (let max = QUOTE_MAX; quote && max >= 24; max = Math.floor(max / 2)) {
+    const words = quoteStart(quote, max);
+    if (!words) break;
+    if (fits({ url, quote: words })) return { view: KEPT_VIEW, params: { url, quote: words } };
+  }
+  return fits({ url }) ? { view: KEPT_VIEW, params: { url } } : null;
 }
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -115,9 +133,9 @@ export function highlightRows(raw: unknown): Row[] {
   const rows: Row[] = [];
   for (const p of readPages(raw)) {
     const address = parseAddress(p.url);
-    const open = address && openAt(p.url);
-    if (!address || !open) continue;
     const first = inReadingOrder(p.highlights)[0];
+    const open = address && openAt(p.url, first && quoteOf(first));
+    if (!address || !open) continue;
     const snippet = first ? plain(quoteOf(first), KEPT_LIMITS.snippet) : "";
     rows.push({
       item: {
@@ -136,13 +154,13 @@ function highlightsOn(raw: unknown, subject: Address): KeptItem[] {
   const pages = readPages(raw).sort((a, b) => b.updatedAt - a.updatedAt);
   for (const p of pages) {
     const address = parseAddress(p.url);
-    const open = address && samePage(address, subject) ? openAt(p.url) : null;
-    if (!address || !open) continue;
+    if (!address || !samePage(address, subject)) continue;
     const pageTitle = plain(p.title, KEPT_LIMITS.snippet);
     for (const h of inReadingOrder(p.highlights)) {
       const title = plain(quoteOf(h), KEPT_LIMITS.title);
       const id = `${pageId(address)}-${hashId(h.id)}`;
-      if (!title) continue;
+      const open = openAt(p.url, quoteOf(h));
+      if (!title || !open) continue;
       out.push({ id, source: "highlights", title, ...(pageTitle ? { snippet: pageTitle } : {}), ...(h.at ? { updatedAt: h.at } : {}), open });
     }
   }

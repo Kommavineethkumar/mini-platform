@@ -4,147 +4,11 @@
 // stopping, an owner who turns "Members share their own apps" off and on in Settings, a member who then has to ask, and the app as a file for someone outside.
 //   CHROME=/path/to/chromium node tools/e2e/builder-share.e2e.mjs [--binary target/debug/mini] [--out DIR]
 // Not exercised: a model writing the app (a stand-in on this computer answers with a fixed page).
-import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { createServer } from "node:http";
-import { createServer as netServer } from "node:net";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { chromium } from "playwright-core";
-import { chromePath } from "../chrome-path.mjs";
+import { join } from "node:path";
+import { answer, BUILDER, check, must, person, plan, run, sleep, team, tmp, until } from "./builder-rig.mjs";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const val = (name, or) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : or; };
-const binary = resolve(val("--binary", process.env.MINI_E2E_BINARY ?? join(root, "target/debug/mini")));
-const out = resolve(val("--out", join(tmpdir(), "mini-builder-share")));
-const tmp = mkdtempSync(join(tmpdir(), "mini-builder-share-"));
-mkdirSync(out, { recursive: true });
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const freePort = () => new Promise((ok, no) => { const s = netServer(); s.once("error", no); s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
-const until = async (what, fn, ms = 20000) => { const end = Date.now() + ms; for (;;) { let v, e; try { v = await fn(); } catch (x) { e = x; } if (v) return v; if (Date.now() > end) throw new Error(`timed out waiting for ${what}${e ? `: ${e.message.split("\n")[0]}` : ""}`); await sleep(100); } };
-const must = (ok, message) => { if (!ok) throw new Error(message); };
-const procs = [];
-function mini(args, home) {
-  mkdirSync(home, { recursive: true });
-  const p = spawn(binary, args, { env: { ...process.env, MINI_KEYSTORE: "keyfile", MINI_HOME: home, MINI_LOG_DIR: join(home, "logs"), ANTHROPIC_API_KEY: "", OPENAI_API_KEY: "" }, stdio: ["ignore", "pipe", "pipe"] });
-  p.text = "";
-  for (const s of [p.stdout, p.stderr]) s.on("data", (d) => { p.text += d; });
-  procs.push(p);
-  return p;
-}
-const end = (p) => new Promise((r) => { if (p.exitCode !== null || p.signalCode) return r(); p.once("exit", r); p.kill("SIGTERM"); setTimeout(() => p.kill("SIGKILL"), 5000).unref(); });
-const json = async (method, url, token, body) => {
-  const r = await fetch(url, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
-  const text = await r.text();
-  if (!r.ok) throw new Error(`${method} ${new URL(url).pathname}: ${r.status} ${text.slice(0, 500)}`);
-  return text ? JSON.parse(text) : null;
-};
-let failed = 0;
-const check = async (name, fn) => { const t = Date.now(); try { await fn(); console.log(`ok   ${name} (${Date.now() - t} ms)`); } catch (e) { failed++; console.log(`FAIL ${name}: ${e.message}`); for (const p of people) await p.picture(`failed-${failed}-${p.name}`).catch(() => {}); } };
-
-// The stand-in model: the first ask of an app is planned, then written; anything else is "nothing to change". Asked to
-// draw an icon or a picture (docs/design/builder-drawing.md), it has none, so the app keeps the plain icon it is given.
-const page = (name, heading) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${name}</title></head><body><main class="page"><h1>${heading}</h1>
-<form id="add" class="toolbar"><input id="who" class="field grow" aria-label="Name" placeholder="Name"><button class="button primary">Add</button></form><ul id="list" class="list"></ul></main>
-<script type="application/json" data-mini-tables>{"orders":{"one":"order","title":"who","fields":{"who":"text!","paid":"yesno"}}}</script>
-<script>
-const orders = mini.table("orders"), list = document.getElementById("list");
-function draw() { list.replaceChildren(...orders.all().map((o) => { const li = document.createElement("li"); li.className = "item"; li.textContent = o.who; return li; })); }
-orders.onChange(draw); draw();
-document.getElementById("add").addEventListener("submit", (e) => { e.preventDefault(); const who = document.getElementById("who"); if (who.value.trim()) orders.add({ who: who.value.trim() }); who.value = ""; });
-</script></body></html>`;
-const answer = (name, heading) => `@@SAY ${name} is ready.\n@@APP\n${JSON.stringify({ name, description: `${name} for the team.`, icon: "list", permissions: ["storage.kv"] })}\n@@END\n${page(name, heading)}\n`;
-const plan = (name) => `APP: ${name} - a list the team keeps together.\nFOR: A small team.\nDATA: a table of orders: who, paid.\nVIEWS: One view: the list.\nSCREEN: The list, and a field to add to it.\nFEATURES:\n- Add → puts it in the list.\nMINI: Permissions: "storage.kv".\nDONE WHEN: Adding a name shows it in the list.\n`;
-let next = [];
-const llm = createServer((q, s) => {
-  if (q.method === "GET") { s.writeHead(200, { "content-type": "application/json" }); return s.end(JSON.stringify({ data: [{ id: "stand-in" }] })); }
-  let b = "";
-  q.on("data", (d) => { b += d; });
-  q.on("end", () => {
-    const body = JSON.parse(b), text = /You draw (app icons|the pictures)/.test(b) ? "@@OK" : next.shift() ?? "@@OK";
-    if (!body.stream) { s.writeHead(200, { "content-type": "application/json" }); return s.end(JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } })); }
-    s.writeHead(200, { "content-type": "text/event-stream" });
-    const send = (o) => s.write(`data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", model: "stand-in", choices: [o] })}\n\n`);
-    send({ index: 0, delta: { content: text } }); send({ index: 0, delta: {}, finish_reason: "stop" });
-    return s.end("data: [DONE]\n\n");
-  });
-});
-const llmPort = await freePort();
-await new Promise((r) => llm.listen(llmPort, "127.0.0.1", r));
-
-const BUILDER = "dev.mini.builder";
-let browser;
-const people = [];
-async function person(name, portalUrl, invite, at) {
-  const dir = join(tmp, name), port = await freePort(), url = `http://127.0.0.1:${port}`;
-  const p = mini(["serve", "--dev", "--port", String(port), "--profile", join(dir, "profile")], dir);
-  await until(`${name}'s Mini`, () => /Mini host running/.test(p.text));
-  const token = (await json("GET", `${url}/api/v1/dev/shell-token`)).token;
-  const call = (method, path, body) => json(method, `${url}/api/v1${path}`, token, body);
-  if (invite) {
-    const account = await call("POST", "/accounts", { portalUrl, ...invite });
-    await at.joined?.();
-    await call("PUT", "/contexts/active", { account: account.id, org: at.org, workspace: `${account.id}/${at.ws}` });
-    const r = await call("POST", "/apps/install", { source: { kind: "catalog", from: "local", packageId: BUILDER }, scope: { kind: "user" } });
-    if (r.status === "review") await call("POST", "/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.map((c) => c.id) });
-    await call("POST", "/models/providers", { id: "standin", kind: "openai_compatible", baseUrl: `http://127.0.0.1:${llmPort}/v1`, models: ["stand-in"], default: true, contextWindow: 200000 });
-  }
-  const context = await browser.newContext({ viewport: { width: 1280, height: 820 }, acceptDownloads: true });
-  const view = await context.newPage();
-  view.setDefaultTimeout(8000);
-  const errors = [];
-  view.on("pageerror", (e) => errors.push(e.message));
-  await view.goto(`${url}/`);
-  const frame = (id) => view.frames().filter((f) => f !== view.mainFrame() && !f.isDetached() && f.url().includes(`/apps/${id}/`)).at(-1);
-  const box = () => view.getByRole("dialog").last();
-  const self = {
-    name, view, call, errors, frame, box,
-    press: (label) => box().getByRole("button", { name: label, exact: true }).click(),
-    choose: (label) => box().locator("label").filter({ hasText: label }).first().click(),
-    says: (text, ms) => until(`${name}'s window to say "${text}"`, async () => { self.last = (await box().innerText()).replace(/\s+/g, " "); return self.last.includes(text); }, ms).catch((e) => { throw new Error(`${e.message}; it says "${self.last}"`); }),
-    apps: async () => { const r = await call("GET", "/apps"); return r.apps ?? r; },
-    has: async (id) => (await self.apps()).find((a) => a.id === id)?.version,
-    offered: async (id) => JSON.stringify(await call("GET", "/catalog")).includes(`"${id}"`),
-    unread: async () => Number(/(\d+) unread/.exec(await view.locator('[aria-label^="Inbox"]').first().getAttribute("aria-label"))?.[1] ?? 0),
-    openInbox: async () => { await view.locator('[aria-label^="Inbox"]').first().click(); return view.locator('[role="dialog"][aria-label="Inbox"]'); },
-    library: async () => { await call("POST", "/views/open", { appId: "core", viewId: "library" }); await view.getByRole("heading", { name: "Library" }).first().waitFor(); },
-    build: async (ask, replies, version) => {
-      next = replies;
-      if (!frame(BUILDER)) { await view.getByRole("button", { name: "Builder", exact: true }).first().click(); await until("Builder", () => frame(BUILDER)); }
-      else await view.getByRole("button", { name: "Builder", exact: true }).first().click();
-      const f = frame(BUILDER);
-      await f.locator("textarea").first().fill(ask);
-      await f.locator("textarea").first().press("Enter");
-      await until(`version ${version}`, async () => (await f.locator("header").first().innerText()).includes(`Version ${version}`), 30000);
-    },
-    share: async () => { if (await view.getByRole("heading", { name: "Settings", exact: true }).first().isVisible()) await view.getByRole("button", { name: "Builder", exact: true }).first().click(); await frame(BUILDER).getByRole("button", { name: "Share", exact: true }).click(); await view.getByRole("dialog").first().waitFor({ timeout: 20000 }); await until("what is shared now", async () => /Who gets it|You are not in a team/.test(await box().innerText())); },
-    picture: async (file) => { await sleep(300); await view.screenshot({ path: join(out, `${file}.png`) }); },
-  };
-  people.push(self);
-  return self;
-}
-
-try {
-  const portalPort = await freePort(), portalUrl = `http://127.0.0.1:${portalPort}`;
-  const portal = mini(["portal", "--data", join(tmp, "portal"), "--listen", `127.0.0.1:${portalPort}`], join(tmp, "portal-home"));
-  await until("the portal", () => /Mini portal running at/.test(portal.text));
-  const pcall = (method, path, token, body) => json(method, `${portalUrl}/portal/v1${path}`, token, body);
-  const code = /Setup code:\s*([A-Z0-9-]{20,})/.exec(portal.text)?.[1];
-  const pw = () => randomBytes(12).toString("base64url");
-  const operatorPassword = pw();
-  const operator = (await pcall("POST", "/auth/register", null, { email: "op@e2e.test", name: "Operator", password: operatorPassword, setupCode: code })).token;
-  const org = (await pcall("POST", "/orgs", operator, { name: "Acme", slug: "acme" })).org.id;
-  const ws = (await pcall("POST", `/orgs/${org}/workspaces`, operator, { name: "Sales" })).workspace.id;
-  const invited = async (name) => { const email = `${name.toLowerCase()}@e2e.test`; return { email, name, password: pw(), inviteToken: (await pcall("POST", `/orgs/${org}/invites`, operator, { email, role: "member", workspaceIds: [ws] })).token }; };
-  const admin = async () => { const m = (await pcall("GET", `/orgs/${org}/members`, operator)).members.find((x) => (x.email ?? x.user?.email) === "asha@e2e.test"); await pcall("POST", `/workspaces/${ws}/members`, operator, { userId: m.userId ?? m.user?.id, role: "admin" }); };
-  browser = await chromium.launch({ executablePath: chromePath(), args: ["--no-sandbox", "--no-proxy-server"] });
-  const invites = await Promise.all(["Asha", "Ravi", "Priya"].map(invited));
-  const [asha, ravi, priya, lee] = await Promise.all([
-    person("Asha", portalUrl, invites[0], { org, ws, joined: admin }), person("Ravi", portalUrl, invites[1], { org, ws }), person("Priya", portalUrl, invites[2], { org, ws }), person("Lee"),
-  ]);
+await run(async () => {
+  const { all: [asha, ravi, priya, lee], portalUrl, pcall, operator, operatorPassword, org, ws } = await team(["Asha", "Ravi", "Priya", "Lee"]);
   let id, file, olga;
 
   await check("Asha builds an app, and Share says who would get it and what goes with it before anything is sent", async () => {
@@ -343,16 +207,4 @@ try {
     await until("Lee to have it", async () => lee.has(id));
     await lee.says("Team lunch is ready");
   });
-
-  await check("no page errors in any window", async () => { const all = people.flatMap((p) => p.errors.map((e) => `${p.name}: ${e}`)); must(all.length === 0, all.join(" / ")); });
-  console.log(`\n${failed ? `${failed} failed` : "all passed"} · pictures in ${out}`);
-} catch (e) {
-  failed++;
-  console.log(`FAIL setup: ${e.stack}`);
-} finally {
-  await browser?.close();
-  llm.close();
-  await Promise.all(procs.map(end));
-  rmSync(tmp, { recursive: true, force: true });
-}
-process.exit(failed ? 1 : 0);
+});

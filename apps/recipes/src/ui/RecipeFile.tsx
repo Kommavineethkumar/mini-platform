@@ -1,7 +1,7 @@
 // "Share a recipe as a file" (Labs, `labsRecipeFile`): More in a recipe's sheet saves it as a file, and More in the header,
 // or a drop on the gallery, opens one. A file is only shown (../recipeFile.ts) until the person presses Add recipe, which
 // keeps it as a new recipe of theirs. Nothing here runs a recipe or puts one on a schedule.
-import { Button, Checkbox, Dialog, ErrorNote, Icon, IconButton, MenuItem, Popover, Sheet, Spinner } from "@mini/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Icon, Sheet, Spinner } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -12,8 +12,6 @@ import { api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
 import { LongText } from "./Readable";
 import { useLab } from "./useLab";
-
-const MENU_WIDTH = 200;
 
 /** Hand the person a text file to save. False when this frame cannot. */
 function download(name: string, text: string): boolean {
@@ -45,40 +43,19 @@ const Uses = ({ list }: { list: ReviewUse[] }) => <ul class="rf-list">{list.map(
 
 /** What an input of the recipe holds or takes, everything the file says of it. */
 const inputSays = (i: RecipeInput): string => [
-  i.default ? `Filled in with: ${i.default}` : i.type === "choice" ? "" : "You fill it in",
+  i.default ? `Filled in with: ${i.default}` : i.type === "choice" ? "" : i.type === "note" ? "You choose a note" : i.type === "folder" ? "You choose a folder" : "You fill it in",
   i.type === "choice" ? `One of: ${(i.options ?? []).join(", ")}` : "",
   i.placeholder ? `Hint: ${i.placeholder}` : "",
 ].filter(Boolean).join("\n");
 
 // ---------------------------------------------------------------- saving one
 
-/**
- * More in a recipe's sheet: the button for its footer, and the dialog its one row opens, which is drawn beside the sheet
- * (inside it, the sheet would clip it). Both are null with the lab off.
- */
-export function useRecipeFileMore(recipe: Recipe): { on: boolean; more: ComponentChildren; dialog: ComponentChildren } {
+/** "Save as a file…" for the More menu of a recipe's sheet: `save` opens its dialog, which is drawn beside the sheet (inside it, the sheet would clip it). */
+export function useRecipeFileMore(recipe: Recipe): { on: boolean; save: () => void; dialog: ComponentChildren } {
   const on = useLab("labsRecipeFile");
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [saving, setSaving] = useState(false);
-  useEffect(() => { if (!on) { setMenu(null); setSaving(false); } }, [on]);
-  if (!on) return { on, more: null, dialog: null };
-  return {
-    on,
-    more: (
-      <>
-        <IconButton icon="more" label="More for this recipe" haspopup="menu" expanded={menu !== null} onClick={(e) => {
-          const b = (e.currentTarget as HTMLElement).getBoundingClientRect();
-          setMenu(menu ? null : { x: b.left, y: b.top - 4 });
-        }} />
-        {menu && (
-          <Popover x={menu.x} y={menu.y} up width={MENU_WIDTH} label="More for this recipe" onClose={() => setMenu(null)}>
-            <MenuItem icon="download" onClick={() => { setMenu(null); setSaving(true); }}>Save as a file…</MenuItem>
-          </Popover>
-        )}
-      </>
-    ),
-    dialog: saving ? <SaveFile recipe={recipe} onClose={() => setSaving(false)} /> : null,
-  };
+  useEffect(() => { if (!on) setSaving(false); }, [on]);
+  return { on, save: () => setSaving(true), dialog: on && saving ? <SaveFile recipe={recipe} onClose={() => setSaving(false)} /> : null };
 }
 
 function SaveFile({ recipe, onClose }: { recipe: Recipe; onClose: () => void }) {

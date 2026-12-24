@@ -1,6 +1,6 @@
 import type { ComponentChild } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Kbd, useFocusScope, formatShortcut } from "@mini/kit";
+import { Kbd, useExit, useFocusScope, formatShortcut } from "@mini/kit";
 
 /** The parts of `text` that match any search term, as [start, end) ranges in order, merged where they touch or overlap. */
 export function matchRanges(text: string, query: string): [number, number][] {
@@ -65,6 +65,7 @@ export function HistoryPicker(props: {
   const list = useRef<HTMLDivElement>(null);
   // One field over the terminal: Tab stays in it, so the picker is never left open behind a keyboard that went elsewhere.
   const root = useRef<HTMLDivElement>(null);
+  useExit(root);
   useFocusScope(root, { trap: true, restore: false, autofocus: false });
   const results = useMemo(() => props.search(q), [q, props.search]);
   // Focus while committing, not after paint: an Enter pressed right after opening must reach the search box.
