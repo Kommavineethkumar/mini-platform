@@ -71,6 +71,8 @@ export interface Snap {
   full: boolean;
   clearable: number;
   unsent: Unsent[];
+  /** Replies this person was writing to comments that are deleted now. */
+  left: { of: string; text: string }[];
   said: string;
   /** Rises each time the panel should take the focus, to what `focus` names. */
   asked: number;
@@ -397,9 +399,16 @@ export class Desk {
       open, tab, active, compose, busy, said, asked, focus,
       readers: room && this.readable() ? m.readersOf(room.freshPresence?.() ?? room.presence(), this.threadsIn(front), room.scope.self?.id ?? "") : [],
       ...this.space,
+      left: this.leftReplies(),
       unsent: room ? room.unsent().filter((w) => !w.id.startsWith("k.")).map(unsentOf) : [],
     };
   }
+  private leftReplies(): Snap["left"] {
+    if (!this.room || this.room.status === "loading" || !this.readable()) return [];
+    const on = this.draftKey("reply", "");
+    return [...drafts].filter(([key, text]) => key.startsWith(on) && text.trim() && !this.threads.some((t) => t.id === key.slice(on.length))).map(([key, text]) => ({ of: key.slice(on.length), text }));
+  }
+  putAway(of: string): void { this.keepDraft("reply", of, ""); this.changed(); }
   /** The window is in sight again: what it shows counts as read now. */
   poke(): void { this.changed(); }
   private changed(): void {

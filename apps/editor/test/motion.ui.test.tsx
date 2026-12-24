@@ -69,7 +69,7 @@ describe("comments on a line", () => {
   const desk = { snap: () => snap, subscribe: (fn: () => void) => { tell = fn; return () => {}; }, draft: () => "", taskOf: () => null, toggle: (id: string) => next({ active: snap.active === id ? null : id }) } as unknown as Desk;
   const which = () => played.map((c) => c.replace("ed-cm-", ""));
   beforeEach(() => {
-    snap = { team: "Studio", loading: false, error: null, offline: false, shut: false, canWrite: false, front: "plan.txt", here: [here("one", 1), here("two", 2), here("three", 3)], others: [], away: null, open: true, tab: "open", active: null, compose: null, busy: false, readers: [], near: false, full: false, clearable: 0, forMe: 0, people: [], board: false, unsent: [], said: "", asked: 0, focus: null, elsewhere: 0 };
+    snap = { team: "Studio", loading: false, error: null, offline: false, shut: false, canWrite: false, front: "plan.txt", here: [here("one", 1), here("two", 2), here("three", 3)], others: [], away: null, open: true, tab: "open", active: null, compose: null, busy: false, readers: [], near: false, full: false, clearable: 0, forMe: 0, people: [], board: false, unsent: [], left: [], said: "", asked: 0, focus: null, elsewhere: 0 };
     act(() => render(<CommentsPanel desk={desk} compact={false} looks={null} />, el));
     played = [];
   });

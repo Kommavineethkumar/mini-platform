@@ -325,6 +325,20 @@ describe("a teammate's change", () => {
       "Your comment on line 5. This was about version 1.Why five?Put awayCopy", "What you wrote under Needs changes. This was about version 1.Say it in wordsPut awayCopy"]);
     expect(document.activeElement).toBe(pane()?.querySelector("h2"));
   });
+  it("keeps what was being written when it is deleted, to copy or to put away", async () => {
+    const { id } = theirs();
+    await mount(); await open("plan.txt"); await comments(); await press(items()[0]);
+    await press(pane()?.querySelector('[data-line="b5"]'));
+    await type(pane()?.querySelector("textarea"), "Why five?");
+    space().entries.delete(changeKey(id)); await arrive();
+    expect(text(pane()?.querySelector("h2"))).toContain("cart.js");
+    expect(text(pane())).toContain("This change was deleted.");
+    expect(text(pane()?.querySelector(".ed-lk-left"))).toBe("Not sentYour comment on line 5. This was about version 1.Why five?Put awayCopy");
+    expect(document.activeElement).toBe(pane()?.querySelector("h2"));
+    await pressOn("Put away", pane() ?? undefined);
+    expect(pane()).toBeNull();
+    expect(looks().sent).toEqual([]);
+  });
   it("gives the keyboard back to the line when one's comment on it is deleted, or to the title", async () => {
     const { id, value } = theirs(), note = (one: string, over: object) => space().set(`m.${id}.${one}`, { t: "note", v: 1, n: 1, of: hashOf(value.parts), side: "b", line: 6, quote: "and more", text: "Mine", by: ADA, at: Date.now(), ...over }, ADA.id);
     note("n0000000001", {}); note("n0000000002", { of: hashOf([]), line: 5 });
@@ -456,6 +470,13 @@ describe("one's own change", () => {
     expect(base()).toBe("Last commit");
     expect(text(dialog())).toContain("Your unsaved edits are not in it.");
     expect(text(dialog())).not.toContain("Edits you saved");
+  });
+  it("is not asked a second time when this person asked about the file in another window meanwhile", async () => {
+    await mount(); await open("plan.txt"); await change(5, "line five"); await ask();
+    const { id } = theirs({ path: "plan.txt" }, ADA); await arrive();
+    await pressOn("Share", dialog() ?? undefined);
+    expect(text(dialog()?.querySelector(".mini-error-note"))).toContain("This was changed somewhere else just now.");
+    expect(stored().map((c) => c.id)).toEqual([id]);
   });
   it("is refused as a version when another came from this person's other computer meanwhile", async () => {
     const c = await shareOne(), v = space().entries.get(changeKey(c.id))?.value as ChangeValue;

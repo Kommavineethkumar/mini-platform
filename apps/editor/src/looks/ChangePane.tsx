@@ -31,7 +31,25 @@ export function useLooksSnap(looks: Looks): Snap {
 /** `onNext`: go to the file here to share its next version. */
 export function ChangePane({ looks, onNext, onClosed }: { looks: Looks; onNext(c: Change): void; /** It was put away from here: the keyboard goes back to where it came from. */ onClosed(): void }) {
   const snap = useLooksSnap(looks), c = snap.open;
-  return c ? <Pane key={c.id} looks={looks} snap={snap} change={c} onNext={onNext} onClosed={onClosed} /> : null;
+  return c ? <Pane key={c.id} looks={looks} snap={snap} change={c} onNext={onNext} onClosed={onClosed} /> : snap.lost ? <Gone key={snap.lost.id} looks={looks} change={snap.lost} onClosed={onClosed} /> : null;
+}
+
+/** A change that was deleted while this person was writing about it: only their own words are left of it here. */
+function Gone({ looks, change: c, onClosed }: { looks: Looks; change: Change; onClosed(): void }) {
+  const title = useRef<HTMLHeadingElement>(null), left = looks.leftOf(c), back = () => { looks.close(); onClosed(); };
+  useEffect(() => { title.current?.focus({ preventScroll: true }); }, []);
+  return (
+    <section class="rv ed-lk" aria-label={`Change to ${c.name}`} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); back(); } }} data-mini-region="change-to-look-at" data-mini-region-label="Change to look at">
+      <div class="rv-bar">
+        <IconButton icon="left" label="Back" shortcut="Escape" onClick={back} />
+        <h2 ref={title} class="ed-lk-title" tabIndex={-1}><Icon name={fileIcon(c.name)} size={14} /><span class="n">{c.name}</span></h2>
+      </div>
+      <div class="rv-body ed-lk-body">
+        <p class="ed-lk-note" role="status">This change was deleted.</p>
+        <Left drafts={left} onAway={(d) => { looks.letDraftGo(d.key); if (left.length > 1) title.current?.focus({ preventScroll: true }); else back(); }} />
+      </div>
+    </section>
+  );
 }
 
 function Pane({ looks, snap, change: c, onNext, onClosed }: { looks: Looks; snap: Snap; change: Change; onNext(c: Change): void; onClosed(): void }) {
