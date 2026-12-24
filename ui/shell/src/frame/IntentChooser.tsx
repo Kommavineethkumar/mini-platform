@@ -13,6 +13,7 @@
 // opened with `params: {intent, data}`. After an action the notice offers Open when the handler's manifest says which of its views
 // shows what it made (`result`). The sender only learns the chosen handler's id, never `open`. An app that needs a step
 // first (Remote with no phone paired) stands last and says so; one that cannot work here at all is not offered (`offered`).
+import * as MINI from "@mini/types/appIds";
 import { livePhones, type PairedPhones } from "../../../../apps/remote/src/phones";
 import type { Context, IntentHandler } from "@mini/types";
 import type { SeamPlace } from "@mini/types/seam";
@@ -73,7 +74,7 @@ async function ready(handlers: IntentHandler[]): Promise<Offered[]> {
     : hostFetch<PairedPhones>("GET", "/api/v1/remote/pairing").then((r) => (livePhones(r, Date.now()).devices?.length ? "yes" : "not-yet"), () => "no");
   // Alone, or with Shared files off, there is no team to share with, and Files is left out.
   const files: Promise<Fact> = !needsFacts(handlers, "teamFiles") || personalWorkspace.peek() ? Promise.resolve("no")
-    : api.settings("dev.mini.files").then((s) => (labOn(s.labsShelf) ? "yes" : "no"), () => "no");
+    : api.settings(MINI.files).then((s) => (labOn(s.labsShelf) ? "yes" : "no"), () => "no");
   // Nothing heard in time: offered as it is. The app itself says where it stands.
   const [phonePaired, teamFiles] = await Promise.all([inTime(phones), inTime(files)]);
   return offered(handlers, { phonePaired, teamFiles, makeApp: labMakeApp.peek() ? "yes" : "no" });

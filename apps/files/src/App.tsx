@@ -228,10 +228,10 @@ export function App() {
   };
   const [searchResult, setSearchResult] = useState<{ key: string; rows?: { path: string; kind: string; size: number; mtime?: number; snippet?: string }[]; truncated?: boolean; nameOnly?: number; error?: string }>();
   const [chosenFilter, setFilter] = useState<Filter>("all");
-  // See files, not just names (Labs: previews/): pictures and Markdown are drawn in the preview, and a folder's pictures as a grid.
-  const labPreviews = useLabSwitch("labsPreviews");
+  // A folder's pictures as a grid (Labs: previews/PicturesGrid.tsx). One picture, or one Markdown page, is always drawn in the preview.
+  const labGrid = useLabSwitch("labsPreviews");
   const labGitMarks = useLabSwitch(GIT_KEY); // What changed since your last commit (Labs: changed/)
-  const filter = (chosenFilter === "pictures" && !labPreviews) || (chosenFilter === "changed" && !labGitMarks) ? "all" : chosenFilter;
+  const filter = (chosenFilter === "pictures" && !labGrid) || (chosenFilter === "changed" && !labGitMarks) ? "all" : chosenFilter;
   // The order of the list. The choice is kept for this workspace on this device (storage may be missing: then it lasts the visit).
   const [sortBy, paintSortBy] = useState<SortBy>("name");
   const sortChosen = useRef(false);
@@ -942,7 +942,7 @@ export function App() {
   }, [entries, filter, recentSet, searching, result, sortBy, tree.on, tree.state, git.rows]);
   // Recent and Blocked only show up when there is something to show (or when they are the filter in use).
   const recentCount = useMemo(() => entries.filter((e) => recentSet.has(e.path)).length, [entries, recentSet]);
-  const hasPictures = useMemo(() => labPreviews && entries.some((e) => e.kind === "file" && !e.hidden && !e.blocked && isImage(e.path)), [entries, labPreviews]);
+  const hasPictures = useMemo(() => labGrid && entries.some((e) => e.kind === "file" && !e.hidden && !e.blocked && isImage(e.path)), [entries, labGrid]);
   const blockedCount = useMemo(() => entries.filter((e) => e.blocked).length, [entries]);
   const emptyKindInNonemptyFolder = !searching && !shown.length && (filter === "files" || filter === "folders") &&
     entries.some(e => !e.hidden || e.blocked);
@@ -1105,6 +1105,14 @@ export function App() {
     setSaveFail(null);
     dirtyRef.current = false;
   };
+  const startEdit = () => { setAutoFile(null); changed.file(); editPressed.current = true; setEdit(true); };
+  /** The same words again, now under the workspace folder instead of the one that is open. */
+  const searchEverywhere = () => guard(() => {
+    const words = query;
+    void enterFolder("");
+    setQuery(words);
+    filterRef.current?.focus({ preventScroll: true });
+  });
   const cancelEdit = () => {
     if (deferWhileComposing()) return;
     if (dirtyRef.current) setPendingNav(() => {});
@@ -2128,11 +2136,11 @@ export function App() {
     () => (preview?.kind === "json" && !edit && preview.tree !== undefined ? jsonNode(preview.tree, "root", 0, { nodes: 0, truncated: false }) : null),
     [preview?.kind, preview?.tree, edit],
   );
-  /** The Labs view of the open file (previews/), which draws its own line of facts; nothing while it is being edited. */
+  /** The open file as it looks (previews/): a picture, or a page of Markdown. It draws its own line of facts; nothing while it is being edited. */
   const richPreview = () => {
     const other = foreign ? null : kinds.view(selection, preview, previewRequest.current, !narrow || showPreview, copyText);
     if (other) return other;
-    if (!labPreviews || edit || !preview || !selection) return null;
+    if (edit || !preview || !selection) return null;
     if (preview.kind === "image") return <PictureView key={previewRequest.current} path={selection} size={preview.size} edit={pictureEdit.edit(selection)} />;
     if (preview.kind === "markdown") return <PageView key={previewRequest.current} path={selection} text={preview.content ?? ""} size={preview.size}
       openFile={(file) => { if (openedWorkspace.current === mini.context?.workspace) void openFile(file); }} />;
@@ -2142,6 +2150,7 @@ export function App() {
     // In an empty folder there is nothing to select, so the preview does not ask for it.
     if (!selection) return folderNote.page || (!searching && folderConfirmed && entries.length === 0
       ? <EmptyPanel fill icon="eye" title="Nothing to preview yet" body="Add a file to this folder, then pick it to see it here." actions={folderNote.offer} />
+      : searching && !finder.panel && !ask.panel && result?.rows && !shown.length ? <EmptyPanel fill icon="eye" title="Nothing to preview" body="No file fits what you typed." actions={folderNote.offer} />
       : <EmptyPanel fill icon="eye" title={ask.panel ? "Sources open here" : "Choose a file to preview"} body={ask.panel ? "Press a file under your question to see where it says so." : fresh.panel ? "Press a file in the list to see it here." : finder.panel ? "Press a file that fits to see it here." : "Select any file from the workspace list."} actions={folderNote.offer} />);
     if (previewError?.file === selection && previewError.request === previewRequest.current && previewError.workspace === mini.context?.workspace) {
       if (story.found) return story.found;
@@ -2158,9 +2167,9 @@ export function App() {
         action={{ label: "Open in Reader", icon: "reader", disabled: readerOpening.has(readerKey(selection)), onClick: () => void openInReader(selection, request, workspace) }} secondary={pdfPages.button(selection)} />;
     }
     if (tablesLab && isTableFile(selection, preview)) return <TableView key={previewRequest.current} path={selection} preview={preview} copy={copyText} onTable={setTableRead} />;
-    const editPicture = preview.kind === "image" ? pictureEdit.edit(selection) : undefined, noPicture = preview.kind === "image" && !labPreviews;
-    if (["image", "binary", "oversize"].includes(preview.kind)) return <EmptyPanel fill icon={fileIcon({ kind: "file", name: selection })} title={basename(selection)} body={preview.summary} action={editPicture ? { label: "Edit picture…", onClick: editPicture } : tablesRow(selection).map((r) => ({ label: r.label, icon: r.icon, onClick: r.onSelect }))[0]}
-      secondary={noPicture ? { label: "Open Labs", onClick: () => { if (mounted.current) mini.ui.openView({ app: "core", view: "settings", params: { section: "labs", row: "lab-filepreviews" } }); } } : undefined}>{noPicture ? "To see pictures here, turn on “See files, not just names” in Labs." : undefined}</EmptyPanel>;
+    if (preview.kind === "binary" || preview.kind === "oversize") return <EmptyPanel fill icon={fileIcon({ kind: "file", name: selection })} title={basename(selection)} body={preview.summary} action={tablesRow(selection).map((r) => ({ label: r.label, icon: r.icon, onClick: r.onSelect }))[0]} />;
+    if (!edit && preview.size === 0 && !preview.content && !preview.rows?.length) return <EmptyPanel fill icon={fileIcon({ kind: "file", name: selection })} title="This file is empty" body={rawText(preview) === undefined ? undefined : "What you write in it shows here."}
+      action={rawText(preview) === undefined ? tablesRow(selection).map((r) => ({ label: r.label, icon: r.icon, onClick: r.onSelect }))[0] : { label: "Write in it", icon: "edit", onClick: startEdit }} />;
     if (preview.kind === "csv") {
       const rows = preview.rows ?? [], figures = numberColumns(rows);
       // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
@@ -2170,6 +2179,12 @@ export function App() {
     if (preview.kind === "json" && !edit && preview.tree !== undefined) return <div class="json-tree" role="group" aria-label="JSON preview">{memoJsonTree}</div>;
     // Keep the browser's marked text until composition ends, even if a save receipt rerenders before the first input.
     return <div class="text-preview" {...(edit ? {} : { role: "region", "aria-label": "File text", tabIndex: 0 })}>{(preview.outline?.length ?? 0) > 1 ? <nav aria-label="Markdown outline" class="outline">{preview.outline?.map((item, idx) => <span key={`${idx}:${item}`}>{item}</span>)}</nav> : null}{edit ? <textarea ref={editText} aria-label={`Edit ${basename(selection)}`} value={fileTextComposing() ? editText.current?.value : draft}
+        aria-keyshortcuts="Control+S Meta+S"
+        onKeyDown={e => {
+          if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "s" || e.isComposing) return;
+          e.preventDefault();
+          if (!e.repeat) void saveEdit();
+        }}
         onInput={e => updateFileText(e.currentTarget.value)}
         onCompositionStart={e => { composingFile.current = e.currentTarget; setComposingInEditor(true); }}
         onCompositionEnd={e => {
@@ -2177,7 +2192,7 @@ export function App() {
           composingFile.current = null;
           setComposingInEditor(false);
           updateFileText(e.currentTarget.value);
-        }} /> : preview.kind === "markdown" ? <pre class="markdown">{content}</pre> : <div class="numbered-code" role="group" aria-label="Code preview with line numbers"><NumberedCode text={content} /></div>}</div>;
+        }} /> : <div class="numbered-code" role="group" aria-label="Code preview with line numbers"><NumberedCode text={content} /></div>}</div>;
   };
 
   const shell = inShell();
@@ -2352,7 +2367,7 @@ export function App() {
         <label class="search-row" data-mini-region="file-column/search" data-mini-region-label="Filter"><Icon name="search" size={14}/><input ref={filterRef} value={query} onInput={(e) => setQuery(e.currentTarget.value)}
           onCompositionStart={() => { composingSearch.current = true; setSearchComposing(true); }}
           onCompositionEnd={(e) => { composingSearch.current = false; setSearchComposing(false); setQuery(e.currentTarget.value); }}
-          onKeyDown={onListKey} role="combobox" aria-autocomplete="list" aria-expanded={listDrawn} aria-controls={listDrawn ? `${listId}-list` : undefined} aria-activedescendant={!listDrawn || selectedIndex < 0 ? undefined : rowId(selectedIndex)} placeholder="Filter files…" aria-label="Filter and search workspace files" aria-keyshortcuts="/"/>{!query && <span class="search-key" title={`Press / or ${formatShortcut("Mod+P")} to filter files`} aria-hidden="true"><Kbd>/</Kbd></span>}</label>
+          onKeyDown={onListKey} role="combobox" aria-autocomplete="list" aria-expanded={listDrawn} aria-controls={listDrawn ? `${listId}-list` : undefined} aria-activedescendant={!listDrawn || selectedIndex < 0 ? undefined : rowId(selectedIndex)} placeholder="Filter files…" aria-label="Filter and search workspace files" aria-keyshortcuts="/"/>{!query && <span class="search-key" title={`Press / or ${formatShortcut("Mod+P")} to filter files`} aria-hidden="true"><Kbd>/</Kbd></span>}{query && <IconButton icon="x" size={13} label="Clear filter" onClick={() => { setQuery(""); filterRef.current?.focus({ preventScroll: true }); }} />}</label>
         <div class="quick-filters" role="group" aria-label="Quick filters" data-mini-region="file-column/filters" data-mini-region-label="Quick filters">{(["all", "files", "folders", "changed", "pictures", "recent", "blocked"] as Filter[]).filter((f) => filter === f || (f === "changed" ? git.here.length > 0 : f === "pictures" ? hasPictures : f === "recent" ? recentCount > 0 || recentUnavailable : f === "blocked" ? blockedCount > 0 : true)).map((f) => <Chip key={f} pressed={filter === f} onClick={() => { setFilter(f); if (f !== "all" && f !== "files" && f !== "folders") setQuery(""); }}>{f === "all" ? "All" : f[0]!.toUpperCase() + f.slice(1)}{f === "changed" && git.here.length > 0 && <span class="git-count">{git.here.length.toLocaleString("en-US")}</span>}</Chip>)}</div>
         {!path && !searching && <ProjectTray workspace={mini.context?.workspace} home={folderConfirmed ? entries : undefined} selection={foreign ? null : selection} onOpen={openPaper} />}
         {(bannersOpen ? banners : banners.slice(0, 1)).map((b) => <Fragment key={b.key}>{b.node}</Fragment>)}
@@ -2385,9 +2400,9 @@ export function App() {
               title={searching ? (result?.truncated ? "No matches in the files checked" : "No matches")
                 : filter === "blocked" ? "No blocked files here" : showingRecent ? "No recent files in this folder"
                 : emptyKindInNonemptyFolder ? `No visible ${filter} in this folder` : "Folder is empty"}
-              body={searching ? (result?.truncated ? undefined : "Try a shorter name or phrase.")
+              body={searching ? (result?.truncated ? undefined : `Nothing ${path ? `in ${basename(path)}` : "here"} fits “${query.trim()}”. Try a shorter word.`)
                 : emptyKindInNonemptyFolder || filter === "blocked" || showingRecent ? "Choose All to see the other items." : "Files you add to this folder show here."}
-              action={!searching && filter !== "blocked" && !showingRecent && !emptyKindInNonemptyFolder ? { label: "New file", icon: "plus", onClick: () => openFolderName("create") } : undefined}
+              action={searching && path ? { label: "Look in the whole workspace", icon: "search", onClick: searchEverywhere } : !searching && filter !== "blocked" && !showingRecent && !emptyKindInNonemptyFolder ? { label: "New file", icon: "plus", onClick: () => openFolderName("create") } : undefined}
               secondary={!searching && filter !== "blocked" && !showingRecent && !emptyKindInNonemptyFolder ? { label: "Add files", icon: "upload", onClick: adding.choose } : undefined} actions={searching ? finder.offer(query) : undefined} />}
         </div>}
         {tree.on && <span class="sr-only" role="status">{tree.said}</span>}
@@ -2409,7 +2424,7 @@ export function App() {
         </div>}
       </section>
       <section ref={previewPane} tabIndex={-1} class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview">
-        <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => backToFiles("list")} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? fileIcon({ kind: "file", name: selection }) : "eye"} size={14}/></span><h2 title={selection || undefined}>{selection ? basename(selection) : "Preview"}</h2>{selection && <span class="preview-path" hidden={parent(selection) === path || !parent(selection) || undefined}>{parent(selection)}{parent(selection) && <span class="sr-only">/</span>}<span class="sr-only">{basename(selection)}</span></span>}{selection && <IconSwapButton key={pathCopyPreview} icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile || renamingFile.current || !!pendingNav} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={() => { setAutoFile(null); changed.file(); editPressed.current = true; setEdit(true); }}>Edit</Button>}</>}{selection && <MoreMenu label={`More for ${basename(selection)}`} menuLabel="File actions" {...fileMenu(selection)} />}</div>
+        <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => backToFiles("list")} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? fileIcon({ kind: "file", name: selection }) : "eye"} size={14}/></span><h2 title={selection || undefined}>{selection ? basename(selection) : "Preview"}</h2>{selection && <span class="preview-path" hidden={parent(selection) === path || !parent(selection) || undefined}>{parent(selection)}{parent(selection) && <span class="sr-only">/</span>}<span class="sr-only">{basename(selection)}</span></span>}{selection && <IconSwapButton key={pathCopyPreview} icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile || renamingFile.current || !!pendingNav} title={`Save (${formatShortcut("Mod+S")})`} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={startEdit}>Edit</Button>}</>}{selection && <MoreMenu label={`More for ${basename(selection)}`} menuLabel="File actions" {...fileMenu(selection)} />}</div>
         {!foreign && !changed.gone && flags.line(selection)}
         {!checkpointOpen && restoreNotice}
         {edit && saveError && (failCard ? <div class="files-save-fail" data-failure={failCard.kind}>

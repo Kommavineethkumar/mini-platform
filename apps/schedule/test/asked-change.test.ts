@@ -90,6 +90,17 @@ describe("changing one", () => {
     expect(await changeAsked({ id: "dentist", date: "2024-02-13" }, { app: TRIPS, reads: false }, r, store(), NOW)).toMatchObject({ changed: false, message: expect.stringContaining("not among") });
     expect(await removeAsked({ id: "goa" }, "dev.mini.notes", r, store())).toMatchObject({ removed: false });
   });
+  it("is for another thing of the same app when that is asked, with everything else as the person has it", async () => {
+    const r = room({ goa: { ...goa, title: "Goa, out of office", notes: "Ask Vic to water the plants" } }), s = store(), had = r.value("goa");
+    const from = { app: TRIPS, title: "Goa", view: "main", params: { trip: "t2" } }, asks = { app: TRIPS, reads: false };
+    const { undo, ...said } = await changeAsked({ id: "goa", from }, asks, r, s, NOW);
+    expect(said).toMatchObject({ changed: true, id: "goa", until: "2024-02-16" });
+    expect(r.value("goa")).toEqual({ ...had, from: { ...trip, back: { view: "main", params: { trip: "t2" } } } });
+    expect(await changeAsked({ id: "goa", from }, asks, r, s, NOW)).toMatchObject({ changed: false, message: "It is like that already." });
+    for (const bad of ["t2", { ...from, params: {} }, { ...from, app: "no app!" }]) expect(await changeAsked({ id: "goa", from: bad }, asks, r, s, NOW)).toMatchObject({ changed: false, message: expect.stringContaining("which app") });
+    expect(await putBackAsked(undo?.input, TRIPS, r, s)).toEqual({ removed: true });
+    expect(r.value("goa")).toEqual(had);
+  });
   it("tells an assistant that may not read the event none of its words", async () => {
     const r = room({ dentist }), s = store();
     const moved = await change(r, { id: "dentist", date: "2024-02-08" }, assistant, s), gone = await removeAsked({ id: "dentist" }, null, r, s);

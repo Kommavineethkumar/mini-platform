@@ -3,6 +3,9 @@
 import { Icon } from "@mini/kit";
 import { useEffect, useRef } from "preact/hooks";
 
+/** An arrow key moved the focus, so its ring is drawn, also when the last press before it was a click in the search. */
+const BY_KEY = { focusVisible: true } as FocusOptions;
+
 /** `list`: what holds both this box and the files, as a selector. */
 export function FindFile({ words, onWords, list }: { words: string; onWords: (words: string) => void; list: string }) {
   const field = useRef<HTMLInputElement>(null), clear = useRef(onWords);
@@ -24,7 +27,7 @@ export function FindFile({ words, onWords, list }: { words: string; onWords: (wo
           if (e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
           const first = e.currentTarget.closest(list)?.querySelector<HTMLElement>(".files-open");
           if (!first) return;
-          if (e.key === "ArrowDown") { e.preventDefault(); first.focus(); }
+          if (e.key === "ArrowDown") { e.preventDefault(); first.focus(BY_KEY); }
           else if (e.key === "Enter" && words.trim() && !e.repeat) { e.preventDefault(); first.click(); }
         }} /></div>
   );

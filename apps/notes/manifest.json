@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.73.1",
+  "version": "1.74.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -203,6 +203,10 @@
                 "type": "string"
               }
             }
+          },
+          "message": {
+            "type": "string",
+            "description": "Where the note went, when a team's workspace or project is open: to your own notes, which only you see"
           }
         },
         "required": [

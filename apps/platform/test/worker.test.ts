@@ -276,7 +276,7 @@ describe("platform worker", () => {
         "schedule/set": () => ({ schedule: { id: "reminder-x", describe: "said", nextAt: times.nextAt } }),
         "schedule/list": () => ({ schedules: [{ id: "reminder-x", action: "platform.reminder.fire.v1", describe: "said", nextAt: times.nextAt, input: { id: "x" } }] }),
       });
-      const listed = async () => (await run<{ reminders: Args[] }>("platform.reminder.list.v1", {}, x.c)).reminders[0]!;
+      const listed = async () => (await run<{ reminders: Args[] }>("platform.reminder.list.v1", {}, x.c)).reminders[0];
       const fire = async (now: string, kind = "app") => { vi.setSystemTime(T(now)); (x.c as unknown as { actor: unknown }).actor = { kind, appId: "dev.mini.platform" }; return (await run<{ shown: boolean }>("platform.reminder.fire.v1", { id: "x" }, x.c)).shown; };
       return { ...x, kept, times, listed, fire };
     };

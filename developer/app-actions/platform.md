@@ -1365,6 +1365,10 @@ const out = await ctx.invoke("platform.team.polls.v1", {});
 | `closed[].people` | integer | How many people picked something. |
 | `closed[].answered` | boolean | The person has picked an answer. |
 | `closed[].closed` | string | When it closed. |
+| `closed[].tasks` | list of objects | Tasks somebody made of what came out, as the board has them. |
+| `closed[].tasks[].title` | string |  |
+| `closed[].tasks[].done` | boolean | Finished on the board. Left out when the task is not there any more, or the board could not be read. |
+| `closed[].tasks[].link` | string | Opens the task in Mini. |
 | `more` | integer | How many more closed ones there are. |
 | `untrusted` | object |  |
 | `untrusted.source` | string |  |

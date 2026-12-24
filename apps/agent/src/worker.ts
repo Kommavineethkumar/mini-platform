@@ -2328,7 +2328,7 @@ export default {
           const prior = await readBotMemoryDoc(kv, conversationId);
           const now = Date.now();
           const keys: Record<string, BotMemoryEntry> = {};
-          for (const [k, v] of Object.entries(value as Record<string, unknown>)) if (v !== null && v !== undefined) keys[k] = { value: v, updatedAt: now, ...(prior.keys[k]?.kind ? { kind: prior.keys[k]!.kind } : {}) };
+          for (const [k, v] of Object.entries(value as Record<string, unknown>)) if (v !== null && v !== undefined) keys[k] = { value: v, updatedAt: now, ...(prior.keys[k]?.kind ? { kind: prior.keys[k].kind } : {}) };
           await writeBotMemoryDoc(kv, conversationId, { v: 2, keys, ...(prior.seen ? { seen: prior.seen } : {}), updatedAt: now });
           // Older readers (and the loop's prompt) take the legacy key as the object itself.
           await kv.set(botStateKey(conversationId), value);
@@ -2355,7 +2355,7 @@ export default {
           if (key && !keys) {
             extra.key = key;
             extra.found = key in doc.keys;
-            if (key in doc.keys) extra.entryValue = doc.keys[key]!.value;
+            if (key in doc.keys) extra.entryValue = doc.keys[key].value;
           }
         }
         if (op === "list") {
@@ -2940,7 +2940,7 @@ export default {
     return {
       parallel,
       ok: results.filter((r) => r.status !== "error").length,
-      results: results.map((r, index) => ({ index, task: specs[index]!.task!.trim().slice(0, 200), ...r })),
+      results: results.map((r, index) => ({ index, task: specs[index].task!.trim().slice(0, 200), ...r })),
       ...(share !== undefined ? { tokenBudgetPerTask: share } : {}),
     };
   },

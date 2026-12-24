@@ -390,7 +390,7 @@ export function readBootstrapMeta(doc: Document | undefined): RemoteBootstrapMet
 /** The session id in a `/remote/{sessionId}` path, if this page is a pairing link. */
 export function linkSessionId(loc: LocationLike | undefined): string | null {
   const m = loc?.pathname ? PATH_RE.exec(loc.pathname) : null;
-  return m ? decodeURIComponent(m[1]!) : null;
+  return m ? decodeURIComponent(m[1]) : null;
 }
 
 /** Is this page a standalone pairing link (Mode B)? Synchronous: meta tag or path. */
@@ -415,7 +415,7 @@ export async function resolveBootstrap(env: LinkEnv): Promise<RemoteBootstrapMet
       if (r.status !== 404) return c;
     } catch { /* try the next */ }
   }
-  return candidates[0]!;
+  return candidates[0];
 }
 
 export interface SavedClient { clientToken: string; deviceId: string }

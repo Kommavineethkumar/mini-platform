@@ -108,4 +108,47 @@
     if (!key) return;
     try { send({ k: moved ? 'shellChord' : 'shellRun', key }); } catch { /* The page is closing. */ }
   }, { passive: true });
+
+  // The Browser's own keys (Find in page, the address field, tabs, reload, zoom). Windows and Linux only, as with the shell's
+  // shortcuts above: the macOS menu has them. A press goes to the Browser by name, `BROWSER_KEYS` in sdk/types/shellKeys.ts, and by
+  // the chords the shell reads itself (ui/shell/src/frame/browserKeys.ts). A letter counts as the key that types it; on a layout
+  // that types no Latin letter there, as the physical key.
+  if (!__MINI_BROWSER_KEYS__) return;
+  const PLAIN = { t: 'newTab', w: 'closeTab', l: 'focusAddress', f: 'find', r: 'reload', d: 'bookmark', h: 'history', j: 'downloads', p: 'savePdf', '[': 'back', ']': 'forward', '=': 'zoomIn', '+': 'zoomIn', '-': 'zoomOut', 0: 'zoomReset', PageUp: 'prevTab', PageDown: 'nextTab' };
+  const SHIFT = { t: 'reopenClosedTab', n: 'newPrivateTab', r: 'reader', p: 'pinTab', b: 'readLater', i: 'inspect', c: 'inspectPick', '+': 'zoomIn' };
+  const ALT = { f: 'findInTabs', k: 'agentStorage' };
+  const ALT_SHIFT = { t: 'reopenWindow', c: 'copyMarkdownLink', s: 'sendPage' };
+  // As in other browsers, no page can keep these: a page must not be able to stop the person leaving or closing it.
+  const ALWAYS = new Set(['newTab', 'closeTab', 'reopenClosedTab', 'newPrivateTab', 'prevTab', 'nextTab']);
+  const HELD = new Set(['zoomIn', 'zoomOut', 'prevTab', 'nextTab']);
+  const own = (table, key) => (Object.prototype.hasOwnProperty.call(table, key) ? table[key] : null);
+  const inField = (e) => { const el = e.composedPath()[0]; return !!el && (el.isContentEditable || !!el.matches?.('input,textarea,select')); };
+  const browserKeyOf = (e) => {
+    if (e.metaKey || e.getModifierState?.('AltGraph') || chordOf(e)) return null;
+    if (e.key === 'F12') return e.ctrlKey || e.altKey || e.shiftKey ? null : 'inspect';
+    if (e.altKey && !e.ctrlKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return inField(e) ? null : e.key === 'ArrowLeft' ? 'back' : 'forward';
+    if (!e.ctrlKey) return null;
+    let k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (/^Key[A-Z]$/.test(e.code) && !/^[a-z]$/.test(k) && k.length === 1) k = e.code.slice(3).toLowerCase();
+    // With Alt by the physical key: Windows reports AltGr, which types a character, as Ctrl and Alt.
+    if (e.altKey) return own(e.shiftKey ? ALT_SHIFT : ALT, /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : k);
+    if (!e.shiftKey && /^[1-9]$/.test(k)) return `tab${k}`;
+    return own(e.shiftKey ? SHIFT : PLAIN, k);
+  };
+  const take = (e, key) => {
+    e.preventDefault();
+    if (e.repeat && !HELD.has(key)) return;
+    try { send({ k: 'browserKey', key }); } catch { /* The page is closing. */ }
+  };
+  const press = (e) => (e.isTrusted && !e.isComposing && !e.defaultPrevented ? browserKeyOf(e) : null);
+  window.addEventListener('keydown', (e) => {
+    const key = press(e);
+    if (!key || !ALWAYS.has(key)) return;
+    e.stopImmediatePropagation();
+    take(e, key);
+  }, true);
+  window.addEventListener('keydown', (e) => {
+    const key = press(e);
+    if (key) take(e, key);
+  });
 })();

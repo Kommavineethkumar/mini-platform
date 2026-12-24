@@ -111,7 +111,7 @@ function outOf(p: Person, day: string, contact: boolean, talks: number): PersonO
   };
 }
 
-/** Everyone who fits, by name: their row, else a note, a gift idea or a promise. Contact details are never looked through. */
+/** Everyone who fits, by name: their row, else a note, a gift idea, a promise or what was said in a talk, the latest first. Contact details are never looked through. */
 async function search(ctx: WorkerCtx, query: string, circle = ""): Promise<Found[]> {
   const day = today(), words = wordsOf(query), wanted = fold(circle.trim());
   const rows = (await readCards(ctx)).filter((c) => !wanted || c.circles?.some((x) => fold(x) === wanted)).map((c) => rowOf(c, day)).sort(byName);
@@ -119,7 +119,7 @@ async function search(ctx: WorkerCtx, query: string, circle = ""): Promise<Found
   const hits = rows.filter((r) => matches(r, words)), rest = rows.filter((r) => !matches(r, words));
   const pages = await readPages(ctx, rest.map((r) => r.id));
   const inside = rest.flatMap((r): Found[] => {
-    const page = pages.get(r.id), found = [...(page?.notes ?? []).map((n) => n.text), ...(page?.gifts ?? []).map((g) => g.idea), ...(page?.promises ?? []).map((x) => x.text)].find((t) => { const f = fold(t); return words.every((w) => f.includes(w)); });
+    const page = pages.get(r.id), found = [...(page?.notes ?? []).map((n) => n.text), ...(page?.gifts ?? []).map((g) => g.idea), ...(page?.promises ?? []).map((x) => x.text), ...(page?.talks ?? []).flatMap((t) => (t.note ? [t.note] : [])).reverse()].find((t) => { const f = fold(t); return words.every((w) => f.includes(w)); });
     return found ? [{ ...r, found }] : [];
   });
   return [...hits, ...inside];
@@ -139,7 +139,8 @@ export default defineWorker<Actions>({
   async "keepintouch.home.v1"(_input, ctx) {
     const day = today(), [cards, deleted] = await Promise.all([readCards(ctx), countDeleted(ctx, day)]);
     const coming = comingAll(cards, day, COMING_DAYS);
-    return { today: day, summary: summaryText(coming, cards.length), coming, promises: owedAll(cards, day), passed: passedAll(cards, day), people: cards.map((c) => rowOf(c, day)).sort(byName), circles: circlesOf(cards), deleted };
+    const people = cards.map((c) => rowOf(c, day)).sort(byName);
+    return { today: day, summary: summaryText(coming, people.length, people.filter((r) => r.hello).length), coming, promises: owedAll(cards, day), passed: passedAll(cards, day), people, circles: circlesOf(cards), deleted };
   },
 
   async "keepintouch.coming.v1"(input, ctx) {

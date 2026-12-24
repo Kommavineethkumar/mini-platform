@@ -212,6 +212,22 @@ describe("when the person changes it themselves", () => {
     expect(calendar.days).toEqual(["Goa 2027-05-14..2027-05-19"]);
     expect([await standing(there, { ...GOA, id: trip.id }, "2027-05-05"), await standing(there, { ...GOA, id: "own", to: "2027-05-19" }, "2027-05-05")]).toEqual(["none", "same"]);
   });
+  it("keep the name and the notes that they gave them on Schedule when a shared one ends", async () => {
+    const trip = await onCalendar(), id = [...calendar.held.keys()][0] ?? "";
+    await calendar.actions["schedule.event.change.v1"]({ id, title: "Goa, out of office", notes: "Ask Vic to water the plants" });
+    expect(await handOn(there, trip.id, { ...GOA, id: "own" })).toBe(true);
+    expect([...calendar.held.values()].map((e) => [e.id, e.value.title, e.value.notes, e.value.from?.back?.params])).toEqual([[id, "Goa, out of office", "Ask Vic to water the plants", { trip: "own" }]]);
+  });
+  it("stay as they are when Schedule does not take it, and that is said", async () => {
+    const trip = await onCalendar(), was = JSON.stringify([...calendar.held.values()]);
+    const busy: Invoke = (action, input) => (/create|change/.test(action) ? Promise.reject(new Error("Schedule is still opening.")) : there(action, input));
+    expect(await handOn(busy, trip.id, { ...GOA, id: "own" })).toBe(false);
+    expect(JSON.stringify([...calendar.held.values()])).toBe(was);
+    // One from before Schedule knew this: it has nothing to change, and says so.
+    const old: Invoke = (action, input) => there(action, action.includes("change") ? { id: (input as { id: string }).id } : input);
+    expect(await handOn(old, trip.id, { ...GOA, id: "own" })).toBe(false);
+    expect(JSON.stringify([...calendar.held.values()])).toBe(was);
+  });
   it("a trip that never stood there, or was taken off there, is not put back", async () => {
     const { trip } = await run("trips.add.v1", GOA);
     expect(await run("trips.update.v1", { trip: trip.id, from: "2027-05-13" })).not.toHaveProperty("schedule");

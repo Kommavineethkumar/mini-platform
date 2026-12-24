@@ -12,9 +12,10 @@
 //
 // A reading table (readingTable.ts) that has a row for the page or PDF is heard of the same way: `table(reading)` names it, and
 // `addToTable` opens it beside, where the person presses the column the words go in.
+import * as MINI from "@mini/types/appIds";
 import { parseSource, sourceKey } from "./source";
 
-export const READING_NOTES_APP = "dev.mini.notes";
+export const READING_NOTES_APP = MINI.notes;
 /** The row that opens the note, in a menu. */
 export const TAKE_NOTES = "Take notes beside this";
 /** The actions of Notes it calls: an app that lists the actions it may invoke names these. */

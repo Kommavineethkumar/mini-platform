@@ -3,6 +3,7 @@ import { useBrought, windowOpen } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { crossing, tellFirstDone } from "@mini/sdk/firstDone";
 import { onStartWith } from "@mini/sdk/startWith";
 import { Button, EmptyPanel, ErrorNote, IconButton, type StackToast, ToastStack, useKeepFocus, useListMotion, UNDO_WINDOW_MS } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -66,7 +67,7 @@ export function App() {
   const [reminder, setReminder] = useReminder(), [reminding, setReminding] = useState(false);
   const [deleted, setDeleted] = useState(false), [counting, setCounting] = useState<{ habit: HabitView; date: string; was: number } | null>(null);
   const [restOpen, setRestOpen] = useState(false), [starting, setStarting] = useState(false);
-  const root = useRef<HTMLDivElement>(null), focus = useRef<Focus | null>(null), nextToast = useRef(0);
+  const root = useRef<HTMLDivElement>(null), focus = useRef<Focus | null>(null), nextToast = useRef(0), /** The message of the last import. */ imported = useRef(0);
   useKeepFocus(root);
   useRowStops(root);
 
@@ -85,6 +86,9 @@ export function App() {
 
   useEffect(() => { if (lists) mini.ui.setTitle("Habits", lists.habits.length ? state : undefined); }, [state, !lists, lists?.habits.length]);
   useEffect(() => { if (lists && !lists.habits.length) setStarting(true); }, [lists?.habits.length]);
+  // The first habit, made since Habits was opened: Mini may offer to tick it from the sidebar.
+  const begun = useRef(crossing()).current(mini.context?.workspace, !!lists, all.length > 0);
+  useEffect(() => tellFirstDone(begun ? { what: "habit.made" } : null), [begun]);
   // "Start something" elsewhere in Mini: the first habits to tick are ready for the keyboard. With habits here there is nothing to start.
   const [startAsked, setStartAsked] = useState(false);
   useEffect(() => onStartWith(mini, "first", () => setStartAsked(true)), []);
@@ -141,10 +145,11 @@ export function App() {
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
   }, []);
-  /** `action`: something to do next, in place of Undo. */
-  function toast(text: string, undo?: () => Promise<unknown>, action?: { label: string; run: () => void }) {
+  /** `action`: something to do next, in place of Undo. Gives back the message's id. */
+  function toast(text: string, undo?: () => Promise<unknown>, action?: { label: string; run: () => void }): number {
     const id = ++nextToast.current, act = action && { label: action.label, run: () => { setToasts((x) => x.filter((t) => t.id !== id)); action.run(); } };
     setToasts((l) => [...l, { id, text, icon: "check", duration: UNDO_WINDOW_MS, ...(act ? { actions: [act] } : undo ? { actions: [{ label: "Undo", run: async () => { setToasts((x) => x.filter((t) => t.id !== id)); await undo(); await load(); } }] } : {}) }]);
+    return id;
   }
 
   const look = async () => { const { ticked } = await send("habits.follow.v1", {}); if (ticked.length) await load(); return ticked; };
@@ -417,8 +422,10 @@ export function App() {
       {form && <HabitForm key={form === "new" ? "new" : form.id} habit={form === "new" ? undefined : form} start={filled} today={lists?.date ?? ""} save={save} team={form === "new" && together?.mayKeep ? { place: together.place, whose } : undefined} onClose={() => { clearError(); setForm(null); }} />}
       {importing && <ImportHabits brought={importing.brought} send={send} onClose={() => setImporting(null)} onFail={failed} onDone={async (message, undo) => {
         await load();
+        // One import at a time can be taken back: the message of the one before offers nothing any more.
+        setToasts((x) => x.filter((t) => t.id !== imported.current));
         // What stayed because it was changed since is said after an undo too.
-        toast(message, undo && (async () => { const r = await run("habits.import.undo.v1", { id: String(undo.input.id) }); if (r) toast(r.message); }));
+        imported.current = toast(message, undo && (async () => { const r = await run("habits.import.undo.v1", { id: String(undo.input.id) }); if (r) toast(r.message); }));
       }} />}
       {counting && <AmountDialog habit={counting.habit} was={counting.was} day={parseDate(counting.date) ?? today} today={today} onSave={count} onClose={() => setCounting(null)} />}
       {deleted && <DeletedDialog onRestore={async (id) => { const { habit } = await send("habits.restore.v1", { id }); await load(); setSaid(`${habit.name} is back.`); }} onClose={() => setDeleted(false)} />}

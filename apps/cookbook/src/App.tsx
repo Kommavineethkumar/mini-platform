@@ -4,6 +4,7 @@ import { type BroughtFile, useBrought } from "@mini/bring";
 import { mini } from "@mini/sdk";
 import { mineId, mineKey } from "@mini/sdk/linked";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { crossing, tellFirstDone } from "@mini/sdk/firstDone";
 import { asksFirstStep, Button, Dialog, EmptyPanel, ErrorNote, openedFrom, Skeleton, type StackToast, Tabs, ToastStack, UNDO_WINDOW_MS, useKeepFocus, Waiting } from "@mini/kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type DishOut, toBuyText } from "./answers";
@@ -61,6 +62,8 @@ const SHARED_TABS: Partial<Record<string, Tab>> = { shopping: "shopping", dinner
 const isTab = (v: unknown): v is Tab => TABS.some((t) => t.value === v);
 /** Several stored values change together: they are read once. */
 const SETTLE_MS = 120;
+/** From this many planned dinners on, the week is a plan. */
+const A_FEW = 3;
 /** What the SDK and teamCopy.ts keep of the team's rooms. */
 const BESIDE = /^(collab\/|me:)/;
 let ids = 0;
@@ -185,6 +188,10 @@ export function App() {
     return () => { clearTimeout(timer); for (const off of offs) off(); };
   }, []);
 
+  // A few dinners of one's own, planned since Cookbook was opened: Mini may offer to show them in Schedule.
+  const dinnersOn = weeksAway === 0 ? data?.week.days.filter((d) => d.meals.length > 0) ?? [] : [];
+  const few = useRef(crossing()).current(place, weeksAway === 0 && !!data, dinnersOn.length >= A_FEW), firstOn = few ? dinnersOn[0]?.date : undefined;
+  useEffect(() => tellFirstDone(few ? { what: "dinners.planned", ...(firstOn ? { day: firstOn } : {}) } : null), [few, firstOn]);
   // Asked for the first step with nothing here yet: the dishes to pick from. With a dish kept, the app stays where it is.
   const none = data ? data.dishes.length === 0 : null;
   useEffect(() => { if (first && none && !unsaved.current) { setTab("dishes"); setSide("yours"); setScreen({ at: "tab" }); } }, [first, none]);

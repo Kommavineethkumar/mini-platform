@@ -8,7 +8,7 @@ import fs from 'node:fs';
 const APPS = ['focus', 'schedule', 'notes', 'teamboard', 'capital', 'checkin', 'dashboard'];
 /** The verbs these titles start with. A new one is added here once "wants to <verb> …" was read aloud. */
 const VERBS = new Set(('Add Apply Approve Back Bring Cancel Change Check Close Comment Complete Copy Count Create Delete Draft End Export Find Finish Free Import Join Keep List Make Move Name Pause Plan '
-  + 'Post Prepare Preview Put Read Refresh Remind Remove Rename Replace Resize Restore Resume Review Run Save Say Schedule Search Share Show Start Suggest Sum Take Tick Turn Update Write').split(' '));
+  + 'Post Prepare Preview Put Read Refresh Remind Remove Rename Replace Resize Restore Resume Review Run Save Say Schedule Search See Send Share Show Start Suggest Sum Take Tick Turn Update Write').split(' '));
 /** Capitals that belong to a name. */
 const NAMES = new Set(['Agent', 'Board', 'Dashboard', 'Markdown', 'PDF', 'Portfolio', 'Schedule', 'To-dos', 'Trash']);
 

@@ -202,7 +202,7 @@ export class World extends FakePlatform {
     this.ran.push({ action, input });
     if (at >= 0) {
       this.answers.set(at + 1, output);
-      this.listed[at]!.covered = false;
+      this.listed[at].covered = false;
     }
     return { status: "ok", output };
   }

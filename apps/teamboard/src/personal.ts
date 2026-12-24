@@ -122,7 +122,7 @@ function upgradeTasks(tasks: Task[]): { tasks: Task[]; changed: boolean } {
   let changed = false;
   let out: Task[] | null = null;
   for (let i = 0; i < tasks.length; i++) {
-    const cur = tasks[i]!;
+    const cur = tasks[i];
     const up = upgradeAssignee(cur);
     if (up !== cur) {
       if (!out) out = tasks.slice();
@@ -227,8 +227,8 @@ export function personalFields(before: FieldValues, patch: Record<string, unknow
 }
 
 const invalid = (message: string, detail?: unknown) => Object.assign(new Error(message), { code: "invalid_input", ...(detail ? { detail } : {}) });
-const LAST_COLUMN = PERSONAL_COLUMNS[PERSONAL_COLUMNS.length - 1]!.id;
-const FIRST_COLUMN = PERSONAL_COLUMNS[0]!.id;
+const LAST_COLUMN = PERSONAL_COLUMNS[PERSONAL_COLUMNS.length - 1].id;
+const FIRST_COLUMN = PERSONAL_COLUMNS[0].id;
 
 /**
  * A task with the blockers the portal would send. A board that never had a blocker returns plain tasks, as before; once one
@@ -333,7 +333,7 @@ const withProgress = (s: PersonalState, m: Milestone): Milestone => {
   let totalTasks = 0;
   let doneTasks = 0;
   for (let i = 0; i < s.tasks.length; i++) {
-    const t = s.tasks[i]!;
+    const t = s.tasks[i];
     if (t.milestoneId === m.id) {
       totalTasks++;
       if (t.column === LAST_COLUMN) doneTasks++;
@@ -348,7 +348,7 @@ function milestonesWithProgress(s: PersonalState): Milestone[] {
   if (!list || !list.length) return [];
   const counts = new Map<string, { total: number; done: number }>();
   for (let i = 0; i < s.tasks.length; i++) {
-    const t = s.tasks[i]!;
+    const t = s.tasks[i];
     const mid = t.milestoneId;
     if (!mid) continue;
     let c = counts.get(mid);
@@ -506,7 +506,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
     const dst: Record<string, unknown> = {};
     const keys = Object.keys(src);
     for (let i = 0; i < keys.length; i++) {
-      const k = keys[i]!;
+      const k = keys[i];
       const val = src[k];
       if (val !== undefined) dst[k] = cloneJson(val);
     }
@@ -525,13 +525,13 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
     const ka = Object.keys(oa), kb = Object.keys(ob);
     let defA = 0;
     for (let i = 0; i < ka.length; i++) {
-      const k = ka[i]!;
+      const k = ka[i];
       if (oa[k] === undefined) continue;
       defA++;
       if (!sameJson(oa[k], ob[k])) return false;
     }
     let defB = 0;
-    for (let i = 0; i < kb.length; i++) if (ob[kb[i]!] !== undefined) defB++;
+    for (let i = 0; i < kb.length; i++) if (ob[kb[i]] !== undefined) defB++;
     return defA === defB;
   };
   const read = async (): Promise<PersonalState> => {
@@ -573,7 +573,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
   const api: BoardApi = {
     board: async (f: ListFilter = {}) => data(await queue.then(read), f),
     createTask: (t: NewTask) => change((s, now) => {
-      const column = columnOf(t.column) ?? PERSONAL_COLUMNS[0]!.id;
+      const column = columnOf(t.column) ?? PERSONAL_COLUMNS[0].id;
       const task = makeTask(ws, nextId(s, now), now, {
         title: titleOk(t.title), column, order: s.tasks.filter((x) => x.column === column).reduce((m, x) => Math.max(m, x.order + 1), 0),
         notes: typeof t.notes === "string" ? t.notes.slice(0, 10_000) : "",
@@ -776,7 +776,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
     botMembers: async () => [],
     orgTasks: async (f: ListFilter = {}) => {
       const s = await queue.then(read);
-      const last = PERSONAL_COLUMNS[PERSONAL_COLUMNS.length - 1]!.id;
+      const last = PERSONAL_COLUMNS[PERSONAL_COLUMNS.length - 1].id;
       const colNames = new Map(PERSONAL_COLUMNS.map((c) => [c.id, c.name]));
       return withBlockersAll(s, filterPersonal(s.tasks, f)).map((t): MyTask => ({
         ...t, scope: { workspace: { id: bare(ws), name: "Personal board" }, project: null },
