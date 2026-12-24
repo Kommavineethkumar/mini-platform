@@ -278,6 +278,7 @@ b, strong { font-weight: var(--fw-semibold); }
 @media (prefers-contrast: more) {
   .term :is(.tab[aria-selected="true"], .srow[aria-current="true"]) { box-shadow: inset 0 0 0 1px var(--ink); }
 }
+:root[data-contrast="more"] .term :is(.tab[aria-selected="true"], .srow[aria-current="true"]) { box-shadow: inset 0 0 0 1px var(--ink); }
 @media (forced-colors: active) {
   .term :is(.srow[aria-current="true"], .tab[aria-selected="true"], .findbar) { border: 1px solid CanvasText; }
   .term .dot { background: Highlight; }
