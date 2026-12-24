@@ -20,6 +20,8 @@ export type NoteConflict = ConflictView & { mine: string; theirsSeq?: number };
 export type Announce = (text: string, assertive?: boolean) => void;
 
 export type Ref<T> = { current: T };
+/** A place inside a note a teammate's link leads to (notices/notice.ts `partKey`): `t.<id>`, a comment on its text; `read`, a request to read it. */
+export interface NoteJump { note: string; part: string }
 /** The refs App.tsx owns and the labs read: they mirror state so that handlers always see the latest values. */
 export interface NotesRefs {
   selRef: Ref<Sel>;

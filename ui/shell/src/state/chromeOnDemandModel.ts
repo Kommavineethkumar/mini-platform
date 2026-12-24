@@ -101,6 +101,6 @@ export function withChoice(prefs: ChromePrefs, pane: string, after: SettleAfter,
 /** What the person reads after setting a pane. */
 export function choiceWords(paneName: string, after: SettleAfter): string {
   return after === 0
-    ? `${paneName}: the band stays.`
-    : `${paneName}: the band steps aside ${settlePhrase(after)}. The window's buttons stay.`;
+    ? `${paneName}: the top bar stays.`
+    : `${paneName}: the top bar hides ${settlePhrase(after)}. The window's buttons stay.`;
 }
