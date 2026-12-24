@@ -21,11 +21,14 @@ describe("built-ins", () => {
     expect(mine?.run).toEqual({ kind: "intent", intent: "create.note" });
   });
 
-  it("has the seven shortcuts with the real intent and the Browser's default search engine", () => {
+  it("has the eight shortcuts with the real intent and the Browser's default search engine", () => {
     expect(LASSO_KEY).toBe("lasso");
-    expect(BUILTIN_ACTIONS.map((a) => a.label)).toEqual(["Summarize", "Translate", "Explain", "Copy", "Search the web", "Save to Notes", "Ask the Agent"]);
+    expect(BUILTIN_ACTIONS.map((a) => a.label)).toEqual(["Summarize", "Translate", "Explain", "Copy", "Search the web", "Save to Notes", "Send to…", "Ask the Agent", "Add to People"]);
     // "Save to Notes" opens Notes' sheet; nothing is saved until the person presses Save there.
     expect(get("save-note").run).toEqual({ kind: "intent", intent: "share.text", handler: "dev.mini.notes/view:capture" });
+    // Send to… asks which app, each time.
+    expect(get("send-to").run).toEqual({ kind: "intent", intent: "share.text", choose: true });
+    expect(parsePrefs(serializePrefs(DEFAULT_PREFS))).toEqual(DEFAULT_PREFS);
     expect(get("search").run).toEqual({ kind: "url", template: "https://duckduckgo.com/?q={text}" });
     expect(get("copy").run).toEqual({ kind: "copy" });
     expect(get("ask-agent")).toMatchObject({ on: "any", run: { kind: "prompt", template: "{text}", answer: "agent" } });
@@ -64,7 +67,7 @@ describe("parsePrefs", () => {
     expect(parsePrefs({ enabled: "yes", answer: "elsewhere" })).toMatchObject({ enabled: true, answer: "panel" });
   });
   it("drops malformed actions and keeps the good ones", () => {
-    const p = parsePrefs({ known: ["summarize", "translate", "explain", "copy", "search", "save-note", "ask-agent"], actions: [
+    const p = parsePrefs({ known: ["summarize", "translate", "explain", "copy", "search", "save-note", "send-to", "ask-agent", "add-person"], actions: [
       { id: "a", label: "A", icon: "star", on: "any", run: { kind: "prompt", template: "t {text}", answer: "agent" } },
       { id: "b", label: "", run: { kind: "copy" } },
       { id: "", label: "B", run: { kind: "copy" } },
@@ -82,7 +85,7 @@ describe("parsePrefs", () => {
   });
   it("applies the caps", () => {
     const long = "x".repeat(9000);
-    const p = parsePrefs({ known: ["summarize", "translate", "explain", "copy", "search", "save-note", "ask-agent"], actions: [
+    const p = parsePrefs({ known: ["summarize", "translate", "explain", "copy", "search", "save-note", "ask-agent", "add-person"], actions: [
       { id: "a", label: long, run: { kind: "prompt", template: long }, scope: { apps: Array.from({ length: 30 }, (_, i) => `app${i}`), urls: [long, " ", 4, "ok.com"] } },
       { id: "b", label: "B", run: { kind: "action", action: "a.b", input: long } },
       { id: "c", label: "C", run: { kind: "url", template: long } },
@@ -107,7 +110,7 @@ describe("parsePrefs", () => {
   });
   it("keeps built-ins the person has not removed and appends ones from a later version", () => {
     const kept = parsePrefs({ known: ["summarize", "copy"], actions: [{ id: "copy", label: "Copy it", builtin: true, run: { kind: "copy" } }] });
-    expect(ids(kept)).toEqual(["copy", "translate", "explain", "search", "save-note", "ask-agent"]);
+    expect(ids(kept)).toEqual(["copy", "translate", "explain", "search", "save-note", "send-to", "ask-agent", "add-person"]);
     expect(kept.actions[0]?.label).toBe("Copy it");
     expect(kept.actions[0]?.builtin).toBe(true);
     // Summarize was known and is absent: removed on purpose, so it stays removed.
@@ -192,7 +195,10 @@ describe("matchesScope", () => {
 describe("visibleActions", () => {
   const prefs = (actions: LassoAction[]): LassoPrefs => ({ enabled: true, answer: "panel", actions });
   it("shows the built-ins for text in list order and hides text-only ones for an image", () => {
-    expect(visibleActions(DEFAULT_PREFS, ctx()).map((a) => a.id)).toEqual(ids(DEFAULT_PREFS));
+    const usual = ids(DEFAULT_PREFS).filter((id) => id !== "add-person");
+    expect(visibleActions(DEFAULT_PREFS, ctx()).map((a) => a.id)).toEqual(usual);
+    // Someone's details add one row at the end and move nothing.
+    expect(visibleActions(DEFAULT_PREFS, ctx({ text: "Asha Rao, asha@example.com" })).map((a) => a.id)).toEqual([...usual, "add-person"]);
     expect(visibleActions(DEFAULT_PREFS, ctx({ kind: "image", text: "" })).map((a) => a.id)).toEqual(["explain", "ask-agent"]);
   });
   it("skips disabled ones, copy and url on an image even when `on` is any, and out-of-scope ones", () => {
@@ -356,7 +362,7 @@ describe("newAction, moveAction, restoreBuiltins", () => {
     const mine = newAction([]);
     const p: LassoPrefs = { enabled: true, answer: "agent", actions: [{ ...get("copy"), label: "Edited", enabled: false }, mine, { ...get("search") }, get("ask-agent")] };
     const out = restoreBuiltins(p);
-    expect(ids(out)).toEqual(["summarize", "translate", "explain", "copy", mine.id, "search", "save-note", "ask-agent"]);
+    expect(ids(out)).toEqual(["summarize", "translate", "explain", "copy", mine.id, "search", "save-note", "send-to", "ask-agent", "add-person"]);
     expect(out.actions.find((a) => a.id === "copy")).toEqual(get("copy"));
     expect(out.answer).toBe("agent");
     expect(restoreBuiltins(out)).toEqual(out);

@@ -1,5 +1,7 @@
 // Views are data. A view builds a `ViewSpec` from a live value; the UI renders specs and never needs to know whether a view came
 // from the app or from a script a person wrote. Items inside specs keep their live `value` so activating one inspects it.
+import { COLUMNS_FROM, COLUMN_HEADS, columnRows } from "./columns";
+import { SPREAD_FROM, countsOf, spreadOf } from "./spread";
 
 /** How a change made by talking (core/molds.ts) marks a row, item, bar or node; the `note` word always goes with the colour. */
 export type Tone = "danger" | "warn" | "ok";
@@ -69,6 +71,8 @@ export function preview(v: unknown, max = 60): string {
     else if (t === "Object") { const k = Object.keys(v as object); s = `{ ${k.slice(0, 4).join(", ")}${k.length > 4 ? ", …" : ""} }`; }
     else s = String(v);
   } catch { s = `[${t}]`; }
+  // A script can give a date a `toISOString` of its own, which may return anything.
+  if (typeof s !== "string") s = `[${t}]`;
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
 
@@ -165,15 +169,63 @@ export function overTime(v: unknown): Extract<ViewSpec, { kind: "line" }> | unde
   const fit = numbers.filter((k) => k === first || (size(k) <= top * 10 && size(k) * 10 >= top)).slice(0, LINES_MAX);
   return line(rows, Object.fromEntries(fit.map((k) => [k, (r) => r[k]])), (r) => whenSaid(r[when])) as Extract<ViewSpec, { kind: "line" }>;
 }
+const wordsOnly = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 /** A plain list of numbers. */
 const numbersOnly = (v: unknown): v is number[] => Array.isArray(v) && v.length >= LINE_FROM && v.every((x) => typeof x === "number" && Number.isFinite(x));
 
 export const treemap = (items: Iterable<unknown>, size: Fn<number>, label?: Fn<unknown>): ViewSpec =>
   ({ kind: "treemap", items: [...items].map((v) => ({ label: str(label ? label(v) : v), size: Math.max(0, Number(size(v)) || 0), value: v })) });
 
+const TONES: readonly unknown[] = ["danger", "warn", "ok"] satisfies Tone[];
+const opt = (x: unknown): string | undefined => (x === undefined || x === null ? undefined : str(x));
+const num = (x: unknown): number => { try { return Number(x) || 0; } catch { return 0; } };
+/** A missing word is an empty one, not "undefined". */
+const word = (x: unknown): string => opt(x) ?? "";
+type Loose = Record<string, unknown>;
+const mapped = <T>(xs: unknown, f: (x: Loose) => T): T[] => Array.from(Array.isArray(xs) ? xs : [], (x) => f(Object(x) as Loose));
+const strings = (xs: unknown): string[] => Array.from(Array.isArray(xs) ? xs : [], word);
+const mark = (r: Loose): { tone?: Tone; note?: string } =>
+  ({ ...(TONES.includes(r.tone) ? { tone: r.tone as Tone } : {}), ...(r.note === undefined ? {} : { note: word(r.note) }) });
+
+const ownNode = (n: Loose): TreeNode => {
+  const kids = n.children;
+  return { label: word(n.label), detail: opt(n.detail), value: n.value, children: typeof kids === "function" ? () => mapped((kids as () => unknown)(), ownNode) : undefined, ...mark(n) };
+};
+
+/**
+ * A script's drawing, copied part by part so that every word in it is a string and every measure a number. The page draws what it
+ * is given, so an object left where a word belongs could pass for an element of the page and reach past the script's own world.
+ * A copy, because a script may still hold the drawing and change it later. Only `value` stays live: it is inspected, never drawn.
+ */
+const SPECS: { [K in ViewSpec["kind"]]: (s: Loose) => Extract<ViewSpec, { kind: K }> } = {
+  text: (s) => ({ kind: "text", text: word(s.text) }),
+  code: (s) => ({ kind: "code", source: word(s.source), language: opt(s.language), line: s.line === undefined ? undefined : num(s.line) }),
+  list: (s) => ({ kind: "list", rows: mapped(s.rows, (r) => ({ label: word(r.label), detail: opt(r.detail), value: r.value, ...mark(r) })) }),
+  table: (s) => ({
+    kind: "table", columns: strings(s.columns), ...(s.groupBy === undefined ? {} : { groupBy: word(s.groupBy) }),
+    rows: mapped(s.rows, (r) => ({ cells: strings(r.cells), value: r.value, ...mark(r), ...(r.group === undefined ? {} : { group: word(r.group) }) })),
+  }),
+  tree: (s) => ({ kind: "tree", roots: mapped(s.roots, ownNode), ...(s.open === undefined ? {} : { open: num(s.open) }) }),
+  graph: (s) => ({
+    kind: "graph", nodes: mapped(s.nodes, (n) => ({ id: word(n.id), label: word(n.label), value: n.value })),
+    edges: mapped(s.edges, (e) => ({ from: word(e.from), to: word(e.to), ...(e.kind === undefined ? {} : { kind: word(e.kind) }) })),
+  }),
+  bars: (s) => ({ kind: "bars", unit: opt(s.unit), items: mapped(s.items, (i) => ({ label: word(i.label), n: num(i.n), value: i.value, ...mark(i) })) }),
+  line: (s) => ({
+    kind: "line", ...(s.unit === undefined ? {} : { unit: word(s.unit) }), points: mapped(s.points, (p) => ({ label: word(p.label), value: p.value })),
+    series: mapped(s.series, (x) => ({ name: word(x.name), values: Array.from(Array.isArray(x.values) ? x.values : [], (n) => (typeof n === "number" && Number.isFinite(n) ? n : null)) })),
+  }),
+  treemap: (s) => ({ kind: "treemap", items: mapped(s.items, (i) => ({ label: word(i.label), size: Math.max(0, num(i.size)), value: i.value, ...(i.path === undefined ? {} : { path: word(i.path) }) })) }),
+};
+function ownSpec(s: Loose): ViewSpec | undefined {
+  const kind = s.kind;
+  return typeof kind === "string" && Object.hasOwn(SPECS, kind) ? SPECS[kind as ViewSpec["kind"]](s) : undefined;
+}
+
 /** A script may return a spec, a string or a list; anything else is shown as its preview. */
 export function asSpec(x: unknown): ViewSpec {
-  if (x !== null && typeof x === "object" && typeof (x as { kind?: unknown }).kind === "string") return x as ViewSpec;
+  const spec = x !== null && typeof x === "object" ? ownSpec(x as Loose) : undefined;
+  if (spec) return spec;
   if (typeof x === "string") return text(x);
   return Array.isArray(x) ? list(x) : text(preview(x, 500));
 }
@@ -219,6 +271,8 @@ const node = (key: string, v: unknown): TreeNode => {
 export const RAW_ID = "builtin:raw";
 /** Offered for a list of numbers, and for records that run over time. */
 export const LINE_ID = "builtin:line";
+/** Offered for a list of words that repeat. */
+export const COUNTS_ID = "builtin:counts";
 /** Offered only for a list of plain records, where it says the most at a glance. */
 export const TABLE_ID = "builtin:table";
 
@@ -226,9 +280,12 @@ function builtinViews(viewsFor: (v: unknown) => ViewDef[]): ViewDef[] {
   const arrayOfObjects = (v: unknown) => Array.isArray(v) && v.length > 0 && v.slice(0, 50).every(isPlain);
   const numericObject = (v: unknown) => isPlain(v) && Object.keys(v).length > 0 && Object.values(v).every((x) => typeof x === "number");
   return [
-    builtin("drawing", "Drawing", -9, isSpec, (v) => v as ViewSpec),
+    builtin("drawing", "Drawing", -9, isSpec, asSpec),
     builtin("table", "Table", -10, arrayOfObjects, (v) => table(v as unknown[])),
     builtin("line", "Line", -10.5, (v) => numbersOnly(v) || overTime(v) !== undefined, (v) => overTime(v) ?? line(v as number[])),
+    builtin("spread", "Spread", -10.6, (v) => numbersOnly(v) && v.length >= SPREAD_FROM && new Set(v).size > 1, (v) => ({ kind: "bars", items: spreadOf(v as number[]) })),
+    builtin("counts", "Counts", -10.7, (v) => wordsOnly(v) && countsOf(v) !== null, (v) => ({ kind: "bars", items: countsOf(v as string[]) ?? [] })),
+    builtin("columns", "Columns", -10.8, (v) => arrayOfObjects(v) && (v as unknown[]).length >= COLUMNS_FROM, (v) => ({ kind: "table", columns: [...COLUMN_HEADS], rows: columnRows((v as unknown[]).filter(isPlain), { isWhen, whenSaid, said: str }) })),
     builtin("items", "Items", -11, (v) => (Array.isArray(v) || v instanceof Set || v instanceof Map) && sizeOf(v) !== 0, (v) => list(entriesOf(v).map(([, x]) => x))),
     builtin("chart", "Chart", -12, numericObject, (v) => bars(Object.entries(v as object), (e) => e[1], (e) => e[0])),
     builtin("text", "Text", -13, (v) => typeof v === "string" && v.includes("\n"), (v) => text(v)),

@@ -330,10 +330,10 @@ it("More stays short with many labs on, and opens the rest in place", async () =
   const rows = () => [...document.querySelectorAll('[role="menuitem"] .t')].map((e) => e.textContent);
   await act(async () => { root.querySelector<HTMLElement>("[aria-label='More']")?.click(); });
   const before = rows();
-  expect(before).toContain("More tools…");
+  expect(before).toContain("More…");
   expect(before).not.toContain("Turn on code help");
-  await press("More tools…");
-  expect(rows()).toEqual(expect.arrayContaining([...before.filter((r) => r !== "More tools…"), "Run…", "Turn on code help"]));
+  await press("More…");
+  expect(rows()).toEqual(expect.arrayContaining([...before.filter((r) => r !== "More…"), "Run…", "Turn on code help"]));
 }, 20_000);
 
 const ts = programAt("typescript-language-server");

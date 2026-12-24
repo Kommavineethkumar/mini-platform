@@ -783,6 +783,8 @@ export interface RunAttempt {
   compacted?: boolean;
   /** This attempt used the fallback model. */
   fallback?: boolean;
+  /** How often this model call has waited for a model that cannot be reached or is busy, this time included. */
+  waits?: number;
 }
 
 export type RiskClass = "read" | "write_local" | "write_external" | "send_publish" | "destructive" | "credential";
@@ -1218,6 +1220,8 @@ export interface WaitResult {
 }
 
 export type AgentEvent =
+  /** Labs (Live board): the person asked for a drawing in words, so the run moved their chat to Canvas. The view's own copy of the side follows. */
+  | { type: "canvas"; conversationId: string }
   | { type: "run"; run: Run }
   | { type: "text"; runId: string; delta: string }
   | { type: "thinking"; runId: string; delta: string }
@@ -2213,7 +2217,12 @@ export interface AgentPlatform {
    * Labs (Projects): the names of the person's projects, or of what is in the one named `project`; null when Mini's window does not
    * answer. `offered` says whether there is something to look up. Headless platforms omit it.
    */
-  projectNames?: { offered(): boolean; look(project?: string, signal?: AbortSignal, workspace?: string): Promise<import("@mini/types/projectNames").NamesAnswer | null> };
+  projectNames?: {
+    offered(): boolean;
+    look(project?: string, signal?: AbortSignal, workspace?: string): Promise<import("@mini/types/projectNames").NamesAnswer | null>;
+    /** May this chat ask that project. `allow` only once the person pressed Allow on the card in this run. */
+    pair?(o: { chat: string; project: string; workspace?: string; allow?: true }, signal?: AbortSignal): Promise<import("@mini/types/projectNames").PairAnswer | null>;
+  };
 }
 
 // ---------------------------------------------------------------- Labs: Compare sources (core/compare.ts)

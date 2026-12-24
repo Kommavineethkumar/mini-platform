@@ -86,7 +86,7 @@ const card = (label: string) => must([...root.querySelectorAll<HTMLElement>(".li
 const button = (name: string) => must([...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name));
 
 describe("the engine pack's card", () => {
-  it("shows the engine's plain name, its size and Set up in place of Get", () => {
+  it("shows the engine's plain name, its size and Set up in place of Install", () => {
     const calls: string[] = [];
     act(() => render(h(CatalogGrid, { entries: [chromium(), app("Notes")], engines: [row()], tree: undefined,
       onOpen: () => {}, onGet: (e: RichEntry) => calls.push(`get ${e.packageId}`), onUpdate: () => {} }), root));
@@ -97,8 +97,8 @@ describe("the engine pack's card", () => {
     expect(c.textContent).not.toMatch(/\bGet\b/);
     act(() => button("Set up Chromium · developer preview in Settings, Browser engine").click());
     expect(calls).toEqual([`get ${ID}`]);
-    // An ordinary app keeps its Get.
-    expect(card("Notes").querySelector('[aria-label="Get Notes"]')).not.toBeNull();
+    // An ordinary app keeps its Install.
+    expect(card("Notes").querySelector('[aria-label="Install Notes"]')).not.toBeNull();
   });
 
   it("says plainly why this computer cannot use it", () => {

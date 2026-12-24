@@ -104,9 +104,12 @@ export function AskMark({ line, size = 11 }: { line: string; size?: number }) {
   return <span class="sb-ask" role="img" aria-label={line} title={line}><Icon name="shield" size={size} /></span>;
 }
 
+/** A row the person pinned in its app. The row's name says so too, so the mark itself is not read out. */
+export const PinMark = () => <span class="sb-gly sb-pinned" title="Pinned" aria-hidden="true"><Icon name="pin" size={11} /></span>;
+
 /**
  * Right-hand state of a row, as its view says (state/rowFacts.ts): the chart when the person turned it on, then one mark at rest,
- * the most important of the Ask mark, spinner, unread dot, speaker, badge and engine dot. The others are in the row's tooltip.
+ * the most important of the Ask mark, spinner, unread dot, speaker, badge, engine dot and pin. The others are in the row's tooltip.
  */
 function Meta({ v }: { v: RowView }) {
   const mark = primaryMark(v);
@@ -119,6 +122,7 @@ function Meta({ v }: { v: RowView }) {
       {mark === "badge" && <span class="sb-meta num">{v.badge}</span>}
       {mark === "unread" && <span class="sb-dot" role="img" aria-label="Unread" />}
       {mark === "engine" && v.engine && <span class="sb-eng" data-engine={v.engine.toLowerCase()} role="img" aria-label={`Opened in ${v.engine}`} />}
+      {mark === "pin" && <PinMark />}
     </>
   );
 }
@@ -151,7 +155,7 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, b
   const openMenu = (x: number, y: number) => { dropPicksOutside(e); onMenu(menuAt(x, y)); };
   const closable = canCloseRow(e);
   // The row is a view over its facts and the person's Row details (state/rowFacts.ts); reading the signal here subscribes the row.
-  const f = rowFacts(e, { asking: askingOf(e), children: kids.length, enginesMixed: enginesMixed.value });
+  const f = rowFacts(e, { asking: askingOf(e), children: kids.length, enginesMixed: enginesMixed.value, clock: now });
   const show = rowShow.value;
   // A live Agent run under the row is work under way, the same mark as the row's own spinner, in the Agent's colour.
   const view = rowView(f, show, pane);
@@ -289,6 +293,27 @@ export function EarlierFold({ label, count, noun, open, onToggle, preview, child
       </div>
       {open && children}
     </>
+  );
+}
+
+/** The key of an open group's fold: an app's items by app, chats, tasks and sessions by kind, as the Browser layout's sections are. */
+export const foldKey = (p: { id: string }, noun: string): string => `earlier:${p.id.startsWith("i:") ? p.id : noun}`;
+
+/** The items past the newest few of each app, for the layouts that go by time (state/sidebarModel.ts `splitMixed`). */
+export function MoreItems({ count, children }: { count: number; children: () => ComponentChildren }) {
+  const open = useOpen("more:items", false);
+  return count > 0 ? <EarlierFold label="More" count={count} noun="item" open={open} onToggle={() => toggleFold("open:more:items")}>{open && children()}</EarlierFold> : null;
+}
+
+/** The way to the rest of an app's list ("All notes"), last under its rows: a press opens it, and there is nothing else to do with it. */
+export function AllRow({ e }: { e: SbEntry }) {
+  return (
+    <div class="sb-item sb-allrow" data-kind={e.kind}>
+      <button type="button" class="sb-r dim" title={e.title} onClick={() => void sidebarCommand(e, "activate")}>
+        <span style={{ display: "flex", color: "var(--sb-label3)" }}><Icon name="list" size={15} /></span>
+        <span class="t">{e.title}</span>
+      </button>
+    </div>
   );
 }
 

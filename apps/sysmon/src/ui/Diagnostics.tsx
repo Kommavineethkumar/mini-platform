@@ -1,6 +1,7 @@
 // The full Diagnostics page: tiles, live charts (processor and memory by part of Mini), disk by folder with the two actions for
 // caches Mini can rebuild, a process table and health numbers folded under Technical details, and "Copy diagnostics" with
 // the rest under More. At most one banner shows at a time. Everything here is about Mini only.
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { MetricsDiskCategory, MetricsGroup } from "../core/types";
 import { appName, ago, bytes, clock, cpu as pct, duration, plural } from "../core/format";
@@ -14,11 +15,13 @@ import { filterGroups, isFilterSlash, sortGroups, type ProcSort } from "../core/
 import type { Live } from "../live";
 import { type MiniPage, partAdvice } from "../core/advice";
 import { folderAdvice } from "../core/folderAdvice";
+import { niceBytes } from "../core/chart";
 import { Bars, type BarRow } from "./Bars";
 import { BusyBanner, useBusyNote } from "./BusyBanner";
 import { Legend, LineChart } from "./LineChart";
 import { PageMore, type MoreRow } from "./PageMore";
 import { PondSection, type PondView } from "./Pond";
+import { Since } from "./Since";
 import { Spark } from "./Spark";
 import { TakenNote } from "./Taken";
 import { useLive } from "./useLive";
@@ -47,7 +50,7 @@ const rememberTech = (open: boolean) => {
   try { localStorage.setItem(TECH_KEY, open ? "1" : "0"); } catch { /* in-memory only */ }
 };
 
-function Tile({ label, value, caption, spark, title }: { label: string; value: string; caption: string; spark?: { values: number[]; max: number }; title?: string }) {
+function Tile({ label, value, caption, spark, title }: { label: string; value: string; caption: ComponentChildren; spark?: { values: number[]; max: number }; title?: string }) {
   return (
     <div class="tile" title={title}>
       <dt class="tile-l">{label}</dt>
@@ -61,12 +64,13 @@ function Tile({ label, value, caption, spark, title }: { label: string; value: s
 function SeriesTable({ times, series, format, label }: { label: string; times: number[]; series: Series[]; format: (v: number) => string }) {
   const rows = times.map((t, i) => ({ t, i })).slice(-20).reverse();
   return (
-    <div class="tbl-wrap">
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: a table wider than its pane scrolls sideways here, and must be reachable to scroll from the keyboard
+    <section class="tbl-wrap" tabIndex={0} aria-label={label}>
       <table class="tbl" aria-label={label}>
         <thead><tr><th scope="col">Time</th>{series.map((s) => <th scope="col" key={s.id} class="r">{s.name}</th>)}</tr></thead>
         <tbody>{rows.map(({ t, i }) => <tr key={t}><td class="num">{clock(t)}</td>{series.map((s) => <td key={s.id} class="r num">{s.values[i] === null || s.values[i] === undefined ? "–" : format(s.values[i]!)}</td>)}</tr>)}</tbody>
       </table>
-    </div>
+    </section>
   );
 }
 
@@ -84,7 +88,7 @@ function Waiting() {
         <div class="tiles">
           {["Processor", "Memory", "Disk", "Health"].map((label) => <div key={label} class="tile"><div class="tile-l">{label}</div><div class="tile-v"><Skeleton width={72} height={18} /></div><div class="t-meta"><Skeleton width="80%" height={9} /></div></div>)}
         </div>
-        {[["Processor", "Percent of one core, by part of Mini"], ["Memory", "Resident memory over time, by part of Mini"]].map(([title, sub]) => (
+        {[["Processor", "Percent of one core, by part of Mini"], ["Memory", "Over the last minutes, by part of Mini"]].map(([title, sub]) => (
           <div key={title} class="card">
             <div class="card-h"><div><h2>{title}</h2><p class="muted">{sub}</p></div></div>
             <div class="chart-wait"><Skeleton height={210} radius={8} /></div>
@@ -96,16 +100,16 @@ function Waiting() {
 }
 
 /** `table`: More › Show charts as tables, one switch for both charts. */
-function ChartCard({ title, sub, peak, times, series, format, floor, label, table }: { title: string; peak: Peak | null; sub: string; times: number[]; series: Series[]; format: (v: number) => string; floor: number; label: string; table: boolean }) {
+function ChartCard({ title, sub, peak, times, series, format, floor, axisEnd, label, table }: { title: string; peak: Peak | null; sub: string; times: number[]; series: Series[]; format: (v: number) => string; floor: number; axisEnd?: (highest: number, floor: number) => number; label: string; table: boolean }) {
   return (
     <section class="card" aria-label={title}>
       <header class="card-h">
         <div><h2>{title}</h2><p class="muted">{sub}</p></div>
-        {peak && <p class="muted num chart-peak" title="The highest in this chart">Highest {format(peak.value)} at {clock(peak.t)}</p>}
+        {peak && <p class="muted num chart-peak" title="The highest in this chart"><span class="whole">Highest {format(peak.value)}</span> <span class="whole">at {clock(peak.t)}</span></p>}
       </header>
       {times.length < 2 ? <div class="chart-wait"><EmptyPanel size="compact" icon={null} title="Collecting samples." body="The chart fills in as Mini is measured." /></div>
         : table ? <SeriesTable times={times} series={series} format={format} label={label} />
-        : <><LineChart times={times} series={series} format={format} floor={floor} label={label} /><Legend series={series} format={format} /></>}
+        : <><LineChart times={times} series={series} format={format} floor={floor} axisEnd={axisEnd} label={label} /><Legend series={series} format={format} /></>}
     </section>
   );
 }
@@ -283,7 +287,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
   if (shown === "numbers") {
     moreRows.push({ label: "Show charts as tables", icon: "chart", check: tables, onSelect: () => setTables(!tables) });
     if (!taken) {
-      moreRows.push({ label: "Measure disk again", disabled: live.busy || disk.scanning, onSelect: () => void live.refreshDisk() });
+      moreRows.push({ label: "Measure disk again", icon: "layers", disabled: live.busy || disk.scanning, onSelect: () => void live.refreshDisk() });
       if (caches) moreRows.push({ label: "Open cache folder", icon: "folder", disabled: busy, onSelect: openFolder });
     }
   }
@@ -299,7 +303,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
         <div class="row-gap">
           {/* "Running smoothly" beside a note that says otherwise would be two answers: the note speaks then. */}
           {!taken && (!busyNote.note || busyNote.note.over) && (() => { const st = loadStatus(snap); return <span class="sm-status" title={st.why} data-busy={st.busy ? "" : undefined}><Pill kind={st.busy ? "warn" : "ok"} dot>{st.label}</Pill><span class="sr-only">. {st.why}</span></span>; })()}
-          {pond && <Segmented label="View" value={view} onChange={setView} items={[{ value: "pond", label: "Pond" }, { value: "list", label: "List" }, { value: "numbers", label: "Numbers" }]} />}
+          {pond && <Segmented label="View" value={view} onChange={setView} items={[{ value: "pond", label: "Picture" }, { value: "list", label: "List" }, { value: "numbers", label: "Numbers" }]} />}
           <button ref={copyButton} type="button" class="btn primary" onClick={() => void copy()}>Copy diagnostics</button>
           <PageMore rows={moreRows} />
         </div>
@@ -312,8 +316,8 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
           A held-back add-on note loses nothing: its rows still say "add-on in …" in Processes. */}
       {live.taken ? <TakenNote live={live} openLibrary={openLibrary} />
         : live.error ? <Banner tone="warn" role="alert">{live.error}</Banner>
-        : note && <Banner tone="info" role="note" title={note.title} onDismiss={() => setFocus(null)} dismissLabel="Close add-on note" attrs={{ "data-testid": "addon-focus" }}>{note.body}</Banner>}
-      {!live.taken && !live.error && !note && busyNote.note && <BusyBanner note={busyNote.note} appId={snap.groups.find((g) => g.id === busyNote.note?.id)?.appId ?? null} openPage={actions.openPage} onClose={busyNote.close} />}
+        : note && <Banner tone="info" role="note" title={note.title} onDismiss={() => { setFocus(null); copyButton.current?.focus(); }} dismissLabel="Close add-on note" attrs={{ "data-testid": "addon-focus" }}>{note.body}</Banner>}
+      {!live.taken && !live.error && !note && busyNote.note && <BusyBanner note={busyNote.note} appId={snap.groups.find((g) => g.id === busyNote.note?.id)?.appId ?? null} openPage={actions.openPage} onClose={() => { busyNote.close(); copyButton.current?.focus(); }} />}
       {manual !== null && (
         <section class="card" aria-label="Diagnostics text">
           <div class="card-h">
@@ -328,18 +332,19 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
         <PondSection snap={snap} hist={hist} view={shown} nameOf={nameOf} onNumbers={(id) => { setView("numbers"); setFocusGroup(id); }} />
       ) : <>
       <dl class="tiles">
-        <Tile label="Processor" value={pct(snap.totals.cpu)} caption={`of one core · ${plural(snap.host.cores, "core")} in this computer`} spark={cpuSpark} />
-        <Tile label="Memory" value={bytes(snap.totals.rssBytes)} caption={`${plural(snap.totals.processes, "process", "processes")} · of ${bytes(snap.host.totalMemoryBytes)}`} spark={memSpark} />
+        <Tile label="Processor" value={pct(snap.totals.cpu)} caption={<><span class="whole">of one core,</span> <span class="whole">{plural(snap.host.cores, "core")} in this computer</span></>} spark={cpuSpark} />
+        <Tile label="Memory" value={bytes(snap.totals.rssBytes)} caption={<><span class="whole">of {bytes(snap.host.totalMemoryBytes)},</span> <span class="whole">{plural(snap.totals.processes, "process", "processes")}</span></>} spark={memSpark} />
         <Tile label="Disk" value={disk.scannedAt ? bytes(disk.totalBytes) : "Measuring"} caption="Mini's own folders" />
-        <Tile label="Health" value={`${snap.health.eventLoopLagMs} ms`} caption={`response delay · ${plural(connections, "open connection")}`} title="Event loop lag" />
+        <Tile label="Health" value={`${snap.health.eventLoopLagMs} ms`} caption={<><span class="whole">response delay,</span> <span class="whole">{plural(connections, "open connection")}</span></>} title="Event loop lag" />
       </dl>
 
       <ChartCard title="Processor" sub="Percent of one core, by part of Mini" peak={cpuTop} times={times} series={cpuSeries} format={(v) => pct(v)} floor={10} label="Processor use by part of Mini over the last minutes" table={tables} />
 
-      <ChartCard title="Memory" sub="Resident memory over time, by part of Mini" peak={memTop} times={times} series={memSeries} format={bytes} floor={64 * 1024 * 1024} label="Memory use by part of Mini over the last minutes" table={tables} />
+      <ChartCard title="Memory" sub="Over the last minutes, by part of Mini" peak={memTop} times={times} series={memSeries} format={bytes} floor={64 * 1024 * 1024} axisEnd={niceBytes} label="Memory use by part of Mini over the last minutes" table={tables} />
 
       <section class="card" aria-label="Memory right now">
         <header class="card-h"><div><h2>Memory right now</h2><p class="muted">Parts can add up to more than the total, because some memory is shared.</p></div></header>
+        {!taken && <Since snap={snap} hist={hist} nameOf={nameOf} />}
         <Bars rows={memRows} label="Memory by part of Mini" openPage={actions.openPage} />
       </section>
 
@@ -386,8 +391,10 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
           ))}
         </ChipGroup>
         {procGroups.length === 0 ? (
-          <EmptyPanel size="compact" icon={null} announce title={`Nothing matches "${procQ.trim()}".`} body="Try part of a name, like a browser or terminal." secondary={{ label: "Show all processes", onClick: () => setProcQ("") }} />
-        ) : <div class="tbl-wrap">
+          <EmptyPanel size="compact" icon={null} announce title={`Nothing matches "${procQ.trim()}".`} body="Try part of a name, like a browser or terminal." secondary={{ label: "Show all processes", onClick: () => { setProcQ(""); filterBox.current?.querySelector("input")?.focus(); } }} />
+        ) :
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: as for the charts' tables
+        <section class="tbl-wrap" tabIndex={0} aria-label="All processes">
           <table class="tbl" aria-label="Processes">
             <thead><tr><th scope="col" aria-sort={procSort === "name" ? "ascending" : undefined}>Part of Mini</th><th scope="col">Process</th><th scope="col" class="r" aria-sort={procSort === "cpu" ? "descending" : undefined}>Processor</th><th scope="col" class="r" aria-sort={procSort === "memory" ? "descending" : undefined}>Memory</th></tr></thead>
             <tbody ref={procRows}>
@@ -397,7 +404,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
               ])}
             </tbody>
           </table>
-        </div>}
+        </section>}
         {procQ.trim() && procGroups.length > 0 && <p class="muted note" role="status">Showing {plural(procGroups.length, "part")} of Mini that match. Press <Kbd>esc</Kbd> in the filter to clear it.</p>}
         {snap.notes.map((n) => <p class="muted note" key={n}>{n}</p>)}
       </section>
@@ -405,7 +412,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
       <section class="card" aria-label="Health">
         <header class="card-h"><div><h2>Health</h2><p class="muted">Signs that Mini is keeping up.</p></div></header>
         <dl class="kv">
-          <dt title="Event loop lag">Response delay</dt><dd class="num">{snap.health.eventLoopLagMs} ms now, {snap.health.eventLoopLagMaxMs} ms worst recently</dd>
+          <dt title="Event loop lag">Response delay</dt><dd class="num"><span class="whole">{snap.health.eventLoopLagMs} ms now,</span> <span class="whole">{snap.health.eventLoopLagMaxMs} ms worst recently</span></dd>
           <dt>Open connections</dt><dd class="num" title={`${snap.health.websockets.events} events · ${snap.health.websockets.terminals} terminals · ${snap.health.websockets.helpers} helpers`}>{connections}</dd>
           <dt>Requests in progress</dt><dd class="num">{snap.health.inflightRequests}</dd>
           <dt>Waiting for your decision</dt><dd class="num">{snap.health.pendingApprovals}</dd>

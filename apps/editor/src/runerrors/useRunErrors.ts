@@ -13,7 +13,7 @@ import { loadedEditorCore } from "../editorCoreLazy";
 import { fsx } from "../files";
 import { lineNow } from "../gitchanges/model";
 import { useLabSwitch } from "../labSwitch";
-import { aboutHere, askFiles, counted, errorsIn, nextError, rootOf, runAsk, type RunError, sameCommand } from "./model";
+import { aboutHere, askFiles, counted, type DeskRun, errorsIn, nextError, rootOf, runAsk, type RunError, whoseRun } from "./model";
 import type { RunCallbacks, RunMark } from "./runErrorsField";
 
 interface OpenFile { path: string; mtime: number; kind: string; draft?: boolean; external?: boolean; unavailable?: boolean }
@@ -22,8 +22,8 @@ export interface RunErrorsDeps {
   active: RefObject<string | null>;
   front: string | null;
   files: readonly OpenFile[];
-  /** Run and fix (../run), when it is in use: what it started it marks itself. */
-  desk: { state(): { what: { command: string } | null; result: { found: { files: readonly { inside: boolean }[] } } | null }; subscribe(fn: () => void): () => void } | null;
+  /** Run and fix (../run), when it is in use: the run that finished last is the one to show, its own or Terminal's. */
+  desk: { state(): DeskRun; subscribe(fn: () => void): () => void; overtaken(): void } | null;
   /** The text of an open file as it is on disk, as far as the Editor knows. */
   saved(path: string): Text | undefined;
   docOf(path: string): Text | undefined;
@@ -38,8 +38,13 @@ const NONE: ReadonlySet<number> = new Set();
 /** Host times come in seconds or milliseconds. */
 const ms = (t: number): number => (t > 0 && t < 1e11 ? t * 1000 : t);
 
+/** How long "Last run passed" stays. */
+export const PASSED_MS = 6000;
+
 export interface RunErrors {
   on: boolean;
+  /** There is a run to speak of in the status bar. */
+  shown: boolean;
   run: LastRun | null;
   errors: readonly RunError[];
   /** Whose lines were edited since. */
@@ -57,14 +62,15 @@ export interface RunErrors {
 export function useRunErrors(d: RunErrorsDeps): RunErrors {
   const on = useLabSwitch("labsRunErrors");
   const [told, setKnown] = useState<Known | null>(null);
-  const [theirs, setTheirs] = useState<string | null>(null), desk = d.desk;
+  const [theirs, setTheirs] = useState<DeskRun | null>(null), desk = d.desk;
   useEffect(() => {
     if (!on || !desk) { setTheirs(null); return; }
-    const look = () => setTheirs(desk.state().what?.command ?? null);
+    const look = () => { const { phase, what, startedAt, ms, result } = desk.state(); setTheirs((was) => (was?.phase === phase && was.what === what && was.startedAt === startedAt && was.ms === ms && was.result === result ? was : { phase, what, startedAt, ms, result })); };
     look();
     return desk.subscribe(look);
   }, [on, desk]);
-  const known = told && theirs !== null && sameCommand(told.run, theirs) ? null : told;
+  const whose = told ? whoseRun(told.run, theirs) : "ours", known = whose === "theirs" ? null : told;
+  useEffect(() => { if (told && theirs && theirs.phase !== "idle" && whose === "ours") desk?.overtaken(); }, [told, theirs, whose, desk]);
   const [gone, setGone] = useState<{ run: string; which: ReadonlySet<number> }>({ run: "", which: NONE });
   const [said, setSaid] = useState<string | null>(null);
   const [up, setUp] = useState(false);
@@ -185,14 +191,13 @@ export function useRunErrors(d: RunErrorsDeps): RunErrors {
     return true;
   };
 
-  // F8 wherever the keyboard is in the Editor, before the text's own keys. While a run started here has errors to go to, it is that one's (../run).
+  // F8 wherever the keyboard is in the Editor, before the text's own keys. Of a run that was started here (../run) it is that one's: only one of the two has errors.
   const any = !!known?.errors.length;
   useEffect(() => {
     if (!any) return;
     const key = (e: KeyboardEvent) => {
       if (e.key !== "F8" || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return;
-      if (now.current.d.desk?.state().result?.found.files.some((f) => f.inside)) return;
       if (walk.current(e.shiftKey ? -1 : 1)) { e.preventDefault(); e.stopPropagation(); }
     };
     window.addEventListener("keydown", key, true);
@@ -220,6 +225,14 @@ export function useRunErrors(d: RunErrorsDeps): RunErrors {
     catch { mini.ui.toastError("Could not hand the errors to the Agent. Try again."); }
   }, []);
 
+  const shownRun = whose === "ours" ? known?.run ?? null : null, passed = !!shownRun && !shownRun.running && shownRun.exit === 0 && !shownRun.errors;
+  const [over, setOver] = useState("");
+  useEffect(() => {
+    if (!shownRun || !passed) return;
+    const t = setTimeout(() => setOver(shownRun.id), PASSED_MS);
+    return () => clearTimeout(t);
+  }, [shownRun?.id, passed]);
+
   const stepNow = useCallback((dir: 1 | -1) => step.current(dir), []);
-  return { on, run: known?.run ?? null, errors: known?.errors ?? [], gone: gone.run === known?.run.id ? gone.which : NONE, said, canRun: up && !known?.run.watching, step: stepNow, goTo, again, ask };
+  return { on, shown: on && !!shownRun && over !== shownRun.id, run: known?.run ?? null, errors: known?.errors ?? [], gone: gone.run === known?.run.id ? gone.which : NONE, said, canRun: up && !known?.run.watching, step: stepNow, goTo, again, ask };
 }

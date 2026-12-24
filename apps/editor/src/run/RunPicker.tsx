@@ -65,7 +65,7 @@ export function RunPicker({ run, desk, held, onLibrary }: { run: Run; desk: Desk
           {rows.map((r, n) => {
             const typed = r.kind === "typed" && r.command === q.trim(), again = !typed && sameRun(r, got?.last), first = !typed && sameRun(r, got?.here);
             return (
-              <div key={`${r.folder}\n${r.command}`} class={`res run-res${first ? " whole" : ""}`} role="option" id={`${id}-${n}`} aria-selected={n === at} title={r.does ? `${r.command}\nruns: ${r.does}` : r.command} onMouseMove={() => setI(n)} onClick={() => pick(r)}>
+              <div key={`${r.folder}\n${r.command}`} class={`res run-res${first ? " whole" : ""}`} role="option" id={`${id}-${n}`} aria-selected={n === at} title={r.does ? `${r.command}\n${r.does}` : r.command} onMouseMove={() => setI(n)} onClick={() => pick(r)}>
                 <span class="n">{typed ? "Run what you typed" : r.name}</span>
                 {r.folder && <span class="w">{r.folder}</span>}
                 {(again || (first && !run.at)) && <span class="w last">{first && !run.at ? "At the cursor" : "Last run"}</span>}

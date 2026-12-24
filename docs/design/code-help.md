@@ -100,9 +100,9 @@ interface CodeClient {
 - **Beside Run and fix** (`src/run`). F8 is one walk through both, in the order of the text (`stopsNow`). A mistake the last run and
   the program both name (`sameMistake`: its words, or the compiler's number) is Code help's: one line under it, one card with the
   repairs, one stop; the run keeps its number in the margin and its row in the results. One card is open at a time.
-- **Beside Errors from your last run** (`src/runerrors`), which tells of a command typed in Terminal. The same rule: a mistake that Code help
-  or a run started here also names is theirs (`twinOf`), and the line keeps the last run's mark in the margin. F8 goes through all of it
-  (`run/stops.ts`), then to the next file the run named; a press on "Last run: 2 errors" goes through that run's alone.
+- **Beside Errors from your last run** (`src/runerrors`). There is one set of run errors, those of the run that finished last, whether it was
+  started here or typed in Terminal (`whoseRun`). A mistake that Code help also names is Code help's (`twinOf`), and the line keeps the last
+  run's mark in the margin. F8 goes through all of it (`run/stops.ts`), then to the next file the run named.
 - **Beside Go to where a name is defined** (`src/names`). F12, F2 and ⌘T are that lab's, and it counts as on while Code help is. While the program is ready its hover is
   the only card the pointer gets, also with ⌘ held; the cards of the two labs asked for from the keyboard take each other's place.
 - **The status bar.** The state is the last thing in it, so it stays where it is: the sign for code with a full dot (ready), a ring

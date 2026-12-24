@@ -67,6 +67,8 @@ describe("recipes tab", () => {
   it("cards hold no buttons and open on Enter", async () => {
     const v = await open("recipes");
     try {
+      // A long group shows its first few; each has one button for the rest.
+      for (const all of v.root.querySelectorAll<HTMLElement>('.rc-foldb[aria-expanded="false"]')) await click(all);
       const cards = [...v.root.querySelectorAll<HTMLElement>(".rc-card")];
       expect(cards.length).toBe(BUILTIN.length);
       expect(cards.some((c) => c.querySelector("button"))).toBe(false);
@@ -138,7 +140,7 @@ describe("routines tab", () => {
     const v = await open("routines", BUILTIN, []);
     try {
       const page = must(v.root.querySelector(".rc-page"));
-      const empty = [...page.querySelectorAll("button")].filter((b) => !b.closest('[role="tablist"]') && b.getAttribute("aria-label") !== "More" && b.textContent?.trim() !== "New");
+      const empty = [...page.querySelectorAll("button")].filter((b) => !b.closest('[role="tablist"]') && b.getAttribute("aria-label") !== "More" && b.textContent?.trim() !== "New routine");
       expect(empty.map((b) => b.textContent?.trim())).toEqual(["Browse recipes"]);
     } finally { await v.close(); }
   });

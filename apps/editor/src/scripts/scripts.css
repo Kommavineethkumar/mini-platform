@@ -7,3 +7,5 @@
 }
 .ed :is(.cm-line:hover, .cm-activeLine) > .cm-run { visibility: visible; }
 .ed .cm-run:hover { color: var(--ink); box-shadow: inset 0 0 0 var(--bw) var(--muted); }
+/* Run and fix marks the same tests and scripts in the margin, with how they went (run/marksField.ts): one place to press for each. */
+.ed.runs .cm-editor:has(.cm-run-mark) .cm-run[data-one] { display: none; }

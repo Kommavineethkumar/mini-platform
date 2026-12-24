@@ -54,6 +54,23 @@ it("waits for something that happens: picked in words, by app, with its page as 
   expect(t.toast).toHaveBeenLastCalledWith("Routine saved. It runs when a page is bookmarked");
 });
 
+it("starts with a message only when it needs the person, says so, and keeps a saved routine as it is", async () => {
+  const t = await sheet();
+  expect(root.textContent).not.toContain("You hear from it only when it needs you.");
+  await press("When something happens");
+  await press("A page is bookmarked");
+  expect(root.textContent).toContain("You hear from it only when it needs you.");
+  await press("Save");
+  expect(t.saved()).toMatchObject({ notify: "when-needed" });
+});
+
+it("leaves the “When done” of a saved event routine alone", async () => {
+  const t = await sheet({ schedule: { kind: "event" }, triggerOnEvent: "browser.bookmarked", eventInputs: { page: "url" } });
+  expect(root.textContent).not.toContain("You hear from it only when it needs you.");
+  await press("Save");
+  expect(t.saved()).toMatchObject({ notify: "toast" });
+});
+
 it("can use the same address every time instead", async () => {
   const t = await sheet({ schedule: { kind: "event" }, triggerOnEvent: "browser.bookmarked", eventInputs: { page: "url" } });
   expect(root.querySelector("details.rc-more")?.hasAttribute("open")).toBe(false);
@@ -100,4 +117,27 @@ it("continues a chat when something happens", async () => {
   await press("A task is done");
   await press("Save");
   expect(vi.mocked(api.saveRoutine).mock.calls.at(-1)?.[0]).toMatchObject({ kind: "heartbeat", schedule: { kind: "event" }, triggerOnEvent: "teamboard.task.done" });
+});
+
+it("asks about events only the person can see where the routine is set up, and opens the setting without pressing it", async () => {
+  const plan = { ...recipe, id: "day", inputs: [], actions: ["schedule.events.list.v1"], steps: [{ action: "schedule.events.list.v1", input: {} }] } as unknown as Recipe;
+  const says = async (r: Recipe, onlyMe: string, routine?: Partial<RoutineRow>) => {
+    if (root?.isConnected) { await act(() => render(null, root)); root.remove(); }
+    await sheet(routine, r);
+    await act(() => render(null, root));
+    vi.spyOn(mini, "call").mockImplementation((async (a: string) => (a === "schedule.events.list.v1" ? { events: [], onlyMe } : { bots: [], conversations: [] })) as never);
+    const row = routine && { id: "rt_a", recipeId: r.id, label: "Mine", inputs: {}, tzOffsetMinutes: 0, notify: "toast", allow: [], enabled: true, createdAt: 1, updatedAt: 1, history: [], ...routine } as unknown as RoutineRow;
+    await act(async () => { render(<RoutineSheet recipe={r} routine={row} actions={[]} installed={new Set(["dev.mini.schedule"])} onSaved={vi.fn()} onClose={vi.fn()} />, root); await new Promise((d) => setTimeout(d, 0)); });
+    await act(async () => { await new Promise((d) => setTimeout(d, 20)); });
+    return root.textContent?.includes("Events only you can see") ?? false;
+  };
+  expect(await says(plan, "shown")).toBe(false);
+  expect(await says(recipe, "hidden")).toBe(false); // it reads no schedule
+  expect(await says(recipe, "hidden", { schedule: { kind: "event" } as never, triggerOnEvent: "schedule.event.starting" })).toBe(true);
+  expect(await says(plan, "hidden")).toBe(true);
+  expect(root.textContent).toContain("turn on “Let recipes and routines read my Only me events”");
+  const openView = vi.fn();
+  Object.defineProperty(mini, "ui", { configurable: true, value: { toast: vi.fn(), setTitle() {}, openView } });
+  await press("Open Schedule’s settings");
+  expect(openView).toHaveBeenCalledWith({ app: "core", view: "library", params: { appId: "dev.mini.schedule", section: "settings", row: "recipesReadPrivate" } });
 });

@@ -181,3 +181,17 @@ it("a run that found no test leaves no verdict; switched off, every mark goes", 
   await say("task.follow", ended(1, FAIL));
   expect($(".cm-run-mark")).toBeNull();
 }, 20_000);
+
+it("one test has one place to press: the Run at the end of its line gives way to the mark, and More runs what the mark runs", async () => {
+  await mount(); await open("a.test.js"); await ready();
+  // scripts.css hides these while there are marks in the margin; the whole file has none, so its Run stays.
+  await vi.waitFor(() => expect([...root.querySelectorAll<HTMLElement>(".cm-run")].map((e) => [e.textContent, e.dataset.one])).toEqual([["Run file", undefined], ["Run", ""], ["Run", ""], ["Run", ""]]), slow);
+  await caret("one()");
+  await act(async () => { $("[aria-label='More']")?.click(); });
+  const row = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent?.includes("Run this test"));
+  await act(async () => { row?.click(); }); await settle();
+  await vi.waitFor(() => expect(asked("task.run")).toHaveLength(1), slow);
+  expect(asked("task.run")[0]?.input).toEqual({ command: ADDS, cwd: WORKSPACE });
+  await begun();
+  expect(marks()[1]).toBe("4 adds running here");
+}, 20_000);

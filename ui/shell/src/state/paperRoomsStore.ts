@@ -64,7 +64,7 @@ import { setLockedPanes } from "./paneLocks";
 import { PREVIEW } from "./packPreview";
 
 /** How a pane's source is named when it was in no room. */
-export const LOOSE_NAME = "your Loose panes";
+export const LOOSE_NAME = "your panes outside a room";
 
 /** The lent panes this window shows now: view item id -> pass id. Only for the room this window is in. */
 export const borrowed = signal<ReadonlyMap<string, string>>(new Map());
@@ -104,7 +104,7 @@ let expiry: ReturnType<typeof setTimeout> | undefined;
 let engaged = false;
 
 /** What a person is told when they press something of the lab while it is off. */
-const OFF = "Passing paper is off.";
+const OFF = "“Lend or copy a pane” is off.";
 /** Whether the lab is off; if so, says so. For the presses that can still arrive (a notice's Undo, an old button). */
 function refusedOff(): boolean {
   if (labPaper.peek()) return false;

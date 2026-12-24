@@ -94,6 +94,18 @@ export function linkOfParams(params: unknown): LinkTarget | null {
   return { ids: [...new Set(go.split(","))] as ShapeId[], board, place: ws === null ? null : { workspace: ws, project: prj } };
 }
 
+/**
+ * What view params with no shapes in them ask for: a whole board. `{ board }` alone names one on this device, and `{}` is the
+ * shared board (undefined when they ask for no board). Linked work on a task opens a board again this way (addWork.ts). Only
+ * the params object itself is read (`args.params` of `view.params`), so another command's own fields are never taken for one.
+ */
+export function wholeBoardOf(params: unknown): string | null | undefined {
+  if (!params || typeof params !== "object" || Array.isArray(params)) return undefined;
+  const p = params as Record<string, unknown>, keys = Object.keys(p);
+  if (!keys.length) return null;
+  return keys.length === 1 && typeof p.board === "string" && LINK_RULES.board.test(p.board) ? p.board : undefined;
+}
+
 /** A link as text back to its target, or null when it is not a link to the Canvas. */
 export function decodeLink(text: string): LinkTarget | null {
   const m = /^mini:\/\/open\/?\?(.*)$/.exec(String(text).trim());

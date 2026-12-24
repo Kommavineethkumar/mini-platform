@@ -191,7 +191,7 @@ describe("AGT-65: a failed routine's row", () => {
 describe("AGT-67: the event trigger picker", () => {
   it("groups the known events by app, in words, and the search narrows by words, name or app", () => {
     const all = eventGroups(KNOWN_EVENTS);
-    expect(all.map((g) => g.app)).toEqual(["Board", "Browser", "Focus", "Schedule"]);
+    expect(all.map((g) => g.app)).toEqual(["Board", "Browser", "Focus", "Mini", "Schedule"]);
     expect(all.find((g) => g.app === "Board")?.items.map((i) => i.event)).toEqual(["teamboard.task.assigned", "teamboard.task.done", "teamboard.task.moved"]);
     expect(eventGroups(KNOWN_EVENTS, "moves").flatMap((g) => g.items.map((i) => i.event))).toEqual(["teamboard.task.moved"]);
     expect(eventGroups(KNOWN_EVENTS, "portal")).toEqual([]); // no app sends one, so none is offered
@@ -461,6 +461,18 @@ it("uses the narrowed recipe-action permission when Run now follows the checkbox
   }
 });
 
+describe("a routine's row in words", () => {
+  it("says a failure once, and offers Edit rather than Edit inputs when there are none", async () => {
+    const none = must(BUILTIN.find((r) => r.inputs.length === 0)).id;
+    const v = await open([row("rt_a", "Weekly numbers", [rec({ status: "error", summary: "Failed: numbers.csv no longer exists.", steps: [{ action: "files.read.v1", label: "Read numbers", status: "error", error: "numbers.csv no longer exists.", ms: 1 }] })], { recipeId: none })]);
+    try {
+      await click(byLabel("Show history of Weekly numbers", v.root));
+      expect(v.root.querySelector(".rc-hist .sum")?.textContent).toBe("numbers.csv no longer exists.");
+      expect(byText("Edit", must(v.root.querySelector<HTMLElement>(".rc-fail")))).toBeDefined();
+      expect(byText("Edit inputs", v.root)).toBeUndefined();
+    } finally { await v.close(); }
+  });
+});
 it("a closed row says why its last run stopped and offers the one step that puts it right", async () => {
   const closed = rec({ id: "run2", status: "error", summary: "Failed", steps: [{ action: "browser.navigate.v1", label: "Open page", status: "denied", error: "Browser did not answer within 30 s. Is its view open?", ms: 4 }] });
   const v = await open([row("rt_a", "Plant shop page", [closed]), row("rt_b", "Vendors", [failedRun]), row("rt_c", "Fine", [rec()])]);

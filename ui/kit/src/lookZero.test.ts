@@ -18,6 +18,16 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // A segmented control wider than its place scrolls by itself, and its cut edge fades (tokens.css).
+  ".mini-seg{max-width: 100%;}",
+  ".mini-seg[data-more-x]{overflow-x: auto;overscroll-behavior-x: contain;scrollbar-width: none;}",
+  ".mini-seg[data-more-x]::-webkit-scrollbar{display: none;}",
+  '@media (forced-colors: none){:root:not([data-contrast="more"]) .mini-seg[data-more-x]{--fade-s: 0px;--fade-e: 0px;-webkit-mask-image: linear-gradient(to right, transparent, black var(--fade-s), black calc(100% - var(--fade-e)), transparent);mask-image: linear-gradient(to right, transparent, black var(--fade-s), black calc(100% - var(--fade-e)), transparent);}}',
+  '@media (forced-colors: none){:root:not([data-contrast="more"]) .mini-seg:is([data-more-x="start"], [data-more-x="both"]){--fade-s: 28px;}}',
+  '@media (forced-colors: none){:root:not([data-contrast="more"]) .mini-seg:is([data-more-x="end"], [data-more-x="both"]){--fade-e: 28px;}}',
+  // An offer stands on the ground it is on: a Banner without its wash (offerLine.css).
+  ".mini-banner.mini-offer{background: transparent;}",
+  ".mini-banner.mini-offer .mini-banner-glyph{color: var(--muted);}",
   // Projects (Labs): the colour of the project the person is in, beside the words over its things (projectHere.ts).
   ".mini-project-dot{flex: none;display: inline-block;width: 8px;height: 8px;border-radius: var(--r-pill);}",
   // Live cards for websites (Labs): a hover card wide enough for a part of a page, and that part's box (hovercard.css, pageCopy.css).
@@ -241,6 +251,23 @@ const ADDED_RULES: readonly string[] = [
   ".live-react:active{background: var(--press);}",
   ".mini-num-steps button:active:not(:disabled){background: var(--press);}",
   ".mini-trail-story-toggle:active{background: var(--press);}",
+  // The "More" button of a widget's row (items[].more): no room at rest, shown on hover, focus and touch (widgets.css).
+  ".wv-li[data-etc]{position: relative;}",
+  ".wv-etc{position: absolute;inset-block: 1px;inset-inline-end: calc(-1 * var(--sp-1));width: var(--hit-sm);padding: 0;border: 0;border-radius: var(--r-md);display: grid;place-items: center;background: none;color: var(--wv-ink-2);opacity: 0;transition: background-color var(--dur-fast) var(--ease);}",
+  '.wv-li:is(:hover, :focus-within) > .wv-etc, .wv-etc[aria-expanded="true"]{opacity: 1;}',
+  '.wv-li[data-etc]:is(:hover, :focus-within, :has(> .wv-etc[aria-expanded="true"])){padding-inline-end: calc(var(--hit-sm) - var(--sp-05));}',
+  '.wv-etc:hover, .wv-etc[aria-expanded="true"]{background: var(--hover);color: var(--wv-ink);}',
+  ".wv-etc:active{background-color: var(--press);}",
+  ".wv-etc:focus-visible{outline: 2px solid var(--focus-ring, var(--accent));outline-offset: -2px;}",
+  '.wv-etc[aria-busy="true"]{opacity: .5;}',
+  "@media (hover: none){.wv-etc{opacity: 1;}}",
+  "@media (hover: none){.wv-li[data-etc]{padding-inline-end: calc(var(--hit-sm) - var(--sp-05));}}",
+  ':root[data-pointer="coarse"] .wv-etc{opacity: 1;}',
+  ':root[data-pointer="coarse"] .wv-li[data-etc]{padding-inline-end: calc(var(--hit-sm) - var(--sp-05));}',
+  // A toast's title is cut on its own, so a long name never takes the detail line's place (tokens.css).
+  ".mini-toast .tl{overflow: hidden;display: -webkit-box;-webkit-line-clamp: 2;-webkit-box-orient: vertical;}",
+  ".mini-toast.acts .tl{-webkit-line-clamp: 3;}",
+  ".mini-toast .tt:has(> .tl), .mini-toast.acts .tt:has(> .tl){display: block;}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

@@ -7,6 +7,7 @@
 // each is cut to a length, and anything malformed refuses the whole hand-off with a plain sentence.
 import { parseSource, readWorkScreen, type SourceRef, type WorkScreen } from "@mini/sdk";
 import { between } from "./fractional";
+import { SOURCE_LINE } from "./fromLine";
 import { DEFAULT_FILL } from "./kinds";
 import { edgePos, isBox, type BoxKind, type BoxShape, type Doc, type DocOp, type Fill, type ParentId, type Rect, type ShapeId, type Tree } from "./model";
 import { SKETCH_NAME, screenSketch, sketchCount, sketchSize } from "./screenSketch";
@@ -171,16 +172,16 @@ export interface ArrivalResult {
   parts?: number;
 }
 
-const NOTE_W = 200;
+export const NOTE_W = 200;
 /** The heading: its narrowest width, the widest the line under the title gets, the space under the title, and the space
  * between the heading and the frames (a frame's name sits FRAME_LABEL.size + FRAME_LABEL.gap above it). */
-const HEAD_MIN_W = 480;
-const META_MAX_W = 640;
-const TITLE_GAP = 8;
-const HEAD_GAP = 48;
-const NOTE_MIN = 120;
-const GAP = 24;
-const FRAME_GAP = 40;
+export const HEAD_MIN_W = 480;
+export const META_MAX_W = 640;
+export const TITLE_GAP = 8;
+export const HEAD_GAP = 48;
+export const NOTE_MIN = 120;
+export const GAP = 24;
+export const FRAME_GAP = 40;
 /** How far to the right of what is on the board the arrival starts. */
 export const ARRIVAL_SPACE = 160;
 
@@ -195,7 +196,7 @@ export function arrivalSize(h: BoardArrival): number {
 }
 
 /** How tall a text shape must be to hold `text` at `w` wide (the board's one text size; textFit.ts leaves 8 under the last line). */
-function textHeight(text: string, w: number): number {
+export function textHeight(text: string, w: number): number {
   const rows = wrapLines(text, w, (s) => s.length * TEXT_SIZE * 0.55).length;
   return Math.ceil(rows * TEXT_SIZE * LINE) + 8;
 }
@@ -211,8 +212,7 @@ function textHeight(text: string, w: number): number {
  * frames per group (screenSketch.ts); the heading above it is the same.
  */
 export function arrivalOps(h: BoardArrival, t: ArrivalTarget): ArrivalResult {
-  type Part = { kind: BoxKind; x: number; y: number; w: number; h: number; text: string; in?: number; fill?: Fill; stroke?: Fill; source?: SourceRef | null };
-  const parts: Part[] = [];
+  const parts: ArrivalPart[] = [];
   const sketch = h.screen ? screenSketch(h.screen) : null;
   const groups = sketch ? [] : filled(h);
   // The frames first, to know how wide the heading may be; the heading is laid out above them once that is known.
@@ -256,10 +256,20 @@ export function arrivalOps(h: BoardArrival, t: ArrivalTarget): ArrivalResult {
   parts.unshift({ kind: "text", x: 0, y: 0, w: width, h: titleH, text: h.title }, { kind: "text", x: 0, y: titleH + TITLE_GAP, w: metaW, h: metaH, text: meta });
   for (const p of parts) if (p.in !== undefined) p.in += 2;
   const height = frameCount ? headH + tallest : titleH + TITLE_GAP + metaH;
+  return { ...placeParts(parts, { w: width, h: height }, t), frames: frameCount, notes, ...(sketch ? { parts: sketch.parts.length } : {}) };
+}
+
+/** One shape of an arrival as it is laid out: its box from the arrival's own top-left corner, or from the frame `in` it. */
+export interface ArrivalPart { kind: BoxKind; x: number; y: number; w: number; h: number; text: string; in?: number; fill?: Fill; stroke?: Fill; source?: SourceRef | null }
+
+/**
+ * The create ops for laid-out parts, `size` as a whole: to the right of everything on the board and top-aligned with it, or
+ * centred on `anchor` on an empty one. A part `in` another (its index) goes inside that frame.
+ */
+export function placeParts(parts: readonly ArrivalPart[], size: { w: number; h: number }, t: Omit<ArrivalTarget, "source">): Pick<ArrivalResult, "ops" | "top" | "bounds"> {
   const origin = t.beside
     ? { x: Math.round(t.beside.x + t.beside.w + ARRIVAL_SPACE), y: Math.round(t.beside.y) }
-    : { x: Math.round(t.anchor.x - width / 2), y: Math.round(t.anchor.y - height / 2) };
-
+    : { x: Math.round(t.anchor.x - size.w / 2), y: Math.round(t.anchor.y - size.h / 2) };
   const ids = parts.map(() => t.nextId());
   const last = new Map<ParentId, string>();
   const pos = (parent: ParentId): string => {
@@ -286,17 +296,21 @@ export function arrivalOps(h: BoardArrival, t: ArrivalTarget): ArrivalResult {
     ops.push({ op: "create", id, shape });
     if (!inside) top.push(id);
   }
-  return { ops, top, bounds: { x: origin.x, y: origin.y, w: width, h: height }, frames: frameCount, notes, ...(sketch ? { parts: sketch.parts.length } : {}) };
+  return { ops, top, bounds: { x: origin.x, y: origin.y, w: size.w, h: size.h } };
 }
 
 /** Why a board cannot take an arrival now, in words, or null when it can. */
 export interface ArrivalBoardState { status: string; readOnly: boolean; past: boolean; presenting: boolean; fits: boolean }
 export function arrivalRefusal(s: ArrivalBoardState, from: SenderKey): string | null {
-  const what = `What ${APP_NAME[from]} sent`;
+  return sentRefusal(s, APP_NAME[from]);
+}
+/** The same, with the sending app by its name. */
+export function sentRefusal(s: ArrivalBoardState, name: string): string | null {
+  const what = `What ${name} sent`;
   if (s.status === "loading" || s.status === "closed" || s.status === "none") return `${what} could not go on the board: the board is not open. Open Canvas, then try again.`;
   if (s.readOnly) return `This board is view only, so ${what.charAt(0).toLowerCase()}${what.slice(1)} was not added. Ask for edit access, or put it on a board of your own.`;
-  if (s.past) return `Canvas is showing an earlier version of this board. Close Board history, then try again from ${APP_NAME[from]}.`;
-  if (s.presenting) return `Canvas is presenting this board. Stop presenting, then try again from ${APP_NAME[from]}.`;
+  if (s.past) return `Canvas is showing an earlier version of this board. Close Board history, then try again from ${name}.`;
+  if (s.presenting) return `Canvas is presenting this board. Stop presenting, then try again from ${name}.`;
   if (!s.fits) return `This board does not have room for ${what.charAt(0).toLowerCase()}${what.slice(1)}. Delete some shapes, or start another board.`;
   return null;
 }
@@ -319,8 +333,6 @@ export function arrivalSentence(frames: number, notes: number, parts?: number): 
   return `${what} ${frames + notes === 1 ? "is" : "are"} on the board.`;
 }
 
-/** Matches the line `sourceLine` writes, whatever the date's language. */
-const SOURCE_LINE = /^From (Creative|Builder|Browser|Reader|Notes|Agent) · /;
 /** How far below the end of a "From Creative" line a separate "what it was" box may start (boards put down before it
  * shared that line's box), in board units. */
 const ABOUT_REACH = 8;
@@ -335,9 +347,13 @@ export const withoutVotes = (text: string): string => {
 /** The line under the title on the board: "From Creative · 16 December 2026". */
 
 export function sourceLine(from: SenderKey, at: number, locale?: string): string {
+  return sentLine(APP_NAME[from], at, locale);
+}
+/** The same line, with the sending app by its name. */
+export function sentLine(name: string, at: number, locale?: string): string {
   let day: string;
   try { day = new Date(at).toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" }); } catch { day = new Date(at).toDateString(); }
-  return `From ${APP_NAME[from]} · ${day}`;
+  return `From ${name} · ${day}`;
 }
 
 // ------------------------------------------------------------------ Make an app / Start a session (leaving)
@@ -471,25 +487,30 @@ export interface SendHost {
 export type Sent = { ok: true } | { ok: false; message: string };
 export const APPS_PATH = "/api/v1/apps?context=current";
 
-export const notInstalled = (to: SenderKey) => `${APP_NAME[to]} is not installed here. Install it from the Library, then try again.`;
-export const turnedOff = (to: SenderKey) => `${APP_NAME[to]} is turned off. Turn it on in the Library, then try again.`;
+export const notInstalled = (name: string) => `${name} is not installed here. Install it from the Library, then try again.`;
+export const turnedOff = (name: string) => `${name} is turned off. Turn it on in the Library, then try again.`;
+/** An app to open: its id, and the name a person knows it by. */
+export interface OpenedApp { id: string; name: string }
 
 /**
  * Open `to` with these params. The shell does not say whether an open worked (a refused one shows the shell's own notice), so
  * the installed apps are asked first and a missing or switched-off app is said in plain words. When the list cannot be read
  * the view is opened anyway.
  */
-export async function sendTo(to: SenderKey, params: unknown, host: SendHost, where: { view: string; slot?: string } = { view: "main" }): Promise<Sent> {
+export const sendTo = (to: SenderKey, params: unknown, host: SendHost, where?: { view: string; slot?: string }): Promise<Sent> => openApp({ id: APP_ID[to], name: APP_NAME[to] }, params, host, where);
+
+/** `sendTo` for any app, by its id and name (Add to a task… opens Board, addWork.ts). */
+export async function openApp(to: OpenedApp, params: unknown, host: SendHost, where: { view: string; slot?: string } = { view: "main" }): Promise<Sent> {
   try {
     const apps = await host.request("GET", APPS_PATH).catch(() => null);
     if (Array.isArray(apps)) {
-      const app = apps.find((a) => rec(a)?.id === APP_ID[to]) as { enabled?: unknown } | undefined;
-      if (!app) return { ok: false, message: notInstalled(to) };
-      if (app.enabled === false) return { ok: false, message: turnedOff(to) };
+      const app = apps.find((a) => rec(a)?.id === to.id) as { enabled?: unknown } | undefined;
+      if (!app) return { ok: false, message: notInstalled(to.name) };
+      if (app.enabled === false) return { ok: false, message: turnedOff(to.name) };
     }
-    host.openView({ app: APP_ID[to], ...where, params });
+    host.openView({ app: to.id, ...where, params });
     return { ok: true };
   } catch (e) {
-    return { ok: false, message: `${APP_NAME[to]} could not be opened: ${e instanceof Error ? e.message : String(e)}` };
+    return { ok: false, message: `${to.name} could not be opened: ${e instanceof Error ? e.message : String(e)}` };
   }
 }

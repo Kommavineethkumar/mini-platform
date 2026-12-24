@@ -1,9 +1,10 @@
 // Recipe editor: title, description, icon, category, mode, typed inputs, steps (actions with templated input),
 // the agent prompt, and the actions it may use (the apps follow from them).
-import { Button, Checkbox, Dialog, Field, Icon, IconButton, Segmented, Select, Sheet, TextArea, useListMotion } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, Icon, IconButton, Segmented, Select, Sheet, TextArea, rovingNext, useKeepFocus, useListMotion } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Category, type InputType, type Mode, type OnFail, type Recipe, type RecipeInput, type RecipeStep, type SideEffect, AGENT_APP, BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, STEP_EVENT, allowed, appInfo, setAllowedAction, validateRecipe } from "../core";
+import { followersOf, goneWords, renamedWords } from "../chain";
 import { EarlierVersions } from "./EarlierVersions";
 import { UNDO } from "../recentlyDeleted";
 import { KEPT_DAYS } from "../undo";
@@ -17,6 +18,7 @@ import { useLab } from "./useLab";
 import type { IdeaNote } from "../ideas";
 import { IdeaIntro } from "./IdeaIntro";
 import { useEditedRows } from "./editedRows";
+import { focusFell, useFocusBack } from "./focus";
 
 const ICONS = ["wand", "note", "globe", "term", "code", "reader", "bookmark", "kanban", "mail", "cal", "chart", "zap", "star", "search"];
 /** The plain name each icon choice reads out, instead of its kit id. */
@@ -57,6 +59,14 @@ const formOf = (r: Recipe): RecipeForm => ({
   steps: r.steps.map((s) => ({ action: s.action, label: s.label ?? "", input: JSON.stringify(s.input ?? {}, null, 2), ...(s.ask ? { ask: true } : {}), ...(s.onFail ? { onFail: s.onFail } : {}), ...(s.each ? { each: s.each } : {}), ...(s.when ? { when: s.when } : {}), ...(s.action === BOT_TRIGGER ? { bot: botDraft(s.input) } : {}) })),
 });
 
+/** Ask, for the person choosing it. (`MODE_INFO` is also what the agent is told.) */
+const ASK_HINT = "Changes inside Mini go ahead. The agent asks you before it sends something out or deletes it. A step that would do that is skipped.";
+/** What can be written into the agent's text, with this recipe's own names. */
+const puts = (inputs: readonly RecipeInput[], steps: number): string => {
+  const first = inputs.find((i) => i.name.trim());
+  return [...(first ? [`{{${first.name}}} puts in the answer to “${first.label.trim() || first.name}”`] : []), ...(steps ? ["{{steps.0.output.text}} puts in the text of step 1"] : []), "{{today}} puts in the date"].join(", ") + ".";
+};
+
 /**
  * `draft`: what the person had written before, over the recipe as saved. `onDraft` hears each change (null: as saved), and
  * `asking` shows the question whether to discard it.
@@ -82,6 +92,18 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
   const currentMode = useRef(mode);
   const [inputs, setInputs] = useState(start.inputs);
   const inputRows = useEditedRows(inputs);
+  // A removed input takes its button with it: focus goes to the one now in its place, or to Add input after the last.
+  const inputGone = useRef<number>();
+  useLayoutEffect(() => {
+    const at = inputGone.current;
+    inputGone.current = undefined;
+    if (at === undefined || !focusFell()) return;
+    const left = inputRows.ref.current?.querySelectorAll<HTMLElement>('button[aria-label^="Remove input "]') ?? [];
+    (left[Math.min(at, left.length - 1)] ?? inputRows.ref.current?.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
+  }, [inputs]);
+  // A pattern goes from the list when it is unticked.
+  const checks = useRef<HTMLDivElement>(null);
+  useKeepFocus(checks);
   const [prompt, setPrompt] = useState(start.prompt);
   const currentText = useRef({ title, description, prompt });
   const composingText = useRef(new Set<keyof typeof currentText.current>());
@@ -114,6 +136,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
   const pending = useRef(false);
   const retired = useRef(false);
   const [busy, setBusy] = useState(false);
+  useFocusBack(busy);
   const setText = (key: keyof typeof currentText.current, value: string) => {
     if (pending.current || retired.current) return;
     currentText.current[key] = value;
@@ -208,6 +231,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
     return made;
   };
 
+  const followers = recipe ? followersOf(routines, { recipeId: recipe.id }) : [];
   const deletable = recipe && !recipe.builtin ? recipe : undefined;
   const dependants = deletable ? routines.filter((r) => r.recipeId === deletable.id && r.enabled).length : 0;
   const remove = async () => {
@@ -255,18 +279,20 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
         </div>
       )}
       <Field label="Title" value={title} disabled={busy} onInput={(v) => setText("title", v)} onCompositionStart={() => startComposition("title")} onCompositionEnd={value => finishComposition("title", value)} placeholder="Summarise this page into a note" />
+      {recipe && title.trim() && title.trim() !== recipe.title && followers.length > 0 && <div class="rc-sub" role="status">{renamedWords(followers)}</div>}
       <Field label="Description" value={description} disabled={busy} onInput={(v) => setText("description", v)} onCompositionStart={() => startComposition("description")} onCompositionEnd={value => finishComposition("description", value)} placeholder="One line on what it does" />
       <div onCompositionStart={() => startComposition("prompt")} onCompositionEnd={event => {
         if (event.target instanceof HTMLTextAreaElement) finishComposition("prompt", event.target.value);
       }}>
-        <TextArea label="What should the agent do?" value={prompt} disabled={busy} onInput={(v) => setText("prompt", v)} rows={6} placeholder="Read {{url}} and save a short summary as a note." />
+        <TextArea label="What should the agent do?" value={prompt} disabled={busy} onInput={(v) => setText("prompt", v)} rows={6} placeholder="Read the page that is open and save a short summary as a note." />
       </div>
-      <div class="rc-sub" style={{ marginTop: "calc(-1 * var(--sp-2))" }}>{`{{name}}`} puts in an input; {`{{today}}`} and {`{{steps.0.output.text}}`} work too.</div>
+      {/* Only once there is something to put in: before that it is a line of code to somebody who has not asked for one. */}
+      {(inputs.length > 0 || steps.length > 0) && <div class="rc-sub rc-puts">{puts(inputs, steps.length)}</div>}
       <PromptRefs prompt={prompt} words={stepWords} />
       <div>
         <div class="lbl">Mode</div>
         <Segmented<Mode> label="Mode" value={mode} onChange={changeMode} items={(["read", "ask", "full"] as Mode[]).map((m) => ({ value: m, label: MODE_INFO[m].label }))} />
-        <div class="hint">{MODE_INFO[mode].sub}</div>
+        <div class="hint">{mode === "ask" ? ASK_HINT : MODE_INFO[mode].sub}</div>
       </div>
       <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary>More options · inputs, steps, actions it may use, category and icon</summary>
@@ -275,9 +301,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
           <Select<Category> label="Category" value={category} onChange={setCategory} options={[{ value: "notes", label: "Notes" }, { value: "browser", label: "Browser" }, { value: "developer", label: "Developer" }, { value: "team", label: "Team" }, { value: "other", label: "Other" }]} />
           <div>
             <div class="lbl">Icon</div>
-            <div style={{ display: "flex", gap: "var(--sp-05)", flexWrap: "wrap" }} role="radiogroup" aria-label="Icon">
-              {ICONS.map((n) => <IconButton key={n} icon={n} label={ICON_NAMES[n] ?? n} active={icon === n} onClick={() => setIcon(n)} />)}
-            </div>
+            <IconChoice value={icon} onChange={setIcon} />
           </div>
         </div>
         <div ref={inputRows.ref} class="rc-group">
@@ -289,7 +313,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
                 <Field label="Name" value={i.name} onInput={(v) => setInput(n, { name: v })} mono />
                 <Field label="Label" value={i.label} onInput={(v) => setInput(n, { label: v })} />
                 <Select<InputType> label="Type" value={i.type} onChange={(v) => setInput(n, { type: v })} options={[{ value: "text", label: "Text" }, { value: "url", label: "Web address" }, { value: "choice", label: "Choice" }, { value: "path", label: "File path" }, { value: "note", label: "Note" }, { value: "folder", label: "Folder" }, { value: "task", label: "Board task" }, { value: "event", label: "Event" }]} />
-                <IconButton icon="trash" label={`Remove input ${i.name}`} onClick={() => setInputs((c) => c.filter(row => row !== i))} />
+                <IconButton icon="trash" label={`Remove input ${i.name}`} onClick={() => { inputGone.current = n; setInputs((c) => c.filter(row => row !== i)); }} />
               </div>
               {i.type === "choice" && <Field label="Options (comma separated)" value={i.optionsText ?? ""} onInput={(v) => setInput(n, { optionsText: v })} />}
               <Checkbox checked={!!i.required} onChange={(v) => setInput(n, { required: v })} label="Required" />
@@ -300,8 +324,8 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
 
         <div class="rc-group">
           <span class="cap">Actions it may use</span>
-          <div class="rc-sub">Deselecting an action covered by a pattern limits that pattern to the currently known actions.</div>
-          <div class="rc-checks">
+          <div class="rc-sub">Tick what it may do. It can do nothing else.{patterns.some((p) => p.endsWith(".*")) ? " A line that says “All” also covers what the app learns later. Untick one action it covers, and only the ones ticked now stay." : ""}</div>
+          <div ref={checks} class="rc-checks">
             {byApp.map(([app, list]) => (
               <div key={app} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
                 <div class="rc-sub" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><Icon name={appInfo(app).icon} size={12} />{list[0]?.appName ?? appInfo(app).name}</div>
@@ -338,8 +362,34 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
       )}
       {confirmDelete && deletable && (
         <Dialog title="Delete this recipe?" width={420} onClose={cancelDelete}
-          sub={`"${deletable.title}" goes to Recently deleted, under More, where you can put it back for ${KEPT_DAYS} days.${dependants ? ` ${dependants === 1 ? "The routine that runs it is paused and keeps its history." : `The ${dependants} routines that run it are paused and keep their history.`}` : ""}`}
+          sub={`"${deletable.title}" goes to Recently deleted, under More, where you can put it back for ${KEPT_DAYS} days.${dependants ? ` ${dependants === 1 ? "The routine that runs it is paused and keeps its history." : `The ${dependants} routines that run it are paused and keep their history.`}` : ""}${followers.length ? ` ${goneWords(followers)}` : ""}`}
           footer={<><Button onClick={cancelDelete} disabled={busy}>Cancel</Button><Button kind="danger" icon="trash" onClick={remove} disabled={busy}>Delete recipe</Button></>} />
       )}
   </>);
+}
+
+/** The icon of a recipe: one choice among a few, so one Tab stop whose arrow keys choose, as the kit's Segmented does. */
+function IconChoice({ value, onChange }: { value: string; onChange: (icon: string) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const items = ICONS.map((n) => ({ value: n }));
+  const stop = ICONS.includes(value) ? value : ICONS[0];
+  const key = (e: KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing) return;
+    const flat = ({ ArrowDown: "ArrowRight", ArrowUp: "ArrowLeft" } as Record<string, string>)[e.key];
+    const at = ICONS[[...box.current?.children ?? []].indexOf(e.target as Element)] ?? value;
+    const next = rovingNext(items, at, flat ?? e.key, !flat && !!box.current && getComputedStyle(box.current).direction === "rtl");
+    if (!next) return;
+    e.preventDefault();
+    onChange(next.value);
+    (box.current?.children[ICONS.indexOf(next.value)] as HTMLElement | undefined)?.focus();
+  };
+  return (
+    <div ref={box} style={{ display: "flex", gap: "var(--sp-05)", flexWrap: "wrap" }} role="radiogroup" aria-label="Icon" onKeyDown={key}>
+      {ICONS.map((n) => (
+        // biome-ignore lint/a11y/useSemanticElements: drawn as the kit's icon button; a native radio would look different
+        <button key={n} type="button" role="radio" class="ib mini-ib" aria-label={ICON_NAMES[n] ?? n} title={ICON_NAMES[n] ?? n} aria-checked={value === n}
+          data-active={value === n ? "1" : undefined} tabIndex={n === stop ? 0 : -1} onClick={() => onChange(n)}><Icon name={n} size={16} /></button>
+      ))}
+    </div>
+  );
 }

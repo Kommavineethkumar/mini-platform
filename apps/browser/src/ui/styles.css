@@ -166,6 +166,7 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .quiet-toast button { flex: none; border: 0; background: transparent; color: inherit; font-weight: var(--fw-semibold); height: 24px; min-width: 24px; padding: 0 var(--sp-2); border-radius: var(--c-btn-r, 5px); }
 .quiet-toast button:hover { background: color-mix(in srgb, currentColor 18%, transparent); }
 .br-note { flex: none; }
+.mini-banner.mini-offer { flex: none; border-block: var(--bw) solid var(--hair); } /* the offer under the page (TabsNoteOffer) */
 .agent-bar { flex: none; min-height: 44px; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-15) var(--sp-2) var(--sp-15) var(--sp-3); background: color-mix(in srgb, var(--agent) 7%, var(--wash)); border-top: 1px solid color-mix(in srgb, var(--agent) 28%, var(--hair)); font-size: calc(12.5px * var(--text-scale)); line-height: 1.3; }
 .agent-bar.quiet { background: var(--fill); border-top-color: var(--hair); }
 .agent-bar .ab-mark { position: relative; flex: none; width: 24px; height: 24px; border-radius: var(--r-round); display: grid; place-items: center; color: var(--agent-ink); background: var(--agent-wash); }
@@ -472,7 +473,8 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 .reader-table tbody tr:last-child td { border-bottom: 0; }
 .reader-table th { color: var(--reader-soft); font-weight: var(--fw-semibold); }
 .reader-table:has(+ .reader-table-acts) { margin-bottom: .25em; } /* style-ok: grows with the article size */
-.reader-table-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: 0 0 1.05em; } /* style-ok: grows with the article size */
+/* Mini's own buttons under the page's table: Mini's font, not the article's, and their icons start where the table does. */
+.reader-table-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: 0 0 1.05em calc(-1 * var(--sp-2)); font-family: var(--sans); } /* style-ok: grows with the article size */
 .reader :where(ul, ol) { margin: 0 0 1.05em; padding-left: 1.4em; line-height: 1.65; }
 /* Gathered highlights (Labs): marks in the article, the colour bar over a selection, and the rail beside the article. */
 .reader.gathered { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; container-type: inline-size; }
@@ -703,6 +705,9 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
   .find-bar { gap: var(--sp-1); padding-inline: var(--sp-2) var(--sp-1); flex-wrap: wrap; }
   .find-inp { min-width: 60px; flex: 1; }
   .find-count { max-width: 74px; }
+  /* Why nothing was found is a sentence: it takes a line of its own under the box instead of being cut after three words. */
+  .find-bar:has(> .find-msg) { height: auto; min-height: 34px; padding-block: var(--sp-1); }
+  .find-bar > .find-msg { order: 1; box-sizing: border-box; flex: 1 0 100%; white-space: normal; padding-inline-start: var(--sp-5); }
 }
 @media (max-width: 380px) {
   .br-bar > .ib[aria-label*=reader], .br-bar > .ib[aria-label*=Reader], .br-bar > .ib[aria-label*=bookmark], .br-bar > .ib[aria-label*=Bookmark], .zoom-chip { display: none; }
