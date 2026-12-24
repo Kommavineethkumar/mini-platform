@@ -127,7 +127,7 @@
 .pin-avatar { display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-round) var(--r-round) var(--r-round) var(--r-2xs); background: var(--peer, var(--accent)); color: var(--on-peer); font-size: var(--fs-micro); font-weight: var(--fw-semibold); }
 .pin-avatar.sm { width: 20px; height: 20px; }
 .pin-writing { margin: 0; display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); }
-.pin-compose { display: grid; gap: var(--sp-1); position: relative; }
+.pin-compose { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); position: relative; }
 .pin-compose > textarea { width: 100%; height: auto; padding-block: var(--sp-1); resize: none; min-height: var(--field-h); field-sizing: content; max-height: 140px; }
 .pin-compose-foot, .pin-thread-foot { display: flex; align-items: center; gap: var(--sp-1); }
 .pin-thread-foot { justify-content: space-between; }
