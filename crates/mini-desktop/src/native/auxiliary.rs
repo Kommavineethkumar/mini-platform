@@ -63,6 +63,8 @@ impl Native {
             }
             AuxStyle::Island => crate::macos::configure_island_panel(&window),
         }
+        #[cfg(target_os = "linux")]
+        crate::gtk_window::dress_panel(&window);
         #[cfg(not(target_os = "macos"))]
         let _ = style;
 
@@ -263,7 +265,7 @@ impl Native {
             let url = crate::ipc::island_url(&self.environments.local.url);
             self.island = self.build_aux(target, ISLAND_WINDOW, url, "Mini Island", (crate::island::PILL_W, crate::island::PILL_H), AuxStyle::Island);
         }
-        let fullscreen = self.windows.get(MAIN_WINDOW).is_some_and(|w| w.window.fullscreen().is_some());
+        let fullscreen = self.windows.get(MAIN_WINDOW).is_some_and(|w| is_full_screen(&w.window));
         let presenting = self.glance.latest().and_then(|m| m.get("audience")).and_then(Value::as_str) == Some("presenting");
         let show = crate::island::should_show(true, &self.glance.counts(), fullscreen, presenting);
         if !show {
@@ -309,6 +311,16 @@ impl Native {
         self.windows.iter().find(|(_, w)| w.window.is_focused()).map(|(id, _)| id.clone())
     }
 
+    /// Wayland: the Mini window a panel is shown over, which is the only way to say where it goes. Only the one with the
+    /// keyboard: with another app in front, a parent would bring Mini's window forward with the panel.
+    #[cfg(target_os = "linux")]
+    fn panel_parent(&self) -> Option<Rc<Window>> {
+        if Current::places_windows() {
+            return None;
+        }
+        self.key_app_window().and_then(|id| self.window_rc(&id))
+    }
+
     pub fn toggle_palette(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
         if self.palette.as_ref().is_some_and(|p| p.shown) {
             self.hide_palette();
@@ -327,7 +339,11 @@ impl Native {
             {
                 crate::macos::mouse_screen_work_area()
             }
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(target_os = "linux")]
+            {
+                crate::gtk_window::pointer_work_area()
+            }
+            #[cfg(windows)]
             {
                 None
             }
@@ -336,6 +352,10 @@ impl Native {
         .unwrap_or((0.0, 0.0, 1440.0, 900.0));
         let (x, y, w, h) = crate::window_state::palette_rect(monitor, PALETTE_W, PALETTE_H);
 
+        #[cfg(target_os = "linux")]
+        if let Some(p) = &self.palette {
+            crate::gtk_window::set_panel_parent(&p.window, self.panel_parent().as_deref());
+        }
         if let Some(p) = self.palette.as_mut() {
             p.window.set_inner_size(LogicalSize::new(w, h));
             p.window.set_outer_position(LogicalPosition::new(x, y));
@@ -382,12 +402,18 @@ impl Native {
             self.menubar = self.build_aux(target, MENUBAR_WINDOW, url, "Mini", (MENUBAR_W, MENUBAR_H), AuxStyle::Glass(12.0));
         }
         let anchor = tray_logical_anchor(target, phys_x, phys_y, phys_w, phys_h);
+        #[cfg(target_os = "linux")]
+        let anchor = crate::gtk_window::tray_anchor(anchor);
         let work_area = {
             #[cfg(target_os = "macos")]
             {
                 crate::macos::screen_work_area_for_point(anchor.0 + anchor.2 / 2.0, anchor.1 + anchor.3 / 2.0)
             }
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(target_os = "linux")]
+            {
+                crate::gtk_window::work_area_at(anchor.0, anchor.1)
+            }
+            #[cfg(windows)]
             {
                 None
             }
@@ -396,6 +422,10 @@ impl Native {
         .unwrap_or((0.0, 0.0, 1440.0, 900.0));
         let (x, y, w, h) = crate::window_state::popover_rect(anchor, work_area, MENUBAR_W, MENUBAR_H);
 
+        #[cfg(target_os = "linux")]
+        if let Some(m) = &self.menubar {
+            crate::gtk_window::set_panel_parent(&m.window, self.panel_parent().as_deref());
+        }
         if let Some(m) = self.menubar.as_mut() {
             m.window.set_inner_size(LogicalSize::new(w, h));
             m.window.set_outer_position(LogicalPosition::new(x, y));

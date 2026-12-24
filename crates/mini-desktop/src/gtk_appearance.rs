@@ -23,6 +23,10 @@ const PREFER_DARK: &str = "gtk-application-prefer-dark-theme";
 const READ_TIMEOUT_MS: i32 = 500;
 
 thread_local! {
+    /// What Mini last asked for: `Some(dark)`, or `None` for the desktop's own default. Unset until the shell has said.
+    static WANT: Cell<Option<Option<bool>>> = const { Cell::new(None) };
+    /// Set while Mini itself writes the setting.
+    static WRITING: Cell<bool> = const { Cell::new(false) };
     /// Whether the window follows the desktop (System); the portal's signal is ignored otherwise.
     static FOLLOW: Cell<bool> = const { Cell::new(false) };
     /// The portal proxy, once made: kept so its `SettingChanged` subscription lives as long as the app.
@@ -62,22 +66,41 @@ pub fn set_appearance(appearance: Appearance) {
     match appearance {
         Appearance::Light | Appearance::Dark => {
             FOLLOW.with(|f| f.set(false));
-            settings.set_gtk_application_prefer_dark_theme(appearance == Appearance::Dark);
+            want(&settings, Some(appearance == Appearance::Dark));
         }
         Appearance::System => {
             FOLLOW.with(|f| f.set(true));
             let scheme = portal().and_then(|p| read_scheme(&p));
-            apply_system(&settings, scheme.and_then(prefers_dark));
+            want(&settings, scheme.and_then(prefers_dark));
         }
     }
 }
 
-fn apply_system(settings: &gtk::Settings, dark: Option<bool>) {
+/// Keep `dark` in force. tao writes the same setting on its own, from the desktop's preference, whenever that changes and
+/// whenever a window is built: a person who chose Light would get a dark title bar, dark menus and dark pages around a
+/// light Mini. Anything but Mini's own write is therefore answered with Mini's choice.
+fn want(settings: &gtk::Settings, dark: Option<bool>) {
+    if WANT.with(|w| w.replace(Some(dark))).is_none() {
+        settings.connect_gtk_application_prefer_dark_theme_notify(|settings| {
+            if WRITING.with(Cell::get) {
+                return;
+            }
+            if let Some(dark) = WANT.with(Cell::get) {
+                write(settings, dark);
+            }
+        });
+    }
+    write(settings, dark);
+}
+
+fn write(settings: &gtk::Settings, dark: Option<bool>) {
+    WRITING.with(|w| w.set(true));
     match dark {
         Some(dark) => settings.set_gtk_application_prefer_dark_theme(dark),
         // No preference: what the theme and settings.ini say, undoing an earlier Light or Dark.
         None => settings.reset_property(PREFER_DARK),
     }
+    WRITING.with(|w| w.set(false));
 }
 
 /// The settings portal, made (and subscribed to) on first use; `None` where there is none.
@@ -110,7 +133,7 @@ fn portal() -> Option<gio::DBusProxy> {
             return None;
         }
         if let Some(settings) = gtk::Settings::default() {
-            apply_system(&settings, scheme_in(&params.child_value(2)).and_then(prefers_dark));
+            want(&settings, scheme_in(&params.child_value(2)).and_then(prefers_dark));
         }
         None
     });

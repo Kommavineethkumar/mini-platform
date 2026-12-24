@@ -618,6 +618,10 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     let mut cef_views = crate::cef_surface::mac_impl::CefViews::default();
     let window = Rc::new(window.context("opening the window")?);
     let effects = effects.apply(&window);
+    if let Some(ground) = crate::window_state::Ground::load(&profile) {
+        Current::ground(ground);
+    }
+    Current::dress(&window);
 
     let host_url = running.url();
     let env = running.env();
@@ -1001,8 +1005,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::Window(WindowOp::Appearance(a)) => native.set_appearance(&win, a),
                         ShellIpc::Window(WindowOp::ForceGlass(on)) => native.set_forced_glass(on),
                         // The live web view takes the new ground; only the main window's is the next start's first frame.
-                        ShellIpc::Window(WindowOp::Ground { rgb, dark }) => {
-                            let ground = crate::window_state::Ground { rgb, dark };
+                        ShellIpc::Window(WindowOp::Ground(ground)) => {
                             native.set_ground(&win, ground);
                             if win == crate::registry::MAIN_WINDOW {
                                 ground.save_with(&profile, native.saver());
@@ -1166,7 +1169,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                             }
                         }
                         ShellIpc::WebviewSlide { from_x, to_x, duration_ms, hold } => native.slide_pages_in_window(&win, from_x, to_x, duration_ms, hold),
-                        ShellIpc::Window(WindowOp::Title(t)) => native.set_pop_title(&win, &t),
+                        ShellIpc::Window(WindowOp::Title(t)) => native.set_window_title(&win, &t),
                         ShellIpc::Window(WindowOp::Float(on)) => native.set_pop_float(&win, on),
                         ShellIpc::Window(WindowOp::FullScreen(on)) => native.set_full_screen(&win, on),
                         ShellIpc::Windows => {

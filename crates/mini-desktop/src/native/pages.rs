@@ -799,6 +799,7 @@ fn with_download_hooks<'a>(
 fn build_overlay_child(builder: WebViewBuilder<'_>, layer: &Layer, id: &str, bounds: Bounds, visible: bool) -> wry::Result<WebView> {
     let scratch = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let view = builder.build_gtk(&scratch)?;
+    crate::gtk_window::enable_spell_checking(&view);
     let gw = view.webview();
     scratch.remove(&gw);
     gw.set_widget_name(id);

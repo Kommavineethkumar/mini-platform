@@ -10,7 +10,17 @@ const WINDOW_SIDE: u32 = 128;
 
 /// The window icon (taskbar, Alt-Tab). macOS ignores it: the Dock uses the app bundle's icon.
 pub fn window_icon() -> Option<tao::window::Icon> {
+    // Linux: every window has the list below, in the sizes that are drawn; one large icon here would replace it.
+    if cfg!(target_os = "linux") {
+        return None;
+    }
     tao::window::Icon::from_rgba(WINDOW_RGBA.to_vec(), WINDOW_SIDE, WINDOW_SIDE).ok()
+}
+
+/// Linux: the window icon in every size panels, title bars and switchers draw, for all of this app's windows and dialogs.
+#[cfg(target_os = "linux")]
+pub fn set_default_window_icons() {
+    crate::gtk_window::set_default_icons(WINDOW_RGBA, WINDOW_SIDE);
 }
 
 /// The icon of background Mini's menu-bar extra, tray icon or StatusNotifierItem: `(rgba, side, is_template)`. macOS gets the black

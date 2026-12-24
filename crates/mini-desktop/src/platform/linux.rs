@@ -14,4 +14,24 @@ impl Backend for Linux {
     fn display() -> Display {
         gtk::gdk::Display::default().map_or(Display::Unknown, |d| gdk_display(d.type_().name()))
     }
+    fn configure_loop(_events: &mut EventLoop<UserEvent>, _services: bool) {
+        crate::icon::set_default_window_icons();
+    }
+    /// A maximized or tiled GTK window with its own title bar counts that bar in tao's `inner_size`.
+    fn content_size(window: &Window) -> tao::dpi::LogicalSize<f64> {
+        crate::gtk_window::content_size(window).into()
+    }
+    /// The window manager can leave full screen (or enter it) without Mini asking.
+    fn full_screen(window: &Window) -> bool {
+        crate::gtk_window::full_screen(window)
+    }
+    fn places_windows() -> bool {
+        Self::display() != Display::Wayland
+    }
+    fn dress(window: &Window) {
+        crate::gtk_window::dress(window);
+    }
+    fn ground(ground: crate::window_state::Ground) {
+        crate::gtk_window::set_ground(ground);
+    }
 }
