@@ -176,6 +176,10 @@
       "types": "./src/editorSaved.ts",
       "default": "./src/editorSaved.ts"
     },
+    "./came-in": {
+      "types": "./src/cameIn.ts",
+      "default": "./src/cameIn.ts"
+    },
     "./coding-site": {
       "types": "./src/codingSite.ts",
       "default": "./src/codingSite.ts"

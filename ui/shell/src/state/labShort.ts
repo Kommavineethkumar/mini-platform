@@ -353,6 +353,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   cmdlist: "A list of the commands you ran, how each ended, and a way back to it.",
   openerrors: "When a command fails, lists the errors it named and opens each at its line.",
   afterfail: "After a failure: open the errors, ask the Agent or run it again.",
+  afterpull: "After a git pull: see what came in and what to do before the project runs again.",
   stickycmd: "Shows which command printed what you are reading while you scroll back.",
   // Reader
   readaloud: "Listen to a PDF with a voice on this computer.",

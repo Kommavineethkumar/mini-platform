@@ -71,6 +71,7 @@ import { numbersMasked } from "./stainNumber";
 import { useGravityPlace } from "./placePane";
 import { useGravityFront } from "./gravityFront";
 import { frontNow, useFrontLink } from "./frontLink";
+import { CameInPane, MissingSettings, useCameIn } from "./camein/useCameIn";
 import { openSiteBeside, useLocalSite } from "./localSite";
 import { kinMoves, madeMoved, movedPath, placesMoved, type KinMove } from "./kinMoves";
 import { moveKeys, moveSet, renameProblem } from "./rename";
@@ -467,9 +468,12 @@ export function App() {
   /** Review and commit, once it is made below: with both switches on it asks git for the two of them, and its list is the one that shows. */
   const commitSide = useRef<CommitView>(null);
   useRepoHere(frontFile);
-  const git = useGitChanges({ commit: commitSide, front: frontFile, files: tabs, taken: folderGone, other: quick || find !== null || parts !== null || versions !== null || lines.open, onShow: () => { setQuick(false); setFind(null); setParts(null); setVersions(null); setAskMenu(null); setMoreMenu(null); lines.close(); leaveChanges.current(); } });
+  /** What came in after a pull (./camein): Terminal's line sends the person here for it. */
+  const cameIn = useCameIn();
+  useEffect(() => { if (quick || find !== null || parts !== null || versions !== null || lines.open) cameIn.close(); }, [quick, find, parts, versions, lines.open]);
+  const git = useGitChanges({ commit: commitSide, front: frontFile, files: tabs, taken: folderGone, other: quick || find !== null || parts !== null || versions !== null || lines.open, onShow: () => { setQuick(false); setFind(null); setParts(null); setVersions(null); setAskMenu(null); setMoreMenu(null); lines.close(); cameIn.close(); leaveChanges.current(); } });
   const leaveLook = useRef(() => {});
-  const leaveReview = () => { git.look.leave(); leaveLook.current(); };
+  const leaveReview = () => { git.look.leave(); leaveLook.current(); cameIn.now.current.close(); };
   useEffect(() => setVersions((v) => (v === active ? v : null)), [active]);
   const changes = useChanges(view, activeRef, active, textShows, git.bases);
   /**
@@ -1637,12 +1641,13 @@ export function App() {
     // Kin: a hand-off that names the row it came from (stamped with its sender by Mini) is remembered for the file it opened.
     const source = kinSourceOf(params), seq = contextSeq.current;
     void openFile(p.path, { line: wholeNumber(p.line), column: wholeNumber(p.column) })
-      .then((path) => { if (source && live(seq) && openedFrom.current.note(path, source) && pinsRef.current.has(path)) void act.current.refreshPlaces(); })
+      .then((path) => { if (live(seq)) cameIn.now.current.offer(path, (params as { data?: unknown }).data); if (source && live(seq) && openedFrom.current.note(path, source) && pinsRef.current.has(path)) void act.current.refreshPlaces(); })
       .catch(() => {});
   };
 
   /** `show.changes`: the changes since the last commit, these files first (./gitchanges). */
   const showChanges = async (data: unknown) => {
+    if (cameIn.now.current.show(data)) { setQuick(false); setFind(null); setParts(null); setVersions(null); setAskMenu(null); setMoreMenu(null); lines.close(); leaveChanges.current(); git.look.leave(); leaveLook.current(); return; }
     const { paths, title, run } = changesToShow(data), seq = contextSeq.current, names = new Map<string, string>();
     const asked = await askedPaths(paths, (p) => mini.fs.stat(p), names);
     if (live(seq)) git.showAsked(asked, title, run && { ...run, names });
@@ -2523,6 +2528,7 @@ export function App() {
       newFileJob.current = null; setNewFile(null); setCreatingFile(false); setNewFileError(null);
       shownReview.current = null; setGhost(null); // the buffers it was drawn in are gone with the workspace
       lastTrashed.current = null; givenUp.current = null; // their buttons are about the workspace being left
+      cameIn.now.current.reset();
       setReview(null); reviews.current.clear(); // a review belongs to the workspace it was proposed for
       setPins(new Set()); publishSeq.current++; publishedPlaces.current = null; pinRows.current = null; sentRows.current = ""; // the pins of the workspace being left are its own
       fileRefs.current.clear(); // a seam's place from the workspace being left names nothing here
@@ -2995,6 +3001,7 @@ export function App() {
   );
   if (tab?.sourceUrl) notices.push(<Banner key="source" class="ed-ext" layout="bleed" role="note" icon="link">Source: <bdi>{tab.sourceUrl}</bdi></Banner>);
   if (branchFiles.offer || aside.here) notices.push(<BranchLine key="branch" work={branchFiles} aside={aside} />);
+  if (cameIn.missing && cameIn.missing.path === tab?.path && showEditor) notices.push(<MissingSettings key="settings" missing={cameIn.missing} view={() => view.current} text={stateOf(tab.path)?.doc.toString() ?? ""} onDone={cameIn.settled} />);
   const noTable = grid.reason(gridTab);
   if (noTable && showEditor) notices.push(<Banner key="table" class="ed-ext" layout="bleed" role="note" icon="info">{noTable}</Banner>);
   // Code help (labs): its question waits behind anything the file itself has to say.
@@ -3224,6 +3231,7 @@ export function App() {
           {/* Last, so it stays where it is while the rest of the bar comes and goes. */}
           {showEditor && code.ui && code.engine && <code.ui.CodeStatusButton engine={code.engine} />}
         </div>
+        {cameIn.shown && <CameInPane between={cameIn.shown.between} title={cameIn.shown.title} onOpen={(p) => void openFile(p).catch(() => {})} onClose={() => { cameIn.close(); view.current?.focus(); gridLink.focus(); }} />}
         {looks && looking && !git.look.on && <LazyChangePane looks={looks} onNext={(c) => void nextLook(c)} onClosed={() => requestAnimationFrame(() => { const row = rootRef.current?.querySelector<HTMLElement>(".ed-lk-item"); if (row && commentsOpen) row.focus(); else view.current?.focus(); })} />}
         {git.look.on && <LazyReviewPane git={git} unsaved={dirtyPaths} onCommit={goCommit} onEdit={(f, line) => { git.look.pause(); void openChanged(f, line); }} />}
       </main>

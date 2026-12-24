@@ -498,6 +498,7 @@ export function App() {
     openedFor: (id, command) => madeFor(sessionsRef.current.find((s) => s.id === id)?.customName, command),
     onRunOnly: (id, command, cwd) => { const why = last.only(id, command, cwd); if (why && !ptyTaken()) mini.ui.toast(why); },
     onPutNext: (id, command, cwd) => { const why = last.put(id, command, cwd); if (why && !ptyTaken()) mini.ui.toast(why); },
+    shellOf: (id) => shellKind(sessionsRef.current.find((s) => s.id === id)?.shell, OS),
     onAskLast: (id) => { last.ask(id); },
     onShowLast: (id) => showStart(live.current.get(id)),
     onAfterLine: () => setAfterLine((n) => n + 1),

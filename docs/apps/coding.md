@@ -17,13 +17,14 @@ Keys are written for a Mac first, then for Windows and Linux. `Keyboard shortcut
 7. **Run it again.** `⌘⇧Y` or `Ctrl+Shift+Y` in Terminal. **Coding set:** `F9` in the Editor runs its last command again, and `Run this again when files are saved` in Terminal's More repeats a command with every save until you press Stop. To test just what you changed, pick `Tests for what you changed` in `Run…`.
 8. **Review what changed.** **Coding set:** `⌥⇧G` or `Alt+Shift+G` in the Editor lists the files changed since your last commit. Tick what looks fine, and write notes for the Agent about the rest. Files shows the same words beside each file.
 9. **Commit.** **Coding set:** `⌥⇧C` or `Alt+Shift+C`, or the branch in the status bar. Tick the files, write a message (or ask the Agent for one) and commit. Commits go to GitHub only when you press Send. `Set these aside…` keeps unfinished changes for later, and `Bring back` returns them. In a merge conflict, `F8` goes from one conflict to the next, and you choose what to keep at each.
-10. **Pick up tomorrow.** **Coding set:** after a break, a card in the Editor says where you stopped, and `Carry on` takes you to that line. When you change branch, the Editor offers the files you had open on it.
+10. **Pick up tomorrow.** **Coding set:** after a `git pull`, a line at the foot of Terminal says what came in, opens it in the Editor, and offers what to do before the project runs again, such as installing packages or adding new settings to `.env`. After a break, a card in the Editor says where you stopped, and `Carry on` takes you to that line. When you change branch, the Editor offers the files you had open on it.
 
 ## What Mini does not do by itself
 
 - A command runs only when you press it. A command that another app hands to Terminal waits at the prompt for your Enter. The one exception is a command you asked to repeat on save, which stops when you press Stop or type in its terminal.
 - Nothing goes to the Agent until you send it. Files that may hold passwords or keys are left out of what is handed over.
 - Nothing is committed, sent to GitHub or set aside without your press.
+- To tell which settings are missing, the names in your `.env` are compared on this computer. Its values are never shown, kept or sent.
 
 ## One place for each job
 

@@ -417,6 +417,20 @@ calls. A consumer takes the first state after the link comes up as where the cou
 the consumer began to listen. With several views of the Editor open, the link holds one of them. No provider or `down`: Terminal still
 has the host's watch on the command's own folder, and the Browser refreshes nothing.
 
+## `editor.camein`: a frame link for how much came in with a pull
+
+Status: v1.0, 2026-12, part of "What came in after a pull" (Labs, `labsAfterPull` in Terminal). The shapes, the parsers and the one call
+are `@mini/sdk/came-in` (`sdk/js/src/cameIn.ts`). The Editor provides it (`apps/editor/src/camein/`), because it may read git and
+Terminal may not; Terminal consumes it, `optional`, once after a pull, a merge or a change of branch, and the Editor refuses any other
+consumer. No state. The call `between` takes `{ folder, from, to, tip?, paths, examples }`: the repository, the two commits, and what
+Terminal wants to know about (at most 40 paths and 4 lists of settings such as `.env.example`). The answer is
+`{ files, commits, changed, names }`: how many files differ, how many commits came in (`null` when there are too many to count), which of
+the paths differ, and which setting names are new in the lists. Never a line of a file or a value. No provider or `down`: Terminal says
+only what git printed itself, and offers what the files on disk say.
+
+"See them" is the intent `show.changes` with `between: { folder, from, to, tip? }`, which the Editor shows read only, and `open.file`
+with `settings: { example, names? }` opens the person's `.env` with the names that are missing in it.
+
 ## `coding.site`: a frame link for the page a command serves
 
 Status: v1.0, 2026-12. The shapes and parsers are `@mini/sdk/coding-site` (`sdk/js/src/codingSite.ts`). Terminal provides it
