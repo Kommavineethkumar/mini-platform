@@ -34,6 +34,7 @@
 .co-card .co-name, .co-card .co-price { padding-inline: var(--sp-3); }
 .co-card .co-name { margin-top: var(--sp-15); }
 .co-pic { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; object-position: top center; background: var(--fill); border-start-start-radius: inherit; border-start-end-radius: inherit; }
+.co-card > .co-open > .co-pic { border-radius: var(--c-card-r, var(--r-xl)); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 /* A picture kept for itself is shown whole. */
 .co-card.picture .co-pic { object-fit: contain; object-position: center; }
 .co-nopic { display: flex; align-items: center; justify-content: center; }

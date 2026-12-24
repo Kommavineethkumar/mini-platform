@@ -1,5 +1,5 @@
-// Where an element is on a page, as a selector: plain text and checks only, so the Browser's worker can use it too (the worker has
-// no page and no signals). The window flag that goes with it for views is in ../elementView.ts.
+// Where an element is on a page, as a path that can be checked before anything evaluates it. On its own, without the view's state, so
+// that the worker can use it too.
 
 /** The longest element path carried in a window's params. */
 export const MAX_SELECTOR = 2000;
