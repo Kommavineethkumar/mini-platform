@@ -1,6 +1,6 @@
 // AGT-23 · The ⋯ menu on a message or an answer: Copy, Quote in reply (adds the text, or the part of it selected, as a quote to the message box), (on a message; an answer has its copy icon always in view, so the menu
 // does not offer it twice; it offers Copy as plain text and, when it read something, Copy with sources instead), Save to Notes, Regenerate (the chat's last answer only; the answer it replaces is kept as a
-// version of the turn), Save as slides (an answer in sections or with a table), Put on a board (boardFromAnswer.ts), Make this a routine (routineFromChat.ts), Keep these steps as a recipe (keepSteps.ts), and Fork from here behind a small card that says what the new chat keeps.
+// version of the turn), Save as slides (an answer in sections or with a table), Put on a board (boardFromAnswer.ts), Make this a routine (routineFromChat.ts), Keep steps as a recipe (keepSteps.ts), and Fork from here behind a small card that says what the new chat keeps.
 // Forking is the local copy it always was (core/branch.ts `forkConversation`): nothing is sent and the agent does not run.
 // Send to… (a finished answer) hands it, or the part selected in it, to an app the person picks (sendTo.ts).
 // There is no Delete: the Agent cannot take one message out of a chat (a branch or a fork keeps every turn).
@@ -411,7 +411,7 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
               {onKeepSteps && (
                 <button type="button" role="menuitem" class="mrow" onClick={() => { close(); void onKeepSteps(); }}>
                   <span class="l"><Icon name="wand" size={14} />{KEEP_STEPS_LABEL}</span>
-                  <span class="s">Does the same each time, without the Agent</span>
+                  <span class="s">Does the same without the Agent</span>
                 </button>
               )}
               {onRegenerate && (

@@ -1,4 +1,4 @@
-// "Keep these steps as a recipe…" in an answer's ⋯ menu: what a finished run did with ordinary app actions becomes a step
+// "Keep steps as a recipe…" in an answer's ⋯ menu: what a finished run did with ordinary app actions becomes a step
 // recipe, which does the same each time without a model. Recipes opens it in its editor, filled in and unsaved; saving, checking
 // and every ask at a run are Recipes' own, so nothing that was allowed in this chat goes with it.
 //
@@ -11,7 +11,7 @@ import type { ActionInfo, Conversation, Run, Step } from "../core/types";
 import { openView, toastError } from "./common";
 import type { Controller } from "./controller";
 
-export const KEEP_STEPS_LABEL = "Keep these steps as a recipe…";
+export const KEEP_STEPS_LABEL = "Keep steps as a recipe…";
 /** Recipes keeps the recipe with this; without it there is no Recipes here to open. */
 const SAVE = "recipes.save.v1";
 const RECIPES = "dev.mini.recipes", AGENT = "dev.mini.agent";
@@ -75,7 +75,7 @@ const wordsIn = (text: string, words: string): RegExpExecArray | null => new Reg
 
 /** The person's own words, whole, in their message. */
 function typed(prompt: string, v: string): boolean {
-  if (v.trim() !== v || v.length < 2 || KIND_WORD.test(v)) return false;
+  if (v.trim() !== v || v.length < 2 || v.length > prompt.length || KIND_WORD.test(v)) return false;
   const at = wordsIn(prompt, v);
   if (!at) return false;
   // One small word could be any word of the message, unless it is in quotes there.
@@ -113,9 +113,10 @@ export function stepsRecipe(run: Run, actions: readonly Listed[], tz: number): K
     did.push({ step: s, info });
   }
 
+  const nth = (i: number) => did[i] as (typeof did)[number];
   const barred = ({ info }: (typeof did)[number]): LeftOut | "model" | undefined => TERMINAL.test(info.id) ? "terminal" : IN_PAGE.test(info.id) ? "pages" : MODEL.test(info.id) ? "model" : info.appId === AGENT || info.appId === RECIPES ? "helper" : undefined;
   const looks = (i: number): boolean => {
-    const { info } = did[i]!;
+    const { info } = nth(i);
     return info.sideEffect === "none" || LOOKS.test(info.id)
       // A page opened to be read, not for the person to have open.
       || (OPENS_PAGE.test(info.id) && did.slice(i + 1).some((d) => d.info.sideEffect === "none" && READS_PAGE.test(d.info.id)));
@@ -133,7 +134,7 @@ export function stepsRecipe(run: Run, actions: readonly Listed[], tz: number): K
     for (const [value, at] of found) {
       const plain = at.filter((a) => !a.listed && a.path.length > 0 && a.path.every((p) => /^\w+$/.test(p))).sort((a, b) => a.path.length - b.path.length);
       const [first, second] = plain;
-      if (!tells(value, keyOf(at[0]!.path))) from.set(value, null);
+      if (!tells(value, keyOf(at[0]?.path ?? []))) from.set(value, null);
       // The same thing said at two depths of one answer (`id`, `note.id`) is one thing. Two beside each other are not.
       else if (first && first.path.length !== second?.path.length) from.set(value, { step: i, path: first.path.join(".") });
       // One picked from a list stays that one. One the run had just made can't: it would be the old one next time.
@@ -145,7 +146,7 @@ export function stepsRecipe(run: Run, actions: readonly Listed[], tz: number): K
 
   /** A step's input as a template, the steps it uses, and whether the agent wrote words in it. `ask`: makes an answer the recipe asks for. */
   const build = (i: number, ask: (value: string, key: string) => string | undefined): { input: Record<string, unknown>; uses: Set<number>; wrote: boolean } | typeof FAIL => {
-    const { step, info } = did[i]!, uses = new Set<number>();
+    const { step, info } = nth(i), uses = new Set<number>();
     const schema = isObj(info.input) ? info.input : {}, props = isObj(schema.properties) ? schema.properties : {};
     const required = Array.isArray(schema.required) ? schema.required : [];
     let wrote = false, failed = cut(step.input) || (step.input !== undefined && !isObj(step.input));
@@ -200,14 +201,14 @@ export function stepsRecipe(run: Run, actions: readonly Listed[], tz: number): K
   if (!todo.length) return undefined;
   for (let i = todo.pop(); i !== undefined; i = todo.pop()) {
     if (keep.has(i)) continue;
-    const made = barred(did[i]!) ? FAIL : build(i, (v) => v);
+    const made = barred(nth(i)) ? FAIL : build(i, (v) => v);
     if (made === FAIL) return undefined;
     keep.add(i);
     todo.push(...made.uses);
     // A page is read where it was opened; not after something was pressed in it.
-    if (did[i]!.info.sideEffect === "none" && READS_PAGE.test(did[i]!.info.id)) {
+    if (nth(i).info.sideEffect === "none" && READS_PAGE.test(nth(i).info.id)) {
       let at = i - 1;
-      while (at >= 0 && !OPENS_PAGE.test(did[at]!.info.id)) { if (IN_PAGE.test(did[at]!.info.id)) return undefined; at--; }
+      while (at >= 0 && !OPENS_PAGE.test(nth(at).info.id)) { if (IN_PAGE.test(nth(at).info.id)) return undefined; at--; }
       if (at >= 0) todo.push(at);
     }
   }
@@ -215,7 +216,7 @@ export function stepsRecipe(run: Run, actions: readonly Listed[], tz: number): K
 
   const order = [...keep].sort((a, b) => a - b), inputs: KeptInput[] = [], wrote: number[] = [];
   const steps = order.map((i, n) => {
-    const props = isObj(did[i]!.info.input) && isObj(did[i]!.info.input.properties) ? did[i]!.info.input.properties : {};
+    const props = isObj(nth(i).info.input) && isObj(nth(i).info.input.properties) ? nth(i).info.input.properties : {};
     const ask = (value: string, key: string): string | undefined => {
       const same = inputs.find((x) => x.default === value);
       if (same) return `{{${same.name}}}`;
@@ -230,7 +231,7 @@ export function stepsRecipe(run: Run, actions: readonly Listed[], tz: number): K
     const made = build(i, ask) as Exclude<ReturnType<typeof build>, typeof FAIL>;
     if (made.wrote) wrote.push(n + 1);
     const input = JSON.parse(JSON.stringify(made.input).replace(/\{\{steps\.@(\d+)\./g, (_, at: string) => `{{steps.${order.indexOf(Number(at))}.`)) as Record<string, unknown>;
-    return { action: did[i]!.info.id, input };
+    return { action: nth(i).info.id, input };
   });
   const title = (run.title || run.prompt).replace(/\s+/g, " ").trim().slice(0, TITLE_MAX);
   return { title: looksSecret(title) ? "" : title, inputs, steps, left: [...left], wrote };

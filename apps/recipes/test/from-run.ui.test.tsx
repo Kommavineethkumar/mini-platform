@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// The Agent's "Keep these steps as a recipe…" opens the editor filled in and unsaved: what it says above the form, what Save keeps,
+// The Agent's "Keep steps as a recipe…" opens the editor filled in and unsaved: what it says above the form, what Save keeps,
 // that a step reaching outside asks first whatever the link says, and that a link with anything odd in it opens nothing.
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -36,7 +36,7 @@ describe("reading it", () => {
     expect(r.form).toMatchObject({ mode: "full", prompt: "", category: "other", picked: ["notes.create.v1", "teamboard.task.create.v1"] });
     expect(r.form.steps.map((s) => s.ask)).toEqual([undefined, true]);
     expect(JSON.stringify(r.form)).not.toMatch(/carry|Delete everything|grants/);
-    expect(r.note).toEqual({ asks: ["What needs doing"], left: ["the commands it ran"], wrote: [1], dated: [2], confirm: [2] });
+    expect(r.note).toEqual({ asks: [{ label: "What needs doing", value: "Buy bread" }], left: ["the commands it ran"], wrote: [1], dated: [2], confirm: [2] });
   });
   it("stays in Ask when every step stays inside Mini", () => {
     const r = read({ ...DRAFT, inputs: [], steps: DRAFT.steps.slice(0, 1) });
@@ -74,7 +74,7 @@ describe("the editor", () => {
     const t = await open({ fromRun: DRAFT });
     expect(titleField()?.value).toBe("Plan the picnic");
     const says = sheet()?.querySelector('[aria-label="Filled in from what the Agent did"]')?.textContent ?? "";
-    for (const line of ["Nothing is saved or run until you press Save", "Not in it: the commands it ran", "What needs doing", "The Agent wrote the words in step 1", "Step 2 has a fixed date", "Step 2 reaches outside Mini"]) expect(says).toContain(line);
+    for (const line of ["Nothing is saved or run yet", "Not in it: the commands it ran", "What needs doing, filled in with “Buy bread”", "The Agent wrote the words in step 1", "Step 2 has a fixed date", "Step 2 sends or deletes something, so it asks you first"]) expect(says).toContain(line);
     expect(sheet()?.textContent).toContain("Write a new note");
     expect(sheet()?.textContent).toContain("Bring a blanket");
     expect(t.save).not.toHaveBeenCalled();

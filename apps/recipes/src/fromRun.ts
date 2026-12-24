@@ -1,4 +1,4 @@
-// What the Agent just did, as a recipe that does it without the Agent (the Agent's "Keep these steps as a recipe…"): it opens this
+// What the Agent just did, as a recipe that does it without the Agent (the Agent's "Keep steps as a recipe…"): it opens this
 // app with `params.fromRun`, which starts the editor with those steps, unsaved. What arrives may come from any app, so it is
 // checked as any draft is (`validateRecipe`) and anything else in it is dropped. What a run may do is said here, never there:
 // a step that reaches outside Mini or deletes asks first at every run, as with an idea (ideas.ts). Pure.
@@ -11,7 +11,7 @@ export type RunLeft = "pages" | "terminal" | "helper";
 const LEFT: Readonly<Record<RunLeft, string>> = { pages: "what it pressed and typed in web pages", terminal: "the commands it ran", helper: "the work it gave to another agent" };
 
 /** What the editor says above the form. The steps count from 1. */
-export interface RunNote { asks: string[]; left: string[]; wrote: number[]; dated: number[]; confirm: number[] }
+export interface RunNote { /** What a run asks for, and what it starts with. */ asks: { label: string; value: string }[]; left: string[]; wrote: number[]; dated: number[]; confirm: number[] }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
@@ -49,7 +49,7 @@ export function fromRun(raw: unknown, actions: readonly ListedChoice[]): { form:
       steps: r.steps.map((s) => ({ action: s.action, label: s.label ?? "", input: JSON.stringify(s.input ?? {}, null, 2), ...(s.ask ? { ask: true } : {}) })),
     },
     note: {
-      asks: r.inputs.map((i) => i.label), left: (Object.keys(LEFT) as RunLeft[]).filter((k) => list(raw.left).includes(k)).map((k) => LEFT[k]),
+      asks: r.inputs.map((i) => ({ label: i.label, value: (i.default ?? "").replace(/\s+/g, " ").slice(0, 60) })), left: (Object.keys(LEFT) as RunLeft[]).filter((k) => list(raw.left).includes(k)).map((k) => LEFT[k]),
       wrote: at((_, n) => list(raw.wrote).includes(n + 1)), dated: at(dated), confirm: at((_, n) => asks(n)),
     },
   };

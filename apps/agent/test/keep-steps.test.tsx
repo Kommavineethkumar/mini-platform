@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// "Keep these steps as a recipe…": what a finished run's steps become (joined, asked for, left out, or not offered at all), and the
+// "Keep steps as a recipe…": what a finished run's steps become (joined, asked for, left out, or not offered at all), and the
 // row in the answer's ⋯ menu that opens Recipes' editor with them and saves nothing itself.
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -175,7 +175,7 @@ describe("the row", () => {
     await show(run);
     expect(rows().length).toBeLessThanOrEqual(10);
     await act(async () => { row()?.click(); });
-    expect(openView.mock.calls).toEqual([[stepsView(stepsRecipe(run, ACTIONS, 0)!)]]);
+    expect(openView.mock.calls).toEqual([[stepsView(stepsRecipe(run, ACTIONS, 0) as never)]]);
     expect(invoke).not.toHaveBeenCalled();
     expect(rows()).toEqual([]);
   });
