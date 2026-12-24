@@ -585,7 +585,8 @@ export function App() {
         </section>}
 
         <div class={`browse${detail ? " with-detail" : ""}`}>
-          {vault.status === "unlocked" && (items.length ? <ul class="item-list" role="list" aria-label="Items">
+          {vault.status === "unlocked" && (items.length ? // biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets.
+          <ul class="item-list" role="list" aria-label="Items">
             {items.map(item => <li key={item.id} class={`item-row${detail?.id === item.id ? " selected" : ""}`}>
               <button type="button" class="item" aria-current={detail?.id === item.id ? "true" : undefined} onClick={() => { setDetail(item); setSaid(`Showing details of ${item.name}.`); }}>
                 <span class="item-icon"><Icon name={item.kind === "login" ? "globe" : item.kind === "api_key" ? "key" : "note"} size={15} /></span>

@@ -345,7 +345,7 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
         <div class="grid-allday" role="group" aria-label="All day, from other apps">
           <div class="gutter"><span class="allday-label">All day</span></div>
           {days.map((d, i) => (
-            <div key={d} class="allday-cell" role={sharedByDay[i]?.length || allDay[i]?.length ? "group" : undefined} aria-label={sharedByDay[i]?.length || allDay[i]?.length ? dayLabel(d) : undefined}>
+            <div key={d} class="allday-cell" {...(sharedByDay[i]?.length || allDay[i]?.length ? { role: "group", "aria-label": dayLabel(d) } : {})}>
               {(sharedByDay[i] ?? []).map(item =>
                 <span key={item.shareId} class="ov-chip portfolio-milestone" data-shared-day={item.day}>
                   Shared milestone · {item.projectLabel}: {item.title}

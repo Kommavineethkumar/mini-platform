@@ -13,9 +13,10 @@ vi.mock("@mini/sdk", () => ({ mini: {
 } }));
 import { App, leftInWords } from "../src/App";
 
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not on the page"); return v; };
 const host = document.createElement("div"); document.body.append(host);
 async function mount() { await act(async () => { render(<App />, host); }); for (let i = 0; i < 3; i++) await act(async () => { await Promise.resolve(); }); }
-const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === text)!;
+const button = (text: string) => must([...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === text));
 const live = () => host.querySelector('[aria-live="polite"]')?.textContent;
 afterEach(() => { render(null, host); mocks.recent = []; vi.useRealTimers(); });
 
@@ -25,9 +26,9 @@ it("says the time left by the minute, not by the second", async () => {
   vi.useFakeTimers();
   mocks.status = { status: "active", remainingSeconds: 754, progress: 0.5, todayCount: 0, session: session("active") };
   await mount();
-  const bar = () => host.querySelector("progress")!.getAttribute("aria-valuetext");
-  const timer = host.querySelector('[aria-label="Focus timer"]')!;
-  const described = () => document.getElementById(timer.getAttribute("aria-describedby")!)?.textContent;
+  const bar = () => must(host.querySelector("progress")).getAttribute("aria-valuetext");
+  const timer = must(host.querySelector('[aria-label="Focus timer"]'));
+  const described = () => document.getElementById(must(timer.getAttribute("aria-describedby")))?.textContent;
   expect(bar()).toBe("13 minutes left");
   expect(described()).toBe("13 minutes left");
   await act(async () => { vi.advanceTimersByTime(20_000); });
@@ -62,7 +63,7 @@ it("ties a refused preset to the field that is wrong, and says a saved one", asy
   await act(async () => { button("Save").click(); });
   expect(minutes.getAttribute("aria-invalid")).toBe("true");
   expect(name.getAttribute("aria-invalid")).toBe("false");
-  expect(document.getElementById(minutes.getAttribute("aria-describedby")!)?.textContent).toBe("Enter a name and 15–180 minutes.");
+  expect(document.getElementById(must(minutes.getAttribute("aria-describedby")))?.textContent).toBe("Enter a name and 15–180 minutes.");
   await type(minutes, "45");
   expect(minutes.getAttribute("aria-invalid")).toBe("false");
   await act(async () => { button("Save").click(); });
@@ -73,6 +74,6 @@ it("keeps recent blocks a named list where bullets are not drawn", async () => {
   mocks.status = { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 0 };
   mocks.recent = [{ id: "d1", title: "Write spec", completedAt: new Date().toISOString(), focusedMin: 50, summary: "" }];
   await mount();
-  const list = host.querySelector('.recent ul[role="list"]')!;
-  expect(document.getElementById(list.getAttribute("aria-labelledby")!)?.textContent).toMatch(/^Recent focus/);
+  const list = must(host.querySelector('.recent ul[role="list"]'));
+  expect(document.getElementById(must(list.getAttribute("aria-labelledby")))?.textContent).toMatch(/^Recent focus/);
 });

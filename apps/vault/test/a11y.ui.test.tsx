@@ -11,9 +11,10 @@ vi.mock("@mini/sdk", () => ({ mini: {
   vault: { listStatus: async () => ({ locked: false, items: mock.items }), create: (...a: unknown[]) => mock.create(...a), delete: async () => ({}), totpCode: (...a: unknown[]) => mock.totp(...a) },
 } }));
 
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not on the page"); return v; };
 const host = document.createElement("div"); document.body.append(host);
 const flush = () => act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); });
-const button = (name: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === name)!;
+const button = (name: string) => must([...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === name));
 const press = async (el: HTMLElement) => { await act(async () => el.click()); await flush(); };
 const said = () => host.querySelector('main > .sr-only[role="status"]')?.textContent;
 const rows = () => [...host.querySelectorAll<HTMLButtonElement>(".item")];
@@ -33,7 +34,7 @@ it("lists the items with their kind, the open one marked and announced", async (
   expect(host.querySelector("h1")?.textContent).toBe("Vault");
   expect(host.querySelectorAll('ul[role="list"][aria-label="Items"] > li')).toHaveLength(2);
   expect(rows().map((r) => r.textContent)).toEqual([expect.stringMatching(/^Work, Login, example/), expect.stringMatching(/^Work, API key, example/)]);
-  await press(rows()[1]!);
+  await press(must(rows()[1]));
   expect(rows().map((r) => r.getAttribute("aria-current"))).toEqual([null, "true"]);
   expect(said()).toBe("Showing details of Work.");
   expect(host.querySelector(".detail")?.getAttribute("aria-label")).toBe("Item details: Work");
@@ -41,7 +42,7 @@ it("lists the items with their kind, the open one marked and announced", async (
 
 it("asks before a delete and says when it is done", async () => {
   await start();
-  await press(rows()[0]!);
+  await press(must(rows()[0]));
   await press(button("Delete"));
   expect(said()).toBe("Delete Work permanently? Choose Confirm delete or Cancel.");
   await press(button("Confirm delete"));
@@ -51,7 +52,7 @@ it("asks before a delete and says when it is done", async () => {
 it("says how many items a search found once the typing rests", async () => {
   vi.useFakeTimers();
   await start();
-  const box = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+  const box = must(host.querySelector<HTMLInputElement>('input[type="search"]'));
   const type = (v: string) => act(async () => { box.value = v; box.dispatchEvent(new Event("input", { bubbles: true })); });
   await type("wor");
   expect(said()).toBe("");
@@ -66,7 +67,7 @@ it("reads a 2FA code out digit by digit and not its countdown", async () => {
   vi.useFakeTimers();
   mock.totp.mockResolvedValue({ code: "123456", period: 30, secondsRemaining: 20 });
   await start();
-  await press(rows()[0]!);
+  await press(must(rows()[0]));
   const line = () => host.querySelector('.totp-card [role="status"]')?.textContent;
   expect(line()).toBe("");
   await press(button("Show 2FA code"));
@@ -80,14 +81,14 @@ it("says a generated secret is hidden, and that a new one was made", async () =>
   vi.useFakeTimers();
   localStorage.setItem("vault.generator.open", "1");
   await start();
-  const secret = host.querySelector<HTMLInputElement>('[aria-label="Generated secret"]')!;
+  const secret = must(host.querySelector<HTMLInputElement>('[aria-label="Generated secret"]'));
   const hint = () => document.getElementById(secret.getAttribute("aria-describedby") ?? "")?.textContent;
   expect(hint()).toMatch(/^Hidden\./);
   expect(host.querySelector(".strength")?.textContent).toBe("Strength: Excellent");
   await press(button("Generate again"));
   await act(async () => { vi.advanceTimersByTime(60); });
   expect(said()).toBe("New password made. Strength: Excellent.");
-  await press(host.querySelector<HTMLElement>('[aria-label="Reveal generated secret"]')!);
+  await press(must(host.querySelector<HTMLElement>('[aria-label="Reveal generated secret"]')));
   expect(hint()).toBeUndefined();
 });
 
@@ -99,7 +100,7 @@ it("says an import once per step, not once per login", async () => {
   await press(button("Import logins"));
   const line = () => host.querySelector('.transfer-card > .sr-only[role="status"]')?.textContent;
   expect(line()).toBe("");
-  const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const input = must(host.querySelector<HTMLInputElement>('input[type="file"]'));
   const file = new File(["name,url,username,password\nA,https://a.example,x,pw1\nB,https://b.example,y,pw2\n"], "passwords.csv", { type: "text/csv" });
   Object.defineProperty(input, "files", { value: [file], configurable: true });
   await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });

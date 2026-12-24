@@ -40,6 +40,7 @@ import { App } from "../src/App";
 import { EventDialog } from "../src/EventDialog";
 import { newDraft } from "../src/form";
 
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not on the page"); return v; };
 const host = { id: "me", name: "Rico" };
 const ev = (o: Partial<ScheduleEvent>): ScheduleEvent => ({ title: "Event", kind: "meeting", start: at(10), end: at(11), host, attendees: [], ...o });
 
@@ -58,7 +59,7 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(() => render(null, root)); root.remove(); vi.useRealTimers(); mock.update.mockReset(); });
 
-const tab = (text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text)!;
+const tab = (text: string) => must([...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text));
 const start = async (view: string) => {
   await act(async () => render(<App />, root));
   await vi.waitFor(() => expect(tab(view)).toBeTruthy());
@@ -80,8 +81,8 @@ it("names each day of the week with its date, today and how many events are on i
 
 it("says today in the month and names each day's list of events", async () => {
   await start("Month");
-  const today = root.querySelector('[data-day="2024-02-05"]')!;
-  const open = today.querySelector(".month-open")!;
+  const today = must(root.querySelector('[data-day="2024-02-05"]'));
+  const open = must(today.querySelector(".month-open"));
   expect(open.getAttribute("aria-current")).toBe("date");
   expect(open.getAttribute("aria-label")).toBe(`Open ${long(at(0))}, today, 2 events`);
   expect(today.querySelector('ul[role="list"]')?.getAttribute("aria-label")).toBe(long(at(0)));
@@ -91,14 +92,14 @@ it("says today in the month and names each day's list of events", async () => {
 
 it("says what kind of event each Agenda row is", async () => {
   await start("Agenda");
-  const row = [...root.querySelectorAll(".row-open")].find((r) => r.textContent?.includes("Standup"))!;
+  const row = must([...root.querySelectorAll(".row-open")].find((r) => r.textContent?.includes("Standup")));
   expect(row.querySelector(".row-title")?.textContent).toMatch(/^Build session, Standup/);
 });
 
 it("says where an event moved with the keyboard ended up", async () => {
   await start("Week");
   expect(said()).toBe("");
-  const planning = root.querySelector<HTMLButtonElement>('button[aria-label^="Planning"]')!;
+  const planning = must(root.querySelector<HTMLButtonElement>('button[aria-label^="Planning"]'));
   await act(async () => { planning.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true, cancelable: true })); });
   expect(mock.update).toHaveBeenCalled();
   await vi.waitFor(() => expect(said()).toMatch(/^“Planning” is now Monday, February 5, 10:15/));
@@ -106,7 +107,7 @@ it("says where an event moved with the keyboard ended up", async () => {
 
 it("says how many events a search found once the typing rests", async () => {
   await start("Week");
-  const box = root.querySelector<HTMLInputElement>('input[aria-label="Search events"]')!;
+  const box = must(root.querySelector<HTMLInputElement>('input[aria-label="Search events"]'));
   const type = (v: string) => act(() => { box.value = v; box.dispatchEvent(new Event("input", { bubbles: true })); });
   await type("plan");
   expect(said()).toBe("");
@@ -119,11 +120,11 @@ it("ties a refused time to the fields it is about", async () => {
   const draft = { ...newDraft(at(9)), title: "Too short", start: "10:00", end: "10:01" };
   await act(() => render(<EventDialog mode="new" initial={draft} host={host} known={[]} audienceOf={() => "Everyone"} chooseVisibility={false} readOnly={false}
     hour12={false} onSave={async () => {}} onClose={() => {}} />, root));
-  const ends = [...document.querySelectorAll("label")].find((l) => l.textContent === "Ends")!;
-  const field = () => document.getElementById(ends.getAttribute("for")!)!;
+  const ends = must([...document.querySelectorAll("label")].find((l) => l.textContent === "Ends"));
+  const field = () => must(document.getElementById(must(ends.getAttribute("for"))));
   expect(field().getAttribute("aria-invalid")).toBeNull();
-  await act(() => [...document.querySelectorAll("button")].find((b) => b.textContent === "Create event")!.click());
+  await act(() => must([...document.querySelectorAll("button")].find((b) => b.textContent === "Create event")).click());
   expect(field().getAttribute("aria-invalid")).toBe("true");
-  const ids = field().getAttribute("aria-describedby")!.split(" ");
+  const ids = must(field().getAttribute("aria-describedby")).split(" ");
   expect(ids.map((id) => document.getElementById(id)?.textContent).join(" ")).toMatch(/An event lasts at/);
 });
