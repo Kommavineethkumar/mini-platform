@@ -18,7 +18,7 @@ import { externalReviewWords } from "../externalReview";
 import { useLive, useSession, type Session } from "../session";
 import { bare, workspaceDisplayNames } from "../util";
 import { Async, toast, useResource, type Resource } from "../kitx";
-import { KIND_PILL, mentionToast, newMentions } from "../inboxFilter";
+import { KIND_PILL, mentionToast, newMentions, noticeTitle } from "../inboxFilter";
 import { NEEDS_LIMIT, NEED_FILTERS, NEED_FILTER_LABEL, applyNeedFilter, needCounts, needFilters, whatNeedsMe, type NeedFilter, type NeedItem } from "../whatNeedsMe";
 import { isoDay } from "../projects";
 import type { MeWorkspace, OrgTask } from "../types";
@@ -216,7 +216,8 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
     const opensTask = item.kind === "task_assigned" || item.kind === "task_work" || item.kind === "review_requested";
     const openLabel = item.kind === "message" ? "Open message" : opensTask ? "Open in Team Board" : "Open thread";
     const sender = item.kind === "message" && typeof words.who === "string" ? words.who.trim() : "";
-    const conversation = item.kind === "message" && typeof item.title === "string" ? item.title.trim() : "";
+    const title = noticeTitle(item);
+    const conversation = item.kind === "message" && typeof title === "string" ? title.trim() : "";
     const messageLabel = sender || conversation
       ? `${openLabel}${sender ? ` from ${sender}` : ""}${conversation ? ` in ${conversation}` : ""}`
       : undefined;
@@ -227,7 +228,7 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
         tabIndex={item.kind === "message" ? -1 : undefined} ref={showAll && it.key === firstExtraMessage ? expandedMessage : undefined}>
         <Pill kind={KIND_PILL[it.kind].tone}>{KIND_PILL[it.kind].label}</Pill>
         <div class="pt-need-body">
-          <b>{words.who}</b> {words.action} <b>{item.title}</b>
+          <b>{words.who}</b> {words.action} <b>{title}</b>
           {destination && <span class="pt-need-due" id={destinationId}>{destination}</span>}
           {(item.kind === "task" || item.kind === "message") && <p>{readable(item.body, namesOf(s))}</p>}
           {answer.lines}
