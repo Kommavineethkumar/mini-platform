@@ -67,7 +67,7 @@ export type Actions = FileActions & {
   "trips.get.v1": { input: Which & { bookings?: boolean }; output: TripOut };
   "trips.next.v1": { input: Record<string, never>; output: NextOut };
   "trips.add.v1": { input: TripFields & StartWith; output: { trip: TripRow; with?: Record<"plan" | "bookings" | "todo" | "packing", number>; undo: Undo } & Beside };
-  "trips.update.v1": { input: TripFields & { trip: string; movePlan?: boolean; moveOnly?: string[] }; output: { trip: TripRow; moved?: number; undo: Undo } & Beside };
+  "trips.update.v1": { input: TripFields & { trip: string; movePlan?: boolean; moveOnly?: string[]; /** Its days go back on the person's Schedule: the change that this undoes took them off. */ onSchedule?: boolean }; output: { trip: TripRow; moved?: number; undo: Undo } & Beside };
   "trips.duplicate.v1": { input: { trip: string; name?: string; from?: string }; output: { trip: TripRow; undo: Undo } };
   "trips.delete.v1": { input: { trip: string }; output: { deleted: { id: string; name: string }; undo: Undo } & Beside };
   "trips.restore.v1": { input: { id: string }; output: { trip: TripRow } & Beside };
@@ -115,7 +115,7 @@ function named(ctx: WorkerCtx, ref: unknown): Promise<TripRow> {
 
 /** An assistant at work for the person: a run of the Agent, or one connected from outside. */
 const assists = (ctx: WorkerCtx): boolean => !!ctx.task || ctx.actor?.kind === "agent" || ctx.actor?.kind === "external";
-/** The way to other apps. Left out where the action runs for a team's trip in the view: a shared trip is not followed (alongside.ts). */
+/** The way to other apps. Left out where the action runs for a team's trip in the view, which follows it by itself (schedule.ts `andFollow`). */
 const otherApps = (ctx: WorkerCtx): Invoke | undefined => (typeof ctx.invoke === "function" ? (action, input) => ctx.invoke(action, input) : undefined);
 const said = (schedule: string | undefined): Beside => (schedule ? { schedule } : {});
 const also = (all: Also[]): Beside => (all.length ? { also: all } : {});
@@ -296,7 +296,7 @@ export default defineWorker<Actions>({
   },
 
   async "trips.update.v1"(input, ctx) {
-    const { trip: ref, movePlan, moveOnly, ...fields } = input ?? {}, { id } = await named(ctx, ref);
+    const { trip: ref, movePlan, moveOnly, onSchedule, ...fields } = input ?? {}, { id } = await named(ctx, ref);
     if (moveOnly !== undefined && !Array.isArray(moveOnly)) throw problem("Give what to move as a list of ids.");
     const { before, after, moved } = await change(ctx, id, (trip, c) => {
       const next = withTrip(trip, fields), days = movePlan === true && trip.from && next.from ? daysBetween(trip.from, next.from) : 0;
@@ -306,8 +306,10 @@ export default defineWorker<Actions>({
     // Only what this changed goes back, so that what is changed later stays. When it is goes as one.
     const groups = [["name"], ["from", "to", "when"], ["places"], ["note"]] as const;
     const was = Object.fromEntries(groups.filter((g) => g.some((k) => before[k] !== after[k])).flatMap((g) => g.map((k) => [k, before[k] ?? ""])));
-    const beside: Beside = assists(ctx) ? also(await besideChanged(otherApps(ctx), before, after, today())) : after.team ? {} : said(await follow(otherApps(ctx), before, after, today()));
-    return { trip: rowOf(after, today()), ...(moved.length ? { moved: moved.length } : {}), ...beside, undo: { action: "trips.update.v1", input: { trip: id, ...was, ...(moved.length ? { movePlan: true, moveOnly: moved } : {}) }, title: `Change “${before.name}” back` } };
+    const apps = otherApps(ctx), person = !assists(ctx) && !after.team, followed = person ? await follow(apps, before, after, today()) : undefined;
+    const back = person && !followed && onSchedule === true && isAhead(rowOf(after, today())) && await putOn(apps, after, today());
+    const beside: Beside = assists(ctx) ? also(await besideChanged(apps, before, after, today())) : said(followed?.schedule ?? (back ? "Back on your Schedule too" : undefined));
+    return { trip: rowOf(after, today()), ...(moved.length ? { moved: moved.length } : {}), ...beside, undo: { action: "trips.update.v1", input: { trip: id, ...was, ...(moved.length ? { movePlan: true, moveOnly: moved } : {}), ...(followed?.off ? { onSchedule: true } : {}) }, title: `Change “${before.name}” back` } };
   },
 
   async "trips.duplicate.v1"(input, ctx) {

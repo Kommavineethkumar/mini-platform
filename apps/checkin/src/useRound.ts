@@ -1,10 +1,11 @@
 // The project's shared round of its check-ins, kept open while Check-ins shows a shared project. See round.ts for what is in it.
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useCollabRoom } from "@mini/kit";
+import { todayHere, type DaysAway, type Off } from "./away";
 import { authorId } from "./checkinBody";
 import type { Context, Update } from "./core";
 import { nameToKeep } from "./replies";
-import { canGoRound, dayStart, GRACE_MS, isGoing, KEY, newcomers, ROOM, roundProblem, step, todays, whoToAsk, type Person, type RoundEntry, type RoundValue } from "./round";
+import { canGoRound, dayStart, GRACE_MS, isGoing, KEY, newcomers, ROOM, roundProblem, step, stepTo, takeNow, todays, whoToAsk, type Person, type RoundEntry, type RoundValue } from "./round";
 import { useRoom, whyNot, type Room, type RoomSpec } from "./useRoom";
 
 const ROUND: RoomSpec = { name: ROOM, validate: roundProblem, failed: "The round could not be opened.", presenceMs: 20_000 };
@@ -43,14 +44,24 @@ export interface Round {
   /** Viewers follow and cannot lead. */
   canLead: boolean; canStart: boolean;
   nameOf(p: Person): string;
+  /** Away today by Schedule, neither here nor with a check-in of the day. */
+  away(p: Person): Off | undefined;
+  /** Who comes after somebody, or undefined for nobody. Whoever is away is passed over. */
+  after(at: number): number | undefined; before(at: number): boolean;
+  /** Their turn now, although they are away or were passed over. */
+  take(p: Person): Went;
+  /** They joined. */
+  here(p: Person): boolean;
   /** That person's latest check-in of the round's day. Undefined while there is none. */
   checkin(who: string): Update | undefined;
   start(): Went; join(): void; leave(): void;
   move(by: 1 | -1): Went; end(): Went; lead(): Went;
   stepAside(): void; comeBack(): void;
+  /** The round this person joined or left, so that nobody asks them into it again. */
+  known: string | undefined;
 }
 
-export function useRound({ on, ctx, feed, refresh }: { on: boolean; ctx: Context; feed: Update[] | null; refresh(): void }): Round {
+export function useRound({ on, ctx, feed, out, refresh }: { on: boolean; ctx: Context; feed: Update[] | null; /** Who is away, by Schedule. */ out: DaysAway; refresh(): void }): Round {
   const [joined, setJoined] = useState<{ ctx: Context; id: string; aside: boolean } | null>(null);
   const mine = on && joined?.ctx === ctx ? joined : null, inId = mine?.id;
   const told = useRef<Room<RoundValue> | null>(null);
@@ -121,6 +132,8 @@ export function useRound({ on, ctx, feed, refresh }: { on: boolean; ctx: Context
   const writers = useMemo(() => new Set(inIt.filter(p => !READERS.has(p.role)).map(p => p.id)), [inIt]);
 
   const since = about?.value.since, today = useMemo(() => since === undefined ? new Map<string, Update>() : todays(feed ?? [], since), [feed, since]);
+  const here = (id: string) => (!!kept && id === me) || inIt.some(p => p.id === id);
+  const awayNow = (id: string) => today.has(id) || here(id) ? undefined : out.on(id, todayHere()), gone = (id: string) => !!awayNow(id);
   const leading = !!kept && !over && kept.by === me && canLead, name = nameToKeep(self?.name);
 
   const busy = useRef<Went | null>(null);
@@ -230,9 +243,13 @@ export function useRound({ on, ctx, feed, refresh }: { on: boolean; ctx: Context
       setJoined(null);
       if (kept && !over) setLeft(kept.value.id);
     },
-    move: by => change(v => step(v, by), "The round did not move."),
+    move: by => change(v => step(v, by, gone), "The round did not move."),
+    take: p => change(v => takeNow(v, p.id), "The round did not move."),
+    away: p => awayNow(p.id), here: p => here(p.id),
+    after: at => { const i = kept ? stepTo({ ...kept.value, at }, 1, gone) : -1; return i < 0 ? undefined : i; }, before: at => !!kept && stepTo({ ...kept.value, at }, -1, gone) >= 0,
     end: () => change(v => ({ ...v, over: true }), "The round did not end."),
     lead: () => change(v => v, "You are not leading yet."),
+    known: inId ?? left ?? undefined,
     stepAside: () => setJoined(j => j && { ...j, aside: true }), comeBack: () => setJoined(j => j && { ...j, aside: false }),
   };
 }

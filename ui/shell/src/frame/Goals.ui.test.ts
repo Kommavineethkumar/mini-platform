@@ -122,6 +122,15 @@ describe("the dialog", () => {
     expect(kept()).toEqual([]);
     expect(dialog()?.textContent).toContain("No goals yet");
   });
+  it("says which agent added a goal, until a person gives it other words", async () => {
+    goal("a", "Open the beta", ["t1", "t2"], { via: "Claude" });
+    await show(); await open();
+    expect(dialog()?.querySelector("[data-goal=a] .goals-far")?.textContent).toBe("1 of 2 doneAdded via Claude");
+    await click(button("Change “Open the beta”"));
+    await type(words(), "Open the beta to all"); await click(button("Save goal"));
+    expect(kept()[0]).toMatchObject({ title: "Open the beta to all" });
+    expect(kept()[0]).not.toHaveProperty("via");
+  });
   it("offers what is on the team shelf by its id alone", async () => {
     const id = discussionEntryId(NOTES, "n1");
     put("shelf", id, shelfValue({ id, app: NOTES, view: "main", key: "n1", title: "Launch plan", by: { id: "u_asha", name: "Asha" }, at: Date.now(), pos: 1 } as never));

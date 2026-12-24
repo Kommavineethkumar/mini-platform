@@ -19,6 +19,9 @@ export interface Score {
   missed: Check[];
   modelCalls: number;
   toolCalls: number;
+  /** Tool calls that came back as an error, and those made again as they were after they had failed. */
+  failed: number;
+  repeated: number;
   /** Input tokens in full-price tokens (cost-model.ts), and what the player wrote. */
   input: number;
   output: number;
@@ -48,6 +51,22 @@ function trace(w: World, last: CompleteRequest | undefined): void {
     else if (b.type === "text") console.log(`${m.role}: ${short(b.text)}`);
   }
   console.log(`changed: ${short(w.changes.map((c) => c.action))}\nasked: ${short(w.questions)}`);
+}
+
+/** The calls that failed, and the ones made again unchanged after they had, over every request the model was sent. */
+function stumbles(requests: readonly CompleteRequest[]): { failed: number; repeated: number } {
+  const calls = new Map<string, string>(), error = new Map<string, boolean>();
+  for (const m of requests.flatMap((r) => r.messages)) for (const b of typeof m.content === "string" ? [] : m.content) {
+    if (b.type === "tool_use" && !calls.has(b.id)) calls.set(b.id, JSON.stringify([b.name, b.input]));
+    if (b.type === "tool_result" && !error.has(b.toolUseId)) error.set(b.toolUseId, b.isError === true);
+  }
+  const bad = new Set<string>();
+  let failed = 0, repeated = 0;
+  for (const [id, call] of calls) {
+    if (bad.has(call)) repeated++;
+    if (error.get(id)) { failed++; bad.add(call); }
+  }
+  return { failed, repeated };
 }
 
 export interface How { play?: (m: Moves) => Turn; live?: LiveModel }
@@ -138,7 +157,7 @@ async function play(task: Pick<EvalTask, "id" | "says" | "newChatFrom" | "mode" 
   const input = Math.round((usage.cachedInputTokens ?? 0) * READ + (usage.cacheWriteInputTokens ?? 0) * WRITE + fresh);
   return {
     id: task.id, group, passed: checks.every((c) => c.ok), missed: checks.filter((c) => !c.ok),
-    modelCalls: w.requests.length, toolCalls,
+    modelCalls: w.requests.length, toolCalls, ...stumbles(w.requests),
     input, output: usage.outputTokens, sent: usage.inputTokens,
     usd: o.live ? usageCost(o.live.model, usage).usd : (input * YARDSTICK.input + usage.outputTokens * YARDSTICK.output) / 1e6, ms: Math.round(performance.now() - started),
   };

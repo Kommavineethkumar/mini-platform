@@ -948,7 +948,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       const op = ops[a.i];
       if (!op) continue;
       const value = op.op === "set" && a.value !== undefined ? a.value : op.op === "del" ? undefined : op.value;
-      done.push({ ...op, ...(op.op === "set" && a.value !== undefined ? { value } : {}), seq: a.seq, by: op.by ?? scope.self?.id } as WireOp);
+      done.push({ ...op, ...(op.op === "set" && a.value !== undefined ? { value } : {}), ...(op.op !== "arr" && num(a.at) ? { at: a.at } : {}), seq: a.seq, by: op.by ?? scope.self?.id } as WireOp);
       // Kept bare (no base, ifSeq or seq): a re-send after a restore is a fresh compare-and-set (`missingWrites`).
       if (num(a.at)) kept.push({ op: op.op === "arr" ? { op: "arr", key: op.key, value } : op.op === "set" ? { op: "set", id: op.id, value } : { op: "del", id: op.id }, at: a.at, kept: Date.now(), ...(r.roomGeneration ? { roomGeneration: r.roomGeneration } : {}) });
     }
@@ -2021,6 +2021,8 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       if (seq !== undefined) {
         op.seq = seq;
         const accepted = res.applied.find(a => a.i === i);
+        // My own entry says when the portal took it, as everybody else's copy of it does, not what this device's clock said.
+        if (op.op !== "arr" && num(accepted?.at)) op.at = accepted.at;
         if (op.op === "set") acked.set(k, { value: op.value, n: ++acks });
         // A removed entry is compared at 0 from then on (`liveSeq`), so a write read over my remove expects 0.
         fate.set(op, accepted?.value !== undefined ? {} : { seq: op.op === "del" ? 0 : seq });

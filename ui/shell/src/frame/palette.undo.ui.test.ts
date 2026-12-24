@@ -370,13 +370,14 @@ describe("undo by typing", () => {
     expect(toasts.value.at(-1)?.text).toBe("Taken back: Archived 4 notes.");
   });
 
-  it("shows nothing in the floating launcher or before anything is typed", async () => {
+  it("shows nothing before anything is typed, and in the floating launcher what was changed from there", async () => {
     await runFromBar("Archive old notes");
     await mount();
     expect(root.textContent).not.toContain("Archived 4 notes");
     unmount();
     await mount(true);
-    await type("undo");
     expect(sections()).not.toContain("Take back");
+    await type("undo");
+    expect(groupRows("Take back")).toEqual(["Archived 4 notes"]);
   });
 });
