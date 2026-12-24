@@ -112,7 +112,7 @@ describe("an item that can't be shown", () => {
     const agent = await linked(RENT, as(AGENT));
     const row = (app: string, appName: string) => ({ id: expect.any(String), app, appName, there: false, why: LINKED_GONE });
     expect(agent.linked).toEqual([row(NOTES, "Notes"), row(SCHEDULE, "Schedule")]);
-    expect(JSON.stringify(agent.linked)).not.toMatch(/Pay the rent|Rent notes|n1|e1/);
+    expect(JSON.stringify(agent.linked)).not.toMatch(/Pay the rent|Rent notes|\b(?:n1|e1)\b/);
     // The person still sees their own event, first.
     expect((await linked(RENT)).linked.map((x: any) => x.title)).toEqual(["Pay the rent", undefined]);
   });
