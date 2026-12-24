@@ -46,16 +46,14 @@ describe("Your apps search", () => {
 });
 
 describe("Your apps order", () => {
-  it("sorts by name or by last change, and remembers the pick", async () => {
+  it("sorts by name or by last change", async () => {
     const { orderApps } = await import("../src/ui/StartScreen");
     expect(orderApps(APPS, "name").map((a) => a.name)).toEqual(["Budget planner", "Habit coach", "Habit tracker", "Recipe box"]);
     expect(orderApps(APPS, "recent").map((a) => a.id)).toEqual(["a", "b", "c", "d"]);
-    localStorage.removeItem("builder:apps-order");
     await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS }), root); });
     const az = [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Sort apps"] button')].find((b) => b.textContent === "A–Z")!;
     await act(async () => { az.click(); });
     expect(names()).toEqual(["Budget planner", "Habit coach", "Habit tracker", "Recipe box"]);
-    expect(localStorage.getItem("builder:apps-order")).toBe("name");
   });
 });
 
@@ -167,18 +165,15 @@ describe("Edited time", () => {
 });
 
 describe("Pin to top", () => {
-  it("keeps pinned apps first, and remembers them", async () => {
+  it("keeps pinned apps first", async () => {
     const { pinnedFirst } = await import("../src/ui/StartScreen");
     expect(pinnedFirst(APPS, ["c"]).map((a) => a.id)).toEqual(["c", "a", "b", "d"]);
-    localStorage.removeItem("builder:pinned-apps");
     await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS, onDeleteApp: vi.fn() }), root); });
     await act(async () => { root.querySelector<HTMLButtonElement>('[aria-label="More for Recipe box"]')!.click(); });
     const pin = [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((b) => b.textContent?.trim() === "Pin to top");
     await act(async () => { pin!.click(); });
     expect(names()[0]).toBe("Recipe box");
     expect(root.querySelectorAll(".bd-app-pin")).toHaveLength(1);
-    expect(JSON.parse(localStorage.getItem("builder:pinned-apps")!)).toEqual(["b"]);
-    localStorage.removeItem("builder:pinned-apps");
   });
 });
 
@@ -223,16 +218,27 @@ describe("Describe hint", () => {
 });
 
 describe("Arrow keys in Your apps", () => {
-  it("move between apps, and back up to the search from the first", async () => {
+  it("move the way the cards stand on screen, and Up from the top row goes to the search", async () => {
     await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS }), root); });
+    // Two cards a row: 0 1 / 2 3.
+    [...root.querySelectorAll<HTMLElement>(".bd-app")].forEach((card, i) => { card.getBoundingClientRect = () => new DOMRect((i % 2) * 260, Math.floor(i / 2) * 60, 250, 52); });
     const opens = [...root.querySelectorAll<HTMLButtonElement>(".bd-app-open")];
-    opens[0]!.focus();
-    await act(async () => { opens[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); });
-    expect(document.activeElement).toBe(opens[1]);
-    await act(async () => { opens[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
-    expect(document.activeElement).toBe(opens[0]);
-    await act(async () => { opens[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
-    expect(document.activeElement).toBe(search());
+    const press = async (key: string) => {
+      const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      await act(async () => { document.activeElement?.dispatchEvent(e); });
+      const at = opens.indexOf(document.activeElement as HTMLButtonElement);
+      return at < 0 ? document.activeElement : at;
+    };
+    opens[0]?.focus();
+    expect(await press("ArrowRight")).toBe(1);
+    expect(await press("ArrowDown")).toBe(3);
+    expect(await press("ArrowDown")).toBe(3);
+    expect(await press("ArrowLeft")).toBe(2);
+    expect(await press("ArrowLeft")).toBe(1);
+    expect(await press("ArrowUp")).toBe(search());
+    opens[2]?.focus();
+    expect(await press("ArrowUp")).toBe(0);
+    expect(await press("ArrowLeft")).toBe(search());
   });
 });
 

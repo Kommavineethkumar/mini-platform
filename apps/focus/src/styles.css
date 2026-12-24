@@ -132,6 +132,12 @@ body {
 }
 .dial.paused .dial-caption { color: var(--warn-ink); }
 
+/* What is next on the schedule, under Start or under a running timer (NextEventView.tsx), and the task of a finished block (TaskAfterBlock.tsx). */
+.event-line, .task-after { display: grid; justify-items: center; gap: var(--sp-15); width: 100%; max-width: 320px; }
+.event-line p, .task-after p, .handed { margin: 0; max-width: 320px; font-size: var(--fs-sm); color: var(--muted); text-align: center; text-wrap: balance; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.event-line .sec-btn { min-height: var(--hit-sm); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.task-after p[role="alert"] { color: var(--danger-ink); }
+
 /* Compact task input */
 .intention {
   width: 100%;
@@ -365,6 +371,31 @@ body {
 @media (forced-colors: active) {
   .week-bar i { background: CanvasText; forced-color-adjust: none; }
   .week .today .week-bar i { background: Highlight; }
+}
+
+/* In focus now: who else is in a block, and the choice to be on the list (InFocusView.tsx). As wide as the setup fields. */
+.focus > .in-focus { display: grid; gap: var(--sp-2); max-width: 320px; font-size: var(--fs-sm); color: var(--muted); }
+.in-focus h2 {
+  margin: 0;
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.in-focus ul { margin: 0; padding: 0; list-style: none; }
+.in-focus li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--hit-sm); padding-block: var(--sp-05); }
+.in-focus-line { min-width: 0; overflow-wrap: anywhere; line-height: var(--lh-tight); }
+.in-focus-who { font-size: var(--fs-body); color: var(--ink2); }
+.in-focus-until { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.in-focus li .chip { flex: none; }
+.in-focus > .mini-linkbtn { justify-self: start; }
+.in-focus-share { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-05) var(--sp-3); }
+.in-focus-share label { color: var(--ink2); cursor: pointer; }
+.in-focus-share p { grid-column: 1 / -1; margin: 0; font-size: var(--fs-meta); overflow-wrap: anywhere; text-wrap: pretty; }
+.in-focus-note { margin: 0; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .in-focus li { animation: mini-fade var(--dur-base) var(--ease); }
 }
 
 .recent {

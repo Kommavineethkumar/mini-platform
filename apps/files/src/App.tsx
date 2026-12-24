@@ -33,8 +33,10 @@ import { PicturesGrid } from "./previews/PicturesGrid";
 import { PictureView } from "./previews/PictureView";
 import { PickBox, usePicking } from "./pick/usePicking";
 import { useSpace } from "./space/useSpace";
+import { tidyAsked } from "./tidy/link";
 import { useTidy } from "./tidy/useTidy";
 import { useTree } from "./tree/useTree";
+import { UNDO, useUndoLast } from "./useUndoLast";
 
 // Keep path labels and actions in one small local helper set.
 const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
@@ -56,13 +58,13 @@ function readableCheckpoint(value: unknown): boolean {
 type CheckpointScope = { workspace?: string; preview?: number; list: number };
 type RestoreChoice = CheckpointScope & { checkpoint: Checkpoint; review: RestoreReview; diff: string };
 
-type NameMode = "create" | "rename" | "copy";
+type NameMode = "create" | "folder" | "rename" | "copy";
 
 type Filter = "all" | "files" | "folders" | "pictures" | "recent" | "blocked";
 
 export const APP_NAME = "Files";
 /** Saved folders shown in the bar's More before "More…": with the sort and Trash rows the menu stays at about ten rows. */
-const BOOKMARKS_SHOWN = 3;
+const BOOKMARKS_SHOWN = 2;
 
 /** Shorten the middle of a long name, keeping the start and the end (the extension): a title band has a fixed width. */
 export function middleEllipsis(text: string, max: number): string {
@@ -151,7 +153,8 @@ function ListSaid({ about, text }: { about: string; text: string }) {
 
 export function App() {
   const initial = mini.view.params as { path?: unknown; folder?: unknown; checkpoints?: boolean } | undefined;
-  const [path, setPath] = useState(() => { try { return normalizePath(initial?.path ?? initial?.folder ?? ""); } catch { return ""; } });
+  const [tidyFirst] = useState(() => tidyAsked(initial));
+  const [path, setPath] = useState(() => { if (tidyFirst) return "folder" in tidyFirst ? tidyFirst.folder : ""; try { return normalizePath(initial?.path ?? initial?.folder ?? ""); } catch { return ""; } });
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [selection, setSelection] = useState<string | null>(null);
   // The file Files opened by itself on start. Until the person picks something this view is at home: no row (openPlaces.ts).
@@ -312,6 +315,8 @@ export function App() {
   const [nameDialog, showNameDialog] = useState<{ mode: NameMode; target: string; workspace?: string; sourcePreview?: number } | null>(null);
   const activeNameDialog = useRef<typeof nameDialog>(null);
   const workspaceVisit = useRef(0);
+  const undoPressed = useRef<() => void>(() => {});
+  const pointWhenListed = useRef<string>();
   const uncertainCopies = useRef(new Map<string, { text: string; bytes: number; opening: typeof editOpening.current }>());
   const [copyMatched, setCopyMatched] = useState(false);
   const composingName = useRef(false);
@@ -451,8 +456,9 @@ export function App() {
     previewRequest.current++;
     closeDiskReview();
     setQuery(""); setSearchResult(undefined); setFilter("all");
-    void loadFolder(folder, true);
+    const loading = loadFolder(folder, true);
     setSelection(null); setPreview(null);
+    return loading;
   };
   // Edits that were not saved when Mini let this view go wait on this device and come back with their file (draftKeep.ts).
   const drafts = useDraftKeep(dirty, () => dirtyRef.current && selectionRef.current && openedWorkspace.current
@@ -521,6 +527,10 @@ export function App() {
   // few seconds while it is visible: once a folder is chosen (Settings › Workspaces), the tree loads without a reload.
   const showingNoFolder = !!noFolder;
   const mounted = useRef(true);
+  /** The sheet of tidy/, for a link from another app; set once its hook has run below. */
+  const openTidy = useRef<(folder: string) => void>(() => {});
+  /** Only over the folder's own listing: one that could not be read says so in the list instead. */
+  const openTidyOn = (folder: string) => { if (mounted.current && settledListing.current?.folder === folder) openTidy.current(folder); };
   const loadRecent = async () => {
     const workspace = mini.context?.workspace;
     const read: RecentRead = { kind: "loading", workspace };
@@ -674,7 +684,10 @@ export function App() {
       if (typeof initial?.path === "string") initialFile = normalizePath(initial.path);
       else if (typeof initial?.folder === "string") initialFolder = normalizePath(initial.folder);
     } catch (e) { setError(explain(e)); }
-    if (initialFile) { void loadFolder(parent(initialFile)); void openFile(initialFile); }
+    if (tidyFirst) {
+      if ("problem" in tidyFirst) void loadFolder("").then(() => { if (mounted.current) setError(tidyFirst.problem); });
+      else void loadFolder(tidyFirst.folder).then(() => openTidyOn(tidyFirst.folder));
+    } else if (initialFile) { void loadFolder(parent(initialFile)); void openFile(initialFile); }
     else if (initialFolder) void loadFolder(initialFolder);
     else void loadFolder("").then(openFirstFile);
     if (initial?.checkpoints) void loadCheckpointList(initialFile || undefined);
@@ -726,8 +739,19 @@ export function App() {
     if (rootRef.current) ro.observe(rootRef.current);
     const offNewCheckpoint = mini.handle("files.checkpoint.create.open.v1", async () => { await checkpointAction.current(); return { started: true }; });
     const offParams = mini.on("command", ({ name, args }) => {
+      if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO) { undoPressed.current(); return; }
       if (name !== "view.params") return;
       const next = (args as { path?: unknown; folder?: unknown; checkpoints?: boolean } | undefined);
+      const tidying = tidyAsked(next);
+      if (tidying) {
+        if ("problem" in tidying) { setError(tidying.problem); return; }
+        const { folder } = tidying;
+        guard(() => {
+          placesNow.current.keep({ kind: "folder", path: folder }); closeCheckpoints(); setPreviewError(undefined); setShowPreview(false);
+          void enterFolder(folder).then(() => openTidyOn(folder));
+        });
+        return;
+      }
       const checkpoints = next?.checkpoints;
       const target = typeof next?.path === "string" ? next.path : next?.folder;
       if (typeof target === "string") {
@@ -992,7 +1016,7 @@ export function App() {
   };
   // A painted toolbar names a folder in the workspace that rendered it, not whatever workspace a delayed click reaches.
   const folderActionWorkspace = mini.context?.workspace;
-  const openFolderName = (mode: "create" | "rename") => {
+  const openFolderName = (mode: "create" | "folder" | "rename") => {
     const current = () => mounted.current && folderActionWorkspace === mini.context?.workspace && pathRef.current === path;
     if (!current()) return;
     const open = () => { if (current()) openNameDialog(mode, path); };
@@ -1072,7 +1096,7 @@ export function App() {
       const out = await api.trashItem(target);
       if (!current()) return;
       if (out?.item?.from !== target || typeof out.item.id !== "string") throw new Error("Files could not confirm the move to Trash. Open Trash to check before trying again.");
-      mini.ui.toast(`Moved ${basename(target)} to Trash. Open Trash from More to put it back.`);
+      undoLast.did({ kind: "trash", id: out.item.id, from: target, wasOpen: selectionRef.current === target }, `Moved ${basename(target)} to Trash`);
       followItem(target, null);
     });
     // Unsaved edits to it are never dropped silently.
@@ -1106,7 +1130,7 @@ export function App() {
       setPicker(null);
       // Related tabs: the person's move, said to Mini's window so open editors and copied links follow it (kinMoved.ts).
       tellMoved(out.from, out.path);
-      mini.ui.toast(out.trackingIncomplete
+      undoLast.did({ kind: "move", from: out.from, to: out.path }, out.trackingIncomplete
         ? `Moved to ${out.path}. Some saved bookmarks, Recent entries, or checkpoints may still use the old place.`
         : `Moved to ${out.path}`);
       followItem(out.from, out.path);
@@ -1151,6 +1175,16 @@ export function App() {
     writeAtEnd.current = false;
     if (field) { field.focus(); field.setSelectionRange(field.value.length, field.value.length); }
   }, [edit]);
+  const undoLast = useUndoLast({
+    workspace: itemWorkspace, available: itemsAvailable, run: runItem,
+    moved: (from, to) => { tellMoved(from, to); followItem(from, to, true); void loadBookmarks(true); },
+    done: (change, item) => {
+      // The folder on screen is read again, unless the undo is already taking the view to another place.
+      if (folderListing.current !== "foreground") void loadFolder(pathRef.current, true, true);
+      if (change.kind === "trash" && change.wasOpen && !narrow && !selectionRef.current && parent(item) === pathRef.current) void openFile(item, true);
+    },
+  });
+  undoPressed.current = undoLast.pressed;
   const openTrash = useCallback(() => { setTrashOpen(true); }, []);
   useLayoutEffect(() => mini.handle("files.trash.open.v1", async () => { openTrash(); return { opened: true }; }), [openTrash]);
   const restoreNow = async (choice: RestoreChoice) => {
@@ -1276,6 +1310,27 @@ export function App() {
         if (refreshRequest === folderRequest.current && samePreview() && !dirtyRef.current && !fileTextComposing()) {
           void openFile(created.path, true);
         }
+      } else if (nameDialog.mode === "folder") {
+        const folder = nameDialog.target, workspace = nameDialog.workspace;
+        const sameWorkspace = () => mounted.current && workspace === mini.context?.workspace;
+        if (!sameWorkspace()) throw new Error("The workspace changed. Reopen New folder in the workspace you want.");
+        const destination = joinPath(folder, name);
+        const made = await api.createFolder(destination);
+        if (made?.path !== destination) {
+          if (sameWorkspace()) setNameError("Files could not confirm the new folder. Check the list before trying again.");
+          else setNameDialog(null);
+          return;
+        }
+        setNameDialog(null);
+        if (!sameWorkspace()) return;
+        mini.ui.toast(`Created the folder ${name}`);
+        if (pathRef.current !== folder) return;
+        // The open file, and an edit in it, stay as they are. The list shows the new folder, whatever it was filtered to.
+        setQuery(""); setFilter("all");
+        if (!edit) setShowPreview(false);
+        pointWhenListed.current = made.path;
+        const listed = await loadFolder(folder, true, true);
+        if (pointWhenListed.current === made.path && !listed.some((row) => row.path === made.path && !row.hidden)) pointWhenListed.current = undefined;
       } else if (nameDialog.mode === "copy") {
         const original = nameDialog.target;
         const workspace = nameDialog.workspace, originalView = previewRequest.current;
@@ -1348,8 +1403,8 @@ export function App() {
         const renameNotice = renamed.trackingIncomplete
           ? `Renamed to ${renamed.path}. Some saved bookmarks, Recent entries, or checkpoints may still use the old name.`
           : `Renamed to ${renamed.path}`;
-        const confirmedElsewhere = () => { if (sameWorkspace()) mini.ui.toast(renameNotice); };
-        if (folderRequest.current !== originalFolder || !samePreview()) { confirmedElsewhere(); return; }
+        if (sameWorkspace() && renamed.from !== renamed.path) undoLast.did({ kind: "rename", from: renamed.from, to: renamed.path }, renameNotice);
+        if (folderRequest.current !== originalFolder || !samePreview()) return;
         const inside = (p: string) => p === renamed.from || p.startsWith(`${renamed.from}/`);
         const moved = (p: string) => renamed.path + p.slice(renamed.from.length);
         const folder = inside(path) ? moved(path) : path;
@@ -1366,7 +1421,6 @@ export function App() {
             if (read.kind === "loading" && read.workspace === workspace) void loadRecent();
           }
           void loadBookmarks(true);
-          if (renamed.trackingIncomplete) confirmedElsewhere();
         };
         const relocateDraft = (file: string) => {
           editActionEpoch.current++; // Retire Save controls that still name the old path.
@@ -1392,7 +1446,7 @@ export function App() {
         const refresh = loadFolder(folder, true);
         const refreshRequest = folderRequest.current;
         await refresh;
-        if (folderRequest.current !== refreshRequest || !samePreview()) { confirmedElsewhere(); return; }
+        if (folderRequest.current !== refreshRequest || !samePreview()) return;
         const failed = folderFailureNow.current;
         if (folder !== path && failed?.folder === folder && failed.workspace === workspace) showRenamedFolder();
         if (selection && inside(selection)) {
@@ -1646,6 +1700,15 @@ export function App() {
     return focusedRow(event)?.path ?? (cursor === undefined ? selection : cursor);
   };
   const rowCursor = (path: string) => pointAtRow({ rows: shown, path, folderScope: searching ? undefined : renderedListing?.cursorScope, filter });
+  // A folder just made here: once the list shows it, its row has the keyboard, so Enter goes in.
+  useLayoutEffect(() => {
+    const made = pointWhenListed.current;
+    if (!made || !shownPaths.includes(made)) return;
+    pointWhenListed.current = undefined;
+    rowCursor(made);
+    listRef.current?.focus({ preventScroll: true });
+    listRef.current?.ownerDocument.getElementById(rowId(shownPaths.indexOf(made)))?.scrollIntoView?.({ block: "nearest" });
+  }, [shownPaths]);
   const picking = usePicking({
     folder: path, workspace: itemWorkspace, view: JSON.stringify([filter, query]), shown,
     available: itemsAvailable, run: runItem, holdsDraft, guard, refuse: setError, copy: copyText,
@@ -1654,7 +1717,8 @@ export function App() {
     finished: () => { void loadFolder(pathRef.current, true, true); void loadBookmarks(true); if (searching) setSearchAttempt((n) => n + 1); },
     focusList: () => listRef.current?.focus({ preventScroll: true }), compare: comparing.pair,
   });
-  const tidy = useTidy({ folder: path, workspace: itemWorkspace, jobs: picking.jobs, available: itemsAvailable, holdsDraft, guard });
+  const tidy = useTidy({ folder: path, entries, workspace: itemWorkspace, jobs: picking.jobs, available: itemsAvailable, holdsDraft, guard });
+  openTidy.current = tidy.openFor;
   const onListKey = (event: KeyboardEvent) => {
     if (picking.key(event, listKeyRow(event))) return;
     // Modified keys belong to the browser, system or assistive technology, not to Files navigation.
@@ -1855,9 +1919,10 @@ export function App() {
   }
   const bookmarkReady = bookmarkRead.kind === "ready" && bookmarkRead.workspace === mini.context?.workspace;
   const folderRows: MoreRow[] = [
+    { key: "new-folder", label: "New folder", icon: "folder", onSelect: () => openFolderName("folder") },
     { key: "checkpoints", label: "Open checkpoints", icon: "clock", shortcut: formatShortcut("Mod+Shift+Z"), onSelect: openCheckpoints },
     { key: "bookmark", label: bookmarks.includes(path) ? "Remove folder bookmark" : "Bookmark this folder", icon: "star", selected: bookmarks.includes(path), disabled: !canToggleFolderBookmark || bookmarkPending || !bookmarkReady, onSelect: () => void toggleBookmark() },
-    ...(path ? [{ key: "rename-folder", label: "Rename folder", icon: "folder", disabled: savingFile || renamingFile.current, onSelect: () => openFolderName("rename") }] : []),
+    ...(path ? [{ key: "rename-folder", label: "Rename folder", icon: "edit", disabled: savingFile || renamingFile.current, onSelect: () => openFolderName("rename") }] : []),
   ];
   // Saved folders are rows of the same menu: the first few show, the rest wait behind "More…".
   const bookmarkRows: MoreRow[] = bookmarkReady ? bookmarks.map((b) => ({ key: `bookmark:${b}`, label: b || "Workspace root", icon: "folder", selected: b === path, onSelect: () => void loadFolder(b) })) : [];
@@ -1972,6 +2037,7 @@ export function App() {
         </div>}
         {tree.on && <span class="sr-only" role="status">{tree.said}</span>}
         {picking.foot(!listLoading && shown.length > 0 && (!searching || !!result?.rows) && <p class="folder-summary" data-mini-region="file-column/summary" data-mini-region-label="Folder summary">{searching ? matchSummary(shown.length) : folderSummary(shown)}</p>)}
+        {!listLoading && !searching && filter === "all" && !picking.active && tidy.offer}
         {searching && result?.truncated && <p class="muted" role="status">Search was incomplete. Try searching a smaller folder.</p>}
         {searching && result?.error && <div class="error-note">
           <p role="alert">{result.error}</p>
@@ -2037,7 +2103,7 @@ export function App() {
       </>}
     </Dialog>}
     {pendingNav && <Dialog title="Discard unsaved changes?" sub="You have edits that are not saved. Leaving now loses them." onClose={() => setPendingNav(null)} footer={<><Button onClick={() => setPendingNav(null)}>Keep editing</Button><Button kind="danger" onClick={discardAndGo}>Discard changes</Button></>} />}
-    {nameDialog && <Dialog title={nameDialog.mode === "copy" ? "Save a copy" : nameDialog.mode === "create" ? "New file" : `Rename ${nameDialog.target.split("/").at(-1)}`} sub={nameDialog.mode === "copy" ? "Create a separate file in the same folder. Your current edit stays open." : nameDialog.mode === "create" ? `Created in ${nameDialog.target || "the workspace root"}.` : "Enter a new name; it stays in the same folder."} onClose={closeNameDialog} canEscape={() => !composingName.current} footer={<><Button disabled={namePending} onClick={closeNameDialog}>Cancel</Button><Button kind="primary" disabled={namePending} onClick={() => void submitName(checkingCopy)}>{nameDialog.mode === "copy" ? checkingCopy ? "Check copy" : "Create copy" : nameDialog.mode === "create" ? "Create file" : "Rename"}</Button></>}><input class="name-input" aria-label="Name" value={nameValue} ref={nameRef} readOnly={namePending} onCompositionStart={() => { composingName.current = true; }} onCompositionEnd={(e) => { composingName.current = false; if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); setCopyMatched(false); } }} onInput={(e) => { if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); setCopyMatched(false); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) void submitName(checkingCopy); } }} />{namePending && <p class="muted" role="status">{checkingCopy ? "Checking the copy…" : "Waiting for Files to confirm…"}</p>}{copyMatched && <p role="status">The checked copy matches the text you submitted.</p>}{nameError && <div class="error-note" role="alert"><Icon name="warn" size={13} />{nameError}</div>}</Dialog>}
+    {nameDialog && <Dialog title={nameDialog.mode === "copy" ? "Save a copy" : nameDialog.mode === "create" ? "New file" : nameDialog.mode === "folder" ? "New folder" : `Rename ${nameDialog.target.split("/").at(-1)}`} sub={nameDialog.mode === "copy" ? "Create a separate file in the same folder. Your current edit stays open." : nameDialog.mode === "create" || nameDialog.mode === "folder" ? `Created in ${nameDialog.target || "the workspace root"}.` : "Enter a new name; it stays in the same folder."} onClose={closeNameDialog} canEscape={() => !composingName.current} footer={<><Button disabled={namePending} onClick={closeNameDialog}>Cancel</Button><Button kind="primary" disabled={namePending} onClick={() => void submitName(checkingCopy)}>{nameDialog.mode === "copy" ? checkingCopy ? "Check copy" : "Create copy" : nameDialog.mode === "create" ? "Create file" : nameDialog.mode === "folder" ? "Create folder" : "Rename"}</Button></>}><input class="name-input" aria-label="Name" value={nameValue} ref={nameRef} readOnly={namePending} onCompositionStart={() => { composingName.current = true; }} onCompositionEnd={(e) => { composingName.current = false; if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); setCopyMatched(false); } }} onInput={(e) => { if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); setCopyMatched(false); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) void submitName(checkingCopy); } }} />{namePending && <p class="muted" role="status">{checkingCopy ? "Checking the copy…" : "Waiting for Files to confirm…"}</p>}{copyMatched && <p role="status">The checked copy matches the text you submitted.</p>}{nameError && <div class="error-note" role="alert"><Icon name="warn" size={13} />{nameError}</div>}</Dialog>}
     {checkpointOpen && <Sheet title="Checkpoints" sub={selection ? basename(selection) : "All files"} onClose={closeCheckpoints} footer={selection ? <Button kind="primary" icon="plus" disabled={checkpointCreating} onClick={() => {
       if (reviewedCheckpointList === checkpointListRequest.current) void createCheckpoint();
     }}>Create checkpoint</Button> : undefined}>

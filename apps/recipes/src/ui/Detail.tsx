@@ -5,9 +5,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs } from "../core";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { planSteps } from "../barPreview";
-import { NOTES_APP, api, explain, handOff, openLibrary } from "./api";
+import { type ActionInfo, NOTES_APP, type RoutineRow, api, explain, handOff, openLibrary } from "./api";
 import { AppTiles, type CatalogueStatus, RunResult, StepsPreview, copyText, stepsText } from "./parts";
 import { BoardUpdateDraft } from "./BoardUpdateDraft";
+import { EarlierRuns } from "./EarlierRuns";
 import { useHeld } from "./drafts";
 import { focusFell } from "./focus";
 import { useRecipeFileMore } from "./RecipeFile";
@@ -62,7 +63,10 @@ function reportText(run: RunOutput, recipeId: string) {
 
 type BoardUpdate = { scope: string; attempt: number; recipe: Recipe; text: string };
 
-export function Detail({ recipe, presetInputs, installed, catalogue = "pending", onClose, onEdit, onRoutine, onHeld }: { recipe: Recipe; presetInputs?: Record<string, string>; installed: Set<string>; catalogue?: CatalogueStatus; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
+const NO_ROUTINES: RoutineRow[] = [];
+const NO_ACTIONS: ActionInfo[] = [];
+
+export function Detail({ recipe, presetInputs, routines = NO_ROUTINES, actions = NO_ACTIONS, onRunsChanged, installed, catalogue = "pending", onClose, onEdit, onRoutine, onHeld }: { recipe: Recipe; presetInputs?: Record<string, string>; /** The routines that run this recipe, for what their runs gave. */ routines?: RoutineRow[]; /** The host's list, for what a run changed. */ actions?: ActionInfo[]; /** A kept run was undone. */ onRunsChanged?: () => unknown; installed: Set<string>; catalogue?: CatalogueStatus; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
   const [values, setValues] = useState(() => initialValues(recipe, presetInputs));
   const draft = useRef(values);
   const editValues = (next: Record<string, string>) => { draft.current = next; setValues(next); };
@@ -78,6 +82,8 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
   const [inputComposing, setInputComposing] = useState(false);
   const visible = useRef(false);
   const contextVersion = useRef(0);
+  /** The same count, drawn: another workspace's earlier runs are read afresh. */
+  const [place, setPlace] = useState(0);
   const currentRecipe = useRef(recipe);
   currentRecipe.current = recipe;
   const [boardUpdate, paintBoardUpdate] = useState<BoardUpdate | null>(null);
@@ -87,13 +93,13 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
     candidate.attempt === boardAttempt.current && candidate.recipe === currentRecipe.current && candidate.scope === projectKey();
   useLayoutEffect(() => {
     visible.current = true;
-    const off = mini.on("context", () => { contextVersion.current++; retireBoardUpdate(); });
+    const off = mini.on("context", () => { setPlace(++contextVersion.current); retireBoardUpdate(); });
     const offVisibility = mini.onActive((shown) => { if (!shown) retireBoardUpdate(); });
     return () => { visible.current = false; off(); offVisibility(); };
   }, []);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RunOutput | null>(null);
-  // A run going on, or the agent's answer (shown nowhere else), is lost with this panel as typed inputs are.
+  // A run going on is lost with this panel as typed inputs are, and an answer being read should not be swapped for something else.
   useHeld(busy !== null || !!result?.text || recipe.inputs.some((i) => (values[i.name] ?? "") !== (given.current[i.name] ?? "")), onHeld);
   const [background, setBackground] = useState(false);
   const backgroundChoice = useRef(false);
@@ -260,6 +266,8 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
         </details>
       )}
 
+      <EarlierRuns key={place} recipeId={recipe.id} routines={routines} ran={result?.id} actions={actions} onUndone={onRunsChanged} />
+
       {review !== null && (
         <fieldset ref={ask} tabIndex={-1} class="rc-ask">
           <legend class="lbl">{asking.length === 1 ? "This step asks you first" : "These steps ask you first"}</legend>
@@ -274,7 +282,7 @@ export function Detail({ recipe, presetInputs, installed, catalogue = "pending",
       )}
       <PracticePanel p={practice} />
       {error && <div class="rc-err" role="alert">{error}</div>}
-      {result && <RunResult run={result} />}
+      {result && <RunResult run={result} actions={actions} onUndone={onRunsChanged} />}
       {boardUpdate && currentUpdate(boardUpdate) &&
         <BoardUpdateDraft key={boardUpdate.attempt} text={boardUpdate.text} current={() => currentUpdate(boardUpdate)} />}
     </Sheet>

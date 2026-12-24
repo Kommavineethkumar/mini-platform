@@ -1769,6 +1769,7 @@ function applyApps(list: ShellApp[]) {
   appInventoryRefresh.value = undefined;
   noteAppIcons(list);
   apps.value = list;
+  setInstalledPacks(list);
   islands.value = pruneIsland(islands.value, (id) => id.startsWith("core") || list.some((a) => a.id === id && a.enabled));
 }
 
@@ -1796,7 +1797,6 @@ export async function refreshApps() {
   if (!current()) return;
   batch(() => {
     applyApps(list);
-    setInstalledPacks(list);
     const pruned = prune(layout.value, available);
     if (pruned !== layout.value) commit(pruned);
   });
