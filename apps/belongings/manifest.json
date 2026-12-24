@@ -2755,7 +2755,7 @@
       "preview": {
         "kind": "list",
         "title": "Belongings",
-        "subtitle": "2 coming up, 1 lent out",
+        "value": 2, "subtitle": "coming up",
         "glance": {
           "icon": "box",
           "text": "2 coming up"

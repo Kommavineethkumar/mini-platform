@@ -1,7 +1,7 @@
 // The Dashboard's state, held in signals so that a refresh redraws one widget and nothing else:
 // the document (layout), edit mode, the widget declarations, and one state signal per widget instance.
 import { batch, computed, effect, signal, untracked, type Signal } from "@preact/signals";
-import { DashError, asDashError, type ActivityRow, type HostApi, type RequestsResult } from "./client";
+import { DashError, asDashError, type ActivityRow, type HostApi, type PressOptions, type RequestsResult } from "./client";
 import { ACTIVITY_CAP, INVOKE_CAP, heard, libraryTarget, pressRefused, refusedAccess, stoppedPart, takenIn, takenLine, tileNeeds, type AccessWord, type FollowedCap, type Taken, type TakenRecord } from "./core/accessTaken";
 import { applyMap } from "./core/mapping";
 import { normalizeWidgetData, emptyData, undoAnswer } from "./core/data";
@@ -332,7 +332,9 @@ export class Store {
       const validId = (entry: any): entry is { id: string } => entry && typeof entry.id === "string" && /^[\w-]{1,100}$/.test(entry.id);
       const old = (Array.isArray(legacy) ? legacy : []).filter((entry) => validId(entry) && !seen.has(entry.id));
       const queued = entries.map((entry, index) => ({ entry, key: keys[index] })).filter(({ entry, key }) => validId(entry) && key === INBOX_PREFIX + entry.id);
-      const fresh = queued.filter(({ entry }) => !seen.has((entry as { id: string }).id));
+      // In the order they were asked for: the keys end in random letters.
+      const at = (entry: unknown) => { const n = (entry as { at?: unknown }).at; return typeof n === "number" ? n : 0; };
+      const fresh = queued.filter(({ entry }) => !seen.has((entry as { id: string }).id)).sort((a, b) => at(a.entry) - at(b.entry));
       const result = applyInbox(this.doc.value, [...old, ...fresh.map(({ entry }) => entry)], this.decls.value);
       const { added, consumed } = result;
       for (const index of consumed) {
@@ -942,10 +944,10 @@ export class Store {
     return this.stopped(INVOKE_CAP) || !this.host.readDay ? Promise.resolve(null) : this.host.readDay(input).catch(() => null);
   }
 
-  /** Another app's action that changes something, on the person's press, unless other apps' actions were taken back. `asked`: it waits for their yes. */
-  changeOther(action: string, input: unknown, asked?: () => void): Promise<unknown> {
+  /** Another app's action that changes something, on the person's press, unless other apps' actions were taken back. A question from Mini is waited for (`o`). */
+  changeOther(action: string, input: unknown, o?: PressOptions): Promise<unknown> {
     const stop = this.stopped(INVOKE_CAP);
-    return stop ? Promise.reject(stop) : this.host.invokePerson(action, input, asked);
+    return stop ? Promise.reject(stop) : this.host.invokePerson(action, input, o);
   }
 
   /** For a tile: the line it shows while stopped, or undefined. Reads the record, so the tile redraws when it comes or goes. */

@@ -35,6 +35,9 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
   design hub's own name for it ("Cairn", "Tide") stays a search word in `ui/shell/src/pages/settings/search.ts`.
 * The short line is in `ui/shell/src/state/labShort.ts`, by lab id: everyday words, 100 characters or fewer, no codenames. A lab
   with no line there shows the first sentence of its `sentence`, so write that one short or add a line.
+* The full sentence adds what the short line leaves out: how you use it, and above all what it keeps, sends, reads, runs or costs.
+  One to three short sentences, about 220 characters, 320 when it needs them (`labs.ui.test.ts`). A word worth finding that no longer fits
+  goes in `ui/shell/src/state/labMoreWords.ts`.
 
 ## How the page works
 

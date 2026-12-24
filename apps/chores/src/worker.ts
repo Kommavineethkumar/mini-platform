@@ -259,9 +259,9 @@ export default defineWorker<Actions>({
     return doneScreen(all.map((c) => rowOf(c, day)), day, team);
   },
 
-  // Every chore: Mini picks the ones that have the words.
+  // Every chore, the team's too: Mini picks the ones that have the words.
   async "chores.launcher.find.v1"(_input, ctx) {
-    const day = today();
-    return findScreen((await readAll(ctx)).map((c) => rowOf(c, day)));
+    const day = today(), [all, team] = await Promise.all([readAll(ctx), besides(ctx, day)]);
+    return findScreen(all.map((c) => rowOf(c, day)), day, team);
   },
 });

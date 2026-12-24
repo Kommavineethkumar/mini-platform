@@ -2,6 +2,7 @@ import type { MiniError } from "@mini/types";
 import { MiniApiError } from "./errors";
 import { isRecord } from "./protocol";
 import { RelayRpc } from "./relayRpc";
+import { wireJson } from "./wireJson";
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -49,7 +50,7 @@ export class HostClient {
     // A `FormData`, `Blob`, bytes or `URLSearchParams` body goes as it is (fetch sets the content type, with the multipart boundary); anything else is JSON.
     const rawBody = isRawBody(body);
     if (body !== undefined && !rawBody) headers["Content-Type"] = "application/json";
-    return this.send(path, { ...init, method, headers, body: body === undefined ? undefined : rawBody ? (body as BodyInit) : JSON.stringify(body) });
+    return this.send(path, { ...init, method, headers, body: body === undefined ? undefined : rawBody ? (body as BodyInit) : wireJson(body) });
   }
 
   /** `fetch` against the host with the app token added: the escape hatch for responses that are not JSON (downloads, streams, multipart). `path` is a host path such as `/api/v1/status`; a full URL is refused, so the token never leaves the host. */

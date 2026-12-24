@@ -64,6 +64,7 @@ import { RoomCount, RoomPanel, useColumnRoom } from "./ColumnLimit";
 import { columnRoomKey, overBy, overNote } from "./columnRoom";
 import { olderDone, olderLabel } from "./doneFold";
 import { copyNote, copyOf } from "./duplicate";
+import { useDrawn, useSameProps } from "./drawn";
 import { applyDue } from "./dueAhead";
 import { DueStrip, useDayTurn, useDueAhead } from "./DueStrip";
 import { PickBox, SelectBar, useSeveral } from "./SelectBar";
@@ -886,6 +887,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   useListMotion(page, VIEW_ROW, { selector: ":scope > .tb-view", layout: filtersShown ? "filters" : "" });
   // What the filters let through. When it changes the tasks are other tasks, so the board settles instead of shuffling.
   const shownBy = JSON.stringify([filter, kind, ffDef && fieldFilter?.value ? [ffDef.id, fieldFilter.value] : null, effectiveQuery.trim(), quick, quietOnly, !!sinceOnly, effMs, groupDef?.id ?? ""]);
+  /** The card that just came or moved: its column draws as far down as it, however long the column is. */
+  const bring = useRef<string | null>(null);
   const landCard = useBoardMotion(colsRef, view === "board" ? columns.map((c) => ({ id: c.id, cards: (groups[c.id] ?? []).map((t) => t.id) })) : NO_COLUMNS, shownBy);
   const msTitles = useMemo(() => new Map(milestones.map((m) => [m.id, m.title])), [milestones]);
   const timelineMs = effMs === "none" ? [] : msSel ? [msSel] : milestones;
@@ -1196,6 +1199,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   /** A task made here, unless a refresh already shows it. */
   const addCard = (made: Task) => {
+    bring.current = made.id;
     since.own(undefined, made);
     setData((d) => d && !d.tasks.some(task => task.id === made.id) ? { ...d, tasks: [...d.tasks, made] } : d);
   };
@@ -1336,6 +1340,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const plan = record ? planUndo(tasks, columns, id, column, at, Date.now()) : null;
     const before = tasks;
     const place = () => {
+      bring.current = id;
       setData((d) => (d ? { ...d, tasks: moveLocal(d.tasks, id, column, at) } : d));
       setMilestones((ms) => adjustProgress(ms, cur, column, doneColumn));
     };
@@ -1473,6 +1478,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (liveBoardApi.current !== api) return;
     if (!back) { if (activeUndo.current === null) setUndo({ ...u, expires: Date.now() + UNDO_DELETE_MS }); return; }
     since.own(undefined, back);
+    bring.current = back.id;
     if (u.from) origins.keep(back.id, u.from);
     setData((d) => d && !d.tasks.some((t) => t.id === back.id) ? { ...d, tasks: moveLocal([...d.tasks, back], back.id, back.column, u.deleted.index) } : d);
     void load(true); // what waits on it says so again, and milestones count it
@@ -1544,6 +1550,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
     e.preventDefault();
     to.focus();
   };
+  // The browser drops the keyboard to the page, without a blur, when a card is put in another place. The card has it again as
+  // soon as it is drawn there, before the move is saved, so the next press goes on with the same card.
+  const carried = useRef<{ id: string; /** The person moved the keyboard on themself. */ left: boolean } | null>(null);
+  useEffect(() => {
+    const c = carried.current, cols = colsRef.current;
+    if (!c || c.left || !cols || cols.ownerDocument.activeElement !== cols.ownerDocument.body) return;
+    [...cols.querySelectorAll<HTMLElement>("[data-task]")].find((n) => n.dataset.task === c.id)?.focus();
+  }, [data]);
   const onKeyMove = (e: KeyboardEvent, t: Task) => {
     if (!e.altKey) { onKeyGo(e); return; }
     if (!can.write) return;
@@ -1560,11 +1574,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (!target) return;
     e.preventDefault();
     const id = t.id, origin = e.currentTarget;
+    const carry = { id, left: false };
+    carried.current = carry;
+    if (origin instanceof HTMLElement) origin.addEventListener("blur", () => { carry.left = true; }, { once: true });
     void doMove(id, target[0], target[1]).then(() => requestAnimationFrame(() => {
+      if (carried.current === carry) carried.current = null;
       if (!(origin instanceof HTMLElement) || liveBoardApi.current !== api) return;
       const doc = origin.ownerDocument, focused = doc.activeElement;
       // A reparented card can drop focus to the document, but don't take it back from a newer control.
-      if (!origin.contains(focused) && (focused !== doc.body || origin.isConnected)) return;
+      if (!origin.contains(focused) && (focused !== doc.body || (origin.isConnected && carry.left))) return;
       doc.querySelector<HTMLElement>(`[data-task="${id}"]`)?.focus();
     }));
   };
@@ -1581,9 +1599,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const scrollTop = body ? body.scrollTop : el.scrollTop;
     const cached = colMids.current;
     if (cached && cached.column === column && cached.scrollTop === scrollTop) return cached.mids;
-    const mids = [...el.querySelectorAll<HTMLElement>("[data-task]")]
-      .filter((n) => n.dataset.task !== dragRef.current)
-      .map((n) => { const r = n.getBoundingClientRect(); return r.top + r.height / 2; });
+    // The cards a long column has not drawn (drawn.ts) count where they would be.
+    const mids = [...el.querySelectorAll<HTMLElement>("[data-task], [data-gap]")]
+      .filter((n) => n.dataset.task !== dragRef.current || n.dataset.gap)
+      .flatMap((n) => { const r = n.getBoundingClientRect(), of = Number(n.dataset.gap) || 1; return Array.from({ length: of }, (_, i) => r.top + (r.height * (i + 0.5)) / of); });
     colMids.current = { column, scrollTop, mids };
     return mids;
   };
@@ -1943,7 +1962,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         <div ref={colsRef} class="tb-cols" role="list" aria-label="Board columns" data-mini-region="columns" data-mini-region-label="Board columns" onScroll={colsCue}>
           <OpenBy.Provider value={openBy}>
           {columns.map((c) => (
-            <ColumnView key={c.id} draftProbe={quickAddDraft} column={c} completed={c.id === doneColumn} older={c.id === doneColumn ? older : 0} olderOpen={olderOpen} onOlder={() => setOlderOpen((o) => !o)} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length} alsoOn={surface.alsoOn} linkedCount={linkedCount} quietDays={quiet.days} since={sinceOnly} several={several}
+            <ColumnView key={c.id} draftProbe={quickAddDraft} column={c} completed={c.id === doneColumn} bring={openId ?? bring.current} older={c.id === doneColumn ? older : 0} olderOpen={olderOpen} onOlder={() => setOlderOpen((o) => !o)} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length} alsoOn={surface.alsoOn} linkedCount={linkedCount} quietDays={quiet.days} since={sinceOnly} several={several}
               roomOffered={room.offered(c.id)} room={room.of(c.id)} roomOpen={roomColumn?.id === c.id} onRoom={(opener) => setRoomAt((r) => (r ? null : { column: c.id, opener }))}
               heads={heads} cardDefs={groupedCardDefs} people={people} msTitles={msTitles} personal={personal} requiredDefs={requiredDefs} agents={allAgents} meId={meId}
               filtered={filtering} nothingMatches={nothingMatches} today={today} selected={openId} drag={drag} dropIndex={dropAt?.column === c.id ? dropAt.index : null}
@@ -2230,7 +2249,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 }
 
 function ColumnView(p: {
-  column: Column; completed: boolean; /** Done cards from a while ago (doneFold.ts), and whether they show. */ older: number; olderOpen: boolean; onOlder: () => void; draftProbe: { current: ReadQuickAddDraft | undefined }; tasks: Task[]; total: number; filtered: boolean; /** No task on the whole board matches: said once above the columns, not in each. */ nothingMatches: boolean; today: string; selected: string | null; drag: { id: string } | null; dropIndex: number | null;
+  column: Column; completed: boolean; /** A card that has to be drawn, wherever it is in the column. */ bring: string | null; /** Done cards from a while ago (doneFold.ts), and whether they show. */ older: number; olderOpen: boolean; onOlder: () => void; draftProbe: { current: ReadQuickAddDraft | undefined }; tasks: Task[]; total: number; filtered: boolean; /** No task on the whole board matches: said once above the columns, not in each. */ nothingMatches: boolean; today: string; selected: string | null; drag: { id: string } | null; dropIndex: number | null;
   heads: Map<string, TaskGroup>; cardDefs: FieldDef[]; people: Person[]; requiredDefs: FieldDef[]; agents: string[]; meId: string; msTitles: Map<string, string>; personal: boolean;
   /** One surface (labs): "Also on: Notes, Launch canvas" for a linked card, else "". */
   alsoOn: (taskId: string) => string;
@@ -2247,26 +2266,32 @@ function ColumnView(p: {
   canWrite: boolean; allowAdd: boolean; adding: boolean; onAdd: () => void; onCloseAdd: () => void; onQuickAdd: (title: string, values: FieldValues) => Promise<boolean>;
   onOpen: (t: Task) => void; onRun: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onDragOver: (e: DragEvent) => void; onDrop: (e: DragEvent) => void; onKey: (e: KeyboardEvent, t: Task) => void;
 }) {
+  const body = useRef<HTMLDivElement>(null);
+  // A long column draws a part of itself. Its foot too while a task is added there.
+  const drawn = useDrawn(p.tasks, { scroller: body, guessPx: 92, keep: p.bring, foot: p.adding, itemOf: (el) => el.closest<HTMLElement>(".task-wrap")?.dataset.flipKey });
+  const same = useSameProps(p);
   const items: preact.ComponentChildren[] = [];
   let k = 0;
   const line = <li key="drop" class="drop-line" aria-hidden="true" />;
-  for (const t of p.tasks) {
+  const gap = <li {...drawn.gapProps} key={drawn.gapProps.key} class="col-gap" style={{ height: drawn.gapPx }} />;
+  for (const [i, t] of drawn.items.entries()) {
+    if (drawn.gap && i === drawn.head) { items.push(gap); k += drawn.gap; }
     const dragged = p.drag?.id === t.id;
     const head = p.heads.get(t.id);
     if (head) items.push(<li key={`g-${head.key}`} class="grp-h" data-flip-key={`group:${p.column.id}:${head.key}`}><h3>{head.label}</h3><span class="num">{head.tasks.length}<span class="sr-only"> {head.tasks.length === 1 ? "task" : "tasks"}</span></span></li>);
     if (!dragged) { if (p.dropIndex === k) items.push(line); k++; }
-    items.push(<Card key={t.id} task={t} completed={p.completed} alsoOn={p.alsoOn(t.id)} linked={p.linkedCount(t.id)} quietDays={p.quietDays.get(t.id)} since={p.since?.get(t.id)} several={p.several} cardDefs={p.cardDefs} people={p.people} today={p.today} milestone={t.milestoneId ? p.msTitles.get(t.milestoneId) ?? null : null} personal={p.personal} selected={p.selected === t.id} dragging={dragged} canWrite={p.canWrite} onOpen={p.onOpen} onRun={p.onRun} onDragStart={p.onDragStart} onDragEnd={p.onDragEnd} onKey={p.onKey} />);
+    items.push(same(t.id, () => <Card key={t.id} task={t} completed={p.completed} alsoOn={p.alsoOn(t.id)} linked={p.linkedCount(t.id)} quietDays={p.quietDays.get(t.id)} since={p.since?.get(t.id)} several={p.several} cardDefs={p.cardDefs} people={p.people} today={p.today} milestone={t.milestoneId ? p.msTitles.get(t.milestoneId) ?? null : null} personal={p.personal} selected={p.selected === t.id} dragging={dragged} canWrite={p.canWrite} onOpen={p.onOpen} onRun={p.onRun} onDragStart={p.onDragStart} onDragEnd={p.onDragEnd} onKey={p.onKey} />));
   }
   if (p.dropIndex !== null && p.dropIndex >= k) items.push(line);
+  if (drawn.gap && !drawn.foot) items.push(gap);
   // Cards hidden past the top or bottom of a full column fade at that edge (CSS), instead of being sliced through a line of text.
-  const body = useRef<HTMLDivElement>(null);
   const cue = useCallback(() => {
     const el = body.current;
     if (!el) return;
     el.toggleAttribute("data-more-up", el.scrollTop > 1);
     el.toggleAttribute("data-more-down", el.scrollTop + el.clientHeight < el.scrollHeight - 1);
   }, []);
-  useEffect(cue, [p.tasks, p.adding, cue]);
+  useEffect(cue, [p.tasks, p.adding, drawn.head, cue]);
   useEffect(() => {
     const el = body.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -2283,7 +2308,7 @@ function ColumnView(p: {
         {p.roomOffered ? <RoomCount name={p.column.name} count={p.total} shown={p.filtered ? p.tasks.length : p.total} room={p.room} open={p.roomOpen} onOpen={p.onRoom} />
           : (p.total > 0 || p.filtered) && <span class="col-count num">{p.filtered && p.total !== p.tasks.length ? `${p.tasks.length} of ${p.total}` : <RollingNumber value={p.total} />}</span>}
       </div>
-      <div class="col-body" ref={body} onScroll={cue}>
+      <div class="col-body" ref={body} onScroll={cue} onFocusCapture={drawn.onFocus}>
         {p.older > 0 && <button type="button" class="col-older" data-flip-key={`older:${p.column.id}`} aria-expanded={p.olderOpen} onClick={p.onOlder}>
           <Icon name={p.olderOpen ? "down" : "right"} size={12} /> {olderLabel(p.older, p.olderOpen)}
         </button>}
