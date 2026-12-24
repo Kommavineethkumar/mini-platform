@@ -20,6 +20,7 @@ import { LiveTiles, SoonTiles, TemplateDeck, useWelcomeLab, WelcomeHero } from "
 import { freshRows, insideRows, placedCards, soonRows, templateTitle, type Template, type TemplateSeed } from "./welcome";
 import { KudosWallButton } from "./KudosWall";
 import { useKudosSwitch } from "./KudosLayer";
+import { ProfileButton, ProfileSheet, useProfileLab } from "./ProfileSheet";
 
 /** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
  *  for anything else, so an unknown cause shows only the first sentence. Never a code or the technical message. */
@@ -260,6 +261,9 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
   const [title, setTitle] = useState("");
   const marks = useMarksLab();
   const welcome = useWelcomeLab();
+  // Your Creative profile (Labs; ProfileSheet.tsx): the avatar on the bar opens it.
+  const profileOn = useProfileLab();
+  const [profileOpen, setProfileOpen] = useState(false);
   const [kind, setKind] = useState<Kind>(rememberedKind);
   const chooseKind = (k: Kind) => { setKind(k); rememberKind(k); };
   const pending = useRef<{ room: Room<SessionInfo>; releaseFocus(): void }>();
@@ -612,8 +616,13 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         <span class="grow" />
         {room && kudosOn && <KudosWallButton me={room.scope.self ?? ME} sessions={everySession} now={now} onOpen={onOpen} />}
         {room && <CollabStatusPill scope={room.scope} peers={rs.peers} status={rs.status} compact />}
+        {profileOn && room && <ProfileButton me={room.scope.self ?? ME} onClick={() => setProfileOpen(true)} />}
         <IconButton icon="keyboard" label={SHORTCUTS_TITLE} haspopup="dialog" onClick={openKeys} />
       </header>
+      {profileOn && profileOpen && room && (
+        <ProfileSheet list={rs.entries} person={room.scope.self ?? ME} me={room.scope.self ?? ME} scopeKey={room.scope.key} now={now}
+          onOpen={(o) => { setProfileOpen(false); onOpen(o); }} onClose={() => setProfileOpen(false)} />
+      )}
       {keysOpen && <KeyboardSheet groups={HOME_SHORTCUTS} readonly={rs.readOnly} onClose={() => setKeysOpen(false)} />}
 
       {/* One message at a time, the most pressing first. */}
