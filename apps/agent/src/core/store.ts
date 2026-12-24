@@ -567,6 +567,12 @@ const cutValue = (v: unknown): unknown => {
   return s === undefined || s.length <= CUT_TEXT * 2 ? v : { _truncated: true, preview: s.slice(0, CUT_TEXT) };
 };
 
+/** A step's answer with its long parts cut. The way back that an app named in it stays usable (core/replay-inverse.ts). */
+const cutOutput = (v: unknown): unknown => {
+  if (!v || typeof v !== "object" || Array.isArray(v) || !("undo" in v) || (JSON.stringify(v.undo)?.length ?? 0) > CUT_TEXT * 5) return cutValue(v);
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === "undo" ? x : cutValue(x)]));
+};
+
 /**
  * The copy of a run that goes to storage. A job of many steps gives up detail oldest first, down to
  * `MAX_CONVERSATION_BYTES`: the files' text around a change, then what a step returned, then the change itself and what
@@ -579,7 +585,7 @@ export function storableRun(r: Run): Run {
   const steps = r.steps.slice();
   const passes: ((s: Step) => Step)[] = [
     (s) => { if (!s.diff?.beforeText && !s.diff?.afterText) return s; const { beforeText: _b, afterText: _a, ...diff } = s.diff; return { ...s, diff }; },
-    (s) => (s.output === undefined ? s : { ...s, output: cutValue(s.output) }),
+    (s) => (s.output === undefined ? s : { ...s, output: cutOutput(s.output) }),
     (s) => (s.diff && s.diff.unified.length > CUT_TEXT * 2 ? { ...s, diff: { ...s.diff, unified: s.diff.unified.slice(0, CUT_TEXT), complete: false } } : s),
     (s) => (s.input === undefined ? s : { ...s, input: cutValue(s.input) }),
   ];

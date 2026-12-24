@@ -14,7 +14,7 @@ import { loadFileAgents, fileAgentsBlock } from "./file-agents";
 import { MAIL_REPLIES_PER_HOUR, MAIL_REPLY_MAX_HOPS, getBotMail, isHopLimit, mailReplyAllowed, mailSendPolicy, noteMailRefused, noteMailReply, parseMailSend } from "./mail";
 import { prepareToolCall, virtualActionId } from "./gate";
 import { boundedHook, StopHookRetries } from "./hooks";
-import { AUTO_COMPACT_AT, AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, cutWithin, editKept, foldInside, estimateTokens, keptLines, shouldCompact, shrinkToolResults, type BreakdownParts } from "./compact";
+import { AUTO_COMPACT_AT, AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, cutWithin, editKept, foldInside, estimateTokens, keptLines, RESULTS_HEAD, shouldCompact, shrinkToolResults, type BreakdownParts } from "./compact";
 import { botStateKey as stateKeyForConversation, botMemoryKey, flattenBotMemory, formatBotMemoryPrompt, readBotMemoryDoc } from "./bot-state";
 import { anySignal } from "./control";
 import { assertReviewedEdit, ReviewedEditRejected, type ReviewedEdit } from "./reviewed-edit";
@@ -1187,6 +1187,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     appendUser(conv.history, tagMessage(run.comparing ? withRules(said, compareRules(run.comparing)) : said, roomOfContext(run.context)));
   }
   const turnMessage = input.resume ? undefined : conv.history[conv.history.length - 1];
+  /** What this run answers, for compaction: Mini's own notes to the run must not pass for it. A resumed run looks for it. */
+  const turnStart = turnMessage ?? askedIn(conv.history, run.prompt);
   if ((!conv.title || conv.title === "New chat") && !conv.titleSet) conv.title = titleFrom(input.text);
   conv.updatedAt = startedAt;
   conv.lastRunId = runId;
@@ -1839,7 +1841,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     return [...answers, back].filter(Boolean).join("\n\n") || undefined;
   };
   const cacheKey = /^[A-Za-z0-9_.:-]{1,64}$/.test(conv.id) ? conv.id : undefined;
-  let compactions = 0;
+  let compactions = 0, overflows = 0;
   let shrinkThresholdActive = false;
   let lastUsage: Usage | undefined;
 
@@ -3813,7 +3815,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const files = [...new Set([...(run.files ?? []).map((f) => f.path ?? f.title ?? f.id ?? ""), ...recorder.list.map((f) => f.path ?? f.title ?? f.id ?? "")].filter(Boolean))];
       // The summary is written by the model the run uses now (after an escalation or a fallback, not the one it began with).
       await eventHook("PreCompact", { reason, conversationId: conv!.id });
-      const r = await compactConversation(pricedPlatform, conv!, { provider: activeProvider, model: activeModel, window: windowNow(), overhead, focus, auto: true, reason, keep: old?.keep, ...(within ? { within, byMark, said: run.segments.flatMap((s) => (s.type === "steer" ? [s.text] : [])) } : {}), ...(tunes && conv!.tune?.own?.length ? { own: conv!.tune.own } : {}), hooks: opts.hooks, files, parts: breakdownParts(), signal, now: now(), newId });
+      const r = await compactConversation(pricedPlatform, conv!, { provider: activeProvider, model: activeModel, window: windowNow(), overhead, focus, auto: true, reason, keep: old?.keep, turn: turnStart, ...(within ? { within, byMark, said: run.segments.flatMap((s) => (s.type === "steer" ? [s.text] : [])) } : {}), ...(tunes && conv!.tune?.own?.length ? { own: conv!.tune.own } : {}), hooks: opts.hooks, files, parts: breakdownParts(), signal, now: now(), newId });
       changed = !!r;
       if (r) noteKept();
       mStep.status = "ok";
@@ -4095,7 +4097,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const own = a.keep.of === run.tune?.kept?.of ? editKept(conv!.history, a.keep, conv!.tune?.own) : undefined;
         if (own) { conv!.tune = { ...conv!.tune, own }; noteKept(); } else late.push(a.id);
       } else if (a.compact) {
-        if (!opts.contextWindow || !compactable(conv!.history, undefined, true)) { late.push(a.id); continue; }
+        if (!opts.contextWindow || !compactable(conv!.history, undefined, true, turnStart)) { late.push(a.id); continue; }
         // The board hears of it once it is done: until then it is under way.
         tune().doing = [a.id];
         const done = await compactNow(undefined, "manual", true), failed = run.steps.filter((s) => s.action === "compact").at(-1)?.status === "error";
@@ -4124,25 +4126,32 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
   /** After each reply, the last one of the run too: a short chat may never get to a second. */
   const settleFloor = () => {
+    // The provider's own count, not Mini's estimate: for some languages that is a third of it.
+    if (ownSettle !== undefined && modelCalls() > ownSettle) {
+      ownSettle = undefined;
+      ownFloor = contextUsed(estimateTokens(conv!.history) + overhead, lastUsage);
+    }
     if (settleAfter === undefined || modelCalls() <= settleAfter) return;
     settleAfter = undefined;
     setFloor(contextUsed(estimateTokens(conv!.history) + overhead, lastUsage));
   };
   /** How full the window was after the last compaction at Mini's own mark. */
-  let ownFloor: number | undefined;
+  let ownFloor: number | undefined, ownSettle: number | undefined;
   /** Whether it is time to compact: at the person's mark, inside a long turn too, or at Mini's own. */
   const compactDue = (): boolean => {
     const mark = tunes && markCompactions < MAX_MARK_COMPACTIONS ? conv!.tune?.compactAt : undefined, used = contextUsed(estimateTokens(conv!.history) + overhead, lastUsage);
     if (mark === undefined) {
       const window = windowNow();
-      if (compactions >= MAX_AUTO_COMPACTIONS || opts.autoCompact === false || !shouldCompact(used, window, AUTO_COMPACT_AT) || !compactable(conv!.history, undefined, true)) return false;
-      return ownFloor === undefined || used < ownFloor || used - ownFloor >= (window ?? 0) * COMPACT_GROWTH;
+      if (ownSettle !== undefined) return false;
+      if (ownFloor !== undefined && used < ownFloor) ownFloor = used;
+      if (compactions >= MAX_AUTO_COMPACTIONS || opts.autoCompact === false || !shouldCompact(used, window, AUTO_COMPACT_AT) || !compactable(conv!.history, undefined, true, turnStart)) return false;
+      return ownFloor === undefined || used - ownFloor >= (window ?? 0) * COMPACT_GROWTH;
     }
     if (settleAfter !== undefined) return false;
     // Smaller than it was, by the provider's own count: something else made room since.
     if (lastUsage && used < (conv!.tune?.floor ?? 0)) setFloor(used);
     const floor = conv!.tune?.floor;
-    return compactable(conv!.history, undefined, true) && shouldCompact(used, opts.contextWindow, mark / 100) && (floor === undefined || used - floor >= opts.contextWindow! * 0.1);
+    return compactable(conv!.history, undefined, true, turnStart) && shouldCompact(used, opts.contextWindow, mark / 100) && (floor === undefined || used - floor >= opts.contextWindow! * 0.1);
   };
   noteKept();
 
@@ -4160,13 +4169,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     let compacted = false;
     if (decision.retry && decision.compactFirst) {
       // Only worth it when something is over: older turns, or enough of the one under way.
-      if ((cutIndex(conv!.history) !== undefined || cutWithin(conv!.history) !== undefined) && compactions < MAX_AUTO_COMPACTIONS) {
-        compactions++;
+      if ((cutIndex(conv!.history, turnStart) !== undefined || cutWithin(conv!.history, undefined, turnStart) !== undefined) && overflows < MAX_AUTO_COMPACTIONS) {
+        overflows++;
         // The provider's word beats the list, and is all there is when the list has none: from here on Mini makes room in time.
         foundWindow = Math.min(windowNow() ?? Number.POSITIVE_INFINITY, contextUsed(estimateTokens(conv!.history) + overhead, lastUsage));
         lastUsage = undefined;
-        compacted = await compactNow(undefined, "overflow", foldInside(conv!.history), false);
-        ownFloor = estimateTokens(conv!.history) + overhead;
+        compacted = await compactNow(undefined, "overflow", foldInside(conv!.history, undefined, turnStart), false);
+        ownSettle = modelCalls();
         if (compacted) remedy = "retry";
       }
     } else if (decision.retry) {
@@ -4332,10 +4341,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (compactDue()) {
         const mine = tunes && conv.tune?.compactAt !== undefined && markCompactions < MAX_MARK_COMPACTIONS;
         if (mine) markCompactions++; else compactions++;
+        // How many real tokens one estimated token is, so that the room left is counted in the same measure as the window.
+        const estimate = estimateTokens(conv.history) + overhead, dense = contextUsed(estimate, lastUsage) / Math.max(1, estimate);
         lastUsage = undefined;
-        await compactNow(undefined, "threshold", mine || foldInside(conv.history, (window ?? 0) * COMPACT_TO - overhead), mine);
+        await compactNow(undefined, "threshold", mine || foldInside(conv.history, ((window ?? 0) * COMPACT_TO) / dense - overhead, turnStart), mine);
         if (mine) settleAfter = modelCalls();
-        else ownFloor = estimateTokens(conv.history) + overhead;
+        else ownSettle = modelCalls();
       }
       measure();
       await noteMoment();
@@ -5031,14 +5042,27 @@ function structuredCopy<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
 }
 
+/** The person's message that a resumed run goes on with: the last one that says what the run was started with. */
+function askedIn(history: readonly ModelMessage[], prompt: string): ModelMessage | undefined {
+  const words = prompt.trim();
+  const says = (t: string) => t.trimStart().startsWith(words) || t.trimEnd().endsWith(words);
+  for (let i = history.length - 1; words && i >= 0; i--) {
+    const m = history[i]!;
+    if (m.role === "user" && (typeof m.content === "string" ? says(m.content) : m.content.some((b) => b.type === "text" && says(b.text)))) return m;
+  }
+  return undefined;
+}
+
 /** `out:` refs a history showed the model (in shortened tool results), so `read_output` can read them back. */
 function outputRefsIn(history: readonly ModelMessage[]): string[] {
   const refs = new Set<string>();
   for (const m of history) {
     if (typeof m.content === "string") continue;
     for (const b of m.content) {
-      if (b.type !== "tool_result") continue;
-      const text = typeof b.content === "string" ? b.content : b.content.map((x) => (x.type === "text" ? x.text : "")).join("\n");
+      // A compaction lists what earlier steps returned and where it is kept (core/compact.ts).
+      const listed = b.type === "text" && b.text.startsWith(RESULTS_HEAD) ? b.text : undefined;
+      if (listed === undefined && b.type !== "tool_result") continue;
+      const text = listed ?? (b.type !== "tool_result" ? "" : typeof b.content === "string" ? b.content : b.content.map((x) => (x.type === "text" ? x.text : "")).join("\n"));
       for (const ref of text.match(OUTPUT_REF) ?? []) refs.add(ref);
     }
   }
