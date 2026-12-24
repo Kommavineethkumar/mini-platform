@@ -9,7 +9,8 @@ describe("manifest and worker agree", () => {
     expect(Object.keys(worker).sort()).toEqual(declared);
   });
   it("declares its capabilities and the right side effects", () => {
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["shell.views", "model", "storage.kv", "storage.docs", "shell.sidebar", "actions.invoke"]);
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["shell.views", "model", "storage.kv", "storage.docs", "shell.sidebar", "collab.messages", "actions.invoke"]);
+    // The team's messages: only to tell a teammate named in a comment (comment-notices.ui.test.tsx).
     // Other apps' actions: the three `kept.items` reads (developer/kept-items.md), and, by exact id, running a recipe or
     // notebook note in its engine app, which only the view's Run and Stop buttons call (runs.worker.test.ts), adding a note's to-dos to Board (boardSend.test.ts), publishing a note as a page (orgPage.test.ts),
     // keeping and reading a note's pictures with Files (pictures.ui.test.tsx), and asking which Board tasks a note is on (onTasks.ui.test.tsx).
