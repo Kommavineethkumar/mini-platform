@@ -24,7 +24,7 @@ const LOOK = 366; // days either way for a repeating event's next or last time
 const ID = /^(me:)?([^@\s]{1,120})(?:@(\d{4}-\d{2}-\d{2}))?$/;
 
 /** The time of the event that is meant: the day named, or the one that is on or comes next, or else the last one. */
-function occurrenceOf(s: Stored, day: string | undefined, now: number): Occurrence | undefined {
+export function occurrenceOf(s: Stored, day: string | undefined, now: number): Occurrence | undefined {
   if ((s.value.repeat ?? "none") === "none") return expandEvents([s], { start: s.value.start, end: s.value.end })[0];
   const named = day ? dayFromKey(day) : null;
   if (named !== null) return expandEvents([s], { start: named, end: addDays(named, 1) }).find((o) => o.day === day);
@@ -61,19 +61,19 @@ export const keyOf = (s: Stored, at: Occurrence, onlyMe: ReadonlySet<Stored>): s
 /** The event an id names, as far as the one who asks may see it. `last`: without a day, the time that ended latest and not the next one. */
 export function findEvent(stored: readonly Stored[], asked: unknown, now: number, o: MaySee, last = false): FoundEvent {
   const m = ID.exec(typeof asked === "string" ? asked.trim() : "");
-  if (!m) throw new Error('"id" must be an event\'s id from schedule.events.list.v1.');
+  if (!m) throw Object.assign(new Error('"id" must be an event\'s id from schedule.events.list.v1.'), { code: "invalid_input" });
   const [, mine, id, day] = m;
   const can = stored.filter((s) => s.id === id && (!mine || s.private) && (!s.private || o.includePrivate));
   const s = can.find((x) => o.onlyMe.has(x) === !!mine) ?? can[0];
   const at = s && ((last && !day && (s.value.repeat ?? "none") !== "none" ? expandEvents([s], { start: addDays(startOfDay(now), -LOOK), end: now }).filter((x) => x.value.end <= now).at(-1) : undefined) ?? occurrenceOf(s, day, now));
-  if (!s || !at) throw new Error(NO_EVENT);
+  if (!s || !at) throw Object.assign(new Error(NO_EVENT), { code: "not_found" });
   return { s, at, key: keyOf(s, at, o.onlyMe) };
 }
 
 export function oneEvent(stored: readonly Stored[], input: EventAsk | undefined, now: number, o: MaySee): OneEvent {
   const { s, at, key } = findEvent(stored, input?.id, now, o);
   const before = input?.before;
-  if (before !== undefined && !Object.hasOwn(BEFORE, before)) throw new Error(`"before" must be one of: ${Object.keys(BEFORE).join(", ")}.`);
+  if (before !== undefined && !Object.hasOwn(BEFORE, before)) throw Object.assign(new Error(`"before" must be one of: ${Object.keys(BEFORE).join(", ")}.`), { code: "invalid_input" });
   const e = at.value;
   const people = [...new Set([e.host, ...e.attendees].filter((p) => !o.me.includes(p.id)).map((p) => clean(p.name, 64)).filter(Boolean))];
   // Alone on it, the host is the person: nobody else is named.

@@ -122,6 +122,7 @@ export type NotesActions = {
   "notes.revisions.list.v1": { input: { id: string }; output: { revisions: RevisionView[] } };
   "notes.revisions.restore.v1": { input: { id: string; revisionId: string; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
   "notes.about.v1": { input: import("./about/match").AboutInput | undefined; output: import("./about/match").AboutAnswer };
+  "notes.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: import("@mini/sdk/linked").LinkedItem[] } };
   "notes.page.links.v1": { input: Record<string, never> | undefined; output: import("@mini/sdk/page-links").PageLinks };
   "notes.export.v1": { input: { id: string; format?: import("./portable").ExportFormat }; output: import("./portable").ExportedFile };
   "notes.backup.v1": { input: import("./backup").BackupInput | undefined; output: import("./backup").BackupAnswer };
@@ -629,23 +630,23 @@ export function newId(now = Date.now(), rnd = Math.random): string {
 
 /** Validation helpers: throw plain Errors with messages a person (or an agent) can act on. */
 export function requireText(v: unknown): string {
-  if (typeof v !== "string") throw new Error('"text" must be a string');
-  if (v.length > MAX_TEXT) throw new Error(`"text" is too long (max ${MAX_TEXT} characters)`);
+  if (typeof v !== "string") throw Object.assign(new Error('"text" must be a string'), { code: "invalid_input" });
+  if (v.length > MAX_TEXT) throw Object.assign(new Error(`"text" is too long (max ${MAX_TEXT} characters)`), { code: "invalid_input" });
   return v;
 }
 export function requireId(v: unknown): string {
-  if (typeof v !== "string" || !/^n_[a-z0-9]+$/.test(v)) throw new Error('"id" must be a note id like "n_abc123"');
+  if (typeof v !== "string" || !/^n_[a-z0-9]+$/.test(v)) throw Object.assign(new Error('"id" must be a note id like "n_abc123"'), { code: "invalid_input" });
   return v;
 }
 /** A `kind` an action was given: undefined when left out, else one of `NOTE_KINDS`. */
 export function optionalKind(v: unknown): NoteKind | undefined {
   if (v === undefined || v === null) return undefined;
-  if (!isKind(v)) throw new Error(`"kind" must be one of: ${NOTE_KINDS.join(", ")}`);
+  if (!isKind(v)) throw Object.assign(new Error(`"kind" must be one of: ${NOTE_KINDS.join(", ")}`), { code: "invalid_input" });
   return v;
 }
 export function clampLimit(v: unknown, def: number, max: number): number {
   if (v === undefined || v === null) return def;
-  if (typeof v !== "number" || !Number.isFinite(v) || v < 1) throw new Error('"limit" must be a positive number');
+  if (typeof v !== "number" || !Number.isFinite(v) || v < 1) throw Object.assign(new Error('"limit" must be a positive number'), { code: "invalid_input" });
   return Math.min(max, Math.floor(v));
 }
 
@@ -907,7 +908,7 @@ export function revisionTimeline(revs: (Revision & { who?: string })[], current:
 }
 
 export function requireRevisionId(v: unknown): string {
-  if (typeof v !== "string" || !/^r_[a-z0-9]+$/.test(v)) throw new Error('"revisionId" must be a revision id like "r_abc123" from notes.revisions.list.v1');
+  if (typeof v !== "string" || !/^r_[a-z0-9]+$/.test(v)) throw Object.assign(new Error('"revisionId" must be a revision id like "r_abc123" from notes.revisions.list.v1'), { code: "invalid_input" });
   return v;
 }
 

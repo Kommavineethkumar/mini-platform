@@ -68,7 +68,7 @@ Kept on this device, per workspace (`browser.watchOffers`): when Mini last asked
 | `watchOfferNow.ts` | The offer on show, for Main, without the rest |
 | `ui/WatchOffer.tsx` | The line (the kit's `OfferLine`) |
 
-`watchOfferLink.ts` is the only file that knows the page watcher. It calls `browser.watch.list.v1`, `create` and `remove`, and hands the watcher over once per view with `offerWatches({ on, has, start })`. The switch to bring the offers back belongs beside the person's list of watches: `watchOffersOn` and `setWatchOffersOn`.
+`watchOfferLink.ts` is the only file that knows the page watcher. It calls `browser.watch.list.v1`, `create` and `remove`, and hands the watcher over once per view with `offerWatches({ on, has, start })`. The switch to bring the offers back is in the menu of Watched pages, **Offer to watch pages** (`ui/WatchedPages.tsx`): `watchOffersOn` and `setWatchOffersOn`.
 
 ## What it can't do yet
 
