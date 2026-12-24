@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // BLD-10: a build the Builder sends goes through Mini's own install review, for you alone. The review says "Local build · just
-// you" and the end says "Installed locally · Not signed", installed on this computer only, with Library › Publish to share it.
+// you" and the end says "Installed locally · Not signed", installed on this computer only, with Share in Builder to give it to others.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -37,14 +37,14 @@ it("installs for you alone, with the local-build review and the not-signed note"
   expect(document.querySelector("[data-testid=install-local]")?.textContent).toContain("Installed locally");
   expect(text()).toContain("Not signed");
   expect(text()).toContain("Installed on this computer only. Not signed, not shared.");
-  expect(text()).toContain("Library › Publish");
+  expect(text()).toContain("press Share in Builder");
   expect(done).not.toHaveBeenCalled();
   await press("Done");
   expect(done).toHaveBeenCalledTimes(1);
 });
 
-it("a package from anywhere else keeps the scope question", () => {
-  act(() => render(h(InstallFlow, { target: { source: { kind: "bytes", base64: "AA==" }, name: "Focus timer" }, tree: undefined, onDone: () => {}, onClose: () => {}, toast: () => {} }), root));
+it("an app from the catalogue keeps the scope question", () => {
+  act(() => render(h(InstallFlow, { target: { source: { kind: "catalog", packageId: "com.acme.focus" }, name: "Focus timer" }, tree: undefined, onDone: () => {}, onClose: () => {}, toast: () => {} }), root));
   expect(text()).toContain("Who is this for?");
   expect(text()).not.toContain("Local build");
 });

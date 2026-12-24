@@ -6,6 +6,7 @@ import { confirmDlg, incomingReviewId, moveDialogFor, newWorkspaceOpen, paletteO
 import { updateReview } from "../state/updates";
 import { recipeLaunchId, recipeSaveOpen } from "../state/savedLayouts";
 import { menubarCustomizeOpen } from "../state/glanceBoot";
+import { appReview } from "../state/inbox";
 import { switchSheet } from "../state/islandSwitch";
 import { launcherOpen } from "../state/launcher";
 import { stainKeptAsk } from "../state/stainKeptAsk";
@@ -50,6 +51,7 @@ const KitMount = lazyComponent(() => import("./KitDialogs").then((m) => m.KitMou
 const JoinAppsMount = lazyComponent(() => import("../pages/common/JoinApps").then((m) => m.JoinAppsMount));
 // The sidebar's workspace menu: rename or remove the open workspace, with the dialogs Settings › Workspaces has.
 const WorkspaceEditDialog = lazyComponent(() => import("../pages/settings/Workspaces").then((m) => m.WorkspaceEditDialog));
+const AppReview = lazyComponent(() => import("./AppReview").then((m) => m.AppReview));
 const BuilderDialog = lazyComponent(() => import("./BuilderDialog").then((m) => m.BuilderDialog));
 const MenubarCustomize = lazyComponent(() => import("./MenubarCustomize").then((m) => m.MenubarCustomize));
 const SwitchSheet = lazyComponent(() => import("./voice/SwitchSheet").then((m) => m.SwitchSheet));
@@ -106,6 +108,7 @@ export function Overlays() {
       {confirmDlg.value && <ConfirmDialog />}
       <RoomAskCardMount />
       <BuilderDialog />
+      {appReview.value && <AppReview />}
       <QuickStyleMount />
       <PastedHandMount />
       <PastedPerformMount />

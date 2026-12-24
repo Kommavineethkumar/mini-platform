@@ -2,7 +2,7 @@
 // AK15: "Build one" opens the Builder app when it is installed and on; the stand-in dialog only when it is not.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apps, layout } from "./store";
-import { BUILDER_APP, builderInstalled, builderRequest, canNameApp, closeBuilder, nameAppInBuilder, openBuilder, type BuilderPrefill } from "./builderHook";
+import { BUILDER_APP, builderInstalled, builderRequest, builderShareRequest, canNameApp, closeBuilder, nameAppInBuilder, openBuilder, type BuilderPrefill } from "./builderHook";
 
 const app = (id: string, enabled = true) => ({ id, enabled, scope: { kind: "local" }, manifest: { name: "Builder", category: "developer", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: "Builder", slots: ["pane"] }] } }) as never;
 const PREFILL: BuilderPrefill = { app: "dev.mini.notes", appName: "Notes", action: "notes.search.v1", actionTitle: "Search notes", from: "suggestion" };
@@ -80,5 +80,30 @@ describe("name and icon", () => {
     apps.value = [app(BUILDER_APP)];
     expect(nameAppInBuilder("com.acme.x-b836bf")).toBe(true);
     expect(layout.value.items.find((i) => i.appId === BUILDER_APP)?.params).toEqual({ nameApp: "com.acme.x-b836bf" });
+  });
+});
+
+describe("an app handed over to be shared", () => {
+  const pkg = { type: "mini.builder.share", appId: "com.asha.lunch", version: "1.0.2", name: "Team lunch", base64: "UEsDBA==" };
+  const frameOf = (appId: string) => {
+    layout.value = { mode: 1, items: [{ id: "it_1", appId, viewId: "main" } as never] };
+    const frame = document.createElement("iframe"); frame.dataset.item = "it_1"; document.body.appendChild(frame);
+    return frame;
+  };
+  const post = (data: unknown, source: unknown) => window.dispatchEvent(new MessageEvent("message", { data, source: source as Window }));
+  afterEach(() => { builderShareRequest.value = null; document.body.innerHTML = ""; });
+  it("is taken from Builder's own frame", () => {
+    apps.value = [app(BUILDER_APP)];
+    post(pkg, frameOf(BUILDER_APP).contentWindow);
+    expect(builderShareRequest.value).toEqual({ appId: "com.asha.lunch", version: "1.0.2", name: "Team lunch", base64: "UEsDBA==", records: false });
+  });
+  it("is not taken from another app, from nowhere, or with fields that are not what they say", () => {
+    apps.value = [app(BUILDER_APP), app("com.other.app")];
+    post(pkg, frameOf("com.other.app").contentWindow);
+    post(pkg, null);
+    document.body.innerHTML = "";
+    const own = frameOf(BUILDER_APP).contentWindow;
+    for (const bad of [{ appId: "../x" }, { version: "1" }, { base64: 3 }, { appId: undefined }]) post({ ...pkg, ...bad }, own);
+    expect(builderShareRequest.value).toBeNull();
   });
 });

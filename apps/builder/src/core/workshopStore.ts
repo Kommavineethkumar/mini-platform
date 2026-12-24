@@ -537,30 +537,3 @@ export async function openWorkshop(o: OpenOptions): Promise<WorkshopStore> {
   if (ctx && o.request) return new PortalWorkshopStore(o.request, ctx, me, { fixtures: o.fixtures });
   return LocalWorkshopStore.open({ kv: o.kv, me, key: `workshop.v1.${s?.key ?? "personal"}` });
 }
-
-/** Publish › share with the organisation (build plan §2, phase U7): what the Publish menu needs to send a frozen draft. */
-export interface OrgShare {
-  /** The project's name, as the shell shows it. Null when it is not known: the row then says "Share with your team". */
-  project: string | null;
-  /** A maintainer publishes (the portal lists it at once); a member sends it for review. */
-  role: Exclude<WorkshopRole, "viewer">;
-  /** The person freezing the draft. */
-  author: string;
-  submit(frozen: FrozenDraft): Promise<SubmissionRow>;
-}
-
-/**
- * Sharing for this scope, or null where there is nothing to share with: outside an organisation project, without a host
- * connection, or as a viewer (the portal refuses their submissions). The project name comes from the scope's label, which the
- * shell fills from its contexts tree: `GET /api/v1/contexts` itself is for the shell and the command line, not apps.
- */
-export function orgShareOf(scope: ScopeLike | null | undefined, request: HostRequest | null | undefined, open: () => Promise<WorkshopStore>): OrgShare | null {
-  const me = meOf(scope);
-  if (!portalContextOf(scope) || !request || me.role === "viewer") return null;
-  return {
-    project: scope?.label?.project?.trim() || null,
-    role: me.role,
-    author: me.id,
-    submit: async (frozen) => (await open()).submit(frozen),
-  };
-}

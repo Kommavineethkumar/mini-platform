@@ -175,3 +175,99 @@ describe("Working screen header", () => {
     expect(appName()?.textContent?.trim()).toBe(before);
   });
 });
+
+describe("More menu", () => {
+  it("for an app draft outside a project, leaves out the reviews, page-editing and bot rows", async () => {
+    await mount({ loadWorkshop: async () => ({ subscribe: () => () => {} }) as unknown as WorkshopStore });
+    await openMore();
+    expect(control("More")?.getAttribute("aria-expanded")).toBe("true");
+    const rows = menuRows();
+    expect(rows).not.toContain("Project reviews");
+    expect(rows).not.toContain("Edit the page");
+    expect(rows).not.toContain("Try the bot");
+    expect(rows).toEqual(["About this app", "Keyboard shortcuts", "Code", "Export the project"]);
+  });
+
+  it("puts the developer rows under a \"For developers\" separator", async () => {
+    await mount();
+    await openMore();
+    const dev = menu()?.querySelector<HTMLElement>('[role="group"][aria-label="For developers"]');
+    expect(dev?.textContent).toContain("For developers");
+    expect([...(dev?.querySelectorAll('[role="menuitem"]') ?? [])].map((b) => b.textContent?.trim())).toEqual(["Code", "Export the project"]);
+    expect(dev?.previousElementSibling?.getAttribute("role")).toBe("separator");
+  });
+
+  it("never has more than ten rows, and shows the team, page and bot rows when they apply", () => {
+    const all = moreRows({ visual: true, bot: true, org: true });
+    expect(all.length).toBeLessThanOrEqual(10);
+    expect(all.map((r) => r.label)).toEqual(expect.arrayContaining(["Project reviews", "Edit the page", "Try the bot"]));
+    expect(moreRows({ visual: false, bot: false, org: false })).toHaveLength(6);
+  });
+
+  it("the studio's panes an app no longer lists in More are one press away from Code", async () => {
+    await mount();
+    await openMore();
+    await pickRow("Code");
+    await settle();
+    const side = [...root.querySelectorAll(".bd-side button")].map((b) => b.textContent ?? "");
+    for (const pane of ["Widget", "Readiness", "Problems", "Ship"]) expect(side.some((t) => t.includes(pane)), pane).toBe(true);
+  });
+
+  const paneRows: [string, string][] = [
+    ["Code", "Code"],
+    ["Export the project", "Ship"],
+  ];
+  it.each(paneRows)("%s opens its pane, marked current, and Back to chat returns", async (row, pane) => {
+    await mount();
+    await openMore();
+    await pickRow(row);
+    await settle();
+    expect(menu()).toBeNull();
+    expect(head()).toBeNull();
+    const current = root.querySelector('.bd-side [aria-current="page"]');
+    expect(current?.textContent).toContain(pane);
+    expect(root.querySelectorAll('.bd-side [aria-current="page"]')).toHaveLength(1);
+    await act(async () => { [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Back to chat")?.click(); });
+    expect(head()).toBeTruthy();
+  });
+
+  it("Project reviews opens the Workshop pane in an organisation project, and is not offered anywhere else", async () => {
+    const store = { subscribe: () => () => {} } as unknown as WorkshopStore;
+    await mount({ loadWorkshop: async () => store, inProject: true });
+    await openMore();
+    expect(menuRows()).toContain("Project reviews");
+    await pickRow("Project reviews");
+    await settle();
+    expect(root.querySelector('.bd-side [aria-current="page"]')?.textContent).toContain("Workshop");
+  });
+
+  it("opens on Start with No-code enabled, and Apps comes back to it", async () => {
+    await mount({ settings: () => ({ labsNoCode: true }) });
+    expect(root.querySelector(".bd-start")).toBeTruthy();
+    expect(head()).toBeNull();
+    const resume = root.querySelector<HTMLButtonElement>(".bd-start-continue");
+    expect(resume?.textContent).toContain("Tally");
+    await act(async () => { resume!.click(); });
+    expect(appName()?.textContent?.trim()).toBe("Tally");
+    await act(async () => { control("Apps")?.click(); });
+    expect(root.querySelector(".bd-start")).toBeTruthy();
+  });
+
+  it("Apps goes to the Start screen, where the other apps and a new one are", async () => {
+    await mount();
+    await act(async () => { control("Apps")?.click(); });
+    expect(root.querySelector(".bd-start")).toBeTruthy();
+    expect(head()).toBeNull();
+  });
+
+  it("Code keeps the model's last reply, collapsed", async () => {
+    await mount();
+    await openMore();
+    await pickRow("Code");
+    await settle();
+    const last = root.querySelector<HTMLDetailsElement>("details.bd-last");
+    expect(last?.open).toBe(false);
+    expect(last?.querySelector("summary")?.textContent).toBe("Last reply");
+    expect(last?.querySelector("pre")?.textContent).toBe("@@SAY second reply");
+  });
+});

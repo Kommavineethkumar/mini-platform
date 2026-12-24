@@ -1,0 +1,86 @@
+// A teammate asks to share an app they made, and the reader may let it through (state/inbox.ts `appReview`): what it is, who would get
+// it and what it can use, then yes or no. The Portal app's Approvals has the same requests with more detail; this answers one of them
+// where the person is. The Portal decides who may answer.
+import { useEffect, useState } from "preact/hooks";
+import { Button, Dialog, ErrorNote, Field } from "@mini/kit";
+import type { CapabilityRequest } from "@mini/types";
+import { api, explain } from "../api/client";
+import { appReview, refreshInbox } from "../state/inbox";
+import { PermissionLines } from "../pages/library/InstallFlow";
+import { reviewLines } from "../pages/library/logic";
+import { names } from "../pages/library/shareModel";
+import { AppIcon, Loading } from "../pages/common/ui";
+import { shellToast } from "../pages/common/shell";
+import type { InstallReview } from "../api/client";
+import "../pages/library/share.css";
+
+interface Asked { id: string; name: string; description?: string; icon?: string | null; scopeKind: string; scope?: { name?: string }; people?: { name: string }[] | null; capabilities?: CapabilityRequest[] }
+
+export function AppReview() {
+  const at = appReview.value;
+  return at ? <Review key={at.note.listingId} {...at} /> : null;
+}
+
+function Review({ account, org, note }: NonNullable<typeof appReview.value>) {
+  const [asked, setAsked] = useState<Asked | null | undefined>();
+  const [error, setError] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [no, setNo] = useState(false);
+  const [why, setWhy] = useState("");
+  const close = () => { appReview.value = null; };
+  useEffect(() => {
+    let live = true;
+    const bare = org.slice(org.lastIndexOf("/") + 1);
+    api.portal<{ listings?: Asked[] }>(account, "GET", `listings/pending?org=${encodeURIComponent(bare)}`).then(
+      (r) => { if (live) setAsked(r?.listings?.find((l) => l.id === note.listingId) ?? null); },
+      (e) => { if (live) setError(explain(e)); },
+    );
+    return () => { live = false; };
+  }, []);
+  const decide = async (decision: "approve" | "reject") => {
+    if (busy || !asked) return;
+    setBusy(true); setError(undefined);
+    // Everything the app can use is on this screen, which is what a project's review asks the reader to have seen.
+    const body = decision === "approve" ? { decision, acknowledged: (asked.capabilities ?? []).map((c) => c.id) } : { decision, note: why.trim() };
+    try {
+      await api.portal(account, "POST", `listings/${encodeURIComponent(note.listingId)}/decide`, body);
+      close();
+      shellToast(decision === "approve" ? `${asked.name} is shared` : `${note.sender} is told you said no`);
+      void refreshInbox();
+    } catch (e) { setError(explain(e)); setBusy(false); }
+  };
+  const app = note.title || "an app";
+  if (!asked) {
+    return (
+      <Dialog title={`${note.sender} asks to share ${app}`} width={500} onClose={close} footer={<Button onClick={close}>Close</Button>}>
+        {error ? <ErrorNote error={error} /> : asked === null ? <p class="sha-line" role="status">This request was answered or taken back.</p> : <Loading rows={3} />}
+      </Dialog>
+    );
+  }
+  const place = asked.scope?.name ?? "the workspace";
+  if (no) {
+    return (
+      <Dialog title={`Say no to ${asked.name}?`} width={460} onClose={close} footer={<>
+        <Button onClick={() => setNo(false)} disabled={busy}>Back</Button>
+        <Button kind="primary" onClick={() => void decide("reject")} disabled={busy || !why.trim()}>{busy ? "Sending…" : "Say no"}</Button>
+      </>}>
+        <Field label={`What should ${note.sender} change?`} value={why} onInput={setWhy} autoFocus hint="They see this and can ask again." />
+        <ErrorNote error={error} />
+      </Dialog>
+    );
+  }
+  const lines = reviewLines({ capabilities: asked.capabilities ?? [] } as unknown as InstallReview);
+  return (
+    <Dialog title={`${note.sender} asks to share ${asked.name}`} sub={asked.people ? `With ${names(asked.people)} in ${place}.` : `With everyone in ${place}.`} width={500} onClose={close} footer={<>
+      <Button onClick={() => setNo(true)} disabled={busy}>Say no…</Button>
+      <Button kind="primary" onClick={() => void decide("approve")} disabled={busy}>{busy ? "Sharing…" : "Let them share it"}</Button>
+    </>}>
+      <div class="sha-now"><AppIcon icon={asked.icon ?? undefined} name={asked.name} size={36} /><div><b>{asked.name}</b>{asked.description && <span class="muted">{asked.description}</span>}</div></div>
+      <div><b class="sha-line">What it can use</b>
+        {lines.length ? <PermissionLines lines={lines} /> : <p class="sha-line muted">Nothing outside the app itself.</p>}
+      </div>
+      <p class="sha-line muted">Each person still chooses whether to add it. Nobody's records are shared by this.</p>
+      <ErrorNote error={error} />
+    </Dialog>
+  );
+}

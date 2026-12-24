@@ -1734,7 +1734,19 @@ async fn publish(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) ->
     if kind != "user" && kind != "public" && id.is_none() {
         return Err(err(ErrorCode::InvalidInput, "scope.id is required for this scope"));
     }
-    ok(portal::publish(&s, &account, bytes, kind, id.as_deref(), b["availability"].as_str()).await?)
+    // Who in the workspace or project it is for, by the portal's user ids; left out, everyone there. The ids go into a form field,
+    // so anything that is not an id is refused rather than sent on.
+    let people = match &b["people"] {
+        Value::Null => None,
+        Value::Array(list) if list.len() <= 200 => Some(
+            list.iter()
+                .map(|p| p.as_str().filter(|p| !p.is_empty() && p.len() <= 80 && p.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')).map(String::from))
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| err(ErrorCode::InvalidInput, "people must be a list of user ids"))?,
+        ),
+        _ => return Err(err(ErrorCode::InvalidInput, "people must be a list of user ids")),
+    };
+    ok(portal::publish(&s, &account, bytes, kind, id.as_deref(), b["availability"].as_str(), people.as_deref()).await?)
 }
 
 async fn dev_patch(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {

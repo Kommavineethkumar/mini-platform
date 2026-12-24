@@ -5,7 +5,8 @@
 // press to open each. Nothing held is ever answered, approved or declined for you, and nothing tells anyone you are focusing.
 // Pure: state/focusDim.ts wires this to the store, the inbox and the Focus app. The deciding rules for notices and requests are
 // Quiet hour's (quietHourModel.ts), reused here so the two holds agree.
-import type { ApprovalRequest, OrgNotification } from "@mini/types";
+import type { ApprovalRequest } from "@mini/types";
+import type { InboxNote } from "./inboxLogic";
 import type { ViewItem } from "./layout";
 import { minutesText, noticeVerdict, requestStateOf, type RequestState } from "./quietHourModel";
 import { summaryShown } from "./summaryShown";
@@ -139,8 +140,9 @@ export function requestEntry(r: Pick<ApprovalRequest, "id" | "summary" | "kind">
 
 /** How an inbox row passes a block: a mention of you, or an approval waiting for you, is a soft dot; anything else (an
  *  assignment, a bot's progress) waits silently for the digest. */
-export function inboxOutcome(n: Pick<OrgNotification, "kind">): { kind: FocusKind; outcome: FocusOutcome; why?: string } {
+export function inboxOutcome(n: Pick<InboxNote, "kind">): { kind: FocusKind; outcome: FocusOutcome; why?: string } {
   if (n.kind === "task" || n.kind === "message") return { kind: "mention", outcome: "dot", why: "It mentions you." };
+  if (n.kind === "app_review") return { kind: "approval", outcome: "dot", why: "It waits for your answer." };
   if (n.kind === "review_requested" || n.kind === "assigned_plan_revision_ready") return { kind: "approval", outcome: "dot", why: "It waits for your review." };
   return { kind: "inbox", outcome: "held" };
 }

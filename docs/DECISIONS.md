@@ -16,6 +16,7 @@ The owner asked for apps that are useful for a whole workspace and for work with
 | # | Topic | Decision | Consequence |
 | --- | --- | --- | --- |
 | D151 | Where a built app's shared records live, and who sees them | In the team rooms Mini already has, always for the whole workspace. Sharing is off until a person turns it on in the app, each teammate is asked, and it can be turned off again. Guests and viewers only look. The Agent is asked about every change to shared records, in every mode. | No Portal change and no new permission. 2,000 records a table. The switch is kept by Mini's script in the app's page, not by the Portal. An app gets the names of those who use its shared records, not the workspace's member list. |
+| D152 | How a built app is given to other people | Share, beside Publish: everyone in the workspace, or people the sender chooses. They are told in the inbox and add it with one press. The app and its records are separate choices. Someone outside gets the app as a file, never records. `docs/design/builder-share.md` | A listing can name who it is for. That only makes an audience smaller; who may let an app into a workspace stays as it was, so a member still asks an admin, which D26 and D31 would drop. The "Share with the project" button in Publish is gone: Share covers it. |
 
 ## 2026-12-23: Building and extending apps
 
