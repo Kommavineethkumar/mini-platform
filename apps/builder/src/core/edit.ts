@@ -1,4 +1,5 @@
 // Small, pure edits to a draft: what each control in the studio does. Kept apart from the UI so they can be tested.
+import { reviveIcon } from "./appIcon";
 import { reviveVisual } from "./visual";
 import { isTeamKey } from "./app/team";
 import { reviveApp } from "./app/history";
@@ -65,6 +66,7 @@ export function revive(raw: unknown, fallback: string): Draft {
   const intro = reviveIntro(r.intro); // drafts kept before First look have none
   const widgetDesign = reviveWidgetDesign(r.widgetDesign);
   const notes = reviveNotes(r.notes);
+  const icon = reviveIcon(r.icon);
   const sent = (Array.isArray(r.sent) ? r.sent : [r.sent]).filter(isSent).slice(0, MAX_SENT).map((x) => ({ version: x.version, turn: x.turn }));
   // A draft is a visual project or an html app, never both: if storage somehow holds both, the app wins.
   const app = reviveApp(r.app);
@@ -84,6 +86,7 @@ export function revive(raw: unknown, fallback: string): Draft {
     ...(intro ? { intro } : {}),
     ...(widgetDesign ? { widgetDesign } : {}),
     ...(notes ? { notes } : {}),
+    ...(icon ? { icon } : {}),
     ...(isTeamKey(r.teamKey) ? { teamKey: r.teamKey } : {}),
     ...(sent.length > 0 ? { sent } : {}),
   };

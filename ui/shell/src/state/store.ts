@@ -17,6 +17,7 @@ import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forward
 import { createEventClient, eventsUrl } from "./events";
 import { mini } from "./mini";
 import { recordOpen } from "./usage";
+import { noteAppIcons } from "./iconFresh";
 import { applyIsland, pickIsland, pruneIsland, requestEntry, sortEntries, sweepIsland, type IslandEntry, type IslandMap } from "./island";
 import {
   CORE, absorb, closeView as lClose, columns, dockOf, emptyLayout, findItem, fromLayout, maxPanesFor, moveView, newId, openView as lOpen, prune, release, setMode as lSetMode, sidePanelOf, toLayout,
@@ -1755,6 +1756,7 @@ function appsIn(context: Context | undefined): Promise<ShellApp[]> {
 
 function applyApps(list: ShellApp[]) {
   appInventoryRefresh.value = undefined;
+  noteAppIcons(list);
   apps.value = list;
   islands.value = pruneIsland(islands.value, (id) => id.startsWith("core") || list.some((a) => a.id === id && a.enabled));
 }
@@ -2379,6 +2381,7 @@ export async function initAuxiliary() {
     if (t) { themePref.value = t; ls.set("mini.theme", t); }
     motionSync.sync(settings);
     syncAppearance(settings);
+    noteAppIcons(appList);
     apps.value = appList;
     boot.value = { state: "ready" };
   } catch (e) {
