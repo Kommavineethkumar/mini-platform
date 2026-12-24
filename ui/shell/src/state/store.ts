@@ -2532,7 +2532,8 @@ export async function init() {
     // route, is read from its own endpoint as before.
     const b = await readBootstrap();
     // Pending requests & sessions start alongside Wave 1 so they overlap with contexts/status/settings.
-    const reqsP = b && Array.isArray(b.requests) ? Promise.resolve(b.requests) : api.requests("pending").catch(() => [] as ApprovalRequest[]);
+    // The bootstrap brings at most 200: a full one is not all that waits.
+    const reqsP = b && Array.isArray(b.requests) && b.requests.length < 200 ? Promise.resolve(b.requests) : api.requests("pending").catch(() => [] as ApprovalRequest[]);
     const sessP = b && Array.isArray(b.sessions) ? Promise.resolve(b.sessions) : api.sessions().catch(() => [] as SessionInfo[]);
     const [st, settings, tree] = b
       ? [b.status, isObj(b.settings) ? b.settings : await api.coreSettings().catch(() => null), b.contexts] as const
