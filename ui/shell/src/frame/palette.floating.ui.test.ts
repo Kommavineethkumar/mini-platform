@@ -33,7 +33,13 @@ const rows = (title: string) => [...(group(title)?.querySelectorAll(".tl .a") ??
 const line = () => root.querySelector(".pal-said")?.textContent;
 const button = (t: string) => must([...root.querySelectorAll<HTMLButtonElement>(".pal-said button")].find((b) => b.textContent?.trim() === t), t);
 const sent = () => vi.mocked(dispatchPalettePayload).mock.calls.map((c) => c[0]);
-const open = async () => { act(() => render(h(Palette, { standalone: true }), root)); await flush(20); field().focus(); };
+/** The launcher is shown, and has heard that Mini's window is there: until then a pick is handed over as before, and how long the answer takes is up to the computer. */
+const shown = async (show: () => void) => {
+  const ear = new BroadcastChannel("mini.launcher.link");
+  const heard = main && !paletteSession.peek().locked && new Promise<void>((r) => { ear.onmessage = (e: MessageEvent) => { if (e.data?.answer === true) r(); }; });
+  await act(async () => { show(); }); await heard; await flush(20); ear.close();
+};
+const open = async () => { await shown(() => render(h(Palette, { standalone: true }), root)); field().focus(); };
 /** Mini's window: answers what it is asked, and says `said` of what it is handed. */
 const mainSays = (answers: Record<string, unknown>, said?: unknown) => {
   main = new BroadcastChannel("mini.launcher.link");
@@ -138,7 +144,7 @@ describe("doing something with nothing to show", () => {
     expect(line()).toBe("Marked “Plan” as done.");
     await key("Escape"); expect(closeFloatingPalette).toHaveBeenCalledOnce();
     vi.mocked(dispatchPalettePayload).mockImplementation(() => true);
-    await act(async () => { paletteSession.value = { shown: true, locked: false, seq: 2 }; }); await flush(20);
+    await shown(() => { paletteSession.value = { shown: true, locked: false, seq: 2 }; });
     act(() => { handOver({ kind: "hit", verb: "done", hit: { id: "x" } }); closeFloating(); }); await flush(20);
     await key("Escape"); expect(closeFloatingPalette).toHaveBeenCalledTimes(2);
   });

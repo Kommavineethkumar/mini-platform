@@ -61,6 +61,9 @@ import { WorkLeftCard } from "./WorkLeftCard";
 import { TeamAppsCard } from "./TeamAppsCard";
 import { WeekCard } from "./WeekCard";
 import { WeekInCard } from "./WeekInCard";
+import { TEAMBOARD_APP } from "../state/inboxLogic";
+import { handed } from "../state/handWorkStore";
+import { newHere } from "../state/newHereStore";
 import { NewHereCard } from "./NewHereCard";
 import { NextThingCard } from "./NextThingCard";
 import { SeasonCard } from "./SeasonCard";
@@ -318,11 +321,14 @@ export function Home({ column, note }: { column: number; /** A line about this p
   const mine = p && live && projectNow(p, live.rows);
   const atWork = live ? entries.value.filter((e) => live.covers.has(keyOf(e))) : [];
   const working = (thing: Thing) => atWork.some((e) => sameThing(thing, { ...e, title: entryTitle(e) }));
-  const news = useTeamNews(team, working, t, page);
+  // The welcome and a teammate's handed over work say who gave this person a task, and the welcome lists the first things of the shelf.
+  const welcome = team ? newHere.value?.things ?? [] : [], over = team ? handed.value?.overs ?? [] : [];
+  const givenAbove = new Set([...welcome.flatMap((w) => (w.kind === "task" && w.given ? [w.taskId] : [])), ...over.flatMap((o) => o.tasks.map((task) => task.id))]);
+  const news = useTeamNews(team, working, t, page, (thing) => givenAbove.has(thing.key) && thing.appId === TEAMBOARD_APP);
   // One thing, one row: what "With your team" shows is not on the shelf here, and what either shows is not in "Pick up" as well, and neither is
   // what the next thing's card or the day's list shows, or what the person keeps on Home (state/homeKeptStore.ts).
   const above = listedAbove.value;
-  const shelf = shelfShown(team ? shelfRows.value : [], (r) => working(r) || news.things.some((n) => n.appId === r.appId && n.key === r.key));
+  const shelf = shelfShown(team ? shelfRows.value : [], (r) => working(r) || welcome.some((w) => w.kind === "shelf" && w.entryId === r.id) || news.things.some((n) => n.appId === r.appId && n.key === r.key));
   const things: readonly Thing[] = [...news.things, ...shelf.rows];
   const withTeam = (row: Parameters<typeof sameThing>[1], key?: string) => things.some((thing) => (thing.appId === row.appId && thing.key === key) || sameThing(thing, row));
   const covers = live && new Set([...live.covers, ...entries.value.filter((e) => !e.private && !e.redacted && (withTeam(e) || above.entry(e) || isKept(e))).map(keyOf)]);
