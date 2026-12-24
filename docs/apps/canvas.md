@@ -191,6 +191,12 @@ A `Sticky note` is an ordinary 160 × 160 shape with a blue fill and no outline.
 
 To write several in a row, press `Tab` while typing: what you typed is kept, and a new note in the same colour opens for typing to the right. A spot that is taken is passed over, and at the edge of a frame the notes go on in a new row. In an empty note `Tab` leaves the note instead. `Add a sticky note beside this one` in the command menu does the same for a selected note.
 
+## Checklists
+
+Start a line in a sticky note with `[]` or `- [ ]` and a space, and it shows a box; a press on the box ticks it. While you type, `Enter` starts the next item with its box, `Enter` on an item with nothing in it ends the list, and `Mod+Enter` ticks the line you are on. A pasted list with boxes stays one note.
+
+A frame that holds checklists says how far they are after its name, such as `2 of 5 done`. It counts the frames in it too, leaves out hidden notes, and is not shown where the name would have too little room.
+
 ## Connectors
 
 A connector is a line between two things on the board. It is drawn with the `Connector` tool and is selected, moved, deleted and undone like any other shape.

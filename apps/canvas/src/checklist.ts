@@ -2,7 +2,8 @@
 // with a tick. The note keeps the plain words as they were typed, so copying, lists and other apps read them as before; only
 // the drawing and the exports show boxes. A press on a box writes that one mark. Pure.
 import type { Box, Pt } from "./transform";
-import { isBox, type Shape } from "./model";
+import { isBox, type Doc, type Shape, type ShapeId } from "./model";
+import { isHidden } from "./layerFlags";
 import { labelPad, LINE, textPx, wrapLines } from "./textLayout";
 
 const MARK = /^(\s*)(?:[-*] )?\[([ xX]?)\] (?=\S)/;
@@ -89,3 +90,32 @@ export function checkAt(s: Shape | undefined, at: Pt, zoom: number, measure: (px
   const x = checkLeft(shown.map((r) => r.line), box.w / 2, width) + width(row.line.slice(0, start));
   return at.x >= x - px / 4 && at.x <= x + width(mark) + px / 4 ? row.n : null;
 }
+
+/** How far the checklists in a frame are: its items, and those ticked. */
+export interface Checked { done: number; total: number }
+
+/** The checklists of each frame, those in a frame within it too. A frame without one is left out, and so is what is hidden. */
+export function checkedIn(doc: Doc): Map<ShapeId, Checked> {
+  const out = new Map<ShapeId, Checked>();
+  for (const s of doc.values()) {
+    const text = isBox(s) && !isHidden(s) ? checkText(s) : null;
+    if (!isBox(s) || text === null) continue;
+    const marks = text.split("\n").flatMap((l) => { const m = l.trimStart()[0]; return m === OPEN || m === DONE ? [m] : []; }), done = marks.filter((m) => m === DONE).length;
+    const passed = new Set<string>();
+    for (let up = s.parent.id; up !== "root" && !passed.has(up);) {
+      passed.add(up);
+      const p = doc.get(up);
+      if (!isBox(p)) break;
+      if (p.kind === "frame") { const was = out.get(up); out.set(up, { done: (was?.done ?? 0) + done, total: (was?.total ?? 0) + marks.length }); }
+      up = p.parent.id;
+    }
+  }
+  return out;
+}
+
+export const checkedWords = (c: Checked): string => `${c.done} of ${c.total} done`;
+/** The size of those words after a frame's name, and the space before them, in screen pixels. */
+export const CHECKED_SIZE = 11;
+const CHECKED_GAP = 8, NAME_ROOM = 120;
+/** What they take after the name of a frame `wide` pixels wide on screen; 0 when they would leave its name too little. `beside`: what else stands there. */
+export const checkedWidth = (wide: number, words: number, beside: number): number => (wide >= NAME_ROOM + beside + CHECKED_GAP + words ? CHECKED_GAP + words : 0);
