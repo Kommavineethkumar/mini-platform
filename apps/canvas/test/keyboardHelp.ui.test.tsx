@@ -64,7 +64,7 @@ describe("the rows", () => {
   beforeEach(() => {
     acts = {
       dispatch: vi.fn(), travel: vi.fn(), removeSelection: vi.fn(), reorderSelection: vi.fn(), nudge: vi.fn(), setTool: vi.fn(),
-      setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), dateStep: vi.fn(() => true), duplicateSelection: vi.fn(), frame: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), hopKey: vi.fn(() => false), cheerKey: vi.fn(() => false), peekKey: vi.fn(() => false), zoom: vi.fn(), pan: vi.fn(), resize: vi.fn(), place: vi.fn(() => false), mindKey: vi.fn(() => false), putToolDown: vi.fn(() => false), focusKey: vi.fn(() => false),
+      setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), dateStep: vi.fn(() => true), duplicateSelection: vi.fn(), frame: vi.fn(), borrowKey: vi.fn(() => false), sayKey: vi.fn(() => false), laserKey: vi.fn(() => false), hopKey: vi.fn(() => false), cheerKey: vi.fn(() => false), peekKey: vi.fn(() => false), zoom: vi.fn(), pan: vi.fn(), resize: vi.fn(), place: vi.fn(() => false), openThing: vi.fn(() => false), mindKey: vi.fn(() => false), putToolDown: vi.fn(() => false), focusKey: vi.fn(() => false),
     };
     const store = new Layout();
     store.update(new Map<ShapeId, Shape>([[A, rect()], [B, rect({ x: 300 })], [N, rect({ kind: "sticky", y: 300 })]]) as Doc);

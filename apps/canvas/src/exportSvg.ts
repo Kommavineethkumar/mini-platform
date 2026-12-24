@@ -19,6 +19,8 @@ import { capOf, LINE_DASH, lineWeight, TEXT_SIZE, type Palette } from "./render"
 import { exportScene, type ExportScene, type ExportScope } from "./exportScope";
 import { HEX_INSET, type Layout } from "./spatial";
 import { FRAME_LABEL, LINE, labelPad, wrapLines, type TextMeasure } from "./textLayout";
+import { thingMarkup, type ThingsNow } from "./thingDraw";
+import { thingKey, thingOf } from "./things";
 import { exportMarks, HAIR_ALPHA, QUIET, WASH_ALPHA } from "./timelineDraw";
 import { isTranslation } from "./transform";
 
@@ -30,6 +32,8 @@ export interface SvgOptions {
   background?: boolean;
   /** The room around the shapes, in canvas units (exportScope.ts `EXPORT_PAD` when left out). */
   pad?: number;
+  /** How the things of other apps are now (things.ts), for a picture of the board as the person sees it. Left out, their cards show what the board holds. */
+  things?: ThingsNow | null;
 }
 
 /** What a shape writer is given besides the shape. */
@@ -40,6 +44,7 @@ export interface SvgContext {
   text: TextMeasure;
   /** An id no other element of this document has, for a `clipPath` or a `marker`. */
   uid: (prefix: string) => string;
+  things?: ThingsNow | null | undefined;
 }
 
 /**
@@ -247,8 +252,9 @@ function shapeSvg(id: ShapeId, cx: SvgContext): string {
   if (s && isConnector(s)) return connectorSvg(s, id, cx);
   const m = cx.layout.transform(id), write = s && writerOf(s.kind);
   if (!s || !isBox(s) || !m || !write || !m.every(Number.isFinite)) return "";
-  const plain = isTranslation(m), card = cardOf(s);
-  if (card) return `<g transform="matrix(${fine(m[0])} ${fine(m[1])} ${fine(m[2])} ${fine(m[3])} ${num(m[4])} ${num(m[5])})">\n${cardMarkup(card, s, cx)}\n</g>`;
+  const plain = isTranslation(m), card = cardOf(s), thing = card ? null : thingOf(s, cx.things?.shared === true);
+  const drawn = card ? cardMarkup(card, s, cx) : thing ? thingMarkup(thing, cx.things?.states.get(thingKey(thing)), s, cx, cx.things?.offered) : "";
+  if (drawn) return `<g transform="matrix(${fine(m[0])} ${fine(m[1])} ${fine(m[2])} ${fine(m[3])} ${num(m[4])} ${num(m[5])})">\n${drawn}\n</g>`;
   const parts = write(s, { x: plain ? m[4] : 0, y: plain ? m[5] : 0, w: s.w, h: s.h }, cx, id);
   if (!parts.length) return "";
   if (plain) return parts.join("\n");
@@ -259,7 +265,7 @@ function shapeSvg(id: ShapeId, cx: SvgContext): string {
 export function sceneSvg(scene: ExportScene, opts: SvgOptions): string {
   const { layout, bounds: b } = scene;
   let n = 0;
-  const cx: SvgContext = { layout, palette: opts.palette, text: opts.text, uid: (prefix) => `${prefix.replace(/[^a-z]/gi, "") || "id"}${++n}` };
+  const cx: SvgContext = { layout, palette: opts.palette, text: opts.text, things: opts.things, uid: (prefix) => `${prefix.replace(/[^a-z]/gi, "") || "id"}${++n}` };
   const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${num(b.w)}" height="${num(b.h)}" viewBox="${num(b.x)} ${num(b.y)} ${num(b.w)} ${num(b.h)}">`];
   if (opts.background && shown(opts.palette.ground)) out.push(`<rect ${boxAttrs(b)} ${paint("fill", opts.palette.ground)}/>`);
   // What a clipping frame holds is written inside a group cut to the frame's box, one group inside another for a

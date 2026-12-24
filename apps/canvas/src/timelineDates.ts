@@ -7,6 +7,7 @@ import { offBoard } from "./layerFlags";
 import { linkParams, type LinkPlace } from "./links";
 import { buildTree, isShapeId, textOf, validShape, type Doc, type Shape, type ShapeId } from "./model";
 import { daysOf, plusDays, TIMELINE_NAME, timelineOf } from "./timeline";
+import { thingOf } from "./things";
 
 /** A board as this device keeps it: the ids and the stored entries of its room. Tombstones and what the board itself would refuse are left out. */
 export function docOf(ids: readonly string[], entries: readonly unknown[]): Doc {
@@ -33,6 +34,8 @@ export function timelineDates(doc: Doc, board: string | null, place: LinkPlace |
     if (!timelineOf(f) || off.has(frame)) continue;
     const name = upTo(firstLine(textOf(f)) || TIMELINE_NAME, DATES_LIMITS.detail);
     for (const id of tree.children.get(frame) ?? []) {
+      // A card of an event is in Schedule already, on its own day.
+      if (thingOf(doc.get(id), false)?.kind === "event") continue;
       const days = off.has(id) ? null : daysOf(doc, tree, id), title = days && upTo(firstLine(textOf(doc.get(id))), DATES_LIMITS.title), params = title ? linkParams([id], board, place) : null;
       if (!days || !title || !params) continue;
       // Schedule takes at most a year and a day in one piece; the first year of a longer one is still true.

@@ -13,7 +13,7 @@ import { peopleOf } from "./firstDayStore";
 import { NotKept, whyNotKept, type Kept } from "./firstStepsStore";
 import { goneWith, overId, overValue, parseOver, stayedWords, type HandedTalk, type Over, type Piece, type Stayed, type Who } from "./handWork";
 import { bare } from "./inboxLogic";
-import { changeEntry, indexOf, loadIndex } from "./itemDiscussions";
+import { changeEntry, entryOf, indexOf, loadIndex } from "./itemDiscussions";
 import type { DiscussedItem, DiscussionEntry } from "./itemDiscussionsLogic";
 import { handItem, newClientId } from "./itemThread";
 import { parseBoard, type Member, type OnBoard } from "./newHere";
@@ -107,9 +107,13 @@ export async function handWork(scope: CollabScope, from: Who, to: Who, pieces: r
   // The order they were shown in, not the one the answers came in.
   gave.tasks.sort((a, b) => tasks.findIndex((t) => t.id === a.id) - tasks.findIndex((t) => t.id === b.id));
 
+  // The dialog may have stood open for a while: only what is still with them goes on, or a teammate would lose what they were just handed.
+  if (pieces.some((p) => p.kind === "talk")) await loadIndex(scope);
   for (const p of pieces) {
     if (p.kind !== "talk") continue;
     const e = p.talk, item: DiscussedItem = { appId: e.app, key: e.key, title: e.title, scope, ...(e.view ? { viewId: e.view } : {}) };
+    const now = entryOf(item);
+    if (indexOf(scope)?.status === "ready" && (now?.with?.to.id !== from.id || now.resolved)) { gave.stayed.push({ title: e.title, why: "moved" }); step(++n); continue; }
     try { await handItem(item, to, newClientId()); gave.talks.push({ item, entry: e }); } catch (err) { stay(e.title, err); }
     step(++n);
   }

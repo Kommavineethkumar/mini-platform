@@ -98,3 +98,11 @@ it("is found by Schedule, and a copy of a timeline is one", () => {
   const made = duplicateOps(layout, ["f:1"], () => `z:${++n}` as ShapeId, 40, 40).ops.flatMap((o) => (o.op === "create" ? [o.shape] : []));
   expect(made.filter((s) => timelineOf(s))).toHaveLength(1);
 });
+
+it("leaves out a card of an event, which Schedule shows already, and gives one of a task", () => {
+  const doc = new Map(Object.entries({
+    "f:1": frame(), "a:1": box({ kind: "rect", text: "Standup", thing: { kind: "event", id: "e1", day: "2027-02-01", title: "Standup" } }),
+    "b:1": box({ kind: "rect", x: 360, text: "Ship it", thing: { kind: "task", id: "t1", title: "Ship it" } }),
+  })) as unknown as Doc;
+  expect(timelineDates(doc, null, null).map((d) => [d.title, d.day])).toEqual([["Ship it", "2027-01-06"]]);
+});

@@ -25,6 +25,7 @@ import { turnInverseIds } from "../core/replay-turn-apps";
 import type { Conversation } from "../core/types";
 import type { Controller } from "./controller";
 import { inverseLine } from "./ReplayInverse";
+import { PathName } from "./PathName";
 import { ReplayWorld } from "./ReplayWorld";
 import type { UiState } from "./uiState";
 import { shownMasked } from "./numbersShown";
@@ -258,7 +259,7 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
     : "This is the chat as it is now. Move back to preview an earlier turn.";
   return (
     <div ref={root} class="ag-replay-scrub" role="region" aria-label="Replay this chat" onKeyDown={onKeyDown}
-      style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "var(--sp-3)", padding: "var(--sp-2) var(--sp-4)", borderBottom: "var(--bw) solid var(--hair)" }}>
+      style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, max(240px, 40%)), 1fr))" /* two columns at most: the full-width section below holds every track open */, gap: "var(--sp-3)", padding: "var(--sp-2) var(--sp-4)", borderBottom: "var(--bw) solid var(--hair)" }}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", minWidth: 0 }}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
         <RewindScrubber items={items} value={cur!.itemId} label="Turns of this chat" restoreLabel={busy ? "Rewinding…" : "Rewind to here"}
@@ -275,7 +276,7 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
         {point.files.length ? (
           <ul aria-label="Files as they were" style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
             {point.files.slice(0, FILES_SHOWN).map((f) => {
-              const text = <span style={{ fontSize: "var(--fs-sm)" }}><span class="p">{shownMasked(f.label)}</span> — {shownMasked(f.summary)}</span>;
+              const text = <span style={{ fontSize: "var(--fs-sm)" }}><PathName class="p" path={shownMasked(f.label)} /><span class="visually-hidden"> — </span><span class="ag-row-sub muted">{shownMasked(f.summary)}</span></span>;
               if (f.changedIn === undefined) return <li key={f.label} class="muted">{text}</li>;
               const back = !keep.has(f.label);
               return (

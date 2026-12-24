@@ -39,6 +39,9 @@
 .pal-foot .pal-call-toggle:hover { color: var(--ink); background: var(--hover); }
 .pal-foot .pal-call-toggle[aria-pressed="true"] { color: var(--ink); background: var(--hover); border-color: var(--hair); }
 .pal-foot .pal-call-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* Beside it, in a bar as narrow as it is over a pane, the other hint would put Actions on a line of its own (its keys are words on Windows and Linux). */
+@container pal-root (max-width: 54em) { .pal-foot > .pal-call-toggle ~ .pal-tip { display: none; } }
+@container pal-root (max-width: 40em) { .pal-foot > .pal-call-toggle { display: none; } } /* its key still works, as in a narrow window */
 /* A pasted `mini call` line (Copy as call, the other way round): where the form's values came from, and what was left out. */
 .pal-pasted {
   display: flex;

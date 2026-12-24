@@ -342,6 +342,16 @@ fn open_made(app: &InstalledApp, def: &IntentDef, output: &Value) -> Option<Valu
     (serde_json::to_vec(&params).ok()?.len() <= MAX_BACK_BYTES).then(|| json!({ "appId": app.id, "view": r.view, "params": params }))
 }
 
+/// What the log keeps of a way back or of what was made, so a page about what the person did can name the thing (it asks the thing's own
+/// app, which may say no) and open it: the view and its ids. Never a title, a text, an address or a file's path: when any value is not
+/// a plain id nothing is kept, since half a way back opens something else.
+fn ids_only(way: &Value) -> Option<Value> {
+    let plain = |s: &str| !s.is_empty() && s.len() <= 128 && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b':'));
+    let (view, params) = (way.get("view")?.as_str().filter(|v| plain(v))?, way.get("params")?.as_object()?);
+    let ok = params.len() <= 8 && params.iter().all(|(k, v)| plain(k) && (v.is_number() || v.is_boolean() || v.as_str().is_some_and(plain)));
+    ok.then(|| json!({ "view": view, "params": params }))
+}
+
 // ---------------------------------------------------------------- delivery
 
 pub struct Delivery<'a> {
@@ -369,7 +379,10 @@ pub async fn deliver(state: &S, ctx: &Context, d: Delivery<'_>) -> MiniResult<Va
     }
     let actor = Actor::App { app_id: sender.id.clone() };
     let summary = format!("{} sent {} to {} ({})", sender.manifest.name, d.intent, app.manifest.name, def.title);
-    let base = json!({ "intent": d.intent, "from": sender.id, "handler": d.handler });
+    let mut base = json!({ "intent": d.intent, "from": sender.id, "handler": d.handler });
+    if let Some(back) = d.data.get("back").and_then(ids_only) {
+        base["back"] = back;
+    }
 
     if let Some(view_id) = &def.view {
         let params = json!({ "intent": d.intent, "data": d.data, "from": sender.id });
@@ -382,11 +395,13 @@ pub async fn deliver(state: &S, ctx: &Context, d: Delivery<'_>) -> MiniResult<Va
     let input = map_input(&def, d.data);
     let req = InvokeRequest { action: action.clone(), input, context: Some(ctx.clone()), task: None, wait_ms: APPROVAL_WAIT_MS, stain: None, claim: None, idempotency_key: None };
     let res = dispatch::invoke_for_intent(state, actor.clone(), req).await;
+    let mut made = None;
     let (body, result) = match res {
         Ok(InvokeResponse::Ok { output, .. }) => {
             let open = open_made(&app, &def, &output);
             let mut b = json!({ "ok": true, "status": "ok", "handler": d.handler, "appId": app.id, "output": output });
             if let Some(open) = open {
+                made = ids_only(&open);
                 b["open"] = open;
             }
             (b, "ok")
@@ -399,6 +414,9 @@ pub async fn deliver(state: &S, ctx: &Context, d: Delivery<'_>) -> MiniResult<Va
     };
     let mut detail = base;
     detail["action"] = json!(action);
+    if let Some(made) = made {
+        detail["made"] = made;
+    }
     state.log(&actor, Some(&app.id), "intent.delivered", Some(&action), summary, result, detail, None, Some(ctx));
     Ok(body)
 }
@@ -485,6 +503,19 @@ mod tests {
             assert!(validate_data(intent, &data).is_err(), "{intent}");
         }
         assert!(validate_data("acme.custom", &json!({"back": 1})).is_ok(), "an app's own intent keeps its own words");
+    }
+
+    #[test]
+    fn the_log_keeps_ids_and_nothing_else() {
+        assert_eq!(ids_only(&json!({"view": "main", "params": {"noteId": "n_1", "at": 4}, "app": "x"})), Some(json!({"view": "main", "params": {"noteId": "n_1", "at": 4}})));
+        assert_eq!(ids_only(&json!({"view": "main", "params": {"eventId": "e:1", "day": "2026-12-28"}})), Some(json!({"view": "main", "params": {"eventId": "e:1", "day": "2026-12-28"}})));
+        for no in [
+            json!({"view": "main", "params": {"url": "https://bank.example/me"}}), json!({"view": "main", "params": {"path": "Taxes/2026.pdf"}}), json!({"view": "main", "params": {"title": "Lunch with Ama"}}),
+            json!({"view": "main", "params": {"noteId": "n_1", "quote": "two words"}}), json!({"view": "main", "params": {"noteId": "n".repeat(200)}}), json!({"view": "main", "params": {"a": {"b": 1}}}),
+            json!({"view": "", "params": {}}), json!({"params": {}}), json!(null),
+        ] {
+            assert_eq!(ids_only(&no), None, "{no}");
+        }
     }
 
     #[test]

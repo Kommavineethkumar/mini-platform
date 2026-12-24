@@ -1,6 +1,7 @@
 // The Canvas widget: pure shaping of what the canvas keeps in `storage.kv` into `WidgetData` (CONTRACT § 3.7). No DOM, no ctx.
 // A canvas is a collab room named "canvas" (collab.ts). In a personal workspace its entries live under `collab/v1/p/canvas/e/<id>`;
 // a team canvas keeps a read cache under `collab/v1/t/<scope key>/canvas/e/<id>`. Each entry is `{value, seq, by, at}` or a tombstone.
+import type { LauncherAnswer } from "@mini/types";
 import { linkParams } from "./links";
 
 export const APP_ID = "dev.mini.canvas";
@@ -55,6 +56,16 @@ export function ownBoards(raw: unknown, max = OWN_BOARDS): { id: string; title: 
     .sort((a, b) => b.at - a.at).slice(0, max);
 }
 
+/** A launcher answer holds at most 200 rows. */
+const MAX_FOUND = 200;
+/**
+ * The person's own boards for Mini's launcher: names only, nothing that is on a board. Mini keeps those that fit what is typed.
+ * `listed`: the board is on the person's list, so it opens while it is still empty too (App.tsx `boardFound`).
+ */
+export const boardsFound = (raw: unknown): LauncherAnswer => ({
+  screen: "list", placeholder: "Find a board", empty: { title: "No boards of your own yet", text: "Make one with New board in Mini's sidebar." },
+  items: ownBoards(raw, MAX_FOUND).map((b) => ({ id: b.id, title: b.title.replace(/[\s\p{Cc}]+/gu, " "), subtitle: "Board on this device", icon: "lay1", actions: [{ do: "open", title: "Open board", icon: "lay1", view: "main", params: { board: b.id, listed: true } }] })),
+});
 /** Team boards read per refresh, the ones made last. */
 export const TEAM_BOARDS = 4;
 /** The team's list of boards (teamBoards.ts), under a team's prefix. */

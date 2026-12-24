@@ -137,6 +137,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .mini-empty-panel.tb-flush[data-size="inline"] { padding-inline: 0; }
 .kv { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--sp-25) var(--sp-3); align-items: center; font-size: calc(12.5px * var(--text-scale)); }
 .kv > label, .kv > .k { color: var(--muted); }
+/* A name beside more than one line stands level with the field, not between the field and what is under it. */
+.kv > .k:has(+ .stack) { align-self: start; min-height: var(--field-h); display: flex; align-items: center; }
 .kv .v { min-width: 0; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .kv .stack { display: flex; flex-direction: column; gap: var(--sp-15); }
 .kv .due-row { display: flex; flex-wrap: wrap; gap: var(--sp-15); align-items: center; }
@@ -528,14 +530,24 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .work-undo:empty { display: none; }
 .work-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* One line for each thing: the title gives way last, and the whole of it is in its tooltip. */
-.work-list .work-t, .work-thing .work-t { display: flex; align-items: baseline; gap: var(--sp-15); white-space: nowrap; }
-.work-list .work-t > *, .work-thing .work-t > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.work-list .work-t, .work-thing .work-t, .work-row .work-t { display: flex; align-items: baseline; gap: var(--sp-15); white-space: nowrap; }
+.work-list .work-t > *, .work-thing .work-t > *, .work-row .work-t > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .work-meta { flex-shrink: 3; color: var(--muted); font-size: var(--fs-sm); }
 .work-add { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .work-thing { padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--wash); }
 .work-hint { margin: 0; font-size: var(--fs-sm); }
 .work-hint:empty { display: none; }
 .work-add .dep-opt[aria-disabled="true"] { cursor: default; }
+/* "Link something…" (LinkFind.tsx): each app's rows are a group of their own. */
+.work > .work-link { align-self: flex-start; }
+.work-found, .work-found > section { display: flex; flex-direction: column; min-width: 0; }
+.work-found { gap: var(--sp-3); }
+.work-found:empty { display: none; }
+.work-found > section { gap: var(--sp-1); }
+.work-found .lbl { margin: 0; }
+.work-found .dep-pick > li { min-width: 0; }
+.work-row { gap: var(--sp-2); }
+.work-more { color: var(--muted); }
 .gate { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-body); }
 .gate-p { margin: 0; }
 .gate-list { margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 3px; }

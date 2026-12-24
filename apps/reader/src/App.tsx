@@ -43,6 +43,7 @@ import { useFollowPerson } from "./live/useFollowPerson";
 import { useLiveReview } from "./live/useLiveReview";
 import { useReviewMarks } from "./reviewMarks/useReviewMarks";
 import type { PdfDocument } from "./pdf";
+import type { TasksApi } from "./tasks/ReviewTasks";
 import { makeFollower, type Follow, type FollowDeps } from "./view/follow";
 import type { LinkTarget } from "./view/links";
 import type { DrawnPage } from "./view/PageView";
@@ -53,12 +54,15 @@ import { usePageFind } from "./view/usePageFind";
 import { lazyPanel } from "./lazyPanel";
 import { AloudRow, ReadAloud, useReadAloud, type AloudApi } from "./aloud/useReadAloud";
 import { chapterTimes } from "./labs/chapterTime";
+import { aloudFrom, chapterHere, type AloudChapter } from "./voiceHandoff";
 import { FieldLight } from "./labs/FieldLight";
 import { useReaderLabs } from "./labs/useReaderLabs";
 import { usePaperTag } from "./paper/usePaperTag";
 import { readable, useFill } from "./fill/useFill";
 import { answerSelection, SEND_TO, sendTo } from "@mini/sdk/sendTo";
 import { passageRequest } from "./sendTo";
+import { TASK_LINK_ICON, TASK_LINK_LABEL } from "@mini/sdk/taskLink";
+import { toTask } from "./toTask";
 import { useStudy, useStudyLab } from "./study/useStudy";
 import { StudyPanel } from "./study/StudyPanel";
 import { useAllStudies } from "./study/useAllStudies";
@@ -105,6 +109,7 @@ const ReviewsHere = lazyPanel(() => import("./looks/ReviewsHere").then((m) => m.
 const TeamMarks = lazyPanel(() => import("./team/TeamMarks").then((m) => m.TeamMarks));
 const PassOn = lazyPanel(() => import("./passon/PassOn").then((m) => m.PassOn));
 const Sitting = lazyPanel(() => import("./sitting/Sitting").then((m) => m.Sitting));
+const ReviewTasks = lazyPanel(() => import("./tasks/ReviewTasks").then((m) => m.ReviewTasks));
 const TermLayer = lazyPanel(() => import("./labs/TermLayer").then((m) => m.TermLayer));
 const NO_SPOTS: readonly TeamSpot[] = [];
 type ReviewTools = {
@@ -623,7 +628,14 @@ export function App() {
     leaving: (page: number) => jump.leave(page),
     view: () => (fill.isOn() ? "page" as const : effectiveView(prefsRef.current.view, widthRef.current, isScan(session.state))),
     mode: () => effectiveMode(prefsRef.current.mode, miniThemeRef.current),
+    reviewComments: async (ask: { from?: unknown; limit?: unknown }) => {
+      const { commentsForAgent, nothingForAgent } = await import("./tasks/model");
+      const at = agentReview.current?.();
+      return at ? commentsForAgent(at.view, at.revision, at.me, at.marks, ask) : nothingForAgent("No review of this project is open in Reader, or Review notes on the page is off in Settings › Labs. Reader lists the comments of a review the person has open.");
+    },
   });
+  /** What an agent may read of the review in front: only what the panel shows (tasks/). Null when that is nothing. */
+  const agentReview = useRef<() => { view: ReviewView; revision: number; me?: string; marks?: TasksApi["marks"] } | null>();
   const widthRef = useRef(width); widthRef.current = width;
   const heightRef = useRef(height); heightRef.current = height;
   const miniThemeRef = useRef(miniTheme); miniThemeRef.current = miniTheme;
@@ -927,17 +939,38 @@ export function App() {
       } } });
     }
   }
-  /** A teammate's link to a review, from Mini: only its id, or null when it was none. The newest copy opens, as a review link does. */
+  /** The comment a teammate's link led to, until the panel has shown it. */
+  const [linkedRow, setLinkedRow] = useState<{ review: string; id: string }>();
+  /** A teammate's link to a review, or to a comment in one, from Mini: only ids, or null when it was none. The newest copy opens, or the one the comment is on, as a review link does. */
   const sharedOpening = useRef<symbol>();
-  async function openSharedReview(id: string | null) {
+  async function openSharedReview(to: { reviewId: string; commentId?: string } | null) {
     const request = Symbol();
     sharedOpening.current = request;
+    setLinkedRow(undefined);
     const missing = () => setNotice(explainReview({ status: 404 }));
-    if (id === null) { missing(); return; }
+    if (to === null) { missing(); return; }
+    const { reviewId: id, commentId } = to;
+    const noted = (view: ReviewView | undefined) => (commentId ? view?.comments.find((n) => n.id === commentId) : undefined);
+    const noComment = () => mini.ui.toast("Reader could not find that comment in this review.");
     const visit = reviewVisit.current, generation = session.state.generation, context = activeContext();
     const current = () => sharedOpening.current === request && reviewVisit.current === visit && session.state.generation === generation && sameWorkspace(context, activeContext());
     // Already in front: what is being written there stays as it is.
-    if (visibleReviewView.current?.review.id === id) { openReviewTools("document", current); return; }
+    if (visibleReviewView.current?.review.id === id) {
+      openReviewTools("document", current);
+      if (!commentId) return;
+      const refresh = commentRefresh;
+      let note = noted(visibleReviewView.current);
+      if (!note && refresh) {
+        // Newer than what is here.
+        const fresh = await refresh.read().catch(() => null);
+        if (!current() || !refresh.current()) return;
+        if (fresh && refresh.matches(fresh)) { refresh.apply(fresh); note = noted(fresh); }
+      }
+      if (!note) { noComment(); return; }
+      if (note.revision === activeReview?.revision) placeReviewReference(note.reference, session.state.generation);
+      setLinkedRow({ review: id, id: commentId });
+      return;
+    }
     const client = reviewClient();
     if (!client) { setNotice("This review is in a Portal this Reader cannot reach. Connect the workspace to the Portal to open it."); return; }
     setNotice("");
@@ -946,11 +979,18 @@ export function App() {
       if (!current()) return;
       const revision = view?.review?.id === id ? view.review.latestRevision : 0;
       if (!Number.isSafeInteger(revision) || revision < 1) { missing(); return; }
+      const note = noted(view), ref = note && reviewTarget({ review: { ...note.reference, commentId } });
+      if (ref?.reviewId === id) {
+        setLinkedRow({ review: id, id: ref.commentId ?? "" });
+        void openReview(ref);
+        return;
+      }
+      if (commentId) noComment();
       void openReview({ reviewId: id, revision, page: 1 });
     } catch (e) {
       if (!current()) return;
       if ((e as { status?: number })?.status === 404) missing(); // nothing to try again
-      else setNoticeEntry({ text: explainReview(e), reviewRetry: { generation, activate: () => { if (current()) void openSharedReview(id); } } });
+      else setNoticeEntry({ text: explainReview(e), reviewRetry: { generation, activate: () => { if (current()) void openSharedReview(to); } } });
     }
   }
   const excerptChip = ready && !presenting && study.on && study.keeps && picked?.generation === s.generation
@@ -1041,8 +1081,9 @@ export function App() {
   // Said in a region of its own: the page cue, which changes as the person reads, must not replace it.
   const live = useLiveReview({ refresh: commentRefresh, active: activeReview, page: s.page,
     announce: (words) => setArrived((was) => (was === words ? `${words}\u00a0` : words)) });
+  const sharedWords = useRef<{ id: string; words: string }>();
   // Not while presenting: what is shown to a room of people is not told to the team as well.
-  const discussion = useSharedReview({ view: commentRefresh && !live.denied && !presenting ? activeReview?.view : undefined, open: (id) => void openSharedReview(id) });
+  const discussion = useSharedReview({ view: commentRefresh && !live.denied && !presenting ? activeReview?.view : undefined, open: (to) => void openSharedReview(to), shared: sharedWords });
   const follow = useFollowPerson({
     people: live.people, connection: activeReview && !live.denied ? live.connection : "off", visit: `${activeReview?.view.review.id}/${activeReview?.revision}/${s.generation}`,
     revision: activeReview?.revision ?? 0, page: s.page, pages: s.pages, jumps: () => session.gotoSeq, now: () => session.state.page,
@@ -1055,6 +1096,10 @@ export function App() {
     active: activeReview, pages: s.pages, model: view === "reflow" ? model : null, scroller: pagesHandle, view: () => ui.current.view(),
     openPanel: () => { const visit = commentsContextVisit.current; openReviewTools("document", () => session.state.generation === s.generation && commentsContextVisit.current === visit); },
   });
+  // Tasks made from comments (Labs, the same switch; tasks/), and what an agent may read of a review: only for one of the project in front.
+  const reviewTeam = labs.on.reviewMarks && !presenting && !live.denied && commentRefresh ? activeReview : null;
+  const [tasks, setTasks] = useState<TasksApi | null>(null);
+  agentReview.current = () => (reviewTeam && commentRefresh?.current() ? { view: reviewTeam.view, revision: reviewTeam.revision, me: mini.collab?.scope()?.self?.id, marks: tasks?.marks } : null);
   const overDrawn = marks ? (d: DrawnPage) => {
     const here = marks.index.page(d.page);
     return here.length ? <PageMarks key={d.page} drawn={d} marks={here} current={marks.current} onPick={marks.pick} /> : null;
@@ -1195,6 +1240,7 @@ export function App() {
     if (reviewVisit.current !== shareVisit || session.state.generation !== s.generation
         || mini.context?.account !== shareAccount || mini.context?.workspace !== shareWorkspace) return;
     setReview(null);
+    sharedWords.current = { id: view.review.id, words: view.review.latestRevision > 1 ? "shared a new revision" : "shared it for review" };
     mini.ui.toast?.(`Shared as revision ${view.review.latestRevision} of “${view.review.title}”`);
     void openReview({ reviewId: view.review.id, revision: view.review.latestRevision, page: session.state.page });
   };
@@ -1455,6 +1501,14 @@ export function App() {
     setPopover("");
     if (req) void sendTo(mini, req);
   };
+  // Voice reads the chapter, or on from here, beside the pages (voiceHandoff.ts). The Reader's own voice (Labs) has its row instead.
+  const aloudChapter = useMemo(() => (popover === "more" && !aloud.on ? chapterHere(model, s.outline, wordsLeft, s.page) : null), [popover, aloud.on, model, s.outline, wordsLeft, s.page]);
+  const readInVoice = (chapter: AloudChapter | null) => {
+    if (!model || !currentMenuPage()) return;
+    const view = aloudFrom({ model, doc: { title: s.title, path: s.path }, page: chapter ? s.page : passage?.from ?? s.page, chapter, selected: passage?.text });
+    setPopover("");
+    if (view) mini.ui.openView(view); else setNotice("There are no words to read aloud here.");
+  };
   // The same, for "Send to…" on the shell's card beside the selection.
   const selectedPassage = useRef(passageNow); selectedPassage.current = passageNow;
   useEffect(() => answerSelection(mini, () => selectedPassage.current(selectedPages(scroller.current))), []);
@@ -1495,6 +1549,14 @@ export function App() {
         if (s.generation === session.state.generation) paintHandoffs(n => n + 1);
       }
     }
+  };
+  // Mini itself says when no app takes it: only a send that broke is said here.
+  const addToTask = () => {
+    const link = currentMenuPage() ? toTask({ title: s.title, path: s.path, page: s.page }) : null;
+    if (!link) return;
+    setPopover("");
+    setNotice("");
+    void Promise.resolve(mini.intents.send(link)).catch(() => { if (s.generation === session.state.generation) setNotice("This PDF could not be handed over. Try again."); });
   };
   // "Add to project…" (labs: Projects): the workspace PDF shown here, by the id of its row in the sidebar. Mini asks which project.
   const canAddToProject = useCanAddToProject(), projectPath = canAddToProject ? shownPath(s, session.inThisWorkspace()) : "";
@@ -1836,6 +1898,8 @@ export function App() {
           <button type="button" role="menuitem" onClick={() => { setPopover(""); fileInput.current?.click(); }}><Icon name="folder" size={14} />Open file…</button>
           <button type="button" role="menuitem" disabled={!model || sendingToAgent} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
           <button type="button" role="menuitem" disabled={!model || savingToNotes} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {notesHasSelection ? "selection" : "page"} to Notes</button>
+          {aloudChapter && <button type="button" role="menuitem" onClick={() => readInVoice(aloudChapter)}><Icon name="speaker" size={14} />Read this chapter aloud</button>}
+          {!aloud.on && !s.textless && <button type="button" role="menuitem" disabled={!model || model.partial} onClick={() => readInVoice(null)}><Icon name="speaker" size={14} />Read aloud from {passage ? "the selection" : s.page > 1 ? "this page" : "the start"}</button>}
           {passage && model && <button type="button" role="menuitem" onClick={sendPassage}><Icon name="send" size={14} />{SEND_TO}</button>}
           {bookmarks.can && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("bookmark")} onClick={() => { setPopover(""); void bookmarks.toggle(); }}><Icon name="bookmark" size={14} />{bookmarked ? "Remove bookmark" : "Bookmark this page"}</button>}
           <button type="button" role="menuitem" disabled={!model && !s.textless} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
@@ -1882,6 +1946,7 @@ export function App() {
               {s.path && <hr />}
               {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(documentCapture({ title: s.title, path: s.path, page: s.page, web: home.web?.url }))}><Icon name="bookmark" size={14} />Save PDF to Notes</button>}
               {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(keptAboutView({ title: s.title, path: s.path, page: s.page }))}><Icon name="note" size={14} />Where you used this PDF</button>}
+              {s.path && <button type="button" role="menuitem" onClick={addToTask}><Icon name={TASK_LINK_ICON} size={14} />{TASK_LINK_LABEL}</button>}
               {home.web && <button type="button" role="menuitem" onClick={openWebPage}><Icon name="globe" size={14} />Open the web page</button>}
               {s.path && <button type="button" role="menuitem" onClick={() => void copyPath()}><Icon name="copy" size={14} />Copy file path</button>}
               <hr />
@@ -1911,7 +1976,8 @@ export function App() {
           active={activeReview} page={s.page} commentRefresh={commentRefresh}
           linkedNote={linkedReviewNote && currentLinkedReviewNote() ? { ref: linkedReviewNote, current: currentLinkedReviewNote } : undefined} earlierRevisions={earlierRevisions} matchingPage={{ forNote: matchingPage, go: gotoMatchingPage }}
           live={{ review: live, follow, pages: s.pages, go: (n) => { blockTarget.current = null; session.goto(n); } }}
-          marks={marks} discussion={discussion} looks={labs.on.reviewMarks && !presenting && !live.denied && !!commentRefresh}
+          marks={marks} discussion={discussion} looks={!!reviewTeam} tasks={reviewTeam ? tasks : null}
+          reveal={linkedRow && linkedRow.review === activeReview?.view.review.id ? { id: linkedRow.id, shown: () => setLinkedRow(undefined) } : undefined}
           unsent={unsentComment} draftKv={mini.kv} draftWorkspace={mini.context?.workspace ?? undefined}
           isDraftScopeCurrent={(account, workspace) => mini.context?.account === account && mini.context?.workspace === workspace}
           local={ready && !activeReview && earlierPdfGeneration.current !== s.generation ? { name: s.name, bytes: session.wholeBytes(), texts: pageTexts(model, s.pages), title: s.title, textReady } : null}
@@ -1958,6 +2024,7 @@ export function App() {
       {ready && teamScope && <TeamMarks key={teamScope.key} scope={teamScope} session={session} s={s} study={study} quiet={presenting || !!follow.on || !!recall.round}
         openStudy={() => { if (visibleReviewTools) closeReviewTools(visibleReviewTools); allExcerpts.setScope("this"); study.setOpen(true); }} refocus={() => scroller.current?.focus({ preventScroll: true })}
         tell={(t) => mini.ui.toast(t)} say={(t) => say(t)} onApi={setTeam} onLoadFailed={() => setNotice("Couldn’t load team highlights. Your PDF is still open.")} />}
+      {reviewTeam && <ReviewTasks key={reviewTeam.view.review.id} view={reviewTeam.view} say={(t) => say(t)} onApi={setTasks} />}
       {home.hunt && <FindPdf home={finder} excerpts={allExcerpts.countOf(home.hunt.path)} />}
       {passLab ? <PassOn session={session} s={s} view={view} root={rootRef} stage={scroller} quiet={presenting || fill.on} chip={excerptChip} loading={excerptChip} onExcerpt={excerptChip ? study.excerpt : undefined} asked={passAsked}
         light={labs.go} seek={(quote, page, path, opening) => void arrivalRef.current?.seek(quote, page, path, opening)}
