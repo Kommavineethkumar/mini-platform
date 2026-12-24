@@ -6,7 +6,7 @@
 // whenever an agent writes (useAgentStorage.ts). A private tab or a page that is not on the web gets a plain note instead, since
 // agents keep nothing there. Values are the agent's own and are shown only here, to the person.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog } from "@mini/kit";
+import { Button, Dialog, useListMotion } from "@mini/kit";
 import { AGENT_STORAGE_SITE_MAX, clearSiteStorage, removeSiteEntry } from "../agentStorage";
 import {
   AGENT_EMPTY_NOTE, AGENT_NOT_WEB_NOTE, AGENT_PRIVATE_NOTE, AGENT_READ_FAILED, AGENT_STALE_NOTE, agentSiteOf, entryCount, rowScopeWords, rowsOf, savedWords,
@@ -18,7 +18,6 @@ import { useOcclusion } from "../tabActions";
 import { useAgentStorage } from "./useAgentStorage";
 import { ListFilterField } from "./ListFilterField";
 import { AGENT_FILTER_FROM, agentFilterCount, matchesAgentRow } from "./agentStorageFilter";
-import { useRowMotion } from "./rowMotion";
 
 /** `tab` is the tab the person is on; the view follows it, so going to another site shows that site's storage. */
 export function AgentStorageView({ tab, onClose }: { tab: { url: string; private?: boolean } | null | undefined; onClose: () => void }) {
@@ -42,7 +41,7 @@ export function AgentStorageView({ tab, onClose }: { tab: { url: string; private
   const searchable = count >= AGENT_FILTER_FROM;
   const rows = store ? rowsOf(store).filter((r) => !searchable || matchesAgentRow(r, query)) : [];
   const list = useRef<HTMLUListElement>(null);
-  useRowMotion(list, rows.map((r) => r.id), { view: query });
+  useListMotion(list, rows.map((r) => r.id), { view: query });
   const change = async (work: () => Promise<unknown>, done: string) => {
     if (busy) return;
     setBusy(true);

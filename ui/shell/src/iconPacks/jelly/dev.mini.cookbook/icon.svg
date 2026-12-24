@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Cookbook</title>
+<g>
+<rect x="2" y="26" width="60" height="12" rx="6" fill="#AF2938"/>
+<circle cx="32" cy="8" r="5" fill="#AF2938"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="cookbook-body-2" gradientUnits="userSpaceOnUse" x1="22" y1="22" x2="40" y2="60">
+    <stop offset="0" stop-color="#FFC7C6"/>
+    <stop offset="1" stop-color="#FF7076"/>
+  </linearGradient>
+</defs>
+<path d="M9 26H55V44Q55 60 39 60H25Q9 60 9 44Z" fill="url(#cookbook-body-2)"/>
+</g>
+<g>
+<path d="M10 24Q12 10 32 10Q52 10 54 24Q54 26 52 26H12Q10 26 10 24Z" fill="#FF7076"/>
+<rect x="20" y="36" width="24" height="5" rx="2.5" fill="#FFFFFF"/>
+<rect x="20" y="46" width="15" height="5" rx="2.5" fill="#FFFFFF"/>
+</g>
+</svg>
