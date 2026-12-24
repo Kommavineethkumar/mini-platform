@@ -421,17 +421,18 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 .reader:not(.typeset) :is(h1.rt, h2, h3, h4, h5, h6) { font-family: inherit; }
 .reader h1.rt { font-size: 1.9em; line-height: 1.15; margin: 0 0 var(--sp-15); letter-spacing: -.01em; }
 .reader .rm { color: var(--reader-soft); font-size: .82em; margin-bottom: 1.4em; }
-.reader p { line-height: 1.7; margin: 0 0 1.05em; }
-.reader h2, .reader h3, .reader h4, .reader h5, .reader h6 { line-height: 1.25; margin: 1.5em 0 .5em; }
-.reader blockquote { margin: 0 0 1.05em; padding: .1em 0 .1em 1em; border-left: 3px solid var(--line); color: var(--reader-soft); font-style: italic; line-height: 1.65; }
-.reader pre { margin: 0 0 1.05em; padding: .8em 1em; border-radius: var(--r-md); background: rgba(127,127,127,.14); overflow: auto; font: .85em/1.5 var(--mono); }
+/* The article's own type, at the weight of one class: the highlights rail and the rewrite sit inside the Reader and set their own. */
+.reader :where(p) { line-height: 1.7; margin: 0 0 1.05em; }
+.reader :where(h2, h3, h4, h5, h6) { line-height: 1.25; margin: 1.5em 0 .5em; }
+.reader :where(blockquote) { margin: 0 0 1.05em; padding: .1em 0 .1em 1em; border-left: 3px solid var(--line); color: var(--reader-soft); font-style: italic; line-height: 1.65; }
+.reader :where(pre) { margin: 0 0 1.05em; padding: .8em 1em; border-radius: var(--r-md); background: rgba(127,127,127,.14); overflow: auto; font: .85em/1.5 var(--mono); }
 .reader-table { margin: 0 0 1.05em; overflow-x: auto; }
 .reader-table:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .reader-table table { width: 100%; border-collapse: collapse; font-size: .88em; line-height: 1.45; font-variant-numeric: tabular-nums lining-nums; }
 .reader-table :is(th, td) { padding: .5em .9em .5em 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 .reader-table tbody tr:last-child td { border-bottom: 0; }
 .reader-table th { color: var(--reader-soft); font-weight: var(--fw-semibold); }
-.reader ul, .reader ol { margin: 0 0 1.05em; padding-left: 1.4em; line-height: 1.65; }
+.reader :where(ul, ol) { margin: 0 0 1.05em; padding-left: 1.4em; line-height: 1.65; }
 /* Gathered highlights (Labs): marks in the article, the colour bar over a selection, and the rail beside the article. */
 .reader.gathered { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; container-type: inline-size; }
 .reader.gathered .reader-in { width: 100%; box-sizing: border-box; }
@@ -452,7 +453,7 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 .hl-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--sp-2); }
 .hl-head-acts { display: flex; gap: var(--sp-05); }
 .hl-empty { color: var(--reader-soft); line-height: 1.5; margin: 0; font-size: var(--fs-sm); }
-.reader .hl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.hl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .hl-card { position: relative; border-radius: var(--c-card-r, var(--r-md)); background: var(--hl); padding: var(--sp-2) var(--sp-25) var(--sp-1); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .reader.dark .hl-card { color: inherit; }
 /* A highlight whose words left the page: a dashed edge, never a dimmed card, so the words kept stay readable. */
@@ -486,8 +487,11 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 .hl-from-link { all: unset; font-weight: var(--fw-semibold); }
 button.hl-from-link { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 button.hl-from-link:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: var(--r-2xs); }
+/* "Back to top" stays over the article, not over the rail's own buttons. */
+.reader.gathered .reader-top-row { right: calc(288px + var(--sp-3)); } /* style-ok: the rail's width */
 /* A narrow pane: the highlights gather under the article instead of beside it. */
 @container (max-width: 900px) {
+  .reader.gathered .reader-top-row { right: var(--sp-3); }
   .reader.gathered .hl-rail { grid-column: 1; width: auto; position: static; max-height: none; max-width: 680px; margin: 0 auto; padding: 0 var(--sp-6) var(--sp-12); }
 }
 @supports not (container-type: inline-size) { .reader.gathered { display: block; } .reader.gathered .hl-rail { width: auto; position: static; max-height: none; max-width: 680px; margin: 0 auto; padding: 0 var(--sp-6) var(--sp-12); } }
@@ -850,6 +854,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .rw-by { color: var(--reader-soft); }
 .rw-grow { flex: 1; }
 .rw-ask { max-width: 560px; margin: var(--sp-6) auto; padding: 0 var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
+.rw-ask > .mini-seg { align-self: flex-start; }
 .rw-how { margin: 0; font-size: var(--fs-sm); line-height: 1.5; opacity: .75; }
 .rw-row { display: flex; align-items: center; gap: var(--sp-3); }
 .rw-wait { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); padding: var(--sp-12) 0; opacity: .75; }

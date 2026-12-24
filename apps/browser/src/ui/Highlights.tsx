@@ -577,7 +577,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
         </section>}
       </>}
       {view === "all" && <>
-        <ListFilterField value={q} onInput={setQ} label="Search highlights" placeholder="Search passages, thoughts, sites, #tags"
+        <ListFilterField value={q} onInput={setQ} label="Search highlights" placeholder="Search highlights"
           count={found.length ? countWords(onSite ? pages.reduce((n, p) => n + p.items.length, 0) : foundCount) : undefined} />
         {sites.length > 0 && <div class="lff-chips"><ChipGroup label="Sites">
           <Chip size="sm" pressed={!onSite} count={foundCount} onClick={clearSite}>All sites</Chip>

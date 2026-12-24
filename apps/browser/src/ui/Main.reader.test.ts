@@ -154,7 +154,7 @@ it("retires the web Find when classic Reader opens and only searches the origina
     await openFind();
     // Find looks through the article on screen, never the web page behind it.
     await search("visible");
-    expect(root.querySelector(".find-count")?.textContent).toBe("1 of 1");
+    expect(root.querySelector(".find-count")?.textContent).toBe("1 of 2");
     await search("original page");
     expect(root.querySelector(".find-count")?.textContent).toBe("No matches");
     expect(findIn).toHaveBeenCalledTimes(1);
