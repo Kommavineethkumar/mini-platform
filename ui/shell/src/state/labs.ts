@@ -383,7 +383,7 @@ export type LabId =
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
-  | "collectpage" | "earliertimes | "acrossday";
+  | "collectpage" | "earliertimes" | "acrossday";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
