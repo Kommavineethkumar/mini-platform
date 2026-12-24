@@ -1,0 +1,449 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.people",
+  "name": "People",
+  "version": "0.2.0",
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
+  "description": "Your own contacts, kept on this device. Add someone by typing what you know, bring in a contacts file, join two cards for one person, and see your meetings, notes and tasks with them.",
+  "audience": "person",
+  "icon": "icon.svg",
+  "category": "productivity",
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
+  "views": [
+    {
+      "id": "main",
+      "title": "People",
+      "keepAlive": true,
+      "slots": [
+        "full-page",
+        "pane",
+        "sidebar-panel"
+      ],
+      "default": "full-page"
+    }
+  ],
+  "actions": [
+    {
+      "id": "people.list.v1",
+      "title": "List your contacts",
+      "description": "Every contact you keep in People. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "people.save.v1",
+      "title": "Save a contact",
+      "description": "Adds a contact, or replaces the one with its id. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "contact": {
+            "type": "object"
+          },
+          "was": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "contact"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Saves the contact on this device; Undo puts back what was there"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "people.remove.v1",
+      "title": "Remove contacts",
+      "description": "Removes contacts from People. Undo brings them back for 30 days. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Removes the contacts from People; Undo brings them back for 30 days"
+      },
+      "handler": "worker",
+      "timeoutMs": 120000
+    },
+    {
+      "id": "people.tag.v1",
+      "title": "Tag contacts",
+      "description": "Adds a tag to contacts, takes one off, or both, as one change with one Undo. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "add": {
+            "type": "string"
+          },
+          "remove": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Changes a tag on the contacts on this device; one Undo puts all of them back"
+      },
+      "handler": "worker",
+      "timeoutMs": 120000
+    },
+    {
+      "id": "people.import.v1",
+      "title": "Import contacts",
+      "description": "Writes the contacts of a file after you have looked them over. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "fileName": {
+            "type": "string"
+          },
+          "add": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "fill": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "fileName",
+          "add",
+          "fill"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Adds the contacts of {fileName} on this device; one Undo takes all of them back"
+      },
+      "handler": "worker",
+      "timeoutMs": 120000
+    },
+    {
+      "id": "people.merge.v1",
+      "title": "Merge two contacts",
+      "description": "Makes one contact of two cards for the same person. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keep": {
+            "type": "string"
+          },
+          "drop": {
+            "type": "string"
+          },
+          "result": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "keep",
+          "drop",
+          "result"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Makes one contact of two; Undo splits them again"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "people.notsame.v1",
+      "title": "Keep two contacts apart",
+      "description": "Remembers that two contacts are two people, so People stops offering to merge them. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "a": {
+            "type": "string"
+          },
+          "b": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "a",
+          "b"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "people.notsame.list.v1",
+      "title": "List contacts kept apart",
+      "description": "The pairs of contacts you said are two people. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "people.undo.v1",
+      "title": "Undo a change",
+      "description": "Takes back one change: an import, a merge, a removal or an edit. A contact edited since stays as it is. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "change": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "change"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Takes back the change; a contact edited since stays as it is"
+      },
+      "handler": "worker",
+      "timeoutMs": 120000
+    },
+    {
+      "id": "people.changes.v1",
+      "title": "List recent changes",
+      "description": "The last changes that can still be undone. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "people.me.v1",
+      "title": "Your own card",
+      "description": "Which contact you marked as yourself, and what you last chose to show of it. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "people.me.set.v1",
+      "title": "Mark your own card",
+      "description": "Marks one contact as yourself, or takes the mark off, and remembers what you chose to show of it. For People itself and the person: an agent or another app is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "me": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "me"
+        ]
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Marks the contact as your own card on this device"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "people.launcher.find.v1",
+      "title": "Find a person in the launcher",
+      "description": "Your contacts as a screen of Mini's launcher, for you only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "intents": [
+    {
+      "intent": "share.text",
+      "title": "Add to People",
+      "view": "main"
+    },
+    {
+      "intent": "share.file",
+      "title": "Add to People",
+      "view": "main",
+      "types": [
+        "text/vcard",
+        "text/x-vcard",
+        "text/csv"
+      ],
+      "extensions": [
+        "vcf",
+        "vcard",
+        "csv"
+      ]
+    }
+  ],
+  "launcher": {
+    "commands": [
+      {
+        "id": "find",
+        "title": "Find a person",
+        "subtitle": "Your own contacts: copy a number, open their page",
+        "icon": "users",
+        "keywords": [
+          "contact",
+          "phone number",
+          "email address",
+          "people"
+        ],
+        "mode": "screen",
+        "action": "people.launcher.find.v1"
+      },
+      {
+        "id": "add",
+        "title": "Add a person",
+        "icon": "plus",
+        "keywords": [
+          "new contact",
+          "address book"
+        ],
+        "mode": "open",
+        "view": "main",
+        "input": {
+          "add": true
+        }
+      },
+      {
+        "id": "card",
+        "title": "Show my card",
+        "subtitle": "Your details as a code another phone can scan",
+        "icon": "qr",
+        "keywords": [
+          "qr code",
+          "business card",
+          "my contact"
+        ],
+        "mode": "open",
+        "view": "main",
+        "input": {
+          "card": true
+        }
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "id": "storage.person",
+      "reason": "Keep your contacts on this device, the same in every workspace"
+    },
+    {
+      "id": "storage.kv",
+      "reason": "Remember how you left the page"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Show your meetings, notes, tasks and last talk with a person on their page, and when you press for it: add them to Keep in touch, note a talk there, or bring people in from it",
+      "actions": [
+        "schedule.events.list.v1",
+        "notes.search.v1",
+        "notes.get.v1",
+        "teamboard.tasks.list.v1",
+        "keepintouch.people.search.v1",
+        "keepintouch.person.get.v1",
+        "keepintouch.person.add.v1",
+        "keepintouch.talked.v1"
+      ]
+    },
+    {
+      "id": "shell.views",
+      "reason": "Open the meeting, note, task or person you press"
+    }
+  ]
+}

@@ -5,7 +5,7 @@ import { appName, type Book, categoryName, type Entry, signed, sum } from "./boo
 import { currencyOf } from "./currencies";
 import { addMonths, dayInWords, dayTitle, monthName, monthOf, monthTitle } from "./days";
 import { entriesWord } from "./importPlan";
-import { plainMoney, toDecimal } from "./money";
+import { example, plainMoney, toDecimal } from "./money";
 import { byCategory, compareWords, limitShort, limitWords, type Say, soFar } from "./month";
 
 export interface CurrencyOut { code: string; name: string; symbol: string; decimals: number }
@@ -73,11 +73,13 @@ export function monthWidget(entries: readonly Entry[], book: Book, today: string
   const written = entries.filter((e) => e.date === today).length;
   const glance = { text: written ? `${entriesWord(written)} today` : "Nothing today", icon: "chart" };
   const title = "Spending";
-  if (!entries.length) return { kind: "empty", title, glance, empty: { text: `Nothing written down in ${monthName(month, today)} yet.` } };
+  // The line the app itself reads: an amount, what it was for, and perhaps a day.
+  const add = { id: "spending.add.v1", label: "Add spending", field: "text", placeholder: `${example(book.cash)} lunch`, done: "Written down" };
+  if (!entries.length) return { kind: "empty", title, glance, add, empty: { text: `Nothing written down in ${monthName(month, today)} yet.` } };
   const total = sum(entries);
   const top = byCategory(entries, book).filter((c) => c.total > 0).slice(0, 3).map((c) => `${c.name} ${say(c.total)}`);
   return {
-    kind: "metric", title, glance, value: say(total),
+    kind: "metric", title, glance, add, value: say(total),
     caption: book.limit === null ? `in ${monthName(month, today)}` : limitWords(total, book.limit, month, today, book.cash, say),
     ...(top.length ? { footer: { text: top.join(" · ") } } : {}),
   };

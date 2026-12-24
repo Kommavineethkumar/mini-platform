@@ -123,7 +123,7 @@ function bare(e: Entry): Entry {
   const { code: _code, place: _place, ...rest } = e;
   return rest;
 }
-const glimpse = (row: TripRow, c: Contents, day: string): Glimpse => ({ row, next: nextEntries(layOut(row, c, day), day, localTime(Date.now()), NEXT_SHOWN), packing: progressOf(c.packing), bookings: c.bookings });
+const glimpse = (row: TripRow, c: Contents, day: string): Glimpse => ({ row, next: nextEntries(layOut(row, c, day), day, localTime(Date.now()), NEXT_SHOWN), packing: progressOf(c.packing), bookings: c.bookings, toPack: c.packing.filter((p) => !p.packed) });
 
 const listOut = (l: { id: string; name: string; items: readonly unknown[] }) => ({ id: l.id, name: l.name, count: l.items.length });
 const toPack = (items: readonly PackItem[]): Packable[] => items.map(({ name, group, amount }) => ({ name, group, amount }));

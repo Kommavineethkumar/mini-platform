@@ -1,7 +1,7 @@
 // What other parts of Mini show of the trips: the "Next trip" widget and the launcher's "Open a trip". Data only: Mini draws it. Pure.
 import type { LauncherAction, LauncherAnswer, LauncherItem, WidgetData } from "@mini/types";
-import { isAhead, isTheirs, type Booking, type TripRow } from "./core";
-import { addDays, dayTitle } from "./days";
+import { isAhead, isTheirs, type Booking, type PackItem, type TripRow } from "./core";
+import { addDays, dayTitle, daysBetween } from "./days";
 import { progressText, type Progress } from "./packs";
 import { byStart, isOver, type Entry } from "./plan";
 
@@ -9,10 +9,13 @@ const APP = "dev.mini.trips";
 /** The bar and a shared screen take this many characters. */
 const GLANCE_MAX = 24;
 const WIDGET_ENTRIES = 5;
+/** The card turns into the packing list this many days before the trip, with at most this many things on it. */
+const PACK_DAYS = 3;
+const WIDGET_PACK = 12;
 const CODES_MAX = 5;
 
 /** One trip with what a glance at it needs. */
-export interface Glimpse { row: TripRow; next: Entry[]; packing: Progress; bookings: Booking[] }
+export interface Glimpse { row: TripRow; next: Entry[]; packing: Progress; bookings: Booking[]; toPack: PackItem[] }
 
 /** "Today, 09:30", "Fri 14 May". */
 export function whenOf(e: Pick<Entry, "day" | "time">, today: string): string {
@@ -30,10 +33,24 @@ export function nextWidget(g: Glimpse | null, today: string): WidgetData {
     id: `${e.id} ${e.day}`, title: e.text, subtitle: facts(whenOf(e, today), e.what), icon: e.kind === "booking" ? "bookmark" : "clock", open: open("plan"),
   }));
   const pack = { id: "packing", title: "Packing", subtitle: progressText(packing), icon: "check", open: open("packing") };
+  const add = row.status === "ahead" || row.status === "open" ? { add: { id: "trips.packing.add.v1", label: "Add to the packing list", field: "item", placeholder: "Add something to pack", input: { trip: row.id }, done: "On the packing list" } } : {};
+  const glance = { text: row.when.length > GLANCE_MAX ? "Next trip" : row.when, icon: "map" };
+  // In the last days before it starts the card is the packing list: what comes first, then what still has to go in the bag.
+  if (row.status === "ahead" && row.from && daysBetween(today, row.from) <= PACK_DAYS && g.toPack.length) {
+    return {
+      kind: "progress", title: row.name, progress: { value: packing.packed, max: packing.total, label: facts("packed", row.when.toLowerCase()) }, glance, ...add,
+      items: [...items.slice(0, 1), ...g.toPack.slice(0, WIDGET_PACK).map((p) => ({
+        id: `pack-${p.id}`, title: p.amount > 1 ? `${p.amount} ${p.name}` : p.name, open: open("packing"),
+        action: { id: "trips.packing.tick.v1", label: "Packed", icon: "check", input: { trip: row.id, items: [p.id], packed: true }, done: "Packed", undo: { id: "trips.packing.tick.v1", input: { trip: row.id, items: [p.id], packed: false } } },
+      }))],
+    };
+  }
   // On a small tile only the first rows show: the packing comes second, after what is next.
   if (packing.total && (packing.packed < packing.total || !items.length)) items.splice(1, 0, pack);
   if (!items.length) items.push({ id: "none", title: "Nothing planned yet", subtitle: "Open the trip to add to it", icon: "cal", open: open("plan") });
-  return { kind: "list", title: row.name, subtitle: facts(row.when, row.dates), glance: { text: row.when.length > GLANCE_MAX ? "Next trip" : row.when, icon: "map" }, items };
+  const days = row.status === "ahead" && row.from ? daysBetween(today, row.from) : 0;
+  // Before it starts, the figure over the list is the days to go.
+  return { kind: "list", title: row.name, ...(days > 1 ? { value: days, unit: "days", subtitle: `days until ${row.name}` } : { subtitle: facts(row.when, row.dates) }), glance, items, ...add };
 }
 
 function item(g: Glimpse, today: string, codes: boolean): LauncherItem {

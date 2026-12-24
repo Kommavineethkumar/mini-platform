@@ -25,7 +25,7 @@ Use a widget for something worth a glance. Use a [status line](surfaces.md) for 
 ```
 
 - **`placements`** says where the widget may go: `sidebar`, `dashboard` or `topbar`. Without it the widget is for the Dashboard only. The Widget Gallery will not place a widget where it lists no placement. In the top bar a widget is a chip with its `glance`; pressing the chip opens a card with the whole widget, its buttons and its box.
-- **`preview`** is sample `WidgetData` of up to 8 KB. The Widget Gallery shows it, also for an app the person has not installed yet, so it must be static and believable. Mini never calls your action to draw a gallery card.
+- **`preview`** is sample `WidgetData` of up to 8 KB. The Widget Gallery shows it, also for an app the person has not installed yet, so it must be static and believable. Mini never calls your action to draw a gallery card. The gallery also reads from it what a person can do in place ("Tick off, add a task") and offers that as a filter, so a preview without the `action`, `actions` or `add` your widget returns hides its best part.
 - **`detail`** (`{"view": "main", "params": {}}`) opens a view of your app when the widget is clicked; **`detailAction`** names a second `none` action that returns `WidgetData` for a sheet. Give at most one.
 - **`needs`** lists capabilities a run of this widget may use. It can only be a subset of what your app declares. A widget with no `needs` can use whatever the app has.
 
@@ -69,6 +69,19 @@ return {
 - **`actions`** are at most three buttons for the widget itself. The first is also offered on the widget's row in the menu bar, so put the most useful one first and keep its label to 24 characters. The row cannot show what a button is about to act on, so that one should make sense on its own: "Pause", not "Done".
 - **`add`** is a box to type one line into. The words go to `field` of the action's input, with `input` beside it.
 - **`done`** is what Mini says once the action worked (at most 80 characters), and **`undo`** names the action that takes it back. Give `undo` for anything that makes a row disappear.
+
+What `add` made is only known once it is made, so there the action itself says how to take it back. Answer with `undo`, the same field Mini's command bar reads:
+
+```ts
+"board.create.v1": async (ctx, { title }) => {
+  const task = await create(ctx, title);
+  return { task, undo: { action: "board.delete.v1", input: { id: task.id }, title: "Remove the task again" } };
+},
+```
+
+Mini offers Undo beside `done` when `action` is one of your own app's actions and is not `external`. This works for buttons and tick boxes too; an `undo` on the button itself comes first. Without a `done` nothing is said, so there is no Undo either.
+
+An action may take its time (asking a model, fetching a page). After about two seconds the box clears by itself, says that it was sent, and takes the next line while yours goes on. If it fails later, Mini says why and gives the words back.
 
 Each one names an action **your own app** declares. It runs as the person who pressed it, with the usual approvals, and the widget refreshes after it. Mini draws none of them while it is locked or Presenting. Do not offer an action that deletes something without a way back.
 
