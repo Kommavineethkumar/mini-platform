@@ -28,7 +28,8 @@ import { entries } from "../state/sidebar";
 import { requestRowKeys } from "../state/attention";
 import { keyOf } from "../state/sidebarModel";
 import { onScreenKeys } from "../state/threadModel";
-import { columnSlots } from "../state/layout";
+import { columnSlots, sidePanelOf } from "../state/layout";
+import { agentPanelView } from "../state/agentPanel";
 import { useToastLift } from "./toastLift";
 import { TideCells, clearShown, guardArmed, guardEnds, noteShown, toastLine } from "./tideCells";
 import { noticeSourceMark, sourceSub } from "./tideSource";
@@ -136,9 +137,11 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
     const [key] = requestRowKeys([r], side, now);
     const run = key ? side.find((e) => keyOf(e) === key) : undefined;
     if (!run) return false;
-    // The app's own main view: a run's page or its side panel shows no such card.
-    const main = appById.value.get(run.appId)?.manifest.views[0]?.id;
-    if (!columnSlots(layout.value, layout.value.mode).some((v) => v?.appId === run.appId && v.viewId === main)) return false;
+    // The app's own main view, or its panel beside another app: a run's page shows no such card.
+    const views = appById.value.get(run.appId)?.manifest.views ?? [];
+    const cards = [views[0]?.id, agentPanelView({ id: run.appId, views })];
+    const open = [...columnSlots(layout.value, layout.value.mode), sidePanelOf(layout.value)];
+    if (!open.some((v) => v?.appId === run.appId && cards.includes(v.viewId))) return false;
     return here.has(keyOf(run)) || (!!run.parentId && here.has(keyOf({ appId: run.appId, id: run.parentId })));
   };
   const snoozes = tide ? snoozedRequests.value : null;

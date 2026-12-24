@@ -231,6 +231,11 @@ it("a request of the chat on screen has no toast on top of its card; it gets one
   sb.entries.value = [chat, { ...run("x", true), parentId: "conv_1" }];
   layout.value = pane(NOTES);
   expect(requestToasts(false, NOW)).toHaveLength(1);
+  // The Agent's panel beside another app has the card too.
+  const agent = apps.value[0] as App;
+  apps.value = [{ ...agent, manifest: { ...agent.manifest, views: [...agent.manifest.views, { id: "panel", title: "Agent", entry: "ui/index.html", slots: ["pane", "sidebar-panel"] }] } } as never, ...apps.value.slice(1)];
+  layout.value = pane(AGENT, "panel");
+  expect(requestToasts(false, NOW)).toEqual([]);
   // The page of a run has no card to answer.
   layout.value = pane(AGENT, "run");
   expect(requestToasts(false, NOW)).toHaveLength(1);
