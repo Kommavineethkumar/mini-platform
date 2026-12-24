@@ -69,3 +69,8 @@
 .tq-say { color: var(--muted); overflow-wrap: anywhere; }
 .tq-say b { font-weight: var(--fw-semibold); }
 .tg-new { flex: none; color: var(--accent-text); font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; }
+/* A page before it is watched for the team (TeamWatchDialog.tsx): what anybody sees there, or why it can not be. */
+.tw-seen { overflow-wrap: anywhere; }
+.tw-seen:empty { display: none; }
+.tw-no { display: flex; gap: var(--sp-2); }
+.tw-no svg { flex: none; margin-top: var(--sp-05); color: var(--warn-ink); }
