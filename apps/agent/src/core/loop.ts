@@ -2159,7 +2159,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const failed = openChanges();
       if (failed.length) {
         run.unresolved = failed;
-        run.segments.push({ type: "notice", kind: "info", text: unresolvedNotice(failed) });
+        // What came of each change of a list is on the list's own card, so the notice names only the rest.
+        const listed = new Set(run.steps.flatMap((s) => s.together?.changes.flatMap((x) => x.stepId ?? []) ?? []));
+        const rest = listed.size ? unresolvedLabels(openChangeSteps().filter((s) => !listed.has(s.id))) : failed;
+        if (rest.length) run.segments.push({ type: "notice", kind: "info", text: unresolvedNotice(rest) });
       }
     }
     if (run.comparing) settleComparison(run, compared ?? textsFromHistory(conv?.history ?? [], run.prompt, run.comparing));

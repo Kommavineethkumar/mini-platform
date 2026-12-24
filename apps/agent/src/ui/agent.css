@@ -1553,6 +1553,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .skill-list > li:last-child { border-bottom: 0; }
 .skill-row { display: flex; align-items: center; gap: var(--sp-3); }
 .skill-name { font-weight: var(--fw-semibold); }
+.skill-cmd { margin-inline-start: var(--sp-1); font-weight: var(--fw-regular, 400); font-size: var(--fs-meta); }
 .skill-says { margin-top: var(--sp-05); font-size: var(--fs-sm); line-height: var(--lh); }
 .skill-from { margin-top: var(--sp-05); font-size: var(--fs-meta); }
 .skill-head { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }

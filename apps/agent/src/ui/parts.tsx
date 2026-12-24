@@ -1043,7 +1043,10 @@ export function StepsBlock({ steps, groups, run, c, compact, root }: { steps: St
     setReveal(undefined);
     showStep(reveal);
   }, [reveal, open]);
-  const families = headFamilies(steps);
+  // The changes of a list made together have a line each on its card: the head counts what else was done.
+  const listed = new Set(run.steps.flatMap((s) => s.together?.changes.flatMap((x) => x.stepId ?? []) ?? []));
+  const counted = listed.size ? steps.filter((s) => !listed.has(s.id)) : steps;
+  const families = headFamilies(counted);
   const live = steps.some((s) => s.status === "running" || s.status === "waiting");
   const marks = useTrustMarks(c.mini?.activity, run.id, steps);
   // A block whose only step is a fan-out: the head counts its sub-tasks ("4 sub-tasks") and, once they are all through,
@@ -1051,7 +1054,7 @@ export function StepsBlock({ steps, groups, run, c, compact, root }: { steps: St
   const only = steps.length === 1 ? steps[0] : undefined;
   const fan = only && isFanout(only) ? only : undefined;
   const tally = fan ? fanHeadTally(fan.children ?? []) : "";
-  const failed = fan ? 0 : steps.filter((s) => s.status === "error").length;
+  const failed = fan ? 0 : counted.filter((s) => s.status === "error").length;
   // Folded while the run works, the head is the live line: the step at work, with the one spinner in the chevron's place.
   // Not in a run that stopped part-way: a step it left at work spun on under "Interrupted".
   const at = live && !open && !ended ? [...steps].reverse().find((s) => s.status === "running") : undefined;
@@ -1073,7 +1076,7 @@ export function StepsBlock({ steps, groups, run, c, compact, root }: { steps: St
                 every width (the line ends in an ellipsis when it is cut). The steps are counted by kind alone ("1 read ·
                 3 sub-tasks"): a separate "4 steps" would only say the sum again. */}
             <span class="steps-sum">
-              <span class="steps-label">{families || `${steps.length} step${steps.length === 1 ? "" : "s"}`}</span>
+              <span class="steps-label">{families || `${counted.length || steps.length} step${(counted.length || steps.length) === 1 ? "" : "s"}`}</span>
               {failed > 0 && <>{" "}<span class="steps-failed">· {failed} failed</span></>}
               {tally && <>{" "}<span class="steps-tally">· {tally}</span></>}
               {running && <>{" "}<span class="steps-now">· {running === fan ? fanRowTitle(namedMasked(running).title) : subTaskTitle(namedMasked(running))}{isScript(running) && running.summary ? ` · ${running.summary}` : ""}</span></>}

@@ -181,7 +181,8 @@ async fn the_card_says_all_of_it_in_minis_words() {
     let c = card::of(&r).unwrap();
     assert_eq!((c.title.as_str(), c.undo.state), ("Make 4 changes in 3 apps", UndoState::Partly));
     assert_eq!(c.facts[0].title, "Made together");
-    assert_eq!(c.facts[0].lines[0], "1. Trips: Add a trip, “Lisbon”, from “2027-03-01”");
+    assert_eq!(c.facts[0].lines[0], "1. Trips: Add a trip, “Lisbon”, from 1 Mar 2027");
+    assert_eq!(input_words(&json!({ "title": "Pack", "start": "2027-03-01T09:30", "minutes": 45, "every": "week", "note": "every “day”" })), "“Pack”, every week, 45 minutes, note “every “day””, start 1 Mar 2027, 09:30");
     assert!(c.facts[0].lines[1].contains("(300 characters), trip from step 1"), "{}", c.facts[0].lines[1]);
     assert_eq!(c.facts[0].lines[2], "3. Bills: Add a bill, “Rent”, amount 900, api token (hidden)");
     assert_eq!(c.facts[1], CardFacts { title: "Can't be put back".into(), lines: vec!["4. Chat: Send a message, “We are going”, to “Ada” (asks you again)".into()], more: None });

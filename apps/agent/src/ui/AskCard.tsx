@@ -391,8 +391,10 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   const whatCell: ApprovalCell = card
     ? (sameAsTitle(card.what.text, title) ? about || card.what.text : named && !card.what.text.includes(named) ? `${card.what.text}: “${named}”` : card.what.text)
     : sameAsTitle(stepTitle, title) ? about || stepTitle : hint ? { text: stepTitle, sub: hint } : stepTitle;
-  // The box under the card: every field the call carries, unless the What line already shows the only one whole.
-  const whole = fields.length === 1 && !fields[0]?.text.includes("\n") && (onlyId || (!!words && !words.endsWith("…”") && whatCell === about));
+  // The box under the card: every field the call carries, unless the title or the What line already shows the only one whole.
+  const only = fields.length === 1 ? fields[0]!.text : "";
+  const inTitle = only.length > 0 && !only.includes("\n") && (title.includes(`“${only}”`) || title.endsWith(` ${only}`));
+  const whole = fields.length === 1 && !fields[0]?.text.includes("\n") && (onlyId || inTitle || (!!words && !words.endsWith("…”") && whatCell === about));
   return (
     // biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset
     <div ref={root} class="req-thread req-card" role="group" aria-label={`${requestSource(c, source)} asks to: ${title}${app && !title.includes(app) ? `, in ${app}` : ""}`} tabIndex={-1} data-waits={step.id}>

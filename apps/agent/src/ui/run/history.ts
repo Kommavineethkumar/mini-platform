@@ -67,7 +67,8 @@ function outcome(s: Step, w: HistoryWords): { note?: string; bad?: true } {
   if (s.simulated) return { note: "A try-out: nothing was changed." };
   if (s.status === "waiting") return { note: "Waiting for you." };
   if (s.status === "stopped") return { note: "Stopped before it finished." };
-  if (s.status === "denied") return { note: s.virtual === "ask" || s.waits?.length || /^The person/.test(s.error ?? "") ? "You said no, so it was not done." : "Not allowed, so it was not done.", bad: true };
+  // The person's own no is an answer, not something that went wrong.
+  if (s.status === "denied") return s.virtual === "ask" || s.waits?.length || /^The person/.test(s.error ?? "") ? { note: "You said no, so it was not done." } : { note: "Not allowed, so it was not done.", bad: true };
   if (s.status === "error") return { note: ["It did not work.", firstSentence(w.text(s.error ?? ""))].filter(Boolean).join(" "), bad: true };
   if (s.unsettled) return { note: "It was started. Mini could not see whether it took effect.", bad: true };
   if (s.takenBack) return { note: "Put back again." };

@@ -486,8 +486,15 @@ fn label_of(def: Option<&ActionDef>, key: &str) -> String {
 }
 
 /// "2026-12-29" as "29 Dec 2026", so a day reads the same to everyone; anything else as it is.
-fn day_words(s: &str) -> String {
+pub(crate) fn day_words(s: &str) -> String {
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    // A moment with no zone, which is the person's own: "2026-12-29T09:00" is "29 Dec 2026, 09:00".
+    if let Some((day, time)) = s.split_once('T').filter(|(_, t)| matches!(t.len(), 5 | 8) && t.bytes().enumerate().all(|(i, b)| if i % 3 == 2 { b == b':' } else { b.is_ascii_digit() })) {
+        let shown = day_words(day);
+        if shown != day {
+            return format!("{shown}, {}", &time[..5]);
+        }
+    }
     // A moment in UTC: "2026-12-29T09:00Z" is "29 Dec 2026, 09:00 UTC".
     if let Some((day, time)) = s.strip_suffix('Z').and_then(|t| t.split_once('T')) {
         let (shown, hm) = (day_words(day), time.get(..5));

@@ -69,7 +69,7 @@ const oneLine = (s: string, n: number) => s.replace(/[<>`]/g, "").replace(/\s+/g
 const atWord = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n).replace(/\s+\S*$/, ""));
 
 /** The source the host gives the skills this Agent app ships itself. */
-const OWN_SKILLS_SOURCE = "app:dev.mini.agent";
+export const OWN_SKILLS_SOURCE = "app:dev.mini.agent";
 /** One of the skills this Agent ships, as opposed to one the person or their team added. */
 export const isStarterSkill = (skill: Pick<SkillInfo, "source">): boolean => skill.source === OWN_SKILLS_SOURCE;
 
