@@ -104,6 +104,7 @@ import {
   type Thinking,
 } from "./core/types";
 import { SKILL_NAME, asSkillBody, asSkills, skillContext, sourceLabel } from "./core/skills";
+import { chatsUsing } from "./core/usedIn";
 import { keptAbout, keptItem, keptList, readsMemory, type KeptAboutInput, type KeptDeps, type KeptItemInput, type KeptListInput } from "./core/kept";
 import { AgentStore, DEFAULT_SEARCH_LIMIT, K, childRunIds, MAX_SEARCH_LIMIT, searchWords, swapOrSet, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
 import { asModels, modelFor, parseModelKey } from "./platform/common";
@@ -2116,7 +2117,11 @@ export default {
   },
 
   async "agent.kept.about.v1"(input: KeptAboutInput, ctx: WorkerCtx) {
-    return keptAbout(input, keptDeps(ctx), readsMemory(ctx.actor, ctx.task));
+    const mine = readsMemory(ctx.actor, ctx.task), about = await keptAbout(input, keptDeps(ctx), mine);
+    if (!mine || typeof input?.source !== "string") return about;
+    // Asked by the place itself: the chats whose answer rests on it come first (core/usedIn.ts).
+    const { section, partial } = await chatsUsing(createWorkerPlatform(ctx).store, input.source, clampInt(input.limit, 1, 50, 10));
+    return { sections: [...(section ? [section] : []), ...about.sections], ...(partial ? { partial: true } : {}) };
   },
 
   /** kept.items 1.1: one row in full, under the same rule as the list (memory only for Notes' own call with no run). */
