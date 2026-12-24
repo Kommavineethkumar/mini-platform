@@ -8,7 +8,7 @@
 //  - a series keeps its clock time across a daylight-saving change, so it is written in this device's time zone by
 //    name (`TZID`). No VTIMEZONE block is written: the name is an IANA one, which the calendars people use know.
 import {
-  KINDS, LIMITS, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isJoinLink, isWeekend, lastDay, minuteOfDay, startOfDay,
+  KINDS, LIMITS, addDays, atMinute, dayFromKey, dayKey, eventProblem, isJoinLink, isWeekend, lastDay, minuteOfDay, startOfDay,
   type EventKind, type Person, type ScheduleEvent,
 } from "./model";
 import { ianaZone } from "./zoneNames";
@@ -221,11 +221,10 @@ const RULE_KEYS = new Set(["FREQ", "INTERVAL", "COUNT", "UNTIL", "BYDAY", "BYMON
 /**
  * An RRULE as one of Schedule's repeats, or null when it asks for days Schedule cannot show ("the second Tuesday",
  * two days a week, every hour). A plain monthly rule on the 29th to the 31st is read as Schedule's own monthly repeat,
- * which also falls on the last day of a shorter month. `written` is the DTSTART: the day the event starts on where it was
- * written can be another one here.
+ * which also falls on the last day of a shorter month. `weekday` is the day the event starts on where it was written, which
+ * can be another one here.
  */
-function ruleFrom(value: string, start: number, written: Line): Rule | null {
-  const weekday = weekdayOf(written.value);
+function ruleFrom(value: string, start: number, weekday: string): Rule | null {
   const r: Record<string, string> = {};
   for (const part of value.trim().split(";")) {
     if (!part) continue;
@@ -245,11 +244,7 @@ function ruleFrom(value: string, start: number, written: Line): Rule | null {
   let repeat: Rule["repeat"];
   if (r.FREQ === "DAILY" || r.FREQ === "WEEKLY") {
     if (r.BYMONTHDAY !== undefined || r.BYMONTH !== undefined || r.BYSETPOS !== undefined) return null;
-    if (days === WORKDAYS && (every ?? 1) === 1) {
-      // Monday to Friday there is not Monday to Friday here when the start falls on another day here.
-      if (weekday !== weekdayHere(start)) return null;
-      repeat = "weekdays";
-    }
+    if (days === WORKDAYS && (every ?? 1) === 1) repeat = "weekdays";
     else if (days === undefined) repeat = r.FREQ === "DAILY" ? "daily" : "weekly";
     else if (r.FREQ === "WEEKLY" && days === weekday) repeat = "weekly";
     else return null;
@@ -268,9 +263,10 @@ function ruleFrom(value: string, start: number, written: Line): Rule | null {
   } else return null;
   let until: string | undefined;
   if (r.UNTIL !== undefined) {
-    const last = untilDay(r.UNTIL, start, written);
-    if (last === null) return null;
-    until = last;
+    let end: Moment | null;
+    try { end = momentOf(r.UNTIL, {}); } catch { end = null; }
+    if (!end) return null;
+    until = dayKey(end.ts);
   }
   return {
     repeat, ...(every !== undefined && every > 1 && repeat !== "weekdays" ? { every } : {}),
@@ -289,28 +285,6 @@ function personFrom(line: Line): Person | null {
   const name = (line.params.CN ?? value.replace(/^mailto:/i, "")).trim().replace(/\s+/g, " ");
   return name ? { id: `name:${name.toLowerCase()}`, name } : null;
 }
-
-/**
- * The local day of the last time an UNTIL leaves. With a time it is an instant, and a series often ends a second before the first
- * time it no longer has ("this and all future events"), or at a midnight that is the next day here: so the days are counted on
- * the clock the event was written on, and a day whose time comes after the UNTIL is not one of them.
- */
-function untilDay(value: string, start: number, written: Line): string | null {
-  const end = momentOf(value, written.params);
-  const [digits, time] = [written.value.trim().slice(0, 8), written.value.trim().slice(8)];
-  if (!end || !time) return end && dayKey(end.ts);
-  const first = momentOf(digits, {});
-  const away = first ? daysBetween(first.ts, start) : 0;
-  if (end.date) return dayKey(addDays(end.ts, away));
-  // The date there is at most two away from the one here.
-  let day = addDays(startOfDay(end.ts), 2);
-  for (let i = 0; i < 5 && (momentOf(`${dateOf(day)}${time}`, written.params)?.ts ?? 0) > end.ts; i++) day = addDays(day, -1);
-  const last = addDays(day, away), here = startOfDay(start);
-  // The first time always counts, also when the UNTIL is earlier on that day.
-  return dayKey(last < here && startOfDay(end.ts) >= here ? here : last);
-}
-
-const weekdayHere = (ts: number): string => WEEKDAY_CODES[new Date(ts).getDay()] ?? "";
 
 /** The day of the week a DTSTART falls on where it was written ("MO"). */
 function weekdayOf(value: string): string {
@@ -331,12 +305,7 @@ function perWeekday(lines: Line[]): { lines: Line[]; code: string; shift: number
   const part = (key: string) => parts.find((p) => p.startsWith(`${key}=`))?.slice(key.length + 1);
   const days = part("BYDAY")?.split(",") ?? [];
   if (part("FREQ") !== "WEEKLY" || part("COUNT") !== undefined || days.length < 2 || days.length > 7 || !days.every((d) => WEEKDAY_CODES.includes(d))) return null;
-  if ([...days].sort().join(",") === WORKDAYS && Number(part("INTERVAL") ?? 1) === 1) {
-    let at: Moment | null = null;
-    try { at = momentOf(start.value, start.params); } catch { /* a zone nobody here knows: the event itself says so */ }
-    // Monday to Friday is one repeat here too, unless those are other days here.
-    if (!at || weekdayHere(at.ts) === weekdayOf(start.value)) return null;
-  }
+  if ([...days].sort().join(",") === WORKDAYS && Number(part("INTERVAL") ?? 1) === 1) return null;
   const every = Number(part("INTERVAL") ?? 1), from = Math.max(0, WEEKDAY_CODES.indexOf(part("WKST") ?? "MO"));
   const place = (code: string) => (WEEKDAY_CODES.indexOf(code) - from + 7) % 7;
   const first = place(weekdayOf(start.value));
@@ -382,7 +351,7 @@ function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEv
     let rule: Rule | null = {};
     const ruleLine = one("RRULE");
     if (lines.some((l) => l.name === "RDATE") || lines.filter((l) => l.name === "RRULE").length > 1) rule = null;
-    else if (ruleLine) rule = ruleFrom(ruleLine.value, start.ts, startLine);
+    else if (ruleLine) rule = ruleFrom(ruleLine.value, start.ts, weekdayOf(startLine.value));
     if (rule === null) return { reason: "It repeats in a way Schedule cannot show." };
     if (rule.repeat === "weekdays" && isWeekend(start.ts)) return { reason: "It repeats in a way Schedule cannot show." };
     const skipped = new Set<string>();

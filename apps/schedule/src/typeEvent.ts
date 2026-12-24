@@ -88,13 +88,9 @@ function readings(c: Clock, part: string | null): number[] {
   if (c.exact) return [c.hour * 60 + c.minute];
   const early = (c.hour % 12) * 60 + c.minute, late = early + 720;
   if (c.half) return [c.half === "a" ? early : late];
-  // Of an evening or a night, 12 to 3 are the hours after midnight.
-  if (part) return part === "morning" || part !== "afternoon" && early < NIGHT_ENDS ? [early, late] : [late, early];
+  if (part) return part === "morning" ? [early, late] : [late, early];
   return c.hour >= 7 && c.hour < 12 ? [early, late] : [late, early];
 }
-
-/** The hours up to here belong to the night before them. */
-const NIGHT_ENDS = 4 * 60;
 
 const minutesUntil = (from: number, to: number): number => (to - from + DAY_MINUTES) % DAY_MINUTES;
 
@@ -370,13 +366,10 @@ export function readLine(line: string, { now, weekStart, names }: Reading): Type
   }
 
   // Which day, now that the time is known: the next one still ahead.
+  const passed = (day: number) => start !== null && atMinute(day, start) <= now;
   let day: number | null = null;
   // TypeScript cannot see the assignments made inside `cut`.
-  const chosen = ref as DayRef | null, partSaid = part as string | null;
-  // "Tonight at 12" and "Friday night at 1" are on the next day, unless that night is the one going on.
-  const nightOf = (day: number): number => chosen !== null && (partSaid === "evening" || partSaid === "night") && start !== null && start < NIGHT_ENDS
-    && !(day === today && atMinute(day, start) > now) ? addDays(day, 1) : day;
-  const passed = (day: number) => start !== null && atMinute(nightOf(day), start) <= now;
+  const chosen = ref as DayRef | null;
   if (chosen === null) {
     if (start !== null) {
       day = passed(today) ? addDays(today, 1) : today;
@@ -394,7 +387,6 @@ export function readLine(line: string, { now, weekStart, names }: Reading): Type
   }
   if (day !== null && day < today) notes.push("That day has already passed.");
   else if (day !== null && passed(day)) notes.push("That time has already passed today.");
-  if (day !== null) day = nightOf(day);
   const first = day ?? today, last = until as DayRef | null;
   const ending = last === null ? null : last.on === "day" ? last.at : last.on === "date" ? dateFrom(last, first) : weekdayFrom(last.weekday, first);
 

@@ -54,16 +54,6 @@ describe("times", () => {
     expect(read(`x ${line}`)).toMatchObject({ title: "x", length, start: null });
     expect(read(`x at 10:15 ${line}`)).toMatchObject({ title: "x", length, start: 615 });
   });
-  it("puts the hours after midnight of a night on the next day", () => {
-    expect(form("Party tonight at 12")).toBe("Party | 2024-02-08 00:00-01:00");
-    expect(form("Party tonight at midnight")).toBe("Party | 2024-02-08 00:00-01:00");
-    expect(form("Party tonight 12:30am")).toBe("Party | 2024-02-08 00:30-01:30");
-    expect(form("Party Fri night at 1")).toBe("Party | 2024-02-10 01:00-02:00");
-    expect(form("Party Wed night 12am-2am")).toBe("Party | 2024-02-08 00:00-02:00");
-    expect(read("Party tonight at 12").notes).toEqual([]);
-    // Said after midnight, tonight is the night that is going on.
-    expect(form("Party tonight at 1am", new Date(2024, 1, 8, 0, 20).getTime())).toBe("Party | 2024-02-08 01:00-02:00");
-  });
   it("counts “in 45 min” from now, across midnight too", () => {
     expect(form("Call in 45 min")).toBe("Call | 2024-02-07 09:50-10:50");
     expect(form("Call in 2 hours", new Date(2024, 1, 7, 23, 0).getTime())).toBe("Call | 2024-02-08 01:00-02:00");
