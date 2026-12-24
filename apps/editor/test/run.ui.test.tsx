@@ -214,6 +214,19 @@ it("saves the open files first; one that changed on disk is asked about and neve
   expect(asked("task.run")).toHaveLength(1);
 }, 20_000);
 
+it("the list to pick from can be used over Changes too", async () => {
+  await mount({ labsRun: true, labsCommit: true }); await open("a.js");
+  await key("C", { code: "KeyC", altKey: true, shiftKey: true });
+  await vi.waitFor(() => expect($(".ed-commit")).not.toBeNull(), slow);
+  await key("F9", { shiftKey: true });
+  await vi.waitFor(() => expect($(".run-pick input")).not.toBeNull(), slow);
+  // What Changes covers takes no key and no press.
+  expect([!!$(".run-pick")?.closest("[inert]"), document.activeElement]).toEqual([false, $(".run-pick input")]);
+  await key("C", { code: "KeyC", altKey: true, shiftKey: true }); await key("C", { code: "KeyC", altKey: true, shiftKey: true });
+  await vi.waitFor(() => expect($(".ed-commit")).not.toBeNull(), slow);
+  expect(!!$(".run-pick")?.closest("[inert]")).toBe(false); // it was there first
+});
+
 it("typed lines run as they are; Terminal missing is said before anything runs", async () => {
   await mount(); await open("a.js");
   await key("F9");

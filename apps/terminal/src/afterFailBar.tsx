@@ -57,7 +57,7 @@ type Rules = typeof import("./afterFail") & typeof import("./setAside");
 type Tests = typeof import("./testTries") & typeof import("./testList");
 type Shown = { say: Said; entry: CmdEntry; ms: number; found: Found | null; /** The command ran tests: which failed, or which pass now. */ tests: TestTry | null; /** git did not change the branch, for the changes that are not committed. */ refused: Refused | null };
 
-interface LineProps { shown: Shown; rules: Rules; at: number; canAsk: boolean; tell: Tell | null; cover: boolean; onStart(): void; onOpen(): void; onList: (() => void) | null; onAsk(): void; onAgain(): void; onPut(command: string): void; onClose(): void; tests: { words: string; open: boolean; toggle(): void } | null }
+interface LineProps { shown: Shown; rules: Rules; at: number; canAsk: boolean; tell: Tell | null; cover: boolean; onStart(): void; onOpen(): void; onList: (() => void) | null; onAsk(): void; onAgain(): void; onPut(command: string): void; onClose(): void; tests: { words: string; open: boolean; /** `keys`: pressed with the keyboard. */ toggle(keys: boolean): void } | null }
 
 function AfterFailLine({ shown: { say, entry, ms, found, refused }, rules, at, canAsk, tell, cover, tests, onStart, onOpen, onList, onAsk, onAgain, onPut, onClose }: LineProps) {
   const line = useRef<HTMLElement | null>(null);
@@ -79,7 +79,7 @@ function AfterFailLine({ shown: { say, entry, ms, found, refused }, rules, at, c
     <section ref={(e) => { line.current = e; }} class="after-line" aria-label="After the last command">
       <button type="button" class="after-said" data-kind="danger" title={`${refused ? `${refused.words}. ` : ""}${ended}. Show where it started.`} aria-label={`${refused?.words ?? ended}. Show where it started`} onClick={onStart}><Icon name="danger" size={12} /><span class="after-words">{refused?.words ?? rules.endedWords(ms)}</span></button>
       {refused && <Button size="sm" title={`Puts this at the prompt, for you to start: ${refused.command}. The Editor lists what is set aside, to bring back`} onClick={() => onPut(refused.command)}>Set them aside first</Button>}
-      {tests && <Button size="sm" class="after-count" expanded={tests.open} onClick={tests.toggle} title={tests.open ? "Close the list" : "Show which ones"}>{tests.words}<Icon name={tests.open ? "down" : "up"} size={12} /></Button>}
+      {tests && <Button size="sm" class="after-count" expanded={tests.open} onClick={(e) => tests.toggle(e.detail === 0)} title={tests.open ? "Close the list" : "Show which ones"}>{tests.words}<Icon name={tests.open ? "down" : "up"} size={12} /></Button>}
       {!tests && errors && next && (
         <Button size="sm" onClick={onOpen} title={`${next.file.name}, line ${next.problem.line}: ${message}`}
           label={at < 0 ? `${errors}. Open the first one` : `Open error ${next.at + 1} of ${next.of}`}>{at < 0 || next.of === 1 ? errors : `Next: ${next.at + 1} of ${next.of}`}</Button>
@@ -202,7 +202,7 @@ export class AfterFail {
     const words = s.tests && this.tests?.tryWords(s.tests), rows = this.listProps(s), List = this.tests?.TestList;
     render(<>{rows && List && <List {...rows} />}<AfterFailLine shown={s} rules={rules} at={this.at} canAsk={this.d.canAsk()} tell={this.d.tell()} cover={this.d.covering()} onStart={() => { this.d.went(); this.d.start(); }} onOpen={() => this.open()} onList={list && (() => { this.d.went(); list(); })}
       onAsk={() => { this.d.went(); this.d.ask(); }} onAgain={() => { this.d.went(); this.d.again(); }} onPut={(command) => { this.d.went(); this.d.put(command, s.entry.cwd); }} onClose={() => this.clear()}
-      tests={words ? { words, open: this.listed, toggle: () => { this.listed = !this.listed; this.draw(); } } : null} /></>, this.box);
+      tests={words ? { words, open: this.listed, toggle: (keys) => { this.listed = !this.listed; this.draw(); if (keys && this.listed && this.box) this.tests?.openRows(this.box)[0]?.focus(); } } : null} /></>, this.box);
     this.fit();
   }
 

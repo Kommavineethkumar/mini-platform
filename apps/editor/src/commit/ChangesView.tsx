@@ -130,7 +130,7 @@ function Maker({ host, s, chosen, unsaved, box, go: press, broke, memory, onOpen
         onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing && !e.repeat) { e.preventDefault(); e.stopPropagation(); go(); } }} />
       <AgentMessage host={host} s={s} chosen={chosen} unsaved={late} text={text} onText={setText} box={box} />
       {hint && <p id={id} class={`gc-hint${ask && !text.trim() ? " need" : ""}`} role="status">{hint}</p>}
-      {left.asking ? <LeftoverAsk left={left} onOpen={onOpen} onAnyway={() => { left.anyway(); make(); }} /> : <><LeftoverLine left={left} onOpen={onOpen} onOut={(paths) => onOut(chosen.filter((c) => paths.includes(c.path)))} />
+      {left.asking ? <LeftoverAsk left={left} onOpen={onOpen} onStay={() => { left.cancel(); box.current?.focus(); }} onAnyway={() => { left.anyway(); make(); }} /> : <><LeftoverLine left={left} onOpen={onOpen} onOut={(paths) => onOut(chosen.filter((c) => paths.includes(c.path)))} />
       <div class="gc-go">
         <Button kind="primary" disabled={!!s.busy || !!held || nothing} onClick={go}>
           {s.busy === "saving" || s.busy === "committing" ? <><Spinner label="" color="currentColor" /> {s.busy === "saving" ? "Saving…" : "Committing…"}</> : <>{buttonWord(chosen.length, late.length, s.doing)}<Kbd silent>{formatShortcut("Mod+Enter")}</Kbd></>}
@@ -177,7 +177,7 @@ export function ChangesView({ git, aside, host, memory, unsaved, taken, places, 
     const ro = new ResizeObserver(([e]) => { if (e) look(e.contentRect.width); });
     ro.observe(el);
     // What the view covers is not to be reached with the keyboard behind it.
-    const under = [...(el.parentElement?.children ?? [])].filter((x) => x !== el && !x.classList.contains("status") && !x.classList.contains("sr-only"));
+    const under = [...(el.parentElement?.children ?? [])].filter((x) => x !== el && !x.matches(".status, .sr-only, .qo, .qo-scrim"));
     for (const x of under) x.setAttribute("inert", "");
     return () => { ro.disconnect(); for (const x of under) x.removeAttribute("inert"); };
   }, []);
@@ -255,7 +255,7 @@ export function ChangesView({ git, aside, host, memory, unsaved, taken, places, 
   const keys = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing) return;
     const typing = e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement;
-    if (e.key === "Escape") { e.preventDefault(); if (find && e.target instanceof HTMLInputElement) { setFind(""); return; } if (!wide && reading) back(); else onClose(); return; }
+    if (e.key === "Escape") { e.preventDefault(); if (find && e.target instanceof HTMLInputElement) { setFind(""); return; } if ((!wide && reading) || (e.target instanceof Element && e.target.closest(".gc-read"))) back(); else onClose(); return; }
     if (e.key === "F8" && !e.altKey && !e.ctrlKey && !e.metaKey && named?.list.length) { e.preventDefault(); places.take(named, "the check", e.shiftKey ? named.list.length - 1 : 0); return; }
     if (typing) return;
     if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); step(e.key === "ArrowDown" ? 1 : -1); return; }
