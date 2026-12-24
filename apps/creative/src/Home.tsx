@@ -320,7 +320,7 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, remembered, u
         <Popover x={menu.x} y={menu.y} width={menuWidth} label="Session options" onClose={() => setMenu(null)}>
           <MenuItem icon="edit" shortcut="F2" onClick={pick(begin)}>Rename</MenuItem>
           <MenuItem icon="copy" onClick={pick(() => onDuplicate(row))}>Duplicate without cards</MenuItem>
-          {onTakeShape && <MenuItem icon="external" onClick={pick(() => onTakeShape(row))}>{TAKE_SHAPE}</MenuItem>}
+          {onTakeShape && <MenuItem icon="popout" onClick={pick(() => onTakeShape(row))}>{TAKE_SHAPE}</MenuItem>}
           <MenuSep />
           <MenuItem icon="trash" onClick={pick(() => onForget(row))}>Remove from this list</MenuItem>
         </Popover>

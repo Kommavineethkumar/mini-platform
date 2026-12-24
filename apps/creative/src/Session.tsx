@@ -5318,7 +5318,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {liveWindowLink && <MenuItem icon="link" onClick={() => { setMenu(null); void copyLiveWindow(); }}>{COPY_LIVE_WINDOW}</MenuItem>}
           {copyable && <MenuItem icon="puzzle" onClick={() => { setMenu(null); void makeApp(null); }}>Make an app from this</MenuItem>}
           {canCopy() && <MenuItem icon={TASK_ICON} onClick={() => { setMenu(null); void addToTask(); }}>{ADD_TO_TASK}</MenuItem>}
-          {carryOn && canCopy() && <MenuItem icon="external" onClick={() => { setMenu(null); void takeAway(null); }}>{TAKE_SHAPE}</MenuItem>}
+          {carryOn && canCopy() && <MenuItem icon="popout" onClick={() => { setMenu(null); void takeAway(null); }}>{TAKE_SHAPE}</MenuItem>}
           {canRun && rules.hidden && <MenuItem icon="eye" onClick={() => { setMenu(null); showVotes(); }}>{SHOW_VOTES}</MenuItem>}
           {toBuild.length > 0 && <MenuItem icon="wand" onClick={() => { setMenu(null); void fanOutToBuilder(); }}>{fanOutLabel(toBuild.length)}</MenuItem>}
           {live && playOn && peers.some((p) => p.id !== me.id) && (
