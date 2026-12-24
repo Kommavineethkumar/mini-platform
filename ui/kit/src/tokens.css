@@ -644,6 +644,8 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
 .mini-radio:not(.disabled):hover .box[data-checked] { box-shadow: inset 0 0 0 5px color-mix(in srgb, var(--accent), #000 8%); }
 .mini-radio:not(.disabled):active .box[data-checked] { box-shadow: inset 0 0 0 5px color-mix(in srgb, var(--accent), #000 16%); background-color: transparent; }
 .mini-check.disabled, .mini-radio.disabled { opacity: var(--op-disabled); }
+/* Level with the first line of the label at every text size, on a whole pixel so the ring stays crisp. */
+.mini-check > .box, .mini-radio > .box { margin-top: 1px; margin-top: round(down, (1lh - 16px) / 2, 1px); }
 /* The range thumb (controls.css) grows on hover; its press darkens the accent a step, as a checked box does. An invalid slider keeps its danger colour, and forced colours keep the system highlight. */
 @media (forced-colors: none) {
   .mini-range:active:not(:disabled):not([aria-invalid="true"])::-webkit-slider-thumb { background-color: color-mix(in srgb, var(--accent), #000 16%); }
