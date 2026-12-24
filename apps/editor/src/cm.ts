@@ -8,6 +8,7 @@ import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightActive
 import { tags as t } from "@lezer/highlight";
 import { changesSlot } from "./changes/changesField";
 import { matchCount } from "./matchCount";
+import { namesSlot } from "./names/namesField";
 import { placeLitExtension } from "./placeLitField";
 import { problemsSlot } from "./problems/problemsField";
 import { rewindGhostExtension } from "./rewindGhostField";
@@ -187,6 +188,7 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean } = {
     rewindGhostExtension,
     changesSlot.of([]),
     problemsSlot.of([]),
+    namesSlot.of([]),
     langCompartment.of([]),
     wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([
