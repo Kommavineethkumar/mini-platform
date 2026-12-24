@@ -59,7 +59,7 @@ export function ImportDialog({ names, circles, today, onAdd, onClose }: ImportDi
   }
   const count = ticked.size, table = read?.table, all = [...STARTER_CIRCLES, ...circles.filter((c) => !STARTER_CIRCLES.some((s) => s === c))];
   return (
-    <Dialog title="Import people" width={480} onClose={onClose}
+    <Dialog title="Import people" width={480} typed={read ? [file?.name, [...ticked].sort((a, b) => a - b), circle, read.table?.dayFirst] : []} onClose={onClose}
       sub="A contact file (.vcf) from your phone or address book, or a table (.csv) with names and birthdays. It is read here, and you choose who to add."
       footer={<><Button onClick={onClose}>Cancel</Button>{read && <BusyButton kind="primary" busy={!!busy} busyLabel={busy} disabled={!count} onClick={() => void add()}>{count ? `Add ${count} ${count === 1 ? "person" : "people"}` : "Add people"}</BusyButton>}</>}>
       <div class="kt-form">

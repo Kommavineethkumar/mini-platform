@@ -11,7 +11,7 @@ import "./stage.css";
 import { LeadTile } from "../../frame/LeadTile";
 import { type ComponentChildren, Fragment, isValidElement, toChildArray } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
-import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, StatePanel, Stepper, Tile, textPx, useScrollEdges } from "@mini/kit";
+import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, StatePanel, Stepper, Tile, useScrollEdges } from "@mini/kit";
 import { goalMissing, type AccountNode, type CatalogEntry, type StartGoal } from "@mini/types";
 import { api, type DataProtectionStatus, type DetectedState, type DetectedView, type EnvProvider, type InstallReview, type ProviderDiscovery } from "../../api/client";
 import { apps as appsSignal, clearSetupDraft, contexts as contextsSignal, patchSetupDraft, refreshApps, refreshContexts, switchContext } from "../../state";
@@ -229,10 +229,10 @@ export function OnboardingPage(props: PageProps) {
   const pack = picked ?? offered.filter((e) => e.installed || installedIds.includes(e.packageId) || defaultSelection(offered).includes(e.packageId)).map((e) => e.packageId);
   const drawn: PreviewApp[] = offered.filter((e) => e.installed || installedIds.includes(e.packageId) || pack.includes(e.packageId)).map((e) => {
     const has = e.installed || installedIds.includes(e.packageId) || rows[e.packageId] === "installed";
-    return { id: e.packageId, name: e.name, state: installing && !has ? "busy" : "on", art: <AppIcon icon={e.icon} name={e.name} category={e.category} size={64} /> };
+    return { id: e.packageId, name: e.name, state: installing && !has ? "busy" : "on", art: <AppIcon icon={e.icon} packId={e.packageId} name={e.name} category={e.category} size={64} /> };
   });
 
-  const inHand = step === "done" && goal ? { id: goal.id, panes: goal.open.flatMap((o) => { const e = offered.find((x) => x.packageId === o.app); return e ? [{ id: o.app, name: e.name, art: <AppIcon icon={e.icon} name={e.name} category={e.category} size={64} /> }] : []; }) } : undefined;
+  const inHand = step === "done" && goal ? { id: goal.id, panes: goal.open.flatMap((o) => { const e = offered.find((x) => x.packageId === o.app); return e ? [{ id: o.app, name: e.name, art: <AppIcon icon={e.icon} packId={e.packageId} name={e.name} category={e.category} size={64} /> }] : []; }) } : undefined;
 
   const label = step === "welcome" ? "Setup, welcome" : step === "done" ? "Setup, finishing" : `Setup, step ${info.index - 1} of ${info.total - 1}`;
   return (
@@ -471,7 +471,7 @@ function Apps(c: Ctx & { picked?: string[]; onPick: Dispatch<StateUpdater<string
                 return (
                   <button key={e.packageId} type="button" class={`onb-app${on ? " on" : ""}`} role="checkbox" aria-checked={on} aria-disabled={e.installed} data-app={e.packageId}
                     onClick={() => { if (!e.installed) toggle(e.packageId); }}>
-                    <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={26} />
+                    <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} packId={e.packageId} name={e.name} category={e.category} size={26} />
                     <span class="tx"><span class="nm">{e.name}</span><span class="ds">{appLine(e)}</span></span>
                     <span class="ck" aria-hidden="true">{e.installed ? <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Installed</span> : on && <SwapIcon k="on" name="check" size={12} />}</span>
                   </button>
@@ -526,7 +526,7 @@ function CombinedReview({ reviews, onClose, onDone }: { reviews: InstallReview[]
       {reviews.map((r) => (
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", marginBottom: "var(--sp-05)" }}>
-            <AppIcon icon={r.app.icon} appId={r.app.id} name={r.app.name} size={28} /><b style={{ fontWeight: 650 }}>{r.app.name} {r.app.version}</b><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{r.app.publisher}</span>
+            <AppIcon icon={r.app.icon} appId={r.app.id} name={r.app.name} size={28} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{r.app.name} {r.app.version}</b><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{r.app.publisher}</span>
           </div>
           <PermissionLines lines={lines[r.reviewId] ?? []} onToggle={(id, on) => toggle(r.reviewId, id, on)} />
         </div>
@@ -1129,7 +1129,7 @@ function ManagedSummary(c: Ctx & { acct?: AccountNode }) {
                 <div class="onb-prov">
                   <span style={{ color: "var(--muted)", display: "flex", width: 30, justifyContent: "center" }}><Icon name={r.icon} size={15} /></span>
                   <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{r.title}</div><div class="muted ell" style={{ fontSize: "var(--fs-sm)" }}>{r.sub}</div></div>
-                  <span class="muted" style={{ fontSize: textPx(11.5), display: "inline-flex", gap: 5, alignItems: "center", flex: "none" }}><Icon name="lock" size={12} />Set by {org?.name ?? "your organisation"}</span>
+                  <span class="muted" style={{ fontSize: "var(--fs-sm)", display: "inline-flex", gap: 5, alignItems: "center", flex: "none" }}><Icon name="lock" size={12} />Set by {org?.name ?? "your organisation"}</span>
                 </div>
               ))}
             </div>}
@@ -1137,7 +1137,7 @@ function ManagedSummary(c: Ctx & { acct?: AccountNode }) {
               account={acct.id} memberId={acct.user.id} orgId={openedDestination.org} workspaceId={requiredWorkspace} remote={!!relaySessionId.value} />}
             {openedDestination && <JoinResult workspace={openedDestination.workspace} />}
             {activeWorkspace && rules.error && (
-              <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center", fontSize: textPx(12.5) }}>
+              <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center", fontSize: "var(--fs-sm)" }}>
                 <span class="muted" style={{ flex: 1 }}>Try checking the workspace again.</span>
                 <Button size="sm" onClick={() => void act.run(async () => {
                   await rules.reload();
@@ -1419,7 +1419,7 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
           const st = rows[e.packageId]!;
           return (
             <div class="onb-row" data-state={st} data-app={e.packageId}>
-              <AppIcon icon={e.icon} name={e.name} category={e.category} size={44} />
+              <AppIcon icon={e.icon} packId={e.packageId} name={e.name} category={e.category} size={44} />
               <span class="onb-row-nm" title={e.name}>{e.name}</span>
               <span class="onb-st">
                 {st === "installing" ? <Breath size={6} />
@@ -1467,7 +1467,7 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
     </>
   );
   if (goals.length > 0) {
-    const art = (id: string) => { const e = cat.data?.find((x) => x.packageId === id); return <AppIcon icon={e?.icon} name={e?.name ?? id} category={e?.category} size={32} />; };
+    const art = (id: string) => { const e = cat.data?.find((x) => x.packageId === id); return <AppIcon icon={e?.icon} packId={id} name={e?.name ?? id} category={e?.category} size={32} />; };
     return (
       <Frame title="What do you want to do first?" sub="Pick one and Mini opens it, ready to work."
         left={<span class="onb-count">{busy ? (total ? `Adding your starter apps, ${settled} of ${total}` : "Adding your starter apps") : "You’re all set"}</span>}

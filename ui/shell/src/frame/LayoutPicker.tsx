@@ -245,7 +245,7 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
                 </button>
                 {portal && (
                   <button type="button" role="menuitem" class="lp-ib" aria-label={`Share ${s.name}`} title="Share…" onClick={run(() => openShare(bundleFor(s), "person", s))}>
-                    <Icon name="send" size={13} />
+                    <Icon name="share" size={13} />
                   </button>
                 )}
                 {portal && canPublish && (
@@ -255,7 +255,7 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
                 )}
                 {portal && s.base && (
                   <button type="button" role="menuitem" class="lp-ib" aria-label={`Propose ${s.name} to the team`} title="Propose to team" onClick={run(doPropose(s))}>
-                    <Icon name="upload" size={13} />
+                    <Icon name="send" size={13} />
                   </button>
                 )}
                 <button type="button" role="menuitem" class="lp-ib" data-rename={s.id} aria-label={`Rename ${s.name}`} title="Rename…" onClick={() => setRenaming(s.id)}>
@@ -315,7 +315,7 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
         {/* The layout editor, as the band's Edit layout button does (that button rests quiet until hovered). */}
         <MenuItem icon="edit" shortcut={formatShortcut("Mod+Shift+E")} onClick={run(toggleEditMode)}>{isEditing.value ? "Stop editing the layout" : "Edit layout"}</MenuItem>
         <div class="lp-quick">
-          {portal && <Chip icon="send" onClick={run(() => void captureCurrent(placeholder).then((b) => openShare(b)))}>Share what's on screen…</Chip>}
+          {portal && <Chip icon="share" onClick={run(() => void captureCurrent(placeholder).then((b) => openShare(b)))}>Share what's on screen…</Chip>}
           <Chip icon="file" onClick={() => file.current?.click()}>Open a layout file…</Chip>
           <input ref={file} class="lp-file" type="file" accept=".json,application/json" aria-label="Open a layout file" onChange={(e) => { const el = e.currentTarget as HTMLInputElement; void openFile(el.files?.[0]); el.value = ""; }} />
         </div>

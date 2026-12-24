@@ -147,7 +147,7 @@ describe("a failed read is never drawn as settings or an empty list (STA-14)", (
     expect(root.textContent).not.toContain("Off: Mini quits with its last window.");
   });
 
-  it("Relay's paired devices show the card, and Try again reads them", async () => {
+  it("Relay's connected devices show the card, and Try again reads them", async () => {
     const sessions = vi.spyOn(api, "relaySessions").mockRejectedValueOnce(new HostError(500, { code: "internal", message: "" }))
       .mockResolvedValue({ sessions: [] } as never);
     mount(h(RelaySessions, { count: 0, onRevoke: async () => {} }));

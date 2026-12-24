@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.42.0",
+  "version": "1.45.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2904,6 +2904,26 @@
       "handler": "ui"
     },
     {
+      "id": "browser.page.readAloud.v1",
+      "title": "Read this page aloud",
+      "description": "Has Voice read the article on the page in the front tab aloud, beside the page and without its menus. It gives nothing back. Private tabs and pages with no article are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Reads this page aloud in Voice" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "browser.tabs.backToPin.v1",
       "title": "Back to the pinned page",
       "description": "Takes the front pinned tab back to the page it was pinned on. A tab that is not pinned, or is already there, is refused. Only a person can run this, from the command bar.",
@@ -4281,6 +4301,13 @@
         "about",
         "item"
       ]
+    }
+  ],
+  "consumes": [
+    {
+      "id": "editor.saved",
+      "range": "^1.0.0",
+      "optional": true
     }
   ]
 }

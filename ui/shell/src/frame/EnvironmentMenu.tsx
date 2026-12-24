@@ -108,7 +108,7 @@ function EnvRow({ env, error, busy, onChoose, onRemove }: {
   return (
     <div class="env-item">
       <div class="env-row" role="none" onKeyDown={onRowKey}>
-        <MenuItem check={isCurrent} disabled={busy} sub={busy ? "switching…" : remote ? linkLabel(env.link) : undefined} onClick={onChoose}>{env.name}</MenuItem>
+        <MenuItem icon={remote ? "server" : "laptop"} check={isCurrent} disabled={busy} sub={busy ? "switching…" : remote ? linkLabel(env.link) : undefined} onClick={onChoose}>{env.name}</MenuItem>
         {remote && (
           <IconButton icon="more" label={`Actions for ${env.name}`} haspopup="menu" size={14} onClick={(e) => actionsAt(e.currentTarget as HTMLElement)} />
         )}
@@ -127,7 +127,7 @@ export function EnvironmentList({ onClose, sep = true }: { onClose: () => void; 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [rowMenu, setRowMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const group = useRef<HTMLFieldSetElement>(null);
-  // Escape or Cancel leaves the form for the list: focus goes back to "+ Add a computer…", not to `body`.
+  // Escape or Cancel leaves the form for the list: focus goes back to "Add a computer…", not to `body`.
   const refocusAdd = useRef(false);
   const retireAdd = () => { addRevision.current++; setAdding(null); };
   const leave = () => { refocusAdd.current = true; retireAdd(); };
@@ -196,14 +196,14 @@ export function EnvironmentList({ onClose, sep = true }: { onClose: () => void; 
               <EnvRow key={env.id} env={env} error={errors[env.id]} busy={busyId === env.id} onChoose={() => void choose(env)}
                 onRemove={(x, y) => setRowMenu({ id: env.id, x, y })} />
             ))}
-            <MenuItem onClick={() => setAdding(++addRevision.current)}>+ Add a computer…</MenuItem>
+            <MenuItem icon="plus" onClick={() => setAdding(++addRevision.current)}>Add a computer…</MenuItem>
           </>
         )}
       </fieldset>
       {sep && <MenuSep />}
       {menuEnv && rowMenu && (
         <Popover x={rowMenu.x} y={rowMenu.y} width={180} onClose={() => setRowMenu(null)} label="Computer actions">
-          <MenuItem danger disabled={menuEnv.id === current.value.id} onClick={() => askRemove(menuEnv)}>Remove…</MenuItem>
+          <MenuItem icon="trash" danger disabled={menuEnv.id === current.value.id} onClick={() => askRemove(menuEnv)}>Remove…</MenuItem>
         </Popover>
       )}
     </>

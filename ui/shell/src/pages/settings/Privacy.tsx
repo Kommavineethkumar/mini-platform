@@ -142,7 +142,7 @@ function RecoverySection({ s, reload }: { s: DataProtectionStatus; reload: () =>
         help={`Make a new key if you think the old one leaked: the old key stops working.${s.recovery?.fingerprint ? ` Your key now has the key check ${s.recovery.fingerprint}, which is also on its sheet.` : ""}`}
         control={<Button onClick={() => setConfirm(true)}>Make a new recovery key</Button>} />
       {confirm && <ConfirmDialog title="Make a new recovery key?" sub="The old key stops working at once." confirm="Make new key" busy={act.busy} error={act.error} onConfirm={() => void regen()} onClose={() => setConfirm(false)}>
-        <div style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>Mini will show the new key once. Save it before you close the window. Encrypting everything again runs in the background and can take a minute.</div>
+        <div style={{ fontSize: "var(--fs-body)", lineHeight: "var(--lh)" }}>Mini will show the new key once. Save it before you close the window. Encrypting everything again runs in the background and can take a minute.</div>
       </ConfirmDialog>}
       {doc && (
         // No onClose on purpose: Done (after "I saved my recovery key") is the only way out, so there is no Close button, the
@@ -293,8 +293,8 @@ function SealedSection() {
     <SettingGroup id="sealed" title="What is encrypted" sub="Encrypted on disk and opened only inside Mini.">
       {d.data ? (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: "var(--sp-4)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
-          <div><b style={{ fontSize: textPx(12.5) }}>Encrypted</b><ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18, fontSize: textPx(12.5), lineHeight: 1.6 }}>{d.data.sealed.map((x) => <li>{x.label}</li>)}</ul></div>
-          <div><b style={{ fontSize: textPx(12.5) }}>Not encrypted</b><ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18, fontSize: textPx(12.5), lineHeight: 1.6 }}>{d.data.visible.map((x) => <li>{x}</li>)}</ul></div>
+          <div><b style={{ fontSize: "var(--fs-sm)", fontWeight: "var(--fw-semibold)" }}>Encrypted</b><ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18, fontSize: "var(--fs-sm)", lineHeight: "var(--lh)" }}>{d.data.sealed.map((x) => <li>{x.label}</li>)}</ul></div>
+          <div><b style={{ fontSize: "var(--fs-sm)", fontWeight: "var(--fw-semibold)" }}>Not encrypted</b><ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18, fontSize: "var(--fs-sm)", lineHeight: "var(--lh)" }}>{d.data.visible.map((x) => <li>{x}</li>)}</ul></div>
         </div>
       ) : d.error ? <ErrorNote error={d.error} /> : <Loading rows={2} />}
     </SettingGroup>

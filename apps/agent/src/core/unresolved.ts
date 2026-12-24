@@ -1,6 +1,6 @@
 // What a run tried to change and did not: named when the run ends, so a reply that reads as success cannot hide it.
 import { stableStringify } from "./stall";
-import type { Step, TodoItem } from "./types";
+import type { Step, PlanStep, TodoItem } from "./types";
 import { ACTIVATE_TOOLS, FIND_TOOLS, READ_ONLY_VIRTUAL, SELF_NOTE_TOOLS } from "./virtual-names";
 import { virtualActionId } from "./gate";
 import { plainFailure } from "./failureWords";
@@ -141,12 +141,12 @@ export const GO_ON_TIMES = 4;
 const MOST_STEPS = 200;
 
 /** The next step limit of a run that got on with its checklist since the last one, or nothing when it has to stop there. */
-export function nextLimit(limit: number, first: number, todo: readonly TodoItem[] | undefined, doneBefore: number): number | undefined {
+export function nextLimit(limit: number, first: number, todo: readonly (TodoItem | PlanStep)[] | undefined, doneBefore: number): number | undefined {
   const next = Math.min(limit + first, first * GO_ON_TIMES, MOST_STEPS);
   const done = doneItems(todo);
   return next > limit && done > doneBefore && done < (todo?.length ?? 0) ? next : undefined;
 }
-export const doneItems = (todo: readonly TodoItem[] | undefined): number => (todo ?? []).filter((t) => t.status === "done").length;
+export const doneItems = (todo: readonly (TodoItem | PlanStep)[] | undefined): number => (todo ?? []).filter((t) => t.status === "done").length;
 
 /** From this many tool calls left on, the model is told how many there are. */
 export const FEW_STEPS = 3;

@@ -130,7 +130,7 @@ export function RuntimeSwitcher() {
         {note && <div class="rsw-note" role="status">{note}</div>}
         <div class="rsw-foot">
           <Button size="sm" icon="popout" disabled={!canDetach} onClick={detach}>Open this pane in a new window</Button>
-          <Button size="sm" icon="columns" disabled={!canMerge} onClick={mergeAll}>Bring all windows here</Button>
+          <Button size="sm" icon="window" disabled={!canMerge} onClick={mergeAll}>Bring all windows here</Button>
         </div>
       </div>
     </Dialog>

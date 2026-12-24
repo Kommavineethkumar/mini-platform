@@ -208,7 +208,7 @@ function TopbarControls({ focusMode, others, relayInMenu, now }: { focusMode: bo
           {!dndPick && !quietPick && <FocusMenuItems close={close} />}
           {/* With no other window there is nothing to switch to: the key and the command still open it. */}
           {!focusMode && (others > 0 || relayInMenu) && <MenuSep />}
-          {!focusMode && others > 0 && <MenuItem icon="columns" sub={`${others} other ${others === 1 ? "window is" : "windows are"} open`} onClick={() => { close(); openRuntimeSwitcher(); }}>Windows…</MenuItem>}
+          {!focusMode && others > 0 && <MenuItem icon="window" sub={`${others} other ${others === 1 ? "window is" : "windows are"} open`} onClick={() => { close(); openRuntimeSwitcher(); }}>Windows…</MenuItem>}
           {relayInMenu && <MenuItem icon="link" onClick={() => { close(); navigate("relay"); }}>{REMOTE_LABEL}</MenuItem>}
         </Popover>
       )}
@@ -317,6 +317,12 @@ function ShowSidebarButton({ hidden }: { hidden: boolean }) {
   );
 }
 
+/**
+ * Where the band writes what the card and the voice chip read. On the shell, never the root: a value on the root made the browser
+ * work out and draw the whole window again, every row of the sidebar with it, at each switch between apps (restyleCost.test.ts).
+ */
+const shellOf = (el: HTMLElement | null): HTMLElement => el?.closest<HTMLElement>(".shell") ?? document.documentElement;
+
 export function TopBand() {
   // Zero redundancy: a view is named once. Alone on the stage (store `soloPane`) the band names it and carries its
   // controls; among others each pane names itself, so the band only says what nothing else on screen does: the
@@ -374,8 +380,8 @@ export function TopBand() {
   const spaceRef = useRef<HTMLSpanElement>(null);
   // The Browser's bar in the band (state/toolbar.ts): navigation and the domain pill take the title's place, page items join the right group.
   useEffect(() => { wireToolbar(); }, []);
-  // The page's own colour in the card's strip (state/cardInk.ts): three variables on the root, only while a Browser is hosted.
-  useEffect(() => wireCardInk(document.documentElement, pageCardInk), []);
+  // The page's own colour in the card's strip (state/cardInk.ts): three variables on the shell, only while a Browser is hosted.
+  useEffect(() => wireCardInk(document.documentElement, pageCardInk, undefined, shellOf(headerRef.current)), []);
   const bv = bandView.value;
   const workspaceNamed = sidebarMode.value === "full" || (!bv && !solo && !!workspace);
   const bandRoom = useBandRooms(headerRef, !!bv);
@@ -387,7 +393,7 @@ export function TopBand() {
   useEffect(() => {
     const el = rightRef.current;
     if (!el) return;
-    const root = document.documentElement;
+    const shell = shellOf(el);
     const free = spaceRef.current, band = headerRef.current;
     let lastRight = -1;
     let lastRoom = -1;
@@ -400,7 +406,7 @@ export function TopBand() {
         const rw = Math.round(el.getBoundingClientRect().width);
         if (rw !== lastRight) {
           lastRight = rw;
-          root.style.setProperty("--tb-right-w", `${rw}px`);
+          shell.style.setProperty("--tb-right-w", `${rw}px`);
         }
       }
       // The widest pill that fits in the middle of the band without covering the buttons either side (styles.css `.island-wrap`).
@@ -434,8 +440,8 @@ export function TopBand() {
     };
     write();
     measureTitle.current = () => write([]);
-    // The measure leaves with the band: a theme whose frame draws no top band must not keep Classic's width on the root.
-    const clear = () => { root.style.removeProperty("--tb-right-w"); band?.style.removeProperty("--tb-room-w"); band?.style.removeProperty("--tb-title-w"); measureTitle.current = null; };
+    // The measure leaves with the band: a theme whose frame draws no top band must not keep Classic's width on the shell.
+    const clear = () => { shell.style.removeProperty("--tb-right-w"); band?.style.removeProperty("--tb-room-w"); band?.style.removeProperty("--tb-title-w"); measureTitle.current = null; };
     const onSettled = () => write();
     window.addEventListener("mini:sidebar-settled", onSettled);
     if (typeof ResizeObserver === "undefined") return () => { window.removeEventListener("mini:sidebar-settled", onSettled); clear(); };

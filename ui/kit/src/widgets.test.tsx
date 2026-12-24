@@ -540,3 +540,13 @@ describe("rows held back", () => {
     expect(root.querySelector(".wv-more")).toBeNull();
   });
 });
+
+it("a small world clock says its first city once, and the next one under it", () => {
+  const d: WgData = { kind: "list", value: "x", unit: "x", items: [{ title: "Tokyo", clock: "Asia/Tokyo" }, { title: "Paris", clock: "Europe/Paris" }] };
+  render(<WidgetBody data={d} size="s" />, root);
+  expect(root.querySelector(".wv-unit")?.textContent).toBe("Tokyo");
+  expect(root.querySelector(".wv-first .wv-title")?.textContent).toBe("Paris");
+  expect(root.querySelector(".wv-first .wv-badge")?.textContent).toMatch(/\d:\d\d/);
+  render(<WidgetBody data={{ ...d, items: d.items!.slice(0, 1) }} size="s" />, root);
+  expect(root.querySelector(".wv-first .wv-title")?.textContent).toBe("Tokyo");
+});

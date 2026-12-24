@@ -18,6 +18,9 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
   terminal. **Discuss** opens Mini's own discussion of it, and Mini shows who else is reading.
 - **Continue in my own chat** starts a new chat of the reader's own with the shared one attached. Their agent reads it with their own model,
   mode and permissions. Nothing is sent until they write, and nothing goes back to the sharer.
+- **Catch up on 3 new chats** is over the list when two or more are new or updated. It starts one new chat of the reader's own with up to
+  six of them attached, newest first, and a question about them in the message box, which can be changed. Nothing is sent until they send
+  it. The chats lose their "New", as if they were opened. When there are more than six, it says that the six newest go.
 - **Continued by**: when someone shares the chat they went on with, the dialog has **Continues “…”** with its own tick. With it, the first chat
   shows who continued it, and the second what it continues, each a press away. The one who shared the first gets **Add to my chat** there,
   which puts the second one in the message box of the chat it all began in. Nothing is sent until they write.
@@ -68,7 +71,7 @@ It is said while the Agent is open on the device that shared the chat; a chat sh
 
 That a chat continues another one is said only by the person who shared the later one, in the dialog that shares it, and can be unticked
 there or at the next update. The entry holds the two shared chats' ids and no words. It is known from the chat's first message, which
-carried the shared one, so a shared chat attached later says nothing.
+carried the shared one, so a shared chat attached later says nothing, and neither does a chat that began with several.
 
 A question to the team holds only what its dialog shows. The chat, its name, the step and the request stay on the device. A teammate's
 answer is words on the asker's card: it answers nothing and approves nothing, and no run reads it unless the asker sends it. The button is
