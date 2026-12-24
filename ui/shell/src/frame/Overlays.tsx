@@ -160,7 +160,8 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
       // `approve` still checks the clock itself, for a press that lands before the stack has drawn the button disabled.
       const guarded = cells && !guardArmed(r.id, now);
       const approve = () => (cells && !guardArmed(r.id) ? undefined : decide("allow_once"));
-      const sub = seen.reduced ? seen.sub : `${actorName(r.actor)} · ${KIND_LABEL[r.kind] ?? r.kind}${r.risk !== "low" ? ` · ${r.risk} risk` : ""}`;
+      // The line under the title does not repeat a name the title starts with ("Claude Code wants to connect to Mini").
+      const sub = seen.reduced ? seen.sub : `${seen.text.startsWith(`${actorName(r.actor)} `) ? "" : `${actorName(r.actor)} · `}${KIND_LABEL[r.kind] ?? r.kind}${r.risk !== "low" ? ` · ${r.risk} risk` : ""}`;
       const answer: StackToast["actions"] = quick
         ? [{ label: "Deny", run: () => decide("deny") }, { label: "Approve", kind: "primary", run: approve, disabled: guarded }]
         : [{ label: question ? "Answer" : "Review", kind: "primary", run: review }];

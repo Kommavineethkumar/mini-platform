@@ -4,9 +4,10 @@
 import { signal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Avatar, Banner, Button, Empty, Icon, Popover, StatePanel, Tabs, useBump, useScrollEdges } from "@mini/kit";
+import { Avatar, Banner, Button, Empty, Icon, IconButton, Popover, StatePanel, Tabs, useBump, useScrollEdges } from "@mini/kit";
 import { badgeText, flatten, group, inboxLabel, presenceLabel, whenText } from "../state/inboxLogic";
 import { AGENTS_EMPTY, needsCount, type AgentRow } from "../state/agentAttentionLogic";
+import { AppIcon } from "../pages/common/ui";
 import { StainHint } from "../pages/common/StainHint";
 import { agentInbox, denyRequest, dismissFinished, openAgent, requestedInboxTab, wireAgentAttention } from "../state/agentAttention";
 import { connectToTeam, inboxError, inboxItems, inboxLoading, inboxOpen, inboxTeam, inboxUnread, markInboxRead, openInboxItem, refreshInbox, teammatesOnline, wireInbox } from "../state/inbox";
@@ -14,6 +15,7 @@ import { contexts, reviewRequestId } from "../state/store";
 import { focusOrigin, returnFocus } from "./focusReturn";
 import { BAND_ICON } from "./PaneCount";
 import "./inbox.css";
+import "./toastRow.css";
 
 const STACK_MAX = 4;
 
@@ -117,6 +119,13 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
       next?.focus();
     });
   };
+  /** Everything under New at once; focus stays in the panel, on the first row. */
+  const readAll = () => {
+    for (const v of flatten(groups)) if (v.unread) void markInboxRead(v.item.key);
+    requestAnimationFrame(() => rowEls()[0]?.focus());
+  };
+  /** A press anywhere on a row does what its button does; a press on a button in the row is that button's alone. */
+  const onRow = (run: () => void) => (e: MouseEvent) => { if (!(e.target as HTMLElement).closest("button, a")) run(); };
   /** An agent row's one action: a request opens its review (where it is allowed or declined), anything else opens the agent. */
   const openRow = (r: AgentRow) => {
     onClose();
@@ -182,15 +191,17 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
       <div class="inbox-body mini-scroll-fade" ref={body}>
         {tab === "agents" ? (
           !agents.length ? (
-            <Empty icon="agent" title="All quiet" sub={AGENTS_EMPTY} />
+            <Empty icon="agent" title="Nothing from your agents" sub={AGENTS_EMPTY} />
           ) : agents.map((g) => (
             <section key={g.id} aria-label={g.label}>
               <h3 class="inbox-group">{g.label}</h3>
               <ul class="inbox-list">
                 {g.rows.map((r) => (
-                  <li key={r.key} class={`inbox-row agent-${r.group}`} data-inbox-row={r.key} tabIndex={-1} aria-label={r.label} aria-keyshortcuts={r.deniable ? "Enter D" : "Enter"}>
+                  <li key={r.key} class={`inbox-row agent-${r.group}`} data-inbox-row={r.key} tabIndex={-1} aria-label={r.label} aria-keyshortcuts={r.deniable ? "Enter D" : "Enter"} onClick={onRow(() => openRow(r))}>
+                    <span class="inbox-lead" aria-hidden="true"><AppIcon appId={r.appId} name={r.who} size={28} /></span>
                     <div class="inbox-text">
-                      <div class="inbox-line" title={`${r.who} ${r.text}`}><strong>{r.who}</strong> <span class="inbox-title">{r.text}</span></div>
+                      <div class="inbox-line" title={`${r.who} ${r.text}`}>{r.who}</div>
+                      {r.text && <div class="inbox-title" title={r.text}>{r.text}</div>}
                       {r.stain && <StainHint text={r.stain} class="inbox-stain" />}
                       <div class="inbox-meta">{whenText(r.at, Date.now())}</div>
                     </div>
@@ -212,23 +223,28 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
         ) : inboxError.value && !rows.length ? (
           <StatePanel kind="error" title="Mini cannot load your inbox" message={inboxError.value} action={{ label: "Try again", onClick: () => { void refreshInbox(); } }} />
         ) : !rows.length ? (
-          <Empty icon="bell" title="Nothing yet" sub="Mentions, assignments and requests for you will show up here." />
+          <Empty icon="bell" title="No notifications yet" sub="When a teammate mentions you, gives you a task or asks for a review, it shows up here." />
         ) : (
           <>
             {inboxError.value && <Banner layout="bleed" tone="warn" role="alert" action={<Button size="sm" onClick={() => { void refreshInbox(); }}>Try again</Button>}>{inboxError.value}</Banner>}
             {groups.map((g) => (
               <section key={g.id} aria-label={g.label}>
-                <h3 class="inbox-group">{g.label}</h3>
+                <div class="inbox-group-row">
+                  <h3 class="inbox-group">{g.label}</h3>
+                  {g.id === "new" && g.items.length > 1 && <Button size="sm" kind="ghost" onClick={readAll}>Mark all read</Button>}
+                </div>
                 <ul class="inbox-list" role="list">
                   {g.items.map((v) => (
-                    <li key={v.id} class={`inbox-row${v.unread ? " unread" : ""}`} data-inbox-row={v.item.key} tabIndex={-1} aria-label={v.label} aria-keyshortcuts={v.unread ? "Enter M" : "Enter"}>
+                    <li key={v.id} class={`inbox-row${v.unread ? " unread" : ""}`} data-inbox-row={v.item.key} tabIndex={-1} aria-label={v.label} aria-keyshortcuts={v.unread ? "Enter M" : "Enter"} onClick={onRow(() => openInboxItem(v.item.key))}>
+                      <span class="inbox-lead" aria-hidden="true"><Avatar name={v.who} size={28} />{v.unread && <span class="inbox-dot" />}</span>
                       <div class="inbox-text">
-                        <div class="inbox-line" title={`${v.who} ${v.what} ${v.title}`}><strong>{v.who}</strong> {v.what} <span class="inbox-title">{v.title}</span></div>
+                        <div class="inbox-line" title={`${v.who} ${v.what} ${v.title}`}>{v.who} {v.what}</div>
+                        <div class="inbox-title" title={v.title}>{v.title}</div>
                         <div class="inbox-meta" title={`${v.where} · ${v.when}`}>{v.where} · {v.when}{v.count > 1 && <> · {v.count} updates</>}</div>
                       </div>
                       <div class="inbox-actions">
-                        <Button size="sm" onClick={() => openInboxItem(v.item.key)}>{v.openLabel}</Button>
-                        {v.unread && <Button size="sm" kind="ghost" onClick={() => triage(v.item.key)}>Mark read</Button>}
+                        {v.unread && <IconButton icon="check" label="Mark read" size={15} onClick={() => triage(v.item.key)} />}
+                        <Button size="sm" label={v.openLabel} title={v.openLabel} onClick={() => openInboxItem(v.item.key)}>Open</Button>
                       </div>
                     </li>
                   ))}
