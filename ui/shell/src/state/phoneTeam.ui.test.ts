@@ -68,12 +68,21 @@ describe("what the phone gets", () => {
 });
 
 describe("a press", () => {
-  it("On it writes one line in the item's discussion, once, and puts the hand-over away", async () => {
+  it("On it tells whoever handed it over, in the item's discussion, once, and puts the hand-over away", async () => {
     h.waits.value = [plan];
     const id = phoneTeamDigest.value?.items[0].id;
     await Promise.all([press("reply", id, "same"), press("reply", id, "same")]);
-    expect(vi.mocked(answerThread).mock.calls).toEqual([[{ appId: CANVAS, viewId: "main", key: "plan", title: "The plan", scope: scope() }, "On it.", "phone-same"]]);
-    expect(phoneTeamDigest.value).toEqual({ v: 1, items: [], count: 0, last: { cmd: "same", ok: true, say: "Priya can see that you are on it." } });
+    expect(vi.mocked(answerThread).mock.calls).toEqual([[{ appId: CANVAS, viewId: "main", key: "plan", title: "The plan", scope: scope() }, "@{user:u_priya} I have this.", "phone-same"]]);
+    expect(phoneTeamDigest.value).toEqual({ v: 1, items: [], count: 0, last: { cmd: "same", ok: true, say: "Priya is told that you have this." } });
+  });
+  it("lets go of what it last said when the person is somewhere else", async () => {
+    h.waits.value = [plan];
+    await press("open");
+    expect(phoneTeamDigest.value?.last).toMatchObject({ say: "The plan is open on your computer." });
+    h.scope.value = { ...scope(), key: "other" };
+    expect(phoneTeamDigest.value).toBeNull();
+    h.scope.value = null;
+    expect(phoneTeamDigest.value).toBeNull();
   });
   it("keeps it, and says why, when the line did not go", async () => {
     vi.mocked(answerThread).mockResolvedValueOnce("Mini could not reach the Portal.");

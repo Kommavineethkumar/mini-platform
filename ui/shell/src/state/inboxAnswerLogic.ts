@@ -50,6 +50,15 @@ export function saidIn(n: OrgNotification, me: string | undefined, nameOf?: (id:
   return words.replace(/^@you\b[,:]?\s*/, "") || words || undefined;
 }
 
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+/** A task's comment as the Portal answers it, or null for anything else. */
+export function commentIn(v: unknown): HandoverComment | null {
+  if (!isObj(v) || !str(v.id)) return null;
+  const a = isObj(v.author) ? v.author : {}, t = isObj(v.thread) ? v.thread : null, id = str(a.id);
+  return { id: str(v.id), author: { id: id.slice(id.lastIndexOf("/") + 1), name: str(a.name) || "Someone" }, from: str(v.from) || null, body: str(v.body), createdAt: Number(v.createdAt) || 0, thread: t && { parentId: str(t.parentId) || null } };
+}
+
 /** Which answers a row offers. `take` is "I have this", for something that was given to the reader. */
 export function answersFor(n: OrgNotification, me: string | undefined): { reply: boolean; take: boolean } {
   if (!me) return { reply: false, take: false };
@@ -73,7 +82,15 @@ export interface Target {
   parentId?: string | undefined;
   /** The reader already said "I have this". */
   taken?: boolean;
+  /** Why "I have this" is not true any more: the work moved on. A reply can still go. */
+  moved?: string | undefined;
 }
+
+/** What "I have this" meets when it is not with the reader now. */
+export const movedOn = (holder: { id: string; name?: string | null } | null | undefined, me: string): string | undefined =>
+  holder === undefined || holder?.id === me ? undefined : holder?.name ? `${holder.name} has this now.` : "This is no longer with you.";
+/** The person a task is with. A bot's task is with nobody here. */
+export const holderOf = (task: TaskNow): { id: string; name?: string | null } | null => { const id = personOf(task.assignee); return id ? { id, name: task.assigneeLabel ?? null } : null; };
 
 const personOf = (a: unknown): string | undefined => { const p = typeof a === "string" ? addressParts(a) : null; return p?.kind === "user" && p.host === null ? p.id : undefined; };
 
@@ -144,6 +161,10 @@ export function givenTarget(n: OrgNotification, task: TaskNow, comments: readonl
   const to = id && id !== me ? { id, name: note?.by.name ?? comments.find((c) => c.author.id === id)?.author.name ?? n.sender } : undefined;
   return { to, reads: tells(to), parentId: note?.id, taken: state.answer === "taken" && (state.answeredAt ?? 0) >= n.createdAt };
 }
+
+/** Asking a teammate about a task the reader gave them. Closed once it is with somebody else. */
+export const heldTarget = (who: { id: string; name: string }, task: TaskNow): Target =>
+  personOf(task.assignee) === who.id ? { to: who, reads: tells(who) } : { reads: "", closed: `${who.name} does not have this task any more.` };
 
 // ---------------------------------------------------------------- what is sent
 

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.tables",
   "name": "Tables",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. Every figure is counted from the table, and pressing it shows the rows behind it. Find, sort, keep only some rows, change a cell and save back to the same file.",
   "icon": "icon.svg",

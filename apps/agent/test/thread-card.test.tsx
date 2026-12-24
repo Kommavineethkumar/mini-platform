@@ -159,7 +159,9 @@ describe("the request card in the thread (TRUST-SPEC 5.11)", () => {
     // Sub lines are dropped in the compact form; Cost is left to the review.
     expect(card().textContent).not.toContain("It leaves your computer");
     expect(cell("Cost")).toBeUndefined();
-    expect(buttons()).toEqual(["Review"]);
+    expect(buttons()).toEqual(["Review to allow or deny"]);
+    // The next step reads as one: it is the card's primary button.
+    expect(card().querySelector('[data-action="review"]')?.classList.contains("primary")).toBe(true);
     expect(card().textContent).not.toMatch(/Allow once|Allow for this task|Always for|Don't allow/);
     expect(calls).toEqual(["GET /api/v1/requests/req_1"]);
   });
@@ -178,7 +180,7 @@ describe("the request card in the thread (TRUST-SPEC 5.11)", () => {
     expect(card().querySelector(".mini-approval-title")!.textContent).toBe("Send mail");
     expect(value("What")).toBe("Send mail · accounts");
     expect(value("Undo")).toContain("Can't be undone");
-    expect(buttons()).toEqual(["Review"]);
+    expect(buttons()).toEqual(["Review to allow or deny"]);
   });
 
   it("leaves out a What row that only repeats the title, and says in plain words where else the request is", async () => {
@@ -190,7 +192,7 @@ describe("the request card in the thread (TRUST-SPEC 5.11)", () => {
     expect(card().dataset.risk).toBe("low");
     const note = card().querySelector(".mini-approval-note")?.textContent;
     expect(note).toBe(REQUEST_NOTE);
-    expect(note).toBe("This is also in Requests. You allow or deny it in the review.");
+    expect(note).toBe("This is also in Requests.");
     expect(note).not.toMatch(/island/i);
   });
 
@@ -216,7 +218,7 @@ describe("the request card in the thread (TRUST-SPEC 5.11)", () => {
     expect(line?.getAttribute("title")).toBe("agent/dev.mini.agent");
     expect(line?.hasAttribute("data-outside")).toBe(false);
     expect(buttons()).toEqual(before);
-    expect(buttons()).toEqual(["Review"]);
+    expect(buttons()).toEqual(["Review to allow or deny"]);
     expect(calls.every((x) => x.startsWith("GET "))).toBe(true);
   });
 
@@ -227,7 +229,7 @@ describe("the request card in the thread (TRUST-SPEC 5.11)", () => {
     await setup(() => request(hostCard({ agentId: { text: "Signs in", server: 4, agent: "agent/x" } })));
     expect(card().dataset.card).toBe("host");
     expect(card().querySelector(".req-agent-id")).toBeNull();
-    expect(buttons()).toEqual(["Review"]);
+    expect(buttons()).toEqual(["Review to allow or deny"]);
   });
 
   it("does not take focus when it appears", async () => {

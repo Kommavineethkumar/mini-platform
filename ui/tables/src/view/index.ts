@@ -7,4 +7,5 @@ export { Grid, type GridCell, type GridHandle, type GridPlace, type GridProps } 
 export { Sentence, type SentenceProps } from "./Sentence";
 export { forms } from "./gridMath";
 export { type Headline, headline } from "./headline";
+export { answerNote, answerWords, isAnswerLine, type NoteFrom } from "./noteWords";
 export { answerTable, answerTitle, figureTitle } from "./words";
