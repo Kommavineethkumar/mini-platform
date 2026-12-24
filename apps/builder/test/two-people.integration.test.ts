@@ -49,6 +49,16 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shows an app, Ben says what he thi
     expect(asha.answers(first.key)).toMatchObject([{ number: 2, version: second.version }]);
     expect(asha.comments(first.key)).toHaveLength(2);
 
+    // Asha shows two versions beside each other, Ben says which he prefers, and Vic can open both and say nothing.
+    await asha.show({ projectId: "p-1", name: "Habits", about: "", number: 2, page: { header, html: html(2) }, other: { number: 1, page: { header, html: html(1) } } });
+    const pair = await until("both versions at Vic's", () => vic.list().find((a) => a.other)), beside = pair.other?.version ?? "";
+    expect((await vic.page(pair, true)).html).toContain(body(1));
+    expect((await vic.page(pair)).html).toContain(body(2));
+    await expect(vic.pick(pair, beside)).rejects.toThrow();
+    await ben.pick(pair, beside);
+    expect(await until("Ben's pick at Asha's", () => asha.picks(pair.key)[0])).toMatchObject({ mine: false, number: 1, version: beside });
+    await show(2);
+
     // Ben suggests a version of it from his own copy. Asha can open it and use it; Vic can open it and not say that it is used.
     await ben.show({ projectId: "b-1", name: "Habits", about: "", number: 2, question: "Bigger title", page: { header, html: html(3) }, of: { app: second.key, number: second.number, version: second.version } });
     const idea = await until("Ben's version at Asha's", () => asha.suggested(second.key)[0]);
@@ -70,7 +80,23 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shows an app, Ben says what he thi
     await ben.unask(wish.id);
     await until("the ask to be gone at Asha's", () => asha.asks().length === 0);
 
+    // Asha and Ben try it together: each sees what the other adds and changes, Vic only looks, and it all goes with the app.
+    const [at, bt, vt] = [await asha.together(first.key), await ben.together(first.key), await vic.together(first.key)];
+    await at.put("tasks", { id: "t1", title: "Water the plants" });
+    expect(await until("Asha's record at Ben's", () => bt.now("tasks", "t1").record)).toMatchObject({ title: "Water the plants", addedBy: "Asha", mine: false });
+    await bt.put("tasks", { ...bt.now("tasks", "t1").record, id: "t1", title: "Water all plants" });
+    expect(await until("Ben's change at Asha's", () => { const r = at.now("tasks", "t1").record; return r?.title === "Water all plants" && r; })).toMatchObject({ addedBy: "Asha", mine: true });
+    await until("both at Vic's", () => vt.now("tasks", "t1").record?.title === "Water all plants");
+    expect(vt.canWrite()).toBe(false);
+    await expect(vt.put("tasks", { id: "t2" })).rejects.toThrow();
+    await bt.drop("tasks", "t1");
+    await until("it to be gone at Asha's", () => at.count() === 0);
+    await at.put("tasks", { id: "t3", title: "Left behind" });
+    await until("the last one at Vic's", () => vt.count() === 1);
+
     await asha.takeBack(first.key);
+    await until("the trial records to be gone at Vic's", () => vt.count() === 0);
+    for (const l of [at, bt, vt]) l.close();
     await until("it to be gone at Ben's", () => ben.list().length === 0);
     await expect(ben.page(second)).rejects.toThrow();
   } finally {

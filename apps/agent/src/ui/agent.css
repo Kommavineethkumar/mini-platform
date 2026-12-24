@@ -127,6 +127,7 @@ body { background: var(--ground); overflow: hidden; }
 .req { border-radius: var(--r-xl); background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); padding: var(--sp-3) var(--sp-35); display: flex; gap: var(--sp-25); align-items: flex-start; }
 .req .q { font-weight: 650; font-size: calc(13.5px * var(--text-scale)); white-space: pre-wrap; overflow-wrap: anywhere; }
 .req .sub { color: var(--muted); font-size: calc(12.5px * var(--text-scale)); margin-top: var(--sp-05); }
+.req .ask-more { margin-top: var(--sp-15, 6px); color: var(--ink2); font-size: calc(12.5px * var(--text-scale)); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* A card over the message box that asks for a value (a skill's inputs, a bot's name): each label stands off what is above it. */
 .req .q ~ .lbl, .req .q ~ div > .lbl { margin-top: var(--sp-2); }
 .req .inp + .sub { margin-top: var(--sp-15); }
@@ -2289,6 +2290,9 @@ button.todo-strip:hover { background: var(--hover); }
 /* After a run that changed files (afterChanges.tsx): run the command that failed again. The command gives way before the words do. */
 .ag-check-again { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin-top: var(--sp-2); font-size: var(--fs-sm); color: var(--ink2); }
 .ag-check-words { min-width: 0; }
+.ag-check-words.ok > svg { color: var(--ok-ink); }
+.ag-check-words.bad > svg { color: var(--danger-ink); }
+.ag-check-words > svg { margin-inline-end: var(--sp-05); vertical-align: text-bottom; }
 .ag-check-words code { overflow-wrap: anywhere; font-family: var(--mono); }
 .ag-see-changes { align-self: flex-start; }
 .ag-receipt { font-variant-numeric: tabular-nums; color: var(--muted); }

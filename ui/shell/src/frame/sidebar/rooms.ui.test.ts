@@ -127,6 +127,44 @@ describe("the Rooms sidebar", () => {
   });
 });
 
+describe("snoozed tabs in Rooms", () => {
+  const titles = (sel: string) => [...root.querySelectorAll(`${sel} .sb-r .t`)].map((x) => x.textContent);
+  const lunch = () => entry("term", "Lunch menu", { snoozedUntil: Date.now() + 3_600_000 });
+
+  it("wait under Later, folded, and are in no other list", () => {
+    sidebarEntries.value = [entry("term", "build log"), lunch()];
+    draw();
+    expect(titles(".rm-hall")).toEqual(["build log"]);
+    expect(root.querySelector(".rm-hall-head .num")?.textContent).toBe("1");
+    const pill = root.querySelector<HTMLButtonElement>('.th-later button[aria-label="Later, 1 snoozed"]');
+    expect(pill?.getAttribute("aria-expanded")).toBe("false");
+    expect(titles(".th-later")).toEqual([]);
+    act(() => pill?.click());
+    expect(titles(".th-later")).toEqual(["Lunch menu"]);
+    expect(root.querySelector(".th-later .sb-item .sb-r")?.getAttribute("aria-label")).toContain("Snoozed until");
+  });
+
+  it("leave the room they were in, and come back to it when their time comes", () => {
+    const inRoom = entry("browser", "Notes on tides", { ownerInstance: "b", state: { active: true } });
+    sidebarEntries.value = [inRoom];
+    act(() => { saveAsRoom({ name: "Writing" }); });
+    draw();
+    expect(titles(".rm-tabs")).toEqual(["Notes on tides"]);
+    act(() => { sidebarEntries.value = [{ ...inRoom, snoozedUntil: Date.now() + 3_600_000 }]; });
+    expect(titles(".rm-tabs")).toEqual([]);
+    expect(root.querySelector('[aria-label="Later, 1 snoozed"]')).not.toBeNull();
+    act(() => { sidebarEntries.value = [{ ...inRoom, snoozedUntil: Date.now() - 1 }]; });
+    expect(titles(".rm-tabs")).toEqual(["Notes on tides"]);
+    expect(root.querySelector(".th-later")).toBeNull();
+  });
+
+  it("draws no Later when nothing is snoozed", () => {
+    sidebarEntries.value = [entry("term", "build log")];
+    draw();
+    expect(root.querySelector(".th-later")).toBeNull();
+  });
+});
+
 describe("the miniature", () => {
   const roomOf = (items: ViewItem[], mode: 1 | 2 | 3 = 2, dockSpan?: "first" | "all") =>
     roomFromArrangement({ mode, items, ...(dockSpan ? { dockSpan } : {}) }, [], { maxCols: 3, now: 0 }, { id: "rm_test0001", name: "T", origin: "save" });

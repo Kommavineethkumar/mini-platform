@@ -29,6 +29,7 @@ export * from "./topbar";
 import type { LauncherBlock } from "./launcher";
 export * from "./launcher";
 export * from "./launcherSettings"; // what a person changed about it
+export * from "./launcherList"; // a list an app or an agent shows in it
 // Background work (AK11) and the host event allowlist (AK11, AK18): ./background, ./eventsAllowlist.
 import type { BackgroundBlock } from "./background";
 export * from "./background";
@@ -1051,10 +1052,11 @@ export type BridgeMessage =
   | { mini: 1; type: "team"; team: TeamLook | null }
   | { mini: 1; type: "visibility"; visible: boolean }
   // Shared items (CONTRACT § 5, "Shared items"): app → shell, which item this view shows (`null`: none) and "open its discussion" or
-  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. `shared.open` (app → shell) opens an item in the app it belongs to. An older shell ignores what an app sends.
+  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. `shared.open` (app → shell) opens an item in the app it belongs to. `shared.did` (app → shell) says the person changed the item on show, with a few words or none. An older shell ignores what an app sends.
   | { mini: 1; type: "shared.show"; item: SharedItem | null }
   | { mini: 1; type: "shared.ask"; act: SharedAsk }
   | { mini: 1; type: "shared.open"; app: string; key: string; context?: Context }
+  | { mini: 1; type: "shared.did"; words?: string }
   | ({ mini: 1; type: "shared.info"; key: string } & SharedInfo)
   // Pages dropped on a view (CONTRACT § 5): app → shell, what this view shows takes pages, as a board, a note or a chat (`null`: nothing
   // does). The pages come back as `command pages.take` on the person's drop. `mini.pages`. An older shell ignores it.
@@ -1100,6 +1102,10 @@ export type BridgeMessage =
   // `project`. Heard only from an Agent frame with the lab on, and answered with `command labs.projects.names {re, answer}`: names only
   // (`@mini/types/projectNames`), and a refusal while someone else may be looking.
   | { mini: 1; type: "project.names"; id: string; project?: string; workspace?: string }
+  // Projects (labs): the Agent asks whether the chat `chat`, in one project, may ask the project named `project`, and with `allow`, sent only
+  // after the person pressed Allow in that chat, remembers their yes for the two. Heard only from an Agent frame with the lab on, and
+  // answered with `command labs.projects.ask {re, answer}` (`@mini/types/projectNames`).
+  | { mini: 1; type: "project.ask"; id: string; chat: string; project: string; workspace?: string; allow?: true }
   // Stain (labs, the Agent's `labsStain`): a press on a mark in a Notes or Editor Preview. The value and site exactly as the shell
   // told that frame with `command labs.stain {on, values}`; the shell only opens its "What Stain kept" sheet focused on that value,
   // only from Notes or the Editor, with the lab on, for a value it told that frame. The press itself forgets nothing.

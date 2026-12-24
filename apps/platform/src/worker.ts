@@ -1,12 +1,12 @@
 // The platform's capabilities as plain actions, so an agent reaches them through the dispatcher (rules, approvals, activity log).
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
-import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide, type LauncherChange, type LauncherSettings } from "@mini/types";
+import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide, type LauncherChange, type LauncherSettings, type LauncherShownList } from "@mini/types";
 import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen, shortenRequest, storeKey, storeValue, webRequest } from "./core";
 import { logAnswer, logPlan, type LogAsk } from "./commits";
 import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscussion, type TeamItems } from "./team";
 import { teamPeople, type TeamPeople } from "./teamPeople";
 import { recap, type TeamRecap } from "./teamRecap";
-import { handOver, keepOnShelf, reply, takeOffShelf, type ItemInput } from "./teamWrite";
+import { finish, handOver, keepOnShelf, reply, takeOffShelf, type ItemInput } from "./teamWrite";
 
 type Empty = Record<string, never>;
 type Json = Record<string, unknown>;
@@ -32,6 +32,7 @@ export type Actions = {
   "platform.launcher.get.v1": { input: Empty; output: { settings: LauncherSettings; commands: Json[] } };
   "platform.launcher.update.v1": { input: { changes: LauncherChange[] }; output: { settings: LauncherSettings } };
   "platform.launcher.open.v1": { input: { row?: string; query?: string }; output: { shown: boolean } };
+  "platform.launcher.show.v1": { input: LauncherShownList; output: { shown: boolean } };
   "platform.reminder.set.v1": { input: { id?: string; text: string; at?: string; every?: string; daily?: string; tzOffsetMinutes?: number }; output: Reminder };
   "platform.reminder.list.v1": { input: Empty; output: { reminders: Reminder[] } };
   "platform.reminder.remove.v1": { input: { id: string }; output: { removed: boolean } };
@@ -43,6 +44,8 @@ export type Actions = {
   "platform.team.discussion.join.v1": { input: Asked; output: { joined: boolean } };
   "platform.team.discussion.reply.v1": { input: ItemInput & { text: string; mention?: string[] }; output: { sent: true; seq: number; notReached?: string[]; note?: string } };
   "platform.team.item.handover.v1": { input: ItemInput & { to: string; note?: string }; output: { to: string; told: boolean; note?: string } };
+  "platform.team.item.done.v1": { input: ItemInput & { note?: string }; output: { changed: boolean; note?: string } };
+  "platform.team.discussion.resolve.v1": { input: ItemInput & { note?: string }; output: { changed: boolean; note?: string } };
   "platform.team.shelf.keep.v1": { input: ItemInput & { note?: string }; output: { kept: boolean; note?: string } };
   "platform.team.shelf.remove.v1": { input: ItemInput; output: { removed: boolean } };
 };
@@ -157,6 +160,10 @@ export default defineWorker<Actions>({
     await ctx.cap("shell.launcher", "open", { row: input.row, query: input.query });
     return { shown: true };
   },
+  async "platform.launcher.show.v1"(input, ctx) {
+    await ctx.cap("shell.launcher", "show", { title: input.title, note: input.note, items: input.items });
+    return { shown: true };
+  },
 
   async "platform.reminder.set.v1"(input, ctx) {
     const words = text(input.text, "The reminder text", 300);
@@ -228,6 +235,8 @@ export default defineWorker<Actions>({
   "platform.team.discussion.join.v1": (input, ctx) => joinDiscussion(ctx, input),
   "platform.team.discussion.reply.v1": (input, ctx) => reply(ctx, input),
   "platform.team.item.handover.v1": (input, ctx) => handOver(ctx, input),
+  "platform.team.item.done.v1": (input, ctx) => finish(ctx, "done", input),
+  "platform.team.discussion.resolve.v1": (input, ctx) => finish(ctx, "resolve", input),
   "platform.team.shelf.keep.v1": (input, ctx) => keepOnShelf(ctx, input),
   "platform.team.shelf.remove.v1": (input, ctx) => takeOffShelf(ctx, input),
 });

@@ -5,7 +5,7 @@ import { keepRuns, lastRunOf, readRuns, runWords } from "../src/keptRun";
 
 const now = new Date(2026, 11, 24, 9, 0).getTime(), yesterday = new Date(2026, 11, 23, 18, 40).getTime();
 const cmd = (o: Partial<CmdEntry> = {}) => ({ n: 1, command: "npm test", untold: null, cwd: "/w", startedAt: yesterday - 12_000, endedAt: yesterday, running: false, exit: 1, ...o }) as CmdEntry;
-const said = (e: CmdEntry, words = true) => { const run = lastRunOf(e, words); return run && runWords(run, now).replace(/ \d\d:\d\d(?: [AP]M)?/, " TIME"); };
+const said = (e: CmdEntry, words = true) => { const run = lastRunOf(e, words); return run && runWords(run, now).replace(/ \d{1,2}:\d\d(?: [AP]M)?/, " TIME"); };
 
 it("says how the last command ended, when, and after how long", () => {
   expect(said(cmd())).toBe("failed yesterday TIME, after 12s");

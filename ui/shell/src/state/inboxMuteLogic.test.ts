@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { ContextsTree } from "@mini/types";
-import { toItems, type InboxItem, type InboxNote } from "./inboxLogic";
-import { MUTES_MAX, heldWords, keepBack, listed, muteKey, parseMutes, placeOf, thingOf, thingWords, waitsOnMe, withMute, withoutMute, type Mute } from "./inboxMuteLogic";
+import { toItems, waitsOnMe, type InboxItem, type InboxNote } from "./inboxLogic";
+import { MUTES_MAX, heldWords, keepBack, listed, muteKey, parseMutes, placeOf, thingOf, thingWords, withMute, withoutMute, type Mute } from "./inboxMuteLogic";
 
 const base = { sender: "Ana", workspaceId: "ws_1", projectId: "p_1", readAt: null, body: "", createdAt: 5 };
 const one = (n: Record<string, unknown>, org = "org_1"): InboxItem => toItems("a_1", org, "Acme", [{ ...base, id: "n1", ...n } as unknown as InboxNote])[0];

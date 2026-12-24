@@ -2,8 +2,10 @@
 // in plain words when it could not finish, and leaves nothing half done on the list.
 import { clearRoom, type CopyRoom, LEFT, LOOK_ONLY, OFFLINE, type OpenRoom, sendCopy, ShareProblem } from "./copy";
 import type { Device, Mine } from "./device";
-import { chatRows, checkChat, cleanText, copyRoom, encodeCopy, MAX_COPY_BYTES, newToken, type Person, piecesFor, type Row, sha256, type SharedChat, type SharedTurn, type StandItem } from "./shared";
+import { chatRows, checkChat, cleanLine, cleanText, copyRoom, encodeCopy, MAX_COPY_BYTES, newToken, type Person, piecesFor, type Row, sha256, type SharedChat, type SharedTurn, type StandItem } from "./shared";
+import { redactSecrets } from "../memory/safety";
 import { checkDoing, type Doing, type DoingState, staleDoing } from "./now";
+import { checkPrompt, mayRemove, MAX_PROMPTS, PROMPT_CHARS, PROMPT_NAME_CHARS, promptsOf, type TeamPrompt } from "./prompts";
 import { answerId, checkTip, staleTips, type Tip, TIP_CHARS, tipsOf, type Used, WAITING_EACH } from "./tips";
 
 /** The list's room: the parts of it used here. */
@@ -266,4 +268,54 @@ export async function hush(room: ListRoom, ids: readonly string[]): Promise<void
 export async function sweepDoing(desk: Desk, room: ListRoom): Promise<void> {
   if (desk.signal.aborted || room.readOnly || room.status !== "live" || desk.list.status !== "live") return;
   await hush(room, staleDoing(room.entries() as Row[], chatRows(desk.list.entries() as Row[]), desk.me.id, nowOf(desk))).catch(() => {});
+}
+
+// ------------------------------------------------------------------ prompts a team shares
+
+const promptWords = (name: string, text: string) => {
+  const words = { name: cleanLine(name, PROMPT_NAME_CHARS), text: cleanText(text) };
+  if (!words.text) throw new ShareProblem("Write the prompt first.");
+  if (!words.name) throw new ShareProblem("Give the prompt a name first.");
+  if (words.text.length > PROMPT_CHARS) throw new ShareProblem("This is too long to share. Shorten it and try again.");
+  if (redactSecrets(words.text).count || redactSecrets(words.name).count) throw new ShareProblem("This looks like it holds a password or key. Take it out, then share it.");
+  return words;
+};
+const ready = (room: ListRoom) => {
+  if (room.readOnly) throw new ShareProblem(LOOK_ONLY);
+  if (room.status !== "live") throw new ShareProblem(OFFLINE);
+};
+const promptAt = (room: ListRoom, id: string) => {
+  const row = room.get(id);
+  if (!row || checkPrompt(id, row.value) !== null) throw new ShareProblem("This prompt is no longer there.");
+  return row;
+};
+/** One change to a room that needs nothing else of the desk. */
+const changeNow = (room: ListRoom, signal: AbortSignal, op: Parameters<NonNullable<ListRoom["writeNow"]>>[0]) => change({ signal } as Desk, op, room);
+const PROMPTS_FULL = "There is no room for more prompts here. Remove one first, then try again.";
+const fits = (e: unknown) => codeOf(e) === "collab_too_large" ? new ShareProblem(PROMPTS_FULL) : e;
+
+/** Share a prompt with the team, or change one of the person's own. */
+export async function keepPrompt(room: ListRoom, me: Person, words: { name: string; text: string }, signal: AbortSignal, id?: string, at = Date.now()): Promise<TeamPrompt> {
+  ready(room);
+  const { name, text } = promptWords(words.name, words.text), by = { id: me.id, name: me.name };
+  const same = promptsOf(room.entries() as Row[]).find((p) => p.id !== id && p.name.toLowerCase() === name.toLowerCase());
+  if (same) throw new ShareProblem(`There is already a prompt called “${same.name}” here. Choose another name.`);
+  if (id === undefined) {
+    if (room.entries().length >= MAX_PROMPTS) throw new ShareProblem(PROMPTS_FULL);
+    const value: TeamPrompt = { v: 1, id: newToken(), by, at, name, text };
+    await add(room, value.id, value).catch((e) => { throw fits(e); });
+    return value;
+  }
+  const row = promptAt(room, id);
+  if ((row.value as TeamPrompt).by.id !== me.id) throw new ShareProblem("Only the person who shared this can change it.");
+  const value: TeamPrompt = { v: 1, id, by, at, name, text };
+  await changeNow(room, signal, { op: "set", id, value, ifSeq: row.seq ?? 0 }).catch((e) => { throw fits(e); });
+  return value;
+}
+
+export async function removePrompt(room: ListRoom, me: Person, role: string | undefined, id: string, signal: AbortSignal): Promise<void> {
+  ready(room);
+  const row = promptAt(room, id);
+  if (!mayRemove(row.value as TeamPrompt, me.id, role)) throw new ShareProblem("Only the person who shared this can remove it.");
+  await changeNow(room, signal, { op: "del", id, ifSeq: row.seq ?? 0 });
 }

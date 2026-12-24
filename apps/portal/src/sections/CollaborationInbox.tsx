@@ -18,7 +18,7 @@ import { externalReviewWords } from "../externalReview";
 import { useLive, useSession, type Session } from "../session";
 import { bare, workspaceDisplayNames } from "../util";
 import { Async, toast, useResource, type Resource } from "../kitx";
-import { KIND_PILL, mentionToast, newMentions, noticeTitle } from "../inboxFilter";
+import { mentionToast, newMentions, noticePill, noticeTitle } from "../inboxFilter";
 import { NEEDS_LIMIT, NEED_FILTERS, NEED_FILTER_LABEL, applyNeedFilter, needCounts, needFilters, whatNeedsMe, type NeedFilter, type NeedItem } from "../whatNeedsMe";
 import { isoDay } from "../projects";
 import { conversationsForHome } from "../messagesClient";
@@ -215,6 +215,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
   const noticeRow = (it: Extract<NeedItem, { type: "notice" }>) => {
     const item = it.notice;
     const words = notificationWords(item);
+    const pill = noticePill(item);
     const destination = mentionDestination(item, s.account, s.org.workspaces, workspaceNames);
     const destinationId = destination ? `${destinationPrefix}-${item.id}` : undefined;
     const opensTask = item.kind === "task_assigned" || item.kind === "task_work" || item.kind === "review_requested";
@@ -230,7 +231,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
         done={item.kind === "task_assigned" && !!extra?.tasks?.some(t => t.done && bare(t.id) === bare(item.taskId))}>{answer =>
       <li class="portal-row pt-need" data-need={it.kind}
         tabIndex={item.kind === "message" ? -1 : undefined} ref={showAll && it.key === firstExtraMessage ? expandedMessage : undefined}>
-        <Pill kind={KIND_PILL[it.kind].tone}>{KIND_PILL[it.kind].label}</Pill>
+        <Pill kind={pill.tone}>{pill.label}</Pill>
         <div class="pt-need-body">
           <b>{words.who}</b> {words.action} <b>{title}</b>
           {destination && <span class="pt-need-due" id={destinationId}>{destination}</span>}

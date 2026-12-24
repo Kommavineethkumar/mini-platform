@@ -62,7 +62,7 @@ const midnight = (at: number): number => new Date(at).setHours(0, 0, 0, 0);
 export function whenWords(at: number, now: number): string {
   const days = Math.round((midnight(now) - midnight(at)) / DAY), d = new Date(at);
   const day = days <= 0 ? "today" : days === 1 ? "yesterday" : days < 7 ? d.toLocaleDateString("en-US", { weekday: "long" }) : d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
-  return `${day} ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
+  return `${day} ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
 }
 
 /** How it stood, to follow the command or "The last command": "failed yesterday 18:40, after 12s". */

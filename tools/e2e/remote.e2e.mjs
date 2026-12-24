@@ -71,12 +71,12 @@ try {
 
   await check("Pair a phone opens the pairing dialog with scope and duration, and it closes again", async () => {
     await frame.getByRole("button", { name: "Pair a phone" }).click();
-    await frame.getByText("Control Mini from your phone, here or away.").waitFor({ timeout: 10000 });
-    await frame.getByLabel("Access scope").waitFor();
+    await frame.getByText("See and control Mini from your phone, and send things to it.").waitFor({ timeout: 10000 });
+    await frame.getByLabel("What this phone may do").waitFor();
     assert.match(await body(), /Pair on this network/);
     assert.match(await body(), /No ph/);
     await snap(page, "remote-pair");
-    await frame.getByLabel("Access scope").press("Escape");
+    await frame.getByLabel("What this phone may do").press("Escape");
     await frame.waitForFunction(() => !/Control Mini from your phone/.test(document.body.textContent), null, { timeout: 8000 });
   });
 
@@ -123,7 +123,7 @@ try {
     } finally { await phone.close(); }
     await frame.getByRole("button", { name: "Stop sharing" }).click();
     await frame.getByRole("button", { name: "Pair on this network" }).waitFor({ timeout: 15000 });
-    await frame.getByLabel("Access scope").press("Escape");
+    await frame.getByLabel("What this phone may do").press("Escape");
   });
 
   // Expected console line: no clipboard permission in the borrowed fake shell. No request is made for an action nobody provides (Agent is not installed).

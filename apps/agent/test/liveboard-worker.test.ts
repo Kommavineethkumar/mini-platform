@@ -45,6 +45,17 @@ describe("agent.run.board.v1", () => {
     expect(await worker["agent.run.board.v1"]({ task: out.runId, edits: [edit("e9"), edit("e9")] }, ctx as never)).toEqual({ seen: ["e9"] });
   });
 
+  it("a message the person sent from Mini's message box may ask for a drawing; another app's may not", async () => {
+    const lab = { labsLiveBoard: true, liveBoard: "ask" };
+    const offered = async (actor: unknown) => {
+      const { ctx, models } = fakeCtx(() => say("Hello."), lab);
+      await worker["agent.ask.v1"]({ prompt: "Draw how an index works" }, { ...ctx, actor } as never);
+      return JSON.stringify(models()[0].tools).match(/"board_\w+"/g) ?? [];
+    };
+    expect(await offered({ kind: "user" })).toEqual(['"board_open"']);
+    expect(await offered({ kind: "app", appId: "dev.other.app" })).toEqual([]);
+  });
+
   it("with the lab off, a headless run draws nothing and is offered no board tools", async () => {
     const { ctx, models, invoked } = fakeCtx(() => say("Hello."));
     await worker["agent.ask.v1"]({ prompt: "hi" }, ctx as never);

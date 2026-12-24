@@ -4,6 +4,7 @@
 import type { Mini } from "@mini/sdk";
 import { expect, it, vi } from "vitest";
 import { team, until } from "../../../tools/e2e/two-people";
+import type { TeamAnswer } from "../src/teamGlance";
 
 const APP = "dev.mini.cookbook";
 
@@ -73,6 +74,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one week of dinners, and who cooks", as
     await ben.press("I’ll cook Dal");
     await asha.says("Ben cooks"); await vic.says("Ben cooks"); await ben.says("You cook");
     expect(vic.control("I’ll cook")).toBeUndefined();
+    await asha.press("I’m in for Dal");
+    await ben.says("Asha is in"); await vic.says("Asha is in"); await asha.says("You are in");
+    expect(vic.control("I’m in")).toBeUndefined(); expect(ben.control("I’m in")).toBeUndefined();
 
     // Ben has the whole dish without having it among his own, and none of what Asha wrote for herself.
     await ben.press("Dal");
@@ -87,7 +91,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one week of dinners, and who cooks", as
     await asha.says("Took Dal off today.");
     await asha.press("Undo");
     await until("Ben's page with it again", () => ben.control("More for Dal"));
-    expect(ben.root.querySelector(".meal-cooks")?.textContent).toContain("You cook");
+    expect(ben.root.querySelector(".meal-cooks")?.textContent).toContain("You cook"); await ben.says("Asha is in");
 
     // What it needs goes on the shared list, once, and the mark on the dinner shows everywhere.
     await ben.press("Add this week to shopping");
@@ -125,6 +129,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one cookbook, and who would like what",
     await ben.press("Plan"); await inDialog("Add to plan");
     for (const p of [asha, vic]) await p.says("Planned for today");
     await asha.press("This week"); await asha.press("Dal"); await asha.says("Cook the lentils."); await asha.press("The shared week"); await asha.press("Dishes");
+
+    // Where Cookbook is not open the same is told from the copy each has.
+    const told = await until("what Asha is told", async () => { const a = (await t.of("Asha").action("cookbook.team.v1", {})) as TeamAnswer; return a.dinners.length > 0 && a; });
+    expect(told).toMatchObject({ place: "Studio", dinners: [{ name: "Dal", when: "today", cooks: [] }], dishes: [{ name: "Dal", sharedBy: "You", ingredients: ["lentils"], wouldLikeIt: [], planned: "today" }], toBuy: [] });
 
     // Asha takes it off and thinks better of it. Meanwhile Ben's open page says that it is gone.
     await asha.press("More for Dal");
