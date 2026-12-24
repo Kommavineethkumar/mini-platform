@@ -65,6 +65,8 @@ export interface ToolbarInput {
   bookmarked: boolean;
   /** The page is on the Read later list and not read yet: the item offers "Mark as read" in place of saving it. */
   waitsToBeRead?: boolean;
+  /** Some page is watched, so there is a list of what changed to open. */
+  watchesPages?: boolean;
   reader: "off" | "loading" | "ready";
   zoom: number;
   downloadsBusy: number;
@@ -161,6 +163,8 @@ const MENU_REOPEN_DISABLED: ToolbarMenuEntry = { id: "menu:reopen", label: "Reop
 const MENU_HISTORY: ToolbarMenuEntry = { id: "menu:history", label: "History", icon: "history" };
 const MENU_BOOKMARKS: ToolbarMenuEntry = { id: "menu:bookmarks", label: "Bookmarks", icon: "bookmark" };
 const MENU_READ_LATER: ToolbarMenuEntry = { id: "menu:readLater", label: "Read later", icon: "book" };
+/** Only while a page is watched (docs/design/page-updates.md). */
+const MENU_UPDATES: ToolbarMenuEntry = { id: "menu:updates", label: "Page updates", icon: "eye" };
 const MENU_SEP_2: ToolbarMenuEntry = { id: "s2", kind: "sep" };
 const MENU_COPY_LINK: ToolbarMenuEntry = { id: "menu:copyLink", label: "Copy link", icon: "link" };
 const MENU_TEAM_PAGE: ToolbarMenuEntry = { id: "menu:teamPage", label: "Add to team reading list…", icon: "share" };
@@ -315,6 +319,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
     MENU_HISTORY,
     MENU_BOOKMARKS,
     MENU_READ_LATER,
+    ...(i.watchesPages ? [MENU_UPDATES] : []),
     MENU_SEP_2,
   ];
   // Only on a page this computer serves, and what a person building that page comes for: first, so the band's fold leaves it in sight.

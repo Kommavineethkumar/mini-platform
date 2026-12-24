@@ -13,6 +13,7 @@ the person hears of it. The rules are `apps/browser/src/core/updateSummary.ts` (
   With one page it says what is new and opens that page at the words.
 * **A page of its own** for one they marked "Tell me right away".
 * **Page updates**: each page once, with its new words and the ones before. Opening a row or its check mark is having looked.
+* **The way there**: the notice, and "Page updates" in the browser's menu while a page is watched.
 * **When Mini tells you**, folded at the foot of that page: the time of the summary, and quiet hours. The same settings are in Settings.
 
 ## The defaults, and why

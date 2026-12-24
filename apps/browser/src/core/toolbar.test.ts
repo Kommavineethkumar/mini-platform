@@ -261,6 +261,10 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, practice: true, web: false })).not.toContain("menu:practice");
     expect(ids({ ...base, practice: true, standalone: true })).not.toContain("menu:practice");
   });
+  it("offers Page updates in the menu only while a page is watched", () => {
+    const has = (i: Partial<ToolbarInput>) => JSON.stringify(toolbarState({ ...base, ...i })).includes('"menu:updates"');
+    expect([has({}), has({ watchesPages: true })]).toEqual([false, true]);
+  });
   it("offers Refresh when files are saved only on a page this computer serves, first, with a check while it is on", () => {
     expect(ids(base)).not.toContain("menu:refreshOnSave");
     expect(ids({ ...base, refreshOnSave: false, web: false })).not.toContain("menu:refreshOnSave");
