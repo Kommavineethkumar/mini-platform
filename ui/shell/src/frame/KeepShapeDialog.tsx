@@ -9,7 +9,7 @@ import { SET_NAME_MAX, SHAPE_KINDS, lastDay, nameParts, setFrom, shapeLine, type
 import { STARTER_APPS } from "../state/starterApps";
 import { NAME_MAX, dayFromKey, dayKey } from "../state/starterSets";
 import { closeShape, placeName, placeWord, shapeSheet } from "../state/starters";
-import { toast } from "../state/store";
+import { appById, toast } from "../state/store";
 import "./starters.css";
 
 export function KeepShapeDialog() {
@@ -82,7 +82,7 @@ function Keep({ scope }: { scope: CollabScope }) {
             if (!mine.length) return null;
             return (
               <fieldset key={kind} disabled={busy}>
-                <legend>{app ? <AppIcon appId={app.id} name={app.name} size={18} /> : <Icon name={list?.icon ?? "check"} size={18} />}<span>{(app ?? list)?.name}</span></legend>
+                <legend>{app ? <AppIcon icon={appById.value.get(app.id)?.manifest.icon} name={app.name} size={18} /> : <Icon name={list?.icon ?? "check"} size={18} />}<span>{(app ?? list)?.name}</span></legend>
                 {kind === "topic" && <p class="starter-more">Names of people are not kept. Whoever starts from the set chooses who looks after each.</p>}
                 {mine.length > 3 && <div><Button size="sm" kind="ghost" onClick={() => flip(mine.map((i) => i.id), !all)}>{all ? `Leave out all ${MORE[kind][1]}` : `Keep all ${MORE[kind][1]}`}</Button></div>}
                 {mine.map((i) => (
