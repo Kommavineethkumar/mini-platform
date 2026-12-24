@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { ago, Button, Disclosure } from "@mini/kit";
 import { diffRows } from "../core/lineDiff";
+import { readable } from "../core/questions";
 import { newsSaid, sinceWord, type Change } from "../core/pageSeen";
 import { PageSeen } from "../seenPages";
 import type { TeamAccess } from "../services";
@@ -94,7 +95,7 @@ function OldWords({ change, onPutBack }: { change: Change; onPutBack?(change: Ch
   return (
     <div class="sf-pin">
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it */}
-      {before.trim() ? <section class={`sf-old ${kind}`} dir="auto" tabIndex={0} aria-label="What it said">{before}</section> : <p class="sf-muted">It was empty.</p>}
+      {before.trim() ? <section class={`sf-old ${kind}`} dir="auto" tabIndex={0} aria-label="What it said">{readable(before)}</section> : <p class="sf-muted">It was empty.</p>}
       {onPutBack && !!before.trim() && <Button size="sm" onClick={() => onPutBack(change)}>Put this back</Button>}
     </div>
   );
@@ -129,7 +130,7 @@ function Compared({ before, source, mine, who, onPutBack }: SnippetProps & { bef
   useEffect(() => { if (mine) setLook(source); }, [mine, source]);
   return (
     <div class="sf-pin">
-      <LineDiff before={before} now={now} label="Before and now" />
+      <LineDiff before={readable(before)} now={readable(now)} label="Before and now" />
       {now !== source ? <p class="sf-muted" role="status"><bdi>{who}</bdi> changed it again. <Button size="sm" onClick={() => setLook(source)}>Show the newest</Button></p>
         : onPutBack && <Button size="sm" onClick={() => onPutBack(now)}>Put this back</Button>}
     </div>

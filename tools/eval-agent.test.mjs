@@ -20,7 +20,9 @@ test("a kept score has a line for each task, and one that did about the same kee
   const { tasks } = JSON.parse(text);
   assert.deepEqual(Object.entries(tasks).map(([id, t]) => [id, t.modelCalls, t.usd]), [["a", 4, 0.1], ["b", 4, 0.12], ["c", 5, 0.1], ["new: one, two", 4, 0.1]]);
   assert.equal(text.split("\n").length, 9);
-  assert.deepEqual(keptScore([{ tasks: { a: was.a } }, { tasks: { b: was.b } }]), kept(score(task("a"), task("b"))));
+  // The kept files hold no count of failed steps: only a comparison with a branch shows those.
+  const { failed: _f, repeated: _r, ...both } = kept(score(task("a"), task("b")));
+  assert.deepEqual(keptScore([{ tasks: { a: was.a } }, { tasks: { b: was.b } }]), both);
 });
 
 test("what got worse is named, and a small wobble is not", () => {
