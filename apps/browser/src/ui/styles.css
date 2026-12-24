@@ -7,7 +7,8 @@ body { overflow: hidden; background: var(--ground); }
   background: var(--ground); color: var(--ink);
 }
 /* On the body, not on .br: some dialogs are drawn outside it, and their main button looks like every other one. */
-body .btn.primary:not(:disabled) { background: var(--fill-sheen), var(--ink-fill); color: var(--on-ink); box-shadow: var(--fill-shadow); }
+/* The fallbacks are for a Mini older than this app: without those two tokens the whole fill would be dropped, and Allow left blank. */
+body .btn.primary:not(:disabled) { background: var(--fill-sheen, none), var(--ink-fill); color: var(--on-ink); box-shadow: var(--fill-shadow, none); }
 
 /* Toolbar: crisp 38px bar, 28px controls, 7px-radius URL input */
 .br-bar { height: 38px; flex: none; display: flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-2); background: var(--ground); border-bottom: 1px solid var(--hair); position: relative; }
@@ -213,8 +214,11 @@ b, strong { font-weight: var(--fw-semibold); }
 .find-msg { font-size: var(--fs-sm); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .prompt-bar { flex: none; min-height: 38px; display: flex; align-items: center; gap: var(--sp-25); margin: 0; padding: 5px var(--sp-25) 5px var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--side); font-size: var(--fs-body); }
+.prompt-bar:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .prompt-ic { display: flex; color: var(--muted); }
-.prompt-t { flex: 1; min-width: 0; }
+.prompt-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* How long the answer lasts, on its own line under the question. */
+.prompt-lasts { display: block; font-size: var(--fs-sm); }
 .perm-row { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); padding: var(--sp-05) 0; }
 .perm-row .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prompt-rem { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; }
@@ -250,9 +254,16 @@ b, strong { font-weight: var(--fw-semibold); }
 .ask-where.at-page::before { top: auto; bottom: calc(var(--sp-15) * -1); left: calc(var(--ask-tip) - var(--sp-25) / 2); }
 .ask-from { position: relative; display: flex; align-items: flex-start; gap: var(--sp-15); margin-top: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-radius: var(--c-card-r, var(--r-md)); background: var(--info-wash); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .ask-cell .ask-frame, .ask-cell .ask-from { margin-top: 0; }
+/* What a page wrote in its own alert, confirm or prompt: set apart from the words Mini writes around it. */
+.page-words { margin: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill2); font-size: var(--fs-body); white-space: pre-wrap; overflow-wrap: anywhere; }
+.page-leave { font-size: var(--fs-body); overflow-wrap: anywhere; }
 /* Round seventy-two: a page dialog on the agent's tab says which control the agent used just before it. */
 .br-dialog-from { display: flex; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); background: var(--info-wash); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .br-dialog-from-ic { flex: none; display: inline-flex; margin-top: var(--sp-05); color: var(--muted); }
+.br-dialog-from[data-auth-open] { background: var(--warn-wash); color: var(--warn-ink); }
+.br-dialog-from[data-auth-open] .br-dialog-from-ic { color: inherit; }
+/* Lines about where a sign-in goes stand clear of each other and of the first field. */
+.br-dialog-from[data-auth-from], .br-dialog-from[data-auth-open] { margin-bottom: var(--sp-2); }
 .br-dialog-from[data-known="no"] { background: none; padding: 0; color: var(--muted); }
 /* Round twenty-nine: the page is held while the request waits; one quiet line under where it asked from says so. */
 .ask-held { margin-top: var(--sp-1); font-size: var(--fs-sm); }
@@ -398,6 +409,9 @@ b, strong { font-weight: var(--fw-semibold); }
 .hist-row .lnk .ti { font-weight: var(--fw-regular); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The title is what a person reads for: a long address gives way first, and never pushes the title out of the row. */
 .hist-row .lnk .ho { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
+/* Labs, What links to this page: how many of the person's things link here, as quiet as the site beside it. */
+.hist-linked { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; max-width: 30%; color: var(--muted); font-size: var(--fs-sm); }
+.hist-linked > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The words that were searched for, where they appear in a row. */
 mark.found { background: color-mix(in srgb, var(--accent) 18%, transparent); color: inherit; border-radius: var(--r-2xs); }
 /* What the last change did, with its Undo: a quiet line on the rows' own height and inset, so the list only steps down by one row. */
@@ -407,6 +421,8 @@ mark.found { background: color-mix(in srgb, var(--accent) 18%, transparent); col
 /* A line under New folder: small, and lined up with the words in the rows above it. */
 .bm-new > p { margin: var(--sp-15) 0 0; padding: 0 var(--sp-2); font-size: var(--fs-sm); }
 .hist-found { color: var(--muted); font-size: var(--fs-sm); }
+/* The workspace a page was opened in, when that is another one: said at the row's end, as quietly as its address. */
+.hist-where { flex: 0 1 auto; max-width: 14rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
 /* A day in History: a quiet heading with air above it, that stays in sight while its own pages scroll past. */
 .start-sec { position: sticky; top: 0; z-index: 1; /* style-ok: over the rows of its own list only */ padding: var(--sp-3) var(--sp-2) var(--sp-15); background: var(--ground); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 h2.start-sec { margin: 0; letter-spacing: inherit; }
@@ -468,6 +484,8 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
   .hist-row .lnk .ti { grid-column: 1; }
   .hist-row .lnk .ho { grid-column: 1 / -1; grid-row: 2; max-width: 100%; }
   .hist-row .lnk .hist-changes { grid-column: 2; grid-row: 1; }
+  .hist-row .lnk .ho:has(+ .hist-linked) { grid-column: 1; }
+  .hist-linked { grid-column: 2; grid-row: 2; max-width: 9rem; }
   .hist-by { max-width: 8em; padding-block: var(--sp-05); margin-block: calc(-1 * var(--sp-05)); overflow: hidden; text-overflow: ellipsis; }
 }
 .la-hist-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); border: 0; margin: 0 0 var(--sp-1); padding: var(--sp-1) var(--sp-2) var(--sp-1) calc(58px + var(--sp-25) + var(--sp-2)); min-width: 0; font-size: var(--fs-sm); } /* style-ok: lines up with the row's 58px time column */
@@ -647,7 +665,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .start-search input { flex: 1; min-width: 0; height: 36px; min-height: var(--hit-sm); border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-lg); }
 .start-search input:placeholder-shown { text-overflow: ellipsis; }
 .start-search input::placeholder { color: var(--faint); }
-.start-go { width: var(--hit); height: var(--hit); flex: none; border: 0; border-radius: var(--r-round); background: var(--fill-sheen), var(--ink); color: var(--on-ink); box-shadow: var(--fill-shadow); display: inline-grid; place-items: center; cursor: pointer; transition: opacity var(--dur-fast) var(--ease); }
+.start-go { width: var(--hit); height: var(--hit); flex: none; border: 0; border-radius: var(--r-round); background: var(--fill-sheen, none), var(--ink); color: var(--on-ink); box-shadow: var(--fill-shadow, none); display: inline-grid; place-items: center; cursor: pointer; transition: opacity var(--dur-fast) var(--ease); }
 .start-go:disabled { opacity: 0; pointer-events: none; }
 /* In a narrow pane the button takes room only once there is something to go to, so the field's own words fit. */
 @container page (max-width: 540px) { .start-go:disabled { display: none; } }

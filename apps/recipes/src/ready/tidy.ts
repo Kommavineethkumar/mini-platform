@@ -207,8 +207,9 @@ export const TIDY: Recipe[] = [
     category: "other",
     inputs: [{ name: "files", label: "Files", type: "path", multiline: true, required: true, placeholder: "docs/plan.md" }],
     steps: [
-      { label: "Read your list", action: "recipes.text.lines.v1", input: { text: "{{files}}" } },
-      { label: "Put it in words", action: "recipes.text.list.v1", input: { items: "{{steps.0.output.items}}", line: "- [ ] {{item}}", limit: 50 } },
+      { label: "Read your list", action: "recipes.text.lines.v1", input: { text: "{{files}}", limit: 1000 } },
+      // All of them: a run takes no longer list than fits one note (../longList.ts).
+      { label: "Put it in words", action: "recipes.text.list.v1", input: { items: "{{steps.0.output.items}}", line: "- [ ] {{item}}", limit: 1000 } },
       { label: "Write the note", action: "notes.create.v1", input: { text: "Files, {{now}}\n\n{{steps.1.output.text}}" }, ...IF_ANY },
     ],
     apps: [NOTES],

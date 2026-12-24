@@ -80,6 +80,11 @@ export interface TextComments {
   /** Accept a suggestion, which puts its wording in the note, or decline it; with what was typed as a reply, if anything. */
   decide: (t: m.Thread, accept: boolean, reply: m.Draft) => Promise<boolean>;
   remove: (t: m.Thread, note: m.Note) => Promise<boolean>;
+  /** What is being made of my own words `note`, while they are changed; null puts it away. */
+  editing: (note: m.Note) => m.Draft | null;
+  edit: (note: m.Note, draft: m.Draft | null) => void;
+  /** Put the changed words in place of the ones there were. */
+  saveEdit: (note: m.Note) => Promise<boolean>;
   clearOld: () => Promise<boolean>;
   again: (key: string) => Promise<void>;
   letGo: (key: string) => Promise<void>;
@@ -91,8 +96,8 @@ export interface TextComments {
 
 export const CHOOSE_AGAIN = "These words changed in the note. Choose them again to suggest a change.";
 
-/** What was typed and not sent, while Notes is open: a new comment by its note, a reply by its thread. */
-const composing = new Map<string, Compose>(), replies = new Map<string, m.Draft>();
+/** What was typed and not sent, while Notes is open: a new comment by its note, a reply by its thread, changed words by their entry. */
+const composing = new Map<string, Compose>(), replies = new Map<string, m.Draft>(), edits = new Map<string, m.Draft>();
 
 /** What went wrong, in words a person can use. Their own words are still in the box. */
 function explain(e: unknown): string {
@@ -105,7 +110,7 @@ function explain(e: unknown): string {
 }
 
 /** A suggestion being written holds words of its own, not only the ones it started with. */
-const reworded = (c: Compose): boolean => c.suggest && cleaned(c.wording, c.about.quote) !== c.about.quote;
+const newWording = (c: Compose): boolean => c.suggest && cleaned(c.wording, c.about.quote) !== c.about.quote;
 
 export function useTextComments({ notes, noteId, draft, text, mode, blocked, fixed, draftRef, composition, onInput, flush, taRef, previewRef, announce, jump, onJumped }: {
   /** The room of the team's notes, when those are what is on screen: null for the person's own notes and a personal copy. */
@@ -218,13 +223,15 @@ export function useTextComments({ notes, noteId, draft, text, mode, blocked, fix
   // A person named in a comment is told once it is saved, and whoever suggested a change once somebody decided on it (notices/).
   const missed = useNotices<m.Value>({
     room, one: "Your comment", several: "comments",
-    seedOf: (e, self) => (e.value.t === "state" ? (decided(e.value, self) ? `${e.id}.${e.value.at}` : null) : e.value.by.id === self && e.value.text && e.value.to?.some((p) => p.id !== self) ? e.id : null),
+    seedOf: (e, self) => (e.value.t === "state" ? (decided(e.value, self) ? `${e.id}.${e.value.at}` : null) : e.value.by.id !== self || !e.value.text ? null
+      // Words changed since: whom they name now and did not before.
+      : e.value.edited ? (e.value.added?.length ? `${e.id}@${e.value.edited}` : null) : e.value.to?.some((p) => p.id !== self) ? e.id : null),
     notice: (e, seed, scope) => {
       const v = e.value;
       const id = v.t === "thread" ? e.id.slice(2) : v.on, head = v.t === "thread" ? v : room?.get(m.threadKey(id))?.value;
       if (head?.t !== "thread") return null;
       // Whoever suggested it hears of the decision, once: not of the reply that came with it too.
-      const people = v.t === "state" ? [head.by] : (v.to ?? []).filter((p) => p.id !== scope.self?.id && !(v.t === "reply" && v.deciding && p.id === head.by.id));
+      const people = v.t === "state" ? [head.by] : ((v.edited ? v.added : v.to) ?? []).filter((p) => p.id !== scope.self?.id && !(v.t === "reply" && v.deciding && p.id === head.by.id));
       const to = v.t === "state" ? userAddress(head.by.id) : null, words = v.t === "state" ? `${to ? `${mentionToken(to)} ` : ""}your suggestion was ${v.how}.` : v.text;
       return {
         seed, people, channel: channelFor("comments on the note", titleOf(notes?.get(head.note)?.value.text ?? "")),
@@ -282,7 +289,7 @@ export function useTextComments({ notes, noteId, draft, text, mode, blocked, fix
     if (suggest && exactly(wordsNow(), about) === "twice") { mini.ui.toast("These words are in the note more than once. Choose a few more around them."); return; }
     if (space.full) { mini.ui.toastError("There is no room for more comments here. Clear old resolved ones first."); show(null, "panel"); return; }
     // Words already written stay: they are put on what is chosen now. A new wording is of its own words, while those are there.
-    const same = compose?.about.quote === about.quote, typed = !!compose && reworded(compose);
+    const same = compose?.about.quote === about.quote, typed = !!compose && newWording(compose);
     if (compose && typed && !same && typeof exactly(wordsNow(), compose.about) !== "string") { show(null, "compose"); mini.ui.toast("Send or cancel the suggestion you are writing first."); return; }
     composing.set(composeKey, { about, draft: compose?.draft ?? m.EMPTY, suggest, wording: compose && (same || typed) ? compose.wording : about.quote });
     show(null, "compose");
@@ -407,11 +414,26 @@ export function useTextComments({ notes, noteId, draft, text, mode, blocked, fix
       const ok = await send(async (r, by) => {
         const head = r.get(m.threadKey(t.id));
         // The replies of others stay, under the words they are about.
-        if (first && left && head?.value.t === "thread") { const { to: _, suggest: __, ...rest } = head.value; await r.update(head.id, { ...rest, text: "", gone: true, by }); return; }
+        if (first && left && head?.value.t === "thread") { const { to: _, suggest: __, edited: ___, added: ____, ...rest } = head.value; await r.update(head.id, { ...rest, text: "", gone: true, by }); return; }
         const keys = [note.key, ...(first || (!t.first && !left) ? [m.threadKey(t.id), m.stateKey(t.id)] : [])];
         await r.batch([...new Set(keys)].filter((k) => r.get(k)).map((id) => ({ op: "del" as const, id })));
       });
       if (ok) { announce("Deleted."); show(first && !left ? null : t.id, "panel"); }
+      return ok;
+    },
+    editing: (n) => edits.get(n.key) ?? null,
+    edit: (n, d) => { if (d && n.mine) edits.set(n.key, d); else edits.delete(n.key); changed(); },
+    saveEdit: async (n) => {
+      const d = edits.get(n.key);
+      if (!n.mine || !d || m.roomLeft(d) < 0) return false;
+      const ok = await send(async (r, by) => {
+        const was = r.get(n.key);
+        if (!was || was.value.t === "state" || (was.value.t === "thread" && was.value.gone)) throw new Refused("It was deleted meanwhile, so it was not changed.");
+        if (was.value.by.id !== by.id) throw new Refused("Only who wrote it can change it.");
+        const next = m.reworded(was.value, d, n.at, Date.now(), !!was.pending);
+        if (next) await r.update(n.key, next);
+      });
+      if (ok) { edits.delete(n.key); changed(); announce("Saved."); }
       return ok;
     },
     clearOld: async () => {
