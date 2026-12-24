@@ -138,6 +138,8 @@ export interface BoardViewProps {
   stands?: Omit<import("./FrameState").FrameStates, "marks">;
   /** Asking a teammate to look (useAsks.ts), and what the board has to say since you last looked (SinceLine.tsx). */
   asks?: import("./useAsks").Asks | null;
+  /** What came of this board: its row in More, and its panel (useOutcomes.tsx). */
+  outcomes?: import("./useOutcomes").Outcomes | null;
   boardSince?: { key: string; node: JSX.Element; going: boolean } | null;
   /** Time set aside for a shape (Labs, PlanTime.tsx): the menu's row, the panel while it is open, and the notice with Undo. */
   plan?: Pick<import("./PlanTime").PlanTime, "row" | "panel" | "notice">;
@@ -801,7 +803,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
 
   // What teammates did here since you last looked waits for its turn too, and only while no note under the toolbar needs reading
   // and no panel is open whose message box it could lie over.
-  const covered = feedbackOpen || chatOpen || workshopOpen || reviewOpen || (narrow && layersOpen);
+  const covered = feedbackOpen || chatOpen || workshopOpen || reviewOpen || p.outcomes?.open || (narrow && layersOpen);
   const boardSince = p.boardSince && !covered && (p.boardSince.going || notes.length === 0) ? { ...p.boardSince, cls: "toast-wrap" } : null;
   const bottomNotice = useLeavingValue(notice ?? news ?? boardSince ?? since ?? (p.copies?.line ? { ...p.copies.line, cls: "toast-wrap" } : null), unavailable || reducedMotion() ? 0 : NOTICE_EXIT_MS);
 
@@ -835,6 +837,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (narrow && room) moreDaily.push({ label: "Comments", icon: "chat", check: feedbackOpen, sub: openWords(openThreads, forYou) || undefined, run: toggleFeedback });
   if (chat.status !== "off") moreDaily.push({ label: "Chat", icon: "users", check: chatOpen, sub: chat.unread > 0 && !chatOpen ? `${chat.unread} unread` : undefined, run: toggleChat });
   if (team) moreDaily.push({ label: "Workshop", icon: "list", check: workshopOpen, run: toggleWorkshop });
+  // With shapes selected, or nothing to list yet, it waits behind "More…" to keep the menu short.
+  const outcomesFirst = p.outcomes?.some && !selection.length;
+  if (p.outcomes && outcomesFirst) moreDaily.push(p.outcomes.row);
   if (reviewOn && room) moreDaily.push({ label: "Inspect", icon: "eye", check: reviewOpen, run: () => setReviewOpen(!reviewOpen) });
   const moreRest: MoreRow[] = narrow ? [
     { label: "Zoom to fit", icon: "map", sub: `Now ${Math.round(vp.zoom * 100)}%`, run: fit },
@@ -845,6 +850,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (p.layOut?.row) moreRest.push(p.layOut.row);
   // One row for both: what is selected, or the whole board when nothing is. The words beside it say which.
   if (p.addToTask && room && !nav.presenting) { const add = p.addToTask, what = selection.length > 0 ? "selection" : "board"; moreRest.push({ label: ADD_WORK_LABEL, icon: ADD_WORK_ICON, sub: what === "board" ? "This board" : "Selection", run: () => add(what) }); }
+  if (p.outcomes && !outcomesFirst) moreRest.push(p.outcomes.row);
   if (p.stands?.open && !nav.presenting && !past.open) moreRest.push({ label: STANDS_LIST, icon: "flag", run: p.stands.open });
   if (p.overview) { const ov = p.overview; moreRest.push({ label: "Overview", icon: "map", check: ov.on, run: () => ov.set(!ov.on) }); }
   moreRest.push(
@@ -1254,6 +1260,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             readScope={() => mini.collab?.scope()}
             closeRequest={workshopCloseRequest} onClose={() => setWorkshopOpen(false)} />
         )}
+        {p.outcomes?.panel}
       </div>
       {bottomNotice.value && <div key={bottomNotice.value.key} class={bottomNotice.value.cls} {...leavingProps(bottomNotice.leaving)}>{bottomNotice.value.node}</div>}
       <div class="sr-only" role="status" aria-live="polite">{own ? `${own.text}${own.n % 2 ? "" : "\u00a0"}` : said}</div>

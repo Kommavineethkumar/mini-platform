@@ -23,6 +23,8 @@ import { useLab } from "./useLab";
 import { FILE_TEXT, TEXT_FIND } from "../readInside";
 import type { IdeaNote } from "../ideas";
 import { IdeaIntro } from "./IdeaIntro";
+import type { RunNote } from "../fromRun";
+import { RunIntro } from "./RunIntro";
 import { useFocusBack } from "./focus";
 import { runsWords } from "../routineWords";
 import { AskInputs } from "./AskInputs";
@@ -89,7 +91,7 @@ const NO_ROUTINES: RoutineRow[] = [], NO_RECIPES: readonly Recipe[] = [], NONE_H
  * `draft`: what the person had written before, over the recipe as saved. `onDraft` hears each change (null: as saved), and
  * `asking` shows the question whether to discard it.
  */
-export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes = NO_RECIPES, installed = NONE_HERE, onClose, onSaved, onDeleted, onDraft, onHeld, asking, onKeep, idea, starter, copyOf }: {
+export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes = NO_RECIPES, installed = NONE_HERE, onClose, onSaved, onDeleted, onDraft, onHeld, asking, onKeep, idea, did, starter, copyOf }: {
   /** "Make it my own": the recipe this new one starts as. */ copyOf?: Recipe | undefined;
   recipe?: Recipe; draft?: RecipeForm; actions: ActionInfo[]; routines?: RoutineRow[]; /** Every recipe there is, and the apps that are here: what a routine made here can wait for. */ recipes?: readonly Recipe[]; installed?: ReadonlySet<string>; onClose: () => void; /** `more`: what became of the routine made with it. */ onSaved: (r: Recipe, more?: SavedMore) => void; onDeleted?: () => void;
   onDraft?: (form: RecipeForm | null) => void; onHeld?: (held: boolean) => void; asking?: boolean; onKeep?: () => void;
@@ -97,12 +99,14 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
   starter?: boolean;
   /** `draft` is Mini's own suggestion (../ideas.ts), not the person's words: it is not kept as a draft until they change it. */
   idea?: IdeaNote;
+  /** `draft` is what the Agent did (../fromRun.ts). It is kept only once they change it, too. */
+  did?: RunNote;
 }) {
   const [base] = useState(() => recipe ?? (copyOf ? ownCopy(copyOf) : BLANK));
   const failLab = useLab("labsStepRetry");
   const readsInside = useLab("labsReadInside");
   const [saved] = useState(() => formOf(base));
-  const [asSaved] = useState(() => JSON.stringify(idea || starter ? { ...formOf(base), ...draft } : formOf(base)));
+  const [asSaved] = useState(() => JSON.stringify(idea || did || starter ? { ...formOf(base), ...draft } : formOf(base)));
   const [start] = useState<RecipeForm>(() => ({ ...formOf(base), ...draft }));
   const [title, setTitle] = useState(start.title);
   const [description, setDescription] = useState(start.description);
@@ -358,6 +362,7 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
     <Sheet title={recipe ? `Edit “${recipe.title}”` : copyOf ? "Make it your own" : "New recipe"} sub={recipe?.builtin ? "Built-in recipe: your changes apply to this workspace." : copyOf ? `A copy of “${copyOf.title}”, which stays as it is. Change what you like.` : "Something Mini does for you, step by step, whenever you want it."} width={540} onClose={close} label="Recipe editor"
       footer={<><span style={{ flex: 1 }} /><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy || isComposing}>{busy ? "Saving…" : "Save"}</Button></>}>
       {idea && <IdeaIntro note={idea} />}
+      {did && <RunIntro note={did} />}
       {older && (
         <div ref={noteRef} class="rc-older" role="status" tabIndex={-1}>
           <span><b>Earlier version: {older.name.charAt(0).toLowerCase() + older.name.slice(1)}.</b> Save to use it from now on.</span>

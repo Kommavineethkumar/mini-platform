@@ -3,6 +3,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { openMenuGroup } from "../test-support/moreMenu";
 import { Main } from "./Main";
 import { mini, ready as init } from "../mini";
 import { boot, dispatch, flushTabs, tabs } from "../state";
@@ -247,8 +248,9 @@ it.each(["reveal and select", "newer focus", "rescheduled row", "stored reschedu
     });
     expect(deadlines()).toEqual(fixture.map(t => t.snoozedUntil));
     await act(() => more().click());
-    // Snoozed tabs wait behind "More…" in the menu.
+    // Snoozed tabs wait behind "More…" in the menu, in a group of their own.
     await act(() => need(item("More…")).click());
+    await openMenuGroup("Snoozed (8)");
     expect(menuItems().filter(b => b.textContent?.startsWith("Fixture snoozed "))).toHaveLength(6);
     expect(item("Fixture snoozed 8")).toBeUndefined();
     const reveal = item("Show more snoozed tabs");
@@ -345,6 +347,7 @@ it.each(["reveal and select", "newer focus", "rescheduled row", "stored reschedu
       expect(deadlines()).toEqual(fixture.map(t => t.snoozedUntil));
       await act(() => more().click());
       await act(() => need(item("More…")).click());
+      await openMenuGroup("Snoozed (8)");
       expect(item("Fixture snoozed 8")).toBeUndefined();
     } else {
       const next = new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true });

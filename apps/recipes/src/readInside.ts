@@ -49,6 +49,7 @@ export const dayOrderOf = (device: unknown): DayOrder | undefined => { const o =
 // ---------------------------------------------------------------- whose run may read a document
 
 export const ONLY_YOUR_RUNS = "Mini reads documents only in a recipe you run or a routine you made, not for an agent, another app or a recipe inside another";
+export const NOT_TEAM = "This recipe is shared with a team, so it can’t read what your documents say";
 /** May this call of `recipes.run.v1` read documents? `task`: part of an agent's run. `alone`: a recipe's own step asked for it, and whose recipe that is can't be told here. */
 export function mayReadHere(actor: unknown, task: unknown, alone: unknown): boolean {
   const a = actor as { kind?: unknown; appId?: unknown } | null;
