@@ -562,7 +562,7 @@ function PinnedComments(p: ReviewPanelProps & {
           {p.threads.map((v) => (
             <li key={v.id} class="chat-msg" data-resolved={v.value.resolved && !v.pending ? "" : undefined}>
               <div class="chat-meta">{v.value.author ? <span class="chat-who">{v.value.author.id === p.me.id ? "You" : v.value.author.name || "Someone"}</span> : <QuestionFrom />}
-                {v.pending ? <Pill kind="warn">Awaiting confirmation</Pill> : v.value.resolved ? <Pill kind="ok" icon="check">Resolved</Pill> : v.replies.length > 0 && <span>{plural(v.replies.length, "reply")}</span>}</div>
+                {v.pending ? <Pill kind="warn">Awaiting confirmation</Pill> : v.value.resolved ? <Pill kind="ok" icon="check">Resolved</Pill> : v.replies.length > 0 && <span>{v.replies.length === 1 ? "1 reply" : `${v.replies.length} replies`}</span>}</div>
               <p class="chat-body">{v.value.text}</p>
             </li>
           ))}

@@ -14,6 +14,9 @@ button.tb-presence:focus-visible { outline: 2px solid var(--focus-ring); outline
 .people-h { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .people-row { align-items: center; }
 .people-name, .people-place { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A long name gives way before the time where they are. */
+.people-name-row { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
+.people-there { flex: none; font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .people-place { font-size: var(--fs-sm); color: var(--muted); }
 .people-note { color: var(--ink2); }
 /* What someone says of themselves: their words, a step above what they have open. */

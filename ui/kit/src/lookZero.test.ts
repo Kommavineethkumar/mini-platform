@@ -18,6 +18,57 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // A list with a box to type in, for a widget with many choices (choicePick.css).
+  ".mini-find-in{flex: none;display: flex;align-items: center;gap: var(--sp-2);min-height: var(--hit-lg);margin-bottom: var(--sp-1);padding: 0 var(--sp-2);border-bottom: var(--bw) solid var(--hair2);color: var(--muted);}",
+  ".mini-find-in input{flex: 1;min-width: 0;border: 0;outline: none;background: none;color: var(--ink);font: inherit;}",
+  ".mini-find-rows{max-height: min(calc(300px * var(--text-scale)), 46vh);overflow-y: auto;}",
+  ".mini-find-row{display: flex;align-items: center;gap: var(--sp-2);width: 100%;box-sizing: border-box;min-height: var(--menu-row);padding: var(--sp-1) var(--sp-2);border: 0;border-radius: var(--r-sm);background: transparent;color: var(--ink);font: inherit;text-align: start;}",
+  ".mini-find-row .t{overflow: hidden;text-overflow: ellipsis;white-space: nowrap;}",
+  ".mini-find-row > svg{flex: none;}",
+  ".mini-find-row[data-lit]{background: var(--accent-fill);color: var(--on-accent);}",
+  ".mini-find-row[data-lit] .mini-opt-sub{color: inherit;}",
+  ".mini-find-said{margin: 0;padding: 0 var(--sp-2);color: var(--muted);font-size: var(--fs-sm);}",
+  "@media (forced-colors: active){.mini-find-row[data-lit]{background: Highlight;color: HighlightText;forced-color-adjust: none;}}",
+  // A strip of days in a widget (widgets.css, widgetDays.tsx).
+  ".wv-days{display: inline-flex;flex: none;align-items: flex-end;max-width: 100%;min-width: 0;line-height: 1;--d-done: var(--ok-fill);--d-line: var(--wv-ink-2);--d-now: var(--wg-accent, var(--accent));--d-bar: color-mix(in srgb, var(--wv-ink-2) 72%, transparent);}",
+  ".wv-days[data-of=\"marks\"]{gap: var(--sp-1);}",
+  ".wv-day1{display: flex;flex-direction: column;align-items: center;gap: var(--sp-05);min-width: 0;}",
+  ".wv-dot{box-sizing: border-box;display: grid;place-items: center;width: 7px;height: 7px;border-radius: var(--r-round);}",
+  ".wv-dot[data-is=\"done\"]{background: var(--d-done);}",
+  ".wv-dot[data-is=\"partly\"]{background: linear-gradient(to top, var(--d-done) 50%, transparent 50%);box-shadow: inset 0 0 0 var(--bw) var(--d-done);}",
+  ".wv-dot[data-is=\"missed\"]{box-shadow: inset 0 0 0 var(--bw) var(--d-line);}",
+  ".wv-dot[data-is=\"off\"]::before, .wv-dot[data-is=\"today\"]::before{content: \"\";width: 3px;height: 3px;border-radius: inherit;background: var(--d-line);}",
+  ".wv-dot[data-is=\"today\"]{width: 9px;height: 9px;margin: -1px;box-shadow: inset 0 0 0 var(--bw-md) var(--d-now);}",
+  ".wv-dot[data-is=\"today\"]::before{background: var(--d-now);}",
+  ".wv-days[data-of=\"bars\"]{display: flex;align-items: stretch;width: 100%;}",
+  ".wv-days[data-of=\"bars\"] > .wv-day1{flex: 1 1 0;align-items: stretch;}",
+  ".wv-bar{height: 22px;display: flex;align-items: flex-end;justify-content: center;border-bottom: 1px solid color-mix(in srgb, var(--wv-ink-2) 45%, transparent);}",
+  ".wv-bar > i{width: 64%;max-width: var(--sp-35);border-radius: var(--sp-05) var(--sp-05) 0 0;background: var(--d-bar);}",
+  ".wv-day1[data-today] > .wv-bar > i{background: var(--d-now);}",
+  ".wv-bar > i[data-cut]{mask-image: linear-gradient(to bottom, var(--ink) 4px, transparent 4px 6px, var(--ink) 6px);}",
+  ".wv-day-l{font-size: var(--fs-micro);text-align: center;color: var(--wv-ink-2);}",
+  ".wv-day1[data-today] > .wv-day-l{color: var(--wv-ink);font-weight: var(--fw-bold);}",
+  ".wv-day-now{align-self: center;width: 3px;height: 3px;border-radius: var(--r-round);}",
+  ".wv-day1[data-today] > .wv-day-now{background: var(--d-now);}",
+  ".wv-sum :is(.wv-days, .wv-days-line){--wv-ink: var(--wg-ink);--wv-ink-2: var(--wg-ink-2);}",
+  ".wv-days-line{flex: none;display: flex;flex-direction: column;gap: var(--sp-05);min-width: 0;}",
+  ".wv-with-days{display: flex;flex-flow: row-reverse wrap;justify-content: flex-end;align-items: center;column-gap: var(--sp-15);min-width: 0;height: calc(15.55px * var(--text-scale, 1));overflow: hidden;}",
+  ".wv-with-days > .wv-sub{max-width: 100%;}",
+  ".wv-with-days > .wv-days{height: calc(15.55px * var(--text-scale, 1));align-items: center;padding-inline: 1px;}",
+  ".wv-main > .wv-days-line{margin-top: var(--sp-2);}",
+  ".wv-s > .wv-main:has(> .wv-days){flex-flow: column wrap;column-gap: var(--sp-4);overflow: hidden;}",
+  ".wv-s > .wv-main > .wv-days{margin-top: var(--sp-1);}",
+  ".wv-s > .wv-main > .wv-days[data-of=\"marks\"]{padding: 1px;}",
+  ".wv-s > .wv-main:has(> .wv-days) > :first-child{flex: 1 0 auto;width: 100%;}",
+  ".wv-s .wv-bar{height: var(--sp-35);}",
+  ".wv-days-t{font-size: var(--fs-meta);color: var(--wv-ink-2);text-wrap: pretty;}",
+  ".wv-beside{flex: 1;display: flex;flex-wrap: wrap;align-items: center;gap: var(--sp-15) var(--sp-4);min-width: 0;}",
+  ".wv-beside > :is(.wv-metric, .wv-empty, .wv-days-line):not(.wv){flex: 1 1 calc(var(--sp-10) * 3.5);}",
+  ".wv-beside > .wv-metric > .wv-cap, .wv-beside .wv-days-t{display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;overflow: hidden;white-space: normal;}",
+  ".wv-beside[data-tight] > .wv-metric > .wv-cap{-webkit-line-clamp: 1;line-clamp: 1;overflow-wrap: anywhere;}",
+  ".wv-beside[data-tight] .wv-bar{height: var(--sp-35);}",
+  ".wv-more-li{gap: var(--sp-2);justify-content: space-between;}",
+  "@media (forced-colors: active){.wv-days{forced-color-adjust: none;--wv-ink: CanvasText;--wv-ink-2: CanvasText;--d-done: CanvasText;--d-now: Highlight;--d-bar: CanvasText;}}",
   // What a widget's box made of the words in it, and a widget that text is dragged over (widgets.css, widgetAddBox.tsx).
   ".wv-addbox{display: flex;flex-direction: column;min-width: 0;}",
   ".wv-add:is([data-day], [data-many]){flex-wrap: wrap;row-gap: 0;padding-block: var(--sp-05);border-radius: var(--r-lg);}",
@@ -244,10 +295,10 @@ const ADDED_RULES: readonly string[] = [
   // A menu row whose sub is a sentence puts the sub under the title, whole, instead of cutting it at the menu's edge.
   ".mi.mi-stack{white-space: normal;align-items: flex-start;padding-block: var(--sp-1);}",
   ".mi.mi-stack > .mi-ic, .mi.mi-stack > .mi-k{min-height: calc(var(--fs-body) * var(--lh-tight, 1.25));display: flex;align-items: center;}",
-  ".mi.mi-stack .mi-sub{display: block;margin-left: 0;}",
+  ".mi.mi-stack .mi-sub{display: block;margin-inline-start: 0;}",
   ".mini-menu-rows:has(.mi-stack) .mi:has(> .t > .mi-sub){white-space: normal;align-items: flex-start;padding-block: var(--sp-1);}",
   ".mini-menu-rows:has(.mi-stack) .mi:has(> .t > .mi-sub) > :is(.mi-ic, .mi-k){min-height: calc(var(--fs-body) * var(--lh-tight, 1.25));display: flex;align-items: center;}",
-  ".mini-menu-rows:has(.mi-stack) .mi .mi-sub{display: block;margin-left: 0;}",
+  ".mini-menu-rows:has(.mi-stack) .mi .mi-sub{display: block;margin-inline-start: 0;}",
   // A dialog or sheet body that is a Tab stop so it can be scrolled draws its ring inside its edges (keyboard.css).
   ".mini-dialog > .db:focus-visible, .mini-sheet > .db:focus-visible{outline: 2px solid var(--focus-ring);outline-offset: -2px;}",
   // The middle line width (selected cards and choices) is a whole pixel below a 2x screen.
@@ -426,6 +477,26 @@ const ADDED_RULES: readonly string[] = [
   ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .ta{order: 0;width: auto;margin-inline-start: auto;}",
   ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))):has(> .tx){padding-inline-end: calc(var(--hit-sm) + var(--sp-35));}",
   ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .tx{position: absolute;inset-block-start: calc(50% - var(--hit-sm) / 2);inset-inline-end: var(--sp-2);}",
+  // Right to left: native select chevron, slider fill, switch and date parts.
+  '[dir="rtl"] select.inp:not([multiple], [size]:not([size="1"])){padding-right: var(--sp-25);padding-left: calc(var(--sp-2) * 3 + var(--sp-15));background-position: 13px 50%, 16px 50%;}',
+  ':where([dir="rtl"]) .mini-range::-webkit-slider-runnable-track{background: linear-gradient(to left, var(--accent) var(--p), var(--faint) var(--p));}',
+  '[dir="rtl"] .inp::-webkit-datetime-edit{direction: ltr;}',
+  '[dir="rtl"] .mini-switch{scale: -1 1;}',
+  // Fieldset (components.tsx): a legend WebKit does not count twice.
+  ".mini-fieldset{min-width: 0;margin: 0;padding: 0;border: 0;}",
+  ".mini-fieldset > legend{float: left;width: 100%;padding: 0;}",
+  ".mini-fieldset > .mini-fieldset-in{clear: both;}",
+  // A banner with a button and a cross: the cross keeps the end of the first line.
+  ".mini-banner:has(> .mini-banner-actions):has(> .mini-banner-dismiss){position: relative;padding-inline-end: calc(var(--icon-hit) + var(--sp-25) + var(--sp-2));}",
+  ".mini-banner > .mini-banner-actions + .mini-banner-dismiss{position: absolute;inset-block-start: var(--sp-1);inset-inline-end: var(--sp-3);}",
+  // A long LinkButton wraps inside its place.
+  ".btn.mini-linkbtn{max-width: 100%;white-space: normal;overflow-wrap: break-word;}",
+  ":is(td, th) > .btn.mini-linkbtn:not(.mini-linkbtn-inline){white-space: nowrap;}",
+  // No key caps under a finger, and cut words in a one-line field end in an ellipsis.
+  ':root[data-pointer="coarse"] :is(.btn .kbd, button > .kbd, [role="option"] .kbd, [aria-hidden="true"][title^="Press / "], [aria-hidden="true"][class$="-key"]){display:none}',
+  ":where(input:not(:focus)){text-overflow:ellipsis}",
+  // No icon slot in a menu where no row has an icon.
+  ":is(.mini-menu, .mini-menu-rows):not(:has(.mi > .mi-ic:first-child:not(:empty))) .mi > .mi-ic:first-child{display: none;}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */
