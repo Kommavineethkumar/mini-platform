@@ -171,7 +171,7 @@ export class Questions extends TopRoom<QuestionsValue, Question> {
       const value = structuredClone(e.value);
       await r.remove(q.id);
       // The same words and version: the answers people gave are still theirs.
-      this.offerUndo(`Your question is taken down for everyone.${this.later(r.status === "offline")}`, (now) => now.update(q.id, value, { ifSeq: 0 }).catch((x) => { if (codeOf(x) !== "collab_conflict") throw x; }),
+      this.offerUndo(`Your question is taken down for everyone.${this.later(r.status === "offline")}`, (now) => this.putBack(now, q.id, value),
         "Your question is up again, with its answers.", "The workspace changed, so the question was not put back.");
     });
   }

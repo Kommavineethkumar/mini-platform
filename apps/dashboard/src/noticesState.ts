@@ -101,7 +101,7 @@ export class Notices extends TopRoom<NoticesValue, Notice> {
       const value = structuredClone(e.value);
       await r.remove(n.id);
       // The same words and version: whoever pressed Got it has still seen it.
-      this.offerUndo(`Your notice is taken down for everyone.${this.later(r.status === "offline")}`, (now) => now.update(n.id, value, { ifSeq: 0 }).catch((x) => { if (codeOf(x) !== "collab_conflict") throw x; }),
+      this.offerUndo(`Your notice is taken down for everyone.${this.later(r.status === "offline")}`, (now) => this.putBack(now, n.id, value),
         "Your notice is up again.", "The workspace changed, so the notice was not put back.");
     });
   }
