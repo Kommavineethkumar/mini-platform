@@ -2084,7 +2084,7 @@ export interface RunOptions {
   /** Labs (off by default, app setting `labsLiveBoard`): draw the run's thinking on a Canvas board. Absent: the feature is off. */
   liveBoard?: import("./liveboard/types").LiveBoardOptions;
   /** Set for a sub-agent by the run that started it: the person's stop points and spending limit hold for it too. */
-  atStopPoint?: (risk: string, title: string) => Promise<string | undefined>;
+  atStopPoint?: (risk: string, title: string, call: { key: string; input: unknown }) => Promise<string | undefined>;
   withinSpend?: () => Promise<boolean>;
 }
 

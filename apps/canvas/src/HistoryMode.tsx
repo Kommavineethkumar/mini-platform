@@ -153,7 +153,7 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null, n = now.current;
-      if (e.isComposing || t?.closest?.('[role="dialog"], [role="alertdialog"]')) return;
+      if (e.isComposing || t?.closest?.('[role="dialog"], [role="alertdialog"], form')) return;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "j") return;
       if (!mod && !e.altKey && e.key === "/" && t?.tagName !== "INPUT" && t?.tagName !== "TEXTAREA") return;

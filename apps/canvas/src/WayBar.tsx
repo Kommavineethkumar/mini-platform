@@ -3,6 +3,7 @@
 import { faceSvg } from "@mini/boardkit";
 import { Button, Icon } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { ownKeys } from "./BoardDock";
 import { chatBoard, chatOf } from "./chatBoard";
 
 export const MOMENTS = "agent.run.moments.v1", FORK = "agent.chat.fork.v1";
@@ -43,7 +44,9 @@ export function WayBar({ host, at }: { host: WayHost; /** When the board on show
     void live.current.call(MOMENTS, { conversationId: chat }).then((out) => { if (!gone) setAll(readDoing(out)); }).catch(() => { if (!gone) setAll([]); });
     return () => { gone = true; };
   }, [chat]);
-  useEffect(() => { if (writing) box.current?.focus({ preventScroll: true }); }, [writing]);
+  // The box takes the keyboard, and gives it back to the button it came from.
+  const shown = useRef(false), bar = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (writing) box.current?.focus({ preventScroll: true }); else if (shown.current) { shown.current = false; bar.current?.querySelector("button")?.focus({ preventScroll: true }); } }, [writing]);
   const doing = all ? doingAt(all, at) : undefined;
   if (!chat || !doing) return null;
 
@@ -64,12 +67,12 @@ export function WayBar({ host, at }: { host: WayHost; /** When the board on show
     } finally { if (here.current) setBusy(false); }
   };
   return (
-    <div class="way-bar">
+    <div ref={bar} class="way-bar">
       <img src={FACE} alt="" width={30} height={30} />
       <p><span class="sr-only">The agent then: </span>{doing.text}</p>
       {doing.open ? !writing && <Button size="sm" icon="branch" onClick={() => setWriting(true)}>Try another way from here</Button>
         : <small>It has summed up its memory since, so it can't start again from here.</small>}
-      {doing.open && writing && <form onSubmit={(e) => { e.preventDefault(); void start(); }} onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); setWriting(false); } }}>
+      {doing.open && writing && <form onSubmit={(e) => { e.preventDefault(); void start(); }} onKeyDown={(e) => { ownKeys(e); if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); setWriting(false); shown.current = true; } }}>
         <input ref={box} value={words} maxLength={4000} disabled={busy} aria-label="What it should do differently from here" placeholder="What should it do differently?" autocomplete="off" onInput={(e) => setWords(e.currentTarget.value)} />
         <button type="submit" class="dock-send" aria-label="Start from here" disabled={busy || !words.trim()}><Icon name="send" size={16} /></button>
         <small>It starts in a new chat with the board as it was. Files stay as they are now.</small>

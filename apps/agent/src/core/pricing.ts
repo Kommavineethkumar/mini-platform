@@ -43,6 +43,8 @@ export function familyPriceOf(model: string | undefined): readonly [number, numb
   const row = FAMILY_PRICES.find(([needle]) => matchesFamily(m, needle));
   return row ? [row[1], row[2]] : undefined;
 }
+/** Mini knows what this model costs: from a price you configured, or from its family. */
+export const priceKnown = (model: string | undefined, table: PriceTable = DEFAULT_PRICES): boolean => !!model && (Object.hasOwn(table, model) || familyPriceOf(model) !== undefined);
 function priceOf(model: string | undefined, table: PriceTable): { price: ModelPrice; estimated: boolean } {
   return model && Object.hasOwn(table, model) ? { price: table[model], estimated: false } : { price: estimatedPrice(model), estimated: true };
 }

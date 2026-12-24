@@ -2,7 +2,7 @@ import { pathName } from "@mini/kit/src/nativePath";
 import { readWorkspaceRules, withWorkspaceRules } from "./workspace-rules";
 import { parseAddress } from "@mini/types";
 import { execWakeTool, WAKE_CANCEL, WAKE_LIST, WAKE_SET, WAKE_TOOLS, wakeToolSpecs } from "./bot-wakes";
-import { costPlatform, CostLimit, addCost, validateCostOptions, type AbandonReason, type MeteredIterator } from "./pricing";
+import { costPlatform, CostLimit, addCost, priceKnown, prices, validateCostOptions, type AbandonReason, type MeteredIterator } from "./pricing";
 import { GoalNotices, toolCause, type StepCause } from "./observability";
 // The agent loop: model turn → tool calls through Mini's dispatcher → results back to the model, until the model
 // ends its turn, the step limit is reached, or the person stops it. Pure TS with an injected platform.
@@ -25,7 +25,7 @@ import { LiveBoard } from "./liveboard/board";
 import type { LiveBoardState } from "./liveboard/types";
 import { isRiskyClass } from "./liveboard/edits";
 import { onSide } from "./liveboard/view";
-import { begunIn, begunItems, gateNews, gateQuestion, HOLDS, holdQuestion, isPast, keptGates, MAX_GATES, passedBy, sameGate, saysGo, shutGates, gateId, type RunStopPoint, type StopPoint } from "./liveboard/gates";
+import { begunIn, begunItems, followGates, gateNews, gateQuestion, HOLDS, holdQuestion, isPast, keptGates, MAX_GATES, passedBy, sameGate, saysGo, shutGates, gateId, type RunStopPoint, type StopPoint } from "./liveboard/gates";
 import { addMoment, doingWords, readMoments, type MomentBook } from "./liveboard/moments";
 import { helperEnd, helperRun, helperTask, shownLines, takeTune, tuneChat, type PutHelper } from "./liveboard/tune";
 import { BoardBlocks, drawsInWords, planItems, shownWords } from "./liveboard/words";
@@ -74,7 +74,7 @@ import { THRESHOLDS } from "./run-health";
 import { REPORT_KINDS, REPORT_KIND_WORDS, cleanNote, isReportKind, reportsOf } from "./run-health-reports";
 import { stampRun } from "./run-health-store";
 import { fingerprint, recordRun, toolActions, type HintStore, type SkillOffer } from "./skillHints";
-import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K, METADATA_CLAIM_WAIT_MS, MemoryKv, adoptListFields, sameExecutionOwner, titleFrom, updateKv, waitForMetadataClaim, type BotClaim, type ClaimSealReason } from "./store";
+import { sha256Hex, AgentStore, ConversationIndexError, ConversationWriteUncertainError, K, METADATA_CLAIM_WAIT_MS, MemoryKv, adoptListFields, sameExecutionOwner, titleFrom, updateKv, waitForMetadataClaim, type BotClaim, type ClaimSealReason } from "./store";
 import { clampConcurrency } from "./crew";
 import { cleanArrival, readArrival, recordArrival } from "./customs-arrival";
 import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, Slots, childProgressLine, fenceReport, reportSummary, runChildTurn, touchesBrowser, type ChildRunHost, type SubAgentSpec } from "./subagents";
@@ -1592,12 +1592,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const board = opts.liveBoard && !isSub
     ? new LiveBoard({ p, kv: p.store, run, title: run.title, mode: () => guard.mode, context: runContext, now, newId, save: () => saveRun(), signal, inWords: () => drawsInWords(activeProvider), ...(conv.boardSeed ? { seed: conv.boardSeed } : {}) }, onSide(opts.liveBoard, conv.canvas))
     : undefined;
-  if (board?.on) delete conv.boardSeed;
   if (board) tellBoard = () => board.tell();
   /** What the person set on the board that a call or a sub-agent is held to (set below, with the rest of it). */
   let atStopPoint: RunOptions["atStopPoint"], withinSpend: RunOptions["withinSpend"];
   /** The person ended the run at a question of the board's: at this stop point, or at their spending limit, in these words. */
   let endedAt: StopPoint | undefined, spendOver = "";
+  /** The person was asked and did not say go: what is left of this turn does not run, because it was planned before their answer. */
+  let turnHeld = "";
   await board?.readKit();
   const makeSpecs = () =>
     [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv?.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv?.goal }), ...(wakeTools ? wakeToolSpecs() : []), ...(board?.specs() ?? [])].sort((a, b) => a.name.localeCompare(b.name));
@@ -1921,6 +1922,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (childSaveTimer) clearTimeout(childSaveTimer);
     childSaveTimer = undefined;
     await accountGoal("finish", { reason });
+    // What the person set at the very end is for the next task, and the board has told them so.
+    if (opts.liveBoard && !isSub && !ephemeral) for (const a of await takeTune(p.store, run)) if (a.gate || a.spendAt !== undefined) conv!.tune = tuneChat(conv!.tune, a);
     await saveRun();
     await saveConv();
     await editRunGoal((goal) => forgetGoalRun(goal, runId)).catch(() => undefined);
@@ -2203,7 +2206,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const held = await heldAt(begunIn(tu.input));
         if (held) return reply(`Not drawn: ${held}`, true);
         const out = board.draw(tu.input);
+        followGates(run);
         syncBoard();
+        await noteMoment(true);
         await saveRun();
         return reply(out.content, out.isError);
       }
@@ -3052,9 +3057,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const held = await boardHold(risk, action ? stepTitle(action, action.id, input) : tu.name);
       if (held) return { type: "tool_result", toolUseId: tu.id, content: held, isError: true };
     }
-    // A step that Mini asks about anyway stops there: one question is enough.
-    if (atStopPoint && !denial && !dryRun && !gated.call.requiresApproval) {
-      const held = await atStopPoint(risk, action ? stepTitle(action, action.id, input) : toolNameWords(tu.name));
+    // In Ask mode Mini itself asks before such a step, and so does a rule: one question is enough.
+    if (atStopPoint && !denial && !dryRun && !gated.call.requiresApproval && (virtual || callMode !== "ask")) {
+      const held = await atStopPoint(risk, action ? stepTitle(action, action.id, input) : toolNameWords(tu.name), { key: sha256Hex(stableKey(gated.call.action, input)).slice(0, 32), input });
       if (held) return { type: "tool_result", toolUseId: tu.id, content: held, isError: true };
     }
     if (virtual) {
@@ -3737,11 +3742,19 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const canGate = () => tunes && !drawsInWords(activeProvider);
   /** What the model has not been told yet of the stop points. */
   let gatesPut: StopPoint[] = [], gatesOff: StopPoint[] = [];
+  const said = new Set<string>();
+  const say = (text: string) => { if (!said.has(text)) { said.add(text); run.segments.push({ type: "notice", kind: "info", text }); } };
+  const NOT_HELD = "The stop points on this chat's board don't hold for this agent. It works by itself, and Mini can't stop it between steps.";
   const keepGates = () => { const gates = keptGates(run.tune?.gates ?? []), { gates: _was, ...rest } = conv!.tune ?? {}; conv!.tune = gates.length ? { ...rest, gates } : rest; };
   if (tunes) for (const g of run.tune?.gates ?? []) delete g.asking;
-  if (tunes && !run.tune?.gates && conv.tune?.gates?.length) {
-    if (canGate()) { gatesPut = [...conv.tune.gates]; tune().gates = conv.tune.gates.map((g) => ({ ...g })); syncBoard(); }
-    else run.segments.push({ type: "notice", kind: "info", text: "The stop points on this chat's board don't hold for this agent. It works by itself, and Mini can't stop it between steps." });
+  if (tunes && (conv.tune?.gates?.length || run.tune?.gates?.length)) {
+    if (canGate()) {
+      // The chat's list is the one that counts, for a run that was interrupted too: the person may have changed it meanwhile.
+      const kept = conv.tune?.gates ?? [], had = shutGates(run);
+      gatesPut = kept.filter((g) => !had.some((x) => sameGate(x, g))); gatesOff = had.filter((g) => !kept.some((x) => sameGate(x, g)));
+      tune().gates = [...(run.tune?.gates ?? []).filter((g) => g.open && !kept.some((x) => sameGate(x, g))), ...kept.map((g) => ({ ...g }))];
+      syncBoard();
+    } else if (conv.tune?.gates?.length) say(NOT_HELD);
   }
   const asksAtGate = new Map<RunStopPoint, Promise<string | undefined>>();
   const answerOf = (asked: Awaited<ReturnType<typeof askPerson>>) => (asked.res?.status === "answered" ? asked.res : undefined);
@@ -3750,7 +3763,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const open = asksAtGate.get(gate);
     if (open) return open;
     const asking = (async () => {
-      if (!p.ask) return `Nobody can answer now. ${HOLDS} Finish with what is done and what waits for the person.`;
+      if (!p.ask) { turnHeld = "Not run: there is a stop point, and nobody can answer now."; return `Nobody can answer now. ${HOLDS} Finish with what is done and what waits for the person.`; }
       gate.asking = true;
       const answer = answerOf(await askPerson(gateQuestion(gate, said), `Stop point before ${gate.title}`, false));
       delete gate.asking;
@@ -3759,9 +3772,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         gate.open = true;
         keepGates();
         syncBoard();
+        // The chat first: a barrier that is up in the run and still down in the chat would come down again after a restart.
+        await saveConv();
         await saveRun();
         return undefined;
       }
+      turnHeld = "Not run: the person answered at a stop point, or could not be asked. Read what was said there first.";
       await saveRun();
       if (answer?.choiceId === "stop") { endedAt = gate; return "The person ended the task at this stop point. Do nothing more."; }
       if (answer?.text?.trim()) return `The person answered at the stop point: ${JSON.stringify(answer.text.trim())}. Do that first. ${HOLDS} Call ${BOARD_GATE_TOOL} again when it is done.`;
@@ -3777,44 +3793,55 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   }
   /** Before a call that cannot be undone, the run's own or a sub-agent's: with a stop point still shut the person says whether it may go. */
   let asksAtHold: Promise<unknown> = Promise.resolve();
-  atStopPoint = opts.atStopPoint ?? (!tunes ? undefined : (risk, title) => {
+  atStopPoint = opts.atStopPoint ?? (!tunes ? undefined : (risk, title, call) => {
     if (!isRiskyClass(risk)) return Promise.resolve(undefined);
     const turn = asksAtHold.then(async () => {
       const shut = canGate() ? shutGates(run) : [];
-      if (!shut.length || run.tune?.allowed?.includes(title)) return undefined;
+      if (!shut.length || run.tune?.allowed?.includes(call.key)) return undefined;
       const no = `Not run: there is a stop point before ${shut.map((g) => JSON.stringify(g.title)).join(" and before ")}, and this cannot be undone.`;
       if (!p.ask) return `${no} Nobody can answer now. Finish with what is done and what waits for the person.`;
-      const answer = answerOf(await askPerson(holdQuestion(shut, title), `Before a stop point: ${title}`.slice(0, 120), false));
-      if (answer?.choiceId === "go" || (answer && !answer.choiceId && saysGo(answer.text))) { tune().allowed = [...(run.tune?.allowed ?? []), title].slice(-20); return undefined; }
+      const answer = answerOf(await askPerson(holdQuestion(shut, title, call.input), `Before a stop point: ${title}`.slice(0, 120), false));
+      if (answer?.choiceId === "go" || (answer && !answer.choiceId && saysGo(answer.text))) { tune().allowed = [...(run.tune?.allowed ?? []), call.key].slice(-20); return undefined; }
+      turnHeld = "Not run: the person did not let the step before this one go. Read what they said first.";
       return `${no} ${answer?.text?.trim() ? `The person said: ${JSON.stringify(answer.text.trim())}. Do that.` : "The person said not yet."} When everything before the stop point is done, call ${BOARD_GATE_TOOL}.`;
     });
     asksAtHold = turn.catch(() => undefined);
     return turn;
   });
   // ---- its spending
+  function setSpend(at: number | undefined): void { const t = tune(); if (at === undefined) { delete t.spendNext; delete t.spendSet; } else { t.spendNext = at; t.spendSet = at; } }
   let asksToSpend: Promise<boolean> | undefined;
   const usd = (n: number) => `$${n.toFixed(2)}`;
-  if (tunes && conv.tune?.spendAt !== undefined && run.tune?.spendNext === undefined) tune().spendNext = conv.tune.spendAt;
+  // The same for the amount: a run that goes on keeps what it was let go up to, unless the person has set another since.
+  if (tunes && conv.tune?.spendAt !== run.tune?.spendSet) setSpend(conv.tune?.spendAt);
+  const priced = () => priceKnown(activeModel, prices(opts.modelPrices));
   /** False: the person's limit is reached, and they do not want it to go on. Asked before each call to a model, a sub-agent's too. */
   withinSpend = opts.withinSpend ?? (!tunes ? undefined : () => {
     const limit = run.tune?.spendNext;
     if (spendOver) return Promise.resolve(false);
-    if (limit === undefined || paid() < limit) return Promise.resolve(true);
+    if (limit === undefined) return Promise.resolve(true);
+    if (!priced()) { say("Your spending limit doesn't hold here: Mini doesn't know what this model costs."); return Promise.resolve(true); }
+    if (paid() < limit) return Promise.resolve(true);
     return asksToSpend ??= (async () => {
       const spent = paid(), about = run.cost?.unpriced ? "about " : "", each = conv!.tune?.spendAt ?? limit, more = Math.round((spent + each) * 100) / 100;
       const answer = p.ask ? answerOf(await askPerson({ prompt: `This task has cost ${about}${usd(spent)}. Your limit is ${usd(limit)}. Should I go on?`, choices: [{ id: "go", label: `Go on, up to ${usd(more)}` }, { id: "stop", label: "Stop here" }], allowText: false }, "Reached your spending limit", false)) : undefined;
       if (answer?.choiceId === "go") { tune().spendNext = more; await saveRun(); return true; }
+      if (signal?.aborted) return false;
       spendOver = `This task cost ${about}${usd(spent)}, and your limit is ${usd(limit)}. ${answer ? "You said to stop here." : "Nobody was there to say whether to go on."}`;
       return false;
     })().finally(() => { asksToSpend = undefined; });
   });
   // ---- moments to go back to
   let book: MomentBook | undefined, drawnThen: LiveBoardState["doc"] | undefined;
-  const noteMoment = async () => {
+  /** `early`: in the middle of a turn, whose calls have no answers yet, so the chat is taken as it was before the turn. */
+  let turnAt: { n: number; gen: number } | undefined;
+  const noteMoment = async (early = false) => {
     if (!tunes || !board?.on || !run.liveBoard) return;
     try {
       book ??= await readMoments(p.store, runId);
-      const doc = run.liveBoard.doc, next = addMoment(book, { id: newId("mo"), at: now(), text: doingWords(run, drawnThen, doc), n: conv!.history.length, gen: conv!.compactions ?? 0 }, doc);
+      const here = { n: conv!.history.length, gen: conv!.compactions ?? 0 }, at = early ? turnAt ?? here : here, gates = keptGates(run.tune?.gates ?? []);
+      if (!early) turnAt = here;
+      const doc = run.liveBoard.doc, next = addMoment(book, { id: newId("mo"), at: now(), text: doingWords(run, drawnThen, doc), ...at, ...(early ? { early } : {}), ...(gates.length ? { gates } : {}) }, doc);
       drawnThen = structuredCopy(doc);
       if (next === book) return;
       book = next;
@@ -3885,8 +3912,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     }
     if (canGate()) {
       tune().gates ??= [];
-      const cents = Math.round(paid() * 100) / 100;
-      tune().spend = { usd: cents, ...(run.cost?.unpriced ? { about: true as const } : {}) };
+      followGates(run);
+      if (priced()) tune().spend = { usd: Math.round(paid() * 100) / 100, ...(run.cost?.unpriced ? { about: true as const } : {}) }; else delete tune().spend;
+    } else if (run.tune?.gates) {
+      // Another agent took over in the middle of the run.
+      if (shutGates(run).length) say(NOT_HELD);
+      delete run.tune.gates; delete run.tune.spend;
     }
     if (canHelp()) tune().atOnce = atOnce(); else if (run.tune) delete run.tune.atOnce;
   };
@@ -3908,11 +3939,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       } else if (a.atOnce !== undefined) setAtOnce(a.atOnce);
       else if (a.spendAt !== undefined) {
         conv!.tune = tuneChat(conv!.tune, a);
-        if (a.spendAt === null) delete tune().spendNext; else tune().spendNext = a.spendAt;
+        setSpend(a.spendAt ?? undefined);
       } else if (a.gate) {
         const { on, ...g } = a.gate, had = shutGates(run).find((x) => sameGate(x, g));
-        if (!canGate() || (on && isPast(run, g))) { late.push(a.id); continue; }
-        if (on && !had) { tune().gates = [...(run.tune?.gates ?? []).filter((x) => !sameGate(x, g)), g].slice(-MAX_GATES); gatesPut.push(g); gatesOff = gatesOff.filter((x) => !sameGate(x, g)); }
+        if (!canGate() || (on && (isPast(run, g) || (!had && shutGates(run).length >= MAX_GATES)))) { late.push(a.id); continue; }
+        // Those it was let past make room first: one that is down never goes by itself.
+        if (on && !had) { const shut = shutGates(run), open = (run.tune?.gates ?? []).filter((x) => x.open && !sameGate(x, g)); tune().gates = [...open.slice(Math.max(0, open.length + shut.length + 1 - MAX_GATES)), ...shut, g]; gatesPut.push(g); gatesOff = gatesOff.filter((x) => !sameGate(x, g)); }
         else if (!on && had) { tune().gates = run.tune!.gates!.filter((x) => x !== had); if (gatesPut.some((x) => sameGate(x, g))) gatesPut = gatesPut.filter((x) => !sameGate(x, g)); else gatesOff.push(g); }
         keepGates();
         syncBoard();
@@ -3943,6 +3975,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     await saveConv();
     await execution?.boundary();
   };
+  let letStart = false;
   /** Between turns, so that it follows what the tools said and never an answer. */
   const tellGates = async () => {
     const text = gateNews(gatesPut, gatesOff);
@@ -4094,6 +4127,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       await deliverChildNotices();
       const goalLimit = await accountGoal("check");
       if (goalLimit && !goalLimit.continue) return await finish("stopped", goalLimit.reason);
+      // Another agent that Mini starts for a part of the work cannot be held once it is under way.
+      if (isSub && atStopPoint && drawsInWords(activeProvider) && guard.mode !== "read" && !letStart) {
+        const held = await atStopPoint("write_external", "Let another agent start on a part of this. It works by itself, and I can't stop it between its steps", { key: `agent:${runId}`, input: { task: run.title } });
+        if (held) { appendText(held); return await finish("stopped", signal?.aborted ? "stopped" : "stop_point"); }
+        letStart = true;
+      }
       if (withinSpend && !(await withinSpend())) {
         if (spendOver) appendText(`\n\nStopped: ${spendOver} Ask me to go on when you want me to.`);
         return await finish("stopped", signal?.aborted ? "stopped" : "spend_limit");
@@ -4347,6 +4386,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       }
       steered = reply.signal.aborted && !signal?.aborted;
       turn = asm.finish();
+      // The board of the moment this chat goes on from was for its first task, and that has begun.
+      delete conv.boardSeed;
       botNudge = "";
       mStep.endedAt = now();
       mStep.tokens = turn.usage;
@@ -4517,7 +4558,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       let limitHit = false;
       const waves = partitionToolWaves(uses, tools, guard.mode);
       const notRun = (u: ToolUse, message: string): ContentBlock => ({ type: "tool_result", toolUseId: u.id, content: message, isError: true });
+      turnHeld = "";
       const execute = async (use: ToolUse): Promise<ContentBlock> => {
+        if (turnHeld || spendOver) return notRun(use, turnHeld || "Not run: the person's spending limit is reached.");
         const pending = recoveringTurn ? run.resume?.pendingTools?.find((entry) => entry.toolUseId === use.id) : undefined;
         let retriedUnknown = false;
         const recovered = pending && await recoveryResult(pending, actions, async () => {

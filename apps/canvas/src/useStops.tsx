@@ -58,13 +58,15 @@ export function useStops(host: StopsHost): StopsView {
   const state = (key: string): RunGate["state"] | null => { const w = wished.get(key), t = told?.find((g) => id(g) === key)?.state; return w ? (w.on ? (t === "asking" ? "asking" : "shut") : null) : t ?? null; };
   const name = (card: string): string => (film && host.title(film.shapes[card])?.trim().slice(0, 200)) || card;
   const cables = !can || !film ? [] : (film.cables ?? []).flatMap((c) => { const path = host.path(c.shape); return path ? [{ ...c, key: id(c), path }] : []; });
-  const down = cables.filter((c) => state(c.key) === "shut" || state(c.key) === "asking").length;
-  const turn = (c: { from: string; to: string; key: string }) => {
-    const was = state(c.key);
+  /** Still down, and its cable is not on this board: from an earlier task of the chat, or the card was drawn anew. It holds all the same. */
+  const loose = (told ?? []).filter((g) => g.state !== "open" && state(id(g)) !== null && !cables.some((c) => c.key === id(g))).map((g) => ({ ...g, key: id(g) }));
+  const down = cables.filter((c) => state(c.key) === "shut" || state(c.key) === "asking").length + loose.length;
+  const turn = (c: { from: string; to: string; key: string; title?: string }) => {
+    const was = state(c.key), called = c.title ?? name(c.to);
     if (was === "asking") { live.current.see(); return; }
     if (was === null && down >= MAX_GATES) { live.current.tell(`I can keep ${MAX_GATES} stop points. Take one off first.`); return; }
-    live.current.ask({ gate: { from: c.from, to: c.to, title: name(c.to), on: was === null } });
-    live.current.tell(was === null ? (going ? `I'll stop before ${name(c.to)} and ask you.` : `In the next task I'll stop before ${name(c.to)} and ask you.`) : was === "open" ? "Cleared." : `I won't stop before ${name(c.to)}.`);
+    live.current.ask({ gate: { from: c.from, to: c.to, title: called, on: was === null } });
+    live.current.tell(was === null ? (going ? `I'll stop before ${called} and ask you.` : `In the next task I'll stop before ${called} and ask you.`) : was === "open" ? "Cleared." : `I won't stop before ${called}.`);
   };
 
   // The board is painted, so the pointer is measured against the cables' lines.
@@ -115,7 +117,9 @@ export function useStops(host: StopsHost): StopsView {
     </div>}
     {can && <div class="stop-list">
       <div class="tune-row"><b>Stop points</b><span>{cables.length ? "Press a cable on the board, or choose one here" : "There are no cables on the board yet"}</span></div>
-      {cables.length > 0 && <ul>{cables.map((c) => { const s = state(c.key); return <li key={c.key}>
+      {cables.length + loose.length > 0 && <ul>{loose.map((g) => <li key={`loose:${g.key}`}>
+        <button type="button" class="stop-row" aria-pressed={true} aria-label={`Stop before ${g.title}, which is not on this board`} onClick={() => turn(g)}>
+          <span>{g.title}</span><small data-state={g.state}>{g.state === "asking" ? SAYS.asking : "Not on this board. Take it off"}</small></button></li>)}{cables.map((c) => { const s = state(c.key); return <li key={c.key}>
         <button type="button" class="stop-row" aria-pressed={s !== null} aria-label={`Stop between ${name(c.from)} and ${name(c.to)}`} onClick={() => turn(c)}>
           <span>{name(c.from)}<Icon name="right" size={12} />{name(c.to)}</span><small data-state={s ?? ""}>{s ? SAYS[s] : "Runs through"}</small></button></li>; })}</ul>}
     </div>}

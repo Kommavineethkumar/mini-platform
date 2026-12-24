@@ -1,6 +1,7 @@
 // Live board: stop points. The person puts one on a cable of the board, in front of a card, and the run waits there for them. The model is
 // told, and has a tool to say that it has got there; the run holds it too when the model draws the card as begun, or is about to do
 // something that cannot be undone. A stop point stays with the chat until the person lets the run past it or takes it off.
+import { numbersMasked } from "../stain-number";
 import type { AskQuestion, Run, ToolSpec } from "../types";
 import { BOARD_GATE_TOOL } from "../virtual-names";
 import { KEY_ID } from "./types";
@@ -32,16 +33,27 @@ const BEGUN = new Set<unknown>(["doing", "done"]);
 export const isPast = (run: Pick<Run, "liveBoard">, g: Pick<StopPoint, "to">): boolean =>
   parts(run).some((p) => p.id === g.to && BEGUN.has(p.state)) || !!run.liveBoard?.doc.steps.some((s) => s.id === g.to && BEGUN.has(s.status));
 
-/** The cards and steps that a drawing says have begun. */
+/** A card by its words, for one that was drawn again under another id. No id starts so. */
+const called = (title: unknown): string[] => { const t = text(title, 200).toLowerCase(); return t ? [`= ${t}`] : []; };
+/** The cards and steps that a drawing says have begun, by id and by title. */
 export function begunIn(input: unknown): Set<string> {
   const list = (v: unknown) => (Array.isArray(v) ? v.filter(isRecord) : []), board = isRecord(input) && isRecord(input.board) ? input.board : {}, picture = isRecord(board.picture) ? board.picture : {};
   const begun = [...list(picture.parts).filter((p) => BEGUN.has(p.state)), ...list(isRecord(input) ? input.steps : []).filter((s) => BEGUN.has(s.status)), ...list(board.steps).filter((s) => BEGUN.has(s.state))];
-  return new Set(begun.flatMap((x) => (typeof x.id === "string" ? [x.id] : [])));
+  return new Set(begun.flatMap((x) => [...(typeof x.id === "string" ? [x.id] : []), ...called(x.title ?? x.text)]));
 }
 /** The items of a checklist or plan that have begun, by the id their step has on the board (doc.ts `sourceSteps`). */
 export const begunItems = (items: readonly { id?: string; status: string }[]): Set<string> => new Set(items.flatMap((t, i) => (t.status === "in_progress" || t.status === "done" ? [t.id ?? `t${i + 1}`] : [])));
 /** The stop points that would be passed when these begin. */
-export const passedBy = (run: Pick<Run, "liveBoard" | "tune">, begun: ReadonlySet<string>): RunStopPoint[] => shutGates(run).filter((g) => begun.has(g.to) && !isPast(run, g));
+export const passedBy = (run: Pick<Run, "liveBoard" | "tune">, begun: ReadonlySet<string>): RunStopPoint[] => shutGates(run).filter((g) => (begun.has(g.to) || called(g.title).some((t) => begun.has(t))) && !isPast(run, g));
+/** After a drawing: a stop point goes with its card when that was drawn again under another id, and with the cable that leads to it now. */
+export function followGates(run: Pick<Run, "liveBoard" | "tune">): void {
+  const cards = [...parts(run).map((p) => ({ id: p.id, title: p.title })), ...(run.liveBoard?.doc.steps ?? []).map((s) => ({ id: s.id, title: s.text }))], links = run.liveBoard?.doc.board?.picture.links ?? [];
+  if (!cards.length) return;
+  for (const g of shutGates(run)) {
+    if (!cards.some((c) => c.id === g.to)) { const same = cards.find((c) => called(c.title)[0] === called(g.title)[0]); if (!same) continue; g.to = same.id; }
+    if (!links.some((l) => l[0] === g.from && l[1] === g.to)) { const now = links.find((l) => l[1] === g.to); if (now && !shutGates(run).some((x) => x !== g && x.from === now[0] && x.to === g.to)) g.from = now[0]; }
+  }
+}
 
 export const gateSpec = (run: Pick<Run, "tune">): ToolSpec => ({
   name: BOARD_GATE_TOOL,
@@ -76,9 +88,14 @@ export function gateQuestion(g: StopPoint, input?: unknown): AskQuestion {
     allowText: true,
   };
 }
+/** What a call is about, for the person: its first few short values. */
+function callWords(input: unknown, title: string): string {
+  const said = Object.entries(isRecord(input) ? input : {}).flatMap(([k, v]) => { const t = typeof v === "string" ? text(numbersMasked(v), 80) : typeof v === "number" ? String(v) : Array.isArray(v) && v.every((x) => typeof x === "string") ? text(numbersMasked(v.join(", ")), 80) : ""; return t && !title.includes(t) ? [`${k}: ${t}`] : []; });
+  return said.length ? ` (${said.slice(0, 3).join("; ")})` : "";
+}
 /** Before a call that cannot be undone, with a stop point still shut. */
-export const holdQuestion = (gates: readonly StopPoint[], title: string): AskQuestion => ({
-  prompt: `You have a stop point before ${gates.map((g) => `"${g.title}"`).join(" and before ")}, and I haven't been let past it. My next step can't be undone: ${sentence(text(title, 300))} Should I do it now?`,
+export const holdQuestion = (gates: readonly StopPoint[], title: string, input?: unknown): AskQuestion => ({
+  prompt: `You have a stop point before ${gates.map((g) => `"${g.title}"`).join(" and before ")}, and I haven't been let past it. My next step can't be undone: ${sentence(`${text(title, 200)}${callWords(input, title)}`)} Should I do it now?`,
   choices: [{ id: "go", label: "Do it now" }, { id: "wait", label: "Not yet" }],
   allowText: true,
 });

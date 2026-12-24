@@ -1,12 +1,13 @@
 // Live board: stop points on cables, the spending limit, and moments to go back to.
 import { describe, expect, it } from "vitest";
-import { begunIn, begunItems, gateId, parseGate, passedBy, saysGo } from "../src/core/liveboard/gates";
-import { addMoment, doingWords, listMoments, readMoments, type MomentBook } from "../src/core/liveboard/moments";
+import { begunIn, begunItems, followGates, gateId, parseGate, passedBy, saysGo } from "../src/core/liveboard/gates";
+import { addMoment, doingWords, forkAtMoment, listMoments, readMoments, type MomentBook } from "../src/core/liveboard/moments";
 import type { RunNow } from "../src/core/liveboard/now";
 import { leaveTune, parseTune, tuneChat, type TuneAsk } from "../src/core/liveboard/tune";
 import { APPLY_ACTION, type ApplyInput, type LiveBoardDoc } from "../src/core/liveboard/types";
 import { runTurn } from "../src/core/loop";
-import { AgentStore } from "../src/core/store";
+import { findInterruptedRuns, resumeRun } from "../src/core/resume";
+import { AgentStore, MemoryKv } from "../src/core/store";
 import type { AskQuestion, AskResult, CompleteRequest, ModelChunk, Run, RunOptions } from "../src/core/types";
 import worker from "../src/worker";
 import { action, done, FakePlatform, opts, text, tool } from "./fake";
@@ -145,12 +146,14 @@ describe("a stop point", () => {
     expect(t.heard(3)).toContain("Not saved");
   });
   it("asks before a step that cannot be undone, once for the same one", async () => {
-    const send = (id: string) => use(id, "mail__send__v1", { to: "a@b.c", body: id });
-    const h = new Host(async (i, x) => { if (i === 0) await setGate(x); return i === 0 ? use("r1", "notes__list__v1") : i < 4 ? send(`m${i}`) : end(); });
-    const asked = answers(h, { choiceId: "wait" }, { choiceId: "go" });
+    const send = (id: string, body = "hi") => use(id, "mail__send__v1", { to: "a@b.c", body });
+    const h = new Host(async (i, x) => { if (i === 0) await setGate(x); return i === 0 ? use("r1", "notes__list__v1") : i < 4 ? send(`m${i}`) : i === 4 ? send("m4", "to everyone") : end(); });
+    const asked = answers(h, { choiceId: "wait" }, { choiceId: "go" }, { choiceId: "wait" });
     await go(h);
-    expect(asked.map((q) => q.prompt.includes("can't be undone"))).toEqual([true, true]);
-    expect(h.did("mail.send.v1")).toBe(2);
+    // The same mail again is the guard's to hold back; another mail is another question, and says what it is about.
+    expect(asked.map((q) => q.prompt.includes("can't be undone"))).toEqual([true, true, true]);
+    expect(asked[2].prompt).toContain("(to: a@b.c; body: to everyone)");
+    expect(h.did("mail.send.v1")).toBe(1);
     expect(h.heard(2)).toContain("Not run: there is a stop point before");
   });
   it("with nobody to ask, nothing goes past it", async () => {
@@ -253,7 +256,7 @@ describe("going back", () => {
     expect(await worker["agent.run.tune.v1"]({ task: out.runId, id: "g2", spendAt: 2 }, ctx as never)).toMatchObject({ taken: true });
     expect(await worker["agent.run.tune.v1"]({ task: out.runId, id: "g3", compact: true }, ctx as never)).toMatchObject({ taken: false });
     expect((kv.get(`conv:${out.conversationId}`) as { tune: unknown }).tune).toEqual({ gates: [GATE], spendAt: 2 });
-    expect(await worker["agent.run.get.v1"]({ task: out.runId, now: true }, ctx as never)).toMatchObject({ now: { state: "done", gates: [{ ...GATE, state: "shut" }], spend: { at: 2 } } });
+    expect(await worker["agent.run.get.v1"]({ task: out.runId, now: true }, ctx as never)).toMatchObject({ now: { state: "done", gates: [{ ...GATE, state: "shut" }] } });
   });
   it("leaves nothing behind when the chat is deleted", async () => {
     const h = new Host((i) => (i === 0 ? draw("d1") : end())), { conversation, run } = await go(h), store = new AgentStore(h.store);
@@ -261,5 +264,119 @@ describe("going back", () => {
     expect((await listMoments(h.store, conversation)).length).toBeGreaterThan(0);
     await store.deleteConversation(conversation.id);
     expect(await h.store.get(`moments:${run.id}`)).toBeUndefined();
+  });
+});
+
+describe("what a fresh pair of eyes found", () => {
+  const both = (...uses: [string, string, unknown][]): Reply => [...uses.map(([id, name, input]) => tool(id, name, input)), done("tool_use")] as Reply;
+  const PASS = { gate: "reader>house", did: "Read it", next: "Copy it" };
+  it("after an answer that is not a go, the rest of that turn does not run", async () => {
+    for (const answer of [{ choiceId: "stop" }, { text: "Use 500 rows first" }]) {
+      const h = new Host(async (i, x) => { if (i === 0) await setGate(x); return i === 0 ? use("r1", "notes__list__v1") : i === 1 ? both(["g", "board_gate", PASS], ["n", "notes__create__v1", {}], ["m", "mail__send__v1", { to: "a@b.c" }]) : end(); });
+      const asked = answers(h, answer);
+      await go(h);
+      expect(asked).toHaveLength(1);
+      expect(h.did("notes.create.v1") + h.did("mail.send.v1")).toBe(0);
+    }
+    const h = new Host(async (i, x) => { if (i === 0) await setGate(x); return i === 0 ? use("r1", "notes__list__v1") : i === 1 ? both(["g", "board_gate", PASS], ["n", "notes__create__v1", {}]) : end(); });
+    answers(h, { choiceId: "go" });
+    await go(h);
+    expect(h.did("notes.create.v1")).toBe(1);
+  });
+  it("a card drawn again under another id keeps its stop point", async () => {
+    const h = new Host(async (i, x) => { if (i === 1) await setGate(x); return i === 0 ? draw("d1") : i === 1 ? use("r1", "notes__list__v1")
+      : i === 2 ? use("d2", "board_draw", { board: { picture: { parts: [{ id: "reader", kind: "part", title: "Reader" }, { id: "house2", kind: "store", title: "ClickHouse", state: "doing" }], links: [["reader", "house2"]], replace: true } } }) : i === 3 ? use("d3", "board_draw", { board: { picture: { parts: [{ id: "house2", kind: "store", title: "ClickHouse" }], links: [["reader", "house2"]] }, remove: ["house"] } }) : end(); });
+    const asked = answers(h, { choiceId: "stop" });
+    await go(h);
+    expect(asked).toHaveLength(1);
+    expect(asked[0].prompt).toContain("ClickHouse");
+    const run = { tune: { heard: [], gates: [{ ...GATE }] }, liveBoard: { doc: { steps: [], board: { goal: "g", picture: { parts: [{ id: "reader", title: "Reader" }, { id: "h2", title: "clickhouse " }], links: [["reader", "h2"]] } } } } } as unknown as Run;
+    followGates(run);
+    expect(run.tune?.gates).toEqual([{ ...GATE, to: "h2" }]);
+    expect(passedBy(run, new Set(["h2"]))).toHaveLength(1);
+  });
+  it("what is set at the last moment, or while a question that ends the run is open, holds the chat's next task", async () => {
+    const h = new Host(async (i, x) => { if (i === 0) await setGate(x); return i === 0 ? use("r1", "notes__list__v1") : use("g", "board_gate", PASS); });
+    h.answerWith(async () => { await h.leave({ id: "s", spendAt: 3 }); await h.leave({ id: "g2", gate: { from: "orders", to: "reader", title: "Reader", on: true } }); return { status: "answered", choiceId: "stop" }; });
+    const { conversation, run } = await go(h);
+    expect(run.reason).toBe("stop_point");
+    expect(conversation.tune).toMatchObject({ spendAt: 3, gates: [GATE, { from: "orders", to: "reader", title: "Reader" }] });
+  });
+  it("a price that Mini does not know is not shown and stops nothing, and the person is told", async () => {
+    const h = new Host(async (i, x) => { if (i === 0) await x.leave({ id: "s", spendAt: 0.05 }); return i < 4 ? use(`r${i}`, "notes__list__v1", { q: `${i}` }) : end(); }, 100_000);
+    const asked = answers(h), { run } = await go(h, { model: "qwen2.5-coder:7b" });
+    expect(asked).toEqual([]);
+    expect(h.nows.every((n) => n.spend === undefined)).toBe(true);
+    expect(run.segments.filter((s) => s.type === "notice" && s.text.includes("spending limit doesn't hold"))).toHaveLength(1);
+  });
+  it("a stop while the spending question is open says nothing about it", async () => {
+    const stop = new AbortController(), h = new Host(async (i, x) => { if (i === 0) await x.leave({ id: "s", spendAt: 0.05 }); return i < 4 ? use(`r${i}`, "notes__list__v1", { q: `${i}` }) : end(); }, 100_000);
+    h.answerWith(async () => { stop.abort(); return { status: "cancelled" } as never; });
+    const { run } = await runTurn(h, { text: "Move the orders", options: live() , signal: stop.signal } as never);
+    expect(run.status).toBe("stopped");
+    expect(JSON.stringify(run.segments)).not.toContain("your limit is");
+  });
+  it("one that is down is never dropped for a new one", async () => {
+    const h = new Host(async (i, x) => { if (i === 0) for (let k = 0; k < 13; k++) await x.leave({ id: `g${k}`, gate: { from: "a", to: `c${k}`, title: `C${k}`, on: true } }); return i < 2 ? use(`r${i}`, "notes__list__v1", { q: `${i}` }) : end(); });
+    const { run, conversation } = await go(h);
+    expect(conversation.tune?.gates?.map((g) => g.to)).toEqual(Array.from({ length: 12 }, (_, k) => `c${k}`));
+    expect(run.tune?.late).toContain("g12");
+  });
+  it("a moment is noted when the board is drawn, and knows no more of the chat than before that turn", async () => {
+    let mid: MomentBook | undefined;
+    const h: Host = new Host((i) => (i === 0 ? both(["d", "board_draw", { board: PICTURE }], ["n", "notes__list__v1", {}]) : end()));
+    const was = h.invokeImpl;
+    h.invokeImpl = async (a, ...r) => { if (a === "notes.list.v1") mid = await readMoments(h.store, h.runId()); return await (was as (...x: unknown[]) => never)(a, ...r); };
+    const { run } = await go(h);
+    expect(mid?.moments.map((m) => [m.text, m.n, m.early])).toEqual([["Started", 1, undefined], ["Drew the board", 1, true]]);
+    expect((await readMoments(h.store, run.id)).moments.map((m) => [m.text, m.n, m.early])).toEqual([["Started", 1, undefined], ["Drew the board", 3, undefined]]);
+  });
+  it("another way starts with the stop points of that moment, and its board waits for the first task that gets an answer", async () => {
+    const h = new Host(async (i, x) => { if (i === 1) await setGate(x); return i === 0 ? draw("d1") : i === 1 ? use("r1", "notes__list__v1") : i === 2 ? use("d2", "board_draw", { board: { picture: { parts: [{ id: "reader", state: "done" }] } } }) : i === 3 ? use("g", "board_gate", PASS) : end(); });
+    answers(h, { choiceId: "go" });
+    const { conversation, run } = await go(h), store = new AgentStore(h.store), rows = await listMoments(h.store, conversation);
+    expect(conversation.tune?.gates).toBeUndefined();
+    const at = rows.filter((m) => m.task === run.id).at(-1)!, made = await forkAtMoment(store, h.store, conversation.id, { task: run.id, moment: at.id }, { now: 9, newId: (p) => `${p}_x1` });
+    if (!made.ok) throw new Error(made.reason);
+    expect(made.conversation.tune?.gates).toEqual([GATE]);
+    // Its first try fails before the model has answered: the board is still there for the next.
+    const broken = new Host(() => { throw Object.assign(new Error("bad key"), { status: 401 }); });
+    broken.store = h.store as never;
+    await go(broken, {}, { conversationId: made.conversation.id, text: "With Kafka" }).catch(() => undefined);
+    expect((await store.getConversation(made.conversation.id))?.boardSeed).toBeDefined();
+    // Answered without a board, it is used up: a later task of the chat is not drawn on it.
+    const plain = new Host(() => end());
+    plain.store = h.store as never;
+    await go(plain, { liveBoard: undefined }, { conversationId: made.conversation.id, text: "With Kafka" });
+    expect((await store.getConversation(made.conversation.id))?.boardSeed).toBeUndefined();
+  });
+  it("in Ask mode Mini's own approval is the one question", async () => {
+    const h = new Host(async (i, x) => { if (i === 0) await setGate(x); return i === 0 ? use("r1", "notes__list__v1") : i === 1 ? use("m", "mail__send__v1", { to: "a@b.c" }) : end(); });
+    const asked = answers(h);
+    await go(h, { mode: "ask" });
+    expect(asked).toEqual([]);
+    expect(h.did("mail.send.v1")).toBe(1);
+  });
+  it("after a restart at a stop point the person gets its own question, with what they changed meanwhile", async () => {
+    const h = new Host(async (i, x) => { if (i === 0) await setGate(x); return i === 0 ? use("r1", "notes__list__v1") : use("g", "board_gate", PASS); });
+    let reached = () => {}, free = () => {};
+    const at = new Promise<void>((r) => { reached = r; }), held = new Promise<void>((r) => { free = r; });
+    h.answerWith(async () => { reached(); await held; return { status: "answered", choiceId: "stop" }; });
+    const first = go(h);
+    await at;
+    const disk = new MemoryKv();
+    disk.data = structuredClone(h.store.data);
+    free(); await first;
+    const store = new AgentStore(disk), id = h.runId(), before = (await store.getRun(id))!, conv = (await store.getConversation(before.conversationId))!;
+    expect(conv.tune?.gates).toEqual([GATE]);
+    await store.saveConversation({ ...conv, tune: { gates: [GATE, { from: "orders", to: "reader", title: "Reader" }], spendAt: 5 } });
+    await findInterruptedRuns(store, before.resume!.heartbeatAt + 30_001);
+    const again = new Host(() => end());
+    again.store = disk;
+    const asked = answers(again, { choiceId: "go" }), { run, conversation } = await resumeRun(again, id);
+    expect(asked.map((q) => q.prompt)).toEqual([expect.stringContaining('I\'m at your stop point before "ClickHouse"')]);
+    expect(run.tune).toMatchObject({ spendNext: 5 });
+    expect(conversation.tune).toEqual({ gates: [{ from: "orders", to: "reader", title: "Reader" }], spendAt: 5 });
+    expect(again.heard(0) + JSON.stringify(again.seen[0].messages)).toContain('before \\\"Reader\\\"');
   });
 });

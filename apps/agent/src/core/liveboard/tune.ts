@@ -64,12 +64,13 @@ export interface RunTune {
   helpers?: PutHelper[];
   /** Absent: this run cannot hold at one. */
   gates?: RunStopPoint[];
-  /** Steps that cannot be undone which the person allowed with a stop point still shut, by their title. */
+  /** Steps that cannot be undone which the person allowed with a stop point still shut: the very same call, by its hash. */
   allowed?: string[];
   /** What it has cost so far, as last told. `about`: from an estimated price. */
   spend?: { usd: number; about?: true };
-  /** USD at which it asks next. */
+  /** USD at which it asks next, and the amount the person set that it comes from. */
   spendNext?: number;
+  spendSet?: number;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

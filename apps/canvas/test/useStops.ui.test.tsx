@@ -122,6 +122,17 @@ describe("stop points", () => {
     await press("Look back");
     expect(back).toBe(1);
   });
+  it("one whose card is not on this board can still be seen in the tray, and taken off", async () => {
+    await show(host({ ...NOW, gates: [{ from: "old", to: "gone", title: "Kafka", state: "shut" }] }));
+    expect($(".stop-point")).toBeNull();
+    await press(TRAY);
+    expect(root.querySelectorAll(".stop-row")).toHaveLength(3);
+    expect($(".stop-row")?.textContent).toBe("KafkaNot on this board. Take it off");
+    await press("Stop before Kafka, which is not on this board");
+    expect(asked).toEqual([{ task: "run_1", id: "b.1", gate: { from: "old", to: "gone", title: "Kafka", on: false } }]);
+    expect(view.line?.text).toBe("I won't stop before Kafka.");
+    expect(root.querySelectorAll(".stop-row")).toHaveLength(2);
+  });
   it("one that did not get through is not shown as set", async () => {
     answer = { taken: false };
     await show(host());
