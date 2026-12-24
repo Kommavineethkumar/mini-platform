@@ -3,7 +3,7 @@
 // itself (src/teamBook.ts), then Moldable's own page as each of them. Skipped without MINI_E2E_BINARY (tools/e2e/two-people.ts says how
 // to run it).
 import type { ChildProcess, spawn as Spawn } from "node:child_process";
-import type { Mini } from "@mini/sdk";
+import type { Mini, SharedItem } from "@mini/sdk";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { newSnippet, type SnippetKind } from "../src/core/notebook";
 import { openTeamBook, PAGES_ROOM, type TeamBook } from "../src/teamBook";
@@ -37,6 +37,11 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 /** Moldable's own page as this person, on its Notebook. Every page has its own copy of the app. */
 async function openPage(mini: Mini) {
+  // What Mini's own window hears of an item and passes on from a teammate: the test plays that part.
+  let named: SharedItem | null = null;
+  const openers = new Set<(key: string) => unknown>(), { show, onOpen } = mini.shared;
+  mini.shared.show = (item) => { named = item; show(item); };
+  mini.shared.onOpen = (fn) => { openers.add(fn); const off = onOpen(fn); return () => { openers.delete(fn); off(); }; };
   vi.resetModules();
   vi.doMock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini }));
   const [{ App }, { makeServices }, { h, render }] = await Promise.all([import("../src/ui/App"), import("../src/host"), import("preact")]);
@@ -50,7 +55,8 @@ async function openPage(mini: Mini) {
     await new Promise((r) => setTimeout(r, 0));
   };
   const page = {
-    root, find, press,
+    root, find, press, named: () => named,
+    link: (key: string) => { for (const fn of openers) fn(key); },
     says: (want: string, ms?: number) => until(`“${want}”`, () => root.textContent?.includes(want), ms).catch((e) => { throw new Error(`${e.message}\n${root.textContent}`); }),
     row: async (title: string) => { (await until(`the page ${title}`, () => [...root.querySelectorAll<HTMLElement>('.sf-pages [role="option"]')].find((o) => o.querySelector(".sf-opt-title")?.textContent === title))).click(); },
     /** An item of a menu; menus and dialogs are drawn at the end of the document. */
@@ -111,9 +117,9 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
 
     // Who is on the page, and where they write.
     ben.at(id, second);
-    await until("Ben in the script", () => asha.writer(id, second)?.name === "Ben" && vic.people(id).length === 1);
+    await until("Ben in the script", () => asha.writer(id, second)?.name === "Ben");
     ben.at(id);
-    await until("Ben out of it", () => !asha.writer(id, second) && asha.people(id).length === 1);
+    await until("Ben out of it", () => !asha.writer(id, second));
 
     // With the Portal away words wait and say so. Asha, away too, deletes the snippet Ben changes: whichever
     // of the two arrives first, his words stay.
@@ -149,6 +155,7 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
     await asha.type(0, "Ship on Friday");
     await asha.press("Add snippet"); await asha.item("Script");
     await until("the script", () => asha.snippets().length === 2);
+    expect(asha.named()).toBeNull();
     await asha.type(1, "40 + 2");
 
     // The dialog says what goes. Nothing went before the press, on opening the notebook or while she wrote.
@@ -162,7 +169,11 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
     expect(raw.entries().map((e) => Object.keys(e.value).sort().join()).sort()).toEqual(["by,title,v", "kind,made,source,v", "kind,made,source,v"]);
 
     // Ben is seen where he writes; what he runs is his alone, and nothing ran by itself.
-    await ben.row("Launch"); await ben.says("Shared by Asha.");
+    // It is named to Mini as soon as it is the team's, so Ben can come by a link to it.
+    const launch = await until("the page's name", () => asha.named());
+    expect(launch).toEqual({ key: raw.entries().find((e) => e.value.title)?.id.slice(2), title: "Launch" });
+    ben.link(launch.key); await ben.says("Shared by Asha.");
+    expect(ben.named()).toEqual(launch);
     await ben.type(1, "40 + 3");
     await asha.says("Ben is writing here");
     await until("Ben's change on Asha's page", () => asha.field(1)?.value === "40 + 3");
@@ -195,7 +206,9 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
     // Removed for everyone; Ben had it open and keeps a copy of his own.
     await asha.press("More", "article .sf-toolbar button"); await asha.item("Remove for everyone…"); await asha.inDialog("Remove for everyone");
     await ben.says("removed “Launch”");
+    await until("no name for it", () => !asha.named() && !ben.named());
     await until("an empty room", () => raw.entries().length === 0);
+    asha.link(launch.key); await asha.says("That page is no longer shared");
     await ben.press("Keep a copy");
     await until("Ben's copy", () => ben.root.querySelector('[role="listbox"][aria-label="Page list"]')?.textContent === "Launch");
     await ben.says("Nothing shared yet");

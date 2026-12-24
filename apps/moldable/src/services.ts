@@ -1,5 +1,6 @@
 // What the UI needs from its surroundings. `main.tsx` builds these from the Mini SDK; tests pass in-memory fakes.
 import type { Session } from "./core/session";
+import type { MiniShared } from "@mini/sdk";
 import type { FolderGate } from "./folderGate";
 import type { OpenPages } from "./openPages";
 import type { TeamBook } from "./teamBook";
@@ -79,6 +80,8 @@ export interface TeamAccess {
    * example among theirs, and a view it defines is not saved as a tool until they add it.
    */
   session(): Session;
+  /** Naming what is on show to Mini, for who has it open and its discussion (`mini.shared`). Absent where Mini has none of that. */
+  items?: Pick<MiniShared, "show" | "onOpen" | "onInfo" | "discuss"> & { /** Tells whether this view is on screen, now and when it changes. */ onActive(f: (on: boolean) => void): () => void };
 }
 
 /** Moldable's Labs switches (its own manifest settings), followed live. */

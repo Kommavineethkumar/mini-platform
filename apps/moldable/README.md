@@ -60,6 +60,9 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
   an id of its own, so neither writes over anyone; a delete is refused when a teammate changed the snippet just before it. While a
   word is being composed (an input method) a teammate's change waits, then joins. A person's own pages never leave the device;
   "Share a copy" puts a copy there after saying what goes. The page view is the same one, over a small `PageEdits`.
+- **Who is here, and talking about it, is Mini's.** The shared page on show is named to Mini (`mini.shared`, `src/ui/useShared.ts`), so
+  Mini says who else has it open, keeps its discussion (Discuss, on the page) and opens it from a teammate's link. A person's own page is
+  never named. The room itself says only which snippet someone is writing in.
 - **A teammate's script runs only on a press.** Shared pages run in a `Session` apart from the person's own: no variables from
   Play, no examples in the Examples tab, and a view one defines is saved as a tool only by "Add to my Tools". Results stay in this
   view and are never sent. A result says when its script has changed since. What comes from the room is checked, bounded and

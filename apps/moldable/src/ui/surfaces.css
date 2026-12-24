@@ -47,9 +47,6 @@
 .sf-page > .sf-toolbar > .sf-grow { min-width: min(100%, 16ch); }
 .sf-page-title { margin: 0; min-height: var(--hit); align-content: center; font-size: var(--fs-title); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .sf-page-about { margin: 0; padding: var(--sp-2) var(--sp-3) 0; overflow-wrap: anywhere; }
-.sf-people { display: inline-flex; align-items: center; min-height: var(--hit); }
-.sf-people-all { list-style: none; margin: 0; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.sf-people-all li { padding: var(--sp-05) 0; }
 .sf-made { list-style: none; margin: 0; padding: var(--sp-2) var(--sp-3) 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .sf-made li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
 /* A teammate is writing in this snippet: their colour and shape, and their name in words. It sits on the edge, so nothing moves. */
