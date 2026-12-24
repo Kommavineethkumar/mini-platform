@@ -10,6 +10,7 @@ import { isKnown, type ShapeId } from "./model";
 import { cardOf } from "./cards";
 import type { Layout } from "./spatial";
 import type { OrderSide } from "./stacking";
+import { SIZE_KEYS } from "./textSize";
 import { tidyActionFor, type SnapKeys, type TidyAction } from "./Tidy";
 import type { Input, Mode, Tool } from "./tools";
 
@@ -30,6 +31,8 @@ export interface KeyActs {
   duplicateSelection(): void;
   /** Mod+G puts a new frame round the selection. */
   frame?(): void;
+  /** > and < draw the words of the selection one size larger or smaller; false when nothing selected has words. */
+  textStep?(by: 1 | -1): boolean;
   /** Borrow a look (Labs): copy the selection's look or paste the copied one; false when the switch is off. */
   borrowKey?(what: "copy" | "paste"): boolean;
   /** Cursor chat (Labs): open the bubble beside the pointer; false when the switch is off. */
@@ -152,6 +155,8 @@ export function useBoardKeys(host: KeyHost): void {
       if (onStage && !mod && !e.altKey && !e.shiftKey && (e.key === "PageDown" || e.key === "PageUp") && a.walk) { e.preventDefault(); a.walk(e.key === "PageDown" ? 1 : -1); return; }
       // Dot vote (Labs): before the mind map's keys, since a press on a node gives it a dot too.
       if (e.key === "." && !mod && !e.altKey && !e.isComposing && a.voteKey?.(e.repeat)) { e.preventDefault(); return; }
+      // Larger or smaller words, before the mind map's keys, which would type the sign into the node.
+      if ((e.key === SIZE_KEYS.larger || e.key === SIZE_KEYS.smaller) && !mod && !e.altKey && !e.isComposing && selRef.current.length && !roomRef.current?.readOnly && a.textStep?.(e.key === SIZE_KEYS.larger ? 1 : -1)) { e.preventDefault(); return; }
       // A selected mind map node has keys of its own (mindmap.tsx); any other selection keeps the ones below.
       if (a.mindKey(e)) return;
       if (mod && k === "a") { e.preventDefault(); a.setSelection(selectable(store.current)); return; }
@@ -251,7 +256,7 @@ export function useLineUpKey(onKey: () => void, accepts: (target: HTMLElement | 
   }, []);
 }
 
-/** Find on the board (Labs): Mod+F, by its physical key, opens the find bar (or, while it is open, puts the focus back in its field). */
+/** Find on the board: Mod+F, by its physical key, opens the find bar (or, while it is open, puts the focus back in its field). */
 export function useFindKey(onKey: () => void, accepts: (target: HTMLElement | null) => boolean): void {
   const live = useRef({ onKey, accepts });
   live.current = { onKey, accepts };

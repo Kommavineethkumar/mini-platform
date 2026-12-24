@@ -1,16 +1,18 @@
 // Kin (labs.kin, kinLinks.ts): with the lab on, a web link in a note that has a sidebar row opens in Mini's Browser naming
-// that row, so the tab reads "Opened from" the note. Any other link, or the lab off, opens as a plain link, as before.
+// that row, so the tab reads "Opened from" the note. Any other link, or the lab off, opens as a plain link, as before,
+// but for a link to a moment of a video, which goes back to the Browser it came from.
 import { useCallback } from "preact/hooks";
-import { isWebLink, kinLab, kinRowOf, openFromNote, webLinkAt } from "../kinLinks";
+import { isMoment, isWebLink, kinLab, kinRowOf, openFromNote, webLinkAt } from "../kinLinks";
+import { openSource } from "../sources/open";
 import type { NotesRefs } from "../ui/types";
 
 export function useKin({ selRef, notesRef }: Pick<NotesRefs, "selRef" | "notesRef">, keepsSpots: () => boolean) {
   const openWebLink = useCallback((url: string): boolean => {
-    if (!kinLab.on || !isWebLink(url) || !keepsSpots()) return false;
     const s = selRef.current;
-    const row = s.kind === "note" ? kinRowOf(s.id, notesRef.current ?? []) : undefined;
-    if (!row) return false;
-    void openFromNote(url, row);
+    const row = kinLab.on && isWebLink(url) && keepsSpots() && s.kind === "note" ? kinRowOf(s.id, notesRef.current ?? []) : undefined;
+    if (row) { void openFromNote(url, row); return true; }
+    if (!isMoment(url)) return false;
+    void openSource({ kind: "page", url });
     return true;
   }, []);
   // The same in the write view, on the person's own Cmd- or Ctrl-click: the web link under the caret opens as the preview's
