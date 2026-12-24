@@ -4,6 +4,7 @@ import { CLOSED_CAP, closedEntry, closedGroups, closedIds, closedToday, isTabId,
 import { KIN_RECLOSE_ACTION } from "./core/sidebar";
 import { findTab, groupTail, tabName, type TabAction } from "./core/tabs";
 import { uniqueGroupName } from "./core/groupName";
+import { knownTitle } from "./core/knownTitle";
 import { cleanZoom } from "./core/siteZoom";
 import type { OpenedBy } from "./core/kinOpened";
 import { KV, type Tab } from "./core/types";
@@ -15,7 +16,7 @@ import { startCloseTimer } from "./closeTiming";
 import { canPlace } from "./core/ownership";
 import { canCloseDuplicates, duplicatesToClose, type DuplicatePick } from "./core/sameTabs";
 import { closePage, hidePageNow, navigate, owners, preconnectUrl, restoreScrollOnLoad, scrollOf, sleepTab } from "./pages";
-import { dispatch, homeUrl, refreshTabs, tabs, uid } from "./state";
+import { allHistory, bookmarks, dispatch, homeUrl, refreshTabs, tabs, uid } from "./state";
 import { pickClosedWindow } from "./core/windows";
 import { dropWindowRecords, listWindowRecords, putWindowRecordBack, takeWindowRecord } from "./windowMemory";
 import { storedOwners } from "./handoffClaim";
@@ -24,6 +25,8 @@ import { useEffect } from "preact/hooks";
 import { profileField } from "./core/identity";
 import { OPEN_ALL_CAP, bookmarkUrlKey } from "./core/bookmarks";
 import { newTabIdentity } from "./profileState";
+
+const titleKnownFor = (url: string, profile: string | undefined) => knownTitle(url, { history: allHistory.peek(), bookmarks: bookmarks.peek(), profile });
 
 /**
  * Open a tab. `profile` is the project profile (`project-<key>`); without one a tab opens in the profile the person chose for
@@ -37,7 +40,9 @@ export async function openTab(url: string, opts: { private?: boolean; after?: st
     : opts.profile !== undefined ? opts.profile ?? undefined
     : beside && !beside.private && !beside.agent ? beside.profile
     : profileField(newTabIdentity.value);
-  const actions: TabAction[] = [{ type: "open", id, url, private: !!opts.private, after: opts.after, group: opts.group, activate: opts.activate ?? true, now: Date.now(), parentId: opts.parentId, ...(profile ? { profile } : {}), ...(opts.openedBy ? { openedBy: opts.openedBy } : {}) }];
+  // Behind the tab in front, the page is not loaded until it is shown: its row takes the title this computer already knows.
+  const title = !opts.private && opts.activate === false ? titleKnownFor(url, profile) : "";
+  const actions: TabAction[] = [{ type: "open", id, url, ...(title ? { title } : {}), private: !!opts.private, after: opts.after, group: opts.group, activate: opts.activate ?? true, now: Date.now(), parentId: opts.parentId, ...(profile ? { profile } : {}), ...(opts.openedBy ? { openedBy: opts.openedBy } : {}) }];
   // Private tabs don't use remembered site zoom. Seed the duplicate before its page opens, without updating the site preference.
   if (opts.private && typeof opts.privateZoom === "number" && Number.isFinite(opts.privateZoom)) {
     actions.push({ type: "update", id, patch: { zoom: cleanZoom(opts.privateZoom) } });
@@ -398,7 +403,7 @@ export async function openFolderAsGroup(opts: { name: string; urls: readonly str
   const groupId = uid("g");
   const name = uniqueGroupName(tabName(opts.name), tabs.peek().groups.map((g) => g.name));
   const now = Date.now();
-  const items = urls.map((url) => ({ id: uid("t"), url, group: groupId, sleeping: true, now, ...(profile ? { profile } : {}) }));
+  const items = urls.map((url) => ({ id: uid("t"), url, title: titleKnownFor(url, profile), group: groupId, sleeping: true, now, ...(profile ? { profile } : {}) }));
   await dispatch({ type: "createGroup", id: groupId, name }, { type: "openMany", items, activateLast: false });
   const wanted = new Set(items.map((i) => i.id));
   return { opened: tabs.value.tabs.filter((t) => wanted.has(t.id) && t.group === groupId).length, name };

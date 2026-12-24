@@ -367,7 +367,7 @@ describe("the actions while the records are shared (docs/design/builder-team-dat
   const shared = (over: Record<string, unknown> = {}) => fakeMini({
     "tb:leads:A": { id: "A", company: "Private", createdAt: 1, updatedAt: 1 },
     "team/v1/in-use": { at: "collab/v1/t/w:a/o/ws/k3y9.t-" },
-    "collab/v1/t/w:a/o/ws/k3y9.t-leads/e/S": { value: { company: "Shared", stage: "Won", contact: "P", createdAt: 5 }, seq: 2, at: 9, by: "kim" },
+    "collab/v1/t/w:a/o/ws/k3y9.t-leads/e/S": { value: { company: "Shared", stage: "Won", contact: "P", createdAt: 5, addedBy: "Kim", addedById: "u1" }, seq: 2, at: 9, by: "kim" },
     "collab/v1/t/w:a/o/ws/k3y9.t-leads/e/T": { tomb: true, seq: 3, at: 9, by: "kim" },
     "collab/v1/t/w:a/o/ws/k3y9.t-contacts/e/P": { value: { name: "Priya", createdAt: 5 }, seq: 1, at: 9, by: "kim" },
     ...over,
@@ -375,7 +375,8 @@ describe("the actions while the records are shared (docs/design/builder-team-dat
   it("a look-up answers from the shared copy, never from the private records, and says how fresh it is", async () => {
     const run = worker(shared());
     const all = await run("leads.list");
-    expect(all.items).toMatchObject([{ id: "S", company: "Shared", stage: "Won", contactName: "Priya" }]);
+    expect(all.items).toMatchObject([{ id: "S", company: "Shared", stage: "Won", contactName: "Priya", addedBy: "Kim" }]);
+    expect(all.items[0]).not.toHaveProperty("addedById");
     expect(all.total).toBe(1);
     expect(all.note).toMatch(/shared with the workspace.*last time Pipeline was open/);
     expect((await run("leads.list", { id: "S" })).note).toBe(all.note);
@@ -384,7 +385,7 @@ describe("the actions while the records are shared (docs/design/builder-team-dat
   it("a change is refused in words, and touches nothing", async () => {
     const mini = shared(), run = worker(mini), before = JSON.stringify([...mini.kv]);
     for (const [name, input] of [["leads.add", { company: "X" }], ["leads.update", { id: "S", company: "X" }], ["leads.remove", { id: "S" }]] as const)
-      await expect(run(name, input)).rejects.toThrow("These leads are shared with the workspace. Open Pipeline to change them.");
+      await expect(run(name, input)).rejects.toThrow(/^These leads are shared with the workspace\. Change them in Pipeline, or with com\.acme\.pipeline\.leads\.(change|remove)-shared\.v1\.$/);
     expect(JSON.stringify([...mini.kv])).toBe(before);
   });
 

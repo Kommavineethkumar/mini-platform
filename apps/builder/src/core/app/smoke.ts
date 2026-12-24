@@ -908,6 +908,7 @@ function smokeInFrame(
       await observe();
     }
     await wait(cfg.stepMs);
+    await (win as { __mbRunTools?: () => Promise<void> }).__mbRunTools?.();
     // The app's scheduled jobs (jobs.ts), each once, with what the app holds by now.
     await (win as { __mbRunJobs?: () => Promise<void> }).__mbRunJobs?.();
     await mb.flush();

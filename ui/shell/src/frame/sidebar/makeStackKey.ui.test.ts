@@ -23,7 +23,7 @@ let root: HTMLElement;
 const keyText = (chord: string) => formatChord(chord, shortcutOs);
 const menuFor = (e: SbEntry) => {
   act(() => render(h(EntryMenu, { m: { x: 0, y: 0, e } as never, onClose: () => {}, onSnooze: () => {} }), root));
-  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Make a stack"));
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Make a group"));
 };
 
 beforeEach(() => {

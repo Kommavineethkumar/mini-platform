@@ -22,7 +22,7 @@ function sources(dir: string, out: string[] = []): string[] {
 describe("part registry", () => {
   it("words the sidebar layout row with the current layout names", () => {
     const sub = allPartSettings().find((s) => s.setting.row === "sidebar-layout")?.setting.sub;
-    expect(sub).toBe("Classic, Rooms, Browser, Day, Stacks, To do or Sites.");
+    expect(sub).toBe("Classic, Rooms, Browser, Day, Groups, To do or Sites.");
   });
 
   it("names a few rows for every part", () => {
