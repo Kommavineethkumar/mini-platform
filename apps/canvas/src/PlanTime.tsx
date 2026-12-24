@@ -229,7 +229,7 @@ export function usePlanTime(host: PlanTimeHost): PlanTime {
     const s = doc.get(only), b = host.bounds(only), r = host.stage.current?.getBoundingClientRect(), { vp } = host;
     const edge = (x: number, y: number) => ({ x: (r?.left ?? 0) + (x - vp.x) * vp.zoom, y: (r?.top ?? 0) + (y - vp.y) * vp.zoom });
     const from = b && edge(b.x, b.y), to = b && edge(b.x + b.w, b.y + b.h);
-    const at = from && to && r ? panelAt({ left: from.x, top: from.y, right: to.x, bottom: to.y }, r, { w: window.innerWidth, h: window.innerHeight }) : { x: 8, y: 8 };
+    const at = from && to && r ? panelAt({ left: from.x, top: from.y, right: to.x, bottom: to.y }, r, { w: window.innerWidth, h: window.innerHeight }, !!everyone) : { x: 8, y: 8 };
     setNotice(null);
     setAsking({ here, shape: only, task, title: titleOf(only), from: (s && s.kind in KIND_NAME ? KIND_NAME[s.kind as keyof typeof KIND_NAME] : "shape").toLowerCase(), at });
   };

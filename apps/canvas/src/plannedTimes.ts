@@ -67,22 +67,23 @@ interface Box { left: number; top: number; right: number; bottom: number }
  * The panel's own size with four times in it, and the gap that keeps it clear of the shape's resize handles. Above the shape it is
  * closer, so that it lies over the whole of the colour row there and not over a part of it.
  */
-const PANEL = { w: 288, h: 228 }, GAP = 12, GAP_ABOVE = 6, EDGE = 8;
+const PANEL = { w: 288, h: 228 }, MORE_ROW = 50, GAP = 12, GAP_ABOVE = 6, EDGE = 8;
 /**
  * Where "Plan time" opens for a shape, in the window: under it, else beside it, else above it, so that the shape it is for stays in
- * sight. `stage` is the board's part of the window. The panel itself keeps inside the window where none of the four has room.
+ * sight. `more`: the panel has its row for an event for everyone. `stage` is the board's part of the window. The panel itself keeps inside the window where none of the four has room.
  */
-export function panelAt(shape: Box, stage: Box, win: { w: number; h: number }): { x: number; y: number } {
+export function panelAt(shape: Box, stage: Box, win: { w: number; h: number }, more = false): { x: number; y: number } {
+  const tall = PANEL.h + (more ? MORE_ROW : 0);
   const within = (n: number, low: number, high: number) => Math.max(low, Math.min(n, Math.max(low, high)));
   // Of a shape that reaches out of view, the part that is seen.
   const left = within(shape.left, stage.left, stage.right), right = within(shape.right, stage.left, stage.right);
   const top = within(shape.top, stage.top, stage.bottom), bottom = within(shape.bottom, stage.top, stage.bottom);
-  const x = within(left, EDGE, win.w - PANEL.w - EDGE), y = within(top, stage.top + EDGE, win.h - PANEL.h - EDGE);
-  if (bottom + GAP + PANEL.h + EDGE <= win.h) return { x, y: bottom + GAP };
+  const x = within(left, EDGE, win.w - PANEL.w - EDGE), y = within(top, stage.top + EDGE, win.h - tall - EDGE);
+  if (bottom + GAP + tall + EDGE <= win.h) return { x, y: bottom + GAP };
   if (right + GAP + PANEL.w + EDGE <= win.w) return { x: right + GAP, y };
   if (left - GAP - PANEL.w >= EDGE) return { x: left - GAP - PANEL.w, y };
-  if (top - GAP_ABOVE - PANEL.h >= EDGE) return { x, y: top - GAP_ABOVE - PANEL.h };
-  return { x, y: win.h - PANEL.h - EDGE };
+  if (top - GAP_ABOVE - tall >= EDGE) return { x, y: top - GAP_ABOVE - tall };
+  return { x, y: win.h - tall - EDGE };
 }
 
 // ------------------------------------------------------------------ marks that would meet
