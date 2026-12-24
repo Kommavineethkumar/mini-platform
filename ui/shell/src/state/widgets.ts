@@ -14,6 +14,7 @@ import { activeWorkspaceId, apps, appById, boot, contexts, eventTaps, openView, 
 import {
   addSidebarWidget, addTopbarWidget, instanceKey, moveSidebarWidget, parseSidebarWidgets, parseTopbarWidgets, removeSidebarWidget, serializeSidebarWidgets, setSidebarWidgetStyle,
   SIDEBAR_WIDGETS_KEY, SIDEBAR_WIDGETS_MAX, TOPBAR_WIDGETS_KEY, TOPBAR_WIDGETS_MAX, teamLayoutRef, type GalleryWidget, type SidebarWidget, type Target,
+  TRAY,
 } from "./widgetsModel";
 import { unfold, WIDGETS_FOLD } from "./sidebar";
 import { visibleInterval } from "./visibleInterval";
@@ -291,9 +292,9 @@ export async function placeWidget(r: PlaceRequest): Promise<string> {
   if (!r.widget.placements.includes(need)) throw new Error(`${r.widget.title} cannot be placed in the ${need === "dashboard" ? "Dashboard" : PLACEMENT_LABEL[need].toLowerCase()}.`);
   if (r.target === "menubar") {
     const ref = { app: r.widget.appId, widget: r.widget.widget };
-    if (!hasMenubarWidget(menubarChoices.value, ref) && menubarWidgetsFull(menubarChoices.value)) throw new Error(`The menu bar holds at most ${GLANCE_WIDGETS_MAX} widgets.`);
+    if (!hasMenubarWidget(menubarChoices.value, ref) && menubarWidgetsFull(menubarChoices.value)) throw new Error(`The ${TRAY} holds at most ${GLANCE_WIDGETS_MAX} widgets.`);
     await saveMenubar(addMenubarWidget(menubarPrefs.value, ref));
-    return `${r.widget.title} added to the menu bar`;
+    return `${r.widget.title} added to the ${TRAY}`;
   }
   if (r.target === "topbar") {
     if (topbarFull.value) throw new Error(`The top bar holds at most ${TOPBAR_WIDGETS_MAX} widgets.`);

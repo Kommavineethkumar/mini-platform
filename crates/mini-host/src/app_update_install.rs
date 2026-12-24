@@ -34,7 +34,9 @@ pub fn this_install() -> &'static Kind {
     KIND.get_or_init(|| {
         let real = |p: PathBuf| p.canonicalize().ok();
         let Some(exe) = std::env::current_exe().ok().and_then(real) else { return Kind::Manual(swap::Manual::NotARelease) };
-        let env = swap::AppImageEnv { appimage: std::env::var_os("APPIMAGE").map(PathBuf::from).and_then(real), appdir: std::env::var_os("APPDIR").map(PathBuf::from).and_then(real) };
+        // `main` took these out of the environment (nothing Mini starts should inherit them) and kept them.
+        let image = crate::linux_desktop::appimage();
+        let env = swap::AppImageEnv { appimage: image.and_then(|a| real(a.file.clone())), appdir: image.and_then(|a| real(a.mounted.clone())) };
         swap::detect(std::env::consts::OS, &exe, &env, &swap::dir_writable)
     })
 }

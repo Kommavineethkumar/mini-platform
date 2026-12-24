@@ -68,6 +68,49 @@ pub fn filter_for(accept: &[String]) -> Filter {
     f
 }
 
+/// The dialog's title.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn title(multiple: bool) -> &'static str {
+    if multiple {
+        "Choose files"
+    } else {
+        "Choose a file"
+    }
+}
+
+/// A filter for kinds of file that have no name people know.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const SOME_FILES: &str = "Supported files";
+
+/// What the filter for an `accept` list is called: "Images", "PDF files", "Images, PDF files".
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn filter_name(accept: &[String]) -> String {
+    let mut names: Vec<String> = Vec::new();
+    for a in accept {
+        // One entry at a time: what it brings to the filter is what it is named by.
+        let one = filter_for(std::slice::from_ref(a));
+        let group = ["image/*", "video/*", "audio/*"].into_iter().zip(["Images", "Videos", "Audio"]).find(|(kind, _)| {
+            one.mime.iter().any(|m| m.starts_with(&kind[..kind.len() - 1])) || (one.mime.is_empty() && one.extensions.iter().any(|e| extensions_of_mime(kind).contains(&e.as_str())))
+        });
+        let name = match group {
+            Some((_, name)) => name.to_string(),
+            None if one.mime.iter().any(|m| m == "text/*" || m == "text/plain") || one.extensions == ["txt"] => "Text files".into(),
+            None => match one.extensions.first() {
+                Some(e) => format!("{} files", if e == "html" || e == "htm" { "HTML".into() } else { e.to_ascii_uppercase() }),
+                None if one.is_empty() => continue,
+                None => return SOME_FILES.into(),
+            },
+        };
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    match names.len() {
+        1..=3 => names.join(", "),
+        _ => SOME_FILES.into(),
+    }
+}
+
 /// Called once with the chosen paths (empty when the person cancelled).
 pub type Done = Box<dyn FnOnce(Vec<PathBuf>) + 'static>;
 
@@ -76,39 +119,110 @@ pub type Done = Box<dyn FnOnce(Vec<PathBuf>) + 'static>;
 #[cfg(target_os = "linux")]
 pub fn pick(window: &tao::window::Window, multiple: bool, accept: &[String], done: Done) {
     use gtk::prelude::*;
-    use std::cell::RefCell;
-    use std::rc::Rc;
     use tao::platform::unix::WindowExtUnix as _;
     let parent: &gtk::Window = window.gtk_window().upcast_ref();
-    let chooser = gtk::FileChooserNative::new(Some("Choose a file"), Some(parent), gtk::FileChooserAction::Open, Some("Open"), Some("Cancel"));
+    let filter = filter_for(accept);
+    let filter = (!filter.is_empty()).then(|| gtk_filter(&filter, &filter_name(accept)));
+    pick_gtk(Some(parent), multiple, filter, done);
+}
+
+#[cfg(target_os = "linux")]
+fn gtk_filter(f: &Filter, name: &str) -> gtk::FileFilter {
+    let filter = gtk::FileFilter::new();
+    filter.set_name(Some(name));
+    // KDE's dialog knows no `image/*` and shows a filter with one as an empty line; the names say the same.
+    let names_only = crate::linux_display::portal_dialogs() && !f.extensions.is_empty();
+    for m in f.mime.iter().filter(|_| !names_only) {
+        filter.add_mime_type(m);
+    }
+    for e in &f.extensions {
+        filter.add_pattern(&format!("*.{e}"));
+        filter.add_pattern(&format!("*.{}", e.to_ascii_uppercase()));
+    }
+    filter
+}
+
+/// The filter for a page WebKit draws: ours when the page's list says something, else what WebKit made of it (extensions
+/// it keeps to itself), under a name, since a filter without one is an empty line in the dialog.
+#[cfg(target_os = "linux")]
+pub fn page_filter(accept: &[String], webkit: Option<gtk::FileFilter>) -> Option<gtk::FileFilter> {
+    let own = filter_for(accept);
+    if webkit.is_none() || accept.is_empty() || own.is_empty() {
+        if let Some(f) = &webkit {
+            f.set_name(Some(SOME_FILES));
+        }
+        return webkit;
+    }
+    Some(gtk_filter(&own, &filter_name(accept)))
+}
+
+#[cfg(target_os = "linux")]
+thread_local! {
+    /// Where the person last picked something, for as long as Mini runs. GTK would open "Recent" each time.
+    static LAST_FOLDER: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The desktop's open dialog over `parent`, starting where the person last picked something. With `filter` it also offers
+/// all files. On KDE this is KDE's own dialog, through the portal ([`crate::linux_display::wants_portal_dialogs`]).
+#[cfg(target_os = "linux")]
+pub fn pick_gtk(parent: Option<&gtk::Window>, multiple: bool, filter: Option<gtk::FileFilter>, done: Done) {
+    use gtk::prelude::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let chooser = gtk::FileChooserNative::new(Some(title(multiple)), parent, gtk::FileChooserAction::Open, Some("Open"), Some("Cancel"));
+    chooser.set_modal(true);
     chooser.set_select_multiple(multiple);
-    let f = filter_for(accept);
-    if !f.is_empty() {
-        let filter = gtk::FileFilter::new();
-        filter.set_name(Some("Allowed files"));
-        for m in &f.mime {
-            filter.add_mime_type(m);
-        }
-        for e in &f.extensions {
-            filter.add_pattern(&format!("*.{e}"));
-            filter.add_pattern(&format!("*.{}", e.to_ascii_uppercase()));
-        }
-        chooser.add_filter(filter);
+    if let Some(filter) = filter {
+        chooser.add_filter(filter.clone());
         let all = gtk::FileFilter::new();
         all.set_name(Some("All files"));
         all.add_pattern("*");
         chooser.add_filter(all);
+        // GTK's dialog starts with the first by itself; the portal is only told when it is set.
+        chooser.set_filter(&filter);
     }
+    if let Some(dir) = LAST_FOLDER.with(|l| l.borrow().clone()).filter(|d| d.is_dir()) {
+        chooser.set_current_folder(dir);
+    }
+    show_previews(&chooser);
     let keep: Rc<RefCell<Option<gtk::FileChooserNative>>> = Rc::new(RefCell::new(Some(chooser.clone())));
     let done = RefCell::new(Some(done));
     chooser.connect_response(move |c, response| {
         let paths: Vec<PathBuf> = if response == gtk::ResponseType::Accept { c.filenames() } else { Vec::new() };
+        if let Some(dir) = paths.first().and_then(|p| p.parent()) {
+            LAST_FOLDER.with(|l| *l.borrow_mut() = Some(dir.to_path_buf()));
+        }
         if let Some(d) = done.borrow_mut().take() {
             d(paths);
         }
         keep.borrow_mut().take();
     });
     chooser.show();
+}
+
+/// The picture under the pointer at the side of the dialog, as other GTK apps show it. The desktop's own dialog (KDE) has
+/// previews of its own and ignores this one.
+#[cfg(target_os = "linux")]
+fn show_previews(chooser: &gtk::FileChooserNative) {
+    use gtk::prelude::*;
+    const SIDE: i32 = 220;
+    /// Reading a larger picture would hold the dialog up.
+    const MAX_BYTES: u64 = 24 * 1024 * 1024;
+    let image = gtk::Image::new();
+    image.set_margin_end(12);
+    image.set_margin_start(6);
+    chooser.set_preview_widget(&image);
+    chooser.set_preview_widget_active(false);
+    chooser.connect_update_preview(move |c| {
+        let picture = c.preview_filename().filter(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() <= MAX_BYTES)).and_then(|p| {
+            // Only what is a picture by its header is decoded.
+            gtk::gdk_pixbuf::Pixbuf::file_info(&p)?;
+            gtk::gdk_pixbuf::Pixbuf::from_file_at_size(&p, SIDE, SIDE).ok()
+        });
+        let picture = picture.map(|p| p.apply_embedded_orientation().unwrap_or(p));
+        image.set_from_pixbuf(picture.as_ref());
+        c.set_preview_widget_active(picture.is_some());
+    });
 }
 
 // ------------------------------------------------------------------------------------------------ macOS
@@ -246,6 +360,19 @@ mod tests {
 
     fn l(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn a_filter_says_what_it_shows() {
+        let name = |list: &[&str]| filter_name(&list.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(name(&["image/*"]), "Images");
+        assert_eq!(name(&["image/png", ".jpg", "image/webp"]), "Images");
+        assert_eq!(name(&["application/pdf"]), "PDF files");
+        assert_eq!(name(&[".pdf", "image/*"]), "PDF files, Images");
+        assert_eq!(name(&[".txt"]), "Text files");
+        assert_eq!(name(&["application/x-unheard-of"]), "Supported files");
+        assert_eq!(name(&[".a", ".b", ".c", ".d"]), "Supported files", "a long list says nothing");
+        assert_eq!((title(false), title(true)), ("Choose a file", "Choose files"));
     }
 
     #[test]

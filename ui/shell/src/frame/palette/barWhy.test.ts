@@ -1,4 +1,5 @@
 // "The bar knows the pane": why a row sits where it does (command.html#bar, "Verb ranking must stay explainable").
+import { enterWord } from "@mini/kit";
 import { describe, expect, it } from "vitest";
 import type { PaletteItem } from "../../state/rank";
 import { OWN_GROUP_KEY } from "./bar";
@@ -88,7 +89,7 @@ describe("whyHere", () => {
 
   it("while typing, gives the title rule first, then the words, then use, and never more than WHY_MAX", () => {
     const page: PaletteItem = { id: "page:settings", kind: "view", title: "Settings" };
-    expect(whyHere(page, { query: "settings", first: true, usage: 4 })).toEqual(["What you typed spells its name, so it leads and Return opens it.", 'Its name is "settings".', "Your use on this device lifts it a little among close matches."]);
+    expect(whyHere(page, { query: "settings", first: true, usage: 4 })).toEqual([`What you typed spells its name, so it leads and ${enterWord()} opens it.`, 'Its name is "settings".', "Your use on this device lifts it a little among close matches."]);
     expect(whyHere(page, { query: "settings", first: false })).toEqual(['Its name is "settings".']);
     const many = whyHere(action("Move the note to the archive folder"), { query: "move note archive folder", usage: 9 });
     expect(many).toHaveLength(WHY_MAX);
