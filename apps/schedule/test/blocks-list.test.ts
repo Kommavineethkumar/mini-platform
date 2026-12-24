@@ -16,7 +16,7 @@ const TEAM = `collab/v1/t/${collabScopeKey("workspace", { account: "acc", orgId:
 const team = { account: "acc", org: "org", workspace: "ws1" };
 const app = (appId: string): Actor => ({ kind: "app", appId }) as Actor;
 
-async function run(kv: Record<string, unknown>, o: { input?: unknown; actor?: Actor; task?: string; context?: object } = {}) {
+async function run(kv: Record<string, unknown>, o: { input?: unknown; actor?: Actor; task?: string; context?: object; settings?: object } = {}) {
   let reads = 0;
   const cap = async (c: string, op: string, args: Record<string, unknown>) => {
     if (c !== "storage.kv") return {};
@@ -24,7 +24,7 @@ async function run(kv: Record<string, unknown>, o: { input?: unknown; actor?: Ac
     if (op === "getMany") return { values: Object.fromEntries((args.keys as string[]).filter((k) => Object.hasOwn(kv, k)).map((k) => [k, kv[k]])) };
     return op === "list" ? { keys: Object.keys(kv).filter((k) => k.startsWith(String(args.prefix))) } : { value: kv[String(args.key)] };
   };
-  const ctx = { actor: o.actor ?? app("dev.mini.focus"), ...(o.task ? { task: o.task } : {}), context: o.context ?? team, settings: {}, cap, invoke: async () => undefined, log: () => {} } as never;
+  const ctx = { actor: o.actor ?? app("dev.mini.focus"), ...(o.task ? { task: o.task } : {}), context: o.context ?? team, settings: o.settings ?? {}, cap, invoke: async () => undefined, log: () => {} } as never;
   const worker = (await import("../src/worker")).default;
   const real = Date.now;
   Date.now = () => NOW;
@@ -65,8 +65,8 @@ describe("the person's time blocks", () => {
     expect(out?.blocks.map((b) => b.id)).toEqual(["p1", "task", "held"]);
   });
 
-  it("answer the Board, Check-ins, Focus and the person", async () => {
-    for (const actor of [app("dev.mini.focus"), app("dev.mini.teamboard"), app("dev.mini.checkin"), { kind: "user" } as Actor]) expect((await run(kv, { actor })).out?.blocks).toHaveLength(2);
+  it("answer the Board, Check-ins, the Dashboard, Focus and the person", async () => {
+    for (const actor of [app("dev.mini.focus"), app("dev.mini.teamboard"), app("dev.mini.checkin"), app("dev.mini.dashboard"), { kind: "user" } as Actor]) expect((await run(kv, { actor })).out?.blocks).toHaveLength(2);
   });
 
   it("refuse every other app, agents, agent runs, outside callers and the system, before anything is read", async () => {
@@ -78,7 +78,7 @@ describe("the person's time blocks", () => {
     for (const o of others) {
       const r = await run(kv, o);
       expect(r.error?.code, JSON.stringify(o)).toBe("forbidden");
-      expect(r.error?.message).toBe("Your time blocks are read only by Focus, the Board and Check-ins.");
+      expect(r.error?.message).toBe("Your time blocks are read only by Focus, the Board, Check-ins and the Dashboard.");
       expect(r.reads).toBe(0);
     }
   });
@@ -110,6 +110,17 @@ describe("the person's time blocks", () => {
     for (const actor of [app("dev.mini.focus"), { kind: "user" } as Actor]) expect((await run(quick, { actor })).out?.blocks).toEqual([block]);
     for (const actor of [app("dev.mini.teamboard"), app("dev.mini.checkin")]) expect((await run(quick, { actor })).out?.blocks).toEqual([]);
     expect((await run(quick, { actor: { kind: "agent", agentId: "a1" } as unknown as Actor })).error?.code).toBe("forbidden");
+  });
+
+  it("say to the Dashboard and the person that Fit my tasks is on, with the lengths given there, and to nobody else", async () => {
+    const with_ = { ...kv, "schedule:fitLengths": { t1: 90, t9: 30, "bad id": 30, t2: "long" } }, settings = { labsFitTasks: true };
+    const fit = { lengths: [{ task: "t1", minutes: 90 }, { task: "t9", minutes: 30 }] };
+    for (const actor of [app("dev.mini.dashboard"), { kind: "user" } as Actor]) {
+      expect((await run(with_, { actor, settings })).out?.fit).toEqual(fit);
+      expect((await run(with_, { actor })).out).not.toHaveProperty("fit");
+      expect((await run(kv, { actor, settings })).out?.fit).toEqual({ lengths: [] });
+    }
+    for (const id of ["dev.mini.focus", "dev.mini.teamboard", "dev.mini.checkin"]) expect((await run(with_, { actor: app(id), settings })).out).not.toHaveProperty("fit");
   });
 
   it("a block that repeats for a task is there each day, with its task", async () => {

@@ -872,6 +872,9 @@ body { overscroll-behavior: none; }
 .first-run[data-goals] .first-run-choices { width: min(100%, 460px); gap: 0; margin-top: var(--sp-4); border-top: 1px solid var(--hair); } /* style-ok: a readable measure */
 .first-run[data-goals] .first-run-choices > li { border-bottom: 1px solid var(--hair); }
 .first-run[data-goals] .first-run-btn { align-items: center; padding-block: var(--sp-2); }
+.first-run-more { display: flex; flex-direction: column; gap: var(--sp-4); width: min(100%, 460px); margin-top: var(--sp-2); } /* style-ok: the same measure as the list above */
+.first-run-more h3 { margin: 0; text-align: start; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--muted); }
+.first-run[data-goals] .first-run-more .first-run-choices { width: 100%; margin-top: var(--sp-1); }
 .first-run-icon { flex: none; display: flex; justify-content: center; width: var(--sp-6); color: var(--muted); }
 .first-run-name > b { display: block; font-weight: var(--fw-semibold); }
 .first-run-name > small { display: block; font-size: var(--fs-body); color: var(--muted); }
