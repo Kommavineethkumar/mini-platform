@@ -174,7 +174,10 @@ impl T {
     }
     async fn events(&self) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
         let url = format!("ws://{}/api/v1/events?token={}", self.host.addr, self.shell);
-        tokio_tungstenite::connect_async(url).await.unwrap().0
+        let mut ws = tokio_tungstenite::connect_async(url).await.unwrap().0;
+        // The host says hello once it has subscribed this stream: what happens after it is not missed.
+        assert!(ws.next().await.unwrap().unwrap().to_string().contains("hello"));
+        ws
     }
     async fn rows(&self, action: &str) -> Vec<Value> {
         let (_, r) = self.sh("GET", "/api/v1/activity?limit=200", None).await;

@@ -404,6 +404,8 @@ async fn an_unused_stdio_helper_is_stopped() {
     }
     let events = format!("ws://{}/api/v1/events?token={tok}", t.host.addr);
     let (mut events, _) = tokio_tungstenite::connect_async(events).await.unwrap();
+    // The host says hello once it has subscribed this stream: what happens after it is not missed.
+    assert!(events.next().await.unwrap().unwrap().to_string().contains("hello"));
     let body = |id: &str| json!({ "id": id, "command": "cat", "transport": "stdio", "unusedStopMs": 5_000 });
     let begun = std::time::Instant::now();
     for id in ["never", "used"] {

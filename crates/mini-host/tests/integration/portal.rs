@@ -168,6 +168,8 @@ async fn connect_tree_templates_catalog_proxy_publish_offline() {
     // switch into the org workspace: required template app gets installed
     let url = format!("ws://{}/api/v1/events?token={sh}", host.addr);
     let (mut ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+    // The host says hello once it has subscribed this stream: what happens after it is not missed.
+    assert!(ws.next().await.unwrap().unwrap().to_string().contains("hello"));
     let (st, r) = call("PUT", u("/api/v1/contexts/active"), &sh, Some(json!({"account": acct_id, "org": "org_1", "workspace": ws_id, "project": "prj_1"}))).await;
     assert_eq!(st, 200, "{r}");
     let (st, _) = call("PUT", u("/api/v1/contexts/active"), &sh, Some(json!({"account": acct_id, "org": "org_1", "workspace": format!("{acct_id}/ws_nope")}))).await;
