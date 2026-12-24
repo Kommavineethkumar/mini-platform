@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.teamboard",
   "name": "Board",
-  "version": "1.14.0",
+  "version": "1.16.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -900,6 +900,10 @@
           "mine": {
             "type": "boolean",
             "description": "Only open tasks assigned to you"
+          },
+          "filter": {
+            "type": "string",
+            "description": "What was chosen in the screen's filter: all, or column: and a column's id"
           }
         }
       },
@@ -994,7 +998,8 @@
               }
             ]
           }
-        ]
+        ],
+        "fallback": true
       }
     ]
   },
@@ -1205,12 +1210,12 @@
     {
       "intent": "share.url",
       "title": "Add as a task",
-      "action": "teamboard.task.create.v1",
-      "map": {
-        "title": "$.title",
-        "notes": "{$.url}\n\n{$.excerpt}"
-      },
-      "result": { "view": "main", "params": { "task": "$.task.id" } }
+      "view": "main"
+    },
+    {
+      "intent": "share.text",
+      "title": "Add as tasks",
+      "view": "main"
     }
   ],
   "settings": [
