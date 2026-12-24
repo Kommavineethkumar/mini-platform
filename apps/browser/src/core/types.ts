@@ -1,4 +1,5 @@
 // Shared data model. Pure types, used by the UI and the worker.
+import type { SnoozeRepeat } from "@mini/types/snoozeRepeat";
 import type { GivenPlace, MorePlace, Spot } from "./place";
 
 export interface Tab {
@@ -49,6 +50,16 @@ export interface Tab {
   forkedFrom?: string;
   /** Hidden from every list until this time (ms); the tab then comes back. */
   snoozedUntil?: number | null;
+  /**
+   * The tab comes back again and again: a time on the wall and the days it holds for (@mini/types/snoozeRepeat). It stays on the
+   * tab while the tab is open, and closing the open tab puts it away until its next time (tabActions.ts `closeTabOutcome`).
+   */
+  snoozeRepeat?: SnoozeRepeat | null;
+  /**
+   * The calendar day (`2026-12-28`) of a repeating tab's return, set only while it is snoozed until one of the rule's own times.
+   * `snoozedUntil` was worked out in the time zone of that moment; the day keeps "9:00 on Monday" true after a trip (core/snooze.ts).
+   */
+  snoozeDay?: string;
   /**
    * Agent tabs: the run that drives the tab now, so its visits carry the run's name in History. `foundBy` (Kin): the chat
    * whose run that is, when the Agent may name it (core/kinFound.ts); the tab publishes it as a `found` link.
