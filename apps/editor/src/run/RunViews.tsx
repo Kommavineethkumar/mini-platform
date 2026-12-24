@@ -1,6 +1,6 @@
 // Run and fix (Labs, `labsRun`): the line in the status bar once something runs, and the results under the text: the errors by file,
 // what to do next, and the tick that runs the command again after each save.
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import type { JSX } from "preact";
 import { Button, Checkbox, Dialog, formatShortcut, Icon, IconButton, listStep, Spinner } from "@mini/kit";
 import { fileIcon } from "../fileIcon";
@@ -13,13 +13,29 @@ import type { Run } from "./useRun";
 const ICONS: Partial<Record<Phase, string>> = { passed: "check", failed: "danger", stopped: "stop", untold: "term", closed: "term", refused: "warn" };
 const Mark = ({ phase }: { phase: Phase }) => (isGoing(phase) ? <Spinner size={10} color="var(--muted)" /> : <Icon name={ICONS[phase] ?? "play"} size={11} />);
 
+/** Stop and Run again are off or gone while the command starts or ends: the keyboard then goes to what `to` finds, once that is on. */
+function useStay(phase: Phase, to: () => HTMLElement | null | undefined): () => void {
+  const wait = useRef(false);
+  useLayoutEffect(() => {
+    if (!wait.current || !document.hasFocus()) return;
+    const at = document.activeElement;
+    if (at && at !== document.body) { if (phase !== "starting" && phase !== "stopping") wait.current = false; return; }
+    const el = to();
+    if (!el || el.matches(":disabled")) return;
+    wait.current = false;
+    el.focus();
+  }, [phase]);
+  return () => { wait.current = true; };
+}
+
 /** "Running “test”, 12 s" with Stop, then how it ended. A press opens the results. */
 export function RunLine({ run, desk }: { run: Run; desk: Desk }) {
   const s = useDesk(desk);
   useSeconds(s.phase === "running");
+  const line = useRef<HTMLButtonElement>(null), stay = useStay(s.phase, () => line.current);
   return <>
-    <button type="button" class="sb ed-run" data-phase={s.phase} aria-expanded={run.panel} title={s.what ? `${s.what.command}${run.panel ? "" : "\nPress to see the results"}` : undefined} onClick={() => run.setPanel(!run.panel)}><Mark phase={s.phase} />{statusLine(desk.told())}</button>
-    {s.phase === "running" && <button type="button" class="sb ed-run ed-run-stop" onClick={() => void desk.stop()}>Stop</button>}
+    <button ref={line} type="button" class="sb ed-run" data-phase={s.phase} aria-expanded={run.panel} title={s.what ? `${s.what.command}${run.panel ? "" : "\nPress to see the results"}` : undefined} onClick={() => run.setPanel(!run.panel)}><Mark phase={s.phase} />{statusLine(desk.told())}</button>
+    {s.phase === "running" && <button type="button" class="sb ed-run ed-run-stop" onClick={() => { stay(); void desk.stop(); }}>Stop</button>}
     {/* The words change by one unseen space when the same thing is said twice, or a reader would keep quiet the second time. */}
     <span class="ed-problem-said" role="status">{s.said.words}{s.said.n % 2 ? "\u00a0" : ""}</span>
   </>;
@@ -43,6 +59,7 @@ function Panel({ run, desk }: { run: Run; desk: Desk }) {
   const s = useDesk(desk), list = useRef<HTMLDivElement>(null);
   const what = s.what, found = s.result?.found, going = isGoing(s.phase);
   useSeconds(s.phase === "running");
+  const acts = useRef<HTMLSpanElement>(null), stay = useStay(s.phase, () => acts.current?.querySelector<HTMLElement>("button"));
   useEffect(() => { list.current?.scrollTo?.({ top: 0 }); }, [s.result?.id]);
   if (!what) return null;
 
@@ -63,9 +80,9 @@ function Panel({ run, desk }: { run: Run; desk: Desk }) {
       <div class="run-head">
         <h2><Mark phase={s.phase} /><span>{statusLine(desk.told())}</span></h2>
         <span class="run-cmd" title={`${what.command}${what.folder ? `\nin ${what.folder}` : ""}`}><code>{what.command}</code>{what.folder && <> in {what.folder}</>}</span>
-        <span class="run-acts">
-          {s.phase === "running" ? <Button size="sm" icon="stop" onClick={() => void desk.stop()}>Stop</Button>
-            : <Button size="sm" icon="refresh" disabled={going} title={`Run it again (${formatShortcut("F9")})`} onClick={() => run.again()}>Run again</Button>}
+        <span class="run-acts" ref={acts}>
+          {s.phase === "running" ? <Button size="sm" icon="stop" onClick={() => { stay(); void desk.stop(); }}>Stop</Button>
+            : <Button size="sm" icon="refresh" disabled={going} title={`Run it again (${formatShortcut("F9")})`} onClick={() => { stay(); run.again(); }}>Run again</Button>}
           {s.session && <Button size="sm" kind="ghost" icon="term" label="Show in Terminal" title="Show in Terminal" onClick={() => void desk.show()}><span class="run-wide">Show in Terminal</span></Button>}
           <IconButton icon="x" size={14} label="Close the results" onClick={() => run.setPanel(false)} />
         </span>

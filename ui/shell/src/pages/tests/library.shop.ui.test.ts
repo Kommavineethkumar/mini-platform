@@ -44,7 +44,7 @@ describe("the Library card's awning", () => {
 });
 
 describe("the Library card name", () => {
-  it("gets a card wide enough for the icon, the name and the Get button, and wraps to two lines before it is cut", () => {
+  it("gets a card wide enough for the icon, the name and the Install button, and wraps to two lines before it is cut", () => {
     const css = readFileSync(`${process.cwd()}/src/pages/library/library.css`, "utf8");
     const min = Number(/--lb-card-min:\s*(\d+)px/.exec(css)?.[1]);
     expect(min).toBeGreaterThanOrEqual(200);

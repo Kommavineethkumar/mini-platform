@@ -1,57 +1,17 @@
 // "Shared files": what the team put here, newest first, and the one that is picked beside it. Narrow, it is one or the other.
-import { Banner, Button, Dialog, EmptyPanel, Field, Icon, IconButton, ProgressLine, Sheet, Spinner, useListMotion } from "@mini/kit";
+import { Banner, Button, EmptyPanel, Field, Icon, Sheet, useListMotion } from "@mini/kit";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { fileIcon, fileTone, formatBytes, relativeTime } from "../core";
-import { focusFell } from "../focus";
+import { fileIcon, fileTone, relativeTime } from "../core";
+import { focusFell, useRowKeys } from "../focus";
 import { AskDialog } from "./AskDialog";
 import { filterNeeds } from "./asks";
-import { Comments } from "./Comments";
-import { useGather } from "./gather";
-import { discussLabel, discussWords, MARK_ALL_FROM } from "./look";
-import { MarkWord, Needed, type NeededHost } from "./Needed";
-import { SharedView } from "./SharedView";
-import { useLooking, useSaid } from "./said";
-import type { Asks } from "./useAsks";
-import { FILTER_FROM, filterRows, type Mark, type Person, plural, type SharedFile } from "./shelf";
+import { Detail, SAVED_MARK } from "./Detail";
+import type { ShelfHost } from "./host";
+import { MARK_ALL_FROM } from "./look";
+import { MarkWord, Needed } from "./Needed";
+import { useSaid } from "./said";
+import { FILTER_FROM, filterRows, plural, type SharedFile } from "./shelf";
 
-/** How the person's own file compares with the copy they share. */
-export type OwnState = { kind: "same" | "changed"; path: string } | { kind: "gone" };
-export type Opened = { kind: "reading" } | { kind: "ready"; bytes: Uint8Array<ArrayBuffer> } | { kind: "failed"; message: string };
-export interface Saved { path: string; name: string }
-
-export interface ShelfHost {
-  team: string;
-  scopeKey: string;
-  me: Person | undefined;
-  rows: SharedFile[];
-  state: "loading" | "failed" | "removed" | "offline" | "live";
-  retry: () => void;
-  readOnly: boolean;
-  mark: (file: SharedFile) => Mark | undefined;
-  /** The files somebody else shared or updated since this person last opened them. */
-  news: SharedFile[];
-  /** The person has these in front of them, or says so. Kept on this device. */
-  look: (files: SharedFile[]) => void;
-  /** Where "Save a copy" puts it, in words. */
-  into: string;
-  /** There is a folder to save into. */
-  canSave: boolean;
-  mayStop: (file: SharedFile) => boolean;
-  open: (file: SharedFile, signal: AbortSignal) => Promise<Uint8Array<ArrayBuffer>>;
-  words: (e: unknown) => string;
-  save: (file: SharedFile, bytes: Uint8Array<ArrayBuffer>) => Promise<Saved>;
-  unsave: (saved: Saved) => Promise<void>;
-  /** Undefined for a file someone else shares, or one this device knows nothing about. */
-  own: (file: SharedFile) => Promise<OwnState | undefined>;
-  draft: (path: string) => boolean;
-  update: (file: SharedFile, onPart: (done: number, of: number) => void) => Promise<string>;
-  stop: (file: SharedFile) => Promise<void>;
-  asks: Asks;
-  needed: NeededHost;
-}
-
-/** This one is about the copy the person saved, so it stays after they looked. The others go. */
-const SAVED_MARK: Mark = "Updated since you saved a copy";
 const Tile = ({ name }: { name: string }) => { const entry = { kind: "file", name }; return <span class={`shelf-icon tone-${fileTone(entry)}`} aria-hidden="true"><Icon name={fileIcon(entry)} size={16} /></span>; };
 
 export function ShelfSheet({ host, first, sent, query: asked = "", narrow, onClose }: { host: ShelfHost; /** The share to start at. */ first?: string; /** `first` is a teammate's word (Mini opened it): it may be gone. A number that is new each time one comes. */ sent?: number; query?: string; narrow: boolean; onClose: () => void }) {
@@ -106,15 +66,7 @@ export function ShelfSheet({ host, first, sent, query: asked = "", narrow, onClo
     else if (focusFell()) (pane.current ?? list.current)?.focus({ preventScroll: true });
     if (pick !== undefined) from.current = pick;
   });
-  const step = (event: KeyboardEvent) => {
-    const by = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
-    if (!by || event.metaKey || event.ctrlKey || event.altKey) return;
-    const buttons = [...(list.current?.querySelectorAll<HTMLElement>("li > button") ?? [])], at = buttons.indexOf(document.activeElement as HTMLElement);
-    const next = buttons[at + by];
-    if (at < 0 || !next) return;
-    event.preventDefault();
-    next.focus();
-  };
+  const keys = useRowKeys(list, "li > button");
 
   const askFor = host.readOnly || !host.me || asks.state !== "ready" ? undefined : { label: "Ask for a file…", icon: "plus", haspopup: "dialog" as const, onClick: () => setAsking(true) };
   const both = !narrow, detail = pick !== undefined && (file || gone || missing);
@@ -139,14 +91,14 @@ export function ShelfSheet({ host, first, sent, query: asked = "", narrow, onClo
                   {asks.state === "failed" && <p class="shelf-quiet">Requests can't be opened right now. <button type="button" class="shelf-link" onClick={asks.retry}>Try again</button></p>}
                   <Needed host={host.needed} needs={needs} now={now} onOpen={(f) => choose(f.id)} />
                   {needs.length > 0 && <h4 class="shelf-files">Files</h4>}
-                  <ul ref={list} tabIndex={-1} class="shelf-rows" aria-label="Shared files" onKeyDown={step}>{shown.map((r) => {
-                    const mark = host.mark(r);
+                  <ul ref={list} tabIndex={-1} class="shelf-rows" aria-label="Shared files" {...keys}>{shown.map((r) => {
+                    const mark = host.mark(r), { note } = host.told(r);
                     return <li key={r.id} data-flip-key={r.id}><button type="button" class={`shelf-row${r.id === pick ? " picked" : ""}`} aria-current={r.id === pick ? "true" : undefined} onClick={() => choose(r.id)}>
                       <Tile name={r.name} />
                       <span class="shelf-row-text">
                         <strong title={r.name}>{r.name}</strong>
                         <span class="shelf-meta"><small class="shelf-by">{r.by.id === host.me?.id ? "You" : r.by.name} · {relativeTime(r.updatedAt, now)}</small>{mark && mark !== SAVED_MARK && <MarkWord mark={mark} />}</span>
-                        {r.why && <span class="shelf-why">{r.why}</span>}
+                        {note ? <span class="shelf-why">Changed: {note}</span> : r.why && <span class="shelf-why">{r.why}</span>}
                         {mark === SAVED_MARK && <MarkWord mark={mark} />}
                       </span>
                     </button></li>;
@@ -164,99 +116,4 @@ export function ShelfSheet({ host, first, sent, query: asked = "", narrow, onClo
           </div>}
   </Sheet>
   {asking && askFor && <AskDialog team={host.team} people={asks.people} online={asks.online} ask={asks.ask} words={host.needed.words} onClose={() => setAsking(false)} />}</>;
-}
-
-function Detail({ host, file, now, back }: { host: ShelfHost; file: SharedFile; now: number; back?: () => void }) {
-  const [opened, setOpened] = useState<Opened>({ kind: "reading" });
-  const [turn, setTurn] = useState(0);
-  const [own, setOwn] = useState<OwnState>();
-  const [busy, setBusy] = useState<"save" | "undo" | "update" | "stop">();
-  const [part, setPart] = useState(0);
-  const [error, setError] = useState("");
-  const [note, setNote] = useState("");
-  const [saved, setSaved] = useState<Saved>();
-  const [asking, setAsking] = useState(false);
-  const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; }, []);
-  const mine = file.by.id === host.me?.id, online = host.state === "live";
-  const { talk, info, discuss } = useGather(file, host.scopeKey);
-  /** The copy `opened` is about: just after an update it is still the one before. */
-  const tried = useRef<string>();
-  // Looked at once its words are on screen, or once it is clear that they can't be. Offline it is still to be seen.
-  const looking = useLooking(), met = tried.current === file.copy && (opened.kind === "ready" || (opened.kind === "failed" && online)), isNew = host.news.some((f) => f.id === file.id);
-  useEffect(() => { if (looking && met && isNew) host.look([file]); }, [looking, met, isNew, file.version]);
-
-  useEffect(() => {
-    const stop = new AbortController();
-    setOpened({ kind: "reading" });
-    const done = (now: Opened) => { if (stop.signal.aborted) return; tried.current = file.copy; setOpened(now); };
-    host.open(file, stop.signal).then((bytes) => done({ kind: "ready", bytes }), (e) => done({ kind: "failed", message: host.words(e) }));
-    return () => stop.abort();
-  }, [file.copy, turn]);
-  // Back online, a copy that could not be fetched is tried again by itself.
-  useEffect(() => { if (online && opened.kind === "failed") setTurn((n) => n + 1); }, [online]);
-  useEffect(() => {
-    if (!mine) return;
-    let live = true;
-    const look = () => { if (document.visibilityState !== "hidden") void host.own(file).then((state) => { if (live) setOwn(state); }).catch(() => {}); };
-    look();
-    // The person may have changed the file in another app meanwhile.
-    window.addEventListener("focus", look);
-    document.addEventListener("visibilitychange", look);
-    return () => { live = false; window.removeEventListener("focus", look); document.removeEventListener("visibilitychange", look); };
-  }, [mine, file.version]);
-
-  const run = async (what: NonNullable<typeof busy>, work: () => Promise<void>) => {
-    if (busy) return;
-    setBusy(what);
-    setError("");
-    setNote("");
-    try { await work(); }
-    catch (e) { if (alive.current) setError(host.words(e)); }
-    finally { if (alive.current) setBusy(undefined); }
-  };
-  const save = () => run("save", async () => {
-    if (opened.kind !== "ready") return;
-    const out = await host.save(file, opened.bytes);
-    if (alive.current) setSaved(out);
-  });
-  const undo = () => run("undo", async () => { if (saved) await host.unsave(saved); setSaved(undefined); setNote("The saved copy is in Trash."); });
-  const update = () => run("update", async () => {
-    setPart(0);
-    const words = await host.update(file, (done, of) => { if (alive.current) setPart(done / of); });
-    if (alive.current) { setOwn((state) => state && state.kind !== "gone" ? { ...state, kind: "same" } : state); setNote(words); }
-  });
-  const stop = () => { setAsking(false); void run("stop", () => host.stop(file)); };
-
-  const mark = host.mark(file) === SAVED_MARK ? SAVED_MARK : undefined, updated = file.version > 1;
-  return <>
-    <header class="shelf-head">
-      {back && <IconButton icon="left" label="Back to the list" onClick={back} />}
-      <div class="shelf-title"><h3>{file.name}</h3>
-        <p>{mine ? "You shared this" : `Shared by ${file.by.name}`} {relativeTime(file.at, now)}{updated ? ` · updated ${relativeTime(file.updatedAt, now)}` : ""} · {formatBytes(file.size)}{mark && <> <MarkWord mark={mark} /></>}</p></div>
-    </header>
-    {file.why && <p class="shelf-whyline">{file.why}</p>}
-    <div class="shelf-actions">
-      <Button size="sm" kind={own?.kind === "changed" ? undefined : "primary"} icon="download" disabled={!host.canSave || opened.kind !== "ready" || !!busy} title={host.canSave ? `Saves into ${host.into}` : undefined} onClick={() => void save()}>{busy === "save" ? "Saving…" : "Save a copy"}</Button>
-      {!host.readOnly && mine && own?.kind === "changed" && <Button size="sm" kind="primary" icon="upload" disabled={!online || !!busy} onClick={() => void update()}>{busy === "update" ? "Updating…" : "Update shared copy"}</Button>}
-      {talk === "yes" && <Button size="sm" icon="chat" label={discussLabel(file.name, info)} onClick={discuss}>{discussWords(info)}</Button>}
-      {!host.readOnly && host.mayStop(file) && <Button size="sm" disabled={!online || !!busy} onClick={() => setAsking(true)}>{busy === "stop" ? "Stopping…" : "Stop sharing…"}</Button>}
-    </div>
-    {!host.canSave && <p class="shelf-note"><Icon name="info" size={13} /><span>To save a copy, choose a folder for this workspace on the Files page.</span></p>}
-    {busy === "update" && <ProgressLine value={part} label={`Updating ${file.name}`} />}
-    {!host.readOnly && mine && own?.kind === "changed" && <p class="shelf-note"><Icon name="info" size={13} /><span>Your file changed since you shared it. Updating replaces the copy that teammates see.{host.draft(own.path) ? " Your unsaved edits are not included." : ""}</span></p>}
-    {!host.readOnly && mine && own?.kind === "gone" && <p class="shelf-note"><Icon name="info" size={13} /><span>Your own file is no longer where it was, so this copy can't be updated. Teammates can still open it.</span></p>}
-    {saved && <p class="shelf-note" role="status"><Icon name="check" size={13} /><span>Saved as {saved.name} in {host.into}. <button type="button" class="shelf-link" disabled={!!busy} onClick={() => void undo()}>Undo</button></span></p>}
-    {note && <p class="shelf-note" role="status"><Icon name="check" size={13} />{note}</p>}
-    {error && <Banner tone="danger" role="alert" onDismiss={() => setError("")}>{error}</Banner>}
-    <div class="shelf-inside">{opened.kind === "ready" ? <SharedView key={file.copy} file={file} bytes={opened.bytes} />
-      : opened.kind === "reading" ? <div class="shelf-wait" role="status"><Spinner /><p>Opening the copy…</p></div>
-        : <EmptyPanel size="compact" kind="error" title="This copy can't be opened" body={opened.message} action={{ label: "Try again", icon: "refresh", onClick: () => setTurn((n) => n + 1) }} />}</div>
-    <Comments key={file.id} file={file} scopeKey={host.scopeKey} me={host.me} mayWrite={{ role: !host.readOnly, online }} talk={talk} now={now} />
-    {asking && <Dialog title="Stop sharing this file?" sub={file.name} onClose={() => setAsking(false)}
-      footer={<><Button onClick={() => setAsking(false)}>Cancel</Button><Button kind="danger" disabled={!online} onClick={stop}>Stop sharing</Button></>}>
-      <p class="shelf-says">{mine ? "Teammates can no longer open this copy, and its comments go with it. Copies they already saved stay with them. Your own file stays where it is."
-        : `${file.by.name} shared this. No one can open this copy after that, and its comments go with it. Copies people already saved stay with them, and ${file.by.name} keeps the original file.`}{info.comments > 0 && " What was said in its discussion stays."}</p>
-    </Dialog>}
-  </>;
 }

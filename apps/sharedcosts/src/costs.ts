@@ -167,7 +167,7 @@ export function changedFields(was: CostFields, now: CostFields): CostFields {
   return { ...f, ...Object.fromEntries(Object.entries(now).filter(([, v]) => v !== undefined)) };
 }
 
-export const paymentFrom = (f: PaymentFields, group: Within, today: string, kept: Pick<Payment, "id" | "at" | "by">): { ok: Payment } | Problem => reading(() => {
+export const paymentFrom = (f: PaymentFields, group: Within, today: string, kept: Pick<Payment, "id" | "at" | "by" | "got">): { ok: Payment } | Problem => reading(() => {
   const from = personAt(group.people, f.from ?? ME, "paid"), to = personAt(group.people, f.to, "to");
   if (from === to) wrong("to", "Choose two different people.");
   return { ...kept, date: day(f.date, today), from, to, amount: amountOf(f.amount, group.currency, "amount"), ...note(f.note) };

@@ -180,7 +180,7 @@ export function quietSeason(dayStart: number, o: { id: string; workspace: string
 export type ChoiceId = "room" | "start" | "quiet" | "leash";
 export const CHOICE_ORDER: readonly ChoiceId[] = ["room", "start", "quiet", "leash"];
 /** What each choice is called, for its Undo button ("Undo the first room"). */
-export const CHOICE_NAME: Record<ChoiceId, string> = { room: "the first room", start: "the start page", quiet: "quiet hours", leash: "the agent's leash" };
+export const CHOICE_NAME: Record<ChoiceId, string> = { room: "the first room", start: "the start page", quiet: "quiet hours", leash: "what the Agent may do" };
 
 export type FifteenChoice =
   | { id: "room"; sentence: string; purpose: Purpose; name: string; panes: RoomPane[] }

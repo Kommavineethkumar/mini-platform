@@ -1551,6 +1551,8 @@ CREATE TABLE IF NOT EXISTS listing_notices(
   UNIQUE(listing_id, kind, recipient_id));
 CREATE INDEX IF NOT EXISTS listing_notices_inbox ON listing_notices(org_id, recipient_id, created_at DESC);
 "# },
+    // What somebody gave their teammates, for the inbox's "Waiting on others".
+    Migration { name: "tasks_given", hooks: &[], sql: "CREATE INDEX IF NOT EXISTS tasks_org_giver_created ON tasks(org_id, assigned_by, created_at DESC, id) WHERE assigned_by IS NOT NULL;" },
 ];
 
 fn listing_people_column(c: &Connection) -> MiniResult<()> {
@@ -1844,6 +1846,12 @@ const NOTIFICATION_KINDS: &[&str] = &["mention", "task_assigned", "task_work", "
 /// The kinds kept once per (task, recipient): a newer one refreshes the row, so reassigning (or asking again) in a loop
 /// cannot flood an inbox.
 const ONE_PER_TASK: &str = "kind IN ('task_assigned','task_work','review_requested','assigned_plan_changes','assigned_plan_revision_ready','assigned_plan_revision_decided','assigned_plan_successor_ready','assigned_plan_successor_decided')";
+
+/// `state` of an assignment or a hand-over note that waits on nobody any more.
+const SETTLED: &str = "settled";
+/// A task comment that hands the task to its recipient, or gives it back to them (`handoverBody`, `giveBackBody` in `@mini/briefs/handover`).
+const HANDED: &str = "(kind = 'mention' AND comment_id IS NOT NULL AND (instr(body, 'Handed over to @{' || recipient_id || '}') = 1 \
+    OR instr(body, 'Handed over to @{user:' || recipient_id || '}') = 1 OR instr(body, 'Giving this back. @{' || recipient_id || '}') = 1))";
 
 fn notifications_ddl(table: &str) -> String {
     let kinds = NOTIFICATION_KINDS.iter().map(|k| format!("'{k}'")).collect::<Vec<_>>().join(",");
@@ -3414,6 +3422,9 @@ fn org_task_sql(org_id: &str, q: &OrgTaskQuery) -> (String, Vec<rusqlite::types:
     }
     if let Some(a) = &q.assignee_like {
         arg(&mut sql, " AND assignee LIKE ?", V::Text(a.clone()));
+    }
+    if let Some(a) = &q.given_by {
+        arg(&mut sql, " AND assigned_by = ? AND assignee LIKE 'user:%' AND assignee <> ?", V::Text(a.clone()));
     }
     if q.unassigned {
         sql.push_str(" AND assignee IS NULL AND assignee_label IS NULL");
@@ -5538,8 +5549,11 @@ impl SqliteTx<'_> {
                     let kind = r.get::<_, String>(16)?;
                     if kind == "task_assigned" || kind == "task_work" {
                         v["assignee"] = r.get::<_, Option<String>>(17)?.into();
+                        let state = r.get::<_, Option<String>>(18)?;
                         if kind == "task_work" {
-                            v["state"] = r.get::<_, Option<String>>(18)?.into();
+                            v["state"] = state.into();
+                        } else if state.as_deref() == Some(SETTLED) {
+                            v["settled"] = true.into();
                         }
                         v["kind"] = kind.into();
                     } else if matches!(kind.as_str(), "review_requested" | "assigned_plan_changes" | "assigned_plan_revision_ready" | "assigned_plan_revision_decided" | "assigned_plan_successor_ready" | "assigned_plan_successor_decided") {
@@ -5551,6 +5565,9 @@ impl SqliteTx<'_> {
                     } else {
                         v["kind"] = "task".into();
                         v["commentId"] = r.get::<_, Option<String>>(2)?.into();
+                        if r.get::<_, Option<String>>(18)?.as_deref() == Some(SETTLED) {
+                            v["settled"] = true.into();
+                        }
                     }
                     v["taskId"] = task.into();
                     v["workspaceId"] = r.get::<_, Option<String>>(7)?.into();
@@ -5582,10 +5599,49 @@ impl SqliteTx<'_> {
         self.exec("UPDATE listing_notices SET read_at=?1 WHERE id=?2 AND org_id=?3 AND recipient_id=?4",params![mini_contract::now_ms(),id,org,recipient])?;
         Ok(())
     }
+    /// A task changed hands or was finished: what gave it to somebody it no longer waits on (its assignment, and the hand-over
+    /// notes of `ui/briefs/src/handover.ts` that name them) is read and `settled`. Assigning it again starts a new row.
+    pub fn notifications_settle(&mut self, task: &str, assignee: Option<&Address>, done: bool) -> MiniResult<()> {
+        self.exec(
+            &format!(
+                "UPDATE org_notifications SET read_at = COALESCE(read_at, ?4), state = '{SETTLED}' WHERE task_id = ?1 AND state IS NULL AND ( \
+                 (kind = 'task_assigned' AND (?3 OR address IS NOT ?2)) OR \
+                 ({HANDED} AND (?3 OR 'user:' || recipient_id IS NOT ?2)))"
+            ),
+            params![task, assignee.map(Address::to_string), done, mini_contract::now_ms()],
+        )?;
+        Ok(())
+    }
+    /// `user` said "I have this": what gave them the task is read.
+    pub fn notifications_taken(&mut self, task: &str, user: &str) -> MiniResult<()> {
+        self.exec(
+            &format!("UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND (kind = 'task_assigned' OR {HANDED})"),
+            params![task, user, mini_contract::now_ms()],
+        )?;
+        Ok(())
+    }
     pub fn assigned_plan_notice(&mut self, org: &str, recipient: &str, id: &str, kind: &str) -> MiniResult<Option<(String, String)>> {
         self.one("SELECT task_id,state FROM org_notifications
                   WHERE org_id=?1 AND recipient_id=?2 AND id=?3 AND kind=?4",
             params![org,recipient,id,kind], |r| Ok((r.get(0)?,r.get(1)?)))
+    }
+    /// When `holder` was given the task they have now.
+    pub fn task_given_at(&mut self, task_id: &str, holder: &str) -> MiniResult<Option<i64>> {
+        self.one(
+            "SELECT created_at FROM org_notifications WHERE kind = 'task_assigned' AND task_id = ?1 AND recipient_id = ?2",
+            params![task_id, holder],
+            |r| r.get(0),
+        )
+    }
+    /// The newest `limit` comments of a task from `since` on, oldest first.
+    pub fn task_comments_since(&mut self, task_id: &str, since: i64, limit: usize) -> MiniResult<Vec<TaskComment>> {
+        let mut rows = self.many(
+            "SELECT id, task_id, author_id, via, body, created_at, from_address FROM task_comments WHERE task_id = ?1 AND created_at >= ?2 ORDER BY created_at DESC, id DESC LIMIT ?3",
+            params![task_id, since, limit as i64],
+            comment_row,
+        )?;
+        rows.reverse();
+        Ok(rows)
     }
     pub fn task_comments(&mut self, task_id: &str) -> MiniResult<Vec<TaskComment>> {
         self.many(
@@ -8099,6 +8155,17 @@ impl SqliteTx<'_> {
         Ok(rows)
     }
 
+    /// The newest `limit` messages after `since` are looked at one by one, and those `wanted` says yes to are kept. Gives how
+    /// many were looked at, and the kept ones, newest first.
+    pub fn messages_matching(&mut self, conversation: &str, since: i64, limit: usize, mut wanted: impl FnMut(&MessageRow) -> bool) -> MiniResult<(usize, Vec<MessageRow>)> {
+        static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let sql = SQL.get_or_init(|| {
+            format!("SELECT {MESSAGE_COLS} FROM messages WHERE conversation_id = ?1 AND seq > ?2 ORDER BY seq DESC LIMIT ?3")
+        });
+        let rows = self.many(sql, params![conversation, since, limit as i64], |r| message_row(r).map(|m| wanted(&m).then_some(m)))?;
+        Ok((rows.len(), rows.into_iter().flatten().collect()))
+    }
+
     // ---------------------------------------------------------------- federation (docs/design/company-and-federation.md § 3)
 
     pub fn fed_policy(&mut self, org_id: &str) -> MiniResult<Option<crate::federation::PolicyRow>> {
@@ -9219,6 +9286,11 @@ mod tests {
             q.limit = Some(51);
         });
         assert!(my_page.contains("tasks_org_assignee_created (org_id=? AND assignee=? AND created_at<?)"), "{my_page}");
+        let given = q(|q| {
+            q.given_by = Some("user:u".into());
+            q.limit = Some(300);
+        });
+        assert!(given.contains("tasks_org_giver_created (org_id=? AND assigned_by=?)") && !given.contains("TEMP B-TREE"), "{given}");
         let filtered = q(|q| {
             q.bots = true;
             q.column = Some("doing".into());
