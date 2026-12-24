@@ -46,7 +46,7 @@ const mount = async (orgNameOf: (id: string) => string | undefined = () => undef
   await flush(); await flush();
 };
 const must = <T,>(el: T | null | undefined): T => { if (!el) throw new Error("Expected the element"); return el; };
-const search = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Search the ledger"]'));
+const search = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Search permissions"]'));
 const typeSearch = (v: string) => act(() => { const el = search(); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); });
 const note = () => root.querySelector<HTMLElement>(".tl-elsewhere");
 const button = (t: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t);
@@ -55,7 +55,7 @@ const rows = () => [...root.querySelectorAll<HTMLElement>("li.tl-row:not(.static
 const said = () => root.querySelector('[role="status"].tl-said')?.textContent ?? "";
 
 describe("a search that finds nothing in the list on screen", () => {
-  it("says the blocks it finds, and Show blocks lands on the first of them", async () => {
+  it("says the blocks it finds, and Show Blocked lands on the first of them", async () => {
     await mount();
     typeSearch("notes");
     await flush();
@@ -64,33 +64,33 @@ describe("a search that finds nothing in the list on screen", () => {
     // heard them at every key); they are hidden from screen readers and an unseen polite twin says them once typing pauses.
     expect(must(note()).getAttribute("role")).toBeNull();
     expect(must(note()).querySelector(".muted")?.getAttribute("aria-hidden")).toBe("true");
-    expect(must(note()).textContent).toContain("Nothing under Yeses matches “notes”. 2 blocks do.");
+    expect(must(note()).textContent).toContain("Nothing under Allowed matches “notes”. 2 rules do.");
     expect(root.textContent).not.toContain("Nothing matches.");
-    act(() => { must(button("Show blocks")).click(); });
+    act(() => { must(button("Show Blocked")).click(); });
     await flush();
-    expect(tab("Blocks")?.getAttribute("aria-selected")).toBe("true");
+    expect(tab("Blocked")?.getAttribute("aria-selected")).toBe("true");
     expect(search().value).toBe("notes");
     expect(rows()).toHaveLength(2);
     expect(rows().every((s) => /notes/i.test(s))).toBe(true);
     expect(note()).toBeNull();
-    expect(said()).toBe("Showing 2 blocks that match “notes”.");
+    expect(said()).toBe("Showing 2 rules that match “notes”.");
     expect(document.activeElement).toBe(root.querySelector("li.tl-row:not(.static)"));
     expect(revoke).not.toHaveBeenCalled();
     expect(restore).not.toHaveBeenCalled();
   });
 
-  it("says the yes it finds from Blocks, and Show yeses lands on it", async () => {
+  it("says the yes it finds from Blocks, and Show Allowed lands on it", async () => {
     await mount();
-    act(() => { must(tab("Blocks")).click(); });
+    act(() => { must(tab("Blocked")).click(); });
     await flush();
     typeSearch("mini-docs");
     await flush();
-    expect(must(note()).textContent).toContain("Nothing under Blocks matches “mini-docs”. 1 yes does.");
-    act(() => { must(button("Show yeses")).click(); });
+    expect(must(note()).textContent).toContain("Nothing under Blocked matches “mini-docs”. 1 permission does.");
+    act(() => { must(button("Show Allowed")).click(); });
     await flush();
-    expect(tab("Yeses")?.getAttribute("aria-selected")).toBe("true");
+    expect(tab("Allowed")?.getAttribute("aria-selected")).toBe("true");
     expect(rows()).toHaveLength(1);
-    expect(said()).toBe("Showing 1 yes that matches “mini-docs”.");
+    expect(said()).toBe("Showing 1 permission that matches “mini-docs”.");
     expect(document.activeElement?.id).toBe("tl-line-rule_r1");
   });
 
@@ -98,12 +98,12 @@ describe("a search that finds nothing in the list on screen", () => {
     await mount();
     typeSearch("northwind");
     await flush();
-    expect(must(note()).textContent).toContain("Nothing under Yeses or Blocks matches “northwind”.");
-    expect(button("Show blocks")).toBeUndefined();
+    expect(must(note()).textContent).toContain("Nothing under Allowed or Blocked matches “northwind”.");
+    expect(button("Show Blocked")).toBeUndefined();
     act(() => { must(button("Clear search")).click(); });
     await flush();
     expect(search().value).toBe("");
-    expect(tab("Yeses")?.getAttribute("aria-selected")).toBe("true");
+    expect(tab("Allowed")?.getAttribute("aria-selected")).toBe("true");
     expect(rows()).toHaveLength(1);
     expect(said()).toBe("Search cleared.");
     expect(document.activeElement).toBe(search());
@@ -121,14 +121,14 @@ describe("a search that finds nothing in the list on screen", () => {
     expect(note()).toBeNull();
   });
 
-  it("keeps the empty Yeses words for a ledger with no yeses and no search", async () => {
+  it("keeps the empty Permissions words for a ledger with no permissions and no search", async () => {
     lines = lines.filter((l) => l.decision !== "allow");
     await mount();
     expect(note()).toBeNull();
-    expect(root.textContent).toContain("No lasting yeses");
+    expect(root.textContent).toContain("Nothing yet");
     typeSearch("notes");
     await flush();
-    expect(must(note()).textContent).toContain("Nothing under Yeses matches “notes”. 2 blocks do.");
+    expect(must(note()).textContent).toContain("Nothing under Allowed matches “notes”. 2 rules do.");
   });
 });
 
@@ -148,7 +148,7 @@ describe("a search for who set a line or its source chip", () => {
     typeSearch("northwind");
     await flush();
     expect(note()).toBeNull();
-    expect(root.textContent).not.toContain("Nothing under Yeses or Blocks");
+    expect(root.textContent).not.toContain("Nothing under Allowed or Blocked");
     expect(rows()).toHaveLength(1);
     expect(headings()).toEqual(["Set by Northwind"]);
     expect(revoke).not.toHaveBeenCalled();
@@ -165,17 +165,17 @@ describe("a search for who set a line or its source chip", () => {
     expect(note()).toBeNull();
   });
 
-  it("says an organisation's block holds the name when searched for under Yeses, and Show blocks lands on it", async () => {
+  it("says an organisation's block holds the name when searched for under Allowed, and Show Blocked lands on it", async () => {
     lines = [...lines, org({ decision: "deny", kind: "delete", action: "files.delete.v1", expiresAt: Date.now() + 20 * DAY })];
     await mount((id) => (id === "org_1" ? "Northwind" : undefined));
     typeSearch("northwind");
     await flush();
-    expect(must(note()).textContent).toContain("Nothing under Yeses matches “northwind”. 1 block does.");
-    act(() => { must(button("Show blocks")).click(); });
+    expect(must(note()).textContent).toContain("Nothing under Allowed matches “northwind”. 1 rule does.");
+    act(() => { must(button("Show Blocked")).click(); });
     await flush();
     expect(rows()).toHaveLength(1);
     expect(headings()).toEqual(["Set by Northwind"]);
-    expect(said()).toBe("Showing 1 block that matches “northwind”.");
+    expect(said()).toBe("Showing 1 rule that matches “northwind”.");
     expect(document.activeElement?.id).toBe("tl-line-rule_o1");
   });
 });
@@ -215,16 +215,16 @@ describe("a search for the other chips on a row", () => {
     typeSearch("mcp_s1");
     await flush();
     expect(rows()).toEqual([]);
-    expect(must(note()).textContent).toContain("Nothing under Yeses or Blocks matches “mcp_s1”.");
+    expect(must(note()).textContent).toContain("Nothing under Allowed or Blocked matches “mcp_s1”.");
   });
 
   it("finds a struck line by its end chip, with its Restore one press away", async () => {
     lines = [...lines, struck];
     await mount();
-    typeSearch("struck");
+    typeSearch("removed");
     await flush();
     expect(rows()).toHaveLength(1);
-    expect(chips().at(-1)).toMatch(/^Struck /);
+    expect(chips().at(-1)).toMatch(/^Removed /);
     expect(button("Restore")).toBeTruthy();
     expect(restore).not.toHaveBeenCalled();
   });
@@ -255,48 +255,48 @@ describe("a search that matches struck or ended lines", () => {
   it("counts the matches, names the struck and ended ones and lists them after the live one", async () => {
     lines = [...lines, struck, ended];
     await mount();
-    expect(summaryText()).toBe("1 yes");
+    expect(summaryText()).toBe("1 permission");
     typeSearch("editor");
     await flush();
-    expect(summaryText()).toBe("3 yeses match “editor”, 1 of them struck and 1 ended.");
+    expect(summaryText()).toBe("3 permissions match “editor”, 1 of them removed and 1 ended.");
     // Ends soonest among them too: the line that ended comes before the struck one, whose end is still ahead.
     expect(rowIds()).toEqual(["tl-line-rule_r1", "tl-line-rule_e1", "tl-line-rule_s1"]);
     sortBy("newest");
     await flush();
     expect(rowIds()).toEqual(["tl-line-rule_r1", "tl-line-rule_s1", "tl-line-rule_e1"]);
-    expect(summaryText()).toBe("3 yeses match “editor”, 1 of them struck and 1 ended.");
+    expect(summaryText()).toBe("3 permissions match “editor”, 1 of them removed and 1 ended.");
     typeSearch("editor.move");
     await flush();
-    expect(summaryText()).toBe("1 yes matches “editor.move”. It is struck.");
+    expect(summaryText()).toBe("1 permission matches “editor.move”. It was removed.");
     expect(button("Restore")).toBeTruthy();
     typeSearch("");
     await flush();
-    expect(summaryText()).toBe("1 yes");
+    expect(summaryText()).toBe("1 permission");
     expect(revoke).not.toHaveBeenCalled();
     expect(restore).not.toHaveBeenCalled();
   });
 
-  it("says only the count when every match is live, and keeps Rules below under Blocks", async () => {
+  it("says only the count when every match is live, and keeps Rules below under Blocked", async () => {
     await mount();
     typeSearch("mini-docs");
     await flush();
-    expect(summaryText()).toBe("1 yes matches “mini-docs”.");
-    act(() => { must(tab("Blocks")).click(); });
+    expect(summaryText()).toBe("1 permission matches “mini-docs”.");
+    act(() => { must(tab("Blocked")).click(); });
     typeSearch("notes");
     await flush();
-    expect(summaryText()).toBe("2 blocks match “notes”. Edit them in Rules below.");
+    expect(summaryText()).toBe("2 rules match “notes”. Change them in Rules below.");
   });
 
-  it("names a struck block found from Yeses, and once Show blocks is pressed", async () => {
+  it("names a struck block found from Permissions, and once Show Blocked is pressed", async () => {
     lines = [line({ id: "rule:b1", ref: { store: "rule", id: "b1" }, decision: "deny", kind: "delete", action: "notes.purge.v1", where: "*", whereLabel: "Anywhere", status: "revoked", revokedAt: Date.now() - 60_000 })];
     await mount();
     typeSearch("purge");
     await flush();
-    expect(must(note()).textContent).toContain("Nothing under Yeses matches “purge”. 1 block does. It is struck.");
-    act(() => { must(button("Show blocks")).click(); });
+    expect(must(note()).textContent).toContain("Nothing under Allowed matches “purge”. 1 rule does. It was removed.");
+    act(() => { must(button("Show Blocked")).click(); });
     await flush();
-    expect(said()).toBe("Showing 1 block that matches “purge”. It is struck.");
-    expect(summaryText()).toBe("1 block matches “purge”. It is struck. Edit them in Rules below.");
+    expect(said()).toBe("Showing 1 rule that matches “purge”. It was removed.");
+    expect(summaryText()).toBe("1 rule matches “purge”. It was removed. Change them in Rules below.");
     expect(restore).not.toHaveBeenCalled();
   });
 });
@@ -321,14 +321,14 @@ describe("the words for a search that finds nothing, while the person types", ()
     watch.observe(region, { childList: true, characterData: true, subtree: true });
     // Typed key by key, the words beside the button follow each key at once; the region waits for the pause.
     await typeSlowly("notes");
-    expect(must(note()).textContent).toContain("Nothing under Yeses matches “notes”. 2 blocks do.");
+    expect(must(note()).textContent).toContain("Nothing under Allowed matches “notes”. 2 rules do.");
     expect(heard()).toBe("");
     await flush(SUMMARY_SAY_MS + 50);
-    expect(heard()).toBe("Nothing under Yeses matches “notes”. 2 blocks do.");
+    expect(heard()).toBe("Nothing under Allowed matches “notes”. 2 rules do.");
     expect(root.querySelector(".tl-elsewhere-said")).toBe(region);
     watch.disconnect();
     // Only the settled words were put in the region: nothing for "n", "no", "not" or "note".
-    expect(said.filter((t) => t)).toEqual(["Nothing under Yeses matches “notes”. 2 blocks do."]);
+    expect(said.filter((t) => t)).toEqual(["Nothing under Allowed matches “notes”. 2 rules do."]);
     expect(revoke).not.toHaveBeenCalled();
     expect(restore).not.toHaveBeenCalled();
   });
@@ -337,22 +337,22 @@ describe("the words for a search that finds nothing, while the person types", ()
     await mount();
     typeSearch("notes");
     await flush(SUMMARY_SAY_MS + 50);
-    expect(heard()).toBe("Nothing under Yeses matches “notes”. 2 blocks do.");
-    act(() => { must(button("Show blocks")).click(); });
+    expect(heard()).toBe("Nothing under Allowed matches “notes”. 2 rules do.");
+    act(() => { must(button("Show Blocked")).click(); });
     await flush();
     expect(note()).toBeNull();
     expect(heard()).toBe("");
-    expect(said()).toBe("Showing 2 blocks that match “notes”.");
+    expect(said()).toBe("Showing 2 rules that match “notes”.");
   });
 
-  it("says a press that leaves nothing at once: Yeses pressed with a search standing", async () => {
+  it("says a press that leaves nothing at once: Permissions pressed with a search standing", async () => {
     await mount();
-    act(() => { must(tab("Blocks")).click(); });
+    act(() => { must(tab("Blocked")).click(); });
     typeSearch("notes");
     await flush(SUMMARY_SAY_MS + 50);
     expect(heard()).toBe("");
-    act(() => { must(tab("Yeses")).click(); });
+    act(() => { must(tab("Allowed")).click(); });
     await flush();
-    expect(heard()).toBe("Nothing under Yeses matches “notes”. 2 blocks do.");
+    expect(heard()).toBe("Nothing under Allowed matches “notes”. 2 rules do.");
   });
 });

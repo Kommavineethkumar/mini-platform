@@ -278,6 +278,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   severaltasks: "Move, hand over or date a few tasks in one go, with an undo.",
   dueahead: "A strip of the next 14 days with how many tasks are due on each.",
   plantoday: "Pick today's tasks, see if they fit, and move the ones that slipped in one press.",
+  taskseverywhere: "One list of your open tasks from every workspace, on every account.",
   messagesbrief: "Portal's Messages show whose turn it is, and what each conversation still asks.",
   inboxbrief: "The Inbox shows whose turn it is, and what each conversation still asks.",
   walkcheckin: "End a stand-up on the board with a check-in to edit and post, filled in from the walk.",
