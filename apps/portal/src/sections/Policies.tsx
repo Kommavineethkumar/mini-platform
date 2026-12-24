@@ -5,7 +5,7 @@ import * as api from "../portal";
 import { Async, ErrorState, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import type { PageHeadMoreItem } from "../kitx";
 import { Fold, ShowMore } from "../fold";
-import { AREAS, AREA_GROUPS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, ROUTES, STAIN_SLA_MAX, STAIN_SLA_MIN, asStain, diffPolicy, formToJson, jsonToForm, policyDelta, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyDelta, type PolicyRow, type RiskRule, type StainValue, type Values } from "../policy";
+import { AREAS, AREA_GROUPS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, ROUTES, STAIN_SLA_MAX, STAIN_SLA_MIN, asStain, diffPolicy, draftWaits, formToJson, jsonToForm, policyDelta, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyDelta, type PolicyRow, type RiskRule, type StainValue, type Values } from "../policy";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { PolicyImpact } from "./PolicyImpact";
@@ -20,6 +20,8 @@ export function Policies() {
   const [area, setArea] = useState<PolicyArea>((AREAS.find((a) => a.id === s.nav.params.area)?.id) ?? "agent");
   const res = useResource(() => api.policies(org), [org]);
   const editable = can(s.role, "policies.edit");
+  // Only someone who can publish a draft is told where one waits.
+  const waits = useMemo(() => new Set(editable && res.data ? AREAS.filter((x) => draftWaits(x.id, res.data ?? [])).map((x) => x.id) : []), [editable, res.data]);
   const a = AREAS.find((x) => x.id === area)!;
   // Less used editor actions (discard, restore, preview) live behind the head's "More actions"; the editor fills this in.
   const [more, setMore] = useState<PageHeadMoreItem[]>([]);
@@ -34,7 +36,7 @@ export function Policies() {
             <section key={g.id} aria-labelledby={`policy-group-${g.id}`}>
               <div class="cap" id={`policy-group-${g.id}`}>{g.label}</div>
               <ul class="portal-list">
-                {g.areas.map((x) => <li key={x.id}><button type="button" class="portal-policy-area" data-area={x.id} aria-current={x.id === area ? "page" : undefined} onClick={() => setArea(x.id)}>{x.label}</button></li>)}
+                {g.areas.map((x) => <li key={x.id}><button type="button" class="portal-policy-area" data-area={x.id} aria-current={x.id === area ? "page" : undefined} onClick={() => setArea(x.id)}><span class="portal-policy-name">{x.label}</span>{waits.has(x.id) && <span class="portal-policy-draft" title="A saved draft waits to be published"><span class="sr-only">, </span>Draft</span>}</button></li>)}
               </ul>
             </section>
           ))}
@@ -43,7 +45,7 @@ export function Policies() {
           <label class="portal-policy-pick">
             <span class="lbl">Policy area</span>
             <select class="inp" value={area} onChange={(e) => setArea((e.target as HTMLSelectElement).value as PolicyArea)}>
-              {AREA_GROUPS.map((g) => <optgroup key={g.id} label={g.label}>{g.areas.map((x) => <option key={x.id} value={x.id} selected={x.id === area}>{x.label}</option>)}</optgroup>)}
+              {AREA_GROUPS.map((g) => <optgroup key={g.id} label={g.label}>{g.areas.map((x) => <option key={x.id} value={x.id} selected={x.id === area}>{x.label}{waits.has(x.id) ? " (draft)" : ""}</option>)}</optgroup>)}
             </select>
           </label>
           <div>

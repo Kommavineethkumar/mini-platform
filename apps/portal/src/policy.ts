@@ -413,3 +413,11 @@ export function splitPolicyRows(rows: PolicyRow[]): { published?: PolicyRow; dra
   const draft = rows.filter((r) => r.isDraft).sort((a, b) => b.version - a.version)[0];
   return { published: published[0], draft, history: published };
 }
+
+/** A saved draft of this area says something else than the rules in force, so publishing it would change them. */
+export function draftWaits(area: PolicyArea, rows: readonly (PolicyRow & { area: string })[]): boolean {
+  const { published, draft } = splitPolicyRows(rows.filter((r) => r.area === area));
+  if (!draft) return false;
+  const form = jsonToForm(area, draft.json);
+  return policyDelta(area, published?.json, formToJson(area, form.values, form.extra)).length > 0;
+}

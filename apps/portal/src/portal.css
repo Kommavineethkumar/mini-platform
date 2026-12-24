@@ -866,7 +866,11 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 .portal-policy { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: var(--sp-6); align-items: start; }
 .portal-policy-nav { display: flex; flex-direction: column; gap: var(--sp-4); }
 .portal-policy-nav .cap { padding: 0 var(--sp-2) var(--sp-1); }
-.portal-policy-area { display: block; width: 100%; box-sizing: border-box; min-height: var(--row); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-body); text-align: left; }
+.portal-policy-area { display: flex; align-items: center; gap: var(--sp-2); width: 100%; box-sizing: border-box; min-height: var(--row); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-body); text-align: left; }
+.portal-policy-name { flex: 1; min-width: 0; }
+/* Said as a word, with a dot in the colour the editor uses for the same draft. */
+.portal-policy-draft { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--pt-fs-sm); font-weight: var(--fw-regular); color: var(--muted); }
+.portal-policy-draft::before { content: ""; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--warn); }
 .portal-policy-area:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
 .portal-policy-area[aria-current="page"] { background: var(--c-row-sel-c, var(--sel)); color: var(--ink); font-weight: var(--fw-semibold); }
 .portal-policy-area:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
