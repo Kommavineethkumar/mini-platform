@@ -73,7 +73,8 @@ describe("schedule.event.get.v1", () => {
       expect(await ask(kv, id, { actor: { kind: "user" } })).toMatchObject({ private: true });
     }
     // A personal workspace's own event has no mark, as its dialog names it, so its notes are found.
-    const settings = { chatReadsPrivate: true };
+    await expect(ask(kv, "mine", { settings: { chatReadsPrivate: true } })).rejects.toThrow(NO_EVENT); // Recipes asks here
+    const settings = { recipesReadPrivate: true };
     expect(await ask(kv, "own", { settings })).toMatchObject({ noteKey: "own", private: true });
     expect(await ask(kv, "mine", { settings })).toMatchObject({ noteKey: "me:mine", title: "Therapy", private: true });
   });

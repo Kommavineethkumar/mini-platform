@@ -4,7 +4,7 @@ import { mini } from "@mini/sdk";
 import type { Context } from "@mini/types";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import { cleanRotation, type Rotation } from "./core";
-import { FilePlaces, fingerprint, type PlaceKv } from "./filePlace";
+import { FilePlaces, fingerprint, pathId, type PlaceKv } from "./filePlace";
 import { openPdf, PdfPasswordError, type PageItems, type PdfDocument } from "./pdf";
 import { copyHeld, heldOpenLine, refusedAccess, type TakenBy } from "./accessTaken";
 import { FolderGate } from "./folderGate";
@@ -125,6 +125,8 @@ export class ReaderSession {
   private saveTo: { context?: Context } | null = null;
   /** The same for a PDF opened from the computer (filePlace.ts); null for every other document. */
   private filePlace: FilePlaces | null = null;
+  /** A fingerprint of the bytes of a PDF opened from the computer. */
+  private bytesId: Promise<string> | null = null;
   /** Saves leave one after another in the order they were taken, so one still on its way cannot land after a later one. */
   private saving: Promise<void> = Promise.resolve();
   private pendingPositions = new Map<string, PendingPosition>();
@@ -280,7 +282,8 @@ export class ReaderSession {
       if (this.state.generation !== generation) return this.state;
       this.whole = new Uint8Array(bytes);
       // Taken before pdf.js has the bytes: it may move them to its worker.
-      if (workspace) this.filePlace = new FilePlaces((mini as { kv?: PlaceKv }).kv ?? null, workspace, fingerprint(this.whole));
+      this.bytesId = fingerprint(this.whole);
+      if (workspace) this.filePlace = new FilePlaces((mini as { kv?: PlaceKv }).kv ?? null, workspace, this.bytesId);
     } catch (e) { return this.state.generation === generation ? this.fail(e) : this.state; }
     return this.load();
   }
@@ -302,6 +305,13 @@ export class ReaderSession {
    */
   fileStamp(): FileStamp | null {
     return this.state.status === "ready" && this.inThisWorkspace() ? this.stamp : null;
+  }
+
+  /** What the open PDF is known by in this device's storage, without its name: its place in this workspace, or for one from the
+   *  computer its bytes. "" for a review, another workspace's PDF, or where the browser cannot say. */
+  fileId(): Promise<string> {
+    if (this.bytesId) return this.bytesId;
+    return this.inThisWorkspace() ? pathId(this.state.path) : Promise.resolve("");
   }
 
   /** The open workspace file's fingerprint (home/home.ts), or null when it has none to give: its two ends are read, never a big file whole. */
@@ -426,7 +436,7 @@ export class ReaderSession {
     this.askedFor = "";
     this.requestedPage = page;
     this.saveTo = null;
-    this.filePlace = null;
+    this.filePlace = null; this.bytesId = null;
     this.release(this.doc);
     this.doc = null; this.whole = null; this.source = null;
     this.pageItems = new Map(); this.findMemo = null; this.stamp = null;

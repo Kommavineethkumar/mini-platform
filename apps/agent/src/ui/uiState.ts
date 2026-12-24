@@ -351,12 +351,16 @@ export interface SkillsSheetState {
 
 /** A skill read from a file and not saved yet. `clash` is a name of the person's own skill that Save would write over. */
 export interface SkillAddState {
-  phase: "reading" | "preview" | "saving";
+  /** `choose`: a package held several skills, and the person picks the one to read. */
+  phase: "reading" | "choose" | "preview" | "saving";
+  /** Every skill of that package, kept while one is read, so Back can show them again. */
+  choices?: import("../core/skillPackage").PackedSkill[];
   draft?: SkillDraft;
   /** Header lines the file had that Mini does not use. */
   ignored?: string[];
-  /** Its folder held other files: only the instructions are taken. */
+  /** Its folder, or its package (`packed`), held other files: only the instructions are taken. */
   others?: boolean;
+  packed?: boolean;
   clash?: string | undefined;
   error?: string | undefined;
 }
