@@ -4,6 +4,7 @@ import { explain } from "../api";
 import { undoJob, type JobItem, type JobResult, type JobWatch } from "../pick/job";
 import type { Job, Jobs } from "../pick/useJobs";
 import { steps as fileSteps } from "../pick/useJobs";
+import { noteJob, noteMade } from "../story/note";
 import { goalOf, openZip, packSteps, type OpenZip } from "./disk";
 import { pack, zipName, type PackItem } from "./make";
 import type { Item } from "./paths";
@@ -30,6 +31,7 @@ export function startUnpack(jobs: Jobs, path: string, opened?: OpenZip, chosen?:
         if (!items.length && (layout.items.length || !layout.folders.length)) throw new Error(layout.items[0]?.why ?? layout.left[0]?.why ?? "This zip is empty.");
         const to = goal ?? goalOf(path, layout, items, whole);
         const out = await unpack(open.source, open.zip, layout, items, to, whole, packSteps, { go: watch.go, progress: (done, share) => watch.progress(done, share, items.length) });
+        noteJob("unpack", path)(out);
         return { kind: "copy", total: out.done.length, done: out.done, failed: out.failed, stopped: out.stopped, ...(out.at === undefined ? {} : { folder: out.at }), ...(to.kind === "file" ? { file: true as const } : {}), ...unpackedWords(out, items.length, to) };
       } catch (error) { return refused(path, `${leaf(path)} was not unpacked.`, error); }
     },
@@ -48,6 +50,7 @@ export function startZip(jobs: Jobs, items: readonly (JobItem & PackItem)[], fol
       try {
         const made = await pack(items, to, name, packSteps, watch);
         if (!made) return { kind: "copy", total: 0, done: [], failed: [], stopped: true, said: "Stopped. No zip was made." };
+        void noteMade("pack", [{ path: made.path, of: items.map((item) => item.path) }]);
         return { kind: "copy", total: 1, done: [{ from: first.path, to: made.path }], failed: made.failed, stopped: false, folder: made.path, ...madeWords(made, to === folder ? undefined : to) };
       } catch (error) { return refused(first.path, "No zip was made.", error); }
     },

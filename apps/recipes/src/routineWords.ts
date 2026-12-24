@@ -35,6 +35,9 @@ export function startWords(r: Pick<Routine, "schedule" | "triggerOnEvent" | "aft
   return when ? `${scheduleWords(r.schedule)}, and when ${when}` : scheduleWords(r.schedule);
 }
 
+/** The same after "When:" or "It runs": "every Friday at 17:00". */
+export const runsWords = (r: Pick<Routine, "schedule" | "triggerOnEvent" | "after" | "when">): string => { const s = startWords(r); return s.charAt(0).toLowerCase() + s.slice(1); };
+
 /** A time to come as it stands inside a sentence: "today 17:00", "Friday 17:00", "Fri 9 Jan 17:00". */
 export function inWords(ms: number, tz: number, now: number, zone?: string): string {
   const said = formatWhen(ms, tz, now, zone);

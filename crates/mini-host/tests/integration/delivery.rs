@@ -106,7 +106,7 @@ async fn a_deliverable_toast_reaches_the_sink_only_when_allowed_and_nobody_is_lo
     assert!(next_show(&mut rx, 2_500).await.is_none(), "a toast without `deliver` stays in the window");
     t.toast("Build finished", true);
     let n = next_show(&mut rx, 4_000).await.expect("delivered");
-    assert_eq!((n.title.as_str(), n.body.as_str()), ("dev.mini.mail", "1 new notification"), "glance: the app and a neutral line, never the text");
+    assert_eq!((n.title.as_str(), n.body.as_str()), ("Mail", "1 new notification"), "glance: the app and a neutral line, never the text");
     assert!(!n.body.contains("Build"));
 
     // A click on it opens the app's view (the ordinary `view.open` event).

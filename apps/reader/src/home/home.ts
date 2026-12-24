@@ -4,8 +4,9 @@
 // the fingerprint finds the same file at its new path (useHome.ts carries the rest over, carry.ts), and the list of old paths
 // lets a quote in Notes or a map in Canvas that names the old one still open it.
 //
-// Kept in the Reader's own storage on this device, one key per workspace, at most MAX_PDFS files. No action reads it. An address
-// is read with `parseSource`, so it holds no session, user name or password (docs/design/sources.md). Pure: no DOM, no host.
+// Kept in the Reader's own storage on this device, one key per workspace, at most MAX_PDFS files. One action reads it, for the
+// Browser acting for the person: which PDFs came from which page (../pageLinks.ts). An address is read with `parseSource`, so it
+// holds no session, user name or password (docs/design/sources.md). Pure: no DOM, no host.
 import { parseSource } from "@mini/sdk";
 import type { PlacesKv } from "../place";
 

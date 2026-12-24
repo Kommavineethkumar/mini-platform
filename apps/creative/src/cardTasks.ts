@@ -4,15 +4,22 @@
 //
 // Once only: the card's place in the room is taken first, and only if nobody else has it, then the task is made, then the place
 // names it. A place that was taken and never finished is free again after a while; the Board is then asked whether that task was
-// made after all.
+// made after all. Action items (Labs, actionItems.ts) go the same way; one sent before they did kept its own task, and that is its
+// card's task too.
+//
+// A card that was made from a Board task (cardSource.ts) has that task from the start: `tasksOf` reads it off the card, so nobody makes a
+// second one, and everything that asks for a card's task needs to know of no difference.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { cardTaskId, TASK_TITLE_MAX, type CardTask } from "./cardTaskItems";
+import { actionId } from "./actionItems";
+import { sourceTask } from "./cardSource";
+import { cardTaskId, TASK_TITLE_MAX, type CardTask, type CardTaskHere, type MadeCardTask } from "./cardTaskItems";
 import type { Item, Person } from "./model";
+import { dayOf, dueLong, dueWords, isDay } from "./whoWhen";
 
 export const BOARD_APP = "dev.mini.teamboard";
-export const LIST_TASKS = "teamboard.tasks.list.v1", CREATE_TASK = "teamboard.task.create.v1", LIST_PEOPLE = "teamboard.project.people.v1";
+export const LIST_TASKS = "teamboard.tasks.list.v1", CREATE_TASK = "teamboard.task.create.v1", UPDATE_TASK = "teamboard.task.update.v1", LIST_PEOPLE = "teamboard.project.people.v1";
 /** The most the Board lists at once. A task that is missing from a full list may still be there. */
 export const LIST_MAX = 500;
 export const NOTES_MAX = 4000;
@@ -29,12 +36,35 @@ type Kept = TaskEntry & { value: CardTask };
 const isKept = (e: TaskEntry | undefined): e is Kept => e?.value.t === "task";
 export const abandoned = (e: { value: CardTask; at: number }, now: number): boolean => e.value.state === "making" && now - e.at >= MAKING_MS;
 
-/** Each card's task, by card, without places that were taken and never finished, and without cards that are gone. */
-export function tasksOf(entries: readonly TaskEntry[], now: number): Map<string, CardTask> {
-  const kept = entries.filter(isKept).filter((e) => !abandoned(e, now));
-  if (!kept.length) return new Map();
-  const cards = new Set(entries.flatMap((e) => (e.value.t === "card" ? [e.id] : [])));
-  return new Map(kept.filter((e) => cards.has(e.value.card)).map((e) => [e.value.card, e.value]));
+/** The tasks that action items were sent as before a card had one task, by card: each as the card's task it is. */
+export function sentOf(entries: readonly TaskEntry[]): Map<string, MadeCardTask> {
+  const sent = entries.flatMap(({ id, value: v }) => (v.t === "todo" && v.task && id === actionId(v.card) ? [{ card: v.card, task: v.task }] : []));
+  if (!sent.length) return new Map();
+  const cards = new Map(entries.flatMap((e) => (e.value.t === "card" ? [[e.id, e.value.text] as const] : [])));
+  return new Map(sent.flatMap(({ card, task }) => {
+    const text = cards.get(card);
+    return text === undefined ? [] : [[card, { t: "task" as const, card, title: cardTaskWords(text, "").title || "Task", by: task.by, at: task.at, state: "made" as const, task: task.id }]];
+  }));
+}
+/** Whoever put a card on the board without a name. Said nowhere: a task a card came from is not somebody's here (`takenWords`). */
+const NOBODY: Person = { id: "", name: "Someone" };
+/** Each card's task, by card, without places that were taken and never finished, and without cards that are gone: the one made from it,
+ *  else the one its action item was sent as, else the one the card was made from. */
+export function tasksOf(entries: readonly TaskEntry[], now: number): Map<string, CardTaskHere> {
+  const tasks = new Map<string, CardTaskHere>(), cards = new Set<string>();
+  for (const { id, value: c } of entries) {
+    if (c.t !== "card") continue;
+    cards.add(id);
+    const s = sourceTask(c);
+    if (s) tasks.set(id, { t: "task", card: id, title: s.title ?? cardTaskWords(c.text, "").title, by: c.by ?? NOBODY, at: c.at, state: "made", task: s.task, from: true });
+  }
+  for (const [card, task] of sentOf(entries)) tasks.set(card, task);
+  for (const e of entries) {
+    if (!isKept(e) || abandoned(e, now) || !cards.has(e.value.card)) continue;
+    const own = tasks.get(e.value.card), same = own?.state === "made" && e.value.state === "made" && own.task === e.value.task;
+    tasks.set(e.value.card, same ? { ...e.value, from: true } : e.value);
+  }
+  return tasks;
 }
 /** When the next taken place is free again; null when none is taken. */
 export function nextFree(entries: readonly TaskEntry[], now: number): number | null {
@@ -57,7 +87,7 @@ export function cardTaskWords(text: string, session: string): { title: string; n
 
 // ------------------------------------------------------------------ what the Board says
 
-export interface TaskState { id: string; title: string; /** The column's own name. */ column: string; done: boolean; holder?: string }
+export interface TaskState { id: string; title: string; /** The column's own name. */ column: string; done: boolean; holder?: string; /** Its day, `YYYY-MM-DD`. */ due?: string }
 /** One look at the Board. `whole`: it listed every task it has. `asked`: the tasks somebody wanted to know of when it was read. */
 export interface BoardRead { tasks: ReadonlyMap<string, TaskState>; whole: boolean; asked: ReadonlySet<string> }
 
@@ -82,7 +112,7 @@ export function readBoard(answer: unknown, asked: Iterable<string> = []): BoardR
     const t = rec(x), id = str(t?.id);
     if (!t || !id) continue;
     const column = columns.find((c) => (str(t.columnId) ? c.id === str(t.columnId) : c.name === str(t.column))), holder = holderOf(t.assignee);
-    tasks.set(id, { id, title: str(t.title), column: column?.name || str(t.column), done: !!column && column.id === done, ...(holder ? { holder } : {}) });
+    tasks.set(id, { id, title: str(t.title), column: column?.name || str(t.column), done: !!column && column.id === done, ...(holder ? { holder } : {}), ...(isDay(t.due) ? { due: t.due } : {}) });
   }
   return { tasks, whole: r.tasks.length < LIST_MAX, asked: new Set(asked) };
 }
@@ -96,19 +126,19 @@ export function standing(read: BoardRead | null, task: string): Standing {
   return read?.whole && read.asked.has(task) ? { is: "gone" } : { is: "unknown" };
 }
 
-/** "Priya · In progress", "To do" when nobody has it, "Done", or "Task" when where it stands is not known. */
-export const standingWords = (s: Standing): string =>
-  s.is !== "known" ? "Task" : s.state.done ? "Done" : [s.state.holder, s.state.column].filter(Boolean).join(" · ") || "Task";
+/** "Priya · In progress · Fri", "To do" when nobody has it and it has no day, "Done", or "Task" when where it stands is not known. */
+export const standingWords = (s: Standing, today = dayOf(Date.now())): string =>
+  s.is !== "known" ? "Task" : s.state.done ? "Done" : [s.state.holder, s.state.column, s.state.due && dueWords(s.state.due, today)].filter(Boolean).join(" · ") || "Task";
 /** The same as a sentence, for the chip's name. */
 export function standingSentence(s: Standing): string {
   if (s.is !== "known") return "";
-  const { done, holder, column } = s.state;
-  return done ? "Done." : holder ? `${holder} has it${column ? `, in ${column}` : ""}.` : column ? `In ${column}.` : "";
+  const { done, holder, column, due } = s.state, day = due ? `Due ${dueLong(due)}.` : "";
+  return done ? "Done." : [holder ? `${holder} has it${column ? `, in ${column}` : ""}.` : column ? `In ${column}.` : "", day].filter(Boolean).join(" ");
 }
 
 // ------------------------------------------------------------------ making one
 
-export interface NewTask { title: string; notes?: string; assignee?: string; due?: string }
+export interface NewTask { title: string; notes?: string; assignee?: string; due?: string; labels?: string[] }
 export interface TaskRoom {
   readonly status: string;
   get(id: string): TaskEntry | undefined;
@@ -118,6 +148,8 @@ export interface TaskRoom {
 }
 export interface MakeCardTask {
   room: TaskRoom; card: string; by: Person; input: NewTask;
+  /** What to make instead when the Board says no to `input`, as to someone who is no longer on it. */
+  spare?: NewTask;
   /** The Board as it is now. */
   read(): Promise<BoardRead>;
   create(input: NewTask): Promise<unknown>;
@@ -126,8 +158,8 @@ export interface MakeCardTask {
   now?: () => number;
 }
 export type Outcome =
-  /** `found`: a task that was made before, without anyone hearing of it, was on the Board. */
-  | { is: "made"; task: string; found: boolean }
+  /** `found`: a task that was made before, without anyone hearing of it, was on the Board. `spare`: it is the one made instead. */
+  | { is: "made"; task: string; found: boolean; spare?: true }
   /** Someone else has it: the room says who, or which task it is. */
   | { is: "taken" }
   | { is: "gone" }
@@ -141,6 +173,9 @@ const codeOf = (e: unknown): string => String((e as { collabCode?: unknown; code
 const sentence = (e: unknown): string => { const s = oneLine(e instanceof Error ? e.message : String(e)); return !s ? "" : /[.?!]$/.test(s) ? s : `${s}.`; };
 const sameWords = (a: string, b: string): boolean => oneLine(a).toLowerCase() === oneLine(b).toLowerCase();
 
+/** The task an action item was sent as before a card had one task. */
+const sentAs = (e: TaskEntry | undefined): string | undefined => (e?.value.t === "todo" ? e.value.task?.id : undefined);
+
 export async function makeCardTask(o: MakeCardTask): Promise<Outcome> {
   const { room, card, input } = o, now = o.now ?? Date.now, key = cardTaskId(card), title = cut(oneLine(input.title), TASK_TITLE_MAX);
   if (room.status !== "live") return refused(OFFLINE);
@@ -149,7 +184,8 @@ export async function makeCardTask(o: MakeCardTask): Promise<Outcome> {
   const board = await o.read().catch(() => null);
   if (!o.current() || !room.get(card)) return { is: "gone" };
   // It has a task, unless the Board no longer has that one.
-  if (before?.value.state === "made" && !(board?.whole && !board.tasks.has(before.value.task))) return { is: "taken" };
+  const has = [before?.value.state === "made" ? before.value.task : undefined, sentAs(room.get(actionId(card)))].filter((t) => t !== undefined);
+  if (has.some((t) => !(board?.whole && !board.tasks.has(t)))) return { is: "taken" };
 
   const base = { t: "task" as const, card, title, by: { id: o.by.id, name: o.by.name }, at: now() };
   let place: TaskEntry;
@@ -160,27 +196,28 @@ export async function makeCardTask(o: MakeCardTask): Promise<Outcome> {
   if (place.pending) { await room.remove(key).catch(() => {}); return refused(OFFLINE); }
   if (!o.current()) { await giveUp(); return { is: "gone" }; }
 
-  /** A task on the Board under these words that no other card here has. */
+  /** A task on the Board under these words that no other card here has, or was made from. */
   const find = (read: BoardRead | null, words: string, old?: BoardRead): string | undefined => {
-    const linked = new Set(room.entries().flatMap((e) => (e.id !== key && e.value.t === "task" && e.value.state === "made" ? [e.value.task] : [])));
+    const linked = new Set(room.entries().flatMap((e) => (e.value.t === "card" ? sourceTask(e.value)?.task ?? [] : e.id !== key && e.value.t === "task" && e.value.state === "made" ? e.value.task : sentAs(e) ?? [])));
     return [...(read?.tasks.values() ?? [])].find((t) => !t.done && sameWords(t.title, words) && !linked.has(t.id) && !old?.tasks.has(t.id))?.id;
   };
   // Someone's Mini closed in the middle of this: their task may be there.
   let task = before?.value.state === "making" ? find(board, before.value.title) : undefined;
   const found = !!task;
-  if (!task) {
+  let spare = false;
+  while (!task) {
     let failed: unknown;
-    try { task = str(rec(rec(await o.create({ ...input, title }))?.task)?.id) || undefined; } catch (e) { failed = e; }
-    if (!task) {
-      // The answer can be lost, or be an error from after the task was stored, so the Board has the last word: one that was
-      // not there before is this one.
-      const after = await o.read().catch(() => null);
-      task = board ? find(after, title, board) : undefined;
-      if (!task) {
-        await giveUp();
-        return refused(failed === undefined || !after || !board || UNSURE.has(codeOf(failed)) ? "Mini could not confirm the task. Look on the Board before you try again." : `No task was made. ${sentence(failed)}`);
-      }
-    }
+    try { task = str(rec(rec(await o.create({ ...(spare && o.spare ? o.spare : input), title }))?.task)?.id) || undefined; } catch (e) { failed = e; }
+    if (task) break;
+    // The answer can be lost, or be an error from after the task was stored, so the Board has the last word: one that was
+    // not there before is this one.
+    const after = await o.read().catch(() => null);
+    task = board ? find(after, title, board) : undefined;
+    if (task) break;
+    const unsure = failed === undefined || !after || !board || UNSURE.has(codeOf(failed));
+    if (!unsure && o.spare && !spare) { spare = true; continue; }
+    await giveUp();
+    return refused(unsure ? "Mini could not confirm the task. Look on the Board before you try again." : `No task was made. ${sentence(failed)}`);
   }
   try { await room.update(key, { ...base, state: "made", task }, { ifSeq: place.seq }); }
   catch (e) {
@@ -189,7 +226,7 @@ export async function makeCardTask(o: MakeCardTask): Promise<Outcome> {
     if (codeOf(e) === "collab_closed") return { is: "gone" };
     return refused("The task is on the Board, but the card could not be linked to it. Look on the Board before you make another.");
   }
-  return { is: "made", task, found };
+  return { is: "made", task, found, ...(spare ? { spare } : {}) };
 }
 
 // ------------------------------------------------------------------ the host
@@ -238,8 +275,10 @@ export interface BoardReads {
   /** The tasks a finished look asked for, whatever came of it. Before that a chip would only flicker. */
   tried: ReadonlySet<string>;
   read: BoardRead | null;
+  /** Looks again at once: something here just changed one of the tasks. */
+  again(): void;
 }
-const NOTHING: BoardReads = { installed: false, tried: new Set(), read: null };
+const NOTHING: BoardReads = { installed: false, tried: new Set(), read: null, again: () => {} };
 /** Coming back twice in this time reads once. */
 const AGAIN_MS = 3000;
 /** Answers that say this person may not read the Board (any more): what it said before is not shown either. */
@@ -257,13 +296,13 @@ export function useBoardReads(place: TaskPlace | undefined, tasks: readonly stri
   const now = useRef({ here, place, want });
   now.current = { here, place, want };
   const self = useMemo(() => {
-    let alive = true, busy = false, again = false, at = 0, last: { here: string; asked: Set<string> } | null = null;
-    const load = async (why: "new" | "back"): Promise<void> => {
+    let alive = true, busy = false, next: "new" | "again" | null = null, at = 0, last: { here: string; asked: Set<string> } | null = null;
+    const load = async (why: "new" | "back" | "again"): Promise<void> => {
       const { here: from, place: where, want: names } = now.current;
       if (!alive || !where || !onScreen()) return;
       const ids = names ? names.split(" ") : [], known = last?.here === from && ids.every((id) => last?.asked.has(id));
-      if (known && (why === "new" || Date.now() - at < AGAIN_MS)) return;
-      if (busy) { if (why === "new") again = true; return; }
+      if (known && why !== "again" && (why === "new" || Date.now() - at < AGAIN_MS)) return;
+      if (busy) { if (why === "again" || (why === "new" && !next)) next = why; return; }
       busy = true;
       at = Date.now();
       last = { here: from, asked: new Set(ids) };
@@ -275,10 +314,11 @@ export function useBoardReads(place: TaskPlace | undefined, tasks: readonly stri
       if (now.current.here === from) setState((was) => {
         const old = was.here === from ? was : NOTHING;
         // An answer that did not come says nothing: what was read before stays.
-        return { here: from, installed: actions ? can : old.installed, tried: new Set(ids), read: read === undefined ? old.read : read };
+        return { here: from, installed: actions ? can : old.installed, tried: new Set(ids), read: read === undefined ? old.read : read, again };
       });
-      if (again) { again = false; void load("new"); }
+      if (next) { const then = next; next = null; void load(then); }
     };
+    const again = () => { void load("again"); };
     return { load, start: () => { alive = true; }, stop: () => { alive = false; } };
   }, []);
   useEffect(() => { self.start(); return self.stop; }, [self]);

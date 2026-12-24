@@ -192,7 +192,7 @@ describe("the request card in the thread (TRUST-SPEC 5.11)", () => {
     expect(card().dataset.risk).toBe("low");
     const note = card().querySelector(".mini-approval-note")?.textContent;
     expect(note).toBe(REQUEST_NOTE);
-    expect(note).toBe("This is also in Requests.");
+    expect(note).toBe("This is also in Requests. If nobody answers in time, it is not done.");
     expect(note).not.toMatch(/island/i);
   });
 
