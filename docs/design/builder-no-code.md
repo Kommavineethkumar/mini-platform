@@ -45,8 +45,8 @@ Rules that follow from it:
 ## Edit mode
 
 The ways to change an app by hand came one at a time, each with a switch in Labs. The no-code view brings them together
-(`core/noCode.ts` `withNoCode`): select a part, edit text, style, Compare, ideas from the app, lining up changes, asking
-without changing, and app pictures. No default changes, and each switch still works alone.
+(`core/noCode.ts` `withNoCode`): select a part, edit text, style, Compare, ideas from the app, lining up changes
+and asking without changing. No default changes, and each switch still works alone.
 
 On the stage bar they are one choice, **Try it** or **Edit**:
 
