@@ -12,6 +12,7 @@ vi.mock("./TypedSection", () => ({ TypedSection: () => h("div", { class: "ty-sec
 vi.mock("../shell", async (orig) => ({ ...(await orig<typeof import("../shell")>()), postShell: () => {} }));
 
 import { Main } from "./Main";
+import { openMenuGroup } from "../test-support/moreMenu";
 import { ready as init, mini } from "../mini";
 import { boot, dispatch, settings, uid } from "../state";
 import { typedList, typedOffer, typedPanel } from "../typedGate";
@@ -47,6 +48,6 @@ it("on, shows the chip on the tab that lost words, and the row opens the list", 
   const id = await open("https://a.example/post"); await offer("another"); expect(document.querySelector(".typed-chip")).toBeNull();
   await offer(id); await act(async () => { document.querySelector<HTMLElement>(".typed-chip")?.click(); }); expect(typedPanel.value?.tabId).toBe(id);
   await act(async () => { typedPanel.value = null; }); await press("typed"); expect(typedPanel.value).toMatchObject({ tabId: id });
-  await more(); await act(async () => { row("Things you typed…")?.click(); await settle(); }); expect(typedList.value).toBe(true);
+  await more(); await openMenuGroup("More for this page"); await act(async () => { row("Things you typed…")?.click(); await settle(); }); expect(typedList.value).toBe(true);
   await turn(false); expect(stop).toHaveBeenCalled(); expect([typedList.value, typedPanel.value, typedOffer.value]).toEqual([false, null, null]);
 });
