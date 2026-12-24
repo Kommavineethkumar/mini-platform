@@ -77,10 +77,13 @@ function documentSource(kind: string, output: unknown, input: unknown): Source[]
 }
 
 /** The files whose words a folder reading gave (`files.folder.read.v1`): a PDF opens in the Reader, any other file in Files. */
-const folderSources = (output: unknown): Source[] => (Array.isArray(rec(output)?.files) ? (rec(output)?.files as unknown[]) : []).flatMap((f): Source[] => {
-  const o = rec(f), ref = words(o?.text) ? parseSource({ kind: o?.kind === "pdf" ? "document" : "file", path: o?.path }) : null;
-  return ref && ref.kind !== "page" ? [{ ref, how: "read" }] : [];
-});
+function folderSources(output: unknown): Source[] {
+  const files = rec(output)?.files;
+  return (Array.isArray(files) ? files : []).flatMap((f): Source[] => {
+    const o = rec(f), ref = words(o?.text) ? parseSource({ kind: o?.kind === "pdf" ? "document" : "file", path: o?.path }) : null;
+    return ref && ref.kind !== "page" ? [{ ref, how: "read" }] : [];
+  });
+}
 
 /** How the page a Browser result is about was met: its words came back, or it was only opened. */
 function metAt(action: string, o: Record<string, unknown>): SourceHow {

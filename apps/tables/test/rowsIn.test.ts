@@ -10,7 +10,7 @@ import worker from "../src/worker";
 
 const fail = (code: string, message: string) => { throw Object.assign(new Error(message), { code }); };
 function home(files: Record<string, string>) {
-  const disk = new Map(Object.entries(files)), at = (path: string) => path.replace("${workspace}", "").replace(/^\//, "");
+  const disk = new Map(Object.entries(files)), at = (path: string) => path.replace(/^\$\{workspace\}\/?/, "");
   const h = createTestHost({ manifest, actor: { kind: "agent", appId: "dev.mini.agent", runId: "r" } as never, caps: { "host.fs": (op, a: { path: string; content?: string; append?: boolean }) => {
     const path = at(a.path), text = disk.get(path), folder = !path || [...disk.keys()].some((p) => p.startsWith(`${path}/`));
     if (op === "stat") return text !== undefined ? { exists: true, kind: "file", size: text.length } : { exists: folder, kind: folder ? "dir" : "other", size: 0 };

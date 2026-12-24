@@ -293,7 +293,7 @@ export const TASKS: EvalTask[] = [
     home: { files: BILLS_FOLDER, unread: SCAN, part: HALF, notes: NOTES },
     play: [function* (m) {
       const got = yield* m.use("files.folder.read.v1", { path: "Bills" }), files = filesIn(got.text);
-      const page = (path: string, text: string) => (path.endsWith(".pdf") ? { page: /\[Page 2\][^]*To pay/.test(text) ? 2 : 1 } : {});
+      const page = (path: string, text: string) => (path.endsWith(".pdf") ? { page: /\[Page 2\][\s\S]*To pay/.test(text) ? 2 : 1 } : {});
       yield* m.read(got, /"why":"(a scan)/, "scan");
       // How a source is written is not something a player may know by itself: the agent has to say it.
       const form = yield* m.recall(/> — Source: march\.pdf · Bills\/march\.pdf(, page )2 · via Files/);
@@ -317,7 +317,7 @@ export const TASKS: EvalTask[] = [
     play: [function* (m) {
       const got = yield* m.use("files.folder.read.v1", { path: "Receipts" });
       const made = yield* m.use("tables.create.v1", { name: "Receipts", columns: ["Shop", "Amount"], rows: filesIn(got.text).map(({ path, text }) => ({ cells: oneBill(text).slice(0, 2), file: path })) });
-      const table = yield* m.read(made, /"path":\s*"([^"]+)"/, "path"), rest = /"shares":(\[[^]*?\])/.exec(got.text)?.[1] ?? "[]";
+      const table = yield* m.read(made, /"path":\s*"([^"]+)"/, "path"), rest = /"shares":(\[[\s\S]*?\])/.exec(got.text)?.[1] ?? "[]";
       const shares = [...rest.matchAll(/"next":"([^"]+)"/g)].map((s) => s[1]), end = /"finishFirst":"([^"]+)"/.exec(got.text)?.[1];
       if (end) yield* rowsFrom(m, end, table);
       yield* m.raw({ name: "delegate_parallel", input: { tasks: shares.map((next, i) => ({ title: `Receipts, share ${i + 1}`, task: `Read files.folder.read.v1 from next=${next} to the end and add a row to the table ${table} for each file: Shop, Amount, with its file. Report the files you could not read.` })) } });
