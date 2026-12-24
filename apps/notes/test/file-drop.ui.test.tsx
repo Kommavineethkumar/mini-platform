@@ -56,6 +56,10 @@ describe("how a note keeps a file", () => {
     expect(put("one", 3, [BUDGET, SEA, { path: "a.md", name: "a.md", kind: "file" }])).toBe(`one\n\n![sea](Trip/sea.png)\n\n- ${LINK}\n- [a.md](a.md)\n\n`);
     // Without Pictures in notes a picture is a file like any other.
     expect(put("one", 3, [SEA], false)).toBe("one\n\n[sea.png](Trip/sea.png)\n\n");
+    // Never the title: under the one there is, or under the file's own name.
+    expect(put("Plan\nmore", 0, [BUDGET])).toBe(`Plan\n\n${LINK}\n\n\n\nmore`);
+    expect(put("", 0, [BUDGET])).toBe(`Budget (final).xlsx\n\n${LINK}\n\n`);
+    expect(put("", 0, [SEA])).toBe("![sea](Trip/sea.png)\n\n");
     expect(put("- milk\n- tea", 6, [BUDGET, SEA])).toBe(`- milk ![sea](Trip/sea.png) ${LINK}\n- tea`);
   });
   it("says why not, in words, and other people's notes come before anything else about the note", () => {

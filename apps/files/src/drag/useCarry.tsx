@@ -67,13 +67,14 @@ export function useCarry(host: CarryHost): Carrying {
     carryImage(e.dataTransfer, files, document);
     over.current?.();
     api()?.carry(files);
-    // The row can leave the list while it is dragged, and then says nothing at the end: the first move of the pointer does.
+    // The row can leave the list while it is dragged, and then says nothing at the end: the first move of the pointer with no button held does.
+    const moved = (e: PointerEvent) => { if (!e.buttons) end(); };
     const end = () => {
-      document.removeEventListener("dragend", end, true); document.removeEventListener("pointermove", end, true);
+      document.removeEventListener("dragend", end, true); document.removeEventListener("pointermove", moved, true);
       over.current = undefined;
       api()?.carry(null);
     };
-    document.addEventListener("dragend", end, true); document.addEventListener("pointermove", end, true);
+    document.addEventListener("dragend", end, true); document.addEventListener("pointermove", moved, true);
     over.current = end;
   };
 

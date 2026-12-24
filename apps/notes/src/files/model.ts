@@ -28,8 +28,13 @@ export function placeFiles(text: string, at: number, files: readonly CarriedFile
   const inLine = placePictures(text, at, [...pics, ...links]);
   // In a line of a list, a quote or a table they stay in that line.
   if (!inLine.insert.includes("\n")) return inLine;
-  const list = links.length > 1 ? links.map((l) => `- ${l}`) : links;
-  return placePictures(text, at, pics.length && list.length ? [...pics, "", ...list] : [...pics, ...list]);
+  const list = links.length > 1 ? links.map((l) => `- ${l}`) : links, lines = pics.length && list.length ? [...pics, "", ...list] : [...pics, ...list];
+  const [only] = rest;
+  if (!only || text.slice(0, at).trim()) return placePictures(text, at, lines);
+  // A link at the very top would be the note's title, address and all, and a title goes further than the note does. So it goes
+  // under the title there is, and a note with none gets the file's name for one.
+  const first = /\S[^\n]*/.exec(text);
+  return first ? placePictures(text, first.index + first[0].trimEnd().length, lines) : placePictures(text, at, [rest.length > 1 ? "Files" : only.name, "", ...lines]);
 }
 
 /** What the toast says once they are in. */

@@ -125,14 +125,15 @@ function watchEnd(): void {
   window.addEventListener("blur", endFileCarry);
   window.addEventListener("dragend", soon);
   window.addEventListener("drop", soon);
-  // No pointer moves while something is dragged: one that does says it is over.
-  window.addEventListener("pointermove", endFileCarry);
+  // No pointer moves while something is dragged: one that does, with no button held, says it is over.
+  const moved = (e: PointerEvent) => { if (!e.buttons) endFileCarry(); };
+  window.addEventListener("pointermove", moved);
   window.addEventListener("keydown", key, true);
   stop = () => {
     window.removeEventListener("blur", endFileCarry);
     window.removeEventListener("dragend", soon);
     window.removeEventListener("drop", soon);
-    window.removeEventListener("pointermove", endFileCarry);
+    window.removeEventListener("pointermove", moved);
     window.removeEventListener("keydown", key, true);
   };
 }

@@ -1013,7 +1013,7 @@ export function Panes() {
       {tabDrag.value && !extOn && takes(dock) && <div class="tab-drop-panel" style={dockStyle}><PageDropZone item={dock} /></div>}
 
       {/* A file dragged out of Files (labs.filedrag): an area over each pane that takes it. */}
-      <FileDropAreas styleOf={(id) => (dock?.id === id ? dockStyle : place(slotIndex.get(id) ?? 0))} />
+      <FileDropAreas styleOf={(id) => { const at = slotIndex.get(id); return dock?.id === id ? dockStyle : at === undefined ? undefined : place(at); }} />
 
       <SnapTicks />
 

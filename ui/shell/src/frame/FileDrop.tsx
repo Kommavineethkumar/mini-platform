@@ -30,8 +30,9 @@ function FileDropArea({ to, count, style }: { to: FileTaker; count: number; styl
   );
 }
 
-export function FileDropAreas({ styleOf }: { styleOf: (itemId: string) => JSX.CSSProperties }) {
+/** `styleOf`: where a pane stands now, or nothing for one that is not drawn (a window that shows one pane at a time). */
+export function FileDropAreas({ styleOf }: { styleOf: (itemId: string) => JSX.CSSProperties | undefined }) {
   const carry = fileCarry.value;
   if (!carry) return null;
-  return <>{takersOf(carry).map((t) => <FileDropArea key={t.item.id} to={t} count={carry.files.length} style={styleOf(t.item.id)} />)}</>;
+  return <>{takersOf(carry).map((t) => { const style = styleOf(t.item.id); return style && <FileDropArea key={t.item.id} to={t} count={carry.files.length} style={style} />; })}</>;
 }
