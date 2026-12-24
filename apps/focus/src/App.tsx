@@ -191,6 +191,9 @@ export function minutesShort(min: number): string {
   return h ? (m ? `${h} h ${m} min` : `${h} h`) : `${m} min`;
 }
 
+/** What the record says of the block on the timer. A block is ended a moment before its record is written, and whoever asks in between
+ *  gets the one of the block before: that is not this block's, and it comes with the next answer. */
+const summaryOf = (s: Status): string | undefined => (!s.lastDigest?.id || !s.session?.startedAt || s.lastDigest.id === s.session.startedAt ? s.lastDigest?.summary : undefined);
 /** The line about a block that just ended, without its full stop; one ended at once has no "0 min" to be proud of. */
 export const doneWords = (summary: string): string => summary.replace(/^Focused 0 min\b/, "Focused under a minute").replace(/\.$/, "");
 
@@ -305,7 +308,7 @@ export function App() {
       setSyncedAt(received);
       setState(previous => {
         if (previous?.status === "active" && s.session?.status === "completed") {
-          const line = s.lastDigest?.summary ?? "Your focus block is complete.";
+          const line = summaryOf(s) ?? "Your focus block is complete.";
           setAnnouncement(line);
           setCelebration(line);
         }
@@ -812,7 +815,7 @@ export function App() {
         <button type="button" class="sec-btn quiet" onClick={() => endBreak("Break ended.")}><Icon name="x" size={13} />End break</button>
       </div>
       : completed && <div class="done-row">
-        <p class="done">{doneWords(celebration || state?.lastDigest?.summary || "Block complete")}. Take a breath.</p>
+        <p class="done">{doneWords((state && summaryOf(state)) || celebration || "Block complete")}. Take a breath.</p>
         {breaks.includes(BREAK_MIN) && <button type="button" class="sec-btn" onClick={() => startBreak(BREAK_MIN)} disabled={starting}><Icon name="clock" size={13} />Take a {BREAK_MIN} min break</button>}
         {breaks.includes(LONG_BREAK_MIN) && <button type="button" class="sec-btn quiet" aria-label={`Take a ${LONG_BREAK_MIN} min break`} title="A longer break, for after a few blocks" onClick={() => startBreak(LONG_BREAK_MIN)} disabled={starting}>{LONG_BREAK_MIN} min</button>}
       </div>}
