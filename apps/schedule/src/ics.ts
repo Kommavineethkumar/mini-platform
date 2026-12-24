@@ -521,8 +521,8 @@ export function skippedSaid(skipped: IcsSkipped[], most = 3): string {
 const sameEvent = (a: ScheduleEvent, b: ScheduleEvent): boolean => {
   const sorted = (v: unknown): unknown => Array.isArray(v) ? v.map(sorted)
     : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted((v as Record<string, unknown>)[k])])) : v;
-  // A live session and what an event is for are not in a calendar file, so they are not a difference.
-  const plain = ({ live: _live, about: _about, ...rest }: ScheduleEvent) => JSON.stringify(sorted(rest));
+  // A live session, what an event is for and where it came from are not in a calendar file, so they are not a difference.
+  const plain = ({ live: _live, about: _about, from: _from, ...rest }: ScheduleEvent) => JSON.stringify(sorted(rest));
   return plain(a) === plain(b);
 };
 

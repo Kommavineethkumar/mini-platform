@@ -85,11 +85,10 @@ function Viewer({ initial }: { initial: string }) {
 }
 const waitText = (text: string) => vi.waitFor(() => expect(root.textContent).toContain(text));
 const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
-// The snapshot filters: the kinds are chips over the list, "Where" sits in the "More options" fold (still mounted).
-const whereSelect = () => {
-  const label = [...root.querySelectorAll("label")].find((l) => l.textContent === "Where");
-  return label ? root.querySelector<HTMLSelectElement>(`select[id="${label.getAttribute("for")}"]`) : null;
-};
+// The snapshot filters: the kinds are chips over the list, and who and where are one sentence of quiet selects.
+const whereSelect = () => root.querySelector<HTMLSelectElement>('select[aria-label="Where"]');
+const sentence = () => root.querySelector<HTMLElement>('fieldset[aria-label="Shared by whom, and where"]');
+const sentenceWords = () => [...(sentence()?.querySelectorAll(".portal-quiet > [aria-hidden]:first-child") ?? [])].map((e) => e.textContent).join(" ");
 async function click(label: string) {
   const btn = button(label);
   expect(btn, label).toBeDefined();
@@ -1054,14 +1053,11 @@ it.skipIf(!process.env.MINI_P154_READ_FIXTURE)("opens one verified correction fo
   } finally { release(); }
 }, 15000);
 
-it("keeps the Where and Only mine snapshot filters reachable inside More options", async () => {
+it("offers nothing to filter by while nothing is shared", async () => {
   fx.request.mockImplementation(async () => ({ snapshots: [] }));
   await act(async () => { render(h(Shared, {}), root); });
-  const fold = need(root.querySelector("#fold-shared-snapshot-filters"), "More options fold");
-  expect(fold.textContent).toContain("More options");
-  expect(fold.textContent).toContain("Only mine");
-  expect(fold.contains(whereSelect())).toBe(true);
-  // Nothing is shared, so there is nothing to find and no kind to pick.
+  await waitText("Nothing shared yet");
+  expect(sentence()).toBeNull();
   expect(root.querySelector('input[type="search"]')).toBeNull();
   expect(root.querySelector('[role="group"][aria-label="Kind"]')).toBeNull();
 });
@@ -1309,6 +1305,8 @@ it.skipIf(!process.env.MINI_AGENT_ANSWER_READ_FIXTURE && !process.env.MINI_P428_
 
 it("does not reopen a dismissed snapshot launch when a list filter changes", async () => {
   fx.navParams = { tab: "snapshots", snapshot: "snap_2" };
+  const base = fixtureRequest(), listed = (id: string) => ({ id, title: `Listed ${id}`, kind: "note", createdAt: 1_760_000_000_000 });
+  fx.request.mockImplementation(async (account, method, path) => path.startsWith("/orgs/org/snapshots") ? { snapshots: [listed("one"), listed("two")] } : base(account, method, path));
   await act(async () => { render(h(Shared, {}), root); });
   await waitText("Exact excerpt number 2");
   const close = need(root.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]'), "snapshot close");
@@ -1549,7 +1547,8 @@ it.each([false, true])("keeps stale snapshot contents hidden until a failed read
     return held;
   });
   const show = (id: string) => render(h(SnapshotSheet, { id, onOpen: vi.fn(), onClose: vi.fn(), onDelete: vi.fn(async () => false) }), root);
-  const copy = () => [...root.querySelectorAll("button")].find(btn => btn.getAttribute("aria-label") === "Copy contents" || btn.textContent?.trim() === "Copy contents");
+  // Copying sits in the "Use in…" menu (use-shared.ui.test.tsx), so no contents can be copied while its button is gone.
+  const copy = () => button("Use in…");
   try {
     await act(() => show("original"));
     await waitText(first.snapshot.title);
@@ -1745,35 +1744,29 @@ it.each(["online auto-retry", "explicit button", "explicit pointer"] as const)(
   }
 });
 
-it("shows the selected snapshot filters after closing More options without clearing them", async () => {
-  fx.request.mockResolvedValue({ snapshots: [] });
-  await act(() => render(h(Shared, {}), root));
-  await waitText("Nothing shared yet");
-  const fold = need(root.querySelector("#fold-shared-snapshot-filters"), "More options fold");
-  const head = need(fold.querySelector<HTMLButtonElement>(".mini-disc-head"), "More options button");
-  expect(head.querySelector(".mini-disc-sub")?.textContent).toBe("Where it was shared, and only yours");
-  await act(() => head.click());
-  const where = need(whereSelect(), "Where filter");
-  await act(() => {
-    where.value = "ws:beta";
-    where.dispatchEvent(new Event("change", { bubbles: true }));
+it("says who shared and where as one sentence, narrows by it, and Clear puts it back", async () => {
+  const row = (id: string) => ({ id, title: `Page ${id}`, kind: "note", createdAt: 1_760_000_000_000, createdBy: { id: "by_ana", name: "Ana" } });
+  fx.request.mockImplementation(async (_account, _method, path) => ({ snapshots: String(path).includes("workspace=") ? [] : [row("s1"), row("s2")] }));
+  await act(async () => render(h(Shared, {}), root));
+  await waitText("Page s2");
+  expect(sentenceWords()).toBe("anyone, anywhere");
+  expect(button("Clear")).toBeUndefined();
+  const pick = (select: HTMLSelectElement, value: string) => act(async () => {
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  const mine = need(fold.querySelector<HTMLInputElement>('input[type="checkbox"]'), "Only mine filter");
-  await act(() => {
-    mine.checked = true;
-    mine.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  await pick(need(whereSelect(), "Where filter"), "ws:beta");
+  await pick(need(root.querySelector<HTMLSelectElement>('select[aria-label="Shared by"]'), "Shared by filter"), "you");
   await vi.waitFor(() => expect(fx.request).toHaveBeenCalledTimes(3));
   await waitText("Nothing matches");
-  await act(() => head.click());
-  expect(head.getAttribute("aria-expanded")).toBe("false");
-  expect(head.querySelector(".mini-disc-sub")?.textContent).toBe("Where: Beta workspace · Only mine");
-  expect(where.value).toBe("ws:beta");
-  expect(mine.checked).toBe(true);
+  expect(sentenceWords()).toBe("you, in Beta workspace");
   expect(fx.request.mock.calls).toEqual([
     ["reader-account", "GET", "/orgs/org/snapshots?limit=50", undefined],
     ["reader-account", "GET", "/orgs/org/snapshots?workspace=beta&limit=50", undefined],
     ["reader-account", "GET", "/orgs/org/snapshots?workspace=beta&mine=1&limit=50", undefined],
   ]);
+  await click("Clear");
+  await waitText("Page s2");
+  expect(sentenceWords()).toBe("anyone, anywhere");
   expect(fx.openView).not.toHaveBeenCalled();
 });

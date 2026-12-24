@@ -50,17 +50,17 @@ afterEach(() => act(() => render(null, root)));
 
 it("is one row of the menu while Schedule and Notes are here, and not there otherwise", async () => {
   await show(); await more();
-  expect(rows().map((r) => r.textContent?.trim())).toEqual(["Bring up in a meeting…", "Copy title"]);
+  expect(rows().map((r) => r.textContent?.trim())).toEqual(["Send to…", "Bring up in a meeting…", "Copy title"]);
   act(() => render(null, root));
   apps.here = ["schedule.meetings.next.v1"];
   await show(); await more();
-  expect(rows().map((r) => r.textContent?.trim())).toEqual(["Copy title"]);
+  expect(rows().map((r) => r.textContent?.trim())).toEqual(["Send to…", "Copy title"]);
 });
 
 it("sends the title and the way back to the task, and nothing else of it", async () => {
   await show(); await more();
   expect(apps.calls).toEqual([]);
-  await press(rows()[0]);
+  await press(rows().find((r) => r.textContent?.includes("Bring up in a meeting…")));
   expect(document.querySelector(".mini-menu")?.textContent).toContain("Only you see it.");
   await press(rows().find((r) => r.textContent?.includes("Design review")));
   expect(apps.calls[1]).toEqual({ action: "notes.meeting.add.v1", input: {

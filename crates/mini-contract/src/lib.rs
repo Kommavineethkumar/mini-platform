@@ -31,7 +31,7 @@ pub mod language_pack; // CR IDE4: the `pack.languagePack` block of language pac
 pub mod background; // AK11: the `background` block, triggers and budgets of services and background work
 pub use background::{BackgroundBlock, BackgroundTrigger};
 pub mod events_allowlist; // AK11/AK18: the one registry of host events third-party code may subscribe to
-pub use launcher::{LauncherArgument, LauncherBlock, LauncherCommand, LauncherOption};
+pub use launcher::{LauncherArgument, LauncherBlock, LauncherCommand, LauncherOption, LauncherSearch};
 pub use topbar::{TopbarAction, TopbarBlock};
 pub mod sidebar_privacy; // AK9 gap (phase 3): `private` marks on sidebar rows, the app's `shell.sidebar` privacy declaration
 pub mod suggestions; // AK10: widget suggestions, `relevance` rules of widget surfaces

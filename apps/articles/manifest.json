@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.articles",
   "name": "Articles",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1734,6 +1734,7 @@
       "preview": {
         "kind": "list",
         "title": "New to read",
+        "unit": "to read",
         "items": [
           {
             "id": "a",

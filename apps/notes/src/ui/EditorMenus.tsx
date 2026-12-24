@@ -16,14 +16,8 @@ import { GATHER_KEYS } from "../gather/useGatherPanel";
 import { KindPicker } from "./KindMenu";
 import { copyFormatted } from "./copyFormatted";
 import type { NoteFiles } from "./NoteFiles";
+import { FIRST_STARTERS, MORE_STARTERS } from "./starters";
 import type { Sel } from "./types";
-
-/** Starters offered by the empty editor: each opens a new note already holding the template (saved like any typing). */
-const STARTERS = [
-  { label: "Meeting notes", icon: "users", text: "# Meeting notes\n\nAttendees: \n\n## Agenda\n- \n\n## Action items\n- [ ] " },
-  { label: "To-do list", icon: "check", text: "# To-do\n\n- [ ] \n- [ ] \n- [ ] " },
-  { label: "Daily journal", icon: "edit", text: `# Journal · ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}\n\n` },
-] as const;
 
 const MORE_WIDTH = 304;
 /** The most rows a menu shows at once (docs/dev/SIMPLE_FIRST.md). */
@@ -36,7 +30,7 @@ export function focusMore() {
 
 type At = { x: number; y: number };
 
-export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, find, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, onRunRecipe, onSources, onAddToTask, onStickies, onMakeApp, onGather, onArrange, onTemplate, onConnections }: {
+export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, find, comments, onAskRead, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, onRunRecipe, onSources, onAddToTask, onStickies, onMakeApp, onGather, onArrange, onTemplate, onConnections, selected, sendTo }: {
   sel: Sel; current: NoteView | undefined; draft: string; readOnly: boolean; team: boolean; personalCopy: boolean; deleting: string | null;
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
@@ -44,6 +38,10 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   files: Pick<NoteFiles, "exportAs" | "exportSlides" | "exportAll" | "print" | "pick">;
   /** Find in this note (labs): opens its bar. Absent: not offered. */
   find?: () => void;
+  /** Comments on the text (labs): opens their panel. Absent: not a shared note, or the switch is off. */
+  comments?: () => void;
+  /** Ask people to read this (labs): opens its sheet. Absent: not a shared note this person may write in, or the switch is off. */
+  onAskRead?: () => void;
   surface: Surface; copy: () => Promise<boolean>; onShareBrief: () => void; onDelete: () => void;
   /** Offer "Publish to your organisation…": in a team workspace, whose organisation the page is for. */
   onPublish?: () => void; changeKind: (kind: NoteKind) => Promise<void>;
@@ -64,6 +62,9 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   onRunRecipe?: () => void;
   /** Hand the note to Builder to make an app from (makeAppThis.ts). Absent: not offered. */
   onMakeApp?: () => void;
+  /** The words selected in the note's text, "" for none: they are what "Send to…" sends then. */
+  selected: () => string;
+  sendTo: (selection: string) => void;
   /** Make a template of the note (labs): absent while the switch is off. */
   onTemplate?: () => void;
   /** The notes this one links with, both ways (labs). Absent: not offered. */
@@ -74,6 +75,8 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   const [at, setAt] = useState<At | null>(null);
   const [open, setOpen] = useState(false);
   const [all, setAll] = useState(false);
+  // What was selected when the menu opened.
+  const [selection, setSelection] = useState("");
   const revealed = useRef<HTMLDivElement>(null);
   // The picker a row opened in place of this menu; focus comes back to More when it closes.
   const [follow, setFollow] = useState<"kind" | "also" | null>(null);
@@ -89,11 +92,19 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   const canDelete = !readOnly;
 
   const slides = open && deckWorthy(draft);
-  // A menu stays within ten rows: past that, the ones used least wait behind "More…" and open in place.
-  const rows = [canKind, find, onArrange, onConnections, true, true, true, true, true, slides, files.pick, files.print, onGather, onSources, onFollowUp, onTemplate, onRunRecipe, onStickies, onMakeApp, canAlso, canShare, onPublish && current, onAddToTask, onBoard || (board && !onAddToTask), setAgentAccess && current, canDelete].filter(Boolean).length;
-  const long = rows > MENU_MOST;
-  // The note as a file, as stickies and as an app go first; the other places for it follow only when that is not enough ("More…" is a row too).
-  const longer = rows - [true, true, slides, files.pick, files.print, onStickies, onMakeApp].filter(Boolean).length + 1 > MENU_MOST;
+  // A menu stays within ten rows ("More…" is one of them). Past that, whole groups wait behind it and open in place, the ones used
+  // least first, and only as many as it takes.
+  const count = (...on: unknown[]) => on.filter(Boolean).length;
+  const groups = [
+    count(true, true, true, slides, files.pick, onStickies, onMakeApp),
+    count(canAlso, canShare, onAddToTask, onBoard || (board && !onAddToTask)),
+    count(onFollowUp, onTemplate, onRunRecipe, onSources, onPublish && current),
+    count(onArrange, onConnections, files.print),
+  ];
+  const front = count(canKind, find, onGather, comments, onAskRead, true, true, true, setAgentAccess && current, canDelete);
+  let wait = 0;
+  for (let shown = front + groups.reduce((n, g) => n + g, 0); shown + (wait ? 1 : 0) > MENU_MOST && wait < groups.length; wait++) shown -= groups[wait]!;
+  const long = wait > 0;
   // The keyboard goes to the first row "More…" brought in.
   useLayoutEffect(() => { if (all) revealed.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true }); }, [all]);
 
@@ -102,11 +113,13 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
     setAll(false);
     const b = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setAt({ x: Math.max(8, b.right - MORE_WIDTH), y: b.bottom + 4 });
+    setSelection(open ? "" : selected());
     setOpen(!open);
   };
   const closeKind = () => { setFollow(null); focusMore(); };
   // The rows a long menu keeps behind "More…"; a short one has them in their usual places.
   const fileRows = <>
+    <MenuItem icon="download" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("markdown"); }}>Export as Markdown</MenuItem>
     <MenuItem icon="globe" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("html"); }}>Export as web page</MenuItem>
     {/* A note in sections, or with a table, makes slides; any other is one paragraph on one slide. */}
     {slides && <MenuItem icon="present" onClick={() => { close(); files.exportSlides(); }}>Export as slides</MenuItem>}
@@ -123,6 +136,17 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   // Board takes the note itself, its open to-dos, or, with neither to take, is just opened.
   const taskRow = onAddToTask && <MenuItem icon={ADD_WORK_ICON} disabled={deleting !== null} onClick={() => { close(); onAddToTask(); }}>{ADD_WORK_LABEL}</MenuItem>;
   const boardRow = onBoard ? <MenuItem icon="kanban" onClick={() => { close(); onBoard(); }}>Add to-dos to Board…</MenuItem> : board && !onAddToTask && <MenuItem icon="kanban" onClick={() => { close(); void mini.ui.openView({ app: "dev.mini.teamboard", view: "main" }); }}>Open Team board</MenuItem>;
+  const sourcesRow = onSources && <MenuItem icon="book" onClick={() => { close(); onSources(); }}>Sources in this note</MenuItem>;
+  const makeRows = <>
+    {onFollowUp && <MenuItem icon="mail" disabled={!draft.trim()} onClick={() => { close(); onFollowUp(); }}>Write a follow-up…</MenuItem>}
+    {onTemplate && <MenuItem icon="doc" disabled={!draft.trim()} onClick={() => { close(); onTemplate(); }}>Make a template…</MenuItem>}
+    {onRunRecipe && <MenuItem icon="play" disabled={!draft.trim()} onClick={() => { close(); onRunRecipe(); }}>Run a recipe on this…</MenuItem>}
+  </>;
+  const arrangeRow = onArrange && <MenuItem icon="list" onClick={() => { close(); onArrange(); }}>Arrange the parts…</MenuItem>;
+  const connectionsRow = onConnections && <MenuItem icon="link" onClick={() => { close(); setTimeout(onConnections, 0); }}>Show connections</MenuItem>;
+  // The menu closes first, so it is not on the paper.
+  const printRow = files.print && <MenuItem icon="file" shortcut={formatShortcut("Mod+P")} disabled={!draft.trim()} onClick={() => { close(); setTimeout(() => files.print?.(), 0); }}>Print or save as PDF</MenuItem>;
+  const publishRow = onPublish && current && <MenuItem icon="org" disabled={!draft.trim()} onClick={() => { close(); onPublish(); }}>Publish to your organisation…</MenuItem>;
   return (
     <>
       <IconButton icon="more" label="More" haspopup="menu" expanded={open || follow !== null} onClick={toggle} />
@@ -132,27 +156,26 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {/* The menu gives the keyboard back to its button as it closes; the bar takes it after that. */}
           {find && <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} onClick={() => { close(); setTimeout(find, 0); }}>Find in this note</MenuItem>}
           {onGather && <MenuItem icon="bookmark" shortcut={formatShortcut(GATHER_KEYS)} onClick={() => { close(); setTimeout(onGather, 0); }}>Add from your sources…</MenuItem>}
-          {onArrange && <MenuItem icon="list" onClick={() => { close(); onArrange(); }}>Arrange the parts…</MenuItem>}
+          {wait < 4 && arrangeRow}
+          {comments && <MenuItem icon="chat" onClick={() => { close(); setTimeout(comments, 0); }}>Comments on the text</MenuItem>}
+          {onAskRead && <MenuItem icon="eye" disabled={deleting !== null} onClick={() => { close(); setTimeout(onAskRead, 0); }}>Ask people to read this…</MenuItem>}
           <MenuItem icon="copy" disabled={!draft.trim()} onClick={() => { close(); void copyFormatted(draft).then((ok) => { if (ok) void mini.ui.toast("Copied with its formatting"); else void mini.ui.toastError("Could not copy"); }); }}>Copy with formatting</MenuItem>
-          {onSources && <MenuItem icon="book" onClick={() => { close(); onSources(); }}>Sources in this note</MenuItem>}
-          {onConnections && <MenuItem icon="link" onClick={() => { close(); setTimeout(onConnections, 0); }}>Show connections</MenuItem>}
+          {wait < 3 && sourcesRow}
+          {wait < 4 && connectionsRow}
           <MenuItem icon="copy" disabled={!draft} onClick={() => { close(); void copy().then((ok) => { if (ok) void mini.ui.toast("Copied"); }); }}>Copy as Markdown</MenuItem>
-          {/* The menu closes first, so it is not on the paper. */}
-          {files.print && <MenuItem icon="file" shortcut={formatShortcut("Mod+P")} disabled={!draft.trim()} onClick={() => { close(); setTimeout(() => files.print?.(), 0); }}>Print or save as PDF</MenuItem>}
-          <MenuItem icon="download" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("markdown"); }}>Export as Markdown</MenuItem>
+          {wait < 4 && printRow}
           {!long && fileRows}
-          {onFollowUp && <MenuItem icon="mail" disabled={!draft.trim()} onClick={() => { close(); onFollowUp(); }}>Write a follow-up…</MenuItem>}
-          {onTemplate && <MenuItem icon="doc" disabled={!draft.trim()} onClick={() => { close(); onTemplate(); }}>Make a template…</MenuItem>}
-          {onRunRecipe && <MenuItem icon="play" disabled={!draft.trim()} onClick={() => { close(); onRunRecipe(); }}>Run a recipe on this…</MenuItem>}
+          <MenuItem icon="send" disabled={!draft.trim() || deleting !== null} sub={selection.trim() ? "The selected text" : undefined} onClick={() => { close(); sendTo(selection); }}>Send to…</MenuItem>
+          {wait < 3 && makeRows}
           {!long && stickyRow}
           {!long && makeAppRow}
-          {!longer && placeRows}
-          {onPublish && current && <MenuItem icon="org" disabled={!draft.trim()} onClick={() => { close(); onPublish(); }}>Publish to your organisation…</MenuItem>}
-          {!longer && taskRow}
-          {!longer && boardRow}
+          {wait < 2 && placeRows}
+          {wait < 3 && publishRow}
+          {wait < 2 && taskRow}
+          {wait < 2 && boardRow}
           {setAgentAccess && current && <MenuItem icon="lock" check={agentsOnlyRead(current)} disabled={deleting !== null}
             onClick={() => { close(); void setAgentAccess(agentsOnlyRead(current) ? "change" : "read"); }}>Agents can only read</MenuItem>}
-          {long && (all ? <div ref={revealed} style={{ display: "contents" }}>{fileRows}{stickyRow}{makeAppRow}{longer && <>{placeRows}{taskRow}{boardRow}</>}</div> : <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem>)}
+          {long && (all ? <div ref={revealed} style={{ display: "contents" }}>{wait > 3 && <>{arrangeRow}{connectionsRow}{printRow}</>}{wait > 2 && sourcesRow}{fileRows}{wait > 2 && makeRows}{stickyRow}{makeAppRow}{wait > 1 && placeRows}{wait > 2 && publishRow}{wait > 1 && <>{taskRow}{boardRow}</>}</div> : <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem>)}
           {canDelete && <MenuSep />}
           {canDelete && <MenuItem icon="trash" danger disabled={!current || deleting !== null} onClick={() => { close(); onDelete(); }}>Delete note</MenuItem>}
         </Popover>
@@ -172,15 +195,17 @@ const OWN_FIRST = 5;
  * and "Import notes…" only with `onImport`: an empty library is when a person brings their notes in, and no note
  * is open then to carry a More menu. With `templates` (labs) the person's own come first; past ten rows the rest waits
  * behind "More…". `quiet`: the "More…" at the end of the line of choices in an empty new note opens the same menu.
+ * `firstShown`: the first starters are on screen as cards already (FirstNote.tsx), so they are left out.
  */
-export function StartFromMenu({ startFrom, startKind, onImport, templates, quiet }: { startFrom: (text: string) => Promise<unknown>; startKind?: (kind: NoteKind, text: string) => Promise<void>; onImport?: () => void; templates?: TemplateMenu; quiet?: boolean }) {
+export function StartFromMenu({ startFrom, startKind, onImport, templates, quiet, firstShown }: { startFrom: (text: string, caret?: number) => Promise<unknown>; startKind?: (kind: NoteKind, text: string) => Promise<void>; onImport?: () => void; templates?: TemplateMenu; quiet?: boolean; firstShown?: boolean }) {
   const [at, setAt] = useState<At | null>(null);
   const [all, setAll] = useState(false);
   const revealed = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { if (all) revealed.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true }); }, [all]);
   const close = () => setAt(null);
   const own = templates?.own ?? [];
-  const long = own.length + STARTERS.length + (startKind ? RUN_STARTERS.length : 0) + (onImport ? 1 : 0) + (own.length ? 1 : 0) > MENU_MOST;
+  const starters = firstShown ? MORE_STARTERS : [...FIRST_STARTERS, ...MORE_STARTERS];
+  const long = own.length + (templates?.starters ?? starters).length + (startKind ? RUN_STARTERS.length : 0) + (onImport ? 1 : 0) + (own.length ? 1 : 0) > MENU_MOST;
   const ownRow = (t: { id: string; name: string }) => <MenuItem key={t.id} icon="doc" onClick={() => { close(); templates?.start(t.id); }}>{t.name}</MenuItem>;
   const rest = <>
     {startKind && RUN_STARTERS.map((t) => <MenuItem key={t.label} icon={t.icon} onClick={() => { close(); void startKind(t.kind, t.text); }}>{t.label}</MenuItem>)}
@@ -200,7 +225,7 @@ export function StartFromMenu({ startFrom, startKind, onImport, templates, quiet
           {long && all && own.length > OWN_FIRST && <div ref={revealed} style={{ display: "contents" }}>{own.slice(OWN_FIRST).map(ownRow)}</div>}
           {own.length > 0 && <MenuSep />}
           {templates ? templates.starters.map((t) => <MenuItem key={t.name} icon={t.icon} onClick={() => { close(); templates.start(t.name); }}>{t.name}</MenuItem>)
-            : STARTERS.map((t) => <MenuItem key={t.label} icon={t.icon} onClick={() => { close(); void startFrom(t.text); }}>{t.label}</MenuItem>)}
+            : starters.map((t) => <MenuItem key={t.id} icon={t.icon} onClick={() => { close(); const n = t.make(new Date()); void startFrom(n.text, n.caret); }}>{t.label}</MenuItem>)}
           {startKind && !long && <MenuSep />}
           {!long ? rest : all ? <div ref={own.length > OWN_FIRST ? undefined : revealed} style={{ display: "contents" }}>{rest}</div> : <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem>}
           {own.length > 0 && <MenuSep />}

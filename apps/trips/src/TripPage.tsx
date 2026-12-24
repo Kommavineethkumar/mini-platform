@@ -1,9 +1,10 @@
 // One trip: its head, its tabs, and the menu for the trip as a whole.
-import { EmptyPanel, IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Skeleton, Tabs, useSettle } from "@mini/kit";
+import { AsideTime, EmptyPanel, IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Skeleton, Tabs, useSettle } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BookingsTab } from "./BookingsTab";
 import { CostsTab } from "./CostsTab";
-import { plural } from "./core";
+import { isAhead, plural } from "./core";
 import { useTripCosts } from "./costs";
 import { CopyPlan, DuplicateForm, SaveList, TripForm } from "./dialogs";
 import { PackingTab, untickAll } from "./PackingTab";
@@ -29,7 +30,7 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
   useSettle(panel, tab, SETTLE_SM);
   useEffect(() => title.current?.focus({ preventScroll: true }), []);
 
-  const edit = () => { made.current = trips.reading(trip.id, "t"); setOpen("edit"); };
+  const edit = () => { made.current = trips.reading("t", trip); setOpen("edit"); };
   const pick = (run: () => void) => () => { setMenu(null); run(); };
   const remove = () => attempt(desk, async () => {
     const r = await trips.call("trips.delete.v1", { trip: trip.id });
@@ -48,6 +49,7 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
       <div class="tr-grow">
         <h1 ref={title} tabIndex={-1}>{trip.name}</h1>
         <p class="muted">{dots(trip.when, trip.dates, trip.places)}</p>
+        {trip.from && isAhead(trip) && <AsideTime host={mini} date={{ id: trip.id, title: trip.name, day: trip.from, open: { view: "main", params: { trip: trip.id } } }} />}
         {shared && sharing && <SharedLines shared={shared} sharing={sharing} desk={desk} />}
       </div>
       <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => setMenu(under(e, MENU))} />
@@ -93,7 +95,7 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
       desk.tell(`Duplicated: ${r.trip.name}`, r.undo, r.trip.dates ?? "Without dates");
     }} />}
     {open === "share" && sharing && <ShareTrip trip={trip} bookings={data.bookings} sharing={sharing} onClose={() => setOpen(null)} onDone={() => { setOpen(null); void desk.reload(); desk.tell(`Shared with ${sharing.place}: ${trip.name}`); }} />}
-    {open === "stop" && sharing && <StopSharing trip={trip} sharing={sharing} onClose={() => setOpen(null)} onDone={() => { setOpen(null); void desk.reload(); desk.tell(`Yours alone again: ${trip.name}`); }} />}
+    {open === "stop" && sharing && <StopSharing trip={trip} suggested={!!data.dates?.length} sharing={sharing} onClose={() => setOpen(null)} onDone={() => { setOpen(null); void desk.reload(); desk.tell(`Yours alone again: ${trip.name}`); }} />}
     {open === "save" && <SaveList trip={trip} count={packing.total} onClose={() => setOpen(null)} onSave={async (name) => {
       const r = await trips.call("trips.packing.save.v1", { trip: trip.id, name });
       setOpen(null);

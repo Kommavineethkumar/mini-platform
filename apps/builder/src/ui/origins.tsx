@@ -1,5 +1,4 @@
 // Make an app from this (Labs; core/seed.ts): what each app came from, kept on this device, and the line with the way back.
-import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
 import { keepOrigin, originFor, originLine, readOrigins, senderOf, storedOrigins, withoutMaterial, type Origin } from "../core/seed";
@@ -37,14 +36,13 @@ export function useOrigins(store: OriginStore | undefined) {
   };
 }
 
-/** "Made from your table “Suppliers” in Tables", and Open, which shows it there. `rows`: the offer to bring its rows in (BringRows.tsx). */
-export function OriginRow({ origin, onOpen, rows }: { origin: Origin; onOpen?: () => void; rows?: ComponentChildren }) {
+/** "Made from your table “Suppliers” in Tables", and Open, which shows it there. */
+export function OriginRow({ origin, onOpen }: { origin: Origin; onOpen?: () => void }) {
   return (
     <p class="bd-origin">
       <Icon name={senderOf(origin.app, origin.appName).icon} size={14} />
       <span class="bd-origin-words">{originLine(origin)}</span>
       {onOpen && <Button kind="ghost" size="sm" label={`Open ${origin.title} in ${origin.appName}`} onClick={onOpen}>Open</Button>}
-      {rows}
     </p>
   );
 }

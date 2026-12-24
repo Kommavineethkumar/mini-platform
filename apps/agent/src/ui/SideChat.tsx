@@ -1,5 +1,6 @@
 // Side chat: a panel off the top bar for a question about the open chat. The answer shows here only; the thread, its
 // context and its runs are not touched (core/side-chat.ts). Closing the panel stops a question in flight and drops it.
+import { useFocusScope } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { PasteCrossing } from "../core/customs-paste";
 import type { SideAnswer } from "../core/side-chat";
@@ -28,6 +29,8 @@ const unaskedQuestions = keptWords<string>();
 
 export function SideChat({ c, onClose }: { c: SideAsker; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  // Tab goes round in it: past its end it left the pane, with the panel still open and Escape no longer heard.
+  useFocusScope(ref, { trap: true, autofocus: false, restore: false });
   const box = useRef<HTMLTextAreaElement>(null);
   const stop = useRef<AbortController | null>(null);
   const nextTurn = useRef(0);

@@ -12,7 +12,11 @@ export const roomOf = (group: string): string => `group.${group}`;
 export const TEAM_ENTRIES_MAX = 1900;
 
 /** A shared group in the list of them. */
-export interface Listed { v: 1; name: string; currency: string; by: Teammate; at: number; archived?: true; trip?: string }
+export interface Listed {
+  v: 1; name: string; currency: string; by: Teammate; at: number; archived?: true; trip?: string;
+  /** Changes with every change to the group, so who has it off screen hears that there is something to read. */
+  changed?: number;
+}
 /** An entry of a room, as much of it as matters here. */
 export interface Row { id: string; value: unknown; at: number; by?: string }
 /** A group with its entries. */
@@ -33,7 +37,7 @@ const isEntryOf = (id: string, group: string): boolean => id.startsWith(`${group
 export function readListed(id: string, v: unknown): Listed | null {
   const by = isObj(v) ? teammate(v.by) : null, name = isObj(v) ? line(v.name, GROUP_NAME_MAX) : "";
   if (!isObj(v) || !isGroupId(id) || !by || !name || !isCurrency(v.currency)) return null;
-  return { v: 1, name, currency: v.currency, by, at: typeof v.at === "number" && Number.isFinite(v.at) ? v.at : 0, ...(v.archived === true ? { archived: true as const } : {}), ...(isTripId(v.trip) ? { trip: v.trip } : {}) };
+  return { v: 1, name, currency: v.currency, by, at: typeof v.at === "number" && Number.isFinite(v.at) ? v.at : 0, ...(v.archived === true ? { archived: true as const } : {}), ...(isTripId(v.trip) ? { trip: v.trip } : {}), ...(typeof v.changed === "number" ? { changed: v.changed } : {}) };
 }
 
 interface Head { name: string; currency: string; archived: boolean; trip?: string }
@@ -65,7 +69,7 @@ export function groupProblem(id: string, v: unknown): string | null {
  */
 function toRow(e: Entry, by: Teammate): Obj {
   const { id: _id, date, at, note, by: _by, spent: _mine, ...rest } = { spent: undefined, ...e }, base = { v: 1, date, at, by, ...(note ? { note } : {}) };
-  if (isPayment(e)) return { ...base, payment: [{ from: e.from, to: e.to, amount: e.amount }] };
+  if (isPayment(e)) return { ...base, payment: [{ from: e.from, to: e.to, amount: e.amount, ...(e.got ? { got: e.got } : {}) }] };
   const { what, ...cost } = rest as { what: string };
   return { ...base, what, cost: [cost] };
 }
@@ -116,7 +120,9 @@ function renamed(e: Entry, was: string, now: string): Entry {
 export function toShare({ group, entries }: Whole, self: Teammate, id: string): Whole {
   const me = group.people.find((p) => p.me), others = group.people.filter((p) => p !== me).map((p) => p.name);
   const people = group.people.map((p): Person => (p === me ? { id, name: freeName(p.name === ME ? line(self.name, NAME_MAX) || "Someone" : p.name, others), user: self.id } : { id: p.id, name: p.name }));
-  return { group: { ...group, people }, entries: entries.map((e) => (me ? renamed(e, me.id, id) : e)) };
+  // They wrote down themselves what they got, so nobody has to ask them.
+  const known = (e: Entry): Entry => (isPayment(e) && e.to === id ? { ...e, got: self.id } : e);
+  return { group: { ...group, people }, entries: entries.map((e) => (me ? known(renamed(e, me.id, id)) : e)) };
 }
 
 /** Everything a group's room holds, for a group from `toShare`. */
@@ -134,7 +140,7 @@ export const listedFrom = (g: Group, by: Teammate, at: number): Listed => ({ v: 
 export function toOwn({ group, entries }: Whole): Whole {
   const { team: _team, ...rest } = group, me = group.people.find((p) => p.me);
   const others = group.people.filter((p) => p !== me).map((p): Person => ({ id: p.id, name: p.name }));
-  const own = (e: Entry): Entry => { const { by: _by, ...kept } = e; return kept; };
+  const own = (e: Entry): Entry => { const { by: _by, got: _got, question: _question, ...kept } = { got: undefined, question: undefined, ...e }; return kept as Entry; };
   const out: Group = { ...rest, people: [{ id: "me", name: ME, me: true }, ...others], ...(me && group.last === me.id ? { last: "me" } : {}) };
   const back = entries.map((e) => own(me ? renamed(e, me.id, "me") : e));
   return { group: { ...out, sums: sumsOf(out, back) }, entries: back };
@@ -154,6 +160,12 @@ export function reads(id: string, value: unknown): string | null {
   return entryReads(readEntry(o, named(o).map((x) => ({ id: x, name: x }))));
 }
 const entryReads = (e: Entry | null | undefined): string | null => { if (!e) return null; const { by: _by, spent: _mine, ...rest } = { spent: undefined, ...e }; return JSON.stringify(rest); };
+
+/** As `reads`, without what teammates said about the entry: a question about a cost, or that a payment came. */
+export function readsAlone(id: string, value: unknown): string {
+  const { question: _question, got: _got, ...rest } = JSON.parse(reads(id, value) ?? "{}") as Obj;
+  return JSON.stringify(rest);
+}
 
 /** What a change to a group comes to, entry by entry of its room. */
 export function changesFrom(before: Whole, after: Whole, self: Teammate): Change[] {

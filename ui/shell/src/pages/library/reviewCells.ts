@@ -74,7 +74,7 @@ export function reviewCells(i: ReviewCellsInput): ReviewCells {
     ? { text: `Replace ${i.replaces.name}`, sub: `With ${i.name} ${i.version}: ${reachSub(lit).toLowerCase()}` }
     : i.updating
       ? { text: `${i.name} ${i.version}`, sub: updateSub(lit) }
-      : { text: `Add ${i.name}`, sub: reachSub(lit) };
+      : { text: `Install ${i.name}`, sub: reachSub(lit) };
   const cost = costCell(lit);
   const where: ReviewCell = { text: whereText(i.where, i.scopeKind) };
   return { what, where, cost, undo: undoCell(i, lit) };

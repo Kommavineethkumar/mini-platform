@@ -23,6 +23,7 @@ import { listenHand } from "./hand";
 import { makeDuplicate } from "./viewDuplicate";
 import { makePages } from "./pages";
 import { makePhone } from "./phone";
+import { makePlaces } from "./places";
 import { makeShared } from "./shared";
 import { sharedKeyOf } from "@mini/types/sharedItem";
 import { installSeamLift, makeSeam, type SeamUi } from "./seam";
@@ -30,6 +31,7 @@ import { makeSurface } from "./oneSurface";
 import { type FrameRect, frameRect, makeWebview } from "./webview";
 import { makeSidebar, sidebarCommandOf } from "./sidebar";
 import { makeAddOns } from "./addOns";
+import { makeLinks } from "./links";
 import { intentOf, makeIntents, type IntentDelivery } from "./intents";
 import { makeStatus } from "./status";
 import { makeActivities } from "./activities";
@@ -43,6 +45,7 @@ import type { LayoutEditToApp } from "@mini/types/layoutEdit";
 import type { LayoutEditConnection } from "./layoutEdit";
 import { notifyLifecycle, setLifecycle } from "./lifecycle";
 import { installSelection, selectionPlace } from "./selection";
+import { installFirstFocus } from "./firstFocus";
 import { installChromeWatch, installDismissWatch, installGlideKeys, installRecentsListener, installRunKeys, installShellKeys, installLabKeys } from "./shellKeys";
 import { isLabKey, isRunChord, isRunKey } from "@mini/types/shellKeys";
 import { installSwipeWatch } from "./swipes";
@@ -249,6 +252,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let stopSeamLift: (() => void) | null = null;
   let stopSeamDrops: (() => void) | null = null;
   let stopShellKeys: (() => void) | null = null;
+  let firstFocusOn = false;
   let stopGlideKeys: (() => void) | null = null;
   let stopDismissWatch: (() => void) | null = null;
   let stopChromeWatch: (() => void) | null = null;
@@ -966,6 +970,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       if (!opts.standalone && e.document?.defaultView && !stopSeamLift) stopSeamLift = installSeamLift(bridge, e.document, () => seam.placeNow(), (how) => seam.sourceNow(how));
       // Living seams: a drop the app takes is reported by kind (drags between panes), unless the app's own `mini.seam.watch` decides.
       if (!opts.standalone && e.document?.defaultView && !stopSeamDrops) stopSeamDrops = seam.watchDrops(e.document);
+      // The first key pressed in this frame reaches the field the app focused as it opened (WebKit refuses that call until then).
+      if (!opts.standalone && e.document?.defaultView && !firstFocusOn) { firstFocusOn = true; installFirstFocus(e.document); }
       // The shell's global shortcuts (⌘K and friends) still work while keyboard focus is in this frame.
       if (!opts.standalone && e.document?.defaultView && !stopShellKeys) stopShellKeys = installShellKeys(bridge, e.document, { pointHere: () => pointRt.here() });
       // "Change it by pointing" on touch: a two-finger hold here tells the shell, which sees no touches inside a frame (once per document).
@@ -1166,7 +1172,9 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     return (await b.request(type, payload, timeoutMs)) as Record<string, unknown>;
   };
   const intents = makeIntents(requestShell, () => state?.view.params, () => seam.placeNow());
+  const links = makeLinks(requestShell, (payload) => bridge?.post("links.open", payload));
   const addOns = makeAddOns(requestShell);
+  const places = makePlaces(requestShell);
 
   const collab = makeCollabLazy(callerBase, {
     init: need,
@@ -1369,12 +1377,14 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     bar: { onPreview: (h) => barRt.onPreview(h), onFill: (h) => barRt.onFill(h) } satisfies MiniBar,
     /** Answer the shell's Copy with a real duplicate: `mini.duplicate.handle(() => ({ params, title }))`. Optional. CONTRACT § 5, "Duplicating what a pane shows". */
     duplicate,
-    /** Which item this view shows, so the team can see who has it open, discuss it and hand it over: `mini.shared.show({ key, title })`. CONTRACT § 5, "Shared items". */
+    /** Which item this view shows, so the team can see who has it open, discuss it and hand it over: `mini.shared.show({ key, title })`, with `ownPresence: true` while the app draws who has it open itself. CONTRACT § 5, "Shared items". */
     shared: shared.api,
     /** Browser tabs dropped on this view: `mini.pages.into("note")` says what is shown takes them, `mini.pages.onTake(({ pages, at }) => …)` puts them there. CONTRACT § 5, "Pages dropped on a view". */
     pages: pages.api,
     /** A few buttons, and words only the person sees, on their paired phone while this view presents: `mini.phone.show({ title, step, back, next, notes })`. CONTRACT § 5, "A pad on the phone". */
     phone: phone.api,
+    /** This app's own shared room in the person's other workspaces and projects, read once by their press: `mini.places.read("sessions")`. Only for the apps Mini lists. CONTRACT § 5, "This app's own room in the person's other places". */
+    places,
     /** One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". */
     surface,
     /** Take over the top bar or the voice stage: `mini.island.setMode("bar")`. CONTRACT § 5, "Island takeover". */
@@ -1384,6 +1394,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     sidebar,
     /** Hand content to other apps: `mini.intents.send({intent: "share.url", data: {url}})`. CONTRACT § 3.8. */
     intents,
+    /** Where this app's own items went with "Send to…" (labs): `mini.links.of(back)`, each with `open()`. Empty in an older Mini or with the lab off. CONTRACT § 3.8, "Went to". */
+    links,
     /** The rows add-ons add to a menu of this app (`extensionPoints`), and running one: `mini.addOns.menu("editor.command")`. CONTRACT § 5. */
     addOns,
     /** One small item in the top band: `mini.status.set({icon: "download", text: "2"})`. CONTRACT § 5. */

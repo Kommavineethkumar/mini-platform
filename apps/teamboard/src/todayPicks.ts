@@ -6,6 +6,7 @@
 import { assignedUserId, bare, boardDoneColumn, daysUntil, isBotTask } from "./core";
 import type { BoardData, Column, Ctx, Task } from "./core";
 import { addDays, dayLabel, isDay, weekStart } from "./plan";
+import type { KvStore } from "./personal";
 import { readPlanned } from "./taskTime";
 import type { PlannedSlot, Slot } from "./taskTime";
 import { waitingColumns } from "./waiting";
@@ -13,7 +14,7 @@ import { waitingColumns } from "./waiting";
 /** How long a task may be planned for, in minutes. */
 export const LENGTHS = [15, 30, 45, 60, 90, 120] as const;
 export const DEFAULT_LENGTH = 30;
-/** A day longer ago than this is dropped. */
+/** A day longer ago than this is dropped, and one further ahead (what the person carried over to a later day). */
 export const KEEP_DAYS = 7;
 /** More than this in one day is not a plan. */
 export const MAX_PICKS = 30;
@@ -35,8 +36,8 @@ const record = (v: unknown): Record<string, unknown> | null => (v && typeof v ==
 export function parseKept(raw: unknown, today: string): Kept {
   const days: Kept["days"] = {}, stored = record(record(raw)?.v === 1 ? record(raw)?.days : null);
   for (const [day, value] of Object.entries(stored ?? {})) {
-    // one day ahead stays: the clock of someone who travels west goes back a day
-    if (!isDay(day) || day < addDays(today, -KEEP_DAYS) || day > addDays(today, 1)) continue;
+    // a day more ahead stays: the clock of someone who travels west goes back a day
+    if (!isDay(day) || day < addDays(today, -KEEP_DAYS) || day > addDays(today, KEEP_DAYS + 1)) continue;
     const entry = record(value), seen = new Set<string>(), picks: Planned[] = [];
     for (const p of Array.isArray(entry?.picks) ? entry.picks : []) {
       const id = record(p)?.id;
@@ -78,16 +79,64 @@ export function settleDay(k: Kept, day: string, settled: boolean): Kept {
   return { v: 1, days: { ...k.days, [day]: settled ? { ...rest, settled: true } : rest } };
 }
 
-/** What was picked on the last planned day before this one, is still open and was not offered yet. */
+/** What was picked on the last planned day before this one, is still open, was not offered yet and is not in the plan of this day or a later one. */
 export function leftOver(k: Kept, today: string, open: (id: string) => boolean): { day: string; picks: Planned[] } | null {
   const day = Object.keys(k.days).filter((d) => d < today && picksOn(k, d).length > 0).sort().at(-1);
   if (!day || k.days[day]?.settled) return null;
-  const now = new Set(picksOn(k, today).map((p) => p.id));
+  const now = new Set(Object.keys(k.days).filter((d) => d >= today).flatMap((d) => picksOn(k, d).map((p) => p.id)));
   const picks = picksOn(k, day).filter((p) => !now.has(p.id) && open(p.id));
   return picks.length ? { day, picks } : null;
 }
 /** "Not finished yesterday", or the day it was when the last plan is older. */
 export const leftOverWords = (day: string, today: string): string => `Not finished ${day === addDays(today, -1) ? "yesterday" : `on ${dayLabel(day, { weekday: "long" })}`}`;
+
+/** One change over what is stored now. A write of another window in between is kept: the change is made again on top of it. */
+export async function writeKept(store: KvStore, key: string, today: string, edit: (k: Kept) => Kept): Promise<Kept> {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const raw = await store.get(key), next = edit(parseKept(raw, today));
+    if (JSON.stringify(raw ?? null) === JSON.stringify(next)) return next;
+    if (store.compareExchange) {
+      try { if (await store.compareExchange(key, raw ?? undefined, next)) return next; continue; }
+      catch (e) { if ((e as { code?: unknown })?.code !== "unsupported") throw e; }
+    }
+    await store.set(key, next);
+    return next;
+  }
+  throw new Error("The picks kept changing in another window.");
+}
+
+// ---------------------------------------------------------------- carried over from the Dashboard
+
+/** Ids asked for in one call are at most this many. */
+const CARRY_MOST = 100;
+const refuse = (code: string, message: string) => Object.assign(new Error(message), { code });
+
+/**
+ * Who may put a task in the plan of a day (`teamboard.today.pick.v1`): the person, and the Dashboard's evening card, which asks
+ * only when they press its button. Never an agent, a run, a recipe or another app: this plan is what the person means to do.
+ */
+export function mayPick(actor: { kind: string; appId?: string }, task: string | undefined): void {
+  if (!task && (actor.kind === "user" || (actor.kind === "app" && actor.appId === "dev.mini.dashboard"))) return;
+  throw refuse("forbidden", "Only you can change your plan for a day.");
+}
+export interface Carry { day: string; add: string[]; remove: string[] }
+/** What was asked, checked: a day from today to a week ahead, and tasks by id. */
+export function readCarry(input: unknown, today: string): Carry {
+  const i = record(input) ?? {}, day = typeof i.day === "string" ? i.day : "";
+  if (!isDay(day) || day < today || day > addDays(today, KEEP_DAYS)) throw refuse("invalid_input", `"day" must be a day from today to ${KEEP_DAYS} days ahead, YYYY-MM-DD.`);
+  const ids = (v: unknown, name: string): string[] => {
+    if (v === undefined) return [];
+    if (!Array.isArray(v) || v.length > CARRY_MOST || v.some((x) => typeof x !== "string" || !/^tsk_[a-z0-9]+$/i.test(x))) throw refuse("invalid_input", `"${name}" must be up to ${CARRY_MOST} task ids from teamboard.tasks.list.v1.`);
+    return [...new Set(v as string[])];
+  };
+  return { day, add: ids(i.add, "add"), remove: ids(i.remove, "remove") };
+}
+/** The change, with how long each was last planned for. What is in the day's plan already stays where it is. */
+export function carry(k: Kept, c: Carry): Kept {
+  const last = new Map(Object.keys(k.days).sort().flatMap((d) => picksOn(k, d).map((p) => [p.id, p.minutes] as const)));
+  const without = c.remove.length ? dropPicks(k, c.day, c.remove) : k;
+  return addPicks(without, c.day, c.add.map((id) => ({ id, minutes: last.get(id) ?? DEFAULT_LENGTH })));
+}
 
 // ---------------------------------------------------------------- choosing
 

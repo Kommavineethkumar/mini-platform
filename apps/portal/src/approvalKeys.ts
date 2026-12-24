@@ -3,6 +3,7 @@
 // never while someone types, in a dialog, a menu or a control that has arrow keys of its own.
 import type { RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useGrantReady } from "@mini/kit";
 import { typingIn } from "./pageSearch";
 
 /** Controls that a bare key belongs to when focus is in them. */
@@ -34,6 +35,30 @@ export function usePageKeys(box: RefObject<HTMLElement>, keys: Record<string, ((
 export function stepTo(ids: readonly string[], current: string | undefined, step: 1 | -1): string | undefined {
   const at = current === undefined ? -1 : ids.indexOf(current);
   return at < 0 ? ids[0] : ids[Math.min(ids.length - 1, Math.max(0, at + step))];
+}
+
+/**
+ * The same keys for a list whose rows carry their own buttons: the arrows walk the rows (`data-queue-row`), and A and D
+ * answer the one that is marked, the first until another is chosen. A waits, as the button does, for the half second after
+ * a row came to that place.
+ */
+export function useRowKeys(ids: readonly string[], keys: { a?: (id: string) => void; d?: (id: string) => void }): { box: RefObject<HTMLDivElement>; current: string | undefined } {
+  const box = useRef<HTMLDivElement>(null);
+  const [picked, setPicked] = useState<string>();
+  const current = picked !== undefined && ids.includes(picked) ? picked : ids[0];
+  const ready = useGrantReady(`${current} ${current === undefined ? "" : ids.indexOf(current)}`);
+  const stepped = useRef(false);
+  const step = (by: 1 | -1) => { stepped.current = true; setPicked(stepTo(ids, current, by)); };
+  usePageKeys(box, current === undefined ? {} : {
+    ArrowDown: () => step(1), ArrowUp: () => step(-1),
+    a: ready && keys.a ? () => keys.a?.(current) : undefined, d: keys.d ? () => keys.d?.(current) : undefined,
+  });
+  useLayoutEffect(() => {
+    if (!stepped.current) return;
+    stepped.current = false;
+    box.current?.querySelector<HTMLElement>('[data-queue-row][aria-current="true"]')?.focus();
+  });
+  return { box, current };
 }
 
 /**

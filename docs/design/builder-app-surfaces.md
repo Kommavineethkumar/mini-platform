@@ -17,6 +17,8 @@ app that uses none ships exactly as before: `manifest.json`, `icon.svg`, `ui/ind
 | Scheduled jobs | `<script type="text/mini-job">` blocks | has one | an action and two `background` triggers per job ([builder-app-jobs.md](builder-app-jobs.md)) |
 | Files | `<input type="file">` + `FileReader`; `Blob` + `URL.createObjectURL` + `a[download]` | n/a | nothing: no permission, no worker |
 
+| Records everywhere | `<script type="application/json" data-mini-tables>` and `mini.table` | declares tables | action `<app id>.launcher.records.v1` (`none`) and a `launcher` block: see "Everywhere in Mini" |
+
 Apps that keep lists of things declare them as tables, which the Agent and other apps can use: `builder-app-records.md`. What an app can work out or look up for them is a tool: `builder-app-tools.md`.
 
 When any of the middle three is on, the package also ships `worker.js`: one plain script with no imports, generated
@@ -60,6 +62,33 @@ The app's list stays the app's: neither side rewrites `app:reminders`. A reminde
 
 Naming `"app:reminders"` in the script derives the `notify` permission, as `mini.notify` does.
 
+## Everywhere in Mini
+
+An app with tables ([builder-app-records.md](builder-app-records.md)) works from Mini's launcher (Mod+K) with its page closed. All of it follows from the declaration; the
+model writes nothing for it, and none of its code runs. The code is `core/app/launch.ts` and `core/app/openRecord.ts`.
+
+- **Commands.** Per table "Search customers" (a screen) and "Add a customer" (the form of the add action). At most 6 an app: with more than
+  three tables, those the script uses most come first and the sixth is "Search everything in <app>", which reaches the rest. A table where no
+  field must be given asks for the one that names a record, so that a press cannot keep an empty one.
+- **The screen.** One read-only action answers every table: rows by title match, then newest change; a second line (what it belongs to, then the
+  first fields); tags for choices and yes/no; every field in words beside it; 40 a page and never over the launcher's limit. A row opens the
+  record, edits it in a form, marks each short choice, copies, and deletes (Mini asks first). What changes a record is the table's own action.
+- **Search.** The same action is the package's `launcher.search` (CONTRACT § 2), so typing a customer's name in Mini finds them once
+  the person has pressed "Look in" the app, or lets it look as they type: Mini shows no app from outside what is typed before that.
+- **Shared records** are read from the copy on this device, and the row says so. Changes go through the `-shared` actions, which ask. The "Add"
+  command cannot know that they are shared when the app is packaged: it is refused with where to go instead.
+
+### Opening a record
+
+The view opens with the params `{ table, record }`: from the launcher, from a widget row that carries `"table"` and `"record"`, or any link to the
+view. A view that is open already gets them as `view.params`. The page checks that the table is declared and the record is there (up to 2.5 s, for
+one just added), then calls the app's `mini.onOpen(function (record, table) { ... })`. Without one, or when it returns `false` or fails, Mini draws
+the record in a small window of its own: fields in words, links to what it belongs to and what belongs to it, and Edit. It is a closed shadow
+root, so the app's page is not touched. A record that is gone says "That customer was deleted". A page that takes over from another
+(`resume`) opens nothing again.
+
+An app installed before this gets all of it the next time it is changed and added again.
+
 ## Files
 
 Nothing in the checks, the sanitiser or either CSP blocked a file input or a Blob download. The one thing missing was
@@ -74,6 +103,6 @@ marks never show in what the smoke run samples. The widget and the "Add to" acti
 
 ## Not verified against a running Mini
 
-The manifests are validated by the contract's own parser (`crates/mini-contract/tests/builder_manifests.rs`). The
-worker is tested against a stub of `ctx.cap`, not inside the host's QuickJS runtime, and no generated app with these
-conventions has been installed in a running Mini yet.
+The manifests are validated by the contract's own parser (`crates/mini-contract/tests/builder_manifests.rs`). The launcher part, opening a record and
+the widget rows were seen in a running Mini. Reminders and "Add to" are tested against a stub of `ctx.cap` only. The launcher with records a
+workspace shares is tested in the worker, not against a running Portal.

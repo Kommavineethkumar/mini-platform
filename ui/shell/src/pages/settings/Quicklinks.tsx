@@ -1,9 +1,11 @@
 // Settings › General › Quicklinks (P5): a compact editor for `palette.quicklinks`. Each row is a name and a URL;
 // `{query}` in the URL is what you type after the name in ⌘K. Saved when a row is complete and valid.
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, IconButton, formatShortcut } from "@mini/kit";
 import { useRowMotion } from "../common/hooks";
 import { LongList } from "./LongList";
+import { QUICKLINKS_FILE, QUICKLINKS_FILE_MAX, STARTERS, quicklinksText, readQuicklinks } from "./quicklinksFile";
+import { downloadText } from "./slowMomentLive";
 import { openUrl } from "../../state/openUrl";
 import { expandQuicklink, hasQuery, parseQuicklinks, QUICKLINK_URL_MAX, QUICKLINKS_KEY, safeUrl, type Quicklink } from "../../state/quicklinks";
 
@@ -63,7 +65,10 @@ export function QuicklinksEditor({ value, save }: QuicklinksProps) {
     if (doc.hasFocus() && doc.activeElement === pending.opener && nameField.current?.isConnected) nameField.current.focus();
   }, [rows]);
 
-  const commit = async (next: Held[], inRow = false) => {
+  // What an import added can be taken out again, until something else is changed.
+  const [undo, setUndo] = useState<ReadonlySet<string>>();
+  /** `said`: what to say once it is saved, in place of how many there are. Answers whether it is. */
+  const commit = async (next: Held[], inRow = false, said?: string): Promise<boolean> => {
     const links = new Map(kept.current);
     let waiting = 0;
     for (const d of next) {
@@ -73,15 +78,16 @@ export function QuicklinksEditor({ value, save }: QuicklinksProps) {
     }
     const clean = parseQuicklinks(next.flatMap((d) => links.get(d.key) ?? []));
     const now = JSON.stringify(clean);
-    if (now === stored.current) { setStatus(waiting && !inRow ? notYet(waiting) : ""); return; }
+    if (now === stored.current) { setStatus(waiting && !inRow ? notYet(waiting) : ""); return true; }
     try {
       await save(QUICKLINKS_KEY, clean);
       stored.current = now;
       kept.current = links;
-      setStatus(`Saved ${clean.length} ${clean.length === 1 ? "quicklink" : "quicklinks"}.${waiting && !inRow ? ` ${notYet(waiting)}` : ""}`);
-    } catch { setStatus("Mini could not save quicklinks."); }
+      setStatus(said ?? `Saved ${clean.length} ${clean.length === 1 ? "quicklink" : "quicklinks"}.${waiting && !inRow ? ` ${notYet(waiting)}` : ""}`);
+      return true;
+    } catch { setStatus("Mini could not save quicklinks."); return false; }
   };
-  const edit = (i: number, patch: Partial<Draft>) => { setTyping(rows[i]?.key); setRows((r) => r.map((d, j) => (j === i ? { ...d, ...patch } : d))); };
+  const edit = (i: number, patch: Partial<Draft>) => { setTyping(rows[i]?.key); setUndo(undefined); setRows((r) => r.map((d, j) => (j === i ? { ...d, ...patch } : d))); };
   /** Leaving a field, or Return in the address: the address gets its https://, and what is finished is saved. */
   const done = (row: Held, inRow = false) => {
     setTyping(inRow ? row.key : undefined);
@@ -112,6 +118,7 @@ export function QuicklinksEditor({ value, save }: QuicklinksProps) {
     const row = from?.closest(".ql-row");
     if (row && from?.ownerDocument.activeElement === from) nextRemove.current = [...(box.current?.querySelectorAll(".ql-row:not([data-exit])") ?? [])].indexOf(row);
     const next = rows.filter((_, j) => j !== i);
+    setUndo(undefined);
     setRows(next);
     void commit(next);
   };
@@ -120,6 +127,42 @@ export function QuicklinksEditor({ value, save }: QuicklinksProps) {
     nextRemove.current = undefined;
     if (i !== undefined) box.current?.querySelectorAll<HTMLElement>(".ql-row:not([data-exit]) button:not(.ql-try)")[i]?.focus();
   }, [rows]);
+  const file = useRef<HTMLInputElement>(null);
+  const take = async (f: File | undefined) => {
+    if (!f) return;
+    setUndo(undefined);
+    if (f.size > QUICKLINKS_FILE_MAX) { setStatus("This is not a file of quicklinks."); return; }
+    const { add: found, said } = readQuicklinks(await f.text().catch(() => ""), rows.filter((d) => d.title.trim()).map(link));
+    if (!found.length) { setStatus(said); return; }
+    const more = found.map(held), next = [...rows, ...more];
+    setRows(next);
+    if (await commit(next, false, said)) setUndo(new Set(more.map((d) => d.key)));
+  };
+  const takeOut = () => {
+    const next = rows.filter((d) => !undo?.has(d.key));
+    setUndo(undefined);
+    setRows(next);
+    addButton()?.focus();
+    void commit(next, false, "The imported quicklinks are out again.");
+  };
+  const saved = rows.filter((d) => d.title.trim() && !quicklinkError(d, rows)).map(link);
+  const give = () => {
+    try { downloadText(QUICKLINKS_FILE, quicklinksText(saved)); setStatus(`${saved.length === 1 ? "Your quicklink is" : `Your ${saved.length} quicklinks are`} in ${QUICKLINKS_FILE}.`); }
+    catch { setStatus("Mini could not save the file."); }
+  };
+  // Offered while the list is empty, and then for as long as the page is open, so a second one can be added too.
+  const [offer, setOffer] = useState(!rows.length);
+  useEffect(() => { if (!rows.length) setOffer(true); }, [rows.length]);
+  const starters = offer ? STARTERS.filter((x) => !rows.some((d) => d.title.trim().toLowerCase() === x.title.toLowerCase())) : [];
+  const addButton = () => box.current?.querySelector<HTMLElement>(".ql-add button");
+  const start = (one: Quicklink, e: MouseEvent) => {
+    const at = e.currentTarget as HTMLElement | null, on = at?.ownerDocument.activeElement === at;
+    const next = [...rows, held(one)];
+    // The pressed one goes from the row: the keyboard stays with what is left of it.
+    if (on) ((at?.nextElementSibling ?? at?.previousElementSibling) as HTMLElement | null ?? addButton())?.focus();
+    setRows(next);
+    void commit(next, false, `${one.title} is added. Type its name in ${formatShortcut("Mod+K")}, then what to look for.`);
+  };
   /** A row that is not finished stays in sight, whatever the list below is narrowed or folded to. */
   const unfinished = (d: Held) => typing === d.key || (!d.title.trim() && !d.url.trim()) || !!quicklinkError({ ...d, url: completeUrl(d.url) }, rows);
   useRowMotion(box, [...rows.map((d) => d.key), "~add"]);
@@ -146,10 +189,19 @@ export function QuicklinksEditor({ value, save }: QuicklinksProps) {
           </div>
         );
       }}</LongList>
-      <div data-flip-key="~add" style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
+      <div data-flip-key="~add" class="ql-add">
         <Button size="sm" icon="plus" onClick={add}>Add quicklink</Button>
+        <Button size="sm" kind="ghost" label="Import quicklinks from a file" onClick={() => file.current?.click()}>Import</Button>
+        {saved.length > 0 && <Button size="sm" kind="ghost" label="Export quicklinks to a file" onClick={give}>Export</Button>}
+        <input ref={file} type="file" accept=".json,application/json" hidden tabIndex={-1} aria-hidden="true" data-testid="ql-file"
+          onChange={(e) => { const el = e.currentTarget; void take(el.files?.[0]); el.value = ""; }} />
         <span class="muted" style={{ fontSize: "var(--fs-sm)" }} role="status" aria-live="polite">{status}</span>
+        {undo && <Button size="sm" label="Undo the import" onClick={takeOut}>Undo</Button>}
       </div>
+      {starters.length > 0 && <fieldset class="ql-start" aria-label="Quicklinks to start with">
+        <span class="muted">Or start with</span>
+        {starters.map((x) => <Button key={x.title} size="sm" icon="plus" label={`Add ${x.title}`} onClick={(e) => start(x, e)}>{x.title}</Button>)}
+      </fieldset>}
     </div>
   );
 }

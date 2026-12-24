@@ -5,22 +5,22 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const world = vi.hoisted(() => ({
-  tasks: [] as unknown[], summary: {} as Record<string, unknown>, updates: [] as unknown[], milestones: [] as unknown[], kv: new Map<string, unknown>(), kvFails: false,
-  projects: [] as { id: string; name: string; role: string }[], openView: vi.fn(), readUpdates: vi.fn(), readMilestones: vi.fn(), patch: vi.fn(),
+  tasks: [] as unknown[], summary: {} as Record<string, unknown>, updates: [] as unknown[], shared: [] as unknown[], milestones: [] as unknown[], kv: new Map<string, unknown>(), kvFails: false,
+  projects: [] as { id: string; name: string; role: string }[], openView: vi.fn(), go: vi.fn(), readUpdates: vi.fn(), readMilestones: vi.fn(), patch: vi.fn(),
 }));
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
   orgTasks: async () => world.tasks, projects: async () => [], projectUpdates: async (p: string) => { world.readUpdates(p); return world.updates; },
   milestones: async (p: string) => { world.readMilestones(p); return world.milestones; }, patchMilestone: async (id: string, b: unknown) => world.patch(id, b),
   projectSummaries: async () => world.projects.map((p) => ({ project: { id: p.id }, lead: null, memberCount: 2, tasks: { total: 3, open: 2, done: 1, overdue: 0, blocked: 0, byColumn: [] }, milestones: { open: 1, closed: 0, nextDue: null }, latestUpdate: null, ...(p.id === "p1" ? world.summary : {}) })),
-  snapshots: async () => [], markProjectUpdateSeen: async () => ({}),
+  snapshots: async () => world.shared, markProjectUpdateSeen: async () => ({}),
 }));
 vi.mock("./sections/ProjectHome", () => ({ ProjectHome: () => null }));
 vi.mock("./sections/AccessNotices", () => ({ useAccessNotices: () => ({ list: [], reload: async () => {} }), NoticeItems: () => null, ProjectUnavailable: () => null }));
 vi.mock("./session", () => ({ useSession: () => ({
   account: "acct", people: [], isAdmin: false, role: "member", nav: { section: "projects", params: {} }, me: { user: { id: "me", name: "Asha", email: "a@x.test" } },
   org: { id: "org_1", name: "Acme", role: "member", workspaces: [{ id: "ws_1", name: "Eng", role: "admin", projects: world.projects }] },
-  badges: {}, go: () => {}, reloadMe: async () => {}, nameOf: (id: string) => id,
+  badges: {}, go: world.go, reloadMe: async () => {}, nameOf: (id: string) => id,
 }) }));
 vi.mock("@mini/sdk", async (orig) => {
   const need = () => { if (world.kvFails) throw new Error("storage is locked"); };
@@ -54,7 +54,7 @@ const moveOn = () => {
 };
 
 beforeEach(() => {
-  forgetLooked(); world.kv.clear(); world.kvFails = false;
+  forgetLooked(); world.kv.clear(); world.kvFails = false; world.shared = [];
   world.projects = [{ id: "p1", name: "Payments", role: "manager" }, { id: "p2", name: "Search", role: "" }];
   world.tasks = [task("Fix login", 10), task("Write docs", 20)];
   world.updates = [update("Week 49", "ben", 5)]; world.milestones = []; world.summary = { latestUpdate: world.updates[0], milestones: { open: 2, closed: 0, nextDue: null } };
@@ -86,6 +86,22 @@ it("says nothing on a first visit, then what changed, on the card and in the she
   expect(card()).not.toMatch(/\bnew\b/);
   await openSheet();
   expect(line()).toBeUndefined();
+});
+
+it("opens to the tasks that changed and what was shared, and does not call them new on the card", async () => {
+  await start(); await openSheet(); await press("Close");
+  const later = Date.now() + 60_000;
+  world.tasks = [task("Fix login", 10), task("Write docs", 20, { updatedAt: later, columnName: "Doing" })];
+  world.shared = [{ id: "s1", kind: "note", title: "Launch notes", projectId: "p1", authorId: "ben", authorName: "Ben", createdAt: later }];
+  await refetch();
+  expect(card()).not.toMatch(/\bnew\b/);
+  await openSheet();
+  expect(line()).toMatch(/^Since today at .*: 1 task changed, 1 new shared item$/);
+  await press(/^Since /);
+  await press(/^Launch notes/);
+  expect(world.go).toHaveBeenCalledWith("shared", { tab: "snapshots", snapshot: "s1" });
+  await press(/^Write docsChanged .* · Doing · With Ben$/);
+  expect(world.openView.mock.calls[0]?.[0]).toMatchObject({ params: { task: "Write docs", project: "p1" } });
 });
 
 it("keeps the line over a reload, and lets it go once the project was in sight for a while", async () => {

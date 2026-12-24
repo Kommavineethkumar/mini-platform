@@ -1,7 +1,7 @@
 // Mini worker prelude. Evaluated once in every worker context, ahead of time (the context then waits in the
 // pool until a call takes it), before the app's worker module. Captures the private Rust bridges and removes
 // them from the global object, then installs the small standard surface workers get (console, crypto, timers,
-// TextEncoder/Decoder, and `Intl`, which is loaded on first use).
+// TextEncoder/Decoder, URL, and `Intl`, which is loaded on first use).
 (() => {
   "use strict";
   const g = globalThis;
@@ -21,10 +21,14 @@
     tz: g.__mini_tz,
     tzDefault: g.__mini_tz_default,
     intl: g.__mini_intl,
+    url: g.__mini_url,
+    urlSet: g.__mini_url_set,
+    sha256: g.__mini_sha256,
   };
   for (const k of [
     "__mini_log", "__mini_cap", "__mini_stream_open", "__mini_stream_next", "__mini_stream_close", "__mini_invoke", "__mini_widget_update", "__mini_sleep", "__mini_uuid", "__mini_random",
     "__miniUtf8Decode", "__miniUtf8Encode", "__mini_tz", "__mini_tz_default", "__mini_intl",
+    "__mini_url", "__mini_url_set", "__mini_sha256",
   ]) {
     delete g[k];
   }
@@ -106,6 +110,20 @@
         new Uint8Array(view.buffer, view.byteOffset, view.byteLength).set(bytes);
         return view;
       },
+      // One digest, the one apps check a text or a file with. No keys and no other algorithm: those are asked of the host.
+      subtle: Object.freeze({
+        digest: async (algorithm, data) => {
+          const name = String(algorithm && typeof algorithm === "object" ? algorithm.name : algorithm).toUpperCase();
+          if (name !== "SHA-256") {
+            const e = new Error(`Workers have SHA-256 only, not ${name}.`);
+            e.name = "NotSupportedError";
+            throw e;
+          }
+          const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : null;
+          if (!bytes) throw new TypeError("digest needs an ArrayBuffer or a typed array");
+          return new Uint8Array(bridge.sha256(bytes)).buffer;
+        },
+      }),
     }),
     writable: false,
     configurable: false,
@@ -228,6 +246,114 @@
 
   g.TextEncoder = TextEncoder;
   g.TextDecoder = TextDecoder;
+
+  // URL and URLSearchParams. App code is written and tested where they exist, and most of it asks in a try: a worker without them
+  // answered "not a web address" to every address. The address itself is read in Rust, by the rules a page reads it with.
+  const LONE = /[\ud800-\udfff]/;
+  const whole = (s) => (LONE.test(s) ? bridge.utf8Decode(bridge.utf8Encode(s)) : s);
+  const formEncode = (s) => encodeURIComponent(whole(s)).replace(/[!'()~]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`).replace(/%20/g, "+");
+  const formDecode = (s) => {
+    const t = s.replace(/\+/g, " ");
+    if (!t.includes("%")) return t;
+    try { return decodeURIComponent(t); } catch (_) { /* a stray % or bytes that are no text: read what can be read */ }
+    const from = bridge.utf8Encode(t), out = [];
+    const hex = (b) => (b >= 48 && b <= 57 ? b - 48 : b >= 65 && b <= 70 ? b - 55 : b >= 97 && b <= 102 ? b - 87 : -1);
+    for (let i = 0; i < from.length; i++) {
+      const hi = from[i] === 37 && i + 2 < from.length ? hex(from[i + 1]) : -1, lo = hi < 0 ? -1 : hex(from[i + 2]);
+      if (lo < 0) out.push(from[i]);
+      else { out.push(hi * 16 + lo); i += 2; }
+    }
+    return bridge.utf8Decode(new Uint8Array(out));
+  };
+  const formParse = (s) => s.split("&").filter(Boolean).map((part) => {
+    const at = part.indexOf("=");
+    return at < 0 ? [formDecode(part), ""] : [formDecode(part.slice(0, at)), formDecode(part.slice(at + 1))];
+  });
+  let listen;
+  class URLSearchParams {
+    #list = [];
+    #changed = null;
+    static {
+      // A URL and its searchParams are two views of one query: this is how one tells the other, and nothing else can reach it.
+      listen = (params, changed) => { params.#changed = changed; return (query) => { params.#list = formParse(query); }; };
+    }
+    constructor(init = "") {
+      if (init !== null && (typeof init === "object" || typeof init === "function")) {
+        if (typeof init[Symbol.iterator] === "function") {
+          for (const pair of init) {
+            const [name, value, ...more] = pair;
+            if (value === undefined || more.length) throw new TypeError("Each query pair must be a name and a value");
+            this.#list.push([whole(String(name)), whole(String(value))]);
+          }
+        } else for (const k of Object.keys(init)) this.#list.push([whole(k), whole(String(init[k]))]);
+      } else this.#list = formParse(String(init).replace(/^\?/, ""));
+    }
+    #set(list) { this.#list = list; this.#changed?.(this.toString()); }
+    get size() { return this.#list.length; }
+    append(name, value) { this.#set([...this.#list, [whole(String(name)), whole(String(value))]]); }
+    delete(name, value) { this.#set(this.#list.filter(([k, v]) => k !== String(name) || (value !== undefined && v !== String(value)))); }
+    get(name) { return this.#list.find(([k]) => k === String(name))?.[1] ?? null; }
+    getAll(name) { return this.#list.filter(([k]) => k === String(name)).map(([, v]) => v); }
+    has(name, value) { return this.#list.some(([k, v]) => k === String(name) && (value === undefined || v === String(value))); }
+    set(name, value) {
+      const key = whole(String(name)), at = this.#list.findIndex(([k]) => k === key);
+      if (at < 0) this.append(key, value);
+      else this.#set(this.#list.flatMap((pair, i) => (i === at ? [[key, whole(String(value))]] : pair[0] === key ? [] : [pair])));
+    }
+    sort() { this.#set([...this.#list].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))); }
+    forEach(fn, self) { for (const [k, v] of this) apply(fn, self, [v, k, this]); }
+    // Read as it goes, so what is deleted during a loop is left out of it, as on a page.
+    *entries() { for (let i = 0; i < this.#list.length; i++) yield [...this.#list[i]]; }
+    *keys() { for (const [k] of this) yield k; }
+    *values() { for (const [, v] of this) yield v; }
+    [Symbol.iterator]() { return this.entries(); }
+    toString() { return this.#list.map(([k, v]) => `${formEncode(k)}=${formEncode(v)}`).join("&"); }
+  }
+  const PARTS = ["href", "origin", "protocol", "username", "password", "host", "hostname", "port", "pathname", "search", "hash"];
+  class URL {
+    #parts;
+    #params;
+    #reread;
+    constructor(url, base) {
+      const parts = bridge.url(String(url), base === undefined ? undefined : String(base));
+      if (!parts) {
+        const e = new TypeError("Invalid URL");
+        e.code = "ERR_INVALID_URL";
+        throw e;
+      }
+      this.#parts = parts;
+    }
+    static canParse(url, base) { return !!bridge.url(String(url), base === undefined ? undefined : String(base)); }
+    static parse(url, base) { return URL.canParse(url, base) ? new URL(url, base) : null; }
+    static {
+      PARTS.forEach((name, at) => defineProperty(this.prototype, name, {
+        get() { return this.#parts[at]; },
+        set: name === "origin" ? undefined : function (value) {
+          const parts = bridge.urlSet(this.#parts[0], name, String(value));
+          if (!parts) {
+            // A part that cannot be is left as it was; a whole address that cannot be is a mistake worth hearing of.
+            if (name === "href") throw new TypeError("Invalid URL");
+            return;
+          }
+          this.#parts = parts;
+          if (name === "href" || name === "search") this.#reread?.(parts[9].slice(1));
+        },
+        enumerable: true, configurable: true,
+      }));
+    }
+    get searchParams() {
+      if (!this.#params) {
+        this.#params = new URLSearchParams(this.#parts[9]);
+        this.#reread = listen(this.#params, (query) => { this.#parts = bridge.urlSet(this.#parts[0], "search", query) ?? this.#parts; });
+      }
+      return this.#params;
+    }
+    toString() { return this.#parts[0]; }
+    toJSON() { return this.#parts[0]; }
+  }
+  for (const c of [URL, URLSearchParams]) defineProperty(c.prototype, Symbol.toStringTag, { value: c.name, configurable: true });
+  hide(g, "URL", URL);
+  hide(g, "URLSearchParams", URLSearchParams);
 
   // Bridge results come back as envelopes, built as objects on the Rust side: {ok: value} or
   // {err: {code, message, detail}}. What a worker passes goes the other way as the value itself; Rust reads it

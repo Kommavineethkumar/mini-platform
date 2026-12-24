@@ -2,7 +2,7 @@
 // Make an app from this (labs.makeapp, off): the shell tells Mini's own apps whether to offer it, only while Builder is here to take it.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { InstalledApp } from "@mini/types";
-import { fitting, needsFacts, noAppWords, opensDirectly, usable } from "../state/intents";
+import { fitting, needsFacts, noAppWords, offered, opensDirectly } from "../state/intents";
 import { labMakeApp } from "../state/labSignals";
 import { apps } from "../state/store";
 import { markReady, registerFrame } from "./bridge";
@@ -46,8 +46,8 @@ describe("a hand-over to Builder", () => {
   it("opens there at once with the lab on, and is not taken with it off", () => {
     expect(needsFacts([h])).toBe(true);
     expect(needsFacts([h], "phonePaired")).toBe(false);
-    expect(usable([h], { phonePaired: false, makeApp: false })).toEqual([]);
-    expect(opensDirectly("make.app", usable(fitting([h], {}), { phonePaired: false, makeApp: true }))).toBe(true);
+    expect(offered([h], { phonePaired: "no", makeApp: "no" })).toEqual([]);
+    expect(opensDirectly("make.app", offered(fitting([h], {}), { phonePaired: "no", makeApp: "yes" }))).toBe(true);
     expect(noAppWords("make.app", {})).toBe("No app here makes apps yet. Get one in the Library.");
   });
 });

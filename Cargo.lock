@@ -2590,6 +2590,7 @@ dependencies = [
  "objc2-quartz-core",
  "objc2-user-notifications",
  "objc2-web-kit",
+ "png",
  "rand 0.9.5",
  "serde",
  "serde_json",
@@ -2633,6 +2634,7 @@ dependencies = [
  "mini-contract",
  "mini-host",
  "mini-portal",
+ "mini-runtime",
  "mini-seal",
  "mini-store",
  "mini-trust",
@@ -2720,9 +2722,11 @@ dependencies = [
  "rquickjs",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "tracing",
+ "url",
  "uuid",
 ]
 

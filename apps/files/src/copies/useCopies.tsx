@@ -23,7 +23,7 @@ export interface CopiesNeeds {
   guard: (action: () => void) => void;
 }
 
-const look: Look = async (path) => {
+export const look: Look = async (path) => {
   let now: Awaited<ReturnType<typeof mini.fs.stat>>;
   try { now = await mini.fs.stat(`${WORKSPACE}/${path}`); }
   catch (e) { if ((e as { code?: string })?.code === "not_found") return { exists: false, size: 0 }; throw e; }

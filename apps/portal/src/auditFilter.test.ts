@@ -1,31 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { AUDIT_GROUPS, auditGroup, auditGroupCounts, matchesAction, serverAction, serverTarget } from "./auditFilter";
+import { AUDIT_GROUPS, auditGroup, auditGroupCounts, eventMatches, portalTerms } from "./auditFilter";
 
-describe("what the Activity filters ask the portal for", () => {
-  it("sends recorded action names, and looks for the page's own words here", () => {
-    expect(serverAction(" Member ")).toBe("member");
-    expect(serverAction("member.remove")).toBe("member.remove");
-    expect(serverAction("workspace.access_request.decide")).toBe("workspace.access_request.decide");
-    for (const words of ["", "  ", "removed", "Removed a member", "mem"]) expect(serverAction(words)).toBeUndefined();
+describe("what the Activity search asks the portal for", () => {
+  it("sends recorded actions and record ids", () => {
+    expect(portalTerms(" Member.remove ")).toEqual({ action: "member.remove" });
+    expect(portalTerms("workspace.access_request.decide")).toEqual({ action: "workspace.access_request.decide" });
+    expect(portalTerms("usr_0193c5d2a7be7c3f9d10a1b2c3d4e5f6")).toEqual({ target: "usr_0193c5d2a7be7c3f9d10a1b2c3d4e5f6" });
   });
-  it("sends kinds and record ids, and looks for names and emails here", () => {
-    expect(serverTarget("Device")).toBe("device");
-    expect(serverTarget("usr_0193c5d2a7be7c3f9d10a1b2c3d4e5f6")).toBe("usr_0193c5d2a7be7c3f9d10a1b2c3d4e5f6");
-    for (const words of ["", "Ana", "ana@acme.test", "ana_belle", "Q4 launch"]) expect(serverTarget(words)).toBeUndefined();
+  it("looks for everything a person would type here, dots and underscores included", () => {
+    for (const words of ["", "  ", "removed", "member", "Ana", "ana@acme.test", "ana.lee", "acme.test", "ana_belle", "Q4 launch"]) expect(portalTerms(words)).toEqual({});
   });
-  it("sends what a link asked for as it stands", () => {
-    expect(serverAction("custom", "custom")).toBe("custom");
-    expect(serverTarget("dev-linux", "dev-linux")).toBe("dev-linux");
-    expect(serverTarget("dev-linux 2", "dev-linux")).toBeUndefined();
-  });
-  it("matches an action by the words the page shows or by its recorded name", () => {
-    expect(matchesAction("member.remove", "removed a member")).toBe(true);
-    expect(matchesAction("member.remove", "remove")).toBe(true);
-    expect(matchesAction("invite.create", "invited")).toBe(true);
-    expect(matchesAction("invite.create", "removed")).toBe(false);
-    expect(matchesAction("invite.create", "")).toBe(true);
+  it("matches words from what was done, what it was about and who did it, together", () => {
+    const row = { id: "1", at: 1, actorKind: "user", action: "member.remove", targetKind: "user", targetId: "usr_1", detail: { name: "Lena Ito" } };
+    const words = "Lena Ito Ana Lee ana@acme.test";
+    for (const text of ["", "removed a member", "member.remove", "lena", "ana@acme", "removed lena", "ana removed"]) expect(eventMatches(row, text, words)).toBe(true);
+    for (const text of ["invited", "removed kofi"]) expect(eventMatches(row, text, words)).toBe(false);
     // "Auth login" is what the page said before it said "Signed in".
-    for (const words of ["Auth login", "signed in", "auth.login"]) expect(matchesAction("auth.login", words)).toBe(true);
+    for (const text of ["Auth login", "signed in", "auth.login"]) expect(eventMatches({ ...row, action: "auth.login" }, text)).toBe(true);
   });
 });
 

@@ -40,13 +40,3 @@
 .bd-origin { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
 .bd-origin > .bd-origin-words { flex: 1; min-width: 0; }
 .bd-thread .bd-origin { padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-panel); background: var(--wash); }
-/* Bring in your rows (BringRows.tsx, BringSheet.tsx): a second line under the way back, and the match before anything goes in. */
-.bd-origin:has(> .bd-origin-rows) { flex-wrap: wrap; }
-.bd-origin-rows { display: flex; flex: 1 0 100%; align-items: center; gap: var(--sp-2); min-width: 0; padding-inline-start: calc(14px + var(--sp-2)); }
-.bd-origin-rows > .bd-origin-words { flex: 1; min-width: 0; }
-.bd-origin-rows > .bd-origin-words:empty { flex: 0; }
-.bd-bring-match { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--sp-3); margin-top: var(--sp-3); }
-.bd-bring-first { display: block; }
-.bd-bring-notes { margin: var(--sp-3) 0 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
-.bd-bring-notes > li + li { margin-top: var(--sp-1); }
-.bd-bring-work { display: grid; gap: var(--sp-2); }

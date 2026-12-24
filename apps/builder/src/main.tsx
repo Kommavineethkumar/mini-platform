@@ -8,7 +8,6 @@ import { FEEDBACK_DONE_KEY } from "./core/feedback";
 import { BOARDS_KEY, SESSIONS_KEY } from "./core/inStep";
 import { SKETCHES_KEY } from "./core/arrivedSketch";
 import { ORIGINS_KEY } from "./core/seed";
-import { BROUGHT_KEY } from "./ui/BringRows";
 import { ASKS_KEY } from "./core/ask";
 import { canvasShelf } from "./core/kitShelf";
 import { CHAT_WIDTH_KEY } from "./core/chatWidth";
@@ -157,6 +156,11 @@ async function boot() {
     // Apps shown to the team while they are being made (core/teamApps.ts), and the open one as a shared item.
     ...(inside ? {
       teamApps: () => import("./core/teamApps").then((m) => m.openTeamApps(mini.collab)),
+      onTeam: (f: () => void) => {
+        const now = () => { try { return mini.collab.scope().key; } catch { return undefined; } };
+        let key = now();
+        return mini.collab.onScope((s) => { if (s.key !== key) { key = s.key; f(); } });
+      },
       teamSeen: { get: () => mini.kv.get("team-seen"), set: (v: Record<string, number>) => mini.kv.set("team-seen", v) },
       ...((mini as { shared?: MiniShared }).shared ? { shared: mini.shared } : {}),
     } : {}),
@@ -174,15 +178,6 @@ async function boot() {
     ...(inside ? {
       onHanded: (f: (i: { intent: string; data: unknown; from?: string }) => void) => { const first = mini.intents.initial(); if (first) f(first); return mini.on("intent", f); },
       origins: { get: () => mini.kv.get(ORIGINS_KEY), set: (v: unknown) => mini.kv.set(ORIGINS_KEY, v) },
-      // Bring in your rows (core/bringRows.ts): the table file, and the app in this Mini that its rows go into.
-      bring: {
-        stat: (path: string) => mini.fs.stat(path),
-        read: async (path: string) => Uint8Array.from(atob(await mini.fs.read(path, { encoding: "base64" })), (c) => c.charCodeAt(0)),
-        actions: () => fetchInstalledActions(true),
-        installed: installedApps,
-        call: (action: string, input: unknown) => mini.call(action, input),
-        kept: { get: (project: string) => mini.kv.get(BROUGHT_KEY + project), set: (project: string, v: unknown) => (v === null ? mini.kv.delete(BROUGHT_KEY + project) : mini.kv.set(BROUGHT_KEY + project, v)) },
-      },
     } : {}),
     // What it can touch (core/accessTaken.ts): the shell's word that the person took the workspace folder back, or put it back.
     ...(inside ? {

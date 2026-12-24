@@ -53,6 +53,12 @@ it("opens Notes' capture sheet with the selection, its whitespace and its source
   expect(send).not.toHaveBeenCalled();
   expect(call).not.toHaveBeenCalled();
 });
+it("sends the selected words with their page to an app the person picks, for Send to…", async () => {
+  await sharePageAction("a", "sendSelection", "The ferry taught the town to wait.");
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", choose: true, data: { text: "The ferry taught the town to wait.", title: "Source",
+    url: "https://source.example/", sourceTitle: "Source", app: "Browser", back: { view: "main", params: { url: "https://source.example/" } } } });
+  expect(quietToast).not.toHaveBeenCalled();
+});
 it("opens the sheet with the page's text for Save page to Notes, and says when only its start was read", async () => {
   await sharePageAction("a", "notePage");
   expect(sheet().capture).toEqual({ url: "https://source.example/", title: "Source", text: "Page text", app: "Browser", prefer: "page" });

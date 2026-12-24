@@ -22,6 +22,10 @@ export type Modal =
   | { t: "question"; id?: string }
   /** A date for the team: a new one, or one to change (`key`). */
   | { t: "date"; key?: string }
+  /** A goal for the team: a new one, or one to change (`key`). */
+  | { t: "goal-edit"; key?: string }
+  /** One of the team's goals, with its last steps. */
+  | { t: "goal"; key: string }
   /** Look closer (Labs, `labsLookcloser`): one tile, large. */
   | { t: "look"; id: string };
 export const modal = signal<Modal | null>(null);

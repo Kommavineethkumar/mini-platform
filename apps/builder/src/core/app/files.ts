@@ -116,6 +116,8 @@ export function fileKeeper(host: FileHost, prefix: string, limits: typeof FILE_L
       if (!saved.startsWith("data:")) throw new Error("This file is not on this computer. It stays with the person who added it.");
       return saved;
     },
+    /** A file that came with a copy of the records: it is written when a record that names it is saved. */
+    put: (id: string, address: string) => void waiting.set(id, address),
     /** A record is saved: its files go to storage, before it does. */
     saved: (t: TableSpec, r: AppRecord) => {
       for (const f of t.fields) {

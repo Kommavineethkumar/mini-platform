@@ -10,6 +10,7 @@ import { TYPE_ACTION } from "./typedLine";
 import { localeHour12, localeWeekStart } from "./locale";
 import { watchReminderJoin } from "./reminderJoin";
 import { watchCardNotes } from "./aroundPress";
+import { watchCardReady } from "./readyPress";
 import "./styles.css";
 
 const root = document.getElementById("app")!;
@@ -42,6 +43,8 @@ mini.on("command", (cmd: { name: string; args?: unknown }) => {
 watchReminderJoin(mini, (text) => mini.ui.toastError(text));
 // Its Notes button, and Review on the card after a meeting (aroundPress.ts).
 watchCardNotes(mini, (text) => mini.ui.toastError(text));
+// And the button that opens what was wanted ready (readyPress.ts, Labs).
+watchCardReady(mini, (text, wrong) => { if (wrong) mini.ui.toastError(text); else mini.ui.toast(text); });
 mini.ready().then(
   () => render(<App />, root),
   (e) => { root.innerHTML = ""; const p = document.createElement("p"); p.className = "boot-error"; p.textContent = e instanceof Error ? e.message : String(e); root.append(p); },

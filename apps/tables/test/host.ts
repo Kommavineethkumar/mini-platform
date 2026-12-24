@@ -14,8 +14,8 @@ export class FakeHost {
   calls: { op: string; path: string }[] = [];
   toasts: { text: string; action?: string; error?: boolean }[] = [];
   opened: unknown[] = [];
-  /** What was handed to another app, and whether handing over breaks. */
   sent: { intent: string; data: Record<string, unknown> }[] = [];
+  /** Whether handing over breaks. */
   sendBreaks = false;
   title = "";
   settings: Record<string, unknown> = {};
@@ -123,7 +123,7 @@ export class FakeHost {
         setTitle: (t: string) => { host.title = t; }, openView: (v: unknown) => { host.opened.push(v); },
         toast: (text: string, action?: string) => { host.toasts.push({ text, ...(action ? { action } : {}) }); }, toastError: (text: string) => { host.toasts.push({ text, error: true }); },
       },
-      intents: { send: async (req: { intent: string; data: Record<string, unknown> }) => { if (host.sendBreaks) throw new Error("bridge gone"); host.sent.push(req); return null; } },
+      intents: { send: async (r: { intent: string; data: Record<string, unknown> }) => { if (host.sendBreaks) throw new Error("bridge gone"); host.sent.push(r); return { ok: true, status: "ok", handler: "dev.mini.notes/notes.create.v1" }; } },
       sidebar: {
         list: async () => structuredClone([...host.rows.values()]),
         upsert: async (rows: SidebarEntry[]) => { for (const r of rows) { const { ownerInstance = host.rows.get(r.id)?.ownerInstance, ...rest } = r; host.rows.set(r.id, { ...rest, ...(ownerInstance ? { ownerInstance } : {}) }); } return rows.length; },

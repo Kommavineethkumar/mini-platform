@@ -9,7 +9,7 @@ import { ICON_STACK_MIN, IconStack } from "./iconStack";
 import { useOverlayHold, useOverlayReady } from "./overlay";
 import { useExit } from "./exit";
 import { useQuietTitles } from "./quietTitles";
-import { popups, type PopupReason } from "./popup";
+import { popups, type FocusableLike, type PopupReason } from "./popup";
 import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys";
 import { textPx } from "./textScale";
 import { minTopBelowTraffic } from "./trafficZone";
@@ -256,6 +256,14 @@ export function Segmented<T extends string>({ items, value, onChange, label, kin
   const choice = kind === "choice";
   const chosen = choice ? 'button[aria-checked="true"]' : 'button[aria-selected="true"]';
   const { box, ready } = useIndicator(ref, chosen, value);
+  // More choices than the row is wide (a narrow pane, large text): the row scrolls sideways by itself, its cut edge fades and the
+  // chosen one is kept in view. It used to push the whole dialog or page wider.
+  useScrollEdges(ref, items.length, "x");
+  useLayoutEffect(() => {
+    const row = ref.current;
+    const on = row?.querySelector<HTMLElement>(chosen);
+    if (row && on && row.scrollWidth > row.clientWidth) row.scrollLeft = tabScrollLeft(row.scrollLeft, row.clientWidth, on.offsetLeft, on.offsetWidth);
+  }, [value, items.length]);
   const move = (e: KeyboardEvent) => {
     // A radio group also moves with Up and Down.
     const upDown = choice && !e.altKey && !e.ctrlKey && !e.metaKey && !e.isComposing ? ({ ArrowDown: "ArrowRight", ArrowUp: "ArrowLeft" } as Record<string, string>)[e.key] : undefined;
@@ -354,8 +362,9 @@ export function Field(props: { label?: string; ariaLabel?: string; value: string
           onCompositionStart={props.onCompositionStart} onCompositionEnd={(e) => props.onCompositionEnd?.(e.currentTarget.value)}
           onKeyDown={(e) => {
             if (e.key !== "Enter" || !props.onEnter || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
-            if (e.repeat) { e.preventDefault(); return; }
-            props.onEnter();
+            // Answered here: left to go on, the same press would also press the button that gets the keyboard when `onEnter` closes a dialog.
+            e.preventDefault();
+            if (!e.repeat) props.onEnter();
           }}
           style={{ paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? "var(--fs-sm)" : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />
         {props.trailing && <span style={{ position: "absolute", right: 6, top: 0, bottom: 0, display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{props.trailing}</span>}
@@ -800,7 +809,7 @@ export function Empty({ icon, title, sub, action, level }: { icon: IconName | st
   const Title = level ? (`h${level}` as "h1" | "h2" | "h3") : "div";
   return (
     <div class="mini-empty">
-      <Tile icon={icon} size={40} color="var(--muted)" bg="var(--wash)" radius={12} />
+      <Tile icon={icon} size={48} color="var(--ink2)" bg="var(--raised)" radius={14} />
       <Title class="et" style={level ? { ...HEADING_RESET, marginBottom: 0 } : undefined}>{title}</Title>
       {sub && <div class="es">{sub}</div>}
       {action && <div class="ea">{action}</div>}
@@ -1053,6 +1062,8 @@ export function Scrim({ dark, onClick }: { dark?: boolean; onClick?: () => void 
  * would match in page order, and a footer's secondary button ("Back", "Cancel") comes before its main one.
  */
 const OVERLAY_FIRST = ['.db [autofocus], .db input:not([disabled]), .db textarea, .db select, .db button:not([disabled]), .db [tabindex="0"]', ".df .btn.primary:not([disabled])", ".df button:not([disabled])"] as const;
+/** The same for a sheet that is read rather than filled in: its footer first, so opening it does not start far down the body. */
+const FOOTER_FIRST = [OVERLAY_FIRST[1], OVERLAY_FIRST[2], OVERLAY_FIRST[0]] as const;
 
 /**
  * A long body with nothing in it to stop on (terms, a log, a list to read) becomes a Tab stop itself while it overflows, so the
@@ -1153,7 +1164,7 @@ function useScrollCue(ref: RefObject<HTMLElement>) {
  * Escape calls `onClose` and focus goes back to what had it before. `modal={false}` makes it a panel the person can
  * leave with Tab (still closed by Escape). `scrim` dims what is behind it and closes it on a click there.
  */
-export function Sheet({ title, sub, children, footer, width = 440, onClose, label, modal = true, scrim = false }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string; modal?: boolean; scrim?: boolean }) {
+export function Sheet({ title, sub, children, footer, width = 440, onClose, label, modal = true, scrim = false, start = "body" }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string; modal?: boolean; scrim?: boolean; /** Where the keyboard starts: `footer` for a page to read, whose first control may be far down. */ start?: "body" | "footer" }) {
   const ref = useRef<HTMLElement>(null);
   const subId = useFieldId("sheet");
   const titleId = `${subId}-t`;
@@ -1162,7 +1173,7 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
   const name = label ?? (typeof title === "string" ? title : "Details");
   useScrollStop(body, name);
   const scrimRef = useRef<HTMLDivElement>(null);
-  useFocusScope(ref, { onEscape: onClose, trap: modal, first: OVERLAY_FIRST });
+  useFocusScope(ref, { onEscape: onClose, trap: modal, first: start === "footer" ? FOOTER_FIRST : OVERLAY_FIRST });
   useOverlayHold("sheet");
   useExit(ref);
   useExit(scrimRef);
@@ -1247,12 +1258,14 @@ function shieldPress() {
  *  focus first, or a small `dialog` of fields (a picker): its first field takes focus and arrow keys stay with the fields. */
 export interface PopoverProps { children?: ComponentChildren; x: number; y: number; width?: number; onClose?: () => void; label?: string; up?: boolean; role?: "menu" | "listbox" | "dialog";
   /** A dialog-like panel (the Inbox): Tab and Shift+Tab stay inside it until it is closed. Without it, a menu closes on Tab and focus moves on from its opener. */
-  modal?: boolean }
+  modal?: boolean;
+  /** The control that opened it, for one opened from inside another pop-up: that one then stays open under it (popup.ts, `from`). */
+  from?: HTMLElement | null }
 export function Popover(props: PopoverProps) {
   return <Portal><PopoverBody {...props} /></Portal>;
 }
 
-function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up, role = "menu", modal }: PopoverProps) {
+function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up, role = "menu", modal, from }: PopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
   const rows = useRef<HTMLDivElement>(null);
   useScrollEdges(rows);
@@ -1312,7 +1325,7 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     if (!m || !el || !closeRef.current) return;
     // Registered only with an `onClose`, which is also what draws the backdrop below, so the manager may keep it open
     // when an app frame focuses itself (popup.ts, `backdrop`).
-    return m.open({ el, label, backdrop: true, comeBack: (t) => { const place = focusPlace(t as unknown as Element); return () => giveBack(place); }, close: (r: PopupReason) => { byPress.current = r === "outside"; closeRef.current?.(); } });
+    return m.open({ el, label, backdrop: true, from: from as unknown as FocusableLike | null | undefined, comeBack: (t) => { const place = focusPlace(t as unknown as Element); return () => giveBack(place); }, close: (r: PopupReason) => { byPress.current = r === "outside"; closeRef.current?.(); } });
   }, []);
   useLayoutEffect(() => () => { if (byPress.current) shieldPress(); }, []);
   // Keep the menu inside the window: measure after layout and nudge it back.
@@ -1368,7 +1381,7 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     <>
       {onClose && <div class="mini-menu-backdrop" data-mini-backdrop="" data-ready={ready ? "1" : "0"} aria-hidden="true" onContextMenu={(e) => e.preventDefault()} />}
       {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is "menu", "listbox" or "dialog" and each takes a label; the check cannot read a role held in a variable */}
-      <div ref={ref} role={role} aria-label={label} class={`mini-menu${up ? " up" : ""}`} data-ready={ready ? "1" : "0"} style={{ left: pos.left, top: pos.top, width, transformOrigin: `${Math.round(x - pos.left)}px ${Math.round(y - pos.top)}px` }}
+      <div ref={ref} role={role} tabIndex={role === "dialog" ? -1 : undefined} aria-label={label} class={`mini-menu${up ? " up" : ""}`} data-ready={ready ? "1" : "0"} style={{ left: pos.left, top: pos.top, width, transformOrigin: `${Math.round(x - pos.left)}px ${Math.round(y - pos.top)}px` }}
         onKeyDown={keysLead} onPointerMove={pointerLeads}>
         {/* The rows scroll in a box of their own, so the fade that says "more below" masks the rows and not the menu's shadow. */}
         <div ref={rows} class="mini-menu-rows mini-scroll-fade">{children}</div>
