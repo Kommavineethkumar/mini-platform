@@ -4,7 +4,7 @@
  * in touch, Schedule and Board did). Jobs across apps have the same check at their end (run.ts).
  */
 import { describe, expect, it } from "vitest";
-import { differences, lookOver, takeAllBack } from "./taken-back";
+import { differences, lookOver, notTaken, takeAllBack } from "./taken-back";
 import { WholeMini } from "./whole";
 
 type Step = [action: string, input: Record<string, unknown>];
@@ -70,6 +70,7 @@ describe("several changes to one thing are taken back one after the other", () =
         was.push(await lookOver(w));
       }
       expect(steps.filter((_, i) => !differences(was[i] ?? new Map(), was[i + 1] ?? new Map()).length).map(([action, input]) => `${action} ${JSON.stringify(input)}`), "every step changes something that is looked at").toEqual([]);
+      expect(notTaken(w), "every undo is a call that Mini takes").toEqual([]);
       was.pop();
       const undos = w.undos.splice(0);
       for (const u of undos.reverse()) {

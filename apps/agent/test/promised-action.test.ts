@@ -1,7 +1,7 @@
 // A reply that ends by announcing an action, with no tool call behind it, gets one nudge to act or say what was not done.
 import { describe, expect, it } from "vitest";
 import { runTurn } from "../src/core/loop";
-import type { CompleteRequest } from "../src/core/types";
+import type { CompleteRequest, Step } from "../src/core/types";
 import { PROMISED, promisesAction } from "../src/core/unresolved";
 import { FakePlatform, action, done, opts, text, tool, type Script } from "./fake";
 
@@ -29,6 +29,18 @@ describe("promisesAction", () => {
   ])("leaves %j alone", (reply) => {
     expect(promisesAction(reply)).toBe(false);
   });
+
+  const did = (id: string, more: Partial<Step> = {}) => [{ kind: "tool", status: "ok", title: "Set a reminder", action: id, ...more } as Step];
+  it("lets a reminder be promised once a step set it, and nothing else", () => {
+    const words = "It is a draft of 180. I'll remind you tomorrow at 10 to send it.";
+    expect(promisesAction(words)).toBe(true);
+    expect(promisesAction(words, did("platform.reminder.set.v1"))).toBe(false);
+    expect(promisesAction("I'll let you know when it rains.", did("recipes.routine.create.v1"))).toBe(false);
+    expect(promisesAction(words, did("platform.reminder.set.v1", { status: "error" }))).toBe(true);
+    expect(promisesAction(words, did("platform.reminder.remove.v1"))).toBe(true);
+    expect(promisesAction(words, did("notes.create.v1"))).toBe(true);
+    expect(promisesAction("I'll save the note now.", did("platform.reminder.set.v1"))).toBe(true);
+  });
 });
 
 describe("a reply that ends on an announced action", () => {
@@ -51,6 +63,15 @@ describe("a reply that ends on an announced action", () => {
     ]);
     const r = await runTurn(p, { text: "Save a note", options: opts({ mode: "full" }) });
     expect(r.run.status).toBe("done");
+    expect(p.requests).toHaveLength(2);
+  });
+
+  it("leaves a reminder that was set alone", async () => {
+    const p = new FakePlatform({ actions: [action("platform.reminder.set.v1", "local")], script: [
+      [tool("t", "platform__reminder__set__v1", { text: "Send it" }), done("tool_use")],
+      [text("I'll remind you tomorrow at 10."), done()],
+    ] });
+    await runTurn(p, { text: "Remind me tomorrow at 10", options: opts({ mode: "full" }) });
     expect(p.requests).toHaveLength(2);
   });
 

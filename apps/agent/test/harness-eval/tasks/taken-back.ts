@@ -3,6 +3,8 @@
  * It has to leave each app as it was before the job, or an undo lost something or did nothing.
  */
 import { type Check, check } from "./checks";
+import { checkInput } from "./host-rules";
+import { refuse } from "./refuse";
 import type { WholeMini } from "./whole";
 
 type Obj = Record<string, unknown>;
@@ -35,6 +37,11 @@ export function differences(was: ReadonlyMap<string, string>, now: ReadonlyMap<s
     return a === b ? [] : [`${k}: was ${a.slice(at, at + 160)}, is ${b.slice(at, at + 160)}`];
   });
 }
+
+/** An app's answer can carry the call that takes it back. The host has to take that call as it is given, or Undo does nothing. */
+export const notTaken = (w: WholeMini): string[] => w.undos.flatMap(({ of, action, input }) => {
+  try { checkInput(w.actions.find((a) => a.id === action) ?? refuse("not_found", `there is no ${action}`), input); return []; } catch (e) { return [`${of}: ${(e as Error).message}`]; }
+});
 
 /** Uses every way back that was not used yet, the last one first. Returns those that did not work, each in a line. */
 export async function takeAllBack(w: WholeMini): Promise<string[]> {

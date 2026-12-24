@@ -607,6 +607,10 @@
             "minLength": 1,
             "description": "The words after the box, exactly as written"
           },
+          "made": {
+            "type": "boolean",
+            "description": "The note was made for this to-do: with its last one taken out, it goes to Trash"
+          },
           "expectedWorkspace": {
             "type": "string",
             "description": "Reject the write if the active workspace has changed"
