@@ -1410,8 +1410,9 @@ export type BridgeMessage =
   | { mini: 1; type: "toolbar.state"; state: ToolbarState | null }
   // `toolbar.page` (`focus`): a menu, a dialog or Find closed, so the page this view shows gets the keyboard back; `button`: the band
   // button that was pressed by key to open it does. `shown`: a page came up, which gets it only when no control has it.
+  // `leave`: a menu of the app opens over the page (a right-click in it), so the app gets the keyboard from the page.
   | { mini: 1; type: "toolbar.omnibox"; op: "focus" }
-  | { mini: 1; type: "toolbar.page"; op: "focus" | "button" | "shown" }
+  | { mini: 1; type: "toolbar.page"; op: "focus" | "button" | "shown" | "leave" }
   // App → shell: a context menu at `x`,`y` (iframe coordinates, default 24,24). With an `id` the shell answers `commandResult {re: id, output: {selected: <item id> | null}}`.
   | { mini: 1; type: "contextMenu"; id?: string; items: { id?: string; label?: string; icon?: string; danger?: boolean; disabled?: boolean; separator?: boolean }[]; x?: number; y?: number }
   // Intents (CONTRACT § 3.8): the shell shows its chooser and answers with intent.result. `place` (Living seams, labs) is where in

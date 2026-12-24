@@ -299,7 +299,7 @@ export type AppMessage =
   // keyboard route into the band's address field (⌘L pressed where only the app hears it).
   | { type: "toolbar.state"; state: ToolbarState | null }
   | { type: "toolbar.omnibox"; op: "focus" }
-  | { type: "toolbar.page"; op: "focus" | "button" | "shown" }
+  | { type: "toolbar.page"; op: "focus" | "button" | "shown" | "leave" }
   /** Host event subscriptions multiplexed over the shell's single WebSocket. */
   | { type: "events.sub"; types: string[] }
   | MicMessage
@@ -1007,7 +1007,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "toolbar.omnibox":
       return d.op === "focus" ? { type: "toolbar.omnibox", op: "focus" } : null;
     case "toolbar.page":
-      return d.op === "focus" || d.op === "button" || d.op === "shown" ? { type: "toolbar.page", op: d.op } : null;
+      return d.op === "focus" || d.op === "button" || d.op === "shown" || d.op === "leave" ? { type: "toolbar.page", op: d.op } : null;
     default:
       return null; // includes messages meant for the app (init, theme …) bounced back at us
   }

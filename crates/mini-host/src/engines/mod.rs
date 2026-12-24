@@ -2626,7 +2626,7 @@ impl WebviewRouter {
                     "setBlocked" => cr.set_blocked(&id, &app, view_of(&args), crate::engines::sites::parse_block_hosts(args.get("hosts").unwrap_or(&Value::Null)).map_err(MiniError::invalid)?).await?,
                     "setMuted" => cr.set_muted(&id,&app,view_of(&args),opt_bool(&args,"muted")?.ok_or_else(|| MiniError::invalid("muted is required."))?,opt_request(&args)?).await?,
                     "edit" => cr.edit(&id,&app,acting_of(&call.actor,&args)?,&args).await?,
-                    "hitTest" => cr.hit_test(&id,&app,chromium::coordinate(&args,"x")?,chromium::coordinate(&args,"y")?).await?,
+                    "hitTest" => cr.hit_test(&id,&app,chromium::coordinate(&args,"x")?,chromium::coordinate(&args,"y")?,opt_bool(&args,"menu")?.unwrap_or(false)).await?,
                     "cancelDownload" => cr.cancel_download(&id,&app,arg_str(&args,"downloadId")?).await?,
                     "answerDownload" => {
                         let a = mini_contract::webview_download::DownloadAnswer::parse(&args)?;
