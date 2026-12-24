@@ -87,7 +87,8 @@
 /* The proposals of other labs keep their own look and take the page's width. */
 .home :is(.season-card, .mise, .next-thing) { box-sizing: border-box; width: 100%; }
 /* The one suggestion lies along the page like its lists do: the words from the left edge, the answers at the end of the row. */
-:where(.home) :is(.season-card, .mise, .next-thing) { display: grid; } /* weaker than the rules that keep a card waiting for its turn */
+/* The grid is said without the page's weight: a card that waits for the one above it is hidden with two classes (newHere.css, kickOff.css, coming.css …), and that has to win. */
+:where(.home) :is(.season-card, .mise, .next-thing) { display: grid; }
 .home :is(.season-card, .mise, .next-thing) { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--sp-4); row-gap: var(--sp-05); align-items: center; padding: var(--sp-3) var(--sp-4); text-align: start; }
 .home .mise { grid-template-columns: auto minmax(0, 1fr) auto; }
 .home .mise-mini { grid-row: 1 / span 3; }
