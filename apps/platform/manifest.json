@@ -2589,6 +2589,11 @@
           "unattended": {
             "type": "boolean",
             "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "The names of what is linked, for the person who may be asked first, like “Rent and Rent agreement”."
           }
         },
         "required": [
@@ -2726,6 +2731,13 @@
         ]
       },
       "sideEffect": "local",
+      "card": {
+        "kind": "other",
+        "undo": {
+          "state": "undoable",
+          "note": "Linked items can be taken apart again"
+        }
+      },
       "handler": "worker"
     },
     {
@@ -2785,6 +2797,13 @@
         ]
       },
       "sideEffect": "local",
+      "card": {
+        "kind": "other",
+        "undo": {
+          "state": "undoable",
+          "note": "They can be linked again"
+        }
+      },
       "handler": "worker"
     },
     {

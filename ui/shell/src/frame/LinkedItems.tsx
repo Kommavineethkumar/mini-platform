@@ -56,7 +56,7 @@ function Sheet({ item }: { item: Linkable }) {
                   ? <ListRow size="lg" lead={icon(r.app)} title={r.title} sub={about(r)} onClick={() => open(r)}
                     actions={<IconButton icon="x" label={`Remove the link to ${r.title}`} onClick={() => void unlink(item, r)} />} />
                   : <ListRow size="lg" lead={icon(r.app)} title={r.appName} sub={<span class="linked-gone">{r.why}</span>}
-                    actions={<IconButton icon="x" label={`Remove this link to ${r.appName}`} onClick={() => void unlink(item, r)} />} />}
+                    trail={<IconButton icon="x" label={`Remove this link to ${r.appName}`} onClick={() => void unlink(item, r)} />} />}
               </li>
             ))}
           </ul>
@@ -110,7 +110,7 @@ function Find({ item, onDone }: { item: Linkable; onDone: () => void }) {
         ? <ul class="team-list" aria-label="Found">
           {found.rows.map((r) => <li key={`${r.app} ${r.key}`}><ListRow size="lg" lead={icon(r.app)} title={r.title} sub={about(r)} aria-label={`Link ${r.title}, ${about(r)}`} onClick={() => void pick(r)} /></li>)}
         </ul>
-        : <p class="linked-quiet">{`Nothing is called “${found.query}”.`}</p>)}
+        : <p class="linked-quiet">{`Nothing ${has ? "else " : ""}is called “${found.query}”.`}</p>)}
     </div>
   );
 }
