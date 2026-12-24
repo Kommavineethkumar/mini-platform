@@ -184,7 +184,7 @@ export function App() {
         <MenuItem icon="upload" onClick={() => { setMenu(null); setImporting({}); }}>Import a calendar file…</MenuItem>
         {!!list?.deleted.length && <MenuItem icon="trash" onClick={() => { setMenu(null); setDeleted(true); }}>Deleted trips…</MenuItem>}
       </Popover>}
-      {adding && <TripForm onClose={() => setAdding(false)} onSave={async (v) => {
+      {adding && <TripForm today={list?.today ?? ""} onClose={() => setAdding(false)} onSave={async (v) => {
         const r = await trips.call("trips.add.v1", v);
         setAdding(false);
         open(r.trip.id);
@@ -200,7 +200,7 @@ export function App() {
           await reload();
           desk.tell(`Added to ${to.name}: ${r.booking.title}`, r.undo, r.booking.when);
         }} />
-        : <TripForm key={arrived.n} sub="No trip is coming up. Add the one this text is for, and the text comes next." onClose={() => settled({})} onSave={async (v) => { const { trip: to } = await trips.call("trips.add.v1", v); await reload(); setArrived({ ...arrived, to }); }} />)}
+        : <TripForm key={arrived.n} today={list.today} sub="No trip is coming up. Add the one this text is for, and the text comes next." onClose={() => settled({})} onSave={async (v) => { const { trip: to } = await trips.call("trips.add.v1", v); await reload(); setArrived({ ...arrived, to }); }} />)}
       {deleted && list && <DeletedTrips deleted={list.deleted} onClose={() => setDeleted(false)} onRestore={(id) => attempt(desk, async () => {
         const r = await trips.call("trips.restore.v1", { id });
         setDeleted(false);
