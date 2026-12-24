@@ -88,7 +88,8 @@ beforeEach(() => {
   mocks.write.mockImplementation(async (p: string, t: string) => { disk[rel(p)] = t; });
   mocks.collab = {
     scope: () => scope, onScope: (fn: (s: unknown) => void) => { onScope.add(fn); return () => { onScope.delete(fn); }; },
-    room: vi.fn(async (_name: string, opts: { validate: (id: string, v: unknown) => string | null }) => { const r = new FakeRoom(sharedOf(scope.key), scope, opts.validate); prepare(r); mine.push(r); return r; }),
+    // The changes to look at have a space of their own (looks.ui.test.tsx): nothing of it is among the comments.
+    room: vi.fn(async (name: string, opts: { validate: (id: string, v: unknown) => string | null }) => { if (name !== "comments") return new FakeRoom(sharedOf(`${name}:${scope.key}`), scope, opts.validate); const r = new FakeRoom(sharedOf(scope.key), scope, opts.validate); prepare(r); mine.push(r); return r; }),
   };
 });
 afterEach(async () => { act(() => render(null, root)); root.remove(); });

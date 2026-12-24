@@ -1,25 +1,27 @@
 // Borrow a look (Labs, `labsBorrow`, off by default): with shapes selected, hold Alt (Option on a Mac) and point at any
 // other shape, and the selection is shown wearing that shape's look; click to keep it, let go of Alt to leave it as it
 // was. A box lends its fill and outline, a connector its colour, route, heads and line style; between a box and a
-// connector only the colour carries. The look can also be copied and pasted from the command menu or with Mod+Alt+C and
+// connector only the colour carries. How large the words are goes with it, to shapes of a kind that have words. The look can also be copied and pasted from the command menu or with Mod+Alt+C and
 // Mod+Alt+V, so it travels to shapes far apart on the board. It only ever writes fields Inspect already writes.
 import { isLocked } from "./layerFlags";
 import { patchOps, type ShapePatch } from "./review";
 import { isBox, isConnector, type Doc, type DocOp, type Fill, type Head, type Line, type Route, type Shape, type ShapeId } from "./model";
+import { sizable, sizableIn, sizeOf, type SizeChoice } from "./textSize";
 
 /** The Canvas app's own Labs switch (manifest setting `labsBorrow`): only an explicit `true` turns it on. */
 export const borrowLab = (settings: unknown): boolean =>
   !!settings && typeof settings === "object" && (settings as Record<string, unknown>).labsBorrow === true;
 
-/** A look, as the shape it came from has it: a box's two colours, or a connector's colour and how it is drawn. */
+/** A look, as the shape it came from has it: a box's two colours, or a connector's colour and how it is drawn, and how large its words are when it has any. */
 export type Look =
-  | { from: "box"; fill: Fill; stroke: Fill }
-  | { from: "connector"; stroke: Fill; route: Route; fromHead: Head; toHead: Head; line: Line | undefined };
+  | { from: "box"; fill: Fill; stroke: Fill; size?: SizeChoice }
+  | { from: "connector"; size?: SizeChoice; stroke: Fill; route: Route; fromHead: Head; toHead: Head; line: Line | undefined };
 
 /** The look a shape lends, or null for one this build does not know. */
 export function lookOf(s: Shape | undefined): Look | null {
-  if (isConnector(s)) return { from: "connector", stroke: s.stroke, route: s.route, fromHead: s.fromHead, toHead: s.toHead, line: s.line };
-  if (isBox(s)) return { from: "box", fill: s.fill, stroke: s.stroke };
+  const size = sizable(s) ? { size: sizeOf(s) } : {};
+  if (isConnector(s)) return { ...size, from: "connector", stroke: s.stroke, route: s.route, fromHead: s.fromHead, toHead: s.toHead, line: s.line };
+  if (isBox(s)) return { ...size, from: "box", fill: s.fill, stroke: s.stroke };
   return null;
 }
 
@@ -39,9 +41,13 @@ export function lookPatch(s: Shape, look: Look): ShapePatch | null {
   return s.kind === "text" ? null : { fill: look.stroke, ...(s.stroke !== "none" ? { stroke: look.stroke } : {}) };
 }
 
-/** The edit that gives every shape in `ids` the look, as one undo step; shapes that already wear it, and locked ones, are left alone. */
-export function borrowOps(doc: Doc, ids: readonly ShapeId[], look: Look): DocOp[] {
-  const ops: DocOp[] = [];
+/** The shapes in `ids` whose words take the size of the look: those with words, of the kind it came from. */
+export const resized = (doc: Doc, ids: readonly ShapeId[], look: Look): ShapeId[] =>
+  look.size === undefined ? [] : sizableIn(doc, ids).filter((id) => { const s = doc.get(id); return isConnector(s) === (look.from === "connector") && sizable(s) && sizeOf(s) !== look.size; });
+
+/** The edit that gives every shape in `ids` the look, as one undo step; shapes that already wear it, and locked ones, are left alone. The words' size is `sizeOps`, as a box may make room for them. */
+export function borrowOps(doc: Doc, ids: readonly ShapeId[], look: Look, sizeOps: readonly DocOp[] = []): DocOp[] {
+  const ops: DocOp[] = [...sizeOps];
   for (const id of new Set(ids)) {
     const s = doc.get(id), patch = s && !isLocked(s) ? lookPatch(s, look) : null;
     if (patch) ops.push(...patchOps(doc, [id], patch));
@@ -52,9 +58,10 @@ export function borrowOps(doc: Doc, ids: readonly ShapeId[], look: Look): DocOp[
 /** The selection as it would look wearing `look`, to draw before the click: each changed shape, whole. */
 export function borrowPreview(doc: Doc, ids: readonly ShapeId[], look: Look): Map<ShapeId, Shape> {
   const out = new Map<ShapeId, Shape>();
-  for (const op of borrowOps(doc, ids, look)) {
+  const sized = resized(doc, ids, look).map((id): DocOp => ({ op: "update", id, patch: { textSize: look.size === "normal" ? undefined : look.size } as Partial<Shape> }));
+  for (const op of borrowOps(doc, ids, look, sized)) {
     if (op.op !== "update") continue;
-    const s = doc.get(op.id);
+    const s = out.get(op.id) ?? doc.get(op.id);
     if (!s) continue;
     const next: Record<string, unknown> = { ...s, ...op.patch };
     for (const k of Object.keys(op.patch)) if (next[k] === undefined) delete next[k];

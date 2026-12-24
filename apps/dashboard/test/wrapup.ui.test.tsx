@@ -71,7 +71,10 @@ it("off: nothing shows, nothing is read or asked for", async () => {
 it("on: says what is finished, open and first tomorrow, and every line opens its app", async () => {
   const h = host();
   store = (await mountLab(root, { host: h, settings: ON })).store;
-  expect(card()?.textContent).toContain("Launch plan50 min of focus");
+  // Time on a task that is still open is time, and no more: it has no tick and does not stand under what is finished.
+  const part = (h: string) => [...root.querySelectorAll(`[aria-labelledby="${h}"] li`)].map((l) => [l.textContent, !!l.querySelector(".wu-check")]);
+  expect(part("wu-h-focus")).toEqual([["Launch plan50 min", false]]);
+  expect(part("wu-h-done").every(([t, tick]) => tick && !String(t).includes("Launch plan"))).toBe(true);
   expect(card()?.textContent).toContain("Buy stampsto-do in Home");
   expect(card()?.textContent).toContain("Send the invoice");
   expect(card()?.textContent).toContain("1 agent run waiting for you");
@@ -186,6 +189,31 @@ it("one thing for tomorrow: kept, shown the next morning, ticked off and unticke
   await act(async () => { box()?.click(); });
   await tick(at(8, 1, 15));
   expect(root.querySelector(".wu-notes")).toBeNull();
+});
+
+it("before days off, the line is for the day the tasks go to, and shows on that day", async () => {
+  await tick(at(18, 0, 16)); // a Friday
+  const h = host();
+  let own: (v: unknown) => void = () => {};
+  h.readHours = () => new Promise((ok) => { own = ok; });
+  const m = await mountLab(root, { host: h, settings: ON });
+  store = m.store;
+  const label = () => [...root.querySelectorAll("label")].map((l) => l.textContent).find((t) => t?.startsWith("One thing for"));
+  await type("Call Dana");
+  expect(label()).toContain("One thing for Monday");
+  // Their own hours arrive after the line was written: they work on Sundays. The line goes where the tasks go.
+  await act(async () => own({ own: true, days: Array.from({ length: 16 }, (_, i) => { const d = new Date(2026, 0, 16 + i, 12); return { day: `2026-01-${String(d.getDate()).padStart(2, "0")}`, off: [5, 6].includes(d.getDay()), hours: [] }; }) }));
+  await settle();
+  expect(label()).toContain("One thing for Sunday");
+  expect(root.textContent).toContain("It shows here from Sunday until you tick it off.");
+  expect(root.textContent).not.toContain("Monday");
+  await saved(m.mem, (v) => expect(v).toMatchObject({ notes: [{ day: "2026-01-16", text: "Call Dana", from: "2026-01-18" }] }));
+  await tick(at(8, 0, 17));
+  expect(root.querySelector(".wu-notes")).toBeNull();
+  await tick(at(8, 0, 18));
+  expect(root.querySelector(".wu-notes")?.textContent).toContain("For todayCall Dana");
+  await tick(at(8, 0, 19));
+  expect(root.querySelector(".wu-notes")?.textContent).toMatch(/Written .*Call Dana/);
 });
 
 it("the hour is chosen in More, by keyboard too", async () => {
@@ -459,7 +487,7 @@ it("a board that fails has nothing to settle and is never called empty; a slow a
   expect(rows()).toHaveLength(2);
   await act(async () => { late({ digests: [{ id: "f", title: "Launch plan", focusedMin: 50, completedAt: at(10).toISOString() }] }); });
   await settle();
-  expect(card()?.textContent).toContain("50 min of focus");
+  expect(card()?.textContent).toContain("Launch plan50 min");
   expect(card()?.textContent).not.toContain("Still waiting");
 });
 
@@ -560,7 +588,7 @@ it("copies what got done", async () => {
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: write } });
   store = (await mountLab(root, { host: host(), settings: ON })).store;
   await press("Copy what you finished today");
-  expect(write.mock.calls[0]?.[0]).toBe("Finished today, Wednesday, January 14\n- Buy stamps (to-do in Home)\n- Launch plan (50 min of focus)");
+  expect(write.mock.calls[0]?.[0]).toBe("Finished today, Wednesday, January 14\n- Buy stamps (to-do in Home)\n\nFocus time\n- Launch plan (50 min)");
 });
 
 it("carries a task to the person's own next working day, when they set their hours in Schedule", async () => {

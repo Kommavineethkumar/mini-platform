@@ -48,6 +48,8 @@ by default, so a person who had turned it off stays off.
 * Practice run (`labsPractice`) is **Preview** in Recipes: a second button beside Run, only for a recipe that changes something.
 * Tidy a folder (`labsTidy`) is **Tidy this folder…** in Files: one row behind the folder menu's "More…". The line that offered it under
   a full folder went, and a tidy can be put back for 30 days from the same sheet.
+* Find on the board (`labsFind`) is **Mod+F** in Canvas, and **Find on the board** in the board's right-click menu. Nothing shows until
+  it is asked for.
 
 ## Adding to the list
 
