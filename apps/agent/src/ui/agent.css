@@ -129,13 +129,13 @@ body { background: var(--ground); overflow: hidden; }
 .req.mini-approval .mini-approval-risk { font-size: var(--fs-meta); font-weight: var(--fw-medium); }
 /* An ordinary (low) risk is plain muted words beside who asks; only an elevated one keeps its ink. */
 .req.mini-approval .mini-approval-risk[data-risk="low"] { color: var(--muted); }
-.req.mini-approval .mini-approval-cell > .cap { text-transform: none; letter-spacing: normal; font-size: var(--fs-meta); font-weight: var(--fw-regular); color: var(--muted); }
+.req.mini-approval .mini-approval-cell > .cap { text-transform: none; letter-spacing: normal; font-size: var(--fs-sm); font-weight: var(--fw-regular); color: var(--muted); }
 /* The values read as body text, so the title above them stays the card's strongest line. (`:not(.cap)` keeps the
    selector's last part apart from the sheet's later plain dd rules, so their order is not read as a cascade clash.) */
 .req.mini-approval .mini-approval-cell > dd:not(.cap) { font-size: var(--fs-body); font-weight: var(--fw-regular); }
 /* The thread's compact card: the labels are one column and the values another (each line a subgrid of the list), so
    every value starts on one edge, a leading glyph included (Undo's), however long the label beside it. */
-.req.mini-approval[data-variant="compact"] .mini-approval-cells { grid-template-columns: max-content minmax(0, 1fr); column-gap: var(--sp-2); }
+.req.mini-approval[data-variant="compact"] .mini-approval-cells { grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-1) var(--sp-3); }
 .req.mini-approval[data-variant="compact"] .mini-approval-cell { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; }
 /* Review, when it leads the row, is pulled back by its side padding: its icon stands on the labels' edge. */
 .req.mini-approval .mini-approval-verbs > .btn.ghost[data-action="review"]:first-child { margin-inline-start: calc(var(--sp-2) * -1); padding-inline: var(--sp-2); }
