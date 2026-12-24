@@ -8,6 +8,7 @@
     "src/index.ts",
     "src/cutTip.ts",
     "src/windowsPointer.ts",
+    "src/shiftTab.ts",
     "**/*.css"
   ],
   "main": "src/index.ts",

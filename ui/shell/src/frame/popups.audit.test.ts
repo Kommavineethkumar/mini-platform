@@ -133,7 +133,8 @@ describe("menus all go through the kit's Popover", () => {
   });
 
   it("nobody draws a menu by hand", () => {
-    const hand = tsx.filter((f) => /role="menu"/.test(readFileSync(f, "utf8"))).map(rel);
+    // `[role="menu"]` is a selector that finds the kit's menus, not a menu.
+    const hand = tsx.filter((f) => /(?<!\[)role="menu"/.test(readFileSync(f, "utf8"))).map(rel);
     // Overlays.tsx: the workspace list inside the move dialog (a list in a dialog, not a pop-up).
     expect(hand.filter((r) => r !== "frame/Overlays.tsx")).toEqual([]);
   });
