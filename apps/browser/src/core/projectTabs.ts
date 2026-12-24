@@ -68,7 +68,7 @@ export function readProjectTabs(raw: unknown): { list: ProjectTab[]; keep: boole
   const seen = new Set<string>();
   const list = o.tabs.slice(0, PROJECT_TABS_CAP).flatMap((r: unknown) => {
     const e = readClosed([r])[0]; // the ring's own checks, a record at a time
-    const { tabId } = r as { tabId?: unknown }; // the ring knows only tabs
+    const tabId = (r as { tabId?: unknown } | null)?.tabId; // the ring knows only tabs
     const rec = e && projectTabOf(isPageItemId(tabId) ? { ...e, tabId } : e, { lastActive: Number((r as { lastActive?: unknown }).lastActive) });
     if (!rec || seen.has(rec.tabId)) return [];
     seen.add(rec.tabId);

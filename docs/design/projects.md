@@ -112,7 +112,7 @@ One row, "Add to project…", beside the one most like it:
 
 | Where | What goes |
 | --- | --- |
-| More, after "Read page later" | The page in front |
+| More, after "Read page later" (in the Browser's own bar, and in Mini's top band while that is the bar) | The page in front |
 | The menu of a link, after "Read link later" | The link's page, without opening it |
 | A row's menu in History, Bookmarks and Read later | That page |
 | Bookmarks: "Select", and a folder that is open | The ticked ones; the folder's pages |

@@ -18,6 +18,7 @@ import { PaneMenu } from "./ViewActions";
 import { popOut, openBeside } from "../state/store";
 import type { ViewItem } from "../state/layout";
 import { sidebarCommand } from "./sidebar/commands";
+import { projectMenuForPage } from "./sidebar/projectMenu";
 import { sidebarGlidingIn, sidebarGlidingOut, sidebarSliding } from "./sidebarSlide";
 import { MENU_BUDGET, MORE_LABEL, folds, useMoreFold } from "./menuFold";
 import "./browserBand.css";
@@ -862,7 +863,9 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
     listed.add(e.id);
     return true;
   }));
-  const lead = Number(forwardInMenu) + Number(reloadInMenu) + page.length + items.length;
+  // Labs, Projects: the page in front, beside "Read page later" wherever that row is.
+  const toProject = at ? projectMenuForPage(view.appId, s.tabId, at) : null;
+  const lead = Number(forwardInMenu) + Number(reloadInMenu) + page.length + items.length + Number(!!toProject);
   const menuRows = menu.filter(isRow).length;
   const tail = 1 + (pane ? 3 : 0); // Customize toolbar…, and a lone pane's own three rows
   const room = Math.min(menuRows, Math.max(0, MENU_BUDGET - 1 - lead));
@@ -876,6 +879,8 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
   const itemRow = (it: ToolbarItem) => (
     <MenuItem key={it.id} icon={it.icon} check={it.active} sub={it.text && !it.title.includes(it.text) ? it.text : undefined} shortcut={it.shortcut ? formatShortcut(it.shortcut) : undefined} onClick={() => { close(); press(view, it.id, more.current); }}>{it.title}</MenuItem>
   );
+  const projectRow = toProject && <MenuItem key="to-project" icon="folder" onClick={() => { close(); toProject.run(); }}>{toProject.words}</MenuItem>;
+  const itemRows = (list: readonly ToolbarItem[]) => list.flatMap((it) => (it.id === "readLater" ? [itemRow(it), projectRow] : [itemRow(it)]));
   const menuNodes = head.map((e) => <Entry key={e.id} e={e} view={view} anchor={more.current} close={close} />);
   if (!fits && !folded) menuNodes.splice(cut, 0, <span key="bb-more-mark" ref={mark} hidden />);
   return (
@@ -894,9 +899,10 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
           {forwardInMenu && <MenuItem icon="right" onClick={() => { close(); press(view, "forward"); }}>Forward</MenuItem>}
           {reloadInMenu && <MenuItem icon={s.loading ? "x" : "refresh"} onClick={() => { close(); press(view, s.loading ? "stop" : "reload"); }}>{s.loading ? "Stop loading" : "Reload"}</MenuItem>}
           {page.length > 0 && <div class="sec-title bb-sec">This page</div>}
-          {page.map(itemRow)}
+          {itemRows(page)}
           {page.length > 0 && items.length > 0 && <MenuSep />}
-          {items.map(itemRow)}
+          {itemRows(items)}
+          {!listed.has("readLater") && projectRow}
           {lead > 0 && head.length > 0 && <MenuSep />}
           {menuNodes}
           {folded ? <MenuItem icon="more" onClick={reveal}>{MORE_LABEL}</MenuItem> : (
