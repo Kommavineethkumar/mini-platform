@@ -61,9 +61,8 @@ export function readPlaying(out: unknown, view: string): Playing[] | null {
   return got;
 }
 
-/** What plays first, the latest to start in front; then what was paused, the latest in front. */
-export const orderPlaying = (list: readonly Playing[]): Playing[] =>
-  [...list].sort((a, b) => Number(b.playing) - Number(a.playing) || (b.pausedAt ?? b.since) - (a.pausedAt ?? a.since));
+/** The latest to start in front. Pausing moves nothing, so a second press on the same place is Play for the same tab. */
+export const orderPlaying = (list: readonly Playing[]): Playing[] => [...list].sort((a, b) => b.since - a.since || (a.id < b.id ? -1 : 1));
 
 /** Someone else can see the screen: a page keeps only that it plays, whatever was answered before that began. */
 export const unnamed = (p: Playing): Playing =>

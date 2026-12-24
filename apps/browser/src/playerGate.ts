@@ -11,6 +11,11 @@ export async function playerAnswer(a: Record<string, unknown>): Promise<Record<s
   return (await import("./player")).playerWord(a.action, a);
 }
 
+const resting = new Map<string, number>();
+/** A page the player paused a moment ago stays awake until then, so its Play still works; a page that sounds is kept already. */
+export const restUntil = (tabId: string, until: number | undefined) => { if (until === undefined) resting.delete(tabId); else resting.set(tabId, until); };
+export const restingForPlayer = (tabId: string, now = Date.now()): boolean => (resting.get(tabId) ?? 0) > now;
+
 /** Starts with the sidebar's publisher, so it runs in every Browser view that has pages. */
 export function watchPlayerLab(): () => void {
   return effect(() => {

@@ -16,6 +16,8 @@ export const CONTINUE_FROM_S = 120;
 export const CONTINUE_GAP_S = 60;
 
 export interface PlayerRead {
+  /** The page has a player the script can press. */
+  reach: boolean;
   on: boolean; sound: boolean; video: boolean; ended: boolean;
   /** Seconds. `length` is absent for a stream with no end, `at` with it. */
   at?: number; length?: number;
@@ -42,7 +44,7 @@ export function readPlayer(raw: unknown): PlayerRead | null {
   const known = length !== undefined && length > 0 && at !== undefined;
   const rate = secs(r.rate), title = words(r.title), by = words(r.by);
   return {
-    on: r.on, sound: r.sound === true, video: r.video === true, ended: r.ended === true, seek: known && r.seek === true,
+    reach: typeof r.at === "number", on: r.on, sound: r.sound === true, video: r.video === true, ended: r.ended === true, seek: known && r.seek === true,
     ...(known ? { at: Math.min(at, length), length, ...(from !== undefined ? { from } : {}) } : {}),
     ...(rate !== undefined && rate > 0 && rate <= 16 ? { rate } : {}),
     ...(r.pip === "can" || r.pip === "on" ? { pip: r.pip } : {}),

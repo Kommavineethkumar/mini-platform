@@ -6,7 +6,7 @@ import { Button, Icon, IconButton, Popover, Range, Segmented } from "@mini/kit";
 import { BACK_S, FORWARD_S, SPEEDS, clock, placeSaid, plainName, speedSaid, type Playing } from "../../state/player";
 import { domainOf } from "../../state/sidebarModel";
 import { EntryIcon } from "../sidebar/rows";
-import { goTo, pauseAll, playerBusy, playerNote, playerOpen, playing, press, rowOf } from "./store";
+import { goTo, pauseAll, playerNote, playerOpen, playing, press, rowOf } from "./store";
 import "./player.css";
 
 const WIDTH = 328;
@@ -54,7 +54,7 @@ function Seek({ p }: { p: Playing }) {
 }
 
 function Panel({ p, others }: { p: Playing; others: readonly Playing[] }) {
-  const main = mainPress(p), from = fromOf(p), busy = playerBusy.value;
+  const main = mainPress(p), from = fromOf(p);
   const both = [p, ...others].filter((x) => x.playing && x.kind !== "agent").length > 1;
   const state = p.held ? "Paused while you talk" : p.kind === "page" && !p.reach ? "Mini can't reach this page's player. You can mute the tab or go to it." : p.kind === "page" && p.length === undefined ? "Live, so there is no position to move to." : "";
   return (
@@ -71,12 +71,12 @@ function Panel({ p, others }: { p: Playing; others: readonly Playing[] }) {
       {p.seek && <Seek key={p.id} p={p} />}
       {!p.seek && p.at !== undefined && p.length !== undefined && <div class="pl-times num"><span>{clock(p.at)}</span><span>{clock(p.length)}</span></div>}
       <div class="pl-row pl-main">
-        {p.seek && <Button size="sm" disabled={busy} onClick={() => void press(p, "skip", -BACK_S)}>Back {BACK_S} s</Button>}
+        {p.seek && <Button size="sm" onClick={() => void press(p, "skip", -BACK_S)}>Back {BACK_S} s</Button>}
         {/* biome-ignore lint/a11y/noAutofocus: a small dialog opened by the person: the main control takes focus, not the slider before it */}
         <button type="button" class="btn primary sm" autofocus aria-label={main.label} onClick={main.run}><Icon name={main.icon} size={13} />{main.label}</button>
-        {p.seek && <Button size="sm" disabled={busy} onClick={() => void press(p, "skip", FORWARD_S)}>Forward {FORWARD_S} s</Button>}
+        {p.seek && <Button size="sm" onClick={() => void press(p, "skip", FORWARD_S)}>Forward {FORWARD_S} s</Button>}
       </div>
-      {p.continueAt !== undefined && <div class="pl-row"><Button size="sm" icon="clock" disabled={busy} onClick={() => void press(p, "continue")}>Continue at {clock(p.continueAt)}</Button></div>}
+      {p.continueAt !== undefined && <div class="pl-row"><Button size="sm" icon="clock" onClick={() => void press(p, "continue")}>Continue at {clock(p.continueAt)}</Button></div>}
       {p.speed && (
         <div class="pl-row pl-speed">
           <span class="pl-label">Speed</span>
@@ -85,8 +85,8 @@ function Panel({ p, others }: { p: Playing; others: readonly Playing[] }) {
       )}
       {p.kind === "page" && (p.reach || p.pip) && (
         <div class="pl-row">
-          <Button size="sm" kind="ghost" icon={p.muted ? "speaker" : "mute"} disabled={busy} onClick={() => void press(p, p.muted ? "unmute" : "mute")}>{p.muted ? "Unmute tab" : "Mute tab"}</Button>
-          {p.pip && <Button size="sm" kind="ghost" icon="pip" disabled={busy} onClick={() => void press(p, p.pip === "on" ? "unpip" : "pip")}>{p.pip === "on" ? "Back to the tab" : "Picture in picture"}</Button>}
+          <Button size="sm" kind="ghost" icon={p.muted ? "speaker" : "mute"} onClick={() => void press(p, p.muted ? "unmute" : "mute")}>{p.muted ? "Unmute tab" : "Mute tab"}</Button>
+          {p.pip && <Button size="sm" kind="ghost" icon="pip" onClick={() => void press(p, p.pip === "on" ? "unpip" : "pip")}>{p.pip === "on" ? "Back to the tab" : "Picture in picture"}</Button>}
         </div>
       )}
       {state && <p class="pl-note">{state}</p>}
@@ -105,7 +105,7 @@ function Panel({ p, others }: { p: Playing; others: readonly Playing[] }) {
           })}
         </ul>
       )}
-      {both && <div class="pl-row"><Button size="sm" icon="pause" disabled={busy} onClick={() => void pauseAll()}>Pause all</Button></div>}
+      {both && <div class="pl-row"><Button size="sm" icon="pause" onClick={() => void pauseAll()}>Pause all</Button></div>}
     </div>
   );
 }

@@ -23,6 +23,7 @@
 .pl-times { display: flex; justify-content: space-between; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .pl-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
 .pl-main { justify-content: center; }
+.pl-row > .btn.ghost:first-child { margin-inline-start: calc(-1 * var(--sp-2)); }
 .pl-label { color: var(--muted); }
 .pl-note { margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: 1.4; }
 .pl-said { color: var(--ink2); }

@@ -23,7 +23,8 @@ const items = signal<readonly Playing[]>([]);
 export const playerOpen = signal(false);
 /** The last thing a page did not take, for the open panel. */
 export const playerNote = signal("");
-export const playerBusy = signal(false);
+/** A press is on its way: nothing else is asked until it is answered. */
+const busy = signal(false);
 
 export const rowOf = (id: string): SbEntry | undefined => sidebarEntries.value.find((e) => e.appId === BROWSER_APP && e.id === id);
 /** Someone else can see the screen: presenting, the window shared, Glance-safe, or a page of the Browser that shares the screen. */
@@ -65,23 +66,21 @@ function take(got: readonly { view: string; out: unknown }[], ms: number): void 
 
 /** Ask now. Only the latest question counts: an answer that a press overtook is dropped. */
 export async function ask(): Promise<void> {
-  if (playerBusy.peek()) return;
+  if (busy.peek()) return;
   const mine = ++turn;
-  const since = readAt || Date.now();
+  const since = readAt;
   const got = await sidebarQueryEach(BROWSER_APP, { action: "player:list", plain: seen.peek() });
-  if (mine === turn && playerOn.peek()) {
-    take(got, Date.now() - since);
-  }
+  if (mine === turn && playerOn.peek()) take(got, Date.now() - since);
 }
 
 /** Pictures in picture the person closes from here: they go to the tab by the press itself, not twice. */
 const leaving = new Set<string>();
 
-/** Press one of a tab's controls. The Browser answers with how things stand after, and why not when the page refused. */
+/** Press one of a tab's controls. The Browser answers with how things stand after, and why not when the page refused. Presses may
+ *  follow each other fast (Forward, Forward): each is sent, and the last answer is the one that is drawn. */
 export async function press(p: Playing, what: PlayerDo, to?: number): Promise<void> {
-  if (playerBusy.peek() && what !== "pause" && what !== "close") return;
   const mine = ++turn;
-  playerBusy.value = true;
+  busy.value = true;
   playerNote.value = "";
   if (what === "unpip") leaving.add(p.id);
   try {
@@ -92,16 +91,16 @@ export async function press(p: Playing, what: PlayerDo, to?: number): Promise<vo
     const note = (got[0]?.out as { note?: unknown } | null)?.note;
     if (typeof note === "string") playerNote.value = note.slice(0, 200);
     if (what === "unpip") goTo(p.id);
-  } finally { leaving.delete(p.id); if (mine === turn) playerBusy.value = false; }
+  } finally { leaving.delete(p.id); if (mine === turn) busy.value = false; }
 }
 
 export async function pauseAll(): Promise<void> {
-  if (playerBusy.peek()) return;
+  if (busy.peek()) return;
   const mine = ++turn;
-  playerBusy.value = true;
+  busy.value = true;
   const got = await sidebarQueryEach(BROWSER_APP, { action: "player:pauseAll", plain: seen.peek() }, undefined, 6000);
   if (mine !== turn) return;
-  playerBusy.value = false;
+  busy.value = false;
   take(got, 0);
   const note = got.map((g) => (g.out as { note?: unknown } | null)?.note).find((n) => typeof n === "string");
   playerNote.value = typeof note === "string" ? note.slice(0, 200) : "";
@@ -132,7 +131,7 @@ export function startPlayer(): void {
     effect(() => {
       if (!awake.value) { if (!playerOn.value) { turn++; items.value = []; playerOpen.value = false; } return; }
       const heard = heardKey.value, now = Date.now();
-      if (heard !== key) { key = heard; soon = heard ? now + ASK_NEW_MS : 0; untracked(() => void ask()); }
+      if (heard !== key) { key = heard; soon = heard ? now + ASK_NEW_MS : 0; readAt = now; untracked(() => void ask()); }
       const every = askIn({ items: items.value, heard: heard !== "", open: playerOpen.value, inFront });
       if (every === null) return;
       const wait = Math.max(0, Math.min(every, every - (now - readAt), soon > now ? soon - now : Infinity));
@@ -154,4 +153,4 @@ export function startPlayer(): void {
   ];
   stop = () => { for (const off of offs) off(); document.removeEventListener("visibilitychange", onHide); };
 }
-export function resetPlayerForTest(): void { stop?.(); stop = null; turn++; readAt = 0; leaving.clear(); items.value = []; playerOpen.value = false; playerNote.value = ""; playerBusy.value = false; }
+export function resetPlayerForTest(): void { stop?.(); stop = null; turn++; readAt = 0; leaving.clear(); items.value = []; playerOpen.value = false; playerNote.value = ""; busy.value = false; }

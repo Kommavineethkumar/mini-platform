@@ -9,12 +9,13 @@ import { computed, effect } from "@preact/signals";
 import type { Tab } from "./core/types";
 import { audibleScript } from "./core/scripts";
 import { playerScript, type PlayerDo } from "./core/playerScript";
-import { HOLD_MAX_MS, REST_MS, clock, continueAt, mayChangeSpeed, readPlayer, stepLife, type Life, type PlayerItem, type PlayerRead, type Spot } from "./core/player";
+import { HOLD_MAX_MS, LINGER_MS, REST_MS, clock, continueAt, mayChangeSpeed, readPlayer, stepLife, type Life, type PlayerItem, type PlayerRead, type Spot } from "./core/player";
 import { SYSTEM } from "./engines/model";
 import { quietToast } from "./live";
 import { MediaError, controlTabMedia } from "./media";
 import { audible, authoritativeAudio, mediaPaused, muteSettled, noteSound } from "./pageAudio";
 import { answersScripts, engineOfTab, evalIn, pages, pollAudible, setTabMuted, visible } from "./pages";
+import { restUntil } from "./playerGate";
 import { activeTab, settings, tabs } from "./state";
 
 /** At most this many tabs are read and shown at once; a page that does not answer in time keeps what it said last. */
@@ -48,7 +49,7 @@ function pipHere(id: string): boolean {
   return (!engine || engine === SYSTEM) && pages.peek()[id]?.adapter === "native" && !/Windows/i.test(globalThis.navigator?.userAgent ?? "");
 }
 
-const forget = (id: string) => { tracks.delete(id); held.delete(id); };
+const forget = (id: string) => { tracks.delete(id); held.delete(id); restUntil(id, undefined); };
 
 /** Read one tab and move its player on. Nothing is kept when the tab, its view or its load changed while the page answered. */
 async function look(id: string, now = Date.now()): Promise<Track | undefined> {
@@ -82,6 +83,7 @@ async function look(id: string, now = Date.now()): Promise<Track | undefined> {
   if (!life || (read?.ended && life.pausedAt !== undefined && now - life.pausedAt >= REST_MS)) { forget(id); return undefined; }
   const track: Track = { wvId: page.wvId, load, life, read, continueAt: was?.continueAt };
   tracks.set(id, track);
+  restUntil(id, life.pausedAt === undefined ? undefined : held.has(id) ? now + HOLD_MAX_MS : life.pausedAt + LINGER_MS);
   if (answered && read && plainTab(t)) remember(t, track);
   return track;
 }
@@ -110,7 +112,7 @@ function itemOf(id: string, plain: boolean): PlayerItem | undefined {
   const base = { id, playing, since: life.since, ...(playing ? {} : { pausedAt: life.pausedAt }), ...(t.muted ? { muted: true } : {}), ...(held.has(id) ? { held: true } : {}) };
   if (t.agent) return { ...base, kind: "agent" };
   if (t.private) return { ...base, kind: "private", reach: true };
-  const reach = !!r && (r.on || r.at !== undefined);
+  const reach = r?.reach === true;
   if (plain) return { ...base, kind: "plain", ...(reach ? { reach } : {}) };
   return {
     ...base, kind: "page", ...(reach ? { reach } : {}),
@@ -284,8 +286,8 @@ export function startPlayer(): void {
       if (was && !now) void pollAudible();
       was = now;
     }),
-    effect(() => { const open = ids.value; for (const m of [tracks, spots, held]) for (const id of [...m.keys()]) if (!open.has(id)) m.delete(id); }),
+    effect(() => { const open = ids.value; for (const m of [tracks, spots, held]) for (const id of [...m.keys()]) if (!open.has(id)) { m.delete(id); restUntil(id, undefined); } }),
   ];
   stop = () => { for (const off of offs) off(); };
 }
-export function resetPlayer(): void { stop?.(); stop = undefined; tracks.clear(); spots.clear(); held.clear(); }
+export function resetPlayer(): void { stop?.(); stop = undefined; for (const id of tracks.keys()) restUntil(id, undefined); tracks.clear(); spots.clear(); held.clear(); }

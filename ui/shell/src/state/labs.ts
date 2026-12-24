@@ -2456,6 +2456,16 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "core", key: "labs.closedtabs" },
     place: "sidebar",
   },
+  // Controls for what's playing (docs/design/player.md): the Browser's own setting, because the Browser reads the page; the shell
+  // draws it in the top bar (frame/player/) and learns of the switch in state/playerLab.ts. Off by default: it adds a control to
+  // the top bar and reads the player of a page that sounds.
+  {
+    id: "player",
+    name: "Controls for what's playing",
+    sentence: "When a video, song or podcast plays in a tab you are not looking at, the top bar shows what it is, in any app: pause it, go back 10 seconds or forward 30, move to another place, change its speed, mute it, or go to its tab. What plays waits while you talk to Voice and goes on after. A private tab shows no title, no page is named while you present or share your screen, and nothing is stored or sent.",
+    where: "Top bar, while a tab plays sound and is not in front",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsPlayer" },
+  },
   // Live cards for websites (docs/design/live-cards.md): a card of facts a person picked from a site's page, or a ready-made one,
   // when the pointer rests on that site's tab. Core, because the sidebar is the shell's; the Browser hears it from
   // frame/siteCardsBrowser.ts. Off by default: it reads the open page of a tab you rest on, and adds a pop-up to every web tab.
@@ -2627,16 +2637,6 @@ export const LABS: readonly Lab[] = [
     sentence: "An app made from a board or a session shows the whole path the work took, under its name, each stop opening it there again, and Send to… carries the path on. The path is kept with the app on this device.",
     where: "Builder, under the name of an app made from another app",
     switch: { kind: "app", app: BUILDER_APP, key: "labsTrail" },
-  },
-  // Controls for what's playing (docs/design/player.md): the Browser's own setting, because the Browser reads the page; the shell
-  // draws it in the top bar (frame/player/) and learns of the switch in state/playerLab.ts. Off by default: it adds a control to
-  // the top bar and reads the player of a page that sounds.
-  {
-    id: "player",
-    name: "Controls for what's playing",
-    sentence: "When a video, song or podcast plays in a tab you are not looking at, the top bar shows what it is, in any app: pause it, go back 10 seconds or forward 30, move to another place, change its speed, mute it, or go to its tab. What plays waits while you talk to Voice and goes on after. A private tab shows no title, no page is named while you present or share your screen, and nothing is stored or sent.",
-    where: "Top bar, while a tab plays sound and is not in front",
-    switch: { kind: "app", app: BROWSER_APP, key: "labsPlayer" },
   },
 ];
 
