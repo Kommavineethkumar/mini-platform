@@ -25,7 +25,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .bar-search .kbd { pointer-events: none; }
 @container sched-app (max-width: 1060px) {
   .schedule-app .bar { column-gap: var(--sp-15); }
-  .schedule-app .bar .new-ev { position: relative; padding: 0; width: var(--hit-sm); }
+  .schedule-app .bar .new-ev { position: relative; padding: 0; width: var(--hit); }
   .schedule-app .bar .new-ev-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 /* Narrower still: the dates and the views come first, and Search takes the line under them with the buttons at its end, so none of
@@ -35,8 +35,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .schedule-app .bar-search { order: 2; flex: 1 1 0; max-width: none; }
   .schedule-app .bar > .bar-search ~ :not(.mini-seg) { order: 2; }
 }
-/* On a phone the "/" key is not there to press, and the word needs its room. */
-@container sched-app (max-width: 420px) { .schedule-app .bar-search .kbd { display: none; } .schedule-app .bar-search .inp { padding-right: var(--sp-25); } }
+/* On a phone the "/" key is not there to press, and the word needs its room. The views begin where the lines above and under them do. */
+@container sched-app (max-width: 420px) { .schedule-app .bar > .grow { display: none; } .schedule-app .bar-search .kbd { display: none; } .schedule-app .bar-search .inp { padding-right: var(--sp-25); } }
 /* The smallest phones: the week's number alone took a whole line. */
 @container sched-app (max-width: 340px) { .schedule-app .bar > .range + :not(.grow) { position: absolute; clip-path: inset(50%); } }
 .schedule-app .bar .group { display: inline-flex; align-items: center; gap: var(--sp-05); }
@@ -187,6 +187,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- agenda */
 .schedule-app .agenda { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-1) var(--sp-35) var(--sp-5); }
+/* An empty week stands in the middle of the room it has. */
+.schedule-app .agenda:has(> .mini-empty-panel:only-child) { display: flex; flex-direction: column; }
 .schedule-app .agenda-free { display: inline-block; margin: var(--sp-05) 0 var(--sp-15); padding: 0 var(--sp-2); font-size: var(--fs-sm); border: 1px solid var(--hair); border-radius: var(--r-pill); font-weight: var(--fw-regular); color: var(--muted); }
 .schedule-app .agenda-day h2 { margin: var(--sp-35) 0 var(--sp-1); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .schedule-app .agenda-day ul { margin: 0; padding: 0; list-style: none; }
@@ -599,6 +601,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .who-failed { flex-direction: row; flex-wrap: wrap; align-items: center; }
 .who-answers { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .who-say { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.late { display: flex; flex-direction: column; gap: var(--sp-1); align-items: flex-start; }
+.late-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .who-list { display: flex; flex-direction: column; gap: var(--sp-15); }
 /* The group's name on the left like a rail, its people wrapping beside it. */
 .who-group { display: grid; grid-template-columns: 9em minmax(0, 1fr); align-items: baseline; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); }
@@ -950,6 +954,16 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .ns-words { overflow-wrap: anywhere; }
 .ns-row.done .ns-words, .talk-step-words.done { color: var(--muted); text-decoration: line-through; }
 .ns-late { color: var(--warn-ink); }
+/* The next steps the Agent found, to look over (MeetingStepsDialog.tsx). */
+/* The event it was asked from stays open under it, out of sight: two rows of buttons would read as one dialog. */
+.schedule-app:has(.ms-list) .mini-dialog:not(.ms-list) { visibility: hidden; }
+.ms-body { flex: 1; min-width: 0; }
+.ms-person { font-size: var(--fs-body); }
+.ms-sub { display: block; color: var(--muted); font-size: var(--fs-sm); }
+.ms-from, .ms-mark { display: block; overflow-wrap: anywhere; }
+.ms-mark { color: var(--warn-ink); }
+.ms-under { margin-top: var(--sp-2); margin-inline-start: calc(var(--sp-4) + var(--sp-2)); }
+.ms-reach { color: var(--muted); font-size: var(--fs-sm); text-align: start; }
 /* Which meeting something sent here is for (ReadyForDialog.tsx). */
 .ready-for { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .ready-thing { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
@@ -1118,6 +1132,20 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .fit-said:empty { margin-bottom: calc(-1 * var(--sp-15)); }
 .schedule-app .fit-words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .schedule-app .fit-do { display: flex; gap: var(--sp-15); }
+
+/* ---------------------------------------------------------------- move the rest of the day (Labs: labsRestOfDay), in the same place */
+/* Beside its panel the days are narrow: the date stays readable, and how many events there are is in sight below it. */
+.schedule-app .grid-side:has(> .rest-panel) .day-count { display: none; }
+/* A dashed block has that edge alone, also one that is on now. */
+.schedule-app .ev.proposed:is(.live, .upcoming, .soon, .past) .ev-body { box-shadow: none; }
+/* Where a block was, under the dashed one: a trace of its shape, with nothing to read or press. */
+.schedule-app .ev-was { position: absolute; left: 1px; right: var(--sp-05); box-sizing: border-box; border-radius: var(--r-sm); background: repeating-linear-gradient(135deg, var(--hair) 0 1px, transparent 1px 6px); box-shadow: inset 0 0 0 1px var(--hair); pointer-events: none; }
+.schedule-app .rest-step { display: flex; flex-direction: column; gap: var(--sp-15); }
+.schedule-app .rest-step .mini-seg, .fit-foot .rest-short .mini-seg { align-self: flex-start; max-width: 100%; font-variant-numeric: tabular-nums; }
+.schedule-app .rest-to { color: var(--ink); font-weight: var(--fw-semibold); }
+.schedule-app .rest-was { margin-inline-start: var(--sp-1); }
+.schedule-app .rest-short { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-25); overflow-wrap: anywhere; }
+.schedule-app .rest-short p { margin: 0; color: var(--ink); font-size: var(--fs-sm); }
 
 /* What a task's block offers, under the line that names the task. */
 .known .task-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }

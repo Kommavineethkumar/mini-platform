@@ -14,6 +14,7 @@ import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { ReceiptCard } from "./ReceiptCard";
 import { reviewOf } from "../core/receipt";
 import { SurfaceCard } from "./SurfaceCard";
+import { TogetherCard } from "./TogetherCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
 import { dur, kTokens, openModelSettings, openRun, openView } from "./common";
 import { withoutBlock } from "../core/compare";
@@ -32,6 +33,7 @@ import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview, isAttachmentReject
 import { Sources } from "./AnswerSources";
 import { PutBack } from "./PutBack";
 import { ComingUpCard } from "./ComingUpCard";
+import { MeetingOffers } from "./MeetingOffer";
 import { RecipeOffers } from "./RecipeOffer";
 import { TestRuns } from "./TestRuns";
 import { CrewCard, leadRunOf } from "./CrewCard";
@@ -736,7 +738,7 @@ export function subTaskOnly(step: Pick<Step, "title" | "input" | "subRunId" | "v
   return at > 0 ? title.slice(at) : title;
 }
 
-const VIRTUAL_LABEL: Record<NonNullable<Step["virtual"]>, string> = { delegate: "helper", ask: "question", plan: "plan", review: "review", handoff: "hand-off", surface: "surface" };
+const VIRTUAL_LABEL: Record<NonNullable<Step["virtual"]>, string> = { delegate: "helper", ask: "question", plan: "plan", review: "review", handoff: "hand-off", surface: "surface", together: "together" };
 
 /**
  * One step, the same wherever it is shown (the thread, the run view, a sub-agent's card): edits with their diff,
@@ -1384,7 +1386,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
         ) : (
           <>
             <HeldStepsBlock key={i} steps={g.steps} groups={g.groups} run={run} c={c} compact={compact} asking={!!waiting && g.steps.includes(waiting)} below={heldIn(g.steps)} now={now} />
-            {g.steps.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : null))}
+            {g.steps.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : st.together ? <TogetherCard key={st.id} step={st} run={run} c={c} /> : null))}
             {g.steps.map((st) => { const receipt = reviewOf(st); return receipt ? <ReceiptCard key={st.id} review={receipt} c={c} /> : null; })}
             {waiting && g.steps.includes(waiting) && <OwnAskCard key={waiting.id} step={waiting} run={run} c={c} by={by} />}
             {heldIn(g.steps).map((r) => <ChildAskCard key={`${r.run.id}:${r.step.id}`} req={r} c={c} />)}
@@ -1394,6 +1396,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
       )}
       <ComingUpCard run={run} c={c} />
       <RecipeOffers run={run} c={c} />
+      <MeetingOffers run={run} c={c} />
       <TestRuns run={run} c={c} />
       {!compact && run.plan && <RunPlan run={run} c={c} live={live} actions={planActions} />}
       {!compact && run.review && <ReviewCard review={run.review} busy={live} onApplyFix={onApplyFix && ((prompt) => onApplyFix(run, prompt))} />}

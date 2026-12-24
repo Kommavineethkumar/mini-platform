@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { type CopyRoom, fetchCopy, type OpenRoom } from "../src/core/team/copy";
 import { type DeviceKv, deviceFor } from "../src/core/team/device";
-import { type Desk, type ListRoom, type Parcel, shareChat, stopSharing, sweep, updateChat } from "../src/core/team/jobs";
+import { type Desk, endShares, type ListRoom, type Parcel, shareChat, stopSharing, sweep, updateChat } from "../src/core/team/jobs";
 import { chatRows, CHATS_ROOM, checkChat, copyRoom, parseCopy, type SharedChat, type SharedTurn } from "../src/core/team/shared";
 import { type Person, teamRooms } from "./teamRooms";
 
@@ -116,4 +116,43 @@ it("leaves nothing of a chat that was read, also when Mini puts words down after
   await his.device.forgetOld();
   expect(left()).toEqual([]);
   expect(ben.kv.keys()).toContain(at("chats", "x"));
+});
+
+it("ends by itself: off every list at its time, and gone once its owner's device is there", async () => {
+  const mine = await deskOf(amy), his = await deskOf(ben), until = Date.now() + 86_400_000;
+  const chat = await shareChat(mine, parcel(says("Hi", "Hello")));
+  const kept = await updateChat(mine, chat.id, parcel(says("Hi", "Hello"), { until }));
+  // Only the end differed, so the words stay where they are.
+  expect(kept).toMatchObject({ version: 2, until, copy: chat.copy });
+  expect(await updateChat(mine, chat.id, parcel(says("Hi", "Hello"), { until }))).toBeUndefined();
+  await calm();
+  const rows = his.list.entries();
+  expect(chatRows(rows, until - 1)).toMatchObject([{ until }]);
+  expect(chatRows(rows, until)).toEqual([]);
+  await endShares(mine);
+  // A teammate's device never takes down what someone else shared.
+  await endShares({ ...his, now: () => until });
+  expect(chatRows(his.list.entries())).toHaveLength(1);
+  await endShares({ ...mine, now: () => until });
+  await calm();
+  expect(team.names()).toEqual([]);
+  expect(await mine.device.read("mine")).toEqual({});
+});
+
+it("takes its end away when the chat is updated without one", async () => {
+  const mine = await deskOf(amy);
+  const chat = await shareChat(mine, parcel(says("Hi"), { until: Date.now() + 86_400_000 }));
+  expect(chat.until).toBeDefined();
+  expect(await updateChat(mine, chat.id, parcel(says("Hi")))).not.toHaveProperty("until");
+  expect(checkChat(chat.id, { ...chat, until: chat.updatedAt })).toBe("end not allowed");
+});
+
+it("sends no name or note that holds a key", async () => {
+  const mine = await deskOf(amy), key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz012345";
+  await expect(shareChat(mine, parcel(says("Hi"), { title: `Use ${key}` }))).rejects.toThrow("The name or note looks like it holds a password or key.");
+  await expect(shareChat(mine, parcel(says("Hi"), { note: key }))).rejects.toThrow("holds a password or key");
+  await calm();
+  expect(team.everything()).not.toContain("sk-ant");
+  // What the check itself puts in the place of a key can go.
+  await expect(shareChat(mine, parcel(says("Hi"), { title: "Use [redacted]" }))).resolves.toBeDefined();
 });

@@ -9,7 +9,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, us
 import { Icon } from "@mini/kit";
 import type { FileSheet, RowSort, Sheet } from "../types";
 import { CellReader } from "./CellReader";
-import { clamp, colAt, edgesOf, fitWidths, forms, MIN_W, oneLine, pasted, type Pen, sampleRows, sortWords, type Tall, tallPlace, tallScroll, wantWidth, wordsPattern } from "./gridMath";
+import { clamp, colAt, drawnWidth, edgesOf, FIGURE_SIGNS, fitWidths, forms, MIN_W, oneLine, pasted, type Pen, sampleRows, sortWords, type Tall, tallPlace, tallScroll, wantWidth, wordsPattern } from "./gridMath";
 import "./tables.css";
 
 export interface GridHandle {
@@ -64,6 +64,8 @@ export interface GridProps {
   gridRef?: { current: GridHandle | null };
   /** Where to be scrolled to: when the table is first drawn, and again whenever another object is given. */
   place?: GridPlace;
+  /** Something that belongs to a row and opens elsewhere, such as the file it was read from: shown at the foot while the person is on that row. */
+  rowLink?: (row: number) => { label: string; onOpen: () => void } | undefined;
   onPlace?: (place: GridPlace) => void;
   /** The widths the person gave the columns, by column. Left out: they last as long as the table is on the page. */
   widths?: readonly (number | undefined)[];
@@ -96,13 +98,32 @@ const same = (a: readonly unknown[], b: readonly unknown[]): boolean => a.length
 const formulaAt = (sheet: Sheet | FileSheet, row: number, col: number): string | null => ("formula" in sheet && sheet.formulas && row < sheet.rows ? sheet.formula(row, col) : null);
 
 let ink: CanvasRenderingContext2D | null | undefined;
+/** How much wider than on a canvas the grid draws a digit and each sign: its digits have one width, which a canvas cannot be asked for. All in one look at the page. */
+function signsIn(el: HTMLElement | null, weight: number, canvas: CanvasRenderingContext2D): Map<string, number> {
+  const out = new Map<string, number>(), many = 20;
+  if (!el) return out;
+  const box = document.createElement("div");
+  box.setAttribute("aria-hidden", "true");
+  box.style.cssText = `position:absolute;visibility:hidden;white-space:pre;font-weight:${weight}`;
+  for (const sign of FIGURE_SIGNS) box.appendChild(document.createElement("span")).textContent = sign.repeat(many);
+  el.append(box);
+  FIGURE_SIGNS.forEach((sign, i) => { const drawn = box.children[i]?.getBoundingClientRect().width; if (drawn) out.set(sign, (drawn - canvas.measureText(sign.repeat(many)).width) / many); });
+  box.remove();
+  return out;
+}
 function penFor(el: HTMLElement | null): Pen {
   if (ink === undefined) { try { ink = document.createElement("canvas").getContext("2d"); } catch { ink = null; } }
   const cs = el ? getComputedStyle(el) : null, size = Number.parseFloat(cs?.fontSize ?? "") || 13, family = cs?.fontFamily || "sans-serif";
-  const by = (weight: number) => (text: string): number => {
-    if (!ink?.measureText) return text.length * size * 0.56;
-    ink.font = `${weight} ${size}px ${family}`;
-    return ink.measureText(text).width || text.length * size * 0.56;
+  const by = (weight: number) => {
+    let wider: Map<string, number> | undefined;
+    return (text: string): number => {
+      if (!ink?.measureText) return text.length * size * 0.56;
+      ink.font = `${weight} ${size}px ${family}`;
+      const width = ink.measureText(text).width;
+      if (!width) return text.length * size * 0.56;
+      wider ??= signsIn(el, weight, ink);
+      return drawnWidth(text, width, wider);
+    };
   };
   return { cell: by(400), head: by(600) };
 }
@@ -649,7 +670,7 @@ export function Grid(props: GridProps) {
         </div>
         {!count && <p class="tb-none">{words?.trim() ? `No row holds “${words.trim().slice(0, 60)}”.` : (live?.total ?? sheet.rows) ? "No rows to show." : "No rows yet."}</p>}
       </div>
-      <CellReader sheet={sheet} rows={rows} total={live?.total ?? sheet.rows} no={noOf(rows[a.v] ?? 0)} at={touched.current && a.v >= 0 && count ? a : null} range={several && touched.current ? sel : null} open={reading.current}
+      <CellReader sheet={sheet} rows={rows} total={live?.total ?? sheet.rows} no={noOf(rows[a.v] ?? 0)} at={touched.current && a.v >= 0 && count ? a : null} range={several && touched.current ? sel : null} open={reading.current} link={!several && touched.current && a.v >= 0 && rows[a.v] !== undefined ? props.rowLink?.(rows[a.v] ?? 0) : undefined}
         formula={a.v >= 0 && rows[a.v] !== undefined ? formulaAt(sheet, rows[a.v] ?? 0, a.c) : null} onOpen={(open) => { reading.current = open; paint(0); root.current?.focus({ preventScroll: true }); }} />
       <span id={`${id}-how`} class="sr-only">{props.onEdit ? "Arrow keys move. Enter changes a cell, Space reads all of it, Shift and F10 open a menu. Press Escape and then Tab to leave the table." : "Arrow keys move, and Space reads all of a cell."}</span>
       <span class="sr-only" role="status">{bubble?.text}</span>

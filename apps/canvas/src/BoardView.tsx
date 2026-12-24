@@ -92,6 +92,7 @@ import { freshSince, markerOf, newFromOthers, replay } from "./commentMotion";
 import { SessionNewsLine } from "./SessionNews";
 import { LineUpNote, type LineUpNoteProps } from "./LineUpNote";
 import { SketchSinceLine } from "./SketchSinceLine";
+import { ProjectBoardLine, type ProjectOffer } from "./useProjectBoard";
 import { openWords } from "./asks";
 
 /** The Agent's place in the kit presence palette: its cursor is always this colour, with its name beside it. */
@@ -132,7 +133,7 @@ export interface BoardViewProps {
   /** "Lay out a note or table…" (useLayOut.tsx, Labs): its row in More and its dialog. */
   layOut?: import("./useLayOut").LayOutParts;
   /** Cards of other apps' things (useThings.tsx): their names as they are now, opening one, and adding more. */
-  things?: Pick<import("./useThings").Things, "name" | "row" | "add" | "picker">;
+  things?: Pick<import("./useThings").Things, "name" | "row" | "rows" | "add" | "picker" | "notice">;
   thingsNow?: { current: import("./thingDraw").ThingsNow | null };
   /** Where frames stand (FrameState.tsx): the row of a frame's menu, the menu of its mark, and the list in Comments. */
   stands?: Omit<import("./FrameState").FrameStates, "marks">;
@@ -318,6 +319,8 @@ export interface BoardViewProps {
   sessionNews?: { arrival: string; text: string; onBring?: () => void; focus?: boolean; onFocused?: () => void } | null;
   /** The board's sketch since you looked (Labs, Trail; sketchSince.ts): what Builder changed on a sketch while you were away. */
   sketchSince?: { frame: string; text: string; onShow: () => void; onDismiss: () => void } | null;
+  /** A project's own board (Labs: Projects; useProjectBoard.tsx): what is in the project and not on the board yet. */
+  projectOffer?: ProjectOffer | null;
   /** Make an app from this (Builder), Start a session about this (Creative): the selection's words to another app. */
   sendSelection?: (to: "builder" | "creative") => void;
   /** Send to…: the selection's words, or its page, to an app the person picks. */
@@ -736,6 +739,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     : p.landed ? { key: "landed", cls: "toast-wrap", node: <ArrivalNotice {...p.landed} onUndo={p.undoLanded} onBack={p.openLandedBack} onDismiss={p.dismissLanded} /> }
     : p.pasteOffer ? { key: "pasted", cls: "toast-wrap", node: <Toast icon="note" text={p.pasteOffer.words} action={p.pasteOffer.make} onAction={p.takePasteOffer} onDismiss={p.dropPasteOffer} /> }
     : p.plan?.notice ? { key: `planned:${p.plan.notice.at}`, cls: "toast-wrap", node: p.plan.notice.node }
+    : p.things?.notice ? { key: `moved:${p.things.notice.at}`, cls: "toast-wrap", node: p.things.notice.node }
     : p.deleted ? { key: "deleted", cls: "toast-wrap", node: <Toast icon={p.deletedIcon ?? "trash"} text={p.deleted} action="Undo" onAction={p.undoDelete} onDismiss={p.dismissDeleted} /> }
     : p.copies?.notice ? { ...p.copies.notice, cls: "toast-wrap" }
     : p.lineUpNote ? { key: "lineup", cls: "toast-wrap", node: <LineUpNote {...p.lineUpNote} /> }
@@ -745,6 +749,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const news = p.sessionNews ? { key: `session-news:${p.sessionNews.arrival}`, cls: "toast-wrap", node: <SessionNewsLine {...p.sessionNews} /> } : null;
   // Quieter still: what Builder changed on a sketch since you looked (Labs, Trail; SketchSinceLine.tsx).
   const since = p.sketchSince ? { key: `sketch-since:${p.sketchSince.frame}`, cls: "toast-wrap", node: <SketchSinceLine {...p.sketchSince} /> } : null;
+  // Last of all: what is new in the project this board is of (Labs: Projects; useProjectBoard.tsx).
+  const offer = p.projectOffer ? { key: `project-offer:${p.projectOffer.board}`, cls: "toast-wrap", node: <ProjectBoardLine {...p.projectOffer} /> } : null;
 
   // The notes under the toolbar share one slot, most urgent first; the rest wait behind "Show N more notes".
   const notes: { key: string; node: JSX.Element }[] = [];
@@ -828,7 +834,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   sheets.current.side = side;
   const covered = feedbackOpen || chatOpen || workshopOpen || reviewOpen || p.outcomes?.open || (narrow && layersOpen);
   const boardSince = p.boardSince && !covered && (p.boardSince.going || notes.length === 0) ? { ...p.boardSince, cls: "toast-wrap" } : null;
-  const bottomNotice = useLeavingValue(notice ?? news ?? boardSince ?? since ?? (p.copies?.line ? { ...p.copies.line, cls: "toast-wrap" } : null), unavailable || reducedMotion() ? 0 : NOTICE_EXIT_MS);
+  const bottomNotice = useLeavingValue(notice ?? news ?? boardSince ?? since ?? (p.copies?.line ? { ...p.copies.line, cls: "toast-wrap" } : null) ?? offer, unavailable || reducedMotion() ? 0 : NOTICE_EXIT_MS);
 
   // The More menu: what a person reaches for now and then, each row only when it applies. The rest waits behind "More…".
   const moreDaily: MoreRow[] = [];
@@ -1288,7 +1294,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {bottomNotice.value && <div key={bottomNotice.value.key} class={bottomNotice.value.cls} {...leavingProps(bottomNotice.leaving)}>{bottomNotice.value.node}</div>}
       <div class="sr-only" role="status" aria-live="polite">{own ? `${own.text}${own.n % 2 ? "" : "\u00a0"}` : said}</div>
       {menuUp && menuActs && <BoardContextMenu x={menuUp.x} y={menuUp.y} label={menuUp.locked ? "Locked shape" : menuUp.on === "selection" ? "Selected shapes" : "Board"} onClose={() => setPressed(null)}
-        menu={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, order: selectable(store.current), selection, readOnly, inList: menuUp.inList, task: p.tasks?.row, time: p.plan?.row, stand: p.stands?.row, dates: p.timelines?.rows, keep: p.layouts?.row, open: p.things?.row, loose: p.lineUp ? tidyScope(store.current, selection).ids.length : 0 }, menuActs) : (menuUp.locked ? lockedRows : boardRows)({ count, readOnly, apps: !!p.things?.add }, menuActs)} />}
+        menu={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, order: selectable(store.current), selection, readOnly, inList: menuUp.inList, task: p.tasks?.row, time: p.plan?.row, stand: p.stands?.row, dates: p.timelines?.rows, keep: p.layouts?.row, open: p.things?.row, card: p.things?.rows, loose: p.lineUp ? tidyScope(store.current, selection).ids.length : 0 }, menuActs) : (menuUp.locked ? lockedRows : boardRows)({ count, readOnly, apps: !!p.things?.add }, menuActs)} />}
       {nav.overlay}
       {p.tasks?.dialog}
       {p.copies?.dialog}

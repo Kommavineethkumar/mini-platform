@@ -66,7 +66,7 @@ async function evalScript(input: { source: string; view?: string }, ctx: WorkerC
 async function runExamples(input: { page?: string }, ctx: WorkerCtx): Promise<Actions["moldable.examples.run.v1"]["output"]> {
   const pages = await listPages(kvOver(ctx.cap));
   const chosen = input?.page ? [findPage(pages, input.page)].filter((p) => !!p) : pages;
-  if (input?.page && !chosen.length) throw new Error(`No page called "${input.page}"`);
+  if (input?.page && !chosen.length) throw Object.assign(new Error(`No page called "${input.page}"`), { code: "not_found" });
   const session = new Session(hostGlobals(await folderOf(ctx)));
   const failed: { name: string; status: string; error: string }[] = [];
   for (const page of chosen) {
@@ -154,13 +154,13 @@ export default defineWorker<Actions>({
   },
   async "moldable.page.read.v1"({ title }, ctx) {
     const page = findPage(await listPages(kvOver(ctx.cap)), String(title ?? ""));
-    if (!page) throw new Error(`No page called "${title}"`);
+    if (!page) throw Object.assign(new Error(`No page called "${title}"`), { code: "not_found" });
     return { title: page.title, markdown: toMarkdown(page) };
   },
   async "moldable.page.write.v1"({ title, markdown }, ctx) {
     const store = kvOver(ctx.cap);
     const name = String(title ?? "").trim();
-    if (!name) throw new Error('"title" is required');
+    if (!name) throw Object.assign(new Error('"title" is required'), { code: "invalid_input" });
     const existing = findPage(await listPages(store), name);
     const parsed = fromMarkdown(String(markdown ?? ""));
     // The title argument names the page; a leading "# heading" in the markdown does not rename it.
