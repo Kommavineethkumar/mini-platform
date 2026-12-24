@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
-import { doneId, factsId, thanksId, turnId } from "../src/shared";
+import { awayId, doneId, factsId, thanksId, turnId } from "../src/shared";
 import worker from "../src/worker";
 import { fakeSchedule } from "./schedule";
 import { createTeam } from "./teamRoom";
@@ -121,11 +121,26 @@ describe("while the shared list is in front", () => {
     await press("Flat 4"); await press("Yours");
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
-  it("says that the reminder counts one's own chores", async () => {
+  it("sets the reminder from either list, and says that it tells me when it is my turn", async () => {
     await run("chores.add.v1", { name: "Descale the kettle", rhythm: "every 3 months" });
-    await mount("Yours");
+    await put("asha", factsId("bins1"), bins());
+    await mount();
     await press("More"); await press("Remind me in the morning");
-    expect(dialog()).toContain("Says how many of your own chores are due");
+    expect(dialog()).toContain("when it is your turn on a shared one");
+    await press("Cancel");
+    await press("Yours"); await press("More"); await press("Remind me in the morning");
+    expect(dialog()).toContain("when it is your turn on a shared one");
+  });
+  it("comes to the front when the reminder's notice is opened", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await mount("Yours");
+    expect(text()).not.toContain("Take out the bins");
+    await send("params", { side: "shared" });
+    expect(text()).toContain("Take out the bins");
+  });
+  it("keeps who I am here, for the reminder that runs without the page", async () => {
+    await mount();
+    expect([...host.kv].filter(([k]) => k.startsWith("me:")).map(([, v]) => v)).toEqual([expect.objectContaining({ id: "me1", on: TODAY })]);
   });
 });
 
@@ -218,6 +233,53 @@ describe("a shared chore", () => {
     expect(dialog()).toContain("Your turn");
     await press("Leave the turns");
     expect(ids()).not.toContain(turnId("bins1", "me1"));
+  });
+  it("gives the turns of someone who is away to the others, and takes them back", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 2 });
+    await put("me1", turnId("bins1", "me1"), { name: "Ben", since: 1 });
+    await mount();
+    expect(row("bins1")).toContain("Your turn");
+    await press("More"); await press("Say when you are away");
+    expect(dialog()).toContain("Everyone in Flat 4 can see the day you return.");
+    await type("Back on", "2026-12-24"); await press("Save");
+    expect(dialog()).toContain("The day you are back comes after the day you leave.");
+    await type("Back on", "2027-01-02"); await press("Save");
+    expect(text()).toContain("You are away until 2 Jan. Your turns go to the others.");
+    expect(row("bins1")).toContain("Asha's turn");
+    await press("Take out the bins");
+    expect(dialog()).toContain("Youaway, back on 2 Jan");
+    await press("I’m back");
+    expect(row("bins1")).toContain("Your turn"); expect(text()).not.toContain("You are away");
+    expect(ids()).not.toContain(awayId("me1"));
+    await press("Undo");
+    expect(row("bins1")).toContain("Asha's turn");
+  });
+  it("offers days away only to someone who takes turns, and says so before they start", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await mount();
+    await press("More");
+    expect(has("Remind me in the morning")).toBe(true); expect(has("Say when you are away")).toBe(false);
+    await press("Remind me in the morning"); await press("Cancel");
+    await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 2 });
+    await put("me1", turnId("bins1", "me1"), { name: "Ben", since: 1 });
+    await settle();
+    await press("More"); await press("Say when you are away");
+    await type("Away from", "2026-12-27"); await type("Back on", "2027-01-02"); await press("Save");
+    expect(text()).toContain("You are away from 27 Dec until 2 Jan.");
+    expect(row("bins1")).toContain("Your turn");
+    await press("Change"); await press("I’ll be here");
+    expect(text()).not.toContain("You are away"); expect(ids()).not.toContain(awayId("me1"));
+  });
+  it("does not offer to pass a turn to someone who is away", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 2 });
+    await put("asha", awayId("asha"), { name: "Asha", times: [{ from: TODAY, until: "2026-12-30" }] });
+    await put("me1", turnId("bins1", "me1"), { name: "Ben", since: 1 });
+    await mount();
+    await press("Take out the bins");
+    expect(dialog()).toContain("Ashaaway, back on 30 Dec");
+    expect(has("Pass it on")).toBe(false);
   });
   it("says thanks once, and shows it to whoever did it", async () => {
     await put("asha", factsId("bins1"), bins());

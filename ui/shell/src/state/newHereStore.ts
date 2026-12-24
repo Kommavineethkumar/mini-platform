@@ -2,12 +2,15 @@
 // shows. The rules are newHere.ts. Everything here only reads, and nothing is told to the team: a teammate cannot see that a
 // person has or has not been welcomed. A read that fails shows no card, and it is tried again the next time Home comes up.
 import { computed, signal } from "@preact/signals";
-import type { CollabScope, ContextsTree } from "@mini/types";
+import type { CollabScope, ContextsTree, MiniEvent } from "@mini/types";
 import { collabScopeKey } from "@mini/types/collab";
 import { api } from "../api/client";
-import { bare } from "./inboxLogic";
-import { activeTeamScope } from "./itemDiscussions";
-import { begin, faces, greeted, isNews, known, parseBoard, parseBook, thingsFirst, type Book, type Face, type Member, type Mine, type OnBoard, type Thing } from "./newHere";
+import { readTeamRoom } from "./coreRooms";
+import { HELLO_MS, type Hello } from "./firstDay";
+import { peopleOf, readHellos } from "./firstDayStore";
+import { activeTeamScope, eventIn } from "./itemDiscussions";
+import { CORE } from "./layout";
+import { begin, faces, greeted, heard, helloKey, isNews, known, parseBoard, parseBook, thingsFirst, type Book, type Face, type Member, type Mine, type OnBoard, type Thing } from "./newHere";
 import { goToPerson, peopleHere } from "./peopleHere";
 import { openShared } from "./sharedItems";
 import { STARTER_APPS } from "./starterApps";
@@ -37,12 +40,21 @@ function placesOf(tree: ContextsTree | null, account: string): string[] {
   ]));
 }
 
-interface Found { key: string; place: { description: string; lead: string | null }; members: Member[]; board: OnBoard; started: Started | null }
+interface Found { key: string; place: { description: string; lead: string | null; /** Work was done here before today: there is a story to read. */ past: boolean }; members: Member[]; board: OnBoard; started: Started | null; hellos: Hello[]; /** Their events as Schedule has them now. */ meets: Meet[] }
+interface Meet { id: string; title: string; start: number; end: number; by: string }
 const found = signal<Found | null>(null);
 /** Things that were opened from the card, so the next one leads. */
 const opened = signal<ReadonlySet<string>>(new Set());
 
-const membersOf = (raw: unknown): Member[] => list(raw, "members").flatMap((m) => (typeof m.userId === "string" && typeof m.name === "string" ? [{ userId: m.userId, name: m.name, role: typeof m.role === "string" ? m.role : "" }] : []));
+/** The meetings teammates set for a hello, as they are in Schedule now: one may have been moved, or be gone. */
+async function meetsOf(scope: CollabScope, hellos: readonly Hello[]): Promise<Meet[]> {
+  const by = new Map(hellos.flatMap((h) => (h.event ? [[h.event, h.by.name] as const] : [])));
+  if (!by.size) return [];
+  return (await readTeamRoom(scope, STARTER_APPS.event.id, "schedule")).flatMap(({ id, value: v }) => {
+    const name = by.get(id);
+    return name && isObj(v) && typeof v.title === "string" && typeof v.start === "number" && typeof v.end === "number" ? [{ id, title: v.title.trim() || `Hello with ${name}`, start: v.start, end: v.end, by: name }] : [];
+  });
+}
 
 async function joinedAt(scope: CollabScope, me: string): Promise<number | null> {
   const q = new URLSearchParams({ q: scope.self?.name ?? "" });
@@ -51,64 +63,88 @@ async function joinedAt(scope: CollabScope, me: string): Promise<number | null> 
 }
 
 let looking = "";
-/** Work out whether the person is new in the place in front, and read what to say. Asked when Home comes up there. */
-export async function lookIfNew(): Promise<void> {
+/** When a place that is no news was last asked for a hello. */
+const askedHello = new Map<string, number>();
+const HELLO_AGAIN_MS = 10 * 60_000;
+/** A place younger than this has nothing to catch up on. */
+const PAST_MS = 864e5;
+/** Work out whether the person is new in the place in front, and read what to say. Asked when Home comes up there. `again`: something changed. */
+export async function lookIfNew(again = false): Promise<void> {
   const scope = activeTeamScope.peek(), me = scope?.self?.id, tree = contexts.peek();
-  if (!scope?.account || !me || !scope.orgId || connection.peek() !== "online" || found.peek()?.key === scope.key || looking === scope.key) return;
+  if (!scope?.account || !me || !scope.orgId || connection.peek() !== "online" || (!again && found.peek()?.key === scope.key) || looking === scope.key) return;
   if (tree?.accounts.find((a) => a.id === scope.account)?.status === "offline") return;
   const who = `${scope.account}|${me}`, account = scope.account;
   looking = scope.key;
   try {
     let mine = book()[who];
     if (!mine) { mine = begin(placesOf(tree, account), await joinedAt(scope, me), Date.now()); save(who, mine); }
-    if (!isNews(mine, scope.key, Date.now())) return;
+    const news = isNews(mine, scope.key, Date.now());
+    if (!news && !again && Date.now() - (askedHello.get(scope.key) ?? 0) < HELLO_AGAIN_MS) return;
+    askedHello.set(scope.key, Date.now());
+    // What a teammate left for them shows also when the welcome itself is over: it was left for a first day, whenever that is.
+    const seen = new Set(mine.heard), hellos = (await readHellos(scope)).filter((h) => h.to === me && Date.now() - h.at < HELLO_MS && !seen.has(helloKey(h))).sort((a, b) => b.at - a.at);
+    if (!news && !hellos.length) { if (again && found.peek()?.key === scope.key) found.value = null; return; }
     const path = placePath(scope), get = (p: string) => api.portal<unknown>(account, "GET", p);
-    const [about, people, board, started] = await Promise.all([get(path), get(`${path}/members`), get(`${path}/board`), readStarted(scope), loadShelf(scope)]);
+    const [about, members, board, started, meets] = await Promise.all([get(path), peopleOf(scope, me), get(`${path}/board`), readStarted(scope), meetsOf(scope, hellos), loadShelf(scope)]);
     const raw = isObj(about) ? about[scope.kind] : null, it = isObj(raw) ? raw : {};
-    let members = membersOf(people);
-    // A project may be open to its whole workspace without naming anybody.
-    if (scope.kind === "project" && !members.some((m) => m.userId !== me)) members = membersOf(await get(`workspaces/${encodeURIComponent(bare(scope.workspaceId))}/members`));
     // Whoever made the place knows it, and where there is nobody else there is nobody to welcome them.
-    if (it.createdBy === me || !members.some((m) => m.userId !== me)) { save(who, known(book()[who] ?? mine, scope.key)); return; }
-    save(who, greeted(book()[who] ?? mine, scope.key, Date.now()));
+    if (!hellos.length && (it.createdBy === me || !members.some((m) => m.userId !== me))) { save(who, known(book()[who] ?? mine, scope.key)); return; }
+    if (news) save(who, greeted(book()[who] ?? mine, scope.key, Date.now()));
     if (activeTeamScope.peek()?.key !== scope.key) return;
-    opened.value = new Set();
-    found.value = { key: scope.key, place: { description: typeof it.description === "string" ? it.description.trim() : "", lead: typeof it.leadUserId === "string" ? it.leadUserId : null }, members, board: parseBoard(board), started };
+    if (found.peek()?.key !== scope.key) opened.value = new Set();
+    found.value = { key: scope.key, place: { description: typeof it.description === "string" ? it.description.trim() : "", lead: typeof it.leadUserId === "string" ? it.leadUserId : null, past: typeof it.createdAt === "number" && Date.now() - it.createdAt > PAST_MS }, members, board: parseBoard(board), started, hellos, meets };
   } catch { /* asked again the next time Home comes up */ }
   finally { if (looking === scope.key) looking = ""; }
 }
 
-export interface NewHere { scope: CollabScope; description: string; started: Started | null; people: { shown: Face[]; more: number }; things: Thing[]; /** The one thing to do first, of those not opened yet. */ first: Thing | null; /** Somebody to join, when there is nothing to open. */ join: { id: string; name: string } | null }
+/** A teammate left them something while Home is up. */
+export function helloCame(ev: MiniEvent): void {
+  const scope = activeTeamScope.peek();
+  if (scope && ev.type === "portal.collab.ops" && isObj(ev.target) && ev.target.id === `${CORE}/starters` && eventIn(ev, scope)) void lookIfNew(true);
+}
+
+export interface NewHere { scope: CollabScope; description: string; past: boolean; started: Started | null; people: { shown: Face[]; more: number }; /** What teammates wrote to them. */ words: { key: string; by: string; words: string }[]; things: Thing[]; /** The one thing to do first, of those not opened yet. */ first: Thing | null; /** Somebody to join, when there is nothing to open. */ join: { id: string; name: string } | null }
 const day = (key: string): string => { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }); };
+
+const clock = (ts: number): string => new Date(ts).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+/** "Tomorrow at 10:00 AM". */
+function whenMeet(start: number, now: number): string {
+  const at = new Date(start), from = new Date(now), days = Math.round((Date.UTC(at.getFullYear(), at.getMonth(), at.getDate()) - Date.UTC(from.getFullYear(), from.getMonth(), from.getDate())) / 864e5);
+  return `${days <= 0 ? "Today" : days === 1 ? "Tomorrow" : at.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} at ${clock(start)}`;
+}
 
 /** What the card says; null when the person is not new here. */
 export const newHere = computed<NewHere | null>(() => {
   const f = found.value, scope = activeTeamScope.value, me = scope?.self?.id;
   if (!f || !scope || !me || scope.key !== f.key) return null;
   const here = peopleHere.value, boardHere = appById.value.get(STARTER_APPS.task.id)?.enabled === true;
-  const things = thingsFirst(boardHere ? f.board : { tasks: [], done: null }, rowsOf(scope).filter((r) => !r.blocked), me, scope.capabilities.canWrite, day);
-  const first = things.find((t) => !opened.value.has(t.key)) ?? null, shows = here.find((p) => p.id !== me && p.item);
-  return { scope, description: f.place.description, started: f.started, people: faces(f.members, me, f.place.lead, new Set(here.map((p) => p.id))), things, first, join: things.length || !shows ? null : { id: shows.id, name: shows.name } };
+  const from = new Map(f.hellos.flatMap((h) => (h.task ? [[h.task.id, h.by.name] as const] : []))), now = Date.now();
+  const work = thingsFirst(boardHere ? f.board : { tasks: [], done: null }, rowsOf(scope).filter((r) => !r.blocked), me, scope.capabilities.canWrite, day, from);
+  const meets = appById.value.get(STARTER_APPS.event.id)?.enabled !== true ? [] : f.meets.filter((m) => m.end > now).sort((a, b) => a.start - b.start).slice(0, 2)
+    .map((m): Thing => ({ kind: "hello", key: `hello:${m.id}`, eventId: m.id, title: m.title, sub: `${whenMeet(m.start, now)}, set by ${m.by}` }));
+  const things = [...work, ...meets], first = work.find((t) => !opened.value.has(t.key)) ?? null, shows = here.find((p) => p.id !== me && p.item);
+  return { scope, description: f.place.description, past: f.place.past, started: f.started, people: faces(f.members, me, f.place.lead, new Set(here.map((p) => p.id))), words: f.hellos.filter((h) => h.words).slice(0, 2).map((h) => ({ key: helloKey(h), by: h.by.name, words: h.words })), things, first, join: things.length || !shows ? null : { id: shows.id, name: shows.name } };
 });
 
 /** Open one of the things. True when it opened. */
 export function openThing(t: Thing): boolean {
   const scope = activeTeamScope.peek();
   if (!scope) return false;
-  const ok = t.kind === "task" ? openShared(STARTER_APPS.task.id, t.taskId) !== null : rowsOf(scope).find((r) => r.id === t.entryId)?.open() === true;
-  if (ok) { opened.value = new Set([...opened.peek(), t.key]); if (!newHere.peek()?.first) gotIt(); }
+  const ok = t.kind === "task" ? openShared(STARTER_APPS.task.id, t.taskId) !== null : t.kind === "hello" ? openShared(STARTER_APPS.event.id, t.eventId) !== null : rowsOf(scope).find((r) => r.id === t.entryId)?.open() === true;
+  // Looking at when a hello is leaves the card: it is not something to be done with.
+  if (ok && t.kind !== "hello") { opened.value = new Set([...opened.peek(), t.key]); if (!newHere.peek()?.first) gotIt(); }
   return ok;
 }
 /** Go to what a teammate has open. */
 export function joinThem(id: string): boolean { const p = peopleHere.peek().find((x) => x.id === id); return !!p && goToPerson(p); }
 /** Not new any more. */
 export function gotIt(): void {
-  const scope = activeTeamScope.peek(), me = scope?.self?.id;
+  const scope = activeTeamScope.peek(), me = scope?.self?.id, seen = found.peek()?.hellos.map(helloKey) ?? [];
   found.value = null;
   if (!scope || !me) return;
   const who = `${scope.account}|${me}`, mine = book()[who];
-  if (mine) save(who, known(mine, scope.key));
+  if (mine) save(who, heard(known(mine, scope.key), seen));
 }
 
 /** For tests: forget everything this window holds. */
-export function resetNewHereForTests(): void { held = {}; looking = ""; found.value = null; opened.value = new Set(); }
+export function resetNewHereForTests(): void { held = {}; looking = ""; found.value = null; opened.value = new Set(); askedHello.clear(); }

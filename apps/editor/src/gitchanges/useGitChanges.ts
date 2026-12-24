@@ -1,15 +1,20 @@
 // Changes since your last commit (Labs, `labsGitChanges`), the Editor's half: what git says of the folder, the last commit's
 // text of the file in front for the marks in the margin (../changes), the panel, and the hand-off to the Agent. Git is only
 // read, and nothing at all is asked while the switch is off. It is asked again when an open file was saved or read again, when
-// the person comes back to the window, and when the Editor's own folder watch hears something: never on a clock.
+// the person comes back to the window, and when the Editor's own folder watch hears something: never on a clock. With Review and
+// commit (`labsCommit`) on too, all of that is asked by it alone (gitFeed.ts), and its list takes the place of the panel here.
+import type { RefObject } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Text } from "@codemirror/state";
 import { mini } from "@mini/sdk";
-import type { GitDiff, GitStatus } from "@mini/types";
 import { type DiffRow, collapse, diffLines, splitLines } from "../diff";
 import { loadedEditorCore } from "../editorCoreLazy";
 import { explain, fsx } from "../files";
 import { useLabSwitch } from "../labSwitch";
+import type { GitSaid } from "../commit/job";
+import { changesOf } from "../commit/model";
+import type { CommitView } from "../commit/useCommit";
+import { inListOrder, type Look, lookOf } from "./gitFeed";
 import { committed, patchFor, textIn } from "./gitRead";
 import { type ChangedFile, changedFiles, NO_COMMIT, reviewAsk, reviewPaths, type Why, whyNot } from "./model";
 import { textBefore, breaksChanged, firstLine, type PathPatch, rowsOf } from "./patch";
@@ -17,7 +22,6 @@ import { readMark, useReview } from "./useReview";
 
 /** One file against the last commit, for the Diff view: rows, or in words why there are none. `mark`: which change it was (looked.ts). */
 export interface Compared { rows: DiffRow[]; note?: string; title?: string; mark: string }
-interface Look { status?: GitStatus; diff?: GitDiff; why?: Why }
 /** `key`: the commit, and the name the file had in it. `text`: null when there is none to compare with, for the reason in `says`. */
 interface Base { key: string; text: Text | null; says?: string; again?: boolean }
 
@@ -45,9 +49,14 @@ async function inWords(path: string, p: PathPatch, name?: string): Promise<Omit<
     : { rows, title: part.deleted ? "The file was empty" : "The file is new and empty" };
 }
 
-/** `front`: the file in front, when it is a text file of the folder. `files`: the open ones with the time they were last read or saved. */
-export function useGitChanges({ front, files: open, taken, other, onShow }: { front: string | null; files: readonly { path: string; mtime: number }[]; taken: boolean; other: boolean; onShow(): void }) {
-  const lab = useLabSwitch("labsGitChanges");
+/** `front`: the file in front, when it is a text file of the folder. `files`: the open ones with the time they were last read or saved. `commit`: Review and commit. */
+export function useGitChanges({ front, files: open, taken, other, commit, onShow }: { commit: RefObject<CommitView>; front: string | null; files: readonly { path: string; mtime: number }[]; taken: boolean; other: boolean; onShow(): void }) {
+  const lab = useLabSwitch("labsGitChanges"), fed = useLabSwitch("labsCommit");
+  /** Both switches: one list, the one the commit is made from, and one place that asks git. */
+  const one = lab && fed, oneRef = useRef(one), fedRef = useRef(fed);
+  oneRef.current = one; fedRef.current = fed;
+  /** That list is on screen. */
+  const [along, setAlong] = useState(false);
   /** Another app asked for the changes (`show.changes`), at the person's press: the list then also shows while the switch is off. */
   const [asked, setAsked] = useState<{ paths: ReadonlySet<string>; title?: string } | null>(null);
   const [guest, setGuest] = useState(false);
@@ -63,6 +72,7 @@ export function useGitChanges({ front, files: open, taken, other, onShow }: { fr
 
   const refresh = useCallback(async (): Promise<void> => {
     if (!asksRef.current) return;
+    if (fedRef.current) { await commit.current?.host.look(true); return; }
     if (busy.current) { again.current = true; return; }
     busy.current = true;
     const mine = turn.current, late = () => mine !== turn.current;
@@ -84,11 +94,18 @@ export function useGitChanges({ front, files: open, taken, other, onShow }: { fr
     }
   }, []);
 
-  const dropReview = useRef(() => {});
-  const forget = useCallback(() => { turn.current++; dropReview.current(); bases.current.clear(); setLook({}); setShown(false); setAsked(null); setGuest(false); setVersion((v) => v + 1); }, []);
+  const said = useRef<GitSaid | null>(null), dropReview = useRef(() => {});
+  const forget = useCallback(() => { turn.current++; said.current = null; dropReview.current(); bases.current.clear(); setLook({}); setShown(false); setAsked(null); setGuest(false); setVersion((v) => v + 1); }, []);
   useEffect(() => {
     if (!asks) { if (began.current) forget(); return; }
     began.current = true;
+    const host = fed ? commit.current?.host : undefined;
+    if (host) {
+      const take = () => { const now = host.state().git; if (now !== said.current) { said.current = now; setLook(lookOf(now)); } };
+      take();
+      const offs = [host.subscribe(take), mini.on("context", forget)];
+      return () => { said.current = null; for (const off of offs) off(); };
+    }
     void refresh();
     const back = () => void refresh();
     window.addEventListener("focus", back);
@@ -98,7 +115,7 @@ export function useGitChanges({ front, files: open, taken, other, onShow }: { fr
       mini.on("context", () => { forget(); void refresh(); }),
     ];
     return () => { window.removeEventListener("focus", back); for (const off of offs) off(); };
-  }, [asks, forget, refresh]);
+  }, [asks, fed, forget, refresh]);
 
   // An open file was saved, or read again from disk: its time moved.
   const times = useRef(new Map<string, number>());
@@ -107,21 +124,24 @@ export function useGitChanges({ front, files: open, taken, other, onShow }: { fr
     const last = times.current;
     times.current = new Map(open.map((f) => [f.path, f.mtime]));
     for (const path of bases.current.keys()) if (!times.current.has(path)) bases.current.delete(path);
-    if (open.some((f) => { const t = last.get(f.path); return t !== undefined && t !== f.mtime; })) void refresh();
+    if (open.some((f) => { const t = last.get(f.path); return t !== undefined && t !== f.mtime; }) && !fedRef.current) void refresh(); // the commit side hears of a save by itself
   }, [stamp, refresh]);
 
   const { status, diff } = look;
   const ready = asks && lab && !!status;
   const files = useMemo(() => (status ? changedFiles(status, diff) : []), [status, diff]);
+  const queue = useMemo(() => (one && status ? inListOrder(files, changesOf(status)) : files), [one, status, files]);
   const head = status?.head ?? "", from = front === null ? undefined : files.find((f) => f.path === front)?.from;
 
-  const review = useReview({ files, known: asks && !!status, watching: shown && asks, scope: asked?.paths.size ? asked.paths : null });
+  const review = useReview({ files: queue, known: asks && !!status, watching: (shown || along) && asks, scope: asked?.paths.size ? asked.paths : null });
   const reviewing = asks && review.on;
+  const counts = (shown || reviewing) && asks;
   was.current = shown || reviewing;
-  useEffect(() => { if (reviewing) void refresh(); }, [reviewing, refresh]);
+  useEffect(() => { if (reviewing && !fedRef.current) void refresh(); }, [reviewing, refresh]);
+  useEffect(() => { const host = fed && counts ? commit.current?.host : undefined; host?.wantCounts(true); return () => host?.wantCounts(false); }, [fed, counts]);
   dropReview.current = review.forget;
   // Asked for with the switch off: once the list is closed and no review is waiting to be gone on with, nothing is asked any more.
-  const idle = !shown && !review.on && review.paused === null && !review.notes.length;
+  const idle = !shown && !along && !review.on && review.paused === null && !review.notes.length;
   useEffect(() => { if (idle) { setGuest(false); setAsked(null); } }, [idle]);
 
   // The last commit's text of the file in front. It stays right until there is another commit, whatever is typed or saved.
@@ -177,16 +197,25 @@ export function useGitChanges({ front, files: open, taken, other, onShow }: { fr
     } finally { setHanding(false); }
   }, [files, refresh]);
 
+  const frontRef = useRef(front); frontRef.current = files.some((f) => f.path === front) ? front : null;
   const clear = useRef(onShow); clear.current = onShow;
   const { leave, narrow } = review;
-  const show = useCallback(() => { if (!asksRef.current) return; clear.current(); leave(); was.current = true; setShown(true); void refresh(); }, [refresh, leave]);
+  /** The list: the panel here, or with both switches on the one the commit is made from. */
+  const list = useCallback((write = false, at?: string | null) => {
+    if (!oneRef.current) { was.current = true; setShown(true); if (!fedRef.current) void refresh(); return; }
+    setAlong(true);
+    const side = commit.current;
+    if (side && at) side.memory.at = at;
+    if (write) side?.write(); else side?.show();
+  }, [refresh]);
+  const show = useCallback(() => { if (!asksRef.current) return; clear.current(); leave(); list(false, frontRef.current); }, [list, leave]);
   const close = useCallback(() => { setShown(false); setAsked(null); }, []);
   /** `show.changes`: these files first, under `title`. */
   const showAsked = useCallback((paths: ReadonlySet<string>, title?: string) => {
     clear.current(); leave(); narrow();
     setAsked({ paths, ...(title ? { title } : {}) }); setGuest(!labRef.current);
-    was.current = true; setShown(true); void refresh();
-  }, [refresh, leave, narrow]);
+    list();
+  }, [list, leave, narrow]);
   useEffect(() => { if (other) { setShown(false); leave(); } }, [other, leave]);
   useEffect(() => {
     if (!asks || !lab) return;
@@ -205,13 +234,21 @@ export function useGitChanges({ front, files: open, taken, other, onShow }: { fr
     ready,
     /** Whether More offers the list: also where only the person's yes is missing. */
     offered: lab && asks && look.why?.kind !== "never",
-    shown: shown && (asks || (taken && !!asked)), show, showAsked, asked, close, refresh,
+    shown: shown && !one && (asks || (taken && !!asked)), show, showAsked, asked, close, refresh,
+    /** Put the panel away for the commit's list, which keeps what was asked for. */
+    hide: () => setShown(false),
+    /** Both switches are on, so the list is the one the commit is made from (../commit/ChangesView.tsx). */
+    one,
+    /** That list came on screen, or left it. */
+    alongside: (on: boolean) => setAlong(on && one),
     /** The list is known: git answered, and there is a last commit. */
     listed: asks && !!status,
     /** One file after another, in place of the text (ReviewPane.tsx). */
     look: { ...review, on: reviewing },
-    startReview: (path?: string) => { review.start(path); setShown(false); },
-    toList: () => { leave(); setShown(true); },
+    startReview: (path?: string) => { if (one) commit.current?.leave(); review.start(path); setShown(false); },
+    toList: () => { leave(); if (one) list(false, review.file?.path); else setShown(true); },
+    /** On to the commit, with the keyboard in the message. */
+    toCommit: () => { leave(); setShown(false); if (one) list(true); else commit.current?.write(); },
     branch: status?.branch ?? null, head, files, counted: !!diff, why: asks ? look.why : taken ? TAKEN : undefined,
     compare, placeOf, review: reviewWithAgent, handing,
     /** The last commit's text of an open file: undefined until it is known, null when there is none. */
