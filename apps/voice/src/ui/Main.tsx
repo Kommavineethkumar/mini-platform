@@ -161,7 +161,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
     return saves.current.then(() => kept);
   };
 
-  // What the keyboard was on goes when Settings opens or closes, when a session starts or ends, and when a message is deleted.
+  // What the keyboard was on goes when Settings opens or closes, when a session starts or ends, and when a deleted message is put back.
   // It goes to Done, to the Settings button, to the mic (or an error's first button), and to the message in its place.
   useKeepPlace(root, ({ gone, row, at }) => {
     const find = (sel: string) => root.current?.querySelector<HTMLElement>(sel);
@@ -169,7 +169,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
     return find(".settings .caprow button") ?? (gone.closest(".settings") ? find(".vhead > button") : undefined)
       ?? (row ?? messages[Math.min(at, messages.length - 1)])?.querySelector<HTMLElement>("button:not(:disabled)")
       ?? find("button.orb") ?? find(".vcard .btns button") ?? find(".vhead > button");
-  }, { rows: ".messages li", only: ".vhead, .settings > .caprow, .vcard, .messages" });
+  }, { rows: ".messages li", only: ".vhead, .settings > .caprow, .vcard, .msg-gone" });
   return (
     <div ref={root} class="voice mini-root" data-state={s.face} data-section={section}>
       {section !== "settings" && (
