@@ -88,6 +88,7 @@ import { incomingPacketRevision } from "../packetRevisionLink";
 import { walkthroughOn } from "./walkthroughState";
 import { teamFound } from "../teamFound";
 import { startTeamGroups, teamGroupAsk } from "../teamGroups";
+import { startTeamTakes, teamTakeAsk } from "../teamTakes";
 import { startTeamPassages, teamLineFor, teamPassageAsk } from "../teamPassages";
 import { pickLabel, pickTab } from "../teamPicks";
 import { askTeamLink, teamLinkAsk } from "../teamLinks";
@@ -123,6 +124,7 @@ const LazyDetailsPanel = lazyModule(() => import("./DetailsPanel").then((m) => m
 const LazyDetailsDialog = lazyModule(() => import("./DetailsDialog").then((m) => m.DetailsDialog));
 const LazyReadLaterPage = lazyModule(() => import("./ReadLater").then((m) => m.ReadLaterPage));
 const LazyTeamPageDialog = lazyModule(() => import("./TeamPageDialog").then((m) => m.TeamPageDialog));
+const LazyTeamTakeDialog = lazyModule(() => import("./TeamTakeDialog").then((m) => m.TeamTakeDialog));
 const LazyTeamPassageDialog = lazyModule(() => import("./TeamPassageDialog").then((m) => m.TeamPassageDialog));
 const LazyTeamGroupDialog = lazyModule(() => import("./TeamGroupDialog").then((m) => m.TeamGroupDialog));
 const LazyTeamLinkDialog = lazyModule(() => import("./TeamLinkDialog").then((m) => m.TeamLinkDialog));
@@ -719,6 +721,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     stops.push(startTeamPages());
     stops.push(startTeamGroups());
     stops.push(startTeamPassages());
+    stops.push(startTeamTakes());
     stops.push(startTeamSites());
     stops.push(startSiteSearches());
     // The shell's top band draws this view's bar (docs/design/browser-chrome-in-topbar.md): it says when, and sends its presses here.
@@ -2045,6 +2048,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       {teamLinkAsk.value && <LazyTeamLinkDialog />}
       {teamSiteAsk.value && <LazyTeamSiteDialog />}
       {teamPassageAsk.value && <LazyTeamPassageDialog />}
+      {teamTakeAsk.value && <LazyTeamTakeDialog />}
       {teamGroupAsk.value && <LazyTeamGroupDialog />}
       {(packetOpen || packetRevision) && <LazyPacketDialog key={packetRevision?.snapshotId ?? "new-packet"} revisionLink={packetRevision ?? undefined}
         excerptOf={(id) => readerExcerpt(id, 1200)} onClose={() => { setPacketOpen(false); incomingPacketRevision.value = null; }} />}
