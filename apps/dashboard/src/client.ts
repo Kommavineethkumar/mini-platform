@@ -25,11 +25,20 @@ export interface AppSummary { count: number | null; apps: { id: string; name: st
 export interface HostWidget { status: "loading" | "ok" | "stale" | "error" | "paused" | "off"; data: unknown; updatedAt?: number | null; reason?: string; error?: string }
 export interface OpenArgs { app: string; view?: string; params?: unknown; slot?: string }
 
+/** Schedule's day with titles. Only `readDay` reads it. */
+export const DAY_ACTION = "schedule.day.v1";
+
 export interface HostApi {
   widgets(): Promise<WidgetList>;
   actions(): Promise<ActionDef[]>;
   /** Run an action to draw a widget. A `none` action that needs a decision is reported, never waited for. */
   invokeRead(action: string, input: unknown): Promise<unknown>;
+  /**
+   * The person's days with the titles of their Only me events (Schedule's `schedule.day.v1`, which answers the Dashboard itself),
+   * for a card the Dashboard draws on its own; null when Schedule has no such action here. No tile may read it: a tile's action can
+   * be chosen by an assistant, and what tiles show is handed to other apps (startPublisher.ts), so the two reads around this refuse it.
+   */
+  readDay?(input: unknown): Promise<unknown>;
   /** Run an action because the person pressed a button: waits for approvals. */
   invokePerson(action: string, input: unknown): Promise<unknown>;
   /** What the host's widget runtime (AK19) knows of an app widget: runs it when due, applies its budgets, and says if it is stale, paused or off. */

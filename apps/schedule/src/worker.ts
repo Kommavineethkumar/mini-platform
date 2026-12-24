@@ -18,6 +18,7 @@ import { liveAhead, type LiveAhead } from "./liveAhead";
 import { nextScreen } from "./launcherScreen";
 import { openTimesFor, personKey, readPerson, type OpenTimes } from "./openTime";
 import { mayAskAbout, plannedFor, type PlannedEvents } from "./about";
+import { dayFor, mayReadDay, showsTitles, type DayList } from "./day";
 import { collabScopeKey, type LauncherAnswer } from "@mini/types";
 
 export type ScheduleActions = {
@@ -26,6 +27,7 @@ export type ScheduleActions = {
   "schedule.reminder.tick.v1": { input: Record<string, never> | undefined; output: { told: number } };
   "schedule.events.list.v1": { input: { from?: string; to?: string; limit?: number; person?: string } | undefined; output: ReturnType<typeof withText> };
   "schedule.blocks.list.v1": { input: { from?: string; to?: string } | undefined; output: BlockList };
+  "schedule.day.v1": { input: { from?: string; to?: string; limit?: number } | undefined; output: DayList };
   "schedule.live.upcoming.v1": { input: Record<string, never> | undefined; output: LiveAhead };
   "schedule.launcher.next.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
   "schedule.time.open.v1": { input: { minutes: number; from?: string; until?: string; days?: number; limit?: number }; output: OpenTimes };
@@ -154,6 +156,9 @@ async function readOthersBusy(ctx: WorkerCtx, keys: string[], events: Stored[], 
   const names = new Map(events.filter((s) => !s.private).flatMap((s) => [s.value.host, ...s.value.attendees]).map((p) => [p.id, p.name]));
   return readBusy(entries.filter((e) => !mine.has(e.by)), { own: null, me: null, names, now });
 }
+/** Why a read of the schedule failed. A locked Mini refuses it (`sealed_locked`): say so, so the person unlocks instead of retrying. */
+const readProblem = (e: unknown): string =>
+  (e as { detail?: { reason?: unknown } } | null)?.detail?.reason === "sealed_locked" ? "Mini is locked. Unlock it, then ask again." : "Could not read your schedule. Try again.";
 
 export default defineWorker<ScheduleActions>({
   async "schedule.widget.next.v1"(_input, ctx) {
@@ -185,9 +190,19 @@ export default defineWorker<ScheduleActions>({
       ]);
       return withText(replies || busy.length > 0 ? listEvents(events, input, now, { ...opts, replies, busy }) : list);
     } catch (e) {
-      // A locked Mini refuses the read (`sealed_locked`): say so, so the person unlocks instead of retrying. Nothing is shown from before the lock.
-      const locked = (e as { detail?: { reason?: unknown } } | null)?.detail?.reason === "sealed_locked";
-      return withText({ ...listEvents([], undefined, Date.now(), { includePrivate: false, incomplete: false }), problem: locked ? "Mini is locked. Unlock it, then ask again." : "Could not read your schedule. Try again." });
+      // Nothing is shown from before the lock.
+      return withText({ ...listEvents([], undefined, Date.now(), { includePrivate: false, incomplete: false }), problem: readProblem(e) });
+    }
+  },
+
+  // The day with its titles, for Mini's own screens on this device and nobody else (day.ts). Who asks is settled before anything is read.
+  async "schedule.day.v1"(input, ctx) {
+    if (!mayReadDay(ctx.actor, ctx.task)) throw Object.assign(new Error("Only Focus, Capital, Check-ins and the Dashboard can read this. Use schedule.events.list.v1."), { code: "forbidden" });
+    try {
+      const [{ events, capped }, me] = await Promise.all([readEvents(ctx), readMe(ctx).catch(() => [])]);
+      return dayFor(events, input, Date.now(), { titles: showsTitles(ctx.settings), incomplete: capped, me });
+    } catch (e) {
+      return { ...dayFor([], undefined, Date.now(), { titles: false, incomplete: false }), problem: readProblem(e) };
     }
   },
 

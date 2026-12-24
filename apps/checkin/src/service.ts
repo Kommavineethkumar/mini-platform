@@ -218,7 +218,13 @@ export async function gather(client: Client, c: Context, now = Date.now()): Prom
     // A team schedule holds everyone's events: only the ones this person hosts or is asked to are theirs to report.
     const person = shared ? await signedIn(client) : "";
     if (shared && !person) return null;
-    return meetingCandidates(await client.invoke("schedule.events.list.v1", { ...meetingDays(from, now), limit: 100, ...(person ? { person } : {}) }), { now, since: from, shared });
+    const days = { ...meetingDays(from, now), limit: 100 };
+    const list = () => client.invoke("schedule.events.list.v1", { ...days, ...(person ? { person } : {}) });
+    // The person's own workspace keeps its check-ins on this device, so there Schedule is asked for the day with the titles of
+    // Only me events. Others read a check-in in a project: those titles are never asked for. Only the view calls this, never the
+    // worker: another app may run the worker's actions, and Schedule would take that for Check-ins itself.
+    const out = shared ? await list() : await client.invoke("schedule.day.v1", days).catch(list);
+    return meetingCandidates(out, { now, since: from, shared });
   };
   // To-dos first, then the notes themselves; Notes counts as here when any of the three answers.
   const notes = async () => {

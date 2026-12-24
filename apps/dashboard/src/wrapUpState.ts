@@ -68,7 +68,9 @@ export class WrapUp {
       const about = { installed: true, ...(d.privacy ? { privacy: d.privacy } : {}) };
       try { return { ...about, out: await get() }; } catch (e) { return { ...about, error: asDashError(e).message }; }
     };
-    const day = dayAfter(now);
+    const day = dayAfter(now), tomorrow = { from: day, to: day };
+    let titled = false;
+    const events = async () => { const out = await store.readDay(tomorrow); titled = out !== null; return out ?? store.readOther("schedule.events.list.v1", tomorrow); };
     // A personal board has nobody to assign to; on a team's board only the person's own tasks are theirs to wrap up.
     const personal = !store.orgWorkspace() || !this.ws || this.ws.startsWith("local:");
     const [requests, runs, focus, board, schedule] = await Promise.all([
@@ -76,11 +78,12 @@ export class WrapUp {
       ask(AGENT_APP, undefined, () => store.cachedAgentRuns(RUNS_ASKED)),
       ask(FOCUS_APP, BRIEFING_SOURCES.focus.widget, () => store.readOther("focus.session.digest.v1", { days: 1 })),
       ask(TEAMBOARD_APP, BRIEFING_SOURCES.due.widget, () => store.readOther("teamboard.tasks.list.v1", { limit: TASKS_ASKED, ...(personal ? {} : { assignee: "me" }) })),
-      ask(SCHEDULE_APP, BRIEFING_SOURCES.meetings.widget, () => store.readOther("schedule.events.list.v1", { from: day, to: day })),
+      ask(SCHEDULE_APP, BRIEFING_SOURCES.meetings.widget, events),
     ]);
     let next: WidgetData | undefined;
     const widget = decl(SCHEDULE_APP, BRIEFING_SOURCES.meetings.widget);
-    if (widget && firstTomorrow(schedule.out, now)?.busy) next = (await store.readApp(widget, undefined).catch(() => undefined)) as WidgetData | undefined;
+    // The day names its events, or the person asked that it does not: only a Schedule without it needs its widget's word.
+    if (!titled && widget && firstTomorrow(schedule.out, now)?.busy) next = (await store.readApp(widget, undefined).catch(() => undefined)) as WidgetData | undefined;
     if (this.gone || seq !== this.seq) return;
     this.busy.value = false;
     this.input.value = { requests, runs, focus, board, schedule, ...(next ? { next } : {}) };

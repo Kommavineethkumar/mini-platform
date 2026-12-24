@@ -649,6 +649,74 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "schedule.day.v1",
+      "title": "My day, for Mini's own screens",
+      "description": "The person's events for a few days with their titles, for Focus, Capital, Check-ins and the Dashboard to show on this device. Refused to every other app, to assistants and to guests, which read schedule.events.list.v1 instead. Same days and limits as that action. Titles, times and kinds only: no notes, links or people.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "Optional. First day, YYYY-MM-DD, local. Default today."
+          },
+          "to": {
+            "type": "string",
+            "description": "Optional. Last day, YYYY-MM-DD, local, included. Default six days after from. At most 31 days from from."
+          },
+          "limit": {
+            "type": "number",
+            "description": "Optional. Most events to return. Default 40, at most 100."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {"type": "string"},
+                "start": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"},
+                "end": {"type": "string", "description": "local time, YYYY-MM-DDTHH:mm"},
+                "day": {"type": "string", "description": "YYYY-MM-DD"},
+                "kind": {"type": "string"},
+                "mine": {"type": "boolean", "description": "whether the person hosts it or was asked to it; left out when Schedule does not know"},
+                "private": {"type": "boolean", "description": "true for an Only me event, which must not be shown to anyone else"},
+                "busy": {"type": "boolean", "description": "true for an Only me event whose title is kept back"}
+              }
+            }
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "now": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "incomplete": {
+            "type": "boolean"
+          },
+          "problem": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "events",
+          "now",
+          "truncated"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "launcher": {
@@ -869,6 +937,13 @@
       "title": "Let Chat read my Only me events",
       "description": "Chat then sees the title, people, notes and link of events only you can see. The chat stays private: it is kept out of shared lists and Rooms. Off by default; Chat then sees only that you are busy.",
       "default": false
+    },
+    {
+      "key": "titlesInApps",
+      "type": "boolean",
+      "title": "Show my event titles in Focus, Capital, Check-ins and the Dashboard",
+      "description": "They stay on this device. When this is off, only the Up next widget and the Dashboard's Today card still name your Only me events.",
+      "default": true
     }
   ],
   "roles": [
