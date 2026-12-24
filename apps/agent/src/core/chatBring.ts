@@ -130,6 +130,11 @@ export function bringChat(
 
   const all: string[] = [];
   const turns: BroughtTurn[] = [];
+  // What was said before the chat came to Mini stands first, in the same two voices; the header says where it is from.
+  for (const t of conv.brought?.turns ?? []) {
+    all.push(t.who === "you" ? `You: ${t.text}` : `Mini: ${t.text}`);
+    turns.push({ who: t.who === "you" ? "you" : "mini", text: t.text });
+  }
   for (const item of conv.items ?? []) {
     if (item.kind === "user") {
       const said = String(item.text ?? "").trim();
@@ -143,7 +148,7 @@ export function bringChat(
 
   const title = cardLine(conv.title, 80);
   const day = Number.isFinite(conv.updatedAt) ? ` (${new Date(conv.updatedAt).toISOString().slice(0, 10)})` : "";
-  const header = `Earlier chat${title ? ` "${title}"` : ""}${day}`;
+  const header = `Earlier chat${title ? ` "${title}"` : ""}${day}${conv.brought && conv.brought.from !== "Mini" ? `, which began in ${conv.brought.from}` : ""}`;
   const length = header.length + 2 + all.join("\n\n").length;
 
   const recent = all.slice(-BRING_TURNS);

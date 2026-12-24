@@ -932,7 +932,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
             <>
               {agentsRun && runId && agentsRun.id !== runId && (
                 <div class="ag-agents-earlier" role="note">
-                  <span>Sub-agents of an earlier run.</span>
+                  <span>Helpers of an earlier run.</span>
                   {run ? <LinkButton onClick={() => c.set({ agentFocus: undefined })}>Show the latest run</LinkButton>
                     : <span>The latest run’s details aren’t available.</span>}
                 </div>
