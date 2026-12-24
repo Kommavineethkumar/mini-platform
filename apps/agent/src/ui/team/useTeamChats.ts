@@ -6,9 +6,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { readChatWithRuns } from "../../core/recall";
 import { fetchCopy, OFFLINE, ShareProblem } from "../../core/team/copy";
 import { type Device, type DeviceKv, deviceFor, type Mine } from "../../core/team/device";
-import { clearTips, type Desk, dropTip, follow, hush, type ListRoom, markUsed, type Parcel, shareChat, stopSharing, suggest, sweep, sweepDoing, sweepNext, sweepTips, tell, unfollow, updateChat } from "../../core/team/jobs";
+import { clearParts, clearTips, type Desk, dropTip, finishPart, follow, givePart, hush, type ListRoom, markUsed, type Parcel, shareChat, stopSharing, suggest, sweep, sweepDoing, sweepNext, sweepParts, sweepTips, takePart, tell, unfollow, updateChat } from "../../core/team/jobs";
 import { checkNext, NEXT_ROOM, startedFrom, trailOf } from "../../core/team/next";
 import { checkDoing, type DoingState, doingOf, NOW_ROOM } from "../../core/team/now";
+import { checkPart, type Part, partId, PARTS_ROOM, partsOf } from "../../core/team/parts";
 import { chatRows, checkChat, CHATS_ROOM, type Choices, choicesOf, copyRoom, mayStop, parseCopy, type Person, type SharedChat, type SharedCopy } from "../../core/team/shared";
 import { newFrom, readTo } from "../../core/team/since";
 import { checkTip, NO_TIPS, type Tip, type Tips, TIPS_ROOM, tipsOf } from "../../core/team/tips";
@@ -54,6 +55,14 @@ export interface TeamHost {
   /** Suggestions can be sent and answered now. */
   tipsLive: boolean;
   suggest: (chat: SharedChat, text: string) => Promise<void>;
+  /** Who does a line of a chat's checklist, by its words. */
+  part: (chat: SharedChat, text: string) => Part | undefined;
+  /** Parts can be taken and given back now. */
+  partsLive: boolean;
+  take: (chat: SharedChat, text: string) => Promise<void>;
+  give: (part: Part) => Promise<void>;
+  /** Tells the owner too, as a suggestion for their message box. */
+  finish: (part: Part, text: string, note: string) => Promise<void>;
   used: (tip: Tip) => Promise<void>;
   drop: (tip: Tip) => Promise<void>;
   send: (parcel: Parcel, replaces: SharedChat | undefined, signal: AbortSignal) => Promise<SharedChat | undefined>;
@@ -74,6 +83,9 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
   const nextRoom = useRoom(mini, scope && following ? NEXT_ROOM : null, scopeKey, checkNext).room;
   const nextLive = useCollabRoom(nextRoom);
   const trail = useMemo(() => trailOf(nextLive.entries, rows), [nextLive.entries, rows]);
+  const partRoom = useRoom(mini, scope && showing ? PARTS_ROOM : null, scopeKey, checkPart).room;
+  const partLive = useCollabRoom(partRoom);
+  const parts = useMemo(() => partsOf(partLive.entries, rows), [partLive.entries, rows]);
   // A word that is not said again goes stale by itself, so it is looked at again now and then.
   const [look, setLook] = useState(0);
   const doing = useMemo(() => doingOf(nowLive.entries, rows), [nowLive.entries, rows, look]);
@@ -122,6 +134,15 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     if (!nextReady || !device) return;
     void sweepNext(desk(visit.current.signal), nextRoom as unknown as ListRoom).catch(() => {});
   }, [nextRoom, device, nextReady]);
+
+  const partsReady = !!partRoom && partLive.status === "live" && state === "live" && !readOnly, partDesk = () => {
+    if (!partRoom) throw new ShareProblem(OFFLINE);
+    return partRoom as unknown as ListRoom;
+  };
+  useEffect(() => {
+    if (!partsReady || !device) return;
+    void sweepParts(desk(visit.current.signal), partDesk()).catch(() => {});
+  }, [partRoom, device, partsReady]);
 
   // A mark stays until the chat is read or the visit ends, while the device already knows these were seen.
   const [marks, setMarks] = useState<{ of: string | undefined; seen: Record<string, number> }>();
@@ -193,13 +214,19 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     },
     tips: (chat) => tips.get(chat.id) ?? NO_TIPS,
     tipsLive: tipsReady,
-    suggest: async (chat, text) => suggest(desk(visit.current.signal), tipDesk(), chat.id, text),
+    suggest: async (chat, text) => { await suggest(desk(visit.current.signal), tipDesk(), chat.id, text); },
+    part: (chat, text) => parts.get(partId(chat.id, text)),
+    partsLive: partsReady,
+    take: async (chat, text) => takePart(desk(visit.current.signal), partDesk(), chat.id, text),
+    give: async (part) => givePart(desk(visit.current.signal), partDesk(), part),
+    finish: async (part, text, note) => finishPart(desk(visit.current.signal), partDesk(), tipDesk(), part, text, note),
     used: async (tip) => markUsed(desk(visit.current.signal), tipDesk(), tip),
     drop: async (tip) => dropTip(desk(visit.current.signal), tipDesk(), tip),
     stop: async (chat) => {
       await stopSharing(desk(visit.current.signal), chat);
       if (tipsReady) await clearTips(tipDesk(), chat.id);
       if (nowReady) await hush(nowRoom as unknown as ListRoom, [chat.id]).catch(() => {});
+      if (partsReady) await clearParts(partDesk(), chat.id);
       if (nextReady) await unfollow(nextRoom as unknown as ListRoom, [chat.id]).catch(() => {});
     },
     prepare: async (chatId) => {

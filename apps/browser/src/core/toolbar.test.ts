@@ -322,6 +322,12 @@ describe("toolbarMenu", () => {
   });
 });
 
+it("offers a page's files only where the page can be saved from", () => {
+  expect(toolbarMenu({ ...base, files: true }).find((m) => m.id === "menu:files")).toEqual({ id: "menu:files", label: "Save files from this page…", icon: "download" });
+  expect(toolbarMenu(base).some((m) => m.id === "menu:files")).toBe(false);
+  expect(toolbarMenu({ ...base, files: true, web: false }).some((m) => m.id === "menu:files")).toBe(false);
+});
+
 describe("suggestionRows", () => {
   it("keeps what the field shows and adds what Tab completes to", () => {
     const rows: Suggestion[] = [{ kind: "history", title: "GitHub", url: "https://github.com/", label: "History", sub: "github.com", score: 50, top: true }];
