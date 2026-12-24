@@ -2654,7 +2654,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "projects",
     name: "Projects",
-    sentence: "Group pages, notes, chats and anything else you have open into projects, and turn the sidebar into the one you are working on. A project only points at things: nothing moves, one thing can be in several projects, and deleting a project deletes nothing in it. Private tabs never go in. What you group stays on this device: your team sees only a thing you press Share on, and by itself the Agent, with the AI model you chose, sees only names.",
+    sentence: "Group pages, notes, chats and anything else you have open into projects, and turn the sidebar into the one you are working on. A project only points at things: nothing moves, one thing can be in several projects, and deleting a project deletes nothing in it. Private tabs never go in. What you group stays on this device: your team sees only a thing you press Share on, and by itself the Agent, with the AI model you chose, sees only names. A chat in one project may ask another once you allow those two.",
     where: "Sidebar: Projects, above the list",
     switch: { kind: "core", key: "labs.projects" },
     place: "sidebar",
