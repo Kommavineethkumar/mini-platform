@@ -106,7 +106,7 @@ export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStarter,
           )}
         </>
       )}
-      {shared.together && <TogetherList together={shared.together} onKeep={onKeep} />}
+      {shared.together && <TogetherList together={shared.together} today={today} onKeep={onKeep} />}
       {(starting || habits.length === 0) && <Starters taken={[...habits, ...stopped]} first={habits.length === 0} onAdd={onStarter} />}
     </>
   );

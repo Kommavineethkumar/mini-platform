@@ -44,8 +44,8 @@ function dueGroup(date) {
   const n = daysTo(date);
   return n < 0 ? "Late" : n === 0 ? "Today" : n <= 7 ? "Next 7 days" : "Later";
 }
-/** One line of the widget. The date is written out, so it stays right while the app is closed. */
-const glance = (title, subtitle, date) => ({ title, ...(subtitle ? { subtitle } : {}), ...(date ? { badge: dateWords(date), ...(daysTo(date) < 0 ? { tint: "warn" } : {}) } : {}) });
+/** One line of the widget, which opens its record. The date is written out, so it stays right while the app is closed. */
+const glance = (title, subtitle, date, table, record) => ({ title, table, record, ...(subtitle ? { subtitle } : {}), ...(date ? { badge: dateWords(date), ...(daysTo(date) < 0 ? { tint: "warn" } : {}) } : {}) });
 const byDate = (field) => (a, b) => (a[field] || "9999").localeCompare(b[field] || "9999");
 const newestFirst = (field) => (a, b) => (b[field] || "").localeCompare(a[field] || "") || b.createdAt - a.createdAt;
 const byName = (field) => (a, b) => a[field].localeCompare(b[field]);
@@ -118,15 +118,15 @@ function row(table, r, from) {
   if (side.length) li.append(make("span", "ends", ...side));
   return li;
 }
-/** Rows under headings, or plain rows when `group` is not given. */
-function list(table, records, { group, from } = {}) {
+/** Rows under headings, or plain rows when `group` is not given. `all`: what the headings count, when only a part is drawn. */
+function list(table, records, { group, from, all = records } = {}) {
   const parts = new Map();
   for (const r of records) {
     const name = group ? group(r) : "";
     parts.set(name, [...(parts.get(name) || []), r]);
   }
   return [...parts].map(([name, some]) => make("section", "part",
-    name ? make("h2", name === "Late" ? "part-name hot" : "part-name", name, make("span", "sub", String(some.length))) : null,
+    name ? make("h2", name === "Late" ? "part-name hot" : "part-name", name, make("span", "sub", String(all.filter((r) => group(r) === name).length))) : null,
     make("ul", "list", ...some.map((r) => row(table, r, from)))));
 }
 
@@ -136,8 +136,9 @@ let view = VIEWS[load("view", "")] ? load("view", "") : Object.keys(VIEWS)[0];
 let page = null;
 const DRAW = { list: drawList/*#board*/, board: drawBoard/*#end*//*#month*/, month: drawMonth/*#end*//*#summary*/, summary: drawSummary/*#end*/ };
 
-/** What is typed and picked above a list, by view. */
+/** What is typed and picked above a list, by view, and how many rows it shows. */
 const asked = {};
+const PART = 100;
 function drawList(name, v) {
   const now = (asked[name] ||= { text: "", picks: {} });
   let all = rows(v.table).filter((r) => !v.keep || v.keep(r));
@@ -172,7 +173,9 @@ function drawList(name, v) {
     .sort(v.sort);
   const box = $(`${name}-list`);
   box.hidden = found.length === 0;
-  box.replaceChildren(...list(v.table, found, { group: v.group }));
+  // A long list is drawn a part at a time: it is drawn again at every change.
+  const left = found.length - (now.most ||= PART);
+  box.replaceChildren(...list(v.table, found.slice(0, now.most), { group: v.group, all: found }), ...(left > 0 ? [button(`Show ${Math.min(left, PART)} more of ${left}`, "", () => { now.most += PART; draw(); })] : []));
   $(`${name}-empty`).hidden = all.length > 0;
   $(`${name}-none`).hidden = all.length === 0 || found.length > 0;
 //#sweep
@@ -247,6 +250,8 @@ function openRecord(table, id) {
   scrollTo(0, 0);
   $("back").focus({ preventScroll: true });
 }
+/** Pressed in Mini's search. While a form is open here, Mini shows the record itself. */
+mini.onOpen((r, table) => ($("editor").open ? false : openRecord(table, r.id)));
 function drawRecord() {
   const { table, id } = page;
   const r = TABLES[table].get(id);

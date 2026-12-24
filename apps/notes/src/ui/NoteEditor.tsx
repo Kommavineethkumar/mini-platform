@@ -64,6 +64,7 @@ import { EditorMore, StartFromMenu, focusMore } from "./EditorMenus";
 import type { NoteFiles } from "./NoteFiles";
 import { FirstNote } from "./FirstNote";
 import { KindMenu } from "./KindMenu";
+import { CameFrom } from "./CameFrom";
 import { OnTasks } from "./OnTasks";
 import { RunBlock } from "../runs/RunBlock";
 import { useRecipeThis } from "../runs/recipeThis";
@@ -401,7 +402,8 @@ export function NoteEditor({
             {save === "unsaved" && <>Unsaved changes</>}
             {save === "stored" && <>Stored text matches your draft</>}
             {!previewing && save === "idle" && current && <span class="edited">Edited {agoLow(current.updatedAt)}</span>}
-            {!previewing && <OnTasks noteId={onAddToTask && sel.kind === "note" ? sel.id : null} />}
+            {!previewing && !room && !team && sel.kind === "note" && <CameFrom noteId={sel.id} />}
+            {!previewing && <OnTasks noteId={onAddToTask && sel.kind === "note" ? sel.id : null} draft={draft} tick={writable && !locked && !readOnly && !conflict ? async (t, done) => (await flush() ? tickTodo(t, done) : "What you typed could not be saved first, so nothing was ticked.") : undefined} />}
             <span style={{ flex: 1 }} />
             {folds.count > 0 && <button type="button" class="btn sm ghost" onClick={() => { folds.openAll(); previewRef.current?.focus({ preventScroll: true }); }}>{folds.count === 1 ? "1 folded part" : `${folds.count} folded parts`}: unfold all</button>}
             {agentsOnlyRead(current) && <span class="agents-read" title="Agents can only read. Only you can change this note. Change this under More."><Icon name="lock" size={11} /><span class="agents-words">Agents can only read</span></span>}

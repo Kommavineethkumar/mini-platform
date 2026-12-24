@@ -3,6 +3,8 @@
 import { encodeMentions, noteLine, segments, NO_WORDS, type Names, type Person } from "@mini/sdk/conversations";
 import type { Address, ChatMessage, Message } from "@mini/types";
 import type { Decision } from "@mini/types/discussionIndex";
+import { SHARED_TITLE_MAX, parseSharedItem } from "@mini/types/sharedItem";
+import { answerIn, decidedLine, parseQuestion } from "./itemQuestionLogic";
 
 export { HANDOVER_SUBJECT, NO_WORDS, handoverBody, viaWords } from "@mini/sdk/conversations";
 
@@ -44,6 +46,12 @@ export function taskNotes(m: Said, nameOf: (address: string) => string, o: { tit
   return [o.where, words === o.title ? "" : all.length > NOTES_MAX ? `${all.slice(0, NOTES_MAX).join("")}…` : words, o.link ?? ""].filter(Boolean).join("\n\n");
 }
 
+/** A decision's line: the message's own words. Of a question, which of its answers it was comes from whoever marked it. */
+function decidedWords(d: Decision, m: Message, nameOf: (address: string) => string): string {
+  const q = parseQuestion(m), answer = q && answerIn(q, d.text);
+  return q && answer !== null ? decidedLine(m, q, answer, nameOf) : lineOf(m, nameOf) || NO_WORDS;
+}
+
 /**
  * A decision as it may be shown. `message`: here is the message, and the line is its own words. `noted`: it could not be read, so the
  * line is only what whoever marked it left. One whose message is not in the discussion is no decision and is left out.
@@ -57,7 +65,7 @@ export function shownDecisions(decided: readonly Decision[], messages: readonly 
     const m = messages.find((x) => x.id === d.id) ?? looked[d.id];
     if (m === undefined) look.push(d);
     else if (m === "unread") shown.push({ d, line: d.text, from: "noted" });
-    else if (m) shown.push({ d, line: lineOf(m, nameOf) || NO_WORDS, from: "message" });
+    else if (m) shown.push({ d, line: decidedWords(d, m, nameOf), from: "message" });
   }
   return { shown, look };
 }
