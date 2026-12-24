@@ -201,10 +201,16 @@ try {
 
   await check("off again, the group stays and offers no way back", async () => {
     await lab(false);
-    await heading("Trip plan").click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Ungroup" }).waitFor();
-    assert.equal(await page.getByRole("menuitem", { name: /^Back to/ }).count(), 0);
-    await page.keyboard.press("Escape");
+    // The Browser hears of the switch a moment after it is saved, and the sidebar after that.
+    let left = 1;
+    for (let i = 0; left && i < 20; i++) {
+      await heading("Trip plan").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Ungroup" }).waitFor();
+      left = await page.getByRole("menuitem", { name: /^Back to/ }).count();
+      await page.keyboard.press("Escape");
+      if (left) await page.waitForTimeout(250);
+    }
+    assert.equal(left, 0);
   });
 } finally { await t.close().catch(() => {}); site.close(); }
 // The Browser's start page asks the Dashboard for its widgets, which is not installed here.
