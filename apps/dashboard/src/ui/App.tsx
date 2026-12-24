@@ -11,6 +11,7 @@ import { WrittenForYou } from "./WrittenForYou";
 import { SendChecks } from "./SendChecks";
 import { ConfirmTile } from "./ActionTile";
 import { PinAsk } from "./PinAsk";
+import { KeepAdded, NoneHere, useProjectTiles } from "./ProjectTiles";
 import { PulseStrip, useSetupAndPulse } from "./Setup";
 import { FirstCard } from "./FirstCard";
 import { useLazy } from "./lazy";
@@ -105,6 +106,7 @@ function ToastLine({ store }: { store: Store }) {
   return (
     <div class="toast-pos" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)} onFocusIn={() => setHeld(true)} onFocusOut={() => setHeld(false)}>
       <Toast text={store.toastText.value} icon={store.toastIcon.value} {...(own ? { action: "Undo", onAction: own } : offer ? { action: offer === "undo" ? "Undo" : "Redo", onAction: act } : {})} />
+      <KeepAdded store={store} />
     </div>
   );
 }
@@ -206,6 +208,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
     return () => { window.removeEventListener("keydown", k); window.removeEventListener("keydown", ed); window.removeEventListener("keydown", un); };
   }, [store]);
   useSetupAndPulse(store);
+  useProjectTiles(store);
   // While the first-run checklist shows, the suggestion shelves wait behind one quiet button: one block at a time.
   const [showShelves, setShowShelves] = useState(false);
   const setupOn = !!(store.setup.value && !store.setup.value.dismissed);
@@ -276,6 +279,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
                 action={store.fixed.value ? undefined : { label: "Add widget", icon: "plus", onClick: () => { store.editing.value = true; catalogOpen.value = true; } }}
                 secondary={store.fixed.value ? undefined : { label: "Use the default dashboard", onClick: () => store.resetToDefault() }} />
             ) : <Grid />}
+          {doc && <NoneHere store={store} />}
           {partsOn && partsMod && <partsMod.DayPartsLine store={store} />}
           {doc && !store.editing.value && <SendChecks />}
         </div>

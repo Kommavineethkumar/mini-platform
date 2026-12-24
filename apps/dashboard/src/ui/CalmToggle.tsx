@@ -74,7 +74,7 @@ export function watchCalm(store: Store, ws: string, record: CalmRecord, draw: (o
     base = fromToday(base, t);
     const next = new Map<string, string>(), sure = new Map<string, string>();
     let loading = false;
-    const aside = store.dayParts.aside.value; // kept for another part of the day (Labs): not on screen, so not part of this look
+    const aside = store.aside.value; // kept for another part of the day or a project: not on screen, so not part of this look
     for (const inst of doc.items) {
       if (aside.has(inst.id)) continue;
       const st = store.state(inst.id).value, before = tiles.get(inst.id);

@@ -86,6 +86,9 @@ product tour (`state/welcomeTour.ts`), which shows Mini itself.
   Whoever made the place is not welcomed to it, nor is somebody alone in it.
 * **How long.** Until "Got it", or three days from when it first showed. The page's other suggestions wait while it is up.
 * **What a teammate left** for them (see "Someone joined" below) comes first.
+* **A guest or a viewer** is told on the same card what they can do here: open and read everything that is shared, but not change it,
+  and for a guest that they cannot write messages either. "Ask for access…" is next to it ("Who can see this" in
+  [collaboration-framework.md](collaboration-framework.md)). No task is offered to take, since the Portal would refuse it.
 * **It only reads.** Nothing is written for the team, so nobody can see who has or has not looked. It is held back while Mini is
   locked or the person is presenting. A read that fails shows nothing, and it is tried again when Home next comes up.
 
@@ -114,6 +117,20 @@ with three things, all optional: a first task, a time to say hello, and a few wo
   when the next hello is left. Nobody is told whether the new person has looked.
 
 The rules are in `state/firstDay.ts` and `state/firstDayTimes.ts` (pure), what is read and written in `state/firstDayStore.ts`.
+
+## A week later
+
+A week after a teammate got somebody started, Home says so to that teammate, and to nobody else (`frame/WeekInCard.tsx`): "You got Ben
+started in Atlas a week ago". It stays for a week, until "Got it", or until they leave Ben something new.
+
+* **It says what everybody in the place can read already:** whether the first task is finished or open, how many of the first steps are
+  ticked, and how many other open tasks are theirs. When no step is ticked it says nothing about steps, because ticking them is up to
+  the person. Ben is not told that somebody looks, and nothing is counted or kept.
+* **"Choose what comes next…"** opens the dialog from "Someone joined" with the words for a second time: another task, 30 minutes
+  together, a few words. What is left there is news on Ben's Home as the first one was.
+* A day that was got ready before the person came does not start the week, because nobody knows when they came. The hello after it does.
+
+The rules are in `state/weekIn.ts` (pure), what is read in `state/weekInStore.ts`.
 
 ## Someone is coming
 

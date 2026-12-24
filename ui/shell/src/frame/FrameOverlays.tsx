@@ -21,12 +21,14 @@ import { missingSheet } from "../state/stepsMissingStore";
 import { handSheet } from "../state/handWorkStore";
 import { teamSheet, wireAbout } from "../state/aboutStore";
 import { wireWords, wordsSheet } from "../state/teamWordsStore";
+import { seeSheet } from "../state/whoCanSeeStore";
 import { askSheet, wireAsk } from "../state/whoToAskStore";
 import { shapeSheet, starterSheet, storySheet } from "../state/starters";
 import { activitySheet, wireActivity } from "../state/teamActivity";
 import { shelfSheet, wireShelf } from "../state/teamShelf";
 import { wireAlone } from "../state/teamSize";
 import { wireStatus } from "../state/teamStatus";
+import { wireZone } from "../state/teamZone";
 import { wireTitles } from "../state/titleFollow";
 import { whenIdle } from "../state/idle";
 import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, QuickStyleMount, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
@@ -58,6 +60,7 @@ import { PastedHandMount } from "./PastedHand"; // Copy as call: where a pasted 
 import { PastedPerformMount } from "./PastedPerform"; // Copy as call: the hand that performs a pasted line on its button (labs.copycall)
 import { ContactPickMount } from "./ContactPick";
 import { AcrossPickMount } from "./sidebar/AcrossMenu"; // Move tabs to another workspace (labs.pagesacross)
+import { itemPick, wireItemPick } from "./itemPickFrames";
 import { ProjectPickMount } from "./sidebar/ProjectPanels"; // Projects (labs.projects)
 import { EnvironmentSheetMount } from "./sidebar/ProjectEnvironment";
 import { ProjectAsksMount } from "./sidebar/ProjectAsks";
@@ -97,12 +100,14 @@ const MenubarCustomize = lazyComponent(() => import("./MenubarCustomize").then((
 const SwitchSheet = lazyComponent(() => import("./voice/SwitchSheet").then((m) => m.SwitchSheet));
 // Until its code is here, a field takes the keyboard, so what is typed right after Ctrl+K is kept (palette/early.tsx).
 const Palette = lazyComponent(() => import("./Palette").then((m) => m.Palette), PaletteEarly);
+const ItemPick = lazyComponent(() => import("./ItemPick").then((m) => m.ItemPick));
 const ItemDiscussion = lazyComponent(() => import("./ItemDiscussion").then((m) => m.ItemDiscussion));
 const FirstDayDialog = lazyComponent(() => import("./FirstDayDialog").then((m) => m.FirstDayDialog));
 const HandWorkDialog = lazyComponent(() => import("./HandWorkDialog").then((m) => m.HandWorkDialog));
 const MeetTeamDialog = lazyComponent(() => import("./MeetTeamDialog").then((m) => m.MeetTeamDialog));
 const TeamWordsDialog = lazyComponent(() => import("./TeamWordsDialog").then((m) => m.TeamWordsDialog));
 const WhoToAskDialog = lazyComponent(() => import("./WhoToAskDialog").then((m) => m.WhoToAskDialog));
+const WhoCanSeeDialog = lazyComponent(() => import("./WhoCanSeeDialog").then((m) => m.WhoCanSeeDialog));
 const MissingStepDialog = lazyComponent(() => import("./MissingStepDialog").then((m) => m.MissingStepDialog));
 const FirstStepsDialog = lazyComponent(() => import("./FirstStepsDialog").then((m) => m.FirstStepsDialog));
 const ComingDialog = lazyComponent(() => import("./ComingDialog").then((m) => m.ComingDialog));
@@ -126,9 +131,16 @@ function DiscussionMount() {
   return discussionSheet.value ? <ItemDiscussion /> : null;
 }
 
-/** The team shelf, in any window. What is on it is read once the window is quiet, and so is what teammates say of themselves. */
+/** Choosing one of the team's items for the app that asked, in any window that shows apps. */
+function ItemPickMount() {
+  useEffect(wireItemPick, []);
+  const at = itemPick.value;
+  return at && <ItemPick key={`${at.ctx.itemId} ${at.id}`} at={at} />;
+}
+
+/** The team shelf, in any window. What is on it is read once the window is quiet, and so is what teammates say of themselves and what time it is for them. */
 function ShelfMount() {
-  useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); wireAsk(); wireWords(); wireAbout(); wireAlone(); }), []);
+  useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); wireAsk(); wireWords(); wireAbout(); wireAlone(); wireZone(); }), []);
   useEffect(() => wireCover(), []);
   return shelfSheet.value ? <TeamShelf /> : null;
 }
@@ -174,6 +186,7 @@ export function Overlays() {
       {stepsSheet.value && <FirstStepsDialog />}
       {missingSheet.value && <MissingStepDialog />}
       {askSheet.value && <WhoToAskDialog />}
+      {seeSheet.value && <WhoCanSeeDialog />}
       {teamSheet.value && <MeetTeamDialog />}
       {wordsSheet.value && <TeamWordsDialog />}
       {handSheet.value && <HandWorkDialog />}
@@ -195,6 +208,7 @@ export function Overlays() {
       <ProjectPickMount />
       <ContactPickMount />
       <AcrossPickMount />
+      <ItemPickMount />
       <EnvironmentSheetMount />
       <ProjectShareMount />
       <ProjectAsksMount />

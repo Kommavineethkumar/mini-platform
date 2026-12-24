@@ -6,11 +6,12 @@ import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { balancesScreen, balancesWidget, entryOut, type EntryOut, explain, type ExplainOut, findScreen, type GroupFull, type GroupOut, groupOut, type GroupRow, groupRow, inOrder, sayIn, summary, toCsv } from "./answers";
 import { changedFields, type CostFields, costFrom, fieldsOf, paymentFrom, type PaymentFields, personIn, type Problem } from "./costs";
 import { guessCurrency, isCurrency } from "./currencies";
-import { dayInWords, dayOf, isDay } from "./days";
+import { dayCount, dayInWords, dayOf, isDay, monthOf } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
 import { type Cost, type Entry, forMe, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, QUESTION_MAX, type Person, sumsOf, tally } from "./group";
 import { costDates } from "./forSchedule";
 import { plainMoney, readAmount, toDecimal } from "./money";
+import { mineIn, type MineOut, whyNot } from "./mine";
 import { comingUp, nextOf } from "./monthly";
 import { owed, type OwedOut } from "./owed";
 import { follow, putThere, type SpendingState, stateOf, takeAway, takeOut } from "./spending";
@@ -29,6 +30,7 @@ export type Actions = FileActions & {
   "sharedcosts.groups.list.v1": { input: { archived?: boolean }; output: { groups: GroupRow[]; archived: number; currency: string; myName: string | null } };
   "sharedcosts.balances.v1": { input: InGroup; output: GroupOut };
   "sharedcosts.owed.v1": { input: Record<string, never>; output: OwedOut };
+  "sharedcosts.mine.v1": { input: { from: string; to: string }; output: MineOut };
   "sharedcosts.costs.list.v1": { input: InGroup & { limit?: number }; output: GroupFull };
   "sharedcosts.explain.v1": { input: InGroup & { person?: string }; output: ExplainOut };
   "sharedcosts.summary.v1": { input: InGroup & { costs?: boolean; myName?: string }; output: { text: string } };
@@ -61,6 +63,8 @@ export type Actions = FileActions & {
 
 const APP = "dev.mini.sharedcosts";
 const LIST_USUAL = 50;
+/** The most days of one\'s own costs asked for at once. */
+const MINE_DAYS = 400;
 const SCREEN_GROUPS = 20;
 
 const today = (): string => dayOf(new Date());
@@ -180,6 +184,20 @@ export default defineWorker<Actions>({
     const groups: GroupOut[] = [];
     for (const g of inOrder((await listGroups(ctx)).filter((g) => !g.archived && g.sums.payments > 0))) { const d = await open(ctx, g.id); groups.push(groupOut(d.group, d.entries)); }
     return owed(groups);
+  },
+
+  async "sharedcosts.mine.v1"(input, ctx) {
+    const { from, to } = input ?? {};
+    if (!isDay(from) || !isDay(to)) throw refuse("from and to are days written like 2026-12-03.");
+    if (from > to || dayCount(to) - dayCount(from) > MINE_DAYS) throw refuse(from > to ? "from is after to." : `Ask for at most ${MINE_DAYS} days at once.`);
+    const all: { group: Group; entries: readonly Entry[] }[] = [], leftOut: MineOut["leftOut"] = [];
+    // An archived group's costs were paid all the same.
+    for (const g of await listGroups(ctx)) {
+      const why = whyNot(g);
+      if (why) { if (!g.archived) leftOut.push({ group: g.name, why }); }
+      else if (g.months.some((m) => m >= monthOf(from) && m <= monthOf(to))) { const d = await open(ctx, g.id); all.push({ group: d.group, entries: d.entries }); }
+    }
+    return mineIn(all, leftOut, from, to);
   },
 
   async "sharedcosts.costs.list.v1"(input, ctx) {

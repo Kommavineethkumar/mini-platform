@@ -1,5 +1,5 @@
 // Bringing in a list of things: choose the file, see what would be added and what is left out and why, then one button.
-import { BringFiles, BringPreview, type BroughtFile, LastImport, refusalWords } from "@mini/bring";
+import { BringFiles, BringPreview, type BroughtFile, LastImport, refusalWords, useGiven } from "@mini/bring";
 import { BusyButton, Button, Dialog, Disclosure, ErrorNote, Segmented, Select } from "@mini/kit";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { belongings, explain } from "./api";
@@ -18,7 +18,7 @@ const things = (n: number): string => `${n} ${n === 1 ? "thing" : "things"}`;
 const photosWord = (n: number): string => `${n} ${n === 1 ? "photo" : "photos"}`;
 type Last = Actions["belongings.import.last.v1"]["output"]["last"];
 
-export function ImportDialog({ rows, today, currency, onSay, reload, onClose }: { rows: ThingRow[]; today: string; currency: string; onSay: (text: string, undo?: Undo) => void; reload: () => Promise<void>; onClose: () => void }) {
+export function ImportDialog({ rows, brought, today, currency, onSay, reload, onClose }: { rows: ThingRow[]; /** Files chosen already, in Mini's "Bring something in". */ brought?: BroughtFile[] | undefined; today: string; currency: string; onSay: (text: string, undo?: Undo) => void; reload: () => Promise<void>; onClose: () => void }) {
   const [file, setFile] = useState<(OpenedList & { name: string }) | null>(null);
   const [chosen, setChosen] = useState<Places>({}), [dayFirst, setDayFirst] = useState<boolean | undefined>();
   const [last, setLast] = useState<Last>(null), [error, setError] = useState(""), [busy, setBusy] = useState("");
@@ -39,6 +39,8 @@ export function ImportDialog({ rows, today, currency, onSay, reload, onClose }: 
     setError(""); setFile(null); setChosen({}); setDayFirst(undefined);
     try { setFile({ ...await openListFile(picked), name: picked.file.name }); } catch (e) { setError(refusalWords(e)); }
   }
+
+  useGiven(brought, (given) => { if (!busy) void choose(given); });
 
   async function run(): Promise<void> {
     if (!file || busy) return;
