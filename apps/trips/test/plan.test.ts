@@ -23,6 +23,13 @@ describe("the plan", () => {
     expect(moved.outside).toHaveLength(7);
     expect(layOut({}, { plan, bookings: [] }, "2027-05-15")).toMatchObject({ days: [], outside: { length: 4 }, ideas: { length: 1 } });
   });
+  it("has the ideas that most of a team want first, and says who until they are on a day", () => {
+    const ASHA = { id: "u1", name: "Asha" }, BEN = { id: "u2", name: "Ben" };
+    const ideas: PlanItem[] = [{ id: "1", text: "Museum" }, { id: "2", text: "Fado", wants: [ASHA] }, { id: "3", text: "Beach", wants: [ASHA, BEN] }, { id: "4", text: "Castle", wants: [BEN] }, { id: "5", text: "Tram", day: "2027-05-14", wants: [BEN] }];
+    const l = layOut(TRIP, { plan: ideas, bookings: [] }, "2027-05-15", "u1");
+    expect(l.ideas).toEqual([{ kind: "item", id: "3", text: "Beach", iWant: true, wants: ["Ben"] }, { kind: "item", id: "2", text: "Fado", iWant: true }, { kind: "item", id: "4", text: "Castle", wants: ["Ben"] }, { kind: "item", id: "1", text: "Museum" }]);
+    expect(l.days[0]?.entries).toEqual([{ kind: "item", id: "5", text: "Tram", day: "2027-05-14" }]);
+  });
   it("knows what comes next at any time of the day", () => {
     const next = (today: string, now: string) => nextEntries(layOut(TRIP, { plan, bookings: [hotel, flight] }, today), today, now)[0]?.text;
     expect(next("2027-05-01", "12:00")).toBe("Flight to Pisa");
