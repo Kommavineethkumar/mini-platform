@@ -40,6 +40,7 @@ import { addedText, broughtCards, broughtText, lastMarkOf, markTaken } from "./l
 import { HoldMoveSaid, useHoldMove, useHoldMoveLab } from "./HoldCarry";
 import { useLaneLife, useLaneLifeLab } from "./LaneLifeWatch";
 import { ThumbDock, useThumbReachLab } from "./ThumbDock";
+import { NEXT_FAILED, OPEN_NEXT, START_NEXT } from "./nextSession";
 import { NoticeSlot, RENAMED, RENAME_PASSED, RENAME_UNDO_FAILED, UndoNotice, useUndo } from "./undo";
 import { arranged, byPlace, gapAt, NO_PLACES, placeAt, placesAt, placeKey, placesOf, type Places } from "./places";
 import { cardsText, NO_PICKS, pickedCards, pickedSaid, pickedStay, pickedText, pickLane, pickRange, togglePick, type Picks } from "./picked";
@@ -1388,11 +1389,17 @@ function SessionTime({ starts, ends }: { starts: number; ends: number }) {
 }
 
 // Memo: it follows the live session on its own, so a vote or a lane change on the board does not draw it again.
-const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, readonly = false }: { live: LiveSession; opening: Opening; onPeople: () => void; onStart: () => Promise<unknown> | void; readonly?: boolean }) {
+const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, readonly = false, next, onNext }: { live: LiveSession; opening: Opening; onPeople: () => void; onStart: () => Promise<unknown> | void; readonly?: boolean; next?: "start" | "open"; onNext?: () => Promise<unknown> }) {
   const snap = useLiveSession(live);
   // While a start is in flight the button says "Starting…" with the kit spinner and takes no second press. The two
   // labels share one slot (the unseen one is ::after), so the button keeps its width, and the new one fades in.
   const [starting, setStarting] = useState(false);
+  const [going, setGoing] = useState(false);
+  const goNext = () => {
+    if (going || !onNext) return;
+    setGoing(true);
+    void onNext().finally(() => setGoing(false));
+  };
   const swapped = useRef(false);
   // The start section eases in when a running session ends here, not when the page opens on an ended one.
   const lastPhase = useRef<string | null>(null);
@@ -1426,6 +1433,8 @@ const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, 
                 : "Starting adds a timer, raised hands and reactions."}
             </span>
           </div>
+          {/* A team that meets again goes on from here: the same session again is for one that ended too soon. */}
+          {snap.phase === "ended" && next && onNext && <Button disabled={going || starting} busy={going} onClick={goNext}>{next === "open" ? OPEN_NEXT : START_NEXT}</Button>}
           {snap.canStart && (() => {
             const idleLabel = snap.phase === "ended" ? "Start again" : "Start session";
             const label = starting ? "Starting…" : idleLabel;
@@ -2109,6 +2118,11 @@ interface SessionProps {
   unsaved?: Map<string, CardDraft>;
   /** The sessions listed here, to carry on from the last one of this kind (lastTime.ts). */
   sessions?: readonly { id: string; value: SessionInfo }[];
+  /** Said once as the session opens. */
+  note?: string;
+  /** Once it has ended, the way on to the session after it (nextSession.ts): one to start, or one that is listed to open. */
+  next?: "start" | "open";
+  onNext?: () => Promise<void>;
 }
 const NO_SESSIONS: NonNullable<SessionProps["sessions"]> = [];
 
@@ -2127,7 +2141,7 @@ function untouched(r: Room<Item>, made: readonly { id: string; card: Card }[], m
   return { ops, ids, kept };
 }
 
-export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail, unsent, unsaved, sessions = NO_SESSIONS }: SessionProps) {
+export function Session({ opening, onBack, rename, enter = false, origin, onSeeded, trail, unsent, unsaved, sessions = NO_SESSIONS, note, next, onNext }: SessionProps) {
   const { room: openRoom, error } = useRoom<Item>(roomOf(opening.session), validItem);
   // The board follows who is here, not where every pointer is: with a crowd, pointer moves would redraw it all the time.
   // The live session and the play layer take `signalRoom`, which also hands on hands, reactions, waves and notes.
@@ -2166,7 +2180,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     list.focus({ preventScroll: true });
   }, [peopleAsked]);
   const [menu, setMenu] = useState<MenuAt | null>(null);
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(() => (note ? { text: note, tone: "ok" } : null));
   // Doorway (Labs): Creative's own `labsDoorway` setting, followed live; off, people come and go as before.
   const [doorway, setDoorway] = useState(() => { try { return doorwayLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   // Pour (Labs): Creative's own `labsPour` setting; on, the hovering Add menu sits at the top of the board (SessionPour.tsx).
@@ -3626,6 +3640,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
 
   const start = useCallback(() => host(ctxRef.current.live?.start({ title: opening.title, kind: opening.kind }), START_FAILED), [host, opening.title, opening.kind]);
 
+  const nextNow = useRef(onNext);
+  nextNow.current = onNext;
+  const startNext = useCallback(() => (nextNow.current?.() ?? Promise.resolve()).catch(failed(NEXT_FAILED)), [failed]);
+
   // The voting rules are one entry of the room, written whole: the last person to set them wins.
   const setRules = useCallback((next: VoteRules) => {
     const { room: r, me: self } = ctxRef.current;
@@ -3877,7 +3895,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
 
       {live && (
         <>
-          <LiveHeader live={live} opening={opening} onPeople={showPeopleList} onStart={start} readonly={rs.readOnly} />
+          <LiveHeader live={live} opening={opening} onPeople={showPeopleList} onStart={start} readonly={rs.readOnly} next={next} onNext={startNext} />
           {/* One stage for as long as a card is on screen: another card cross-fades into it (see Stage). */}
           {/* The slot opens to the stage's height as it arrives, and closes under the picture of it as it leaves, so the
               board below glides rather than jumps. */}

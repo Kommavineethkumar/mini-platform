@@ -92,7 +92,7 @@ While it runs, the live bar shows `Live`, the title, the kind and the running cl
 - **Full view.** Shows that card big over the whole window, with its vote. It follows the host. If the host takes the card off screen, Full view closes and says `The host took this card off screen.`
 - **People.** A column beside the board (below it on a phone) lists everyone here, with `Hand up` beside raised hands. It shows while the session runs or someone else is here, unless the person chose otherwise in `More`.
 - **Reactions.** A reaction from someone else rises near the board and fades, at most three at once.
-- **The end.** The start section comes back as `This session has ended.`, and the host can `Start again`.
+- **The end.** The start section comes back as `This session has ended.`, and the host can `Start again`, or press `Start the next one`: a new session of the same name, kind and voting rules (a session named by its day gets today's), whose empty board offers the actions still to do from this one. Once a later session of that name and kind is listed, started by a teammate or planned on the Schedule, the button says `Open the next one` and opens it. `Duplicate without cards` in a row's menu does the same from the list, as a copy with a name of its own (`src/nextSession.ts`).
 
 ### Recap
 
