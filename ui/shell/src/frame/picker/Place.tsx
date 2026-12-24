@@ -28,7 +28,7 @@ import { Detail, FilterButton, Mark, Nothing, Waiting, scrollDetail } from "./Sc
 import { screenActions } from "./screenActions";
 
 export type Place =
-  | { kind: "form"; title: string; icon?: string; appId?: string; note?: string; fields: Field[]; values: FormValues; submit: string; done: (input: Record<string, unknown>) => void | string | Promise<string | void | null> }
+  | { kind: "form"; title: string; icon?: string; appId?: string; note?: string; fields: Field[]; values: FormValues; submit: string; done: ((input: Record<string, unknown>) => void) | ((input: Record<string, unknown>) => string | undefined | null | Promise<string | undefined | null>) }
   | { kind: "ask"; title: string; icon?: string; appId?: string; sentence: string; submit: string; danger?: boolean; done: () => void }
   /** `query`: the app's search, opened with these words; it is asked again as they change. */
   | { kind: "screen"; title: string; icon?: string; appId: string; action: string; input: Record<string, unknown>; query?: string }

@@ -23,7 +23,7 @@ const ctx = { now, device: "this Mac" };
 const retention = { classes: { history: { days: 0, source: "default" }, audit: { days: 90, source: "default" }, transcripts: { days: 30, source: "default" } }, preview: { count: 0, answered: null }, lastSweep: null };
 
 const seedLayouts = () => {
-  const mk = (id: string, at: number) => captureRecall({ mode: 2, items: [{ id: "a" + id, appId: "browser", viewId: "main", slot: "pane" }, { id: "b" + id, appId: id, viewId: "main", slot: "pane" }] }, { maxCols: 3, now: at, where: { workspace: "" }, name: (i) => i.appId, id })!;
+  const mk = (id: string, at: number) => captureRecall({ mode: 2, items: [{ id: `a${id}`, appId: "browser", viewId: "main", slot: "pane" }, { id: `b${id}`, appId: id, viewId: "main", slot: "pane" }] }, { maxCols: 3, now: at, where: { workspace: "" }, name: (i) => i.appId, id })!;
   let r = noteRecall(emptyRecall, mk("old", now - 3 * 86_400_000), now - 3 * 86_400_000);
   r = noteRecall(r, mk("new", now - 3_600_000), now - 3_600_000);
   localStorage.setItem(RECALL_KEY, JSON.stringify(r));

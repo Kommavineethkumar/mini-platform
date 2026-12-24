@@ -52,7 +52,7 @@ export function DeveloperMode(props: { toast: PageProps["toast"] }) {
           <div><b style={{ fontWeight: "var(--fw-semibold)" }}>What it risks.</b> {RISKS}</div>
           <div>Turning it on restarts the Chromium engine, if it is running. Its open pages reload and its sign-ins are kept. Turning it off restarts it again, without the inspector connection. Your organization can lock this off.</div>
         </div>}
-        control={<Toggle label="Developer mode" on={!!info?.enabled} disabled={!info || !info.allowed || act.busy} onChange={(v) => void toggle(v)} />} />
+        control={<Toggle label="Developer mode" on={!!info?.enabled} disabled={!info?.allowed || act.busy} onChange={(v) => void toggle(v)} />} />
       <ErrorNote error={act.error ?? mode.error} />
     </SettingGroup>
   );

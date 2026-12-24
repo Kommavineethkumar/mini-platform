@@ -61,7 +61,7 @@ export function unpack(raw: unknown): Version[] {
 const bytes = (h: History): number => new TextEncoder().encode(JSON.stringify(h)).length;
 
 /** The versions that stay, ready to store. Null when not even two fit, which only a page of single letters can bring about. */
-export function fit(all: readonly Version[], now: number): History | null {
+export function keepFitting(all: readonly Version[], now: number): History | null {
   let left = all.filter((v, i) => i >= all.length - 2 || v.at > now - HISTORY_DAYS * DAY);
   while (left.length > VERSIONS_KEPT) left = thinned(left, now);
   let kept = pack(marked(left)), size = bytes(kept);

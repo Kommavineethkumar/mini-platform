@@ -2091,7 +2091,7 @@ describe("Bot · run-header", () => {
       if (mode === "background") documentFocus.mockReturnValue(false);
       await act(async () => { release(); await pending; });
       await vi.waitFor(() => expect(env.root.textContent).toContain(mode === "empty" ? "No activity was returned for this run." : "Recovered fixture event"));
-      const results = env.root.querySelector('[role="region"][aria-label="Run activity"]');
+      const results = env.root.querySelector('section[aria-label="Run activity"]');
       expect(retry.isConnected).toBe(false);
       if (mode === "moved") expect(document.activeElement).toBe(outside);
       else if (mode === "background") expect(document.activeElement).not.toBe(results);
