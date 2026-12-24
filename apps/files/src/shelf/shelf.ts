@@ -32,7 +32,7 @@ export interface Comment { v: 1; id: string; text: string; by: Person; at: numbe
 /** What a room hands out, as far as this module needs it. `by` is stamped by Mini, not by the writer. */
 export interface Row<T = unknown> { id: string; value: T; by: string; at: number; seq?: number; pending?: true }
 
-const TOKEN = /^[a-z0-9]{16,40}$/;
+export const TOKEN = /^[a-z0-9]{16,40}$/;
 const SHA = /^[0-9a-f]{64}$/;
 // Control characters, and the marks that turn text round, which can make "exe.txt" out of "txt.exe".
 // biome-ignore lint/suspicious/noControlCharactersInRegex: these are exactly the characters to refuse
@@ -40,13 +40,13 @@ const ODD = /[\u0000-\u001f\u007f\u0080-\u009f\u200e\u200f\u202a-\u202e\u2028\u2
 // A comment may hold new lines and tabs.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: these are exactly the characters to refuse
 const ODD_TEXT = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/;
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const whole = (v: unknown, min: number, max: number): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= max;
-const only = (v: Record<string, unknown>, keys: readonly string[]) => Object.keys(v).every((k) => keys.includes(k));
-const isPerson = (v: unknown): v is Person => isRecord(v) && only(v, ["id", "name"]) &&
+export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+export const whole = (v: unknown, min: number, max: number): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= max;
+export const only = (v: Record<string, unknown>, keys: readonly string[]) => Object.keys(v).every((k) => keys.includes(k));
+export const isPerson = (v: unknown): v is Person => isRecord(v) && only(v, ["id", "name"]) &&
   typeof v.id === "string" && v.id.length > 0 && v.id.length <= 200 && typeof v.name === "string" && v.name.trim().length > 0 && v.name.length <= 200 && !ODD.test(v.name);
 /** Past this a clock is not a date any more (year 2200). */
-const LATEST = 7_258_118_400_000;
+export const LATEST = 7_258_118_400_000;
 
 export const newToken = (): string => [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, "0")).join("");
 export const piecesFor = (size: number): number => Math.ceil(size / PIECE_BYTES);
@@ -84,7 +84,8 @@ function nameProblem(name: string): string | undefined {
 /** The first `max` characters, without half an emoji or a space at the end. */
 const cut = (text: string, max: number) => text.slice(0, max).replace(/[\ud800-\udbff]$/, "").trim();
 /** One line, as typed: line breaks and other odd characters become a space. */
-export const cleanWhy = (text: string): string => cut([...text].map((c) => ODD.test(c) ? " " : c).join("").replace(/ {2,}/g, " ").trim(), WHY_MAX);
+export const cleanLine = (text: string, max: number): string => cut([...text].map((c) => ODD.test(c) ? " " : c).join("").replace(/ {2,}/g, " ").trim(), max);
+export const cleanWhy = (text: string): string => cleanLine(text, WHY_MAX);
 export const cleanComment = (text: string): string => cut([...text.replace(/\r\n?/g, "\n")].filter((c) => !ODD_TEXT.test(c)).join("").replace(/\n{4,}/g, "\n\n\n").trim(), COMMENT_MAX);
 
 // ------------------------------------------------------------------ what comes out of a room
@@ -119,7 +120,7 @@ export function checkComment(id: string, value: unknown): string | null {
 }
 
 /** When Mini received a row. The writer's own clock can be wrong, or set ahead to hold the first place, so it only counts until then. */
-const stampOf = (said: number, row: Row) => row.at > 0 && !row.pending ? row.at : said;
+export const stampOf = (said: number, row: Row) => row.at > 0 && !row.pending ? row.at : said;
 
 /** The list to show, newest first. A row whose words name someone other than the person who wrote it is left out. */
 export function shelfRows(rows: readonly Row[]): SharedFile[] {
@@ -146,11 +147,10 @@ export function commentRows(rows: readonly Row[]): (Comment & { sending: boolean
 }
 
 const fold = (text: string) => text.normalize("NFKC").toLocaleLowerCase();
+/** Whether `text` holds every word typed. */
+export const holdsWords = (text: string, query: string): boolean => { const all = fold(text); return fold(query).split(/\s+/).filter(Boolean).every((w) => all.includes(w)); };
 /** Files whose name, sharer or why holds every word typed. */
-export function filterRows(rows: readonly SharedFile[], query: string): SharedFile[] {
-  const words = fold(query).split(/\s+/).filter(Boolean);
-  return words.length ? rows.filter((f) => { const text = fold(`${f.name}\n${f.by.name}\n${f.why ?? ""}`); return words.every((w) => text.includes(w)); }) : [...rows];
-}
+export const filterRows = (rows: readonly SharedFile[], query: string): SharedFile[] => rows.filter((f) => holdsWords(`${f.name}\n${f.by.name}\n${f.why ?? ""}`, query));
 
 // ------------------------------------------------------------------ bytes
 
