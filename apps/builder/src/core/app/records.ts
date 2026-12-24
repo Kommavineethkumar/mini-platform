@@ -54,6 +54,8 @@ export type FieldType = (typeof FIELD_TYPES)[number];
 
 export interface TableField {
   name: string;
+  /** What the person calls it, when its name cannot say it: "Müşteri no.", "SKU". From the table's "labels". */
+  label?: string;
   type: FieldType;
   required: boolean;
   /** `choice`: the words it can be, in order. The first is what a new record gets when nothing is given. */
@@ -62,8 +64,6 @@ export interface TableField {
   table?: string;
   /** No two records have the same value: "text! unique". Blanks are not compared. */
   unique?: boolean;
-  /** What the person calls it, where that is not its name in words. The name stays, so nothing people put in is lost. */
-  label?: string;
   /** `choice`: words it had before and the ones they are now. A record that says an old one is read with the new one. */
   was?: Record<string, string>;
 }
@@ -106,8 +106,6 @@ export interface TablesRead {
   declared: boolean;
 }
 
-/** A field as a person calls it, for a title or a description. */
-const called = (f: TableField) => f.label ?? words(f.name);
 const words = (name: string) => name.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().trim();
 const plain = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "");
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -149,15 +147,19 @@ export function readTables(html: string): TablesRead {
     const fields: TableField[] = [];
     for (const [field, type] of Object.entries(def.fields).slice(0, RECORD_LIMITS.fields)) {
       const read = readField(given, field, type);
-      if (typeof read === "string") problems.push(read);
-      else fields.push(read);
+      if (typeof read === "string") {
+        problems.push(read);
+        continue;
+      }
+      const label = isObject(def.labels) && Object.hasOwn(def.labels, field) ? plain(def.labels[field], 60) : "";
+      if (label) read.label = label;
+      fields.push(read);
     }
     if (Object.keys(def.fields).length > RECORD_LIMITS.fields) problems.push(`The table "${given}" has too many fields: at most ${RECORD_LIMITS.fields}.`);
     // What a person changed by hand (core/fieldsEdit.ts). None of it can break an app: a part that does not fit is passed over.
-    const labels = isObject(def.labels) ? def.labels : {}, was = isObject(def.was) ? def.was : {};
+    const was = isObject(def.was) ? def.was : {};
     for (const f of fields) {
-      const label = plain(labels[f.name], 40), before = was[f.name];
-      if (label) f.label = label;
+      const before = Object.hasOwn(was, f.name) ? was[f.name] : null;
       if (f.options && isObject(before)) {
         const known = Object.entries(before).filter((e): e is [string, string] => typeof e[1] === "string" && f.options?.includes(e[1]) === true && !f.options.includes(e[0]));
         if (known.length) f.was = Object.fromEntries(known);
@@ -292,9 +294,9 @@ type Held = (f: TableField, value: unknown, but?: string) => AppRecord | undefin
  * Error whose message is a plain sentence for the person. Serialised into both.
  */
 export function recordTools(limits: typeof RECORD_LIMITS) {
-  /** A field in words, in the middle of a sentence: as the person calls it, or its name. */
-  const say = (f: string | { name: string; label?: string }): string =>
-    typeof f !== "string" && f.label ? (/^.[A-Z]/.test(f.label) ? f.label : f.label.charAt(0).toLowerCase() + f.label.slice(1)) : (typeof f === "string" ? f : f.name).replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
+  /** A field as a person reads it: its label, else its name in words. */
+  const say = (f: string | Pick<TableField, "name" | "label">) =>
+    typeof f !== "string" && f.label ? f.label : (typeof f === "string" ? f : f.name).replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
   const two = (n: number) => String(n).padStart(2, "0");
   const or = (list: string[]) => (list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} or ${list[list.length - 1]}`);
   const text = (v: unknown, max: number, lines: boolean): string => {
@@ -1059,12 +1061,14 @@ const keptBy = (tables: readonly TableSpec[], t: TableSpec): string => {
   return names.length ? ` Refused while it still has ${names.length < 2 ? names[0] : `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`}: remove or move those first.` : "";
 };
 const an = (word: string) => (/^[aeiou]/i.test(word) ? `an ${word}` : `a ${word}`);
-const titleWords = (t: TableSpec) => called(t.fields.find((f) => f.name === t.title) as TableField);
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+const named = (f: TableField) => f.label ?? words(f.name);
+const titleWords = (t: TableSpec) => t.fields.filter((f) => f.name === t.title).map(named).join() || words(t.title);
 
 /** One field as an input the Agent fills in. */
 export function fieldSchema(tables: readonly TableSpec[], f: TableField): Record<string, unknown> {
-  const description = `${capital(called(f))}${f.unique ? " (no two may have the same)" : ""}`;
+  const description = `${capital(named(f))}${f.unique ? " (no two may have the same)" : ""}`;
   switch (f.type) {
     case "number":
       return { type: "number", description };
@@ -1118,7 +1122,7 @@ function recordSchema(t: TableSpec): Record<string, unknown> {
 function listInput(tables: readonly TableSpec[], t: TableSpec): Record<string, unknown> {
   const properties: Record<string, unknown> = { find: { type: "string", maxLength: 200, description: `Words to look for in any field` } };
   for (const f of t.fields) {
-    const name = capital(called(f));
+    const name = capital(named(f));
     if (f.type === "choice" || f.type === "yesno" || f.type === "link") properties[f.name] = fieldSchema(tables, f);
     if (f.type === "date" || f.type === "datetime") {
       properties[`${f.name}From`] = { type: "string", description: `${name}: only on or after this date, YYYY-MM-DD` };
@@ -1149,7 +1153,7 @@ export function recordManifestActions(ns: string, app: string, tables: readonly 
       {
         id: ids.list,
         title: `List ${t.many} in ${app}`,
-        description: `The ${t.many} kept in ${app}, with ${t.fields.map(called).join(", ")}. Narrow them with the filters; "total" says how many match.`,
+        description: `The ${t.many} kept in ${app}, with ${t.fields.map(named).join(", ")}. Narrow them with the filters; "total" says how many match.`,
         input: listInput(tables, t),
         output: { type: "object", properties: { items: { type: "array", items: record }, total: { type: "integer" }, note: { type: "string", description: "Said when the records are shared with the workspace: how fresh they are" } } },
         sideEffect: "none",

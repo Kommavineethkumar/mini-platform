@@ -36,7 +36,7 @@ export const kindLabel = (type: FieldType): string => KINDS.find((k) => k.type =
 export const canRequire = (type: FieldType): boolean => type !== "choice" && type !== "yesno" && type !== "file";
 export const canBeOnly = (type: FieldType): boolean => type === "text" || type === "number" || type === "date" || type === "email" || type === "url";
 
-export const MAX_LABEL = 40;
+export const MAX_LABEL = 60;
 export const MAX_WORD = 60;
 
 let seq = 0;

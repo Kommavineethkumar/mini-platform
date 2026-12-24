@@ -87,8 +87,8 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   };
   for (const name of Object.keys(t.fields)) {
     if (t.hidden && t.hidden.includes(name) && name !== t.title) continue;
-    const called = t.labels && t.labels[name], m = /^([a-z]+)\s*(!?)\s*(?::\s*([\s\S]*?))?\s*(!?)$/i.exec(String(t.fields[name]).trim().replace(/^([a-z]+ *!?) +unique/i, "$1")) || [];
-    const type = String(m[1]).toLowerCase(), more = m[3] || "", label = called ? (/^.[A-Z]/.test(called) ? called : called.charAt(0).toLowerCase() + called.slice(1)) : words(name), had = from[name], pick = type === "choice" || type === "link";
+    const m = /^([a-z]+)\s*(!?)\s*(?::\s*([\s\S]*?))?\s*(!?)$/i.exec(String(t.fields[name]).trim().replace(/^([a-z]+ *!?) +unique/i, "$1")) || [];
+    const type = String(m[1]).toLowerCase(), more = m[3] || "", label = t.labels && t.labels[name] ? String(t.labels[name]) : words(name), had = from[name], pick = type === "choice" || type === "link";
     const need = Boolean(m[2] || m[4]) && !/^(choice|yesno|file)$/.test(type);
     if (type === "file" && !(host && host.keepFile)) continue;
     fields.count = (fields.count || 0) + 1;
@@ -590,7 +590,7 @@ export const COMPOSED: Readonly<Record<string, string>> = {
     addedChoices: more.filter((f) => kind(f) === "choice"),
     lines: (r, own, texts) => {
       const names = Object.keys(t.fields).filter((f) => has(f) && (own.includes(f) || (more.includes(f) && long(f) === Boolean(texts)))), one = (f) => [label(f), shown(f, r)];
-      return [...own.map((x) => typeof x !== "string" ? [x[0], x[1](r)] : names.length ? one(names.shift()) : ["", ""]), ...names.map(one)].filter((x) => x[1]);
+      return [...own.map((x) => typeof x !== "string" ? [has(x[0]) ? label(x[0]) : x[0], x[1](r)] : names.length ? one(names.shift()) : ["", ""]), ...names.map(one)].filter((x) => x[1]);
     },
   };
 }`,

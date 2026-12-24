@@ -205,7 +205,7 @@ function tablesBlock(spec: ReadySpec): string {
 /** The script: small parts first, since the app's own words use them, then what the app keeps, its examples, and what draws it. */
 function scriptOf(spec: ReadySpec, tables: readonly TableSpec[], uses: ReadonlySet<string>): string {
   const [parts, rest] = partsOf(script, uses).split("\n// ---- Records ") as [string, string];
-  return [parts, config(spec, tables, TABLES_ATTR), `// ---- Records ${rest}`.replace("// ---- Views -", `${examples(spec)}\n\n// ---- Views -`)].map((t) => t.trim()).join("\n\n");
+  return [parts, config(spec, tables, TABLES_ATTR), `// ---- Records ${rest}`.replace("// ---- Views -", `${Object.keys(spec.examples).length ? `${examples(spec)}\n\n` : ""}// ---- Views -`)].map((t) => t.trim()).join("\n\n");
 }
 
 /** A whole app from a spec: its page, cleaned as every made app's page is, and its header. */
@@ -252,7 +252,7 @@ ${scriptOf(spec, tables, uses)}
 /** The plan kept with the app, in the shape a planner writes (app/prompt.ts), so a later ask to the model carries what the app is. */
 export function planOf(spec: ReadySpec): string {
   const { tables } = readTables(tablesBlock(spec));
-  const type = (f: TableField) => `${f.name} ${f.type}${f.required ? "!" : ""}${f.options ? ` (${f.options.join(" | ")})` : ""}${f.table ? ` to ${f.table}` : ""}`;
+  const type = (f: TableField) => `${f.name}${f.label ? ` "${f.label}"` : ""} ${f.type}${f.required ? "!" : ""}${f.options ? ` (${f.options.join(" | ")})` : ""}${f.table ? ` to ${f.table}` : ""}`;
   return [
     `APP: ${spec.name} - ${spec.description}`,
     `FOR: ${spec.plan.who}`,

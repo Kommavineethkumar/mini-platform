@@ -22,7 +22,7 @@ const KIND: Record<FieldType, string> = {
 };
 
 function fieldLoss(t: TableSpec, was: TableField, now: TableField | undefined): Loss | null {
-  const name = was.label ? was.label.charAt(0).toLowerCase() + was.label.slice(1) : words(was.name);
+  const name = was.label ?? words(was.name);
   const each = `The ${name} of each ${t.one}`;
   if (!now) return { what: each, keep: `Keep the field "${was.name}" of "${t.name}" in the tables as it was, and show it.` };
   if (now.type !== was.type && !FITS[was.type]?.includes(now.type)) {
