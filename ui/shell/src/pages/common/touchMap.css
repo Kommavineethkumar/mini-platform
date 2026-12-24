@@ -93,7 +93,8 @@ button.cmap-tile[aria-disabled="true"] { cursor: default; }
 .cmap-tile[data-current]:not(:focus-visible) { background-image: linear-gradient(var(--sel), var(--sel)); }
 
 @container cmap (min-width: 680px) {
-  .cmap-body:has(> .cmap-says) { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
+  .cmap-body { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
+  .cmap-body:not(:has(> .cmap-says)) { grid-template-columns: minmax(0, 1fr); } /* no list to stand beside: the whole width */
 }
 /* Stacked: the list right under the map carries the sentences, so the tiles keep them for screen readers and hover only. */
 @container cmap (max-width: 679.98px) {
