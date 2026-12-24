@@ -230,6 +230,27 @@
   user-select: text;
 }
 
+/* An organisation page: the note as it reads, one even gap between its parts. */
+.portal-words { display: flow-root; }
+.portal-words > * + *, .portal-words blockquote > * + * { margin-top: var(--sp-25); }
+.portal-words :is(p, h3, h4, h5, ul, ol, blockquote) { margin-bottom: 0; }
+.portal-words > :first-child, .portal-words blockquote > :first-child { margin-top: 0; }
+.portal-words > :is(h3, h4, h5):not(:first-child) { margin-top: var(--sp-4); }
+.portal-words h3 { font-size: var(--fs-lg); }
+.portal-words :is(h4, h5) { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.portal-words :is(ul, ol) { padding-left: var(--sp-5); white-space: normal; }
+.portal-words li { white-space: pre-wrap; }
+.portal-words ul { list-style: disc; }
+.portal-words ol { list-style: decimal; }
+.portal-words li + li, .portal-words li > :is(ul, ol) { margin-top: var(--sp-1); }
+.portal-words blockquote { margin-inline: 0; padding-left: var(--sp-3); box-shadow: inset 2px 0 0 var(--hair2); color: var(--ink2); }
+.portal-words hr { border: 0; height: 1px; background: var(--hair); margin-block: var(--sp-4); }
+.portal-words code { font-family: var(--mono); font-size: var(--fs-sm); }
+.portal-words a { text-decoration: underline; text-underline-offset: 2px; }
+.portal-words-table { overflow-x: auto; }
+.portal-words-table table { border-collapse: collapse; font-size: var(--fs-sm); }
+.portal-words-table :is(th, td) { padding: var(--sp-15) var(--sp-3) var(--sp-15) 0; border-bottom: 1px solid var(--hair); vertical-align: top; }
+
 /* Tables scroll inside their own box rather than widening the page. */
 .portal-table {
   overflow-x: auto;
@@ -981,6 +1002,8 @@ details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-
    sits in :where(), so any class or inline style wins; only the two dialog rules carry weight, to follow `.mini-dialog p` above. */
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(p) { margin: var(--sp-2) 0; }
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(h3, h4, h5) { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+/* A section's name shares its line with a note and a button: those give way in a narrow window, and no word is cut in two. */
+.portal-page section > div:first-child > h3 { overflow-wrap: break-word; }
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(h3) { font-size: var(--fs-title); }
 :where(.portal-page, .mini-sheet, .mini-dialog) :where(h5) { font-size: var(--fs-sm); }
 :where(.portal-page) > :where(h2:not([class], [style])) { margin: 0; font-size: var(--pt-fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }

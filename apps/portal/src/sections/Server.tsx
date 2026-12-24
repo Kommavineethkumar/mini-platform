@@ -501,8 +501,9 @@ function OperatorServer({ session: s }: { session: Session }) {
   return (
     <Page>
       <PageHead title="Server" sub={`${s.portalHost || "This portal"} · every organisation it holds stays isolated`} />
-      <Health account={s.account} />
+      {/* What a person can change here comes before the long report on how the server is doing. */}
       <PortalSettings account={s.account} />
+      <Health account={s.account} />
       <Async res={stats} rows={2}>
         {(d) => {
           const tiles = Object.entries(d).filter(([, v]) => typeof v === "number" || typeof v === "string");
