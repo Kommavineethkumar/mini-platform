@@ -13,7 +13,7 @@ function fakeTeam(first: Partial<TeamState> = {}, mine = 0) {
   const subs = new Set<() => void>();
   const to = (next: Partial<TeamState>) => { state = { ...state, ...next }; for (const cb of subs) cb(); };
   const team = {
-    state: () => state, onState: (cb: () => void) => { subs.add(cb); return () => subs.delete(cb); }, countMine: async () => mine,
+    state: () => state, onState: (cb: () => void) => { subs.add(cb); return () => subs.delete(cb); }, countMine: async () => mine, news: () => [], me: () => ({ id: "me", name: "Kim Park" }),
     share: vi.fn(async () => to({ shared: true, using: "team", sharedBy: "Me", canStop: true })), join: vi.fn(async () => to({ using: "team", undecided: false })),
     leave: vi.fn(async () => to({ using: "mine", undecided: false })), stop: vi.fn(async () => to({ shared: false, using: "mine" })), dismiss: vi.fn(() => to({ notice: undefined })),
   } as unknown as TeamRecords & Record<"share" | "join" | "leave" | "stop" | "dismiss", ReturnType<typeof vi.fn>>;
@@ -143,6 +143,103 @@ describe("what teammates changed", () => {
     expect(row({ table: "other" })).toBe("Asha added a record");
     expect(row({ value: { name: "x".repeat(99) } })).toHaveLength("Asha added ".length + 60);
   });
+  it("says which fields are different now, in a person's words", () => {
+    const w = { deals: { one: "deal", title: "name", fields: [["name", "text"], ["stage", "choice"], ["dueDate", "date"], ["paid", "yesno"], ["notes", "long"], ["customer", "link"], ["value", "number"]].map(([name = "", type = ""]) => ({ name, type })) } };
+    const was = { name: "Acme", stage: "New", dueDate: "2027-01-04", paid: false, notes: "a", customer: "c1", value: 1 };
+    const more = (now: object, over: Partial<TeamChange> = {}) => newsRow(change({ added: false, was, value: { ...was, ...now }, ...over }), w, Date.now()).more;
+    expect(more({ stage: "Won" })).toBe("Stage: Won");
+    expect(more({ dueDate: "2027-01-05" })).toBe(`Due date: ${new Date("2027-01-05T00:00").toLocaleString([], { day: "numeric", month: "short", year: "numeric" })}`);
+    expect(more({ paid: true, notes: "b" })).toBe("Paid: yes, Notes");
+    expect(more({ stage: "", customer: "c2", value: 1200, paid: true })).toBe("Stage: empty, Paid: yes and 2 more");
+    expect(more({ name: "x".repeat(99) })).toHaveLength("Name: ".length + 40);
+    // Nothing the person sees is different, it is new, or nothing is known of what it was.
+    expect(more({ addedBy: "Ben" })).toBeUndefined();
+    expect(more({ stage: "Won" }, { added: true })).toBeUndefined();
+    expect(newsRow(change({ added: false }), w, 0).more).toBeUndefined();
+  });
+  it("puts first what someone gave this person, by name, and says so before the list is opened", async () => {
+    const w = { tasks: { one: "task", title: "name", fields: [{ name: "name", type: "text" }, { name: "owner", type: "text" }, { name: "stage", type: "choice" }, { name: "helpers", type: "list" }] } };
+    const c = (id: string, value: object, was?: object): TeamChange => change({ table: "tasks", id, added: !was, value: { name: id, ...value }, ...(was ? { was: { name: id, ...was } } : {}) });
+    const row = (x: TeamChange) => newsRow(x, w, Date.now(), "Kim Park").more;
+    expect(row(c("a", { owner: " kim  park" }))).toBe("Owner: you");
+    expect(row(c("a", { owner: "Kim Park", stage: "Now" }, { owner: "Ben", stage: "Later" }))).toBe("Owner: you, Stage: Now");
+    expect(row(c("a", { helpers: ["Ben", "Kim Park"] }, { helpers: ["Ben"] }))).toBe("Helpers: you too");
+    // Theirs already, someone else's, a record that is called like them, or nothing known of what it was: that is not it.
+    expect(row(c("a", { owner: "Kim Park", stage: "Now" }, { owner: "Kim Park", stage: "Later" }))).toBe("Stage: Now");
+    expect(row(c("a", { owner: "Kim Parker" }))).toBeUndefined();
+    expect(row(change({ table: "tasks", value: { name: "Kim Park" } }))).toBeUndefined();
+    expect(row(change({ table: "tasks", added: false, value: { name: "a", owner: "Kim Park" } }))).toBeUndefined();
+    const list = [c("Print", { stage: "Now" }, { stage: "Later" }), c("Call them", { owner: "Kim Park" }), c("Book it", {})];
+    const { team, to } = fakeTeam({ ...on, news: 3 });
+    Object.assign(team, { news: () => list });
+    off = mountTeamBar(team, document, undefined, { words: w }); await tick();
+    await press("3 new changes, 1 with your name");
+    expect([...(bar()?.querySelectorAll("li .mt-what") ?? [])].map((x) => x.textContent)).toEqual(["Asha added Call themOwner: you", "Asha changed PrintStage: Now", "Asha added Book it"]);
+    await press("Close");
+    list.splice(0, 3, c("Call them", { owner: "Kim Park" })); to({ news: 1 }); await tick();
+    expect(bar()?.textContent).toContain("1 new change, with your name");
+  });
+  it("offers to put back what someone removed, beside it, and keeps the rest on screen", async () => {
+    const gone = change({ id: "g", by: "Ben", added: false, gone: true }), other = change({ id: "b", value: { name: "Beta" } });
+    let rows = [gone, other];
+    const { team, to } = fakeTeam({ ...on, news: 2 });
+    const putBack = vi.fn(async () => { rows = [other]; to({ news: 1 }); });
+    Object.assign(team, { news: () => rows, putBack });
+    off = mountTeamBar(team, document, undefined, { words, open: vi.fn() }); await tick();
+    await press("2 new changes");
+    const first = () => bar()?.querySelector("li");
+    expect(first()?.textContent).toContain("Ben removed Acme");
+    // It is not there, so there is nothing to open.
+    expect([...(first()?.querySelectorAll("button") ?? [])].map((b) => b.getAttribute("aria-label"))).toEqual(["Put it back: Ben removed Acme"]);
+    first()?.querySelector("button")?.click(); await tick();
+    expect(putBack).not.toHaveBeenCalled();
+    await press("Put it back");
+    expect(putBack).toHaveBeenCalledWith("deals", "g");
+    expect(bar()?.textContent).toContain("Asha added Beta");
+    expect(bar()?.textContent).not.toContain("Acme");
+    // The keyboard stays in the line.
+    expect(bar()?.contains(document.activeElement)).toBe(true);
+    rows = [gone, change({ id: "p", by: "Lee", added: false, back: true, value: { name: "Cedar" } })];
+    for (const why of [{ readOnly: true }, { readOnly: false, offline: true }]) {
+      to({ news: 2, ...why }); await tick();
+      expect(bar()?.textContent).toContain("Lee put back Cedar");
+      expect(bar()?.textContent).not.toContain("Put it back");
+    }
+  });
+  it("says why it could not be put back", async () => {
+    const { team } = fakeTeam({ ...on, news: 1 });
+    Object.assign(team, { news: () => [change({ added: false, gone: true })], putBack: async () => { throw new Error("There is no more room."); } });
+    off = mountTeamBar(team, document, undefined, { words }); await tick();
+    await press("1 new change"); await press("Put it back");
+    expect(bar()?.querySelector("[role=alert]")?.textContent).toBe("There is no more room.");
+    expect(bar()?.textContent).toContain("Asha removed Acme");
+  });
+  it("says who added a record and who changed it since, and everyone who changed one", () => {
+    const text = (o: Partial<TeamChange>) => newsRow(change(o), words, Date.now()).text;
+    expect(text({ also: ["Lee"] })).toBe("Asha added Acme, Lee changed it");
+    expect(text({ added: false, also: ["Lee", "Sam"] })).toBe("Asha, Lee and Sam changed Acme");
+    expect(text({ added: false, back: true })).toBe("Asha put back Acme");
+  });
+  it("the keyboard stays where it was when a teammate comes or goes, and never lands on something that changes the records", async () => {
+    const gone = change({ added: false, gone: true });
+    const { team, to } = fakeTeam({ ...on, news: 1, canStop: true });
+    let rows = [gone];
+    Object.assign(team, { news: () => rows, putBack: vi.fn() });
+    off = mountTeamBar(team, document, undefined, { words }); await tick();
+    const at = () => document.activeElement?.textContent, go = (label: string) => [...(bar()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === label)?.focus();
+    await press("Manage"); await press("Stop sharing for everyone");
+    go("Cancel"); to({ here: ["Lee"] }); await tick();
+    expect(at()).toBe("Cancel");
+    await press("Cancel"); await press("1 new change");
+    go("Close"); to({ here: [] }); await tick();
+    expect(at()).toBe("Close");
+    // The one it was on is gone from the list: not onto the next Put it back.
+    go("Put it back"); rows = [change({ id: "x", added: false, gone: true })]; to({ here: ["Lee"] }); await tick();
+    expect(at()).toBe("Close");
+    // The button's words may change under it.
+    await press("Close"); go("1 new change"); rows = [...rows, gone]; to({ news: 2 }); await tick();
+    expect(at()).toBe("2 new changes");
+  });
   it("lists them, opens one in the app, and is gone once read", async () => {
     const many = Array.from({ length: 10 }, (_, i) => change({ id: `r${i}`, value: { name: i ? `Deal ${i}` : "<b>Acme</b>" } }));
     const { team, to } = fakeTeam({ ...on, news: 10 });
@@ -154,7 +251,9 @@ describe("what teammates changed", () => {
     expect(bar()?.hasAttribute("data-open")).toBe(true);
     expect(bar()?.querySelectorAll("li")).toHaveLength(9);
     expect(bar()?.querySelector("b")).toBeNull();
-    expect(bar()?.textContent).toContain("And 2 more.");
+    await press("Show 2 more");
+    expect(bar()?.querySelectorAll("li")).toHaveLength(10);
+    expect(bar()?.textContent).not.toContain("more");
     await press("Asha added Deal 2");
     expect(open).toHaveBeenCalledWith("deals", "r2");
     await press("Got it");

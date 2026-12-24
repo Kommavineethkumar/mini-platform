@@ -177,7 +177,10 @@ it("saves a copy under a free name, can undo it, and says when there is a newer 
   const file = await bens("Budget.csv", "Item,Cost\nPaper,55\n");
   await openShelf(); await pick("Budget.csv");
   expect(pane()?.querySelector("table")?.textContent).toContain("55");
+  const line = pane()?.querySelector('.sr-only[role="status"]');
+  expect(line?.textContent).toBe("");
   await press(button(pane(), "Save a copy")); await settle(12);
+  expect(line?.textContent).toBe("Saved as Budget 2.csv in the workspace folder. You can undo it.");
   expect(pane()?.textContent).toContain("Saved as Budget 2.csv in the workspace folder.");
   expect(disk.fake.files.get("Budget 2.csv")?.content).toBe("Item,Cost\nPaper,55\n");
   expect(disk.fake.files.get("Budget.csv")?.content).toBe(FILES["Budget.csv"]);
@@ -189,6 +192,7 @@ it("saves a copy under a free name, can undo it, and says when there is a newer 
   await press(button(pane(), "Undo")); await settle(12);
   expect(disk.fake.files.has("Budget 2.csv")).toBe(false);
   expect(pane()?.textContent).toContain("The saved copy is in Trash.");
+  expect(line?.textContent).toBe("The saved copy is in Trash.");
 });
 
 it("offers to update only once the person's own file changed, also after a rename", async () => {

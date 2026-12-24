@@ -7,6 +7,7 @@ import { isNeeded, neededProblem, neededWords } from "../core/teamNeeded";
 import { WHY_MAX, teamPageName, type Offer } from "../core/teamPages";
 import { useOcclusion } from "../tabActions";
 import { addAndSend, addTeamPage, changeTeamPage, discussTeamPage, removeTeamPage, teamAsk, teamPlace } from "../teamPages";
+import { useFocusBack } from "./focusFell";
 import { addedWords } from "./teamWords";
 import "./TeamPages.css";
 
@@ -33,6 +34,7 @@ function Ask({ offer, row, send }: NonNullable<typeof teamAsk.value>) {
   const [needed, setNeeded] = useState(row?.needed ?? "");
   const [badDay, setBadDay] = useState("");
   const [busy, setBusy] = useState(false);
+  useFocusBack(busy);
   const [error, setError] = useState("");
   const pressed = useRef(false);
   const body = useRef<HTMLDivElement>(null);

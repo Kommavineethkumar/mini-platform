@@ -1,9 +1,10 @@
 // A workspace's Home, the first tab of its sheet on the Projects page: the apps to open there, its projects, what the team is working
-// from in the workspace and in them, and what is next on the workspace's own board. Made of the parts of a project's Home. Every row
+// from in the workspace and in them, and what is next on the workspace's own board and in the days ahead. Made of the parts of a project's Home. Every row
 // is a view over records the person can already read and opens where it lives; nothing here writes.
 import { useMemo, useState } from "preact/hooks";
 import { LinkButton, Section } from "@mini/kit";
 import { mayWriteTasks } from "../answerHere";
+import { datesSaid } from "../comingUp";
 import { isForbidden } from "../host";
 import { useResource } from "../kitx";
 import * as api from "../portal";
@@ -14,6 +15,7 @@ import type { OrgTask } from "../types";
 import { bare } from "../util";
 import { attentionWords, boardWork, projectsHere, projectsIn, type ProjectHere } from "../workspaceHome";
 import { meOf } from "./answerParts";
+import { ComingUp, useComingUp } from "./ComingUp";
 import { WorkspaceApps } from "./ProjectApps";
 import { HomeParts, NextTasks, firstOf } from "./ProjectHome";
 import { openBoard } from "./Projects";
@@ -41,12 +43,18 @@ function useProjectsIn(row: ProjectRow, today: string) {
   return { rows, counted: !!data?.tasks, failed: !!data?.failed, loading, reload };
 }
 
+const NO_PROJECTS: readonly ProjectRow[] = [];
+
 export function WorkspaceHome({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string }) {
   const s = useSession();
   const projects = useProjectsIn(row, today);
   const here = useMemo(() => projectsHere(projects.rows ?? [], today, projects.counted), [projects.rows, today, projects.counted]);
   const work = useMemo(() => boardWork(tasks ?? [], row.workspaceId, s.me.user.id, today), [tasks, row.workspaceId, s.me.user.id, today]);
-  const nothing = tasks !== undefined && !work.total && !work.inReview && !here.length;
+  const place = { kind: "workspace" as const, id: bare(row.workspaceId) };
+  // A date that a project's line above says is not said again; behind "Show all" it is not on screen.
+  const said = useMemo(() => datesSaid(here.slice(0, TEAM_LIMIT)), [here]);
+  const coming = useComingUp(place, projects.rows ?? NO_PROJECTS, today, said);
+  const nothing = tasks !== undefined && !work.total && !work.inReview && !here.length && !coming.rows.length && !coming.failed;
   return (
     <HomeParts>
       <WorkspaceApps row={row} />
@@ -60,6 +68,7 @@ export function WorkspaceHome({ row, tasks, today }: { row: ProjectRow; tasks: O
           : work.total === 0 ? <p class="muted pt-team-note">Every open task on this board is waiting for review.</p>
           : <NextTasks items={work.next} today={today} label={`Next tasks in ${row.name}`} onOpen={(t) => openBoard(s, { workspaceId: row.workspaceId, task: t.id })} />}
       </Section>}
+      <ComingUp coming={coming} place={place} name={row.workspaceName} onTarget={(project) => s.go("projects", { project, at: String(Date.now()) })} />
     </HomeParts>
   );
 }

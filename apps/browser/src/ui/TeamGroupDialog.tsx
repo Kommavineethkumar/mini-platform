@@ -9,6 +9,7 @@ import { tabs } from "../state";
 import { useOcclusion } from "../tabActions";
 import { shareTeamGroup, teamGroupAsk } from "../teamGroups";
 import { teamGroups, teamPlace } from "../teamPages";
+import { useFocusBack } from "./focusFell";
 import "./TeamPages.css";
 
 export function TeamGroupDialog() {
@@ -42,6 +43,7 @@ function Ask({ groupId, shown }: NonNullable<typeof teamGroupAsk.value>) {
   // A page whose address may let anybody in, or that likely opens for nobody else, waits for the person to tick it.
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(was.offers.filter((o) => !o.code && !o.nearby).map((o) => o.url)));
   const [busy, setBusy] = useState(false);
+  useFocusBack(busy);
   const [error, setError] = useState("");
   const pressed = useRef(false);
   const close = () => { if (!pressed.current) teamGroupAsk.value = null; };
@@ -58,7 +60,7 @@ function Ask({ groupId, shown }: NonNullable<typeof teamGroupAsk.value>) {
   const tick = (url: string, on: boolean) => setPicked((old) => { const next = new Set(old); if (on) next.add(url); else next.delete(url); return next; });
   return (
     <Dialog title={shown ? "Keep the walkthrough for the team" : was.shared ? `Share more of “${was.name}”` : "Share group with the team"}
-      sub={shown ? `Everyone in ${place} can go through the pages you showed, also who missed it.` : `Everyone in ${place} sees these pages.`} width={440} onClose={close}
+      sub={shown ? `Everyone in ${place} can go through the pages you showed, including anyone who missed it.` : `Everyone in ${place} sees these pages.`} width={440} onClose={close}
       footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" disabled={busy || !n} onClick={() => void share()}>{n ? `Share ${n} ${n === 1 ? "page" : "pages"}` : "Share"}</Button></>}>
       <div class="tp-ask">
         {!was.shared && <Field label="Name" value={name} onInput={(v) => setName(v.slice(0, GROUP_NAME_MAX))} onEnter={() => void share()} disabled={busy} placeholder="Tab group" />}
@@ -70,7 +72,7 @@ function Ask({ groupId, shown }: NonNullable<typeof teamGroupAsk.value>) {
           })}
         </fieldset>
         {was.left > 0 && <p class="muted tg-note">{leftWords(was.left, shown ? "page" : "tab")}</p>}
-        <p class="muted tg-note">{shown ? "They go with the team’s tab groups, in Read later. A page opens at the words you showed on it." : "Pages you open in this group later stay yours until you share them."}</p>
+        <p class="muted tg-note">{shown ? `They go with the team’s tab groups, in Read later.${shown.offers.some((o) => o.quote) ? " A page opens at the words you showed on it." : ""}` : "Pages you open in this group later stay yours until you share them."}</p>
         {error && <ErrorNote error={error} />}
       </div>
     </Dialog>

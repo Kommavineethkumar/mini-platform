@@ -1,11 +1,34 @@
-// Widgets in the command bar: "Widgets at a glance" (labs.widgetglance; state/widgetGlance.ts), and one card at a time in the sidebar.
+// Widgets in the command bar: "Widgets at a glance" (labs.widgetglance; state/widgetGlance.ts), one card at a time in
+// the sidebar, and each of the person's widgets by name.
 // Spread into frame/commands.ts. The glance's key, ⇧⌘' (Ctrl+Shift+'), is WIDGET_GLANCE in state/shortcutsModel.ts `platformKeys`:
 // it is bound only while the lab is on (state/shortcuts.ts), and run by name while the lab is off the command does nothing.
+import { lockedNow } from "../state/audience";
 import { labWidgetGlance } from "../state/labSignals";
 import { WIDGET_GLANCE } from "../state/shortcutsModel";
 import { paletteOpen } from "../state/store";
-import { toggleWidgetGlance } from "../state/widgetGlance";
-import { appById, setSidebarStack, sidebarStack, sidebarWidgets } from "../state/widgets";
+import { toggleWidgetGlance, widgetsAtAGlance } from "../state/widgetGlance";
+import { titleWithChoice } from "../state/widgetOptions";
+import { instanceKey, type SidebarWidget } from "../state/widgetsModel";
+import { appById, openWidgetTarget, setSidebarStack, sidebarStack, sidebarWidgets } from "../state/widgets";
+
+/** One of the person's own widgets by name: its card beside the list (palette/WidgetBeside.tsx), and Return opens what the card opens. */
+export const WIDGET_SHOW_PREFIX = "widget.show:";
+export const widgetOfCommand = (name: string | undefined): SidebarWidget | undefined =>
+  name?.startsWith(WIDGET_SHOW_PREFIX) ? widgetsAtAGlance.value.find((w) => `${WIDGET_SHOW_PREFIX}${instanceKey(w.app, w.widget, w.input)}` === name) : undefined;
+export function widgetPaletteCommands(): typeof WIDGET_GLANCE_PALETTE_COMMANDS {
+  return widgetsAtAGlance.value.flatMap((w) => {
+    const app = appById.value.get(w.app)?.manifest, def = app?.widgets?.find((x) => x.id === w.widget);
+    if (!app || !def) return [];
+    return [{ name: `${WIDGET_SHOW_PREFIX}${instanceKey(w.app, w.widget, w.input)}`, title: titleWithChoice(w, def.title), sub: `Your ${app.name} widget`, icon: "grid", keywords: ["widget", "card", ...app.name.toLowerCase().split(/\s+/)], available: () => !lockedNow.value }];
+  });
+}
+export function runWidgetShow(name: string): boolean {
+  const w = widgetOfCommand(name), detail = w && appById.value.get(w.app)?.manifest.widgets?.find((x) => x.id === w.widget)?.detail;
+  if (!w) return false;
+  paletteOpen.value = false;
+  openWidgetTarget({ app: w.app, view: detail?.view, params: detail?.params });
+  return true;
+}
 
 export const WIDGETS_ONE = "widgets.oneAtATime";
 export const WIDGETS_ALL = "widgets.showAll";

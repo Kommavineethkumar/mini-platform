@@ -18,10 +18,25 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // What a widget's box made of the words in it, and a widget that text is dragged over (widgets.css, widgetAddBox.tsx).
+  ".wv-addbox{display: flex;flex-direction: column;min-width: 0;}",
+  ".wv-add:is([data-day], [data-many]){flex-wrap: wrap;row-gap: 0;padding-block: var(--sp-05);border-radius: var(--r-lg);}",
+  ".wv-add-more{flex: 1 0 100%;display: flex;align-items: center;flex-wrap: wrap;gap: var(--sp-1) var(--sp-15);min-width: 0;padding-inline-start: var(--sp-5);padding-block-end: var(--sp-05);font-size: var(--fs-meta);}",
+  ".wv-add-few{flex: 1 0 100%;display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;min-width: 0;box-sizing: border-box;margin-block-end: var(--sp-1);padding-inline-start: var(--sp-5);overflow: hidden;font-size: var(--fs-meta);text-wrap: pretty;overflow-wrap: anywhere;}",
+  ".wv-add-q{flex: 1 1 0;min-height: 26px;display: flex;align-items: center;color: var(--wv-ink);font-size: var(--fs-sm);}",
+  ".wv-day{flex: none;display: inline-flex;align-items: center;gap: var(--sp-1);min-height: 20px;padding: 0 var(--sp-2);border: 0;border-radius: var(--r-pill);background: var(--fill2);color: var(--wv-ink-2);font: inherit;font-variant-numeric: tabular-nums;white-space: nowrap;}",
+  ".wv-day:hover{color: var(--wv-ink);}",
+  ".wv-day:focus-visible{outline: 2px solid var(--focus-ring, var(--accent));outline-offset: -1px;}",
+  ".wv-add-note{padding: var(--sp-1) var(--sp-2) 0;color: var(--wv-ink-2);font-size: var(--fs-meta);text-wrap: pretty;}",
+  ".wv-add-note:empty{display: none;}",
+  "[data-wdrop]{outline: 2px solid var(--focus-ring, var(--accent));outline-offset: -2px;}",
+  "[data-wdrop] .wv-add{background: var(--sel);}",
   // "Choose from People" at the end of a box for names (contactPick.tsx): the text stops before it (controls.css).
   ".inp:has(+ span [data-pick-contact]){padding-right: calc(var(--icon-hit) + var(--sp-2));}",
   // A dialog opened from inside a sheet that scrolls is not cut off by the sheet's faded edges (tokens.css).
   ".mini-sheet .db:is([data-more-top], [data-more-bottom]):has(.mini-dialog, .mini-sheet){-webkit-mask-image: none;mask-image: none;}",
+  // The second city of a small world clock.
+  ".wv-small .wv-first > .wv-badge{flex: none;margin-inline-start: auto;padding: 0;background: none;box-shadow: none;overflow: visible;}",
   // "Show 3 more" under a widget's list (widgets.tsx, WgUnfold).
   ".wv-more-b{border: 0;background: none;font-family: inherit;text-align: start;border-radius: var(--r-sm);padding: var(--sp-1) 0;}",
   ".wv-more-b:hover{color: var(--wv-ink);}",

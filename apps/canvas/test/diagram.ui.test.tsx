@@ -187,6 +187,14 @@ describe("the Labs switch", () => {
 });
 
 describe("describing a diagram", () => {
+  it("offers the kind of diagram as a choice of one", async () => {
+    await mount();
+    await click(need(await wand(), "the toolbar's diagram button"));
+    const kinds = need(panel()?.querySelector('[role="radiogroup"][aria-label="Diagram kind"]'), "the kinds");
+    expect([...kinds.querySelectorAll('[role="radio"][aria-checked="true"]')].map((b) => b.textContent)).toEqual(["Auto"]);
+    expect(panel()?.querySelector('[role="tab"]')).toBeNull();
+  });
+
   it("asks the model once, with a bounded answer and no agent run, previews the answer, and writes nothing until Insert", async () => {
     call.mockReturnValueOnce(answer(fenced(FLOW)));
     await mount();

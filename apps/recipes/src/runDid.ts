@@ -5,11 +5,15 @@ import { type RunRecord, type SideEffect, type StepResult, BOT_TRIGGER, appInfo,
 import { stayWords } from "./chain";
 import type { ListedAction } from "./practice";
 import { listedOf, practiceRight } from "./practice";
+import { isQuestion } from "./question";
 import { maskSecrets } from "./readable";
 import { type LeftStep, type StepUndo, knownRead, madeOf, rootOf, tooOldToUndo, undoDeletes, undoProblem, waysBack, withoutWays } from "./runHints";
 import { WATCH_PAGE, WATCH_STEPS } from "./watchPage";
 
 export interface Listing extends ListedAction { title?: string; appName?: string }
+
+/** What an undo leaves when it was changed since: a whole note or file, or only the lines it added to a note. */
+type Guard = "note" | "file" | "lines";
 
 export interface DidStep {
   /** The step's index in the run. */
@@ -25,7 +29,7 @@ export interface DidStep {
   /** Its undo deletes or replaces something, so the person is asked first. */
   deletes?: boolean;
   /** Its undo leaves a note or a file that was edited since the run as it is. */
-  guarded?: "note" | "file";
+  guarded?: Guard;
   /** It was taken back. */
   undone?: boolean;
   /** Why an undo left it as it is. */
@@ -57,11 +61,14 @@ const sideOf = (action: string, side: SideEffect | "unknown" | undefined): "read
 const COMMANDS: ReadonlySet<string> = new Set(["platform.command.run.v1", "platform.command.online.v1", "platform.command.outside.v1", "terminal.run.v1", "terminal.start.v1", "terminal.input.v1", "terminal.task.run.v1"]);
 /** Ways back that check the thing is still as the run left it, and refuse when it is not. */
 const CHECKS: ReadonlySet<string> = new Set(["files.checkpoint.restore.v1", "files.trash.v1", "files.write.many.undo.v1"]);
-const guardOf = (ways: readonly StepUndo[]): "note" | "file" | undefined => (ways.some((u) => rootOf(u.action) === "notes") ? "note" : ways.some((u) => CHECKS.has(u.action)) ? "file" : undefined);
+/** It takes the lines a step added to a note out again, where they are as they were added, and leaves the rest of the note. */
+const TAKES_LINES = "notes.append.undo.v1";
+const guardOf = (ways: readonly StepUndo[]): Guard | undefined => (ways.some((u) => rootOf(u.action) === "notes" && u.action !== TAKES_LINES) ? "note" : ways.some((u) => u.action === TAKES_LINES) ? "lines" : ways.some((u) => CHECKS.has(u.action)) ? "file" : undefined);
 
 /** Why a step with no way back stays as it is. */
 function staysWhy(s: StepResult, side: SideEffect | "unknown" | undefined, app: string, old: boolean): string {
   if (old && waysBack(s).length) return "it ran more than 30 days ago";
+  if (side === undefined && waysBack(s).length) return `${app} is turned off or not installed`;
   if (COMMANDS.has(s.action)) return "the command has already run";
   if (s.action === BOT_TRIGGER) return "the bot has already started";
   if (rootOf(s.action) === "teamboard" && side === "external") return "your team may have seen it";
@@ -73,11 +80,11 @@ function staysWhy(s: StepResult, side: SideEffect | "unknown" | undefined, app: 
 export function didOf(run: RunRecord, actions: readonly Listing[], now: number): RunDid | null {
   if (!actions.length) return null;
   const list = listedOf(actions);
-  const old = tooOldToUndo(run, now);
+  const old = tooOldToUndo(run, now) || run.status === "waiting"; // one that still waits is answered or stopped first
   const did: RunDid = { changed: [], read: [], screen: 0, agent: !!run.text?.trim() || run.status === "handoff", after: stayWords(run) };
   run.steps.forEach((s, step) => {
     // A step that went through a list and stopped partway did change the things before.
-    if (s.status !== "ok" && !s.times?.done) return;
+    if ((s.status !== "ok" && !s.times?.done) || isQuestion(s)) return; // what the person answered has a line of its own
     const on = list.get(s.action);
     // Checking a page opens it, remembers it and tells the person: “Page unchanged” beside “Changed 2 things” would be two answers.
     const kind = run.recipeId === WATCH_PAGE && WATCH_STEPS.has(s.action) ? "screen" : sideOf(s.action, on?.side);
@@ -142,8 +149,8 @@ const willDo = (line: string): string => `${line.replace(VERBS, "$1s").replace(/
 /** What "Undo this run" will do, in the order it does it, and what it leaves when it was edited since. */
 export function undoBack(did: RunDid): string {
   const back = canUndo(did);
-  const kinds = [...new Set(back.flatMap((c) => c.guarded ?? []))].sort().reverse();
-  return [...back.map((c) => willDo(c.undo ?? "")), ...(kinds.length ? [`A ${kinds.join(" or ")} edited since the run is left as it is.`] : [])].join(" ");
+  const guards = [...new Set(back.flatMap((c) => c.guarded ?? []))].sort().reverse(), kinds = guards.filter((k) => k !== "lines");
+  return [...back.map((c) => willDo(c.undo ?? "")), ...(kinds.length ? [`A ${kinds.join(" or ")} edited since the run is left as it is.`] : []), ...(guards.includes("lines") ? ["The rest of the note stays, and so do lines edited since."] : [])].join(" ");
 }
 
 /** What no undo takes back, and why: "“Fix login” stays: your team may have seen it." Empty when there is none. */

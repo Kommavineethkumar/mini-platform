@@ -1,7 +1,7 @@
 /* "Change it by pointing" (PointOverlay.tsx). The layout editor's region marks (layoutEdit.css .ed-hover, .ed-sel, .ed-tag), in its
    restrained blue (`--guide`), kit tokens only. Under the kit's menus (backdrop 69, menu 70) so the part's popover draws above it. */
 .pt { position: fixed; inset: 0; z-index: 64; /* style-ok: over the shell, under the kit's menu backdrop (69) so the popover draws above */ cursor: default; outline: none; touch-action: none; -webkit-app-region: no-drag;
-  font: calc(12px * var(--text-scale, 1))/1.4 var(--sans, system-ui); color: var(--ink); }
+  font: var(--fs-sm)/var(--lh) var(--sans, system-ui); color: var(--ink); }
 .pt > * { position: absolute; box-sizing: border-box; pointer-events: none; }
 .pt[data-ready="0"] > * { visibility: hidden; }
 /* The map: every part that can be picked, faintly, while pointing (the window as a diagram of itself). Under the hovered part's box. */
@@ -16,7 +16,7 @@
 .pt-box.sel { outline-color: var(--guide); background: color-mix(in srgb, var(--guide) 9%, transparent); }
 .pt-tag { display: flex; align-items: center; gap: var(--sp-1); min-height: 20px; padding: 0 var(--sp-15); border-radius: var(--r-xs); background: var(--raised); color: var(--guide);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--guide) 45%, transparent), 0 1px 3px rgba(0,0,0,.14); /* style-ok: the layout editor's .ed-tag ring and lift, copied so the two read the same */
-  font: 600 calc(11px * var(--text-scale, 1))/calc(20px * var(--text-scale, 1)) var(--sans, system-ui); white-space: nowrap; }
+  font: var(--fw-semibold) var(--fs-meta)/calc(20px * var(--text-scale, 1)) var(--sans, system-ui); white-space: nowrap; }
 .pt-n { font-weight: var(--fw-regular, 400); color: var(--muted); }
 .pt-n::before { content: "·"; margin-right: var(--sp-1); }
 .pt-hint { left: 50%; top: 14px; transform: translateX(-50%); max-width: calc(100vw - 24px); padding: var(--sp-15) var(--sp-3); border-radius: var(--r-md);
@@ -29,7 +29,7 @@
 .pt-panel { position: fixed; z-index: 70; /* style-ok: the kit's menu layer, over the pointing layer (64) */ -webkit-app-region: no-drag; box-sizing: border-box;
   max-width: calc(100vw - 16px); max-height: calc(var(--vvh) - 16px); overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-15);
   border-radius: var(--c-pop-r, var(--r-md)); background: var(--c-pop-c, var(--menu-bg)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--menu-shadow);
-  font: var(--fs-body)/1.4 var(--sans, system-ui); color: var(--ink); transform-origin: top left; animation: mini-menu-in var(--dur-fast) var(--ease); }
+  font: var(--fs-body)/var(--lh) var(--sans, system-ui); color: var(--ink); transform-origin: top left; animation: mini-menu-in var(--dur-fast) var(--ease); }
 /* Not yet shown: the native pages are still being swapped for pictures. Focusable, so keys work at once. */
 .pt-panel[data-ready="0"] { opacity: 0; pointer-events: none; animation: none; }
 .pt-head { display: flex; flex-direction: column; gap: 1px; padding: var(--sp-1) var(--sp-2) var(--sp-15); }
