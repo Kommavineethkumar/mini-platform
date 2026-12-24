@@ -3,7 +3,8 @@
 // frame before listening drops an Escape pressed right away (the island's card stayed open under labs.islandcc).
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { render } from "preact";
-import { useRef } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
+import { act } from "preact/test-utils";
 import { useFocusScope } from "./index";
 
 let root: HTMLElement;
@@ -25,5 +26,26 @@ describe("an overlay answers Escape as soon as it is on screen", () => {
     expect(root.querySelector('[role="dialog"]')).not.toBeNull();
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(closed).toBe(1);
+  });
+});
+
+describe("an overlay whose field takes focus by itself", () => {
+  function WithField() {
+    const ref = useRef<HTMLDivElement>(null), field = useRef<HTMLInputElement>(null);
+    // What a browser does with `autofocus` when the field comes on the page: before any effect that waits for a frame.
+    useLayoutEffect(() => field.current?.focus(), []);
+    useFocusScope(ref, { trap: true });
+    return <div ref={ref} role="dialog"><input ref={field} /></div>;
+  }
+  it("gives focus back to what opened it", async () => {
+    const skip = document.createElement("a"), opener = document.createElement("button");
+    skip.href = "#main";
+    root.before(opener, skip);
+    opener.focus();
+    await act(async () => { render(<WithField />, root); });
+    expect(document.activeElement?.tagName).toBe("INPUT");
+    await act(async () => { render(null, root); });
+    expect(document.activeElement).toBe(opener);
+    skip.remove(); opener.remove();
   });
 });

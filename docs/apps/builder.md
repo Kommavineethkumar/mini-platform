@@ -24,7 +24,7 @@ line says where they will be. `Start from a template`, which opens the developer
 shortcuts` are at the foot of the page. An app this Mini has installed says `In your Mini`, and its menu has `Open the app`.
 
 In a workspace or project, `Shown in <its name>` under that lists the apps that people there are making and want a look at: try one,
-comment on it or on a part of it, or make a copy of your own. `Show to the team…` in the app's More menu puts one there
+comment on it or on a part of it, say whether it looks good or needs changes, or make a copy of your own. `Show to the team…` in the app's More menu puts one there
 ([Builder: showing an app to the team](../design/builder-team-apps.md)).
 
 ## The working screen
@@ -47,11 +47,11 @@ app's lists; press one to ask for one more detail in it. The pictures have sampl
 **About this app** (More) is one sheet with what the app does, what it does in Mini and what it could do, its screens, the
 lists it keeps, and what it can use, marking what Mini asks about first. All of it is read from the app, so it cannot say
 something the package does not do. An offer such as "Show it on the Dashboard" writes the ask in the chat box; nothing is sent
-until you send it. `Change` beside a screen, `Add a detail` beside a list and `Add a screen` start a sentence in the chat box,
+until you send it. Its screens show as pictures: press one to open it in the app. `Change` under a screen, `Add a detail` beside a list and `Add a screen` start a sentence in the chat box,
 such as "On the Report screen, ", for you to finish; words you had already typed stay above it. `Check` opens the app out of sight and looks for errors, and `Download` saves a `.minipkg`. The studio's
 Widget, Readiness, Problems and Ship panes are still there, under More, For developers.
 
-**Publish** says whether this Mini already has the app and which of the chat's versions it is, what the app will be able to do, and has one main
+**Publish** opens on the app itself, its screens and its name, and says whether this Mini already has the app and which of the chat's versions it is, what the app will be able to do, and has one main
 button: `Add to my Mini`, or `Update in my Mini` with `Open` beside it. When the version on screen is the one installed, `Open` is the main button. In an organisation project, sharing is a second button.
 
 **After it is published** an app can go on changing. `Change in Builder`, in the app's own menu and in its Library settings, opens it

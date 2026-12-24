@@ -36,7 +36,10 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   designpick: "Pick part of a page and tell the Agent what to change.",
   pagemarkup: "Picture a page, number what you mean and cover what is private.",
   practice: "Build and test an action for a website on a safe copy of the page.",
+  player: "Pause, move and mute what plays in another tab, from the top bar of any app.",
+  comparepages: "See what several open pages say side by side, like price or weight.",
   framerefused: "Says so when a site cannot be shown here, and offers a new tab.",
+  translate: "Changes a page's words into your language, in place. Uses the AI model you connected.",
   enginesites: "Lists the sites you always open in one engine, so you can remove any.",
   // Canvas
   tagbots: "Mention a bot in a frame's comment and it answers there.",
@@ -286,6 +289,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   bothviews: "Write Markdown on the left and see the finished page on the right.",
   filechanges: "Marks beside the lines you changed, with what they said before.",
   gitchanges: "See which files changed since your last commit, and have the Agent review them.",
+  codeleftoff: "After a break, a card in the Editor says where you stopped and takes you back there.",
+  runerrors: "Marks the lines your last command in Terminal complained about, and steps through them.",
   // Dashboard
   wrapup: "A late afternoon card with what got done, what is open and what is first tomorrow.",
   lookcloser: "Opens a widget large, with every row and its numbers.",
@@ -293,6 +298,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   dayparts: "Shows some widgets only in the morning, the daytime or the evening.",
   // Terminal
   termsetups: "Save your open tabs and folders, and open them again in one press.",
+  scripts: "Lists what your project can run, and runs the one you pick.",
   termsay: "A command from plain words, and plain words for a command that failed.",
   localsite: "A button opens the local address a running command printed.",
   outputfilter: "Filter a long output without running the command again.",
@@ -331,6 +337,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   tidyfolder: "Sorts loose files into folders by kind, month or name, after you have looked.",
   filenames: "Finds a clear name for files like scan0012 by looking inside them.",
   filetree: "Opens folders in place, so you see the whole tree at once.",
+  filesgit: "The list says which files changed since your last commit, and shows what.",
   sharedfiles: "Share a copy of a file with your team, and see what they shared.",
   clearcopies: "Finds files you have twice, says which to keep, and clears the rest at once.",
   askfolder: "Finds where your files talk about a question, and answers from there.",
@@ -347,6 +354,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
   fittasks: "Finds time in your week for each Board task you tick, before it is due.",
+  // Articles
+  newsshort: "Reads your new posts as one line each, and tells a story once when several sites have it.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */
