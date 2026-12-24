@@ -74,6 +74,7 @@ stay, and the second one gets theirs back in the line over the table, to put in,
 or typed into a row that was removed. One starts with at most 1,500 rows, 50 columns and 3 MB, and can grow to 1,900 rows (a room holds 2,000 entries
 and 4 MB). The columns are fixed. The rows go to the grid under numbers this page gives them, and the grid keeps the person on their row while
 others come and go (`live` in `ui/tables/src/view/Grid.tsx`). Undo takes back only one's own, and only where nobody wrote since. A viewer looks and copies.
+Rows that anybody removed are kept for 30 days in a room beside the table's own (`@mini/past`): More › "Recently deleted…" brings them back for everyone.
 Whoever shared it, or runs the place, takes it off, with Undo. No question, no model and no action reads one, also not the two that answer the Agent below: they open files only.
 
 **A column that works itself out** ("+" after the headings, or a column's menu) is kept as what it says, never as cells: `Work` in

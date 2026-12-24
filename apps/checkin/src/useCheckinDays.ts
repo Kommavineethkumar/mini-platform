@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { useCollabRoom } from "@mini/kit";
+import { meanwhile, todayHere, type DaysAway } from "./away";
 import { awayId, dayNow, daysProblem, KEY, outdated, postedId, ROOM, samePlan, showsFrom, type CheckinDay, type DaysEntry, type DaysValue, type Plan, type PlanValue } from "./checkinDays";
 import { explain, type Context, type Update } from "./core";
 import { canRemind, dropReminder, isStale, readReminder, setReminder } from "./dayReminder";
@@ -38,13 +39,15 @@ export interface CheckinDays {
   save(plan: Plan, seq: number): Went;
   stop(seq: number): Went;
   away(yes: boolean): Went;
+  /** What happened while this person was away, when they have just come back and written nothing since. */
+  meanwhile: string;
   /** What was said offline and then refused, once Mini was back online. */
   lost: string | null;
   /** The person's own reminder. Null while it is not known, or nothing here can show one. */
   reminder: boolean | null; remind(on: boolean): Went;
 }
 
-export function useCheckinDays({ on, ctx, client, feed, refresh }: { on: boolean; ctx: Context; client: Client; feed: Update[] | null; refresh(): void }): CheckinDays {
+export function useCheckinDays({ on, ctx, client, feed, out, refresh }: { on: boolean; ctx: Context; client: Client; feed: Update[] | null; /** Who is away, by Schedule. */ out: DaysAway; refresh(): void }): CheckinDays {
   const { room, problem, retry } = useRoom<DaysValue>(on, ctx, DAYS);
   const state = useCollabRoom<DaysValue, never>(room);
   const same = !!room && state.room === room, entries = same ? state.entries as DaysEntry[] : [];
@@ -70,7 +73,7 @@ export function useCheckinDays({ on, ctx, client, feed, refresh }: { on: boolean
   });
 
   const people = usePeople(ctx, client, feed, shows);
-  const status = useMemo(() => shows && day && feed ? dayStatus({ day, feed, entries, people, me, canWrite, nameOf: id => names.get(id), now }) : null, [shows, day, feed, entries, people, me, canWrite, names, minute]);
+  const status = useMemo(() => shows && day && feed ? dayStatus({ day, feed, entries, people, me, canWrite, nameOf: id => names.get(id), now, offOn: out.on }) : null, [shows, day, feed, entries, people, me, canWrite, names, minute, out]);
 
   // This app is not told when a teammate posts. So a page says which check-in is its own person's newest, and a page that does
   // not know that one reads the list again, once.
@@ -178,6 +181,7 @@ export function useCheckinDays({ on, ctx, client, feed, refresh }: { on: boolean
     },
     stop: over => agree("The check-in days were not taken away.", r => r.get(KEY) ? r.remove(KEY, { ifSeq: over }) : Promise.resolve(), () => !room?.get(KEY)),
     away: awayNow,
+    meanwhile: agreed && canWrite && feed ? meanwhile(out.before(me, todayHere()), feed, me, id => names.get(id)) : "",
     lost: lost && lost.room === room && lost.day === day?.day ? LOST : null,
     reminder: reminder?.ctx === ctx && reminder.me === me ? reminder.on : null,
     remind: async yes => {

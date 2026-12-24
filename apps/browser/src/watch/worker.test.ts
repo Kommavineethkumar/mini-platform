@@ -508,3 +508,23 @@ describe("a price and the stock of a shop", () => {
     await expect(create(h, { ask: "when the price drops", shop: { size: 5 } })).rejects.toMatchObject({ code: "invalid_input" });
   });
 });
+
+describe("trying a price before it is watched", () => {
+  const ask = (h: Host, input: object, over: object = {}) => watchActions["browser.watch.try.v1"]({ url: URL_, ask: "when the price drops", ...input }, { ...h.ctx({ kind: "app", appId: "dev.mini.notes" }), ...over });
+  const two = { body: html("<h1>Copper Kettle</h1><p>With lid ₹1,299</p><p>Without lid ₹999</p><button>Add to cart</button>", "Copper Kettle") };
+  it("gives the prices to choose from, and takes the one chosen", async () => {
+    const h = host({ site: two }), first = await ask(h, {}) as { problem?: unknown; shop?: { choices: { n: number; pick?: unknown }[] } };
+    expect(first).toMatchObject({ met: null, problem: { code: "no_price" }, shop: { why: "several", choices: [{ n: 1299 }, { n: 999 }] } });
+    expect(first).not.toHaveProperty("page");
+    expect(await ask(h, { shop: { pick: first.shop?.choices[1]?.pick } })).toMatchObject({ met: false, shop: { price: { n: 999, u: "INR" }, stock: "in" } });
+  });
+  it("does not look at a site the organisation blocks, or at one the page sends on to", async () => {
+    const h = host({ site: two }), policy = { policy: { browser: { blockedDomains: ["blocked.example"] } } };
+    expect(await ask(h, { url: "https://blocked.example/k" }, policy)).toMatchObject({ problem: { code: "blocked", lasting: true } });
+    expect(h.did("net.fetch", "request")).toEqual([]);
+    h.state.site = { ...two, url: "https://blocked.example/k" };
+    const sent = await ask(h, {}, policy);
+    expect(sent).toMatchObject({ problem: { code: "blocked" } });
+    expect(sent).not.toHaveProperty("shop");
+  });
+});
