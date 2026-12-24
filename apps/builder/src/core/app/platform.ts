@@ -7,6 +7,7 @@
 import type { AppPermission } from "./format";
 import { CROSS_APP_PLATFORM_ROW } from "./crossApp";
 import { JOB_LIMITS, JOB_TYPE } from "./jobs";
+import { TOOLS_PLAN_TEXT } from "./tools";
 import { RECORDS_PLAN_TEXT, TABLE_USE } from "./records";
 import { INBOX_USE, REMINDERS_KEY, REMINDERS_KEY_USE, SURFACE_LIMITS, WIDGET_KEY } from "./surfaces";
 
@@ -71,6 +72,7 @@ export const PLATFORM: readonly PlatformCapability[] = [
  */
 export const BUILT_IN: readonly PlatformCapability["prompt"][] = [
   { label: "Records", text: RECORDS_PLAN_TEXT },
+  { label: "Tools", text: TOOLS_PLAN_TEXT },
   {
     label: "Reminders",
     text: `for anything due at a set time, keep the list in localStorage "${REMINDERS_KEY}" as JSON [{"at": <time in ms, date.getTime()>, "text": "short text"}] and save it again after every change. Mini shows each one once as a notification when it is due, also while the app is closed (then up to ${SURFACE_LIMITS.remindersEverySec / 60} minutes late; the person switches that on once in Settings, Running). Do not call mini.notify for these as well. Leave a due reminder in the list until the person marks it done or deletes it. Permissions "storage.kv" and "notify".`,
