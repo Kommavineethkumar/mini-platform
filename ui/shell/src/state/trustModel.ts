@@ -728,6 +728,13 @@ function withPrimary(offers: Offer[]): Offer[] {
 }
 
 /**
+ * One own-network address, or one saved key sent to one server (`net.fetch`, crates/mini-host/src/net_ask.rs). The request names
+ * everything a yes covers, so the host offers Always at any risk, with no end and no place to pick: its own card decides.
+ */
+export const isNetAsk = (r: Pick<ApprovalRequest, "capability" | "action">): boolean =>
+  (r.capability === "net.fetch.local" || r.capability === "vault.send") && r.action === `cap:${r.capability}`;
+
+/**
  * The card to show. A host card is used as the host built it, except that offers are never wider than the matrix allows
  * for its kind and risk (the shell can only narrow), and a stain on the request flags it `stained` even if the host card did
  * not. Without one, the shell builds a card from what the request carries for the kinds whose cells it can state, and falls
@@ -740,6 +747,7 @@ export function cardFor(r: ApprovalRequest): ApprovalCard {
     const risk = displayedRisk(host.kind, maxRisk(host.risk, r.risk));
     const flags: CardFlag[] = stain && !host.flags.includes("stained") ? [...host.flags, "stained"] : host.flags;
     const card: ApprovalCard = { ...hostShown(host), risk, flags, ...(stain ? { stain } : {}) };
+    if (isNetAsk(r) && !stain) return { ...card, offers: card.offers.filter((o) => o.id !== "task") };
     return { ...card, offers: narrowHostOffers(card, risk) };
   }
   const kind = kindOf(r);
@@ -1135,6 +1143,11 @@ export function sentenceFor(l: { decision: TrustLine["decision"]; who: string; k
   if (l.kind === "connect" && l.action === "connect" && l.decision === "allow") return `Let ${l.who} connect as a guest`;
   const pane = /^([a-z0-9_-]+)\.\*$/i.exec(l.action);
   if (l.kind === "guest" && pane && l.decision === "allow") return `Let ${l.who} edit in ${pane[1].charAt(0).toUpperCase()}${pane[1].slice(1)}`;
+  // One own-network address, or a saved key to one server (net_ask.rs): the place is what the yes is about.
+  const at = l.whereLabel === "Anywhere" ? "" : l.whereLabel;
+  const can = l.decision === "ask" ? "can " : "";
+  if (l.action === "cap:vault.send") return `${lead} ${l.who} ${can}send a saved key or password${at && ` to ${at}`}`;
+  if (l.action === "cap:net.fetch.local") return `${lead} ${l.who} ${can}reach ${at || "addresses"} on your own network`;
   const obj = objectOf(l.action);
   const verb = l.kind === "other" || obj.startsWith("anything") ? (obj.startsWith("anything") ? `do ${obj}` : `use ${obj}`) : `${VERB[l.kind]} (${obj})`;
   // "Anywhere" is said by the place chip beside the sentence; the sentence names a place only when there is one.

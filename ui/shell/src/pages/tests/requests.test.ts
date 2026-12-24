@@ -28,6 +28,17 @@ describe("decisions", () => {
       expect(d.filter((x) => x.primary)).toHaveLength(1);
     }
   });
+  it("offers what the host's card offers for one saved key, in its words, and keeps the exact values aside", () => {
+    const cell = { text: "x", source: "mini" };
+    const card = { v: 1, kind: "credential", risk: "high", title: "Send", who: { kind: "app", name: "Tests" }, what: cell, where: { ...cell, text: "api.stripe.com" }, cost: cell, undo: { ...cell, state: "no" }, flags: [], routedTo: "user", expiresAt: 1,
+      offers: [{ id: "deny", decision: "deny", label: "Don't allow" }, { id: "once", decision: "allow_once", label: "Allow once", primary: true }, { id: "always", decision: "allow_always", label: "Always allow" }] };
+    const r = req({ kind: "credential", capability: "vault.send", action: "cap:vault.send", detail: { appName: "Tests", where: "api.stripe.com", whereKind: "address", constraints: { itemId: "itm_1", origin: "https://api.stripe.com:443" }, card } });
+    expect(decisionsFor("credential", r).map((d) => [d.decision, d.label, !!d.primary])).toEqual([["deny", "Don't allow", false], ["allow_once", "Allow once", true], ["allow_always", "Always allow", false]]);
+    const v = detailView(r.detail);
+    expect(splitDetailRows(v.rows).plain.map(([k]) => k)).not.toContain("Limits asked for · Item Id");
+    expect(v.rows.filter(([k]) => k === "Where")).toEqual([["Where", "api.stripe.com"]]);
+    expect(JSON.stringify(v.tech)).toContain("itm_1");
+  });
   it("offers the four decisions for actions, in order", () => {
     expect(decisionsFor("action").map((d) => d.decision)).toEqual(["deny", "allow_once", "allow_task", "allow_always"]);
     expect(decisionsFor("credential")[1]!.label).toBe("Fill once");

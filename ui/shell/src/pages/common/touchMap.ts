@@ -112,6 +112,10 @@ export function tileStatus(t: TouchTile, mode: MapMode): string {
   return parts.join(" ");
 }
 
+/** What a held grant's words are read from: the app's own request, or the grant itself for a yes to one address or saved key. */
+export const heldRequest = (g: Pick<Grant, "capability" | "constraints">, asked: readonly CapabilityRequest[]): Partial<CapabilityRequest> & { constraints?: unknown } =>
+  asked.find((c) => c.id === g.capability) ?? { constraints: g.constraints };
+
 /** An installed app's map: lit for what it holds now (a grant that is not a denial), dim for the rest. */
 export function heldLines(asked: readonly CapabilityRequest[], grants: readonly Pick<Grant, "capability" | "decision" | "constraints">[]): TouchLine[] {
   const held = grants.filter((g) => g.decision !== "deny");
@@ -119,7 +123,9 @@ export function heldLines(asked: readonly CapabilityRequest[], grants: readonly 
   const lines: TouchLine[] = ids.map((id) => {
     const c = asked.find((x) => x.id === id);
     const g = held.find((x) => x.capability === id);
-    return { id, constraints: c ? constraintsOf(c) : g?.constraints, reason: c?.reason, on: true };
+    // Several yeses the manifest does not name (one address or saved key each) share a tile, which then names none of them.
+    const several = (id === "net.fetch.local" || id === "vault.send") && held.filter((x) => x.capability === id).length > 1;
+    return { id, constraints: c ? constraintsOf(c) : several ? {} : g?.constraints, reason: c?.reason, on: true };
   });
   // The host grants these without a review and keeps no grant row for them, so an app that declares one can reach it
   // even though the Granted table does not list it. Lit and marked Automatic; there is nothing to revoke.

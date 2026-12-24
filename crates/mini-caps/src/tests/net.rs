@@ -123,7 +123,7 @@ fn private_ranges() {
 }
 
 /// A one-connection-per-request HTTP server on 127.0.0.1. `handler(request_text) -> raw response bytes`.
-fn serve(handler: impl Fn(&str) -> Vec<u8> + Send + 'static) -> (u16, Arc<Mutex<Vec<String>>>) {
+pub(super) fn serve(handler: impl Fn(&str) -> Vec<u8> + Send + 'static) -> (u16, Arc<Mutex<Vec<String>>>) {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -161,7 +161,7 @@ fn serve(handler: impl Fn(&str) -> Vec<u8> + Send + 'static) -> (u16, Arc<Mutex<
     (port, seen)
 }
 
-fn http(status: &str, headers: &[(&str, &str)], body: &[u8]) -> Vec<u8> {
+pub(super) fn http(status: &str, headers: &[(&str, &str)], body: &[u8]) -> Vec<u8> {
     let mut out = format!(
         "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n",
         body.len()

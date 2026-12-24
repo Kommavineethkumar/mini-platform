@@ -199,6 +199,14 @@ pub(crate) async fn call_in(
         }
     }
 
+    // Said before the rules below, so nobody is asked about a request that is certain to be refused.
+    if cap == "net.fetch" {
+        if let Err(e) = crate::net_ask::refuse_agents(&actor, &args) {
+            state.log(&actor, Some(&app.id), "capability.denied", Some(&rule_id), format!("Refused {cap}.{op}"), "denied", json!({ "error": e }), task_of(&actor), Some(&ctx));
+            return Err(e);
+        }
+    }
+
     // Rules and agent mode apply when the agent drives its own app (the agent app's view or
     // worker). When another app's worker implements an action the agent already got through the
     // dispatcher, that action's decision covers its implementation; grants still apply.
