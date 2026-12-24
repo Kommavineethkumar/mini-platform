@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.trips",
   "name": "Trips",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -887,7 +887,7 @@
     {
       "id": "trips.update.v1",
       "title": "Change a trip",
-      "description": "Changes a trip's name, dates, places or note. What you leave out stays as it is; an empty text takes it away. New dates move nothing on the plan: what no longer fits is kept under “outside”.",
+      "description": "Changes a trip's name, dates, places or note. What you leave out stays as it is; an empty text takes it away. New dates move nothing on the plan, and what no longer fits is kept under “outside”, unless movePlan is true.",
       "input": {
         "type": "object",
         "properties": {
@@ -921,6 +921,10 @@
           "note": {
             "type": "string",
             "maxLength": 2000
+          },
+          "movePlan": {
+            "type": "boolean",
+            "description": "True to move everything on the plan by as many days as the first day moves. Bookings keep their dates"
           }
         },
         "required": [

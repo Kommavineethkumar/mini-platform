@@ -86,7 +86,7 @@ export function PlanTab({ data, desk, onBooking, onDates }: { data: TripOut; des
     <div ref={box} class="tr-parts">
       {trip.note && <p class="tr-note">{trip.note}</p>}
       {!days.length && <p class="tr-tip">Add the dates to plan day by day. <Button size="sm" haspopup="dialog" onClick={onDates}>Set the dates</Button></p>}
-      {days.length > 0 && !ideas.length && !outside.length && days.every((d) => !d.entries.length) && <p class="tr-tip">Press Add beside a day and type what you do, with the time in front if it has one.</p>}
+      {days.length > 0 && !ideas.length && !outside.length && days.every((d) => !d.entries.length) && <p class="tr-tip">Press Add beside a day and type what you do, with its time if it has one.</p>}
       {before.length > 0 && <Disclosure title={plural(before.length, "earlier day")}><div class="tr-parts">{before.map(part)}</div></Disclosure>}
       {days.filter((d) => !before.includes(d)).map(part)}
       {outside.length > 0 && (
