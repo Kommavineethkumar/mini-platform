@@ -22,6 +22,9 @@ export function parseMark(raw: string): Mark | null {
 /** The session's name: the command, cut where a tab would cut it. */
 export const taskName = (command: string): string => { const c = command.trim(); return c.length > NAME_MAX ? `${c.slice(0, NAME_MAX - 1)}…` : c; };
 
+/** Whether a session called `name` was opened to run `command`. */
+export const madeFor = (name: string | null | undefined, command: string | null): boolean => !!name && command !== null && taskName(command) === name;
+
 type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 const extra = (o: Record<string, unknown>, known: readonly string[]) => { const x = Object.keys(o).filter((k) => !known.includes(k)); return x.length ? `Unknown input: ${x.join(", ")}.` : null; };
 const record = (raw: unknown): Record<string, unknown> | null => (typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null);
