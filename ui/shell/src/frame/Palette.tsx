@@ -10,14 +10,15 @@ import { LeadTile } from "./LeadTile";
 import type { ActionInfo } from "@mini/types";
 import { needsComputer } from "@mini/types/needsComputer";
 import { loadUsage, usageInfo } from "../state/usage";
-import { activeChordHints, shortcutOs } from "../state/shortcuts";
+import { protection, showsLock } from "../state/lock";
+import { activeChordHints, rowWantsKey, shortcutOs } from "../state/shortcuts";
 import { DEFAULT_KEYS, formatChord, platformKeys } from "../state/shortcutsModel";
 import { api } from "../api/client";
 import { frameById, framesOf } from "./bridge";
 import { SCOPE_KINDS, groupByKind, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type PaletteKind, type Scope } from "../state/rank";
 import { humanize, initialValues, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { getPages } from "../state/pages";
-import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, focusView, itemTitle, launchable, layout, navigate, openCore, openView, paletteOpen, paletteRow, paletteSeed,  resolvedTheme, failToast, toast, apps, phoneMode, winH, winW } from "../state/store";
+import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, focusView, itemTitle, launchable, layout, navigate, openCore, openView, paletteOpen, palettePress, paletteRow, paletteSeed,  resolvedTheme, failToast, toast, apps, phoneMode, winH, winW } from "../state/store";
 import { leftOutLine, offeredHere } from "../state/phoneShell";
 import { CORE } from "../state/layout";
 import { isTeamFrameReader } from "../state/teamFrameRoute";
@@ -149,6 +150,8 @@ const APP_SEARCHED: ReadonlySet<CrossKind> = new Set<CrossKind>(["note", "file",
 const CALC_ICON: Record<CalcResult["kind"], string> = { math: "plus", unit: "move", base: "code", tz: "clock", date: "cal" };
 const OPEN_KINDS: ReadonlySet<string> = new Set(["quicklink", "web", "tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot"]);
 const NOTE_CREATE = "notes.create.v1", TASK_CREATE = "teamboard.task.create.v1", RECIPE_RUN = "recipes.run.v1", BOT_TRIGGER = "agent.bot.trigger.v1";
+/** How long a key bound to a row waits for the launcher to list it (its own set-up and the apps are read as it opens). */
+const PRESS_WAIT_MS = 3000;
 const NO_ANSWERS: BarAnswer[] = [];
 // The bar switched off: its one undo goes with it.
 effect(() => { if (!labBar.value) forgetBarUndo(); });
@@ -216,13 +219,15 @@ export const symbolItem = (s: SymbolEntry): PaletteItem => ({
 const carriedKey = (c: { name: string; shortcut?: string }): string | undefined => (c.name in DEFAULT_KEYS || c.name in platformKeys(shortcutOs) ? undefined : c.shortcut);
 
 /**
- * The chord that runs a command row on its own, as the person has it now; null for rows that are not shell commands or have no key.
+ * The chord that runs a row on its own, as the person has it now: a shell command's, an app's (`open:<appId>`), or the one given
+ * to that row (`row:<id>`). Null with no key.
  * A key the command itself carries (`data.key`, its `shortcut`: F11 for Full screen, which is no binding) stands in when the
  * bindings have none.
  */
 export function rowKeyHint(it: PaletteItem, hints: ReadonlyMap<string, string>): string | null {
   const data = it.kind === "view" && it.id.startsWith("command:") ? (it.data as { command?: string; key?: string } | undefined) : undefined;
-  const chord = data?.command ? hints.get(data.command) ?? data.key : undefined;
+  const app = it.kind === "app" ? (it.data as { appId?: string } | undefined)?.appId : undefined;
+  const chord = (data?.command ? hints.get(data.command) ?? data.key : app ? hints.get(`open:${app}`) : undefined) ?? hints.get(`row:${it.id}`);
   return chord ? formatChord(chord, shortcutOs) : null;
 }
 
@@ -1455,6 +1460,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     return locked ? out : [...out, ...commands.rowActions(it, {
       pinned: custom.pins.includes(it.id) || pinIds.includes(it.id), flipPin: () => flipPin(it),
       hidden: () => toast(`Hid “${it.title}” from the launcher.`, { icon: "check", action: "Undo", onAction: () => void changeLauncherSettings({ do: "show", row: it.id }) }),
+      ...(standalone ? {} : { setKey: () => { close(); rowWantsKey.value = it.id; navigate("settings/shortcuts"); } }),
     })];
   };
   /** The menu keeps the row it was opened on: results that come in later never put another row under it. */
@@ -1672,6 +1678,31 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       }
     }
   };
+
+  // A key bound to a row (`row:<id>`, state/shortcuts.ts): the row leads and is selected, and one render later, when the form
+  // beside it holds its own values, it is pressed as Return would press it. Hidden rows too. Nothing runs while Mini is locked.
+  const press = standalone ? null : palettePress.value;
+  const [pressAt, setPressAt] = useState<string | null>(null);
+  useEffect(() => {
+    if (!press) { setPressAt(null); return; }
+    if (q) setQ("");
+    if (scope !== "all") setScope("all");
+    if (inFront) { setPlaces([]); setRowActions(null); }
+    const i = flat.findIndex((x) => x.id === press);
+    if (i >= 0 && i !== sel) setSel(i);
+    setPressAt(cur?.id === press ? press : null);
+  }, [press, cur?.id, flat]);
+  useEffect(() => {
+    if (!press || pressAt !== press || cur?.id !== press) return;
+    palettePress.value = null;
+    if (!showsLock(protection.peek())) run(cur, { fromList: true });
+  }, [press, pressAt]);
+  // Its app is off or gone, or its command cannot run here: say so, and leave the launcher open.
+  useEffect(() => {
+    if (!press) return;
+    const t = setTimeout(() => { palettePress.value = null; toast("That row is not in the launcher right now.", { icon: "warn" }); }, PRESS_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [press]);
 
   /** Put the bar on pane `id` (Tab): that pane takes the focus, as a click on it would, so its commands lead and the
    *  shell's pane commands act on it. Nothing else changes. False when there is nowhere to go. */
