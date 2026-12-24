@@ -578,7 +578,7 @@ async fn export(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResul
 }
 
 fn build_export(s: &S) -> Result<Value, MiniError> {
-    let kv: Vec<Value> = s.store.kv_dump()?.into_iter().filter(|(ns, ..)| ns != mini_store::UNDO_NS).map(|(ns, k, v, at)| json!({ "namespace": ns, "key": k, "value": v, "updatedAt": at })).collect();
+    let kv: Vec<Value> = s.store.kv_dump()?.into_iter().filter(|(ns, ..)| ns != mini_store::UNDO_NS && ns != crate::autobackup::NS).map(|(ns, k, v, at)| json!({ "namespace": ns, "key": k, "value": v, "updatedAt": at })).collect();
     let activity = s.store.activity_query(&mini_store::ActivityQuery { limit: 1000, ..Default::default() })?;
     let requests = s.store.request_list(None, 1000)?;
     let history = s.store.history_query(&HistoryQuery { limit: 1000, ..Default::default() })?;

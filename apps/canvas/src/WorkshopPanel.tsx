@@ -1011,7 +1011,7 @@ function Decide(p: { isOpen(): boolean; unfinishedDecision: { current?: Decision
       latest.session.publication.decisionTask?.id === out.decisionTask.id;
     if (acceptedAlready) return;
     if (!live() || !latest || latest.entry.seq !== seq) {
-      throw new Error("The decision is in Teamboard. Reopen the workshop to check its current status.");
+      throw new Error("The decision is on the Board. Reopen the workshop to check its current status.");
     }
     await p.room.update(mine, published(latest.session, me, Date.now(), out.decisionTask, out.tasks), { ifSeq: seq });
   };
@@ -1066,7 +1066,7 @@ function Decide(p: { isOpen(): boolean; unfinishedDecision: { current?: Decision
       } else {
         freezing.current = true; setFreezingDraft(true);
         const claimed = await p.room.update(mine, publishing(seen.session, d, me, Date.now()), { ifSeq: seen.entry.seq });
-        if (claimed.pending) throw new Error("Canvas hasn’t confirmed the reviewed decision. Nothing was sent to Teamboard.");
+        if (claimed.pending) throw new Error("Canvas hasn’t confirmed the reviewed decision. Nothing was sent to the Board.");
       }
       const started = current();
       if (!live() || !started || started.session.stage !== "decide" ||
@@ -1092,7 +1092,7 @@ function Decide(p: { isOpen(): boolean; unfinishedDecision: { current?: Decision
     return (
       <section ref={publishingPanel} class="wk-section" aria-labelledby="wk-decide">
         <h3 id="wk-decide">Publishing</h3>
-        <p class="chat-note" role="status">{pending.by.id === me.id ? "You" : pending.by.name} started publishing "{saved.title}" with {plural(saved.followUps.length, "follow-up task")}. Checking does not send anything to Teamboard.</p>
+        <p class="chat-note" role="status">{pending.by.id === me.id ? "You" : pending.by.name} started publishing "{saved.title}" with {plural(saved.followUps.length, "follow-up task")}. Checking does not send anything to the Board.</p>
         <Button class="wk-check-receipt" kind="primary" size="sm" disabled={busy} onClick={() => void check()}>Check publication</Button>
         {checkingReceipt && <Button size="sm" onClick={stopChecking}>Stop checking</Button>}
         {retryReady !== undefined && retryReady === current()?.entry.seq && <>
@@ -1151,12 +1151,12 @@ function Decide(p: { isOpen(): boolean; unfinishedDecision: { current?: Decision
 function Published({ session: s, room }: { session: Session; room: WorkshopRoom }) {
   const pub = s.publication, d = s.decision;
   // Where each follow-up stands on the Board now (boardTasks.ts). Without that they are listed as they were published.
-  const place = useMemo(() => taskPlace(room.scope), [room]), reads = useBoardReads(place, (pub?.tasks ?? []).map((t) => t.id));
+  const place = useMemo(() => taskPlace(room.scope), [room]), reads = useBoardReads(place, (pub?.tasks ?? []).map((t) => t.id), true);
   const [problem, setProblem] = useState<string | null>(null);
   if (!pub || !d) return null;
   return (
     <section class="wk-section" aria-labelledby="wk-published">
-      <h3 id="wk-published">Published to Teamboard</h3>
+      <h3 id="wk-published">Published to the Board</h3>
       <p class="chat-note" role="status" title={pub.decisionTask ? `Task ${pub.decisionTask.id}` : undefined}>Decision "{d.title}" published by {pub.by.name}.</p>
       <ul class="wk-list" aria-label="Follow-up tasks">
         {(pub.tasks ?? []).map((t) => (

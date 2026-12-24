@@ -6,7 +6,9 @@ import { api } from "../../api/client";
 import { FILES_APP } from "../../state/crossSearch";
 import type { CrossHit } from "../../state/crossSearch";
 import type { PaletteItem } from "../../state/rank";
+import { workspaceFolder } from "../projectFrames";
 import type { PaletteGroup } from "./bar";
+import { insideFolder } from "./fullPath";
 import { PEEK_REST_MS } from "./peekRead";
 import { LIST_ACTION, folderNamed, pathWords, placeWalk, readEntries, readPath, upWords, walked, type Entry, type Folder } from "./pathWalk";
 
@@ -40,7 +42,9 @@ export interface PathWalkOptions {
 export function usePathWalk(o: PathWalkOptions) {
   const can = (id: string) => o.actions.some((a) => a.id === id);
   const reads = o.actions.some((a) => a.id === LIST_ACTION && a.appId === FILES_APP && a.sideEffect === "none");
-  const typed = useMemo(() => (o.on && reads ? readPath(o.q) : null), [o.on, reads, o.q]);
+  // A full path pasted from elsewhere is walked to as the path it is in here (fullPath.ts).
+  const pasted = o.on && reads ? insideFolder(o.q, workspaceFolder()) : null;
+  const typed = useMemo(() => (o.on && reads ? readPath(pasted ?? o.q) : null), [o.on, reads, o.q, pasted]);
   const here = `${o.workspace} ${o.opening} ${o.on}`;
   const lists = useRef<{ of: string; got: Lists; asked: Map<string, Promise<void>> }>({ of: here, got: new Map(), asked: new Map() });
   // Another workspace, another opening, or Mini locked: what was read is forgotten.
@@ -76,7 +80,7 @@ export function usePathWalk(o: PathWalkOptions) {
   }, [ask, words]);
 
   const folder = !slow && at && "folder" in at ? at.folder : null;
-  const list = useMemo(() => (typed && folder ? walked(typed, folder, o.workspace, Date.now(), can) : null), [typed, folder?.path, folder?.entries, o.workspace, o.actions]);
+  const list = useMemo(() => (typed && folder ? walked(typed, folder, o.workspace, Date.now(), can, pasted !== null) : null), [typed, folder?.path, folder?.entries, o.workspace, o.actions]);
   const shown = list?.how === "folder";
   /** A folder is on its way, and the search says nothing about it: the list waits for it, so Return cannot run a stray match. */
   const waiting = !shown && ask !== null && sure && !slow;
