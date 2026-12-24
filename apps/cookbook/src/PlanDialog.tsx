@@ -1,8 +1,9 @@
-// Planning: a dish and for how many, or a line of the person's own. Opened from a day (the day is known) or from a dish (the dish is).
-import { BusyButton, Button, Chip, Dialog, ErrorNote, LinkButton, ListRow, NumberField, Select, useFieldId } from "@mini/kit";
+// Planning: a dish and for how many, or a line of the person's own. Opened from a day (the day is known) or from a dish (the dish
+// is). In a team a dish can go on either week, and before it goes to the team it is said who sees what.
+import { BusyButton, Button, Chip, Dialog, ErrorNote, LinkButton, ListRow, NumberField, Segmented, Select, useFieldId } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { aboutRow } from "./answers";
-import { call, type Desk, words } from "./api";
+import { type Desk, type WeekPlan, words } from "./api";
 import { dayAndMonth, dayInWords, daysFrom, weekday } from "./days";
 import { type DishRow, findDishes, flat, LIMITS } from "./dish";
 import { useSettled } from "./motion";
@@ -16,13 +17,16 @@ const SHOWN = 60;
 /** Days to choose from when the dish is known. */
 const DAYS = 14;
 
-
+export type Side = "yours" | "shared";
+/** The weeks something can go on. `place`: whose the shared one is. */
+export type Weeks = Partial<Record<Side, { plan: WeekPlan["plan"]; place?: string }>>;
 interface Picked { id: string; name: string; serves: number }
 
-export function PlanDialog({ day, dish, dishes, desk, onClose }: { day?: string; dish?: Picked; dishes: readonly DishRow[]; desk: Desk; onClose: () => void }) {
+export function PlanDialog({ day, dish, weeks, side, dishes, desk, onClose }: { day?: string; dish?: Picked; weeks: Weeks; side: Side; dishes: readonly DishRow[]; desk: Desk; onClose: () => void }) {
   const [picked, setPicked] = useState<Picked | null>(dish ?? null), [date, setDate] = useState(day ?? desk.today);
   const [text, setText] = useState(""), [servings, setServings] = useState<number | null>(dish?.serves ?? null);
   const [active, setActive] = useState(0), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const [on, setOn] = useState<Side>(weeks[side] ? side : "yours"), place = on === "shared" ? weeks.shared?.place : undefined;
   const input = useRef<HTMLInputElement>(null), people = useRef<HTMLDivElement>(null), form = useRef<HTMLFormElement>(null), list = useRef<HTMLDivElement>(null);
   const id = useFieldId("plan");
   useSettled(form, !picked);
@@ -40,7 +44,9 @@ export function PlanDialog({ day, dish, dishes, desk, onClose }: { day?: string;
     setBusy(true);
     setError("");
     try {
-      const r = await call("cookbook.week.plan.v1", { date, ...what });
+      const week = weeks[on];
+      if (!week) throw new Error("This week cannot be changed just now.");
+      const r = await week.plan(date, what);
       onClose();
       await desk.refresh();
       desk.tell(r.message, r.undo);
@@ -56,15 +62,17 @@ export function PlanDialog({ day, dish, dishes, desk, onClose }: { day?: string;
   const dayTitle = (d: string): string => { const near = dayInWords(d, desk.today); return near === "today" || near === "tomorrow" ? `${capital(near)}, ${dayAndMonth(d, desk.today)}` : `${weekday(d)} ${dayAndMonth(d, desk.today)}`; };
 
   return (
-    <Dialog title={day ? `Plan ${dayInWords(day, desk.today)}` : `Plan ${dish?.name ?? "a dish"}`} width={440} onClose={onClose} footer={
+    <Dialog title={day && place ? `Plan ${dayInWords(day, desk.today)} together` : day ? `Plan ${dayInWords(day, desk.today)}` : `Plan ${dish?.name ?? "a dish"}`} width={440} onClose={onClose} footer={
       <><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} onClick={submit}>{picked ? "Add to plan" : "Choose"}</BusyButton></>
     }>
       <form ref={form} class="fields" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         {picked ? (
           <>
             {!dish && <p class="picked"><Words>{picked.name}</Words> <LinkButton onClick={() => { setPicked(null); setError(""); }}>Choose another</LinkButton></p>}
+            {weeks.yours && weeks.shared && <Segmented label="Which week" kind="choice" value={on} onChange={setOn} items={[{ value: "yours", label: "Your week" }, { value: "shared", label: "Shared week" }]} />}
             {!day && <Select label="Day" value={date} options={daysFrom(desk.today, DAYS).map((d) => ({ value: d, label: dayTitle(d) }))} onChange={setDate} />}
             <div ref={people}><NumberField label="For how many" value={servings} min={1} max={LIMITS.serves} steppers onInput={(n) => { setServings(n); setError(""); }} /></div>
+            {place && <p class="muted">{`Everyone in ${place} sees this dish as it is now, with its ingredients and steps. Your notes stay with you.`}</p>}
           </>
         ) : (
           <>
