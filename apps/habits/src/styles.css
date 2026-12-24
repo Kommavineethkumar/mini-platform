@@ -125,6 +125,7 @@ button.cell:is([data-state="off"], [data-state="open"], [data-state="notdone"]):
 .with h2, .others h2 { margin: 0; overflow-wrap: anywhere; }
 .with .muted { font-size: var(--fs-sm); }
 .with-news { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.with-times { gap: var(--sp-2); }
 .with-news li { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); }
 .with-who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .with-said { display: block; color: var(--muted); }
@@ -133,7 +134,9 @@ button.cell:is([data-state="off"], [data-state="open"], [data-state="notdone"]):
 .with-end { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .with-end .with-who { flex: 1 1 16em; }
 .with-days { display: flex; flex-direction: column; gap: var(--sp-2); }
-.with-count { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); }
+.with-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); }
+.with-at { display: block; font-weight: var(--fw-semibold); }
+.with-place { display: block; }
 .with-dots { list-style: none; margin: 0; padding: 0; display: flex; max-width: 320px; }
 .with-dots li { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-micro); }
 .with-dots li[data-today] { color: var(--ink); font-weight: var(--fw-semibold); }
