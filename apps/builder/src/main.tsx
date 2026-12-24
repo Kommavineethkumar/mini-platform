@@ -1,4 +1,4 @@
-import { inShell, watchProjectHere, type TrailEntry } from "@mini/kit"; // design tokens and base styles; light and dark follow the shell
+import { inShell, keepInProject, watchProjectHere, type TrailEntry } from "@mini/kit"; // design tokens and base styles; light and dark follow the shell
 import { h, render } from "preact";
 import { mini, workFeedbackSource, workHereSource, type MiniLink, type MiniShared } from "@mini/sdk";
 import type { TaskLink } from "@mini/sdk/taskLink";
@@ -15,6 +15,8 @@ import { START_PREFS_KEY, type StartPrefs } from "./core/startPrefs";
 import { TRAIL_BOOK_KEY } from "./core/trail";
 import { TOGETHER_CREDITS_KEY, TOGETHER_KEY } from "./core/together";
 import { connect } from "./core/connect";
+import { carryWord } from "./core/carried";
+import type { CarryParcel } from "./core/carry";
 import { liveCardWord } from "./core/liveCard";
 import { Store, type KvLike } from "./core/persist";
 import type { SentTo } from "./core/types";
@@ -112,6 +114,10 @@ async function boot() {
   let liveCardsOn = false;
   const liveCardsTold = new Set<(on: boolean) => void>();
   mini.on("command", (cmd: unknown) => { const on = liveCardWord(cmd); if (on !== null) { liveCardsOn = on; for (const f of liveCardsTold) f(on); } });
+  // Copy to another workspace (Labs): whether the person has another one, said the same way.
+  let otherWorkspace = false;
+  const otherTold = new Set<(on: boolean) => void>();
+  mini.on("command", (cmd: unknown) => { const on = carryWord(cmd); if (on !== null) { otherWorkspace = on; for (const f of otherTold) f(on); } });
   const inside = await connect({ ready: () => mini.ready(), framed: inShell(), timeoutMs: 1500 });
   // Framed but unanswered: running standalone would silently keep drafts in memory only, so say so instead.
   if (!inside && inShell()) throw new Error("Builder could not reach Mini. Close this view and open it again.");
@@ -215,11 +221,16 @@ async function boot() {
         credits: { get: () => mini.kv.get(TOGETHER_CREDITS_KEY), set: (v: unknown) => mini.kv.set(TOGETHER_CREDITS_KEY, v) },
       },
       // The shell's install review takes it from here (ui/shell/src/state/builderHook.ts); it does not answer Builder.
-      install: (name: string, base64: string, how?: { appId?: string; naming?: true }) => { parent.postMessage({ type: "mini.builder.install", name, base64, ...(how ?? {}) }, "*"); },
+      install: (name: string, base64: string, how?: { appId?: string; naming?: true; row?: string }) => { parent.postMessage({ type: "mini.builder.install", name, base64, ...(how ?? {}) }, "*"); },
+      keepInProject,
       installed: installedApps,
+      readApp: (action, input) => mini.call(action, input),
       side: { api: mini.sidebar, me: mini.view.instance, shown: () => mini.visible },
       another: (params: Record<string, unknown>) => { mini.ui.openView({ view: "main", params, newInstance: true }); },
       share: (pkg: SharePackage) => { parent.postMessage({ type: "mini.builder.share", ...pkg }, "*"); },
+      // The shell's own window asks where the copy goes (ui/shell/src/frame/CarryApp.tsx); Builder is not told which workspaces there are.
+      carry: (parcel: CarryParcel) => { parent.postMessage({ type: "mini.builder.carry", ...parcel }, "*"); },
+      onOtherWorkspace: (f: (on: boolean) => void) => { otherTold.add(f); f(otherWorkspace); return () => { otherTold.delete(f); }; },
       // Where a version went once the person pressed there (Mini's Share window): that it went, never to whom.
       onSent: (f: (appId: string, version: string, to: SentTo) => void) => {
         const heard = (e: MessageEvent) => {

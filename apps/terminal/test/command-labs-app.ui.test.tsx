@@ -177,13 +177,23 @@ it("keeps the keyboard on its row when a command arrives, and in the list when s
   expect(panel()).toBeNull();
 });
 
-it("leaves the sessions list in place while there is no session to list commands of", async () => {
+it("opens no list while there is no session to list commands of", async () => {
   f.sessions = [];
   await mount({ labsCommandList: true });
   await chord("O");
   await pause(80);
   expect(root.querySelector(".spanel")).toBeNull();
-  expect(root.querySelector('aside[aria-label="Sessions"]')).not.toBeNull();
+});
+
+it("lists the sessions beside the terminal once there is more than the one in its tab", async () => {
+  f.sessions = [{ id: "one", customName: "First", status: "running", cwd: "/w" }];
+  await boot({});
+  expect(root.querySelectorAll('[role="tab"]')).toHaveLength(1);
+  expect(root.querySelector('aside[aria-label="Sessions"]')).toBeNull();
+  await act(async () => { render(null, root); });
+  f.sessions = null;
+  await boot({});
+  expect(root.querySelectorAll('aside[aria-label="Sessions"] .srow')).toHaveLength(2);
 });
 
 it("starts the snippet form with the commands just picked, and does not restart one being written", async () => {

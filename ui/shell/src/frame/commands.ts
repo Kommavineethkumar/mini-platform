@@ -41,7 +41,8 @@ import { CHROME_COMMANDS, CHROME_PALETTE_COMMANDS } from "./chromeCommands";
 import { CIRCLE_COMMANDS, CIRCLE_PALETTE_COMMANDS } from "./circleItCommands";
 import { TAIL_COMMANDS, TAIL_PALETTE_COMMANDS } from "./pointerTailCommands";
 import { CC_COMMANDS, CC_PALETTE_COMMANDS } from "./islandControlsCommands";
-import { WIDGET_GLANCE_COMMANDS, WIDGET_GLANCE_PALETTE_COMMANDS } from "./widgetGlanceCommands";
+import { runWidgetShow, WIDGET_GLANCE_COMMANDS, WIDGET_GLANCE_PALETTE_COMMANDS, WIDGET_SHOW_PREFIX, widgetPaletteCommands } from "./widgetGlanceCommands";
+import { KEEP_PREFIX, keptPaletteCommands, runKeptCommand, UNKEEP_PREFIX } from "./keptCommands";
 import { runWidgetSetCommand, WIDGET_SET_KEEP, WIDGET_SET_PREFIX, widgetSetPaletteCommands } from "./widgetSetCommands";
 
 import { REHEARSE_COMMANDS, REHEARSE_PALETTE_COMMANDS } from "./rehearseCommands";
@@ -167,7 +168,7 @@ function makeStackFromPicked() {
   makeStackAsk.value = askFor(first, list, pickedRows.peek());
 }
 
-/** "Save this workspace as a recipe": asks for its name first, starting from the suggested one (flow ACC-14, RecipeSaveDialog). */
+/** "Save this workspace as a template": asks for its name first, starting from the suggested one (flow ACC-14, RecipeSaveDialog). */
 function saveRecipeCommand() {
   openRecipeSave();
 }
@@ -410,14 +411,14 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: MENUBAR_COMMAND, title: "Open the menu bar window", sub: "Chat, build or note from any app", keywords: ["menu bar", "tray", "quick", "small window", "popover", "chat", "ask", "note", "control panel"], icon: "dock", available: isDesktop },
   { name: "stageStrip", title: "Sidebar only", sub: "Opening an app brings the rest of the window back", keywords: ["strip", "launcher", "sidebar only", "compact", "stage"], icon: "sidebar", available: () => layoutMode.value === "shell" && shellStageMode.value === "full-shell" },
   { name: "stageFull", title: "Show full workspace", sub: "Leave the launcher strip", keywords: ["workspace", "attach", "stage", "strip", "expand"], icon: "lay1", available: () => shellStageMode.value === "launcher-strip" },
-  { name: "toggleSkin", title: "Fill window (Full skin)", sub: "The focused view takes the whole window", keywords: ["full", "skin", "fill", "fullscreen", "zoom", "maximize"], icon: "window", available: () => layoutMode.value === "shell" && shellStageMode.value !== "full-skin" && !!focused.value },
+  { name: "toggleSkin", title: "Fill the window", sub: "The focused view takes the whole window", keywords: ["full", "skin", "fill", "fullscreen", "zoom", "maximize"], icon: "window", available: () => layoutMode.value === "shell" && shellStageMode.value !== "full-skin" && !!focused.value },
   { name: "toggleSkin", title: "Exit full window", sub: "Bring the sidebar and panes back", keywords: ["exit", "full", "skin", "restore"], icon: "window", available: () => layoutMode.value === "shell" && shellStageMode.value === "full-skin" },
-  { name: "openWindows", title: "Windows & runtimes…", sub: "Switch, merge or detach windows", keywords: ["windows", "runtime", "switcher", "merge", "attach"], icon: "window", available: () => true, shortcut: "Mod+Shift+M" },
+  { name: "openWindows", title: "Windows…", sub: "Go to another window, or bring it here", keywords: ["windows", "runtimes", "runtime", "detach", "switcher", "merge", "attach"], icon: "window", available: () => true, shortcut: "Mod+Shift+M" },
   { name: "closeWindow", title: "Close window", sub: "Close or hide this window", keywords: ["close", "hide", "main", "runtime", "window"], icon: "x", available: () => true, shortcut: "Mod+Shift+W" },
-  { name: "detachPane", title: "Detach focused pane to new window", sub: "Its own window and runtime", keywords: ["detach", "tear off", "pop out", "new window"], icon: "window", available: () => !!focused.value && !(isRuntimeWindow && layout.value.items.length <= 1) },
-  { name: "openAsApp", title: "Open focused pane as an app", sub: onLinux("Its own window and its own icon in the taskbar and app launcher", `Its own window and its own icon in ${dockName()}`), keywords: ["fledge", "open as an app", "own app", "standalone app", "dock icon", "taskbar", "launcher"], icon: "box", available: () => !isRuntimeWindow && !!focused.value && canOpenAsApp(focused.value) },
+  { name: "detachPane", title: "Open this pane in a new window", sub: "It leaves this window; bring it back from Windows…", keywords: ["detach", "pop out to its own window", "focused", "tear off", "pop out", "new window"], icon: "window", available: () => !!focused.value && !(isRuntimeWindow && layout.value.items.length <= 1) },
+  { name: "openAsApp", title: "Open this pane as an app", sub: onLinux("Its own window and its own icon in the taskbar and app launcher", `Its own window and its own icon in ${dockName()}`), keywords: ["fledge", "open as an app", "own app", "standalone app", "dock icon", "taskbar", "launcher"], icon: "box", available: () => !isRuntimeWindow && !!focused.value && canOpenAsApp(focused.value) },
   { name: "editShortcuts", title: "Change keyboard shortcuts…", sub: "Settings › Shortcuts: find an action and record its key", keywords: ["shortcuts", "keys", "keyboard", "hotkey", "chord", "bind", "rebind", "record", "hyper", "caps lock"], icon: "keyboard", available: () => true },
-  { name: "layoutLab", title: "Layout & Runtime Lab", sub: "Try magnetic layout and runtimes", keywords: ["layout", "lab", "magnet", "runtime", "tour"], icon: "columns", available: () => true },
+  { name: "layoutLab", title: "Try moving panes and windows", sub: "A practice page for layouts", keywords: ["layout & runtime lab", "runtimes", "practice", "layout", "lab", "magnet", "runtime", "tour"], icon: "columns", available: () => true },
   ...LAYOUT_MODES.map((m) => ({
     name: modeCommand(m.id),
     title: m.id === "shell" ? "Show the full workspace" : `Switch to ${m.label} mode`,
@@ -429,13 +430,14 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...ARRANGEMENT_PRESETS.map((p) => ({
     name: arrangeCommand(p.id),
     title: `Arrange: ${p.label}`,
-    sub: p.dock ? "Columns with a dock under them" : p.mode === 1 ? "One view on the stage" : `${p.mode} columns at ${p.short}`,
-    keywords: ["layout", "arrange", "split", "pane", "columns", p.short.toLowerCase(), ...(p.dock ? ["dock", "bottom"] : []), ...p.label.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)],
+    sub: p.dock ? "One view stays along the bottom" : p.mode === 1 ? "The view in front, on its own" : `${p.mode} views side by side`,
+    // The older names ("Focus left", "Single stage", "Main + bottom dock") still find these.
+    keywords: ["layout", "arrange", "split", "pane", "columns", "focus", "stage", "full", "main", p.short.toLowerCase(), ...(p.dock ? ["dock", "bottom"] : []), ...p.label.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)],
     icon: p.dock ? "dock" : p.mode === 1 ? "lay1" : "columns",
     available: () => layoutMode.value === "shell" && p.mode <= maxPanes.value,
   })),
   { name: "saveLayout", title: "Save current layout…", sub: "Keep this arrangement, with or without its apps", keywords: ["save", "layout", "arrangement", "workspace", "scene", "pin", "preset"], icon: "plus", available: () => layoutMode.value === "shell" },
-  { name: "saveRecipe", title: "Save this workspace as a recipe", sub: "Its apps and their arrangement, never their content, to start a new workspace from", keywords: ["save", "recipe", "workspace", "template", "setup", "review", "launch"], icon: "wand", available: () => layoutMode.value === "shell" && !isRuntimeWindow && layout.value.items.length > 0 },
+  { name: "saveRecipe", title: "Save this workspace as a template", sub: "Its apps and their arrangement, never their content, to start a new workspace from", keywords: ["save", "recipe", "workspace", "template", "setup", "review", "launch"], icon: "wand", available: () => layoutMode.value === "shell" && !isRuntimeWindow && layout.value.items.length > 0 },
   { name: "newFromKit", title: "New workspace from a team kit…", sub: "Preview what a kit your organisation published brings, then create a workspace from it", keywords: ["kit", "team", "starter", "template", "workspace", "new", "organisation", "org"], icon: "layers", available: () => !isRuntimeWindow && kitTeamInfo() !== null },
   { name: "publishKit", title: "Publish this workspace as a team kit…", sub: "Its apps, arrangement, links and instructions, never sessions, paths or secrets", keywords: ["kit", "team", "publish", "share", "template", "admin", "organisation", "org"], icon: "wand", available: () => !isRuntimeWindow && layoutMode.value === "shell" && kitTeamInfo()?.admin === true },
   { name: "reviewKitUpdate", title: "Review the kit update for this workspace…", sub: "See what a newer version of its kit would change, then adopt it or keep this one", keywords: ["kit", "update", "version", "adopt", "diff", "team", "workspace"], icon: "refresh", available: () => !isRuntimeWindow && !!activeWorkspaceId.value && !!kitAdoptions.value[activeWorkspaceId.value] },
@@ -446,7 +448,8 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "glide.open", title: "Glide between apps", sub: "Pull back to see every open view on one canvas, and glide to another", keywords: ["glide", "switch", "apps", "switcher", "views", "canvas", "overview", "mission control", "go to"], icon: "columns", available: canGlide },
   { name: "layout.restorePair", title: "Restore Pair split", sub: "Put the two views a Pair drag opened side by side again", keywords: ["pair", "split", "restore", "side by side", "layout", "panes", "back"], icon: "split", available: canRestorePairSplit },
   { name: "layout.undo", title: "Undo layout change", sub: "Go back one arrangement change (restore, preset, move, swap, dock)", keywords: ["undo", "layout", "revert", "back", "arrange", "panes", "move"], icon: "undo", available: canUndoLayout },
-  ...PANE_COMMANDS.map((c) => ({ name: c.name, title: c.title, sub: c.sub, keywords: c.keywords, icon: c.icon, available: paneAvailable(c) })),
+  // "Open this pane in a new window" (detachPane) is the one row for it; `pane.popOut` still runs by name and by key.
+  ...PANE_COMMANDS.filter((c) => c.name !== "pane.popOut").map((c) => ({ name: c.name, title: c.title, sub: c.sub, keywords: c.keywords, icon: c.icon, available: paneAvailable(c) })),
   // One toggle whose title says what it does now (the getter reads the signal each time the palette builds its list).
   { name: "layoutEdit.toggleMine", get title() { return layoutEditSaved.value.enabled ? "My layout: on (turn off)" : "My layout: off (turn on)"; }, get sub() { return layoutEditSaved.value.enabled ? "Turn off your saved edits; they are kept" : "Turn your saved layout back on"; }, keywords: ["my layout", "layout", "custom", "restore", "edits", "revert", "original", "reset", "default", "toggle", "on", "off"], icon: "layers", available: () => hasSavedEdits.value },
   { name: "workspaceMenu", title: "Go to workspace…", sub: "Pick a workspace from the list", keywords: ["workspace", "profile", "space", "switch", "go", "jump", "1", "2", "3"], icon: "layers", available: () => workspaceMenuHost.value !== null && orderedWorkspaces(contexts.value).length > 1 },
@@ -549,6 +552,10 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...shelfPaletteCommands(),
     // The person's sets of sidebar widgets (frame/widgetSetCommands.ts): show one, or keep the widgets there now.
     ...widgetSetPaletteCommands(),
+    // Each of the person's own widgets, its card beside the list (frame/widgetGlanceCommands.ts).
+    ...widgetPaletteCommands(),
+    // Keep a widget on screen (labs.keepwidget; frame/keptCommands.ts).
+    ...keptPaletteCommands(),
     // Taking a starter set out again (frame/starterCommands.ts).
     ...starterPaletteCommands(),
     // Tab for the desk (labs.desktab; frame/deskTabCommands.ts): finish or ignore the repeated move of the moment.
@@ -565,8 +572,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
       available: () => canSplitWorkspaces.value,
     })),
     ...savedLayouts.value.map((s) => ({
-      name: `${SAVED}${s.id}`, title: s.kind === "recipe" ? `New workspace from recipe: ${s.name}` : `Apply layout: ${s.name}`, sub: layoutHint(s), icon: s.kind === "structure" ? "columns" : "layers",
-      keywords: ["layout", "saved", "apply", "arrangement", ...(s.kind === "recipe" ? ["recipe", "workspace", "launch"] : []), ...(s.pinned ? ["pinned"] : []), ...s.name.toLowerCase().split(/\s+/)],
+      name: `${SAVED}${s.id}`, title: s.kind === "recipe" ? `New workspace from template: ${s.name}` : `Apply layout: ${s.name}`, sub: layoutHint(s), icon: s.kind === "structure" ? "columns" : "layers",
+      keywords: ["layout", "saved", "apply", "arrangement", ...(s.kind === "recipe" ? ["recipe", "template", "workspace", "launch"] : []), ...(s.pinned ? ["pinned"] : []), ...s.name.toLowerCase().split(/\s+/)],
       available: () => layoutMode.value === "shell",
     })),
   ];
@@ -631,6 +638,8 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(SHELF_PREFIX)) return runShelfCommand(name);
   // A team's item found in the launcher (frame/teamFindCommands.ts).
   if (name.startsWith(TEAM_PREFIX)) return runTeamCommand(name);
+  if (name.startsWith(WIDGET_SHOW_PREFIX)) return runWidgetShow(name);
+  if (name.startsWith(KEEP_PREFIX) || name.startsWith(UNKEEP_PREFIX)) return runKeptCommand(name);
   // Sets of sidebar widgets (frame/widgetSetCommands.ts).
   if (name.startsWith(WIDGET_SET_PREFIX) || name === WIDGET_SET_KEEP) return runWidgetSetCommand(name);
   if (name.startsWith(STARTER_PREFIX)) return runStarterCommand(name);

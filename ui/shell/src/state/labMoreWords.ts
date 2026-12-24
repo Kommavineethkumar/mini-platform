@@ -6,6 +6,8 @@ export const LAB_MORE_WORDS: Readonly<Record<string, string>> = {
   ".env.local in a new folder": "lab-worktreeseed",
   "Warn before rm -rf or a force push": "lab-copilot",
   "Restore closed tabs": "lab-closedtabs",
+  "Copy an app to another workspace": "lab-carryapp",
+  "Move an app to another workspace": "lab-carryapp",
   "Quiet hours in setup": "lab-fifteen",
   "High five": "lab-play",
   "Artboard blocks": "lab-pourbuilder",

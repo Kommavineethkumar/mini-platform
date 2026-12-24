@@ -210,6 +210,80 @@
       },
       "sideEffect": "local",
       "handler": "worker"
+    },
+    {
+      "id": "builder.app.take.v1",
+      "title": "Keep a copy of an app from another workspace",
+      "description": "For Mini's own window only, after the person chose Copy to another workspace in Builder: any other caller is refused. It keeps an app the person made in one of their workspaces as a copy in this one, or as the next version of a copy that is here already. Nothing is installed, shared or published.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "object",
+            "description": "The app it is copied from.",
+            "properties": {
+              "workspace": { "type": "string", "maxLength": 200 },
+              "app": { "type": "string", "maxLength": 100 },
+              "number": { "type": "integer", "minimum": 1 },
+              "version": { "type": "string", "maxLength": 64 }
+            },
+            "required": ["workspace", "app", "number", "version"]
+          },
+          "name": { "type": "string", "maxLength": 80 },
+          "about": { "type": "string", "maxLength": 2000 },
+          "icon": { "type": "object", "description": "The symbol and the colour of its icon, when the person chose them." },
+          "header": { "type": "object", "description": "What the app says of itself: its name, what it is for, its icon and what it uses." },
+          "html": { "type": "string", "maxLength": 98304, "description": "The app's page. It is checked and cleaned again before it is kept." },
+          "onto": { "type": "string", "maxLength": 100, "description": "The copy here that gets this as its next version. Left out: a new app." }
+        },
+        "required": ["from", "name", "header", "html"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "project": { "type": "string" },
+          "name": { "type": "string" },
+          "number": { "type": "integer", "description": "The version that the copy is at now." }
+        },
+        "required": ["project", "name", "number"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "builder.app.copies.v1",
+      "title": "Find copies of an app from another workspace",
+      "description": "For Mini's own window only, while the person copies an app to another workspace: any other caller is refused. It says which apps here are copies of that app, from which version, and whether they were changed since.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "workspace": { "type": "string", "maxLength": 200, "description": "The workspace that the app was made in." },
+          "app": { "type": "string", "maxLength": 100, "description": "Builder's id of the app there." }
+        },
+        "required": ["workspace", "app"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "copies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "project": { "type": "string" },
+                "name": { "type": "string" },
+                "number": { "type": "integer" },
+                "version": { "type": "string" },
+                "changed": { "type": "boolean" }
+              },
+              "required": ["project", "name", "number", "version", "changed"]
+            }
+          }
+        },
+        "required": ["copies"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "widgets": [
@@ -390,6 +464,13 @@
       "default": false
     },
     {
+      "key": "labsCarry",
+      "type": "boolean",
+      "title": "Labs: Copy an app to another workspace",
+      "description": "An app you made in one of your workspaces can be copied to another, to go on with there: the app as it is now, its name and its icon. What people put in it, your chat and the earlier versions stay where they are. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsAppPictures",
       "type": "boolean",
       "title": "Labs: App pictures",
@@ -442,6 +523,13 @@
       "type": "boolean",
       "title": "Labs: Choose what an app reads",
       "description": "An app you made that reads your other apps gets a panel at its foot, From your other apps. There you choose what it gets: only pinned notes, one folder, one column of the board, or nothing at all. Publish the app again to give it the panel. Your choices stay when you turn this off. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsRealPreview",
+      "type": "boolean",
+      "title": "Labs: Your own data in the preview",
+      "description": "An app you make that reads your notes, tasks or files can show the real ones before you add it to Mini. Press Use my data under the app. The preview is closed off while it shows them: nothing in it is saved or sent. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

@@ -3,6 +3,7 @@
 import { Button, EmptyPanel, Field, IconButton, ListRow, MenuItem, Popover, ProgressLine, Skeleton, useAutoChunk, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
+import { dueText } from "./care";
 import { type Check, checkText, lookText, lostText, tally, tallyText } from "./check";
 import { faultText, has, needsMe, type AskRow, type Row, rowText, search, stateText, sumText, wants } from "./equipment";
 import { keepers, mayLookAfter, offerText } from "./keeper";
@@ -16,7 +17,7 @@ const MENU = 270;
 
 export interface SharedActions {
   onOpen: (row: Row, keyboard: boolean) => void; onAdd: () => void;
-  onTake: (row: Row) => void; onBack: (row: Row) => void; onHand: (row: Row, to: AskRow) => void; onWorks: (row: Row) => void; onRemind: () => void; onLooked: (row: Row, there: boolean) => void; onCheck: () => void; onEndCheck: () => void; onLookAfter: (row: Row) => void; onStepBack: () => void;
+  onTake: (row: Row) => void; onBack: (row: Row) => void; onHand: (row: Row, to: AskRow) => void; onWorks: (row: Row) => void; onRemind: () => void; onLooked: (row: Row, there: boolean) => void; onCheck: () => void; onEndCheck: () => void; onLookAfter: (row: Row) => void; onCared: (row: Row) => void; onStepBack: () => void;
 }
 type Section = "waiting" | "mine" | "keep" | "all";
 const keyboard = (e: Event) => (e as MouseEvent).detail === 0;
@@ -45,7 +46,7 @@ function CheckNote({ check, rows, shared: { me, can }, today, left, onLeft, onEn
   </section>;
 }
 
-export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBack, onHand, onWorks, onRemind, onLooked, onCheck, onEndCheck, onLookAfter, onStepBack }: SharedActions & { shared: Equipment; today: string; openKey: string | null }) {
+export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBack, onHand, onWorks, onRemind, onLooked, onCheck, onEndCheck, onLookAfter, onCared, onStepBack }: SharedActions & { shared: Equipment; today: string; openKey: string | null }) {
   const { rows, me, can, state, team } = shared;
   const [query, setQuery] = useState(""), [allWaiting, setAllWaiting] = useState(false), [left, setLeft] = useState(false), [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const groups = useRef<HTMLDivElement>(null);
@@ -78,6 +79,7 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
     if (why === "next") { const b = wants(row.item, today); return b ? `${b.name} has booked it from ${b.from <= today ? "today" : "tomorrow"}` : ""; }
     if (why === "fault") return `Does not work. ${faultText(row.item, me, today)}`;
     if (why === "lost") return lostText(row, me, today);
+    if (why === "care" && row.care) return `${row.care.what}. ${dueText(row.care, today)}`;
     if (why === "look") return [lookText(row.item), row.item.holder ? "" : row.item.place].filter(Boolean).join(" · ");
     if (why === "free") return "Free now. You asked for it.";
     if (section === "keep") return offerText(row, me);
@@ -92,6 +94,7 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
       ? (!row.item.holder || has(row.item, me)) && <Button size="sm" label={`Hand ${row.item.name} to ${first.name}`} onClick={() => onHand(row, first)}>Hand it over</Button>
       : why === "fault" ? <Button size="sm" label={`${row.item.name} works again`} onClick={() => onWorks(row)}>It works again</Button>
       : why === "lost" ? <Button size="sm" label={`I found ${row.item.name}`} onClick={() => onLooked(row, true)}>I found it</Button>
+      : why === "care" ? <Button size="sm" label={`${row.item.name}: ${row.care?.what}, done today`} onClick={() => onCared(row)}>Done today</Button>
       : why === "look" ? <Button size="sm" label={has(row.item, me) ? `I still have ${row.item.name}` : `${row.item.name} is there`} onClick={() => onLooked(row, true)}>{has(row.item, me) ? "I have it" : "It is there"}</Button>
       : why === "free" || why === "booked" ? <Button size="sm" label={`Take ${row.item.name}`} onClick={() => onTake(row)}>Take it</Button>
       : <Button size="sm" label={`${row.item.name} is back`} onClick={() => onBack(row)}>It's back</Button>}</span>;

@@ -12,12 +12,13 @@
 // The kit does not import `@mini/types`: the shapes below are structural, and the callers pass the preset (`WIDGET_PRESETS`) in.
 import "./widgets.css";
 import type { ComponentChildren, JSX, RefObject } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { BotAvatar } from "./botAvatar";
 import { Icon } from "./components";
 import { useKeepFocus } from "./focusPlace";
 import { ICONS } from "./icons";
 import { localKeys } from "./platform";
+import { AddBox } from "./widgetAddBox";
 import { useCountdown } from "./widgetCountdown";
 import { textWidth, useFit } from "./widgetFit";
 import { crowds, planRows, SIDE_WIDTH, type RowForm, type RowPlan, type RowWords } from "./widgetRoom";
@@ -28,7 +29,7 @@ export type WgMode = "auto" | "light" | "dark";
 export type WgTint = "accent" | "agent" | "ok" | "warn" | "danger";
 export interface WgOpen { app: string; view?: string; params?: unknown }
 export interface WgAction { id: string; label: string; /** A few quiet words after the label, in a row's menu: "Mon 28 Dec". */ hint?: string; input?: unknown; icon?: string; done?: string; undo?: { id: string; input?: unknown } }
-export interface WgAdd { id: string; label: string; field: string; placeholder?: string; input?: Record<string, unknown>; done?: string }
+export interface WgAdd { id: string; label: string; field: string; /** The input field that takes a day (`YYYY-MM-DD`): one in the words is read, shown and sent there (widgetAddBox.tsx). */ day?: string; placeholder?: string; input?: Record<string, unknown>; done?: string }
 export interface WgItem { id?: string; title: string; subtitle?: string; icon?: string; avatar?: { seed: string; hue?: number; glyph?: string; icon?: string }; badge?: string; time?: number; /** An IANA zone: the row is a clock there (widgetClock.ts). */ clock?: string; tint?: string; open?: WgOpen; action?: WgAction; more?: WgAction[]; private?: boolean }
 export interface WgData {
   kind: string; title?: string; subtitle?: string; updatedAt?: number;
@@ -38,7 +39,7 @@ export interface WgData {
   items?: WgItem[]; series?: { name: string; points: [number | string, number][] }[]; chart?: "line" | "bar" | "area";
   columns?: string[]; rows?: (string | number)[][]; markdown?: string;
   progress?: { value: number; max: number; label?: string };
-  footer?: { text: string; open?: WgOpen }; empty?: { text: string; action?: WgAction };
+  footer?: { text: string; open?: WgOpen }; empty?: { text: string; icon?: string; action?: WgAction }; glance?: { icon?: string };
   actions?: WgAction[]; add?: WgAdd;
 }
 /** `WidgetStyle` of `@mini/types`, structurally. */
@@ -48,6 +49,11 @@ export interface WgPreset { id: string; tokens: { light: Record<string, string>;
 /** What a widget may do when it is interactive. Leave a function out and its buttons are drawn as plain text. `run` answers `false` when it did not work. */
 export interface WgActions {
   open?: (t: WgOpen) => void; run?: (a: WgAction) => unknown;
+  /**
+   * Run several, one after the other, and say once how many were done, with one Undo for all. Answers for each, in order, why it was not
+   * done, or null. Without it a list pasted into the box is one line.
+   */
+  runMany?: (list: WgAction[]) => Promise<(string | null)[]>;
   /** Where the words typed in the box wait while the widget is away. Without it they go with the box. */
   typed?: { read: () => string; write: (text: string) => void };
 }
@@ -235,66 +241,6 @@ function TickBtn({ a, title, act }: { a: WgAction; title: string; act?: WgAction
 }
 const isTick = (a?: WgAction): a is WgAction => a?.icon === "check";
 
-/** How long the box waits for the action before it lets go of the words, and how long it says so. */
-export const ADD_WAIT_MS = 2000, ADD_SAID_MS = 6000;
-
-/**
- * One line to type into: Enter (or the button that appears with the words) sends it, and the box is empty and ready for the next. An
- * action that takes longer than a moment goes on by itself: the box says so and is free again. When such a one fails, whoever runs it
- * says why, and the words come back, to the box or beside it.
- */
-function AddBox({ add, act }: { add: WgAdd; act?: WgActions }) {
-  const [text, setText] = useState(() => act?.typed?.read() ?? "");
-  useEffect(() => { act?.typed?.write(text); }, [text]);
-  const [busy, setBusy] = useState(false);
-  const [gone, setGone] = useState(false);
-  const [lost, setLost] = useState<string | null>(null);
-  const box = useRef<HTMLInputElement>(null);
-  const said = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const now = useRef(text);
-  now.current = text;
-  const run = act?.run;
-  useEffect(() => () => clearTimeout(said.current), []);
-  // "Add a task" adds; a box that asks or describes something sends it.
-  const adds = /^add\b/i.test(add.label);
-  if (!run) return null;
-  const send = async () => {
-    const words = text.trim();
-    if (!words || busy) return;
-    setBusy(true); setLost(null);
-    let late = false;
-    const wait = setTimeout(() => {
-      late = true;
-      setBusy(false); setText(""); setGone(true);
-      clearTimeout(said.current);
-      said.current = setTimeout(() => setGone(false), ADD_SAID_MS);
-    }, ADD_WAIT_MS);
-    let ok = false;
-    try { ok = (await run({ id: add.id, label: add.label, input: { ...add.input, [add.field]: words }, done: add.done })) !== false; }
-    finally {
-      clearTimeout(wait);
-      if (!late) { if (ok) setText(""); setBusy(false); box.current?.focus(); }
-      else if (!ok) { setGone(false); if (now.current.trim()) setLost(words); else setText(words); }
-    }
-  };
-  return (
-    <form class="wv-add" onSubmit={(e) => { e.preventDefault(); void send(); }} onPointerDown={(e) => e.stopPropagation()}>
-      <Icon name={gone ? "check" : "plus"} size={13} />
-      <input ref={box} type="text" value={text} maxLength={500} placeholder={gone ? "Sent. Working on it." : add.placeholder ?? add.label} aria-label={add.label} readOnly={busy} autocomplete="off"
-        onInput={(e) => setText((e.target as HTMLInputElement).value)}
-        onKeyDown={(e) => {
-          // Letters are typing, not the page's keys. Tab, and Escape in an empty box, are the page's: a dialog holds one and closes on the other.
-          const plain = !e.metaKey && !e.ctrlKey && !e.altKey, clears = e.key === "Escape" && !!text && !e.isComposing;
-          if (plain && e.key !== "Tab" && (e.key !== "Escape" || !!text)) e.stopPropagation();
-          if (clears) { e.preventDefault(); setText(""); }
-        }} />
-      <span class="sr-only" aria-live="polite">{gone ? "Sent. It goes on in the background." : ""}</span>
-      {lost !== null && <button type="button" class="wv-act" title={`Not sent: ${lost}`} onClick={() => { setText(lost); setLost(text.trim() || null); box.current?.focus(); }}>Bring back</button>}
-      {text.trim() !== "" && <button type="submit" class="wv-act" data-wact={add.id} disabled={busy}>{adds ? (busy ? "Adding…" : "Add") : busy ? "Sending…" : "Send"}</button>}
-    </form>
-  );
-}
-
 /** The widget's own buttons and its box, under whatever it shows. A preview draws the buttons as words, so a gallery card says what it can do. */
 function Acts({ d, act, small }: { d: WgData; act?: WgActions; small?: boolean }) {
   const list = (d.actions ?? []).slice(0, small ? 1 : 3);
@@ -410,7 +356,7 @@ function ListView({ d, act, max: room, now, form, under, wraps, count = true, un
   // A timeline with no room for all starts late enough to show what is on now or next.
   const from = d.kind === "timeline" ? Math.max(0, Math.min(nowIndex(all, now) - max + 1, all.length - max)) : 0;
   const items = all.slice(from, from + max);
-  if (!items.length) return <EmptyView text={d.empty?.text ?? "Nothing here."} action={d.empty?.action} act={act} />;
+  if (!items.length) return <EmptyView text={d.empty?.text ?? "Nothing here."} icon={emptyIcon(d)} action={d.empty?.action} act={act} />;
   const held = unfold ? all.length - Math.min(room, all.length) : 0;
   // Rows the app did not send cannot be shown, so they stay a count beside the button.
   const more = count ? wholeCount(d) - (held ? all.length : items.length) : 0;
@@ -427,6 +373,7 @@ function ListView({ d, act, max: room, now, form, under, wraps, count = true, un
 }
 
 /** For a surface that puts something between a widget's rows and its buttons (the menu bar window): the parts of `WidgetBody`, and how many rows there are in all. */
+export { ADD_SAID_MS, ADD_WAIT_MS } from "./widgetAddBox";
 export { ListView as WidgetRows, Acts as WidgetActs, wholeCount as widgetCount };
 
 function MetricView({ d, big }: { d: WgData; big?: boolean }) {
@@ -520,10 +467,13 @@ function ProgressView({ d, big }: { d: WgData; big?: boolean }) {
   );
 }
 
-function EmptyView({ text, action, act }: { text: string; action?: WgAction; act?: WgActions }) {
+/** The picture beside the words: the app's own, else the one of its glance. A tick says "done", so it is there only when the app says so. */
+const emptyIcon = (d: WgData): string | undefined => knownIcon(d.empty?.icon) ?? knownIcon(d.glance?.icon);
+
+function EmptyView({ text, icon, action, act }: { text: string; icon?: string; action?: WgAction; act?: WgActions }) {
   return (
     <div class="wv-empty">
-      <span class="wv-empty-ic" aria-hidden="true"><Icon name="check" size={14} /></span>
+      {icon && <span class="wv-empty-ic" aria-hidden="true"><Icon name={icon} size={14} /></span>}
       <span class="wv-empty-t">{text}</span>
       {action && <ActionBtn a={action} act={act} />}
     </div>
@@ -587,7 +537,7 @@ export function WidgetBody(p: WidgetBodyProps) {
     case "markdown": body = <MarkdownView src={d.markdown ?? ""} slots={p.slots} max={max} />; break;
     // What the ring counts is listed under it, as the solid pane of a split card does, so its tick boxes are there too.
     case "progress": body = <><ProgressView d={d} big={p.size === "l" || p.size === "xl"} />{!!d.items?.length && <ListView d={d} act={p.act} max={max} now={now} under={under} unfold={p.unfold} />}</>; break;
-    default: body = <EmptyView text={d.empty?.text ?? "Nothing here yet."} action={d.empty?.action} act={p.act} />;
+    default: body = <EmptyView text={d.empty?.text ?? "Nothing here yet."} icon={emptyIcon(d)} action={d.empty?.action} act={p.act} />;
   }
   return (
     <Wv kind={d.kind} at={box}>
@@ -605,7 +555,7 @@ function SmallBody({ data: d, act, now = Date.now(), slots }: WidgetBodyProps) {
     case "metric": body = <MetricView d={d} />; break;
     case "list": case "timeline": {
       const items = d.items ?? [];
-      if (!items.length) { body = <EmptyView text={d.empty?.text ?? "Nothing here."} action={d.empty?.action} act={act} />; break; }
+      if (!items.length) { body = <EmptyView text={d.empty?.text ?? "Nothing here."} icon={emptyIcon(d)} action={d.empty?.action} act={act} />; break; }
       const hot = d.kind === "timeline" ? Math.max(0, nowIndex(items, now)) : 0;
       // A figure that is the first row's own (a world clock) is said once: the line under it is the next row, with what it says.
       const next = d.kind === "list" && d.unit !== undefined && d.unit === items[0]?.title && d.value === items[0].badge ? items[1] : undefined;
@@ -646,7 +596,7 @@ function SmallBody({ data: d, act, now = Date.now(), slots }: WidgetBodyProps) {
       break;
     }
     case "markdown": body = <MarkdownView src={d.markdown ?? ""} max={3} />; break;
-    default: body = <EmptyView text={d.empty?.text ?? "Nothing here yet."} action={d.empty?.action} act={act} />;
+    default: body = <EmptyView text={d.empty?.text ?? "Nothing here yet."} icon={emptyIcon(d)} action={d.empty?.action} act={act} />;
   }
   return <Wv kind={d.kind} look="wv-s"><div class="wv-main">{body}</div><Acts d={d} act={act} small /></Wv>;
 }
