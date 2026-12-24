@@ -152,7 +152,7 @@ describe("the menu bar's box and switches", () => {
     expect(await performGlanceAct(m, { kind: "ask", to: "agent", text: "hi" }, e, "menubar")).toEqual({ ok: true });
     expect(e.ask).toHaveBeenCalledWith("agent", "hi");
     expect(await performGlanceAct(m, { kind: "switch", name: "presenting", on: true }, e, "menubar")).toEqual({ ok: true });
-    expect(e.setSwitch).toHaveBeenCalledWith("presenting", true);
+    expect(e.setSwitch).toHaveBeenCalledWith("presenting", true, undefined);
     expect(await performGlanceAct(m, { kind: "stop", key: "k" }, e, "menubar")).toEqual({ ok: true });
   });
 
