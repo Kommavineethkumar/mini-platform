@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import type { LiveHooks } from "../src/live";
 
 const fixture = vi.hoisted(() => ({
@@ -50,7 +51,7 @@ vi.mock("@mini/sdk", () => ({
     kv: { get: async (key: string) => key === "profiles/v1" ? fixture.profiles : undefined, set: async () => {}, delete: async () => {} },
     actions: { list: fixture.listActions }, intents: { send: fixture.sendIntent }, ui: { setTitle: () => {}, toast: fixture.toast, toastError: fixture.toastError },
     updateSettings: fixture.settings,
-    fs: { stat: async (p: string) => (p === "${workspace}" || p === "/work/shop" ? { exists: true, kind: "dir", name: "shop" } : Promise.reject(new Error("forbidden"))) },
+    fs: { stat: async (p: string) => (p === WORKSPACE || p === "/work/shop" ? { exists: true, kind: "dir", name: "shop" } : Promise.reject(new Error("forbidden"))) },
     link: { provide: () => ({ publish() {}, signal() {}, close() {} }), consume: (id: string) => {
       if (id === "editor.front") fixture.links++;
       return { on: (what: string, fn: (v: unknown) => void) => { if (id === "editor.front" && what === "state" && fixture.front !== undefined) queueMicrotask(() => fn(fixture.front)); return () => {}; }, close: () => { if (id === "editor.front") fixture.links--; }, call: async () => null };
@@ -330,6 +331,6 @@ it("offers a new tab in the Editor's folder, only when it is another folder, and
   await tabMenu();
   expect(row("New tab in the Editor's folder").textContent).toContain("apps/cart/src");
   await act(async () => { row("New tab in the Editor's folder").click(); });
-  await vi.waitFor(() => expect(fixture.spawn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ cwd: "${workspace}/apps/cart/src" })));
+  await vi.waitFor(() => expect(fixture.spawn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ cwd: `${WORKSPACE}/apps/cart/src` })));
   expect(fixture.links).toBe(0);
 });
