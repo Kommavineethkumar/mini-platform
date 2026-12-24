@@ -66,7 +66,8 @@ README.md            optional
   "consumes": [ { "id": "voice.session", "range": "^1.0.0", "optional": true } ],               // optional
   "retention": [ { "prefix": "conv:", "class": "transcripts", "days": 14 } ],                    // optional, see "Retention" below
   "surfaces": [ { "id": "status", "type": "status", "title": "Usage", "action": "notes.status.v1", "needs": ["host.metrics"] } ]   // optional, see § 3.14
-  "topbar": { "actions": [ { "id": "new", "title": "New note", "icon": "plus", "action": "notes.create.v1" } ] }   // optional, see "Top-bar actions" below
+  "topbar": { "actions": [ { "id": "new", "title": "New note", "icon": "plus", "action": "notes.create.v1" } ] },   // optional, see "Top-bar actions" below
+  "launcher": { "commands": [ { "id": "jot", "title": "Save a quick note", "mode": "run", "action": "notes.create.v1" } ] }   // optional, see "Launcher commands" below
 }
 ```
 
@@ -155,6 +156,29 @@ At most 12 declared (`TOPBAR_MAX_DECLARED`), five shown (`TOPBAR_MAX_VISIBLE`); 
 **Person's choices** (hide, show, reorder, Reset) are kept per app id in the core setting `topbar.actions.<appId>` as `{order?: string[], show?: {id: boolean}}` (an id over 100 characters is shortened with a hash). Nothing is stored while the strip equals what the manifest declares. The setting is not removed on uninstall or reinstall. `topbarStripModel(manifest, stored, max)` in `@mini/types/topbar` computes `{visible, more, hidden}` and is the preview hook for the Builder.
 
 **Locked.** The strip is not drawn while Mini is locked, and the island/takeover contract (§ 5) is not touched by it. The strip is a toolbar with a roving tab stop: arrow keys move along it, Enter and Space press.
+
+### Launcher commands (`launcher.commands`; `mini-contract/src/launcher.rs` and its twin `sdk/types/launcher.ts`, shared cases `sdk/js/contract/launcher.cases.json`)
+
+Any package with actions or views may add up to 20 rows to Mini's launcher. Developer page: `developer/launcher.md`. Design: `docs/superpowers/specs/2026-12-24-launcher-platform-design.md`.
+
+```jsonc
+"launcher": { "commands": [
+  { "id": "search", "title": "Search notes", "icon": "search", "keywords": ["find note"], "mode": "screen", "action": "notes.launcher.search.v1" },
+  { "id": "jot", "title": "Save a quick note", "mode": "run", "action": "notes.create.v1", "arguments": [{ "name": "text", "title": "Note", "required": true }] }
+] }
+```
+
+| Field | Rule |
+|---|---|
+| `id` | `^[a-z0-9][a-z0-9._-]{0,39}$`, unique. What a person sets on the row (alias, pin, hide) is kept under `<app id>/<id>` |
+| `title`, `subtitle?` | one line, 60 and 120 characters |
+| `icon?`, `keywords?` | a kit icon name; at most 12 words of 40 characters |
+| `mode` | `run` (an own `action`), `screen` (an own `action` with `sideEffect: "none"` that answers a `LauncherScreen`, § 5) or `open` (an own `view`) |
+| `arguments?` | at most 3 of `{name, title, required?, options?: [{value, title}]}`. A value reaches the action's input, or the view's params, under `name` |
+| `input?` | fixed input or params, an object of at most 4096 bytes of JSON; an argument of the same name wins |
+| `default?` | `false` starts it hidden |
+
+Anything else is an install error that names the path. A command adds no permission: a press runs the action through the dispatcher as the person, with the action's own side effect, confirmation and approval, exactly as its own row does.
 
 ### Retention (`retention`, decided 2026-11-08, D7; data protection DP7)
 
@@ -1335,6 +1359,16 @@ The shell's palette lists skills as rows from any open Agent view (the focused o
 The list stays on the device, and the model sees nothing new: the same skills are already in the "/" menu.
 
 **What's beside this (`beside.list`, `BesideView`).** The Agent can ask the shell which pages and notes are on screen next to it: app → shell `beside.list`, answered `beside.list.result {re, views}` (ids, titles and a host, no text; a Notes view tells the shell its open note with `beside.note`, kept in memory only). The Agent handles `{type:"command", command:"beside.add"}` by reading each listed view (a page by its tab, a note by `notes.get.v1`) into a chip on the message being written. A chip's `refId` is `beside:note:<id>` or `beside:page:<tabId>`; a note chip also carries `updatedAt`, and the message wraps the note as `<context kind="doc" label=… note-id=… updated-at=…>` so the model can write to it with `notes.update.v1` and `expectedUpdatedAt`. An app with no handler answers `not_found` (the SDK does this by itself), and the palette then shows no skill rows.
+
+### Launcher screens (`LauncherScreen`, `sdk/types/launcher.ts`)
+
+What an action behind a `screen` command (§ 2 "Launcher commands") answers, and the shell draws in the launcher. Data only, as for widgets (§ 3.7): no app code runs in the shell. All text is text, never markup.
+
+- **Asked** with the command's `input` and arguments, plus `query` (a list with `search: "app"`, as the person types) and `cursor` (the `next` of the answer before). It has 10 s.
+- **List** `{screen: "list", title?, layout?: "list" | "grid", placeholder?, search?: "mini" | "app", items | sections: [{title?, items}], empty?: {title, text?}, next?}`. **Item** `{id, title, subtitle?, icon? | mark? | color?, keywords?, tags?: [{text, tone?, icon?}], detail?, actions?}`. **Detail** `{screen: "detail", title?, heading?, text?, facts?: [{label, value}], actions?}`.
+- **Action** `{title, icon?, key?, tone?: "danger", section?}` and one of `do: "run" | "form"` `{action, input?, after?: "close" | "stay" | "refresh" | "back"}`, `"screen"` `{action, input?}`, `"open"` `{view, params?}`, `"copy" | "insert"` `{text}`, `"link"` `{url}` (`https:`, `http:`, `mailto:`). The first is what Return does.
+- **Bounds** (`LAUNCHER_SCREEN`): 200 items, 20 sections, 12 actions, 3 tags, 20 facts, 512 KB. `readLauncherScreen` leaves out an entry that is not well formed and unknown fields; an answer that is no screen shows an error. `checkLauncherScreen` gives an app's tests the first problem.
+- **Reach.** An action or view on a screen must be the package's own, and the action of a `screen` step must have `sideEffect: "none"` (`launcherActionAllowed`). The shell checks when it draws and again when it is pressed. `run` and `form` go through the dispatcher as the person, with the same confirmation as the action's own row.
 
 ### Ink commands (Circle it, labs)
 

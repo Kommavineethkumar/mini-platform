@@ -609,6 +609,126 @@
         "extension"
       ]
     },
+    "launcher": {
+      "description": "Commands this package adds to Mini's launcher (developer/launcher.md).",
+      "properties": {
+        "commands": {
+          "items": {
+            "properties": {
+              "action": {
+                "description": "One of the package's own actions.",
+                "type": "string"
+              },
+              "arguments": {
+                "description": "Boxes beside the command's name.",
+                "items": {
+                  "properties": {
+                    "name": {
+                      "description": "The key of the action's input, or of the view's params.",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_]{0,39}$",
+                      "type": "string"
+                    },
+                    "options": {
+                      "description": "Makes it a choice.",
+                      "items": {
+                        "properties": {
+                          "title": {
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "value",
+                          "title"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 50,
+                      "type": "array"
+                    },
+                    "required": {
+                      "type": "boolean"
+                    },
+                    "title": {
+                      "maxLength": 40,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "title"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 3,
+                "type": "array"
+              },
+              "default": {
+                "description": "Shown from the start (default true).",
+                "type": "boolean"
+              },
+              "icon": {
+                "description": "A kit icon name such as search. Default: the app's icon.",
+                "pattern": "^[a-z0-9-]{1,40}$",
+                "type": "string"
+              },
+              "id": {
+                "pattern": "^[a-z0-9][a-z0-9._-]{0,39}$",
+                "type": "string"
+              },
+              "input": {
+                "description": "Fixed input of the action, or fixed params of the view.",
+                "type": "object"
+              },
+              "keywords": {
+                "description": "More words that find it.",
+                "items": {
+                  "maxLength": 40,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 12,
+                "type": "array"
+              },
+              "mode": {
+                "description": "run: runs `action`. screen: asks `action` (sideEffect none) for a screen and steps into it. open: opens `view`.",
+                "enum": [
+                  "run",
+                  "screen",
+                  "open"
+                ]
+              },
+              "subtitle": {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              "title": {
+                "maxLength": 60,
+                "minLength": 1,
+                "type": "string"
+              },
+              "view": {
+                "description": "One of the package's own views.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "mode"
+            ],
+            "type": "object"
+          },
+          "maxItems": 20,
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "maxHost": {
       "description": "The newest Mini this app works with (inclusive).",
       "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$",
