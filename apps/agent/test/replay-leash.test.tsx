@@ -179,18 +179,18 @@ describe("Replay tells Trust: the pure parts", () => {
     for (const t of texts) expect(t).not.toMatch(/[—–]/);
     // With a line to open, the note's button leads there; without one, the words say where to look.
     expect(leashSub({ shortened: 1, lines: ["rule:a"] })).toBe("It let a step you took back run without asking. Undo does not change this.");
-    expect(leashSub({ shortened: 2, lines: [] })).toContain("you can see them in the Trust ledger in Settings");
+    expect(leashSub({ shortened: 2, lines: [] })).toContain("you can see them in What you've allowed in Settings");
   });
 
-  it("keeps only the host's own line ids for the link, and opens the first in the Trust ledger", async () => {
+  it("keeps only the host's own line ids for the link, and opens the first in What you've allowed", async () => {
     const r = await reportRewound(async () => ({ shortened: ["rule:a", "bad id", "req:t_1", "http://x", 7], touched: [] }), [{ task: "r1", action: "a.b.v1" }]);
     // Every line the host named counts in the headline; only well-formed ids are kept to open.
     expect(r).toEqual({ shortened: 4, touched: 0, lines: ["rule:a", "req:t_1"] });
     expect(leashLedgerParams(r)).toEqual({ section: "agent", row: "trust", line: "rule:a" });
     expect(leashLedgerParams({ lines: ["javascript:x", ""] })).toBeUndefined();
     expect(leashLedgerParams(undefined)).toBeUndefined();
-    expect(leashOpenLabel({ shortened: 1 })).toBe("Show it in the Trust ledger");
-    expect(leashOpenLabel({ shortened: 3 })).toBe("Show them in the Trust ledger");
+    expect(leashOpenLabel({ shortened: 1 })).toBe("Show it in What you've allowed");
+    expect(leashOpenLabel({ shortened: 3 })).toBe("Show them in What you've allowed");
   });
 });
 
@@ -220,7 +220,7 @@ describe("Replay tells Trust: in the Agent", () => {
     expect((await c.replayTakeBackStep(must(c.state.conv), "r2:w1")).ok).toBe(true);
     await settleUntil(() => !!c.state.replayLeash);
     expect(c.state.replayLeash?.lines).toEqual(["rule:edit"]);
-    const btn = () => [...(toasts()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === "Show it in the Trust ledger");
+    const btn = () => [...(toasts()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === "Show it in What you've allowed");
     await settleUntil(() => !!btn());
     expect(toasts()?.textContent).toContain("Undo does not change this.");
     await act(async () => { must(btn(), "the ledger button").click(); });
@@ -237,7 +237,7 @@ describe("Replay tells Trust: in the Agent", () => {
     await act(() => render(<Chat c={c} />, root));
     expect((await c.replayTakeBackStep(must(c.state.conv), "r2:w1")).ok).toBe(true);
     await settleUntil(() => !!toasts()?.textContent?.includes("A lasting yes now asks every time again"));
-    expect(toasts()?.textContent).toContain("you can see it in the Trust ledger in Settings");
+    expect(toasts()?.textContent).toContain("you can see it in What you've allowed in Settings");
     expect([...(toasts()?.querySelectorAll("button") ?? [])].some((b) => /Trust ledger/.test(b.textContent ?? ""))).toBe(false);
     expect(c.openReplayLeash()).toBe(false);
     c.set({ replayLeash: { convId: "conv_other", shortened: 1, touched: 0, lines: ["rule:x"], n: 9 } });

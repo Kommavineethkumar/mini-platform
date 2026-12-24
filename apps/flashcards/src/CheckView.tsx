@@ -16,7 +16,7 @@ import { tidyWay, WAY_MAX } from "./ways";
 const RIGHT = "You said that it is right.", BACK = "Your question is taken back.";
 
 /** "today", "yesterday", "on Fri, Jan 8" */
-function onDate(day: number): string {
+export function onDate(day: number): string {
   const today = dayOf(Date.now());
   return day >= today ? "today" : day === today - 1 ? "yesterday" : `on ${dayWords(day, today)}`;
 }

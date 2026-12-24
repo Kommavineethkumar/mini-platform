@@ -581,7 +581,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     await click(byLabel("Revert src/a.ts", pane()));
     await settle();
     expect(restore).toHaveBeenLastCalledWith("cp_1", { paths: ["src/a.ts"] });
-    expect(pane().querySelector('.ag-change [role="alert"]')!.textContent).toContain("This file was changed after the run");
+    expect(pane().querySelector('.ag-change [role="alert"]')!.textContent).toContain("This file was changed later");
     await click(byLabel("Revert src/a.ts anyway", pane()));
     await settle();
     expect(restore).toHaveBeenLastCalledWith("cp_1", { paths: ["src/a.ts"], reviewed: [seen] });

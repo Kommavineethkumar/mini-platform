@@ -1,12 +1,18 @@
 /* The Day / Week switch beside the list's title, and the week: seven days side by side, one under the other in a narrow pane. */
 .view-switch { margin-inline-start: auto; }
 .view-switch .mini-seg > button, .view-switch .mini-seg > button:hover:not(:disabled) { background: transparent; box-shadow: none; }
+/* The arrows come first, so they stay under the pointer while the week's name beside them changes length. */
+.week-nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-1); min-width: 0; margin-inline-start: calc(-1 * var(--sp-1)); }
+.card-head > .week-nav > h2 { margin: 0 var(--sp-2) 0 var(--sp-1); }
+.week-range { margin-inline-start: var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-regular); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .week-sum { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--sp-1); }
 .week-day { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; min-height: 160px; padding: var(--sp-15); border-radius: var(--r-md); background: var(--wash); } /* style-ok: a day tall enough to drop on */
 .week-day > h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-15); margin: 0 0 var(--sp-1); padding: 0 var(--sp-1); font-variant-numeric: tabular-nums; }
 .week-day.is-today > h3 { color: var(--ink); font-weight: var(--fw-semibold); }
 .week-today { font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--accent-text); }
+.week-busy { margin: 0 0 var(--sp-1); padding: 0 var(--sp-1); font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
+.week-busy > span { white-space: nowrap; }
 /* While an hour is dragged, the days that can take it show it, and the one under the pointer most. */
 .week-day.can-land { background: var(--a-drop-rest); }
 .week-day.is-over { background: var(--a-drop); outline: 1px dashed var(--a-drop-edge); outline-offset: -1px; }

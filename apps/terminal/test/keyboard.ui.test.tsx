@@ -103,7 +103,8 @@ describe("out of the terminal and along its tabs", () => {
     await leave();
     await press("ArrowRight");
     expect(at()).toBe(tabs()[1]);
-    expect(tabs().map((t) => [t.tabIndex, t.querySelector<HTMLElement>(".tclose")?.tabIndex])).toEqual([[-1, -1], [0, 0], [-1, -1]]);
+    expect(tabs().map((t) => [t.tabIndex, t.parentElement?.querySelector<HTMLElement>(".tclose")?.tabIndex])).toEqual([[-1, -1], [0, 0], [-1, -1]]);
+    expect(tabs().some((t) => t.querySelector("button"))).toBe(false); // a tab with a control in it hides the control from a screen reader
     expect(tabs()[0]?.getAttribute("aria-selected")).toBe("true");
     await press("End");
     expect(at()).toBe(tabs()[2]);

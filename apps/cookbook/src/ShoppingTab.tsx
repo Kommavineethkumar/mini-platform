@@ -11,15 +11,17 @@ import { isLeft, linesOf, readShopping } from "./shopping";
 import { ShoppingPage, withTick } from "./ShoppingPage";
 import { SideSwitch } from "./SideSwitch";
 import { useOnShow } from "./told";
+import { TripDialog, TripsLine } from "./TripsLine";
 import type { SharedShopping } from "./useSharedList";
+import type { Trips } from "./useTrips";
 import type { ListOut } from "./worker";
 
 const notice = (s: SharedShopping): string => (s.offline ? "You are offline. What you change is sent when you are back." : s.shop && !s.shop.mayWrite ? "You can look at this list but not change it." : "");
 
-export function ShoppingTab({ list, shared, side, onSide, desk, onList, hasPlan, onPlan }: {
-  list: ListOut; shared?: SharedShopping; side: Side; onSide: (s: Side) => void; desk: Desk; onList: (l: ListOut) => void; hasPlan: boolean; onPlan: () => void;
+export function ShoppingTab({ list, shared, trips, side, onSide, desk, onList, hasPlan, onPlan }: {
+  list: ListOut; shared?: SharedShopping; trips?: Trips; side: Side; onSide: (s: Side) => void; desk: Desk; onList: (l: ListOut) => void; hasPlan: boolean; onPlan: () => void;
 }) {
-  const [moving, setMoving] = useState(false);
+  const [moving, setMoving] = useState(false), [going, setGoing] = useState(false);
   const there = shared?.shop?.list.left ?? 0, movable = !!shared?.shop?.mayWrite && list.left > 0;
   const own: ShopList = {
     list, mayWrite: true,
@@ -57,10 +59,12 @@ export function ShoppingTab({ list, shared, side, onSide, desk, onList, hasPlan,
           : <Waiting class="waiting" aria-busy="true"><Skeleton height={34} radius={8} /><Skeleton height={44} radius={8} /><Skeleton height={44} radius={8} /></Waiting>)
         : <>
           {note && <p class="muted" role="status">{note}</p>}
-          <ShoppingPage key="shared" shop={shared.shop} desk={desk} empty={
+          <ShoppingPage key="shared" shop={shared.shop} desk={desk} top={trips && <TripsLine trips={trips} desk={desk} onChange={() => setGoing(true)} />}
+            more={trips?.mayWrite ? [{ label: trips.own ? "Change when you go shopping" : "Say when you go shopping", icon: "cal", onSelect: () => setGoing(true) }] : []} empty={
             <EmptyPanel size="compact" icon="users" title="One list for all of you" body={shared.shop.mayWrite ? `Everyone in ${shared.place} can add to it, and sees what is ticked off while someone is shopping.` : "Nothing is on it yet."}
               secondary={movable ? { label: `Move ${counted(list.left, "thing")} from your list`, onClick: () => setMoving(true) } : undefined} />} />
         </>}
+      {going && trips && <TripDialog trips={trips} desk={desk} onClose={() => setGoing(false)} />}
       {moving && shared && <MoveDialog count={list.left} shared={shared} onMove={move} onClose={() => setMoving(false)} />}
     </>
   );

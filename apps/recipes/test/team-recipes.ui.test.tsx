@@ -1007,3 +1007,109 @@ it("a refused line keeps the dialog and says why, offline it waits, and a person
   await routinesTab();
   expect(words(root)).not.toMatch(/Garden|team/i);
 });
+
+// ---------------------------------------------------------------- what is on screen while the room answers, or changes
+
+it("a refused suggestion keeps the note and says why; one the author stops sharing meanwhile keeps the note too", async () => {
+  await kimAdds();
+  await edit({ prompt: "Sum it up" });
+  await press("Suggest changes…");
+  const note = () => dialog()?.querySelector("textarea");
+  await type(note(), "My careful words");
+  net.refuse = true;
+  await press("Send changes", dialog());
+  expect(words(dialog()?.querySelector("[role=alert]"))).toContain("could not be changed");
+  expect(note()?.value).toBe("My careful words");
+  net.refuse = false;
+  await sam?.stop(SAMS);
+  await settle();
+  expect(words(dialog())).toContain("Sam stopped sharing this recipe, so your changes can’t be sent.");
+  expect(note()?.value).toBe("My careful words");
+  expect(button("Send changes", dialog())?.disabled).toBe(true);
+});
+
+it("what can’t stop being shared says so, for a recipe and for a result", async () => {
+  data.recipes = [make()];
+  await open();
+  await card("Digest");
+  await press("More for this recipe");
+  await press("Share with Garden…");
+  await press("Share recipe", dialog());
+  const refused = async () => {
+    net.refuse = true;
+    await press("Stop sharing", dialog());
+    expect(words(dialog()?.querySelector("[role=alert]"))).toContain("could not be changed");
+    net.refuse = false;
+  };
+  await press("More for this recipe");
+  await press("Stop sharing…");
+  await refused();
+  await press("Keep sharing", dialog());
+  await press("See what is shared");
+  await press("Stop sharing…");
+  await refused();
+  await press("Stop sharing", dialog());
+  expect(live()).toEqual([]);
+  net.put("usr_kim", "result~r_1~usr_kim", { v: 1, kind: "result", by: "Kim", title: "My week", recipe: "Weekly", text: "Fine" });
+  await settle();
+  await tab();
+  await card("My week");
+  await press("Stop sharing…");
+  await refused();
+  await press("Stop sharing", dialog());
+  expect(live()).toEqual([]);
+  expect(sheet()).toBeNull();
+});
+
+it("the search stays while it filters, also when few items are left", async () => {
+  for (let i = 0; i < 9; i++) net.put("usr_sam", `result~r_${i}~usr_sam`, { v: 1, kind: "result", by: "Sam", title: `Week ${i}`, recipe: "Weekly", text: "Fine" });
+  await open();
+  await tab();
+  const search = () => root.querySelector<HTMLInputElement>(".rc-search input");
+  await type(search(), "week 3");
+  sam = await openTeamRecipes(collabOf(teamScope("usr_sam", "Sam"), net).collab);
+  await sam?.stopResult("result~r_5~usr_sam");
+  await settle();
+  expect(root.querySelectorAll(".rc-card")).toHaveLength(1);
+  expect(search()?.value).toBe("week 3");
+});
+
+it("a suggestion that was put away does not come back by itself with a newer version", async () => {
+  await kimAdds();
+  await edit({ prompt: "Sum it up" });
+  await press("Suggest changes…");
+  await press("Cancel", dialog());
+  await samShares(make({ description: "Newer" }));
+  await press("Show it", sheet());
+  expect(words(sheet())).toContain("Newer");
+  expect(dialog()).toBeNull();
+});
+
+it("clearing an answer leaves the keyboard in the sheet", async () => {
+  await kimAdds();
+  await edit({ prompt: "Sum it up" });
+  await press("Suggest changes…");
+  await press("Send changes", dialog());
+  net.put("usr_sam", ANSWERED, { v: 1, kind: "answer", to: (net.entries.get(SUGGESTED)?.value as { id: string } | undefined)?.id, did: "declined" });
+  await settle();
+  const clear = buttons(sheet()).find((b) => b.textContent === "Clear");
+  await act(() => { clear?.focus(); clear?.click(); });
+  await settle();
+  expect(live()).not.toContain(SUGGESTED);
+  expect(sheet()?.contains(document.activeElement)).toBe(true);
+});
+
+it("the author is told that taking changes also changes what the team gets, and answering is not told as news", async () => {
+  await samOpens(make());
+  await kimSuggests({ prompt: "Sum it up" });
+  await tab();
+  await card("Digest");
+  await press("See the changes Kim suggested", sheet());
+  expect(words(dialog())).toContain("Taking them also changes what you share with Garden.");
+  const seen: string[] = [];
+  const watch = new MutationObserver(() => seen.push(words(dialog())));
+  watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+  await press("Decline", dialog());
+  watch.disconnect();
+  expect(seen.join(" ")).not.toContain("You declined this already");
+});

@@ -5,7 +5,7 @@
 import { coverLines } from "@mini/kit/src/secretCover";
 import { peekView } from "./peek";
 import { specToText } from "./render";
-import { cleanLine, cleanText, entryBytes } from "./teamPages";
+import { calledBy, cleanLine, cleanText, entryBytes } from "./teamPages";
 import { sourceMark } from "./teamViews";
 import { asSpec, preview, RAW_ID, text, type Tone, type ViewDef, type ViewSpec } from "./views";
 
@@ -104,17 +104,31 @@ export function pinProblem(key: string, value: unknown): string | null {
 
 const more = (n: unknown, than: number): number | undefined => (typeof n === "number" && Number.isSafeInteger(n) && n > than ? n : undefined);
 
+/** What was read of a pin, kept as long as its value: a room tells of all of its entries at each change, and hundreds of drawings take a while. */
+const readings = new WeakMap<object, (Copy & { mark: string; by: string }) | null>();
+function reading(key: string, value: unknown): (Copy & { mark: string; by: string }) | null {
+  if (value === null || typeof value !== "object") return null;
+  let read = readings.get(value);
+  if (read === undefined) {
+    read = null;
+    if (!pinProblem(key, value)) {
+      const e = value as PinEntry, { spec } = copyOf(asSpec(e.spec)), [had, across] = sizeOf(spec), of = more(e.of, had), wide = more(e.wide, across);
+      read = { spec, ...(of ? { of } : {}), ...(wide ? { wide } : {}), mark: e.mark, by: calledBy(e.by) };
+    }
+    readings.set(value, read);
+  }
+  return read;
+}
+
 /** The pins in a room's entries, newest first. One that stands under another person's name is left out. */
 export function pinsOf(entries: readonly { id: string; value: unknown; by: string; at: number; pending?: boolean }[], me: string | undefined): Pin[] {
   const count = new Map<string, number>(), out: Pin[] = [];
   for (const e of [...entries].sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1))) {
     const [, owner, page, part] = KEY.exec(e.id) ?? [], n = count.get(e.by) ?? 0;
-    if (!page || !part || owner !== e.by || n >= MINE_MOST || pinProblem(e.id, e.value)) continue;
+    const read = page && part && owner === e.by && n < MINE_MOST ? reading(e.id, e.value) : null;
+    if (!page || !part || !read) continue;
     count.set(e.by, n + 1);
-    const value = e.value as PinEntry, { spec } = copyOf(asSpec(value.spec)), [had, across] = sizeOf(spec), of = more(value.of, had), wide = more(value.wide, across), mine = e.by === me;
-    const by = cleanLine(value.by, 60).trim();
-    // A teammate who calls themselves "You" would read as oneself.
-    out.push({ key: e.id, page, part, spec, ...(of ? { of } : {}), ...(wide ? { wide } : {}), mark: value.mark, at: e.at, by: !by || /^you$/i.test(by) ? "A teammate" : by, mine, waiting: !!e.pending });
+    out.push({ key: e.id, page, part, ...read, at: e.at, mine: e.by === me, waiting: !!e.pending });
   }
   return out;
 }
@@ -145,21 +159,23 @@ export function cutSaid({ spec, of, wide }: Copy): string {
 function linesOf(s: PinSpec): { at: string; line: string }[] {
   const named = (name: string, x: string) => `${name.trim().replace(/\s+/g, "_")}: ${x}`;
   const row = (i: number, ...lines: (string | undefined)[]) => lines.flatMap((line) => (line ? [{ at: `Row ${i + 1}`, line }] : []));
-  const name = (line: string) => ({ at: "A name in it", line });
+  const name = (line: string) => ({ at: "A name in it", line }), unit = (u: string | undefined) => (u ? [name(u)] : []);
   switch (s.kind) {
     case "text": return s.text.split("\n").map((line, i) => ({ at: `Line ${i + 1}`, line }));
     case "list": return s.rows.flatMap((r, i) => row(i, r.label, r.detail, r.detail && named(r.label, r.detail), r.note));
     case "table": return [...s.columns.map(name), ...s.rows.flatMap((r, i) => row(i, r.note, ...r.cells.flatMap((c, k) => [c, named(s.columns[k] ?? "", c), k ? named(r.cells[0] ?? "", c) : undefined])))];
-    case "line": return [...s.series.map((x) => name(x.name)), ...s.points.flatMap((p, i) => row(i, p.label))];
+    case "line": return [...unit(s.unit), ...s.series.map((x) => name(x.name)), ...s.points.flatMap((p, i) => row(i, p.label))];
     case "graph": return [...s.nodes.map((n) => name(n.label)), ...s.edges.flatMap((e) => (e.kind ? [name(e.kind)] : []))];
-    case "bars": return s.items.flatMap((x, i) => row(i, x.label, x.note));
+    case "bars": return [...unit(s.unit), ...s.items.flatMap((x, i) => row(i, x.label, x.note))];
     default: return s.items.flatMap((x, i) => row(i, x.label));
   }
 }
 
 /** Where something in what would go looks like a secret, in words for the screen, or null. Long words are read further than they go. */
 export function secretIn(spec: ViewSpec): string | null {
-  const lines = linesOf(copyOf(spec, ROWS, WORD * 10).spec);
+  const goes = copyOf(spec, ROWS, WORD * 10).spec, count = linesOf(goes).length;
+  // A text is cut anywhere, also in the middle of a secret: its last line is read to its end.
+  const lines = goes.kind === "text" ? linesOf(copyOf(spec, ROWS * 2, WORD * 10).spec).slice(0, count) : linesOf(goes);
   const at = coverLines(lines.map((l) => l.line)).findIndex((ranges) => ranges.length > 0);
   return at < 0 ? null : `${lines[at]?.at} looks like a secret, so this result cannot be pinned.`;
 }

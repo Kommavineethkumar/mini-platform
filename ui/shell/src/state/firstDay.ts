@@ -58,9 +58,10 @@ export const isTold = (members: readonly Member[], me: string, place: { lead: st
 /** A viewer changes nothing, so a task is of no use to them. */
 export const mayTake = (m: Pick<Member, "role">): boolean => m.role !== "viewer";
 
-/** The new people to help, the latest first. Somebody a teammate has helped already is not among them. */
+/** The new people to help, the latest first. Somebody a teammate has helped already is not among them; one whom this person got ready
+ * for is, because now they can say hello. */
 export function newcomers(crew: Crew, members: readonly Member[], me: string, hellos: readonly Hello[]): Member[] {
-  const helped = new Set(hellos.map((h) => h.to));
+  const helped = new Set(hellos.filter((h) => !(h.ahead && h.by.id === me)).map((h) => h.to));
   return members.filter((m) => m.userId !== me && crew.since[m.userId] !== undefined && !helped.has(m.userId) && m.name.trim())
     .sort((a, b) => crew.since[b.userId] - crew.since[a.userId] || a.name.localeCompare(b.name));
 }
@@ -81,7 +82,7 @@ export const tasksOf = (b: OnBoard, id: string): BoardTask[] => b.tasks.filter((
 
 // ------------------------------------------------------------------ a hello
 
-export interface Hello { id: string; seq: number; to: string; by: { id: string; name: string }; at: number; words: string; task: { id: string; title: string } | null; /** The event in Schedule. */ event: string | null }
+export interface Hello { id: string; seq: number; to: string; by: { id: string; name: string }; at: number; words: string; task: { id: string; title: string } | null; /** The event in Schedule. */ event: string | null; /** It was ready before they were here (coming.ts), so the task is not with anybody yet. */ ahead?: true }
 export const helloId = (to: string, by: string): string => `hello-${to}~${by}`;
 export const helloValue = (h: { to: string; byName: string; at: number; words: string; task: { id: string; title: string } | null; event: string | null }): Record<string, unknown> =>
   ({ v: 1, to: h.to, byName: h.byName, at: h.at, ...(h.words ? { words: h.words } : {}), ...(h.task ? { task: h.task } : {}), ...(h.event ? { event: h.event } : {}) });
@@ -93,7 +94,9 @@ export function parseHello(e: { id: string; value: unknown; seq: number; by: str
 }
 /** What a teammate did for somebody, for the next one who thinks of it: "Asha gave Priya “Write the plan” and set a hello". */
 export function helloSaid(h: Hello, them: string, me: string): string {
-  const who = h.by.id === me ? "You" : h.by.name, did = [h.task ? `gave ${them} “${h.task.title}”` : "", h.event ? "set a hello" : "", !h.task && !h.event ? `left ${them} a few words` : ""].filter(Boolean);
+  const who = h.by.id === me ? "You" : h.by.name;
+  if (h.ahead) return `${who} had ${[h.task ? `“${h.task.title}”` : "", h.words ? "a few words" : ""].filter(Boolean).join(" and ")} ready for ${them}`;
+  const did = [h.task ? `gave ${them} “${h.task.title}”` : "", h.event ? "set a hello" : "", !h.task && !h.event ? `left ${them} a few words` : ""].filter(Boolean);
   return `${who} ${did.join(" and ")}`;
 }
 /** The words on the button, for what is chosen. */

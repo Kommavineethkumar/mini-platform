@@ -2,6 +2,7 @@
 import { Rewind } from "./RunReceipt";
 import { FilesTree } from "./FilesTree";
 import { GraphHandoffOffer } from "./GraphHandoffOffer";
+import { easyWords } from "../core/easy-steps";
 import { costLabel } from "../core/pricing";
 import { runModeWords } from "../core/chat-mode";
 import { runTrace } from "./trace-export";
@@ -25,6 +26,7 @@ import type { Controller, GoalModelReview, InspectorTab, UiState } from "./contr
 import { BotFace } from "./BotFace";
 import { botHealth, botStanding } from "./bot";
 import { ChangesPane } from "./ChangesPane";
+import { KeptLines } from "./KeptLines";
 import { messageBox } from "./keyFocus";
 import { DiffView } from "./DiffView";
 import { TimelinePane } from "./TimelinePane";
@@ -73,6 +75,7 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
     ["Steps", `${tools.length} action${tools.length === 1 ? "" : "s"} of ${run.maxSteps} allowed`],
     ["Tokens", `${kTokens(t.inputTokens)} in / ${kTokens(t.outputTokens)} out`],
     ["Cost", costLabel(run.cost, run.costBudgetUsd)],
+    ...(run.easy ? [["Easy steps", easyWords(run.easy)] as [string, string]] : []),
     ["Time", ended !== undefined ? dur(ended - run.startedAt) : `started ${ago(run.startedAt)}`],
   ];
   const cps = (conv?.checkpoints ?? []).filter((cp) => cp.files.length > 0).reverse();
@@ -462,6 +465,7 @@ function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiS
   return (
     <>
       <MemorySection c={c} s={s} />
+      {conv && <KeptLines key={conv.id} c={c} conv={conv} locked={locked || s.compacting} />}
       {conv && (
         <div>
           {head("Project instructions")}
@@ -617,7 +621,7 @@ function RulesTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; c
             {[...lines.values()].map(({ mark, n }) => (
               <li key={mark.line} style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)" }}>
                 <span style={{ flex: 1 }}>{markWords(mark)} · {n} call{n === 1 ? "" : "s"}</span>
-                <Button size="sm" kind="ghost" onClick={() => openView(c, { app: "core", view: "settings", params: ledgerParams(mark) })}>Open in the Trust ledger</Button>
+                <Button size="sm" kind="ghost" onClick={() => openView(c, { app: "core", view: "settings", params: ledgerParams(mark) })}>See what you've allowed</Button>
               </li>
             ))}
           </ul>
