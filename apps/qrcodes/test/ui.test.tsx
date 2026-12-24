@@ -117,6 +117,26 @@ describe("saved codes", () => {
     expect(rows()).toEqual([]); expect(text()).toContain("Deleted: Menu");
     await press("Undo"); expect(rows()).toHaveLength(1);
   });
+  it("changes a saved code, then gives back what stood in the form", async () => {
+    await host.run(worker, "qrcodes.save.v1", { name: "Guest", kind: "wifi", network: "Home", password: "correct horse" });
+    await mount(); await type("Link or text", "half");
+    await press("Guest"); await press("Change", top() ?? document); await settle(30);
+    expect(root.querySelector("h1")?.textContent).toBe("Change “Guest”");
+    expect(field("Password").value).toBe("correct horse"); expect(document.activeElement).toBe(field("Network name"));
+    await type("Password", "battery staple"); await press("Save");
+    expect(field("Name").value).toBe("Guest");
+    await enter(field("Name"));
+    expect(rows()).toHaveLength(1); expect(text()).toContain("Saved: Guest");
+    expect(root.querySelector("h1")?.textContent).toBe("Make a QR code"); expect(field("Link or text").value).toBe("half");
+    await press("Guest"); await press("Change", top() ?? document);
+    expect(field("Password").value).toBe("battery staple");
+    await press("Cancel"); expect(field("Link or text").value).toBe("half");
+  });
+  it("leaves the change when that code is deleted", async () => {
+    await host.run(worker, "qrcodes.save.v1", { name: "Menu", text: "https://example.com" });
+    await mount(); await press("Menu"); await press("Change", top() ?? document); await press("Delete Menu");
+    expect(root.querySelector("h1")?.textContent).toBe("Make a QR code"); expect(field("Link or text").value).toBe("");
+  });
   it("keeps the keyboard in the list when a row goes", async () => {
     for (const name of ["A", "B", "C"]) await host.run(worker, "qrcodes.save.v1", { name, text: name });
     await mount(); await press("Delete B");
