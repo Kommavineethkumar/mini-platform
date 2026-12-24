@@ -947,6 +947,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .on-tasks-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Its first part is an icon, so on the baseline its words would sit above the ones beside it. */
 .creative-app .heading :is(.btn.on-tasks, .on-tasks .btn) { margin: calc(-1 * var(--sp-1)) 0 calc(-1 * var(--sp-1)) var(--sp-1); vertical-align: middle; }
+/* On the title's second line the ring stays inside the button, off the words above it. */
+.creative-app .heading :is(.btn.on-tasks, .on-tasks .btn):focus-visible { outline-offset: -2px; }
 .creative-app .recap-foot .btn.on-tasks { flex: 0 1 auto; }
 /* Trail (Labs, trail.ts): the path the work came by, one quiet line under the session's title, and the same on the start sheet. */
 .creative-app .heading .session-trail { min-width: 0; max-width: 100%; }
