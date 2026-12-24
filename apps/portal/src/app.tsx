@@ -9,6 +9,7 @@ import { answerLaunch, type AnswerLaunch } from "./answerLaunch";
 import { pageParam } from "./orgPages";
 import { spotParams } from "./widgets";
 import { placeOf } from "./place";
+import { messageOfKey } from "./fromMessage";
 import { projectOfKey } from "./sharedProject";
 import { SessionEnded } from "./SessionEnded";
 import { LiveUpdated } from "./LiveUpdated";
@@ -121,8 +122,10 @@ function Connected({ account, orgHint, workspaceHint, initialSection, initialEnt
     setPending("knowledge");
   }), []);
 
-  // A project a teammate has open, wrote about or handed over. `at` opens it again after the person closed it.
+  // A project a teammate has open, wrote about or handed over, or the message a task was made from. `at` opens it again after the person closed it.
   useEffect(() => mini.shared?.onOpen((key) => {
+    const said = messageOfKey(key);
+    if (said) { setPendingParams({ ...said, at: String(Date.now()) }); setPending("messages"); return; }
     const project = projectOfKey(key);
     if (!project) { toast("Portal cannot find that item. It may have been removed.", "error"); return; }
     setPendingParams({ project, at: String(Date.now()) });
