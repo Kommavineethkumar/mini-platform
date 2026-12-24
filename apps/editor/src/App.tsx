@@ -322,7 +322,7 @@ export function App() {
   const [showTree, setShowTree] = useState(true);
   const [mode, setMode] = useState<Mode>("edit");
   const [diffAgainst, setDiffBase] = useState<"saved" | "checkpoint" | "commit">("saved");
-  const [commitRows, setCommitRows] = useState<DiffRow[]>([]);
+  const [commitRows, setCommitRows] = useState<DiffRow[]>([]), [commitHere, setCommitHere] = useState(false);
   const [checkpoint, setCheckpoint] = useState<CheckpointDiff | null>(null);
   const [checkpointAttempt, setCheckpointAttempt] = useState(0);
   const retriedCheckpoint = useRef<CheckpointDiff>();
@@ -3005,7 +3005,7 @@ export function App() {
                 {mayAskLook && diffRows.length > 0 && <Button size="sm" icon="users" haspopup="dialog" onClick={() => setAskLook(tab.path)}>Ask teammates to look…</Button>}
               </div>
               <div class="pane-body">
-                {diffBase === "commit" ? <LazyCommitDiff git={git} path={tab.path} from={git.files.find((f) => f.path === tab.path)?.from} name={tab.name} stamp={tab.mtime} onRows={setCommitRows} /> : diffBase === "saved" ? (
+                {diffBase === "commit" ? <LazyCommitDiff git={git} path={tab.path} from={git.files.find((f) => f.path === tab.path)?.from} name={tab.name} stamp={tab.mtime} onRows={setCommitRows} onShown={(now) => setCommitHere(!!now)} /> : diffBase === "saved" ? (
                   unsaved.length ? <LazyDiffView rows={unsaved} label={`Unsaved changes in ${tab.name}`} /> : <div class="center"><Empty icon="check" title="No unsaved changes" sub={`${tab.name} matches the saved file.`} /></div>
                 ) : !cp || "loading" in cp ? <div class="center"><Spinner color="var(--muted)" /></div>
                   : "error" in cp ? <div class="center"><Empty icon="warn" title="Can't compare with a checkpoint" sub={`Checkpoints are kept by the Files app. ${cp.error}`}
@@ -3068,7 +3068,7 @@ export function App() {
       </main>
       {comments && commentsOpen && <LazyCommentsPanel desk={comments} compact={compact} looks={looks} />}
       {looks && comments && askLook !== null && askLook === tab?.path && shown === "diff" && <LazyAskToLook key={`${askLook}:${diffBase}`} looks={looks} people={comments} path={askLook} from={diffBase} unsaved={!!dirtyTab && diffBase !== "saved"}
-        rows={diffBase === "checkpoint" ? cpShown : diffRows} onClose={() => setAskLook(null)} onShared={() => setAskLook(null)} />}
+        rows={diffBase === "checkpoint" ? cpShown : diffRows} ready={diffBase === "saved" || (diffBase === "commit" ? commitHere : !!cp && ("rows" in cp || "none" in cp))} onClose={() => setAskLook(null)} onShared={() => setAskLook(null)} />}
 
       {showEditor && <ChangesCard changes={changes} next={nextChanged && { name: basename(nextChanged.path), path: nextChanged.path, go: () => void openChanged(nextChanged) }} />}
       {keysOpen && <LazyShortcuts tabLeaves={!!view.current && !!loadedEditorCore()?.tabLeaves(view.current)} onTab={() => { const v = view.current; if (v) loadedEditorCore()?.toggleTabOut(v); }} onClose={() => { setKeysOpen(false); view.current?.focus(); }} />}

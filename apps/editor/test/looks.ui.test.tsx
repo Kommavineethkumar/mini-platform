@@ -163,7 +163,12 @@ describe("asking", () => {
     expect(looks().sent).toEqual([]);
   });
   it("says so when there is nothing to share, and when the connection is gone", async () => {
-    await mount(); await open("plan.txt"); await change(5, "line five"); await ask();
+    await mount(); await open("plan.txt"); await ask();
+    // Without edits or Git it is the last checkpoint, which cannot be read here.
+    expect(text(dialog())).toContain("There is nothing to share until Diff shows the change.");
+    expect(button("Share", dialog() ?? undefined)?.disabled).toBe(true);
+    await pressOn("Cancel", dialog() ?? undefined); await pressOn("Edit", root);
+    await change(5, "line five"); await ask();
     await act(async () => { looks().setStatus("offline"); });
     expect(text(dialog())).toContain("You are offline. You can share this when you are back online.");
     expect(button("Share", dialog() ?? undefined)?.disabled).toBe(true);

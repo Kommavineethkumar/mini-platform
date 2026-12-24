@@ -14,9 +14,9 @@ import { aboutPart, BASE_WORDS, type Base, hashOf, LIMITS, partsOf, sharedWords,
 
 const MANY = 8, FEW_PARTS = 8;
 
-export function AskDialog({ looks, people: desk, path, rows, from, unsaved, onClose, onShared }: {
+export function AskDialog({ looks, people: desk, path, rows, ready, from, unsaved, onClose, onShared }: {
   looks: Looks; /** Who is here is asked through the comments' desk. */ people: Pick<Desk, "loadPeople" | "snap">; path: string;
-  /** What Diff shows, as it shows it. */ rows: DiffRow[]; from: Base; /** The file has edits that this comparison leaves out. */ unsaved: boolean; onClose(): void; onShared(): void;
+  /** What Diff shows, as it shows it. */ rows: DiffRow[]; /** Diff has made its comparison. */ ready: boolean; from: Base; /** The file has edits that this comparison leaves out. */ unsaved: boolean; onClose(): void; onShared(): void;
 }) {
   const snap = useLooksSnap(looks), parts = useMemo(() => partsOf(rows), [rows]), about = useMemo(() => parts.map(aboutPart), [parts]);
   // The version this follows, as it was when this opened: another one that came since is refused when it is sent.
@@ -55,7 +55,7 @@ export function AskDialog({ looks, people: desk, path, rows, from, unsaved, onCl
       <Button kind="primary" busy={busy} disabled={stop} onClick={() => void share()}>Share</Button>
     </>}>
       <div class="ed-lk-ask">
-        {parts.length === 0 ? <p class="ed-cm-formnote" role="status">There is nothing to share. Diff shows no change between {name} and {BASE_WORDS[from]}.</p>
+        {parts.length === 0 ? <p class="ed-cm-formnote" role="status">{ready ? `There is nothing to share. Diff shows no change between ${name} and ${BASE_WORDS[from]}.` : "There is nothing to share until Diff shows the change."}</p>
           : <p class="ed-lk-first">Everyone in {team} will be able to see this file's path (<bdi>{drawn(path)}</bdi>) and {chosen.length ? sharedWords(chosen) : "the parts you choose"}. Nobody can change your file from there.</p>}
         {unsaved && parts.length > 0 && <p class="ed-cm-formnote">Your unsaved edits are not in it.</p>}
         {was && parts.length > 0 && <p class="ed-cm-formnote">It takes the place of version {was.n}. Answers to that one stay, marked as for version {was.n}.{same ? ` The lines are the same as in version ${was.n}.` : ""}</p>}
