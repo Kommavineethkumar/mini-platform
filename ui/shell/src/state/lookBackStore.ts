@@ -7,13 +7,13 @@ import type { CoreEntry, CoreOp } from "@mini/types/coreRoom";
 import { ABOUT_MAX, LOOKS_MAX, NOTES_MAX, PARTS, lastTime, linesOf, lookKey, lookValue, looksOf, nextKey, nextValue, noteKey, noteValue, parseLook, tidyLooks, tooKey, tooRefs, tooValue, type LookBack, type Looked, type Next, type Note, type Part } from "@mini/types/lookBacks";
 import { goalLine, workOf, type Task } from "@mini/types/teamGoals";
 import { api } from "../api/client";
-import { askedNews, askedRoom, readAskedAgain, writeAsked, type AskedRoom } from "./askedRoom";
+import { askedNews, askedRoom, nameIn, readAskedAgain, withName, writeAsked, type AskedRoom } from "./askedRoom";
 import { audienceContext, lockedNow } from "./audience";
 import { NotKept, whyNotKept } from "./firstStepsStore";
 import { activeTeamScope } from "./itemDiscussions";
 import type { Actor } from "./itemDiscussionsLogic";
 import { makeTask } from "./itemTask";
-import { homesUp } from "./pollsStore";
+import { homesUp, pollsSheet } from "./pollsStore";
 import { seenEnds } from "./seenEnds";
 import { now } from "./sidebar";
 import { randomWord } from "./starterValues";
@@ -29,13 +29,15 @@ const mineToo = (l: Looked, scope: CollabScope, all: ReadonlyMap<string, readonl
   const refs = all.get(l.look.id), me = scope.self?.id;
   return refs && me ? { ...l, notes: l.notes.map((n) => ({ ...n, too: [...n.too.filter((x) => x !== me), ...(n.by !== me && refs.includes(n.ref) ? [me] : [])] })) } : l;
 };
+/** With the names the place has for whoever wrote. */
+const known = (l: Looked, scope: CollabScope): Looked => ({ ...l, look: { ...l.look, byName: nameIn(scope, l.look.by, l.look.byName) }, notes: l.notes.map((n) => ({ ...n, byName: nameIn(scope, n.by, n.byName) })) });
 /** The look backs of a place, when that is the one in front; null until they are known. */
 export function looksHere(scope: CollabScope | null): Looks | null {
   const r = askedRoom.value, all = pressing.value;
   void now.value;
   if (!r || !scope || r.scope.key !== scope.key || (r.status !== "ready" && !r.entries.size)) return null;
   const l = looksOf(r.entries.values(), Date.now());
-  return { status: r.status, open: l.open.map((x) => mineToo(x, scope, all)), over: l.over };
+  return { status: r.status, open: l.open.map((x) => mineToo(known(x, scope), scope, all)), over: l.over.map((x) => known(x, scope)) };
 }
 /** Can this person write? Someone who may only look can read all of it. */
 export const mayWrite = (scope: CollabScope): boolean => scope.capabilities.canWrite && !!scope.self;
@@ -209,13 +211,14 @@ export async function readNext(scope: CollabScope): Promise<void> {
   try { tasks = workOf(await api.portal<unknown>(scope.account ?? "", "GET", `${placePath(scope)}/board`), null).tasks; } catch { /* said as not known */ }
   nextWork.value = { key: scope.key, tasks: tasks ?? (nextWork.peek()?.key === scope.key ? nextWork.peek()?.tasks ?? null : null) };
 }
-/** A task moved on the board while the dialog is open. */
+/** A task moved on the board while the dialog of look backs, or of polls, is open. */
 export function nextMoved(ev: MiniEvent): void {
-  const scope = looksSheet.peek()?.scope, e = ev as unknown as Record<string, unknown>;
+  const scope = (looksSheet.peek() ?? pollsSheet.peek())?.scope, e = ev as unknown as Record<string, unknown>;
   if (scope && ev.type === "portal.event" && e.account === scope.account && typeof e.action === "string" && e.action.startsWith("task.")) void readNext(scope);
 }
 export type Stands = "done" | "open" | "gone" | "unknown";
-export const standsOf = (n: Next, scope: CollabScope): { is: Stands; title: string } => {
+export const STANDS: Record<Stands, string> = { done: "Done", open: "Still open", gone: "Not on the board any more", unknown: "On the board" };
+export const standsOf = (n: Pick<Next, "task" | "title">, scope: CollabScope): { is: Stands; title: string } => {
   const w = nextWork.value, t = w?.key === scope.key ? w.tasks?.get(n.task) : undefined;
   return { is: w?.key !== scope.key || !w.tasks ? "unknown" : t ? (t.done ? "done" : "open") : "gone", title: t?.title ?? n.title };
 };
@@ -229,12 +232,13 @@ export function sinceLast(all: Looks, l: Looked, scope: CollabScope): { l: Looke
 
 /** A teammate started one just now: one quiet line, with the way there. Not while Mini is locked or shown to others. */
 function tell(scope: CollabScope, entries: readonly CoreEntry[]): void {
-  if (activeTeamScope.peek()?.key !== scope.key || looksSheet.peek() || homesUp.n || lockedNow.peek() || audienceContext.peek().presenting || !mayWrite(scope)) return;
+  const held = () => activeTeamScope.peek()?.key !== scope.key || looksSheet.peek() || homesUp.n || lockedNow.peek() || audienceContext.peek().presenting || !mayWrite(scope);
+  if (held()) return;
   for (const e of entries) {
     const l = parseLook(e);
     // One that was put back, or opened again, was told before.
     if (!l || l.by === scope.self?.id || l.closed || Date.now() - l.asked > 60_000) continue;
-    toast(`${l.byName} asks how it went: ${l.about}`, { icon: "refresh", action: "Write", onAction: () => openLooks(scope, { at: l.id, write: true }), private: true, alsoOnPage: true });
+    withName(scope, l.by, l.byName, (name) => { if (!held()) toast(`${name} asks how it went: ${l.about}`, { icon: "refresh", action: "Write", onAction: () => openLooks(scope, { at: l.id, write: true }), private: true, alsoOnPage: true }); });
   }
 }
 let wired = false;

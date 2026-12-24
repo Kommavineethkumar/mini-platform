@@ -11,13 +11,13 @@ export interface Measured { type: ValueType; n?: number; u?: string }
 export interface PageWords { lang?: string; currency?: string; site?: string }
 
 /** Lower case, no accents, no marks: for finding the same words written another way. */
-export const plain = (s: string): string => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+export const plain = (s: string): string => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
 
 const SIGNS: Record<string, string> = { "€": "EUR", "£": "GBP", "₹": "INR", "₩": "KRW", "₺": "TRY", "₽": "RUB", "₪": "ILS", "₫": "VND", "฿": "THB", "₴": "UAH", "₦": "NGN", zł: "PLN", kč: "CZK", ft: "HUF", lei: "RON" };
 /** Signs several countries write: which one it is has to come from the page's own data. */
 const SHARED: Record<string, readonly string[]> = {
   $: ["USD", "CAD", "AUD", "NZD", "SGD", "HKD", "MXN", "ARS", "CLP", "COP", "TWD"], "¥": ["JPY", "CNY"], kr: ["SEK", "NOK", "DKK", "ISK"],
-  rs: ["INR", "PKR", "LKR", "NPR", "MUR"], "₨": ["PKR", "LKR", "NPR", "MUR"],
+  rs: ["INR", "PKR", "LKR", "NPR", "MUR"], "₨": ["PKR", "LKR", "NPR", "MUR"], taka: ["BDT", "INR"],
 };
 const DOLLARS: Record<string, string> = { us$: "USD", u$: "USD", ca$: "CAD", c$: "CAD", a$: "AUD", au$: "AUD", nz$: "NZD", s$: "SGD", hk$: "HKD", nt$: "TWD", mx$: "MXN", r$: "BRL" };
 const PER: Record<string, string> = { month: "month", mo: "month", monat: "month", mois: "month", mes: "month", pcm: "month", pm: "month", night: "night", nacht: "night", nuit: "night", day: "day", tag: "day", week: "week", pw: "week", year: "year", yr: "year", jahr: "year", an: "year", hour: "hour", hr: "hour", h: "hour", person: "person", pp: "person" };

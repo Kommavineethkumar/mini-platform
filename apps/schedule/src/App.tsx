@@ -1902,7 +1902,8 @@ export function App() {
     if (saved?.pending) throw new Error(awaitingSync);
     daysAway.added(request.id, value);
     if (request.follows && labs.bring) await bringAlong(request.follows, bringTo(request.id, visibility === "me" && chooseVisibility, false, "").event);
-    if (request.copied) { portfolio.close(); setAnchor(startOfDay(value.start)); }
+    // A copy is shown where it is: a search it does not match would leave it out.
+    if (request.copied) { portfolio.close(); setAnchor(startOfDay(value.start)); if (q && !matches(value, q)) setQuery(""); }
     // On a day that is not on screen, or left out by the search, nothing would tell that it was saved: the message does, and its button goes there.
     else if (typeof mini.ui.toast === "function" && ((q && !matches(value, q)) ||
       expandEvents([{ id: request.id, value, private: false, readOnly: false }], { start: firstDay, end: addDays(days[days.length - 1] ?? firstDay, 1) }).length === 0)) {
@@ -1986,7 +1987,9 @@ export function App() {
     await bring.follow(bringTo(s.id, s.private, false, "").event, bringTo(s.id, toPrivate, false, "").event).catch(() => { /* it is still kept for the old copy */ });
     if (!removed) throw new Error("The new copy was saved, but removal from the original calendar is not confirmed. It may still sync. Closing the editor does not cancel it.");
     otherDays();
-    setSpoken(`Saved “${value.title}”.`);
+    // Nothing in the calendar shows who else sees an event, so a change of that is said where everybody can read it.
+    if (typeof mini.ui.toast === "function") mini.ui.toast(toPrivate ? `Only you see “${value.title}” now` : `Everyone in ${place} sees “${value.title}” now`);
+    else setSpoken(`Saved “${value.title}”.`);
   };
 
   const removeEvent = async (s: Stored, seq: number, which: "one" | "later" | "all", day: string) => {

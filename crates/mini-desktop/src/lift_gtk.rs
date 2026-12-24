@@ -177,6 +177,17 @@ pub fn lower(shell: &gtk::Widget, pages: &[gtk::Widget]) {
     focus(shell, false);
 }
 
+/// `page` is about to be hidden: a keyboard it holds goes to the shell under it. GTK would leave it with nobody, and what
+/// the person types into the dialog the page was hidden for (a menu gives the page its keyboard back first) would be lost.
+pub fn leave_keyboard(page: &gtk::Widget) {
+    if !page.is_focus() {
+        return;
+    }
+    if let Some(shell) = page.parent().and_then(|p| p.downcast::<gtk::Overlay>().ok()).and_then(|o| o.child()) {
+        shell.grab_focus();
+    }
+}
+
 fn focus(shell: &gtk::Widget, take: bool) {
     FOCUS.with(|f| {
         let mut f = f.borrow_mut();
@@ -220,6 +231,28 @@ mod tests {
         let keep = kept(r(100.0, 50.0, 400.0, 300.0), &[r(420.0, 300.0, 120.0, 80.0)]);
         assert_eq!(area(&keep), 400.0 * 300.0 - 80.0 * 50.0);
         assert!(keep.iter().all(|k| !(k.x < 400.0 && k.x + k.w > 320.0 && k.y < 300.0 && k.y + k.h > 250.0)));
+    }
+
+    /// Run under Xvfb: `xvfb-run cargo test -p mini-desktop --lib a_hidden_page_leaves -- --ignored`.
+    #[test]
+    #[ignore = "requires a live display"]
+    fn a_hidden_page_leaves_the_keyboard_to_the_shell() {
+        gtk::init().expect("open GTK display");
+        let (window, overlay) = (gtk::Window::new(gtk::WindowType::Toplevel), gtk::Overlay::new());
+        let (shell, page, other) = (gtk::Entry::new(), gtk::Entry::new(), gtk::Entry::new());
+        overlay.add(&shell);
+        overlay.add_overlay(&page);
+        overlay.add_overlay(&other);
+        window.add(&overlay);
+        window.show_all();
+        page.grab_focus();
+        // A page without the keyboard changes nothing.
+        leave_keyboard(other.upcast_ref());
+        assert!(page.is_focus());
+        leave_keyboard(page.upcast_ref());
+        page.hide();
+        assert!(shell.is_focus());
+        window.close();
     }
 
     #[test]

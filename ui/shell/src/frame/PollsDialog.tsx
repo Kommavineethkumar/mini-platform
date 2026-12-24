@@ -1,15 +1,19 @@
 // The polls of a workspace or project (docs/design/collaboration-framework.md, "A poll for everyone"): what is open, with the answers to
 // press, what closed lately, and the form that asks everybody here something.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Empty, ErrorNote, Field, Fieldset, Segmented, Select, Skeleton } from "@mini/kit";
+import { Button, Dialog, Empty, ErrorNote, Field, Fieldset, ListRow, Segmented, Select, Skeleton } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { POLLS_MAX, type Counted } from "@mini/types/teamPolls";
 import { announce } from "../state/announce";
 import { askedRoom, loadAsked } from "../state/askedRoom";
+import { canMakeTask, openTask } from "../state/itemTask";
+import { STANDS, nextMoved, readNext, standsOf } from "../state/lookBackStore";
 import { QUESTION_MAX, closeChoices, readyQuestion } from "../state/itemQuestionLogic";
-import { YES_NO, askPoll, closePoll, closePolls, draftIn, dropPoll, keepDraftIn, mayAnswer, pollsHere, pollsSheet, reopenPoll, sawPolls, type PollDraft } from "../state/pollsStore";
+import { YES_NO, askPoll, closePoll, closePolls, draftIn, dropPoll, keepDraftIn, makeOfPoll, mayAnswer, pollsHere, pollsSheet, reopenPoll, sawPolls, taskWords, type PollDraft } from "../state/pollsStore";
 import { placeName, placeWord } from "../state/starters";
-import { toast } from "../state/store";
+import { eventTaps, toast } from "../state/store";
+import { focusFrontView } from "./focusReturn";
+import { PlaceTask } from "./PlaceTask";
 import { PollCard } from "./PollCard";
 import { AnswerFields } from "./QuestionAnswers";
 import "./teamSheet.css";
@@ -30,6 +34,8 @@ function Sheet({ scope, at, asking }: { scope: CollabScope; at?: string; asking:
   const place = placeName(scope), word = placeWord(scope), may = mayAnswer(scope);
   const [form, setForm] = useState(asking && may), [draft, setDraft] = useState<PollDraft>(() => draftIn(scope) ?? blank());
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | undefined>(), [all, setAll] = useState(false);
+  /** The closed poll a task is being made of. */
+  const [task, setTask] = useState<string | null>(null);
   const live = useRef(true), box = useRef<HTMLDivElement>(null), go = useRef(form ? ".poll-words input" : at ? `[data-poll="${at}"] .poll-q` : "");
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   useEffect(() => { if (go.current && box.current) { const el = go.current === LIST ? box.current : box.current.querySelector<HTMLElement>(go.current); if (el) { go.current = ""; el.focus(); } } });
@@ -37,6 +43,11 @@ function Sheet({ scope, at, asking }: { scope: CollabScope; at?: string; asking:
   // What came of them is on screen now, so Home need not say it.
   const ended = (polls?.over ?? []).map((c) => c.poll.key).join(" ");
   useEffect(() => { if (polls && !form) sawPolls(scope, polls.over); }, [ended, form]);
+
+  // The tasks as the board has them: read when there are any, and again when one moves.
+  const tasks = (polls?.over ?? []).flatMap((c) => c.made?.map((m) => m.task) ?? []).join(" ");
+  useEffect(() => { if (tasks) void readNext(scope); }, [scope.key, tasks]);
+  useEffect(() => { eventTaps.add(nextMoved); return () => { eventTaps.delete(nextMoved); }; }, []);
 
   const change = (d: Partial<PollDraft>) => { const next = { ...draft, ...d }; setDraft(next); keepDraftIn(scope, next); setError(undefined); };
   /** Do something to a poll of one's own; the reason stands in the dialog when it did not get in. */
@@ -62,6 +73,18 @@ function Sheet({ scope, at, asking }: { scope: CollabScope; at?: string; asking:
     toast("The poll is taken out.", { action: "Undo", undo: true, onAction: undo(back, "The poll is back.") });
   }, LIST);
 
+  const from = may ? polls?.over.find((c) => c.poll.key === task) : undefined;
+  if (from) {
+    const back = () => { setError(undefined); go.current = `[data-poll="${from.poll.key}"] .poll-q`; setTask(null); };
+    return <PlaceTask scope={scope} place={place} words={taskWords(from)} hint="Book the room for Tuesday" busy={busy} error={error} box={box} shut={busy ? undefined : closePolls} onBack={back}
+      onMake={(title, who) => void act(async () => {
+        const why = await makeOfPoll(scope, from, title, who);
+        if (why) throw new Error(`Not made. ${why}`);
+        announce(who ? `Task made for ${who.name}.` : "Task made.");
+        if (live.current) setTask(null);
+        return `[data-poll="${from.poll.key}"] .poll-q`;
+      })} />;
+  }
   if (form && may) {
     const ready = readyQuestion(draft.text, draft.answers, draft.several), times = closeChoices(Date.now());
     return (
@@ -84,13 +107,21 @@ function Sheet({ scope, at, asking }: { scope: CollabScope; at?: string; asking:
     );
   }
   const full = (polls?.open.length ?? 0) >= POLLS_MAX, over = all ? (polls?.over ?? []) : (polls?.over ?? []).slice(0, OVER), more = (polls?.over.length ?? 0) - over.length;
-  const own = (c: Counted) => may && c.poll.by === scope.self?.id && (
-    <div class="poll-acts">
-      {c.tally.open ? <Button size="sm" kind="ghost" disabled={busy} label={`Close the poll: ${c.poll.question.text}`} onClick={() => void close(c)}>Close the poll</Button>
-        : <Button size="sm" kind="ghost" disabled={busy || full} label={`Open again: ${c.poll.question.text}`} onClick={() => void act(() => reopenPoll(scope, c.poll.key), `[data-poll="${c.poll.key}"] .poll-q`)}>Open again</Button>}
-      <Button size="sm" kind="ghost" disabled={busy} label={`Take out: ${c.poll.question.text}`} onClick={() => void drop(c)}>Take out</Button>
-    </div>
+  const board = canMakeTask(scope), open = (id: string, title: string) => { if (openTask(scope, id)) { closePolls(); focusFrontView(); } else toast(`“${title}” could not be opened here`, { icon: "warn" }); };
+  const made = (c: Counted) => c.made && (
+    <ul class="team-list poll-made" aria-label="Tasks made of it">{c.made.map((m) => { const s = standsOf(m, scope); return (
+      <li key={m.key} data-done={s.is === "done" ? "" : undefined}><ListRow icon={s.is === "done" ? "check" : "kanban"} title={s.title} wrap sub={STANDS[s.is]} {...(s.is !== "gone" && board ? { onClick: () => open(m.task, s.title) } : {})} /></li>
+    ); })}</ul>
   );
+  const own = (c: Counted) => {
+    const mine = may && c.poll.by === scope.self?.id, make = board && !c.tally.open && c.tally.people > 0 && !c.made;
+    return (mine || make) && <div class="poll-acts">
+      {make && <Button size="sm" kind="ghost" icon="kanban" disabled={busy} label={`Make a task: ${c.poll.question.text}`} onClick={() => { setError(undefined); go.current = "input"; setTask(c.poll.key); }}>Make a task…</Button>}
+      {mine && <>{c.tally.open ? <Button size="sm" kind="ghost" disabled={busy} label={`Close the poll: ${c.poll.question.text}`} onClick={() => void close(c)}>Close the poll</Button>
+        : <Button size="sm" kind="ghost" disabled={busy || full} label={`Open again: ${c.poll.question.text}`} onClick={() => void act(() => reopenPoll(scope, c.poll.key), `[data-poll="${c.poll.key}"] .poll-q`)}>Open again</Button>}
+      <Button size="sm" kind="ghost" disabled={busy} label={`Take out: ${c.poll.question.text}`} onClick={() => void drop(c)}>Take out</Button></>}
+    </div>;
+  };
   return (
     <Dialog title={`Polls in ${place}`} sub="Quick questions for everyone here." width={520} onClose={busy ? undefined : closePolls} footer={<>
       <Button onClick={closePolls} disabled={busy}>Close</Button>
@@ -108,7 +139,7 @@ function Sheet({ scope, at, asking }: { scope: CollabScope; at?: string; asking:
           {over.length > 0 && (
             <section class="poll-over" aria-labelledby="poll-over">
               <h3 id="poll-over">Closed lately</h3>
-              <ul class="poll-list">{over.map((c) => <li key={c.poll.key}><PollCard c={c} scope={scope} heading="h4">{own(c)}</PollCard></li>)}</ul>
+              <ul class="poll-list">{over.map((c) => <li key={c.poll.key}><PollCard c={c} scope={scope} heading="h4">{made(c)}{own(c)}</PollCard></li>)}</ul>
               {more > 0 && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>Show {more} more</Button>}
             </section>
           )}
