@@ -242,7 +242,7 @@ export function App() {
     };
     const refuse = (why: string) => { setOffer(null); setAdding(null); setCarry(null); setOpen(null); setHandoffProblem(why); };
     const ask = (arrival: CardsArrival) => { setHandoffProblem(undefined); setOffer(null); setCarry(null); setAddState({}); setNow(Date.now()); setAdding({ ...arrival, n: ++sends.current }); };
-    const deliver = async (params: unknown, how?: { initial?: boolean; redelivered?: boolean; resume?: boolean }) => {
+    const deliver = async (params: unknown, how?: { initial?: boolean; id?: string; redelivered?: boolean; resume?: boolean }) => {
       // From another project (carry.ts): one that is old, used or malformed leaves the list as it is.
       if (hasCarry(params)) {
         const came = readCarry(params, Date.now()), at = collab?.scope().key;
