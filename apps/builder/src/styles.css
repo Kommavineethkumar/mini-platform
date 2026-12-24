@@ -143,7 +143,7 @@
 .bd-app-title { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 /* The second line: what is worth knowing first (it is open, or it is new), then when it was changed. */
 .bd-app-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-15); }
-.bd-app-new, .bd-app-in { color: var(--ink); }
+.bd-app-new, .bd-app-in, .bd-app-unmade { color: var(--ink); }
 .bd-app-now { padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--ink); }
 /* While its name is edited a card keeps its mark where it was, so it still looks like the same app. */
 /* Thread (build plan §2): the chat beside the app. The log scrolls; the composer stays at the bottom. */
