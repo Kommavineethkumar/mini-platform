@@ -19,6 +19,8 @@ describe("the first cost, before there is a group", () => {
   it("points at what is missing", () => {
     expect(read({ names: " " })).toMatchObject({ ok: false, at: "names" });
     expect(read({ names: "Ana, you" })).toMatchObject({ ok: false, at: "names" });
+    expect(read({ names: "Ana and I" })).toMatchObject({ ok: false, at: "names", help: "You are in the group already. Give the others by their names." });
+    expect(read({ names: "Myself, Ana" })).toMatchObject({ ok: false, at: "names" });
     expect(read({ amount: "" })).toMatchObject({ ok: false, at: "amount" });
     expect(read({ amount: "12.345.6" })).toMatchObject({ ok: false, at: "amount" });
   });

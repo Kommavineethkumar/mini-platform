@@ -215,6 +215,31 @@ describe("a cost", () => {
     await enter();
     expect(rows()).toEqual(["LunchYou paid, for everyone, by parts₹100"]);
   });
+  it("offers to split like the last one with that name", async () => {
+    await goa();
+    await open();
+    const offer = (): string | undefined => [...document.querySelectorAll<HTMLElement>("[data-at='for'] button")].map((b) => b.textContent ?? "").find((x) => x.startsWith("Split it like"));
+    await press("Add cost");
+    await type("What for", "Rent");
+    expect(offer()).toBeUndefined();
+    await type("Amount (₹)", "100");
+    await press("Parts");
+    control("Ana, parts").focus();
+    await key("ArrowUp");
+    await enter();
+    await press("Add cost");
+    await type("What for", " rent");
+    await type("Amount (₹)", "200");
+    expect(offer()).toBe("Split it like “Rent” from today");
+    await press("Split it like “Rent” from today");
+    expect(offer()).toBeUndefined();
+    expect(lines(".share .num")).toEqual(["₹40", "₹80", "₹40", "₹40"]);
+    await press("Equally");
+    expect(offer()).toBe("Split it like “Rent” from today");
+    await press("Split it like “Rent” from today");
+    await enter();
+    expect(rows()).toEqual(["rentYou paid, for everyone, by parts₹200", "RentYou paid, for everyone, by parts₹100"]);
+  });
   it("is split by who had what, with the tip on top shared by how much each had", async () => {
     await goa();
     await open();
