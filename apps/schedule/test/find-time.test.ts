@@ -135,6 +135,32 @@ describe("who is in the way", () => {
   });
 });
 
+describe("busy times people share", () => {
+  const share = (person: Person, ...spans: [number, number][]) => ({ person, spans: spans.map(([start, end]) => ({ start, end })), to: on(33, 0), at: on(5, 7) });
+  const shared = [share(asha, [on(5, 8), on(5, 11)], [on(6, 8), on(6, 18)]), share(ben, [on(5, 12), on(5, 18)])];
+  const o = { occurrences: [], me, length: HOUR, fromDay: on(5, 0), now: on(5, 7), shared };
+  it("nobody is proposed while they are busy, and only the people on the event count", () => {
+    expect(timesThatSuit({ ...o, people: [me, asha] }).map((s) => s.start)).toEqual([on(5, 11), on(5, 12), on(7, 8), on(7, 12)]);
+    expect(timesThatSuit({ ...o, people: [me, ben] })[0]?.start).toBe(on(5, 8));
+    // Typed by name, she is the same person.
+    expect(timesThatSuit({ ...o, people: [me, { id: "name:asha", name: "asha" }] })[0]?.start).toBe(on(5, 11));
+  });
+  it("says who is busy and nothing more, once for each person", () => {
+    const span = { start: on(5, 10), end: on(5, 13) };
+    const said = (people: Person[], events: Stored[] = []) => clashesAt(expandEvents(events, span), people, me, span, shared).map((c) => clashSaid(c, me));
+    expect(said([me, asha])).toEqual(["Asha is busy then"]);
+    expect(said([me, asha, ben])).toEqual(["Asha and Ben are busy then"]);
+    expect(said([me, asha, ben], [stored("Review", { host: asha, start: on(5, 10), end: on(5, 11) })])).toEqual(["Asha is busy then: Review", "Ben is busy then"]);
+    expect(clashesAt([], [me, asha], me, { start: on(5, 11), end: on(5, 12) }, shared)).toEqual([]);
+  });
+  it("knows about the time of someone who shares it, and says whose it goes by", () => {
+    expect(unknownHere([], [me, asha, { id: "u9", name: "Zed" }], me, shared).map((p) => p.name)).toEqual(["Zed"]);
+    const busy = { shared, people: [me, asha], me, now: on(5, 7), until: on(6, 0), missing: false };
+    expect(goesBy({ onlyMe: true, offline: false, unknown: [], busy })).toBe("Goes by the events on this schedule, your own Only me events and the busy times Asha shares. Other calendars are not visible here.");
+    expect(goesBy({ onlyMe: false, offline: false, unknown: [], busy: { ...busy, shared: [], missing: true } })).toBe("Goes by the events on this schedule. Other calendars are not visible here. The busy times people share could not be loaded.");
+  });
+});
+
 it("only a plain true turns the lab on", () => {
   expect(labsOf({ labsFindTime: true }).findTime).toBe(true);
   for (const s of [undefined, null, {}, { labsFindTime: "true" }, { labsFindTime: 1 }]) expect(labsOf(s).findTime).toBe(false);
