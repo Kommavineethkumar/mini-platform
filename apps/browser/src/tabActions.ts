@@ -58,6 +58,19 @@ export const newTab = (opts: { private?: boolean; inGroup?: boolean } = {}) => {
   const start = `${INTERNAL_SCHEME}newtab`;
   return group && tail ? openTab(start, { group, after: tail.id }) : openTab(start, { private: opts.private });
 };
+/**
+ * One of the Browser's own pages (History, Bookmarks), opened beside the tab in front and never in its group: it is a tool, not part
+ * of what the group is about. From a tab in a group it opens under the whole group, so it does not split it. It keeps the tab's profile.
+ */
+export function openToolTab(url: string): Promise<string> {
+  const state = tabs.peek();
+  const current = findTab(state.tabs, state.activeId);
+  const tail = current?.group ? groupTail(state, current.group) : undefined;
+  return openTab(url, {
+    after: (tail ?? current)?.id, group: null,
+    ...(current && !current.private && !current.agent ? { profile: current.profile ?? null } : {}),
+  });
+}
 export const newHomeTab = () => openTab(homeUrl());
 
 export async function activate(id: string) {
