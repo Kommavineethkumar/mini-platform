@@ -16,7 +16,6 @@ import { HOME_LIMIT, canPin, evidenceIsCurrent, ofProject, pinCandidates, projec
 import type { OrgTask, SnapshotMeta } from "../types";
 import { LINK_LIMIT, MAX_PORTFOLIOS_READ, linkLine, projectLinks, type LinkData, type LinkRow } from "../portfolioLinks";
 import { openBoard } from "./Projects";
-import { sinceVisit, useLastVisit } from "../lastVisit";
 import { DocumentReviews } from "./DocumentReviews";
 import { Rows } from "../moves";
 import { mayDecideTask, mayWriteTasks } from "../answerHere";
@@ -47,10 +46,6 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
     [pid, tasks, evidence.items, s.me.user.id, today, row.manages],
   );
   const where = { workspaceId: row.workspaceId, projectId: row.projectId };
-  const lastVisit = useLastVisit(s.account, pid);
-  // Said once everything it counts is here, so that the line does not grow while it is read.
-  const news = lastVisit !== undefined && tasks !== undefined && !(shared.data === undefined && shared.loading)
-    ? sinceVisit(lastVisit, { tasks, shared: evidence.items ?? [], checkIn: row.latestUpdate, meId: s.me.user.id }) : "";
   const openTask = (t: OrgTask) => openBoard(s, { ...where, task: t.id });
   // An approval is decided in its row (TaskApproval), by whoever may; the row stays until it is done.
   const reviews = useKeptRows(useMemo(() => home.reviews.map(r => ({ ...r, key: r.task.id })), [home.reviews]));
@@ -58,7 +53,6 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-      {news && lastVisit !== undefined && <p class="muted portal-since">Since your last visit {ago(lastVisit)}: {news}.</p>}
       {home.missing.length > 0 && (
         <Note icon="info">{home.missing.map((m) => <div key={m}>{m}</div>)}</Note>
       )}
