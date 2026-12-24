@@ -3,23 +3,32 @@
 import { Button, EmptyPanel, Field, Icon, ListRow, listStep, MenuItem, Popover, useKeepFocus } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { dayTitle } from "./days";
-import { type Desk, type EntryOut, type GroupFull, minorOf, paidAs, personCalled } from "./shared";
+import { costs, type Desk, type EntryOut, type GroupFull, minorOf, paidAs, personCalled } from "./shared";
 import { paymentWords } from "./words";
 
 /** Entries drawn at first; a button draws the rest. */
 const FIRST = 120;
 /** Below this the whole list is in sight, and a search box is one more thing to read. */
 const SEARCH_FROM = 12;
-const MENU = 160;
+const MENU = 220;
 
 const plain = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-export function EntryList({ desk, group: g, newest, onOpen, onRemove }: { desk: Desk; group: GroupFull; newest: string | null; onOpen: (e: EntryOut) => void; onRemove: (e: EntryOut) => void }) {
+export function EntryList({ desk, group: g, newest, onOpen, onRemove, onSpend }: { desk: Desk; group: GroupFull; newest: string | null; onOpen: (e: EntryOut) => void; onRemove: (e: EntryOut) => void; onSpend: (e: EntryOut) => void }) {
   const { say, today } = desk;
   const box = useRef<HTMLDivElement>(null);
   useKeepFocus(box);
   const [query, setQuery] = useState(""), [at, setAt] = useState<string | null>(null), [all, setAll] = useState(false);
-  const [menu, setMenu] = useState<{ entry: EntryOut; x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ entry: EntryOut; x: number; y: number; spend?: "add" | "there" } | null>(null);
+
+  const mine = g.people.find((p) => p.me)?.name;
+  /** What the menu says about Spending, for a cost I have a part in. An entry deleted there since can be added again. */
+  function openMenu(e: EntryOut, at: HTMLElement): void {
+    const r = at.getBoundingClientRect(), ready = desk.spending.there && desk.spending.ready && e.shares?.some((s) => s.person === mine && s.part > 0);
+    const show = (spend?: "add" | "there"): void => setMenu({ entry: e, x: r.right - MENU, y: r.bottom + 4, spend });
+    show(ready ? (e.inSpending ? "there" : "add") : undefined);
+    if (ready && e.inSpending) costs.call("sharedcosts.spending.state.v1", { group: g.id }).then((s) => { if (s.ready && !s.ids.includes(e.id)) setMenu((m) => (m?.entry === e ? { ...m, spend: "add" } : m)); }, () => {});
+  }
 
   const rows = useMemo(() => g.entries.map((e) => {
     const title = e.kind === "payment" ? paymentWords(personCalled(g, e.from), personCalled(g, e.to)) : e.what;
@@ -65,7 +74,7 @@ export function EntryList({ desk, group: g, newest, onOpen, onRemove }: { desk: 
                   trail={<span class="num amount">{amount}</span>}
                   actions={
                     <button type="button" class="ib mini-ib" aria-label={`More for ${title}`} title="More" aria-haspopup="menu" aria-expanded={menu?.entry.id === e.id} tabIndex={e.id === stop ? 0 : -1} onFocus={() => setAt(e.id)}
-                      onClick={(ev) => { const r = ev.currentTarget.getBoundingClientRect(); setMenu({ entry: e, x: r.right - MENU, y: r.bottom + 4 }); }}><Icon name="more" size={16} /></button>
+                      onClick={(ev) => openMenu(e, ev.currentTarget)}><Icon name="more" size={16} /></button>
                   } />
               </li>
             ))}
@@ -76,6 +85,8 @@ export function EntryList({ desk, group: g, newest, onOpen, onRemove }: { desk: 
       {menu && (
         <Popover label="More" x={menu.x} y={menu.y} width={MENU} onClose={() => setMenu(null)}>
           <MenuItem icon="edit" onClick={() => { setMenu(null); onOpen(menu.entry); }}>Edit</MenuItem>
+          {menu.spend === "add" && <MenuItem icon="chart" onClick={() => { setMenu(null); onSpend(menu.entry); }}>Add my share to Spending</MenuItem>}
+          {menu.spend === "there" && <MenuItem icon="check" disabled>In Spending</MenuItem>}
           <MenuItem icon="trash" danger onClick={() => { setMenu(null); onRemove(menu.entry); }}>Delete</MenuItem>
         </Popover>
       )}

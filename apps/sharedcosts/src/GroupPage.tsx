@@ -7,13 +7,13 @@ import { andWords } from "./group";
 import { type Desk, type EntryOut, type GroupFull, minorOf, personCalled } from "./shared";
 import { capital, stateWords, payWords } from "./words";
 
-export type Ask = "add" | "payment" | "people" | "edit" | "export" | "summary" | "archive" | "unarchive" | "delete";
+export type Ask = "add" | "payment" | "people" | "edit" | "export" | "summary" | "archive" | "unarchive" | "delete" | "spending";
 
-export function GroupPage({ desk, group: g, newest, onBack, onAsk, onEntry, onRemove, onPaid, onExplain }: {
+export function GroupPage({ desk, group: g, newest, onBack, onAsk, onEntry, onRemove, onSpend, onPaid, onExplain }: {
   desk: Desk; group: GroupFull;
   /** The entry just added, marked for a moment. */
   newest: string | null;
-  onBack: () => void; onAsk: (a: Ask) => void; onEntry: (e: EntryOut) => void; onRemove: (e: EntryOut) => void; onPaid: (p: PayOut) => void; onExplain: (person: string) => void;
+  onBack: () => void; onAsk: (a: Ask) => void; onEntry: (e: EntryOut) => void; onRemove: (e: EntryOut) => void; onSpend: (e: EntryOut) => void; onPaid: (p: PayOut) => void; onExplain: (person: string) => void;
 }) {
   const [tab, setTab] = useState<"costs" | "balances">("costs");
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -31,7 +31,7 @@ export function GroupPage({ desk, group: g, newest, onBack, onAsk, onEntry, onRe
         <div class="head-acts">
           {g.archived ? <Button onClick={() => onAsk("unarchive")}>Take out of archive</Button>
             : !blank && <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => onAsk("add")}>Add a cost</Button>}
-          <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 210, y: r.bottom + 4 }); }} />
+          <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 230, y: r.bottom + 4 }); }} />
         </div>
       </header>
       {blank ? (
@@ -40,7 +40,7 @@ export function GroupPage({ desk, group: g, newest, onBack, onAsk, onEntry, onRe
       ) : (
         <div class="group" data-tab={tab}>
           <div class="tabs"><Segmented label="Show" value={tab} onChange={setTab} items={[{ value: "costs", label: "Costs" }, { value: "balances", label: "Who owes whom" }]} /></div>
-          <div class="costs"><EntryList key={g.id} desk={desk} group={g} newest={newest} onOpen={onEntry} onRemove={onRemove} /></div>
+          <div class="costs"><EntryList key={g.id} desk={desk} group={g} newest={newest} onOpen={onEntry} onRemove={onRemove} onSpend={onSpend} /></div>
           <aside ref={side} class="side" aria-label="Who owes whom">
             <Settle desk={desk} group={g} onPaid={onPaid} onAsk={onAsk} />
             <Balances desk={desk} group={g} onExplain={onExplain} />
@@ -48,11 +48,12 @@ export function GroupPage({ desk, group: g, newest, onBack, onAsk, onEntry, onRe
         </div>
       )}
       {menu && (
-        <Popover label="More" x={menu.x} y={menu.y} width={210} onClose={() => setMenu(null)}>
+        <Popover label="More" x={menu.x} y={menu.y} width={230} onClose={() => setMenu(null)}>
           {!g.archived && <MenuItem icon="check" onClick={pick("payment")}>Record a payment</MenuItem>}
           <MenuItem icon="users" onClick={pick("people")}>People</MenuItem>
           <MenuItem icon="edit" onClick={pick("edit")}>Name and currency</MenuItem>
           {!blank && <MenuItem icon="download" onClick={pick("export")}>Save as a spreadsheet</MenuItem>}
+          {(desk.spending.there || g.intoSpending) && <MenuItem icon="chart" sub={!g.intoSpending ? undefined : desk.spending.there && desk.spending.ready ? "on" : "waits"} onClick={pick("spending")}>My shares in Spending</MenuItem>}
           <MenuSep />
           {!g.archived && <MenuItem icon="box" onClick={pick("archive")}>Archive group</MenuItem>}
           <MenuItem icon="trash" danger onClick={pick("delete")}>Delete group</MenuItem>
