@@ -1,4 +1,4 @@
-// Look again (Labs): the sites signed in to through Mini. The site a sign-in covers, reading the stored list (malformed, doubled
+// Look again: the sites signed in to through Mini. The site a sign-in covers, reading the stored list (malformed, doubled
 // and expired entries dropped), and a visit renewing a site's place at most once a day.
 import { describe, expect, it } from "vitest";
 import {

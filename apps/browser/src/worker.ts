@@ -43,6 +43,7 @@ import { cleanAsk } from "./core/teamWatches";
 import { firstLook, teamLooker } from "./teamWatchLook";
 import { runTeamWatches } from "./teamWatchRun";
 import { tellRoutines } from "@mini/sdk/routineEvents";
+import { laterReadyActions } from "./laterReadyRun";
 import { answerActions } from "./pageAnswer/worker";
 import { watchActionsForAll } from "./watch/agents";
 import { watchChoices } from "./watch/recipes";
@@ -205,9 +206,9 @@ async function showBack(ctx: Ctx, state: TabsState, ids: string[], now: number):
 }
 
 /** Pages that are away until they change (snoozeWatch.ts): those that did come back, however many, with one notice. */
-async function wakeChanged(ctx: Ctx, state: TabsState): Promise<{ state: TabsState; back: number }> {
+async function wakeChanged(ctx: Ctx, state: TabsState): Promise<{ state: TabsState; back: number; did: number }> {
   const { outcomes, finish } = await tendWaits(ctx, state.tabs).catch(() => ({ outcomes: [], finish: async () => {} }));
-  if (!outcomes.length) return { state, back: 0 };
+  if (!outcomes.length) return { state, back: 0, did: 0 };
   const now = Date.now();
   const { state: next, result: hit } = await updateSharedTabs(ctx, (current) => {
     const hit = current.tabs.flatMap((t) => { const o = outcomes.find((x) => x.id === t.id && x.since === t.snoozeChange?.since); return o ? [{ tab: t, ...o }] : []; });
@@ -222,7 +223,7 @@ async function wakeChanged(ctx: Ctx, state: TabsState): Promise<{ state: TabsSta
     await tellDue(ctx).catch((e) => ctx.log?.("snooze until a change: telling comes later", String((e as { code?: string })?.code ?? "error")));
   }
   for (const h of hit) if (h.why && h.tab.snoozedUntil) await ctx.cap("notify", "toast", { text: keepsDateWords(pageTitle(h.tab).slice(0, 40), h.why, h.tab.snoozedUntil) }).catch(() => {});
-  return { state: next, back: back.length };
+  return { state: next, back: back.length, did: hit.length };
 }
 
 const id = (p: string) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -294,6 +295,8 @@ export default {
   ...watchActionsForAll,
   /** "Get one thing from a page": src/pageAnswer/, documented in docs/design/page-answers.md. */
   ...answerActions,
+  /** A few pages of Read later, ready at a time the person set: src/laterReadyRun.ts, documented in docs/design/reading-ready.md. */
+  ...laterReadyActions,
   ...watchChoices,
   "browser.checks.list.v1": (_input: unknown, ctx: Ctx) => listPageChecks(ctx),
   /**
@@ -487,7 +490,7 @@ export default {
       if (said.length) await ctx.cap("notify", "toast", { text: said.join(". ") }).catch(() => {});
     }
     // Timed returns are done; pages that wait for a change may have to be read, which takes a while.
-    const { state: after, back: changed } = await wakeChanged(ctx, next);
+    const { state: after, back: changed, did } = await wakeChanged(ctx, next);
     next = after;
     const hasSnoozed = (state: TabsState | undefined) => !!state?.sets?.length || state?.tabs.some((t) => !t.private && !!t.snoozedUntil);
     if (!hasSnoozed(next)) {
@@ -501,7 +504,9 @@ export default {
         }
       } catch { /* the Browser also manages this schedule while its view is open */ }
     }
-    return { woken: back.length + ofSets.size + changed };
+    const woken = back.length + ofSets.size + changed;
+    // Said each minute for as long as something is snoozed: the host logs such rounds once an hour.
+    return { woken, ...(woken || did ? {} : { nothingToDo: true }) };
   },
 
   /**

@@ -6,7 +6,7 @@ import type { Desk } from "./api";
 import { dayTitle, mondayOf, weekdayShort, weekTitle } from "./days";
 import { STARTERS } from "./exercises";
 import { More, Words } from "./parts";
-import { moveRows } from "./rowStops";
+import { moveRows } from "@mini/kit/src/rowStops";
 import { counted } from "./sets";
 
 export function WorkoutsTab({ desk, workouts, more, onMore, newest, onStart, onImport }: { desk: Desk; workouts: readonly WorkoutOut[]; more: boolean; onMore: () => void; newest: string | null; onStart: () => void; onImport: () => void }) {

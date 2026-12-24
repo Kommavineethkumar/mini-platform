@@ -3,7 +3,7 @@
 import { type Found, leftParts } from "@mini/bring/found";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { type Fill, type Given, makeFill, makePaper, makeVehicle, makeWork, type Paper, problem, rowOf, type Vehicle, type Work, ENTRIES_MAX, VEHICLES_MAX, cleanText } from "./core";
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { type FileRead, type LeftReason, readFile } from "./fromFile";
 import { type Kept, partsWord, planImport, sampleOf } from "./importPlan";
 

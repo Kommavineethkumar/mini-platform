@@ -17,7 +17,8 @@
 .notes-field { gap: var(--sp-3); }
 .parts { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .kv-more > .blockers { margin-top: var(--sp-25); }
-.plan-line { min-height: var(--hit-sm); display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-15); font-variant-numeric: tabular-nums; }
+.plan-line, .away-line { min-height: var(--hit-sm); display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-15); font-variant-numeric: tabular-nums; }
+.away-line[hidden] { display: none; }
 /* Quiet lines, one under the other, each as tall as the next whether it holds a button or not. */
 .about { display: flex; flex-direction: column; color: var(--muted); font-size: var(--fs-sm); }
 .about > * { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-15); min-height: var(--hit-sm); margin: 0; font-variant-numeric: tabular-nums; }
@@ -28,7 +29,7 @@
    goes with the date starts under them, not at the far edge. The one long button of the foot (Run with Agent, Request approval; the
    More button is after it) has a line of its own above, so Delete, More, Close and Save are always one line. */
 @media (max-width: 440px) {
-  .mini-sheet .kv { grid-template-columns: 80px minmax(0, 1fr); column-gap: var(--sp-2); }
+  .mini-sheet .kv { grid-template-columns: max(80px, 4.8em) minmax(0, 1fr); column-gap: var(--sp-2); }
   .due-time { margin-inline-start: 0; }
   .mini-sheet > .df > .grow:empty + .btn:has(+ .ib) { order: -1; flex: 1 0 100%; }
 }

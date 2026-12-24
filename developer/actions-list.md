@@ -58,7 +58,7 @@ try {
 | [Articles](app-actions/articles.md) | One calm place to read: new posts from the sites you follow, and pages you save to read later, with their pictures, also without a connection. | 2 |
 | [Belongings](app-actions/belongings.md) | Remembers what you own: where it is, its serial number and warranty, and who borrowed it. | 25 |
 | [Bills](app-actions/bills.md) | See which subscriptions and bills come out next, what they cost in a year, and when to cancel before they renew. | 28 |
-| [Board](app-actions/teamboard.md) | Your organisation's shared task board. | 17 |
+| [Board](app-actions/teamboard.md) | Your organisation's shared task board. | 19 |
 | [Browser](app-actions/browser.md) | Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. | 47 |
 | [Canvas](app-actions/canvas.md) | A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. | 9 |
 | [Capital](app-actions/capital.md) | Plan and review your hours privately. | 23 |
@@ -78,7 +78,7 @@ try {
 | [Moldable](app-actions/moldable.md) | For people who write a little code: run a small script, look at what comes out as tables, lists and charts, add views of your own, keep findings in linked notebook pages, and check them with examples. | 6 |
 | [Notes](app-actions/notes.md) | Write notes, to-do lists and ideas. | 44 |
 | [People](app-actions/people.md) | Your own contacts, kept on this device. | 1 |
-| [Platform tools](app-actions/platform.md) | Lets your agents use what Mini itself can do: read a web address, run a program, look at git, save small notes, ask a model, shorten a long text, read the activity log, see what your team keeps and says about its items, set reminders, arrange your launcher and show you a list to pick from there. | 76 |
+| [Platform tools](app-actions/platform.md) | Lets your agents use what Mini itself can do: read a web address, run a program, look at git, save small notes, ask a model, shorten a long text, read the activity log, see what your team keeps and says about its items, set reminders, arrange your launcher and show you a list to pick from there. | 81 |
 | [Portal](app-actions/portal.md) | Your organisations on a Mini portal: messages, people, workspaces, requests, and for admins members, policies, catalog, approvals, devices and audit. | 3 |
 | [QR codes](app-actions/qrcodes.md) | Makes a QR code from a link, some text, your Wi-Fi, a contact or a UPI payment. | 5 |
 | [Reader](app-actions/reader.md) | Read PDFs in light, dark or sepia, or as plain text that fits a small screen. | 20 |
@@ -88,7 +88,7 @@ try {
 | [Shared costs](app-actions/sharedcosts.md) | Write down who paid what in a group, and see who owes whom with the fewest payments. | 31 |
 | [Spending](app-actions/spending.md) | Write down what you spend in a few seconds, and see where the month's money goes. | 15 |
 | [System Monitor](app-actions/sysmon.md) | How much memory, processor and disk space Mini itself uses: a sidebar and Dashboard widget and a Diagnostics page in Settings that you can copy for support. | 5 |
-| [Tables](app-actions/tables.md) | Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. | 11 |
+| [Tables](app-actions/tables.md) | Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. | 15 |
 | [Terminal](app-actions/terminal.md) | Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. | 12 |
 | [Tests](app-actions/testing.md) | Send a request to a web API, read the answer, and turn what you see into checks that pass or fail. | 1 |
 | [Text tools](app-actions/texttools.md) | Tidy, sort, count, compare and change a longer text, and see the result at once. | 3 |

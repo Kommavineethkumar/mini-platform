@@ -62,7 +62,10 @@ export function office(d: Draft) {
     const more = { Blob: win.Blob, URL: { createObjectURL: (b: { text(): Promise<string> }) => { saved.push(b); return "blob:x"; }, revokeObjectURL: () => {} } };
     // As in a page, what one script puts on the window is there for the next.
     new Function(...Object.keys(env), scripts[0] ?? "")(...Object.values(env));
-    new Function("window", "document", "__mb", scripts[1] ?? "")(win, win.document, (win as unknown as { __mb: unknown }).__mb);
+    // happy-dom has no Option constructor; every browser does.
+    // biome-ignore lint/complexity/useArrowFunction: the page calls it with new, which an arrow function does not allow
+    const Option = function (words: string, value: string) { const o = win.document.createElement("option"); o.textContent = words; o.setAttribute("value", value); return o; };
+    new Function("window", "document", "__mb", "Option", "scrollTo", scripts[1] ?? "")(win, win.document, (win as unknown as { __mb: unknown }).__mb, Option, () => {});
     // The window for records is a file beside the page: here it is there from the start.
     new Function("window", "document", ...Object.keys(more), files["ui/records.js"] ?? "")(win, win.document, ...Object.values(more));
     const context = o.team === false ? { workspace: "local:w" } : { workspace: "ws_1", account: "acc_1", org: "org_1" };

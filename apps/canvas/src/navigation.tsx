@@ -86,7 +86,10 @@ export interface NavigationHost {
   inlineLinkHold?: "editing" | "saving" | "recovery" | null;
   frameName: (id: ShapeId) => string;
   toast: (text: string) => void;
+  /** Read out only, for what the board shows by itself. */
   say: (text: string) => void;
+  /** Something went as asked and nothing on the board shows it: said in sight, in passing. */
+  done: (text: string) => void;
   kv?: Kv | undefined;
   tools: readonly { value: Tool; label: string; key: string }[];
   setTool: (tool: Tool) => void;
@@ -266,7 +269,7 @@ export function useNavigation(host: NavigationHost): Navigation {
     void copyText(link, current).then((ok) => {
       if (!current()) return;
       // The frame in place of the selection is news the person must see before they send the link, so it is shown, not only announced.
-      if (ok && plan.kind !== "frame") live.current.say(copied); else live.current.toast(ok ? copied : "Couldn't copy the link.");
+      if (ok && plan.kind !== "frame") live.current.done(copied); else live.current.toast(ok ? copied : "Couldn't copy the link.");
     });
   };
   /** Into the presented view, this person's show or one they follow: what to come back to is kept once. */
@@ -520,7 +523,8 @@ export function useNavigation(host: NavigationHost): Navigation {
     if (!followed || leader || host.boardOffline) return;
     const stillHere = live.current.peers?.some(peer => peer.session === followed.session);
     leaveRef.current();
-    live.current.say(stillHere ? `${followed.name} stopped presenting.` : `Lost contact with ${followed.name}’s presentation.`);
+    // The slides vanish at once, so why is said where it is seen.
+    if (stillHere) live.current.done(`${followed.name} stopped presenting.`); else live.current.toast(`Lost contact with ${followed.name}’s presentation.`);
   }, [followed, leader, host.boardOffline]);
   // A notice someone closed comes back the next time that person presents.
   const presentingNow = presenters.map((p) => p.session).join("\u0001");

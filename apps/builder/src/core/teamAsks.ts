@@ -23,6 +23,7 @@ export interface TeamAsk {
   /** Whoever keeps that app says that the change is in it, by name. */
   doneBy?: string;
   by: string;
+  face?: string;
   mine: boolean;
   at: number;
   /** Who else wants it, by name, the person themselves first. */
@@ -94,7 +95,7 @@ export function teamAsks({ room, me, called, keyOf, list, run }: Here): TeamAsks
         const wants = about("want", e.id, readWant).filter((w) => w.e.by !== e.by), mine = wants.filter((w) => w.e.by === me);
         const did = a.about && makersOf(e.id).find((m) => m.v.done);
         return {
-          id: e.id, text: a.text, ...(a.about ? { about: a.about } : {}), ...(did ? { doneBy: name(did.e, did.v.by) } : {}), by: name(e, a.by), mine: e.by === me, at: e.at, wanted: mine.length > 0, wants: [...mine, ...wants.filter((w) => w.e.by !== me)].map((w) => name(w.e, w.v.by)),
+          id: e.id, text: a.text, ...(a.about ? { about: a.about } : {}), ...(did ? { doneBy: name(did.e, did.v.by) } : {}), by: name(e, a.by), ...(e.by === me && a.by ? { face: a.by } : {}), mine: e.by === me, at: e.at, wanted: mine.length > 0, wants: [...mine, ...wants.filter((w) => w.e.by !== me)].map((w) => name(w.e, w.v.by)),
           makers: makersOf(e.id).map((m) => { const app = apps.get(m.v.as); return { by: name(m.e, m.v.by), mine: m.e.by === me, ...(app ? { app } : {}) }; }), ...(e.pending ? { waiting: true as const } : {}),
         };
       }).sort((a, b) => place(a) - place(b) || b.wants.length - a.wants.length || b.at - a.at || a.id.localeCompare(b.id));

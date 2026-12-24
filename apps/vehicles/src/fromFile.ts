@@ -5,7 +5,7 @@ import { columnKey, parseCsv, toCsv, unguard } from "@mini/bring/csv";
 import { readDays } from "@mini/bring/days";
 import type { Book, Distance, Fuel } from "./core";
 import { cleanText, distanceWord, fuelWords, NOTE_MAX, NUMBER_MAX, readNumber, TEXT_MAX } from "./core";
-import { isCurrency } from "./currencies";
+import { isCurrency } from "@mini/types/currencies";
 import { MAX_WHOLE } from "./money";
 
 export const FILE_MAX = 2_000_000, ROWS_MAX = 10_000;

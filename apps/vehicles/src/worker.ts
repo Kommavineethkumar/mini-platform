@@ -4,7 +4,7 @@ import {
   type Book, bookOf, checkOdometer, type DueState, ENTRIES_MAX, type Entry, type EntryType, type Fill, findVehicle, type Given, makeFill, makePaper, makeVehicle, makeWork, odometerNow, type Paper, paperRows,
   problem, readFill, readPaper, readVehicle, readWork, rowOf, type Vehicle, type VehicleRow, VEHICLES_MAX, type Work,
 } from "./core";
-import { guessCurrency } from "./currencies";
+import { guessCurrency } from "@mini/types/currencies";
 import { bookCsv } from "./fromFile";
 import { type FileInput, type Hands, type ImportedOut, type LastImport, lastImport, preview, type PreviewOut, run, takeBack } from "./importActions";
 import { localDay } from "./days";

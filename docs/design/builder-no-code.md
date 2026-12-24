@@ -116,7 +116,7 @@ They are one choice, **Try it** or **Edit**, in the header (on the stage bar in 
 - **Try it:** the app works as it will in Mini. Its tools are what matters while trying: Empty or With sample data, Compare
   once there is a version before, the size, and Reload.
 - **Edit:** a press on the app picks what to change and never presses the app's own buttons. Its tools are Select a part (on to
-  start with), Edit text, Style, and Fields for what the app keeps (`builder-fields.md`). One line under the app says what to do now. Esc goes back to Try it.
+  start with), Edit text, Style, Fields for what the app keeps (`builder-fields.md`), and Screens (`builder-screens.md`). One line under the app says what to do now. Esc goes back to Try it.
 
 A selected part sits in the chat box's frame with a few quick changes, on a narrow window too, while the app is shown. A change
 does not end Edit, since one small change is often followed by another. While a change runs, Edit text and Style wait and the

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
+import { Failed } from "./kitx";
 import type { Context } from "@mini/sdk";
 import "./portal.css";
 import { mini, plainError } from "./host";
@@ -57,7 +58,7 @@ function ChecksForWorkspace({ account, org }: { account: string; org: string }) 
     <h1 class="t-head" ref={heading} tabIndex={-1}>Invitation checks</h1>
     <p>See what became of invitations you made on this device. Nothing is made or changed here.</p>
     {identity ? <InviteFlow s={{ account, ...identity }} checkOnly onClose={() => {}} onSent={() => {}} />
-      : error ? <><p role="alert">{error}</p><Button onClick={retry}>Try again</Button></>
+      : error ? <Failed error={error}><Button onClick={retry}>Try again</Button></Failed>
       : <p role="status">Checking your Portal account…</p>}
   </main>;
 }

@@ -1,16 +1,18 @@
 // What the setup form says back while a person writes what to look for: what is on the page now, what Mini cannot do, and words that
 // would work better. Pure, and by the watcher's own rules (core/rule.ts), so the form never promises what a check would not find.
 //
-// The hints read English only, like `ruleOf`. In any other language words in quotes work, and nothing here is said about them.
+// What is asked for is read in the languages of core/askWords.ts. The hints themselves are in English, as all of Mini is.
 import { clean } from "./page";
-import { goesOn, judge, lineWith, ruleOf } from "./rule";
+import { goesOn, judge, lineWith, priceMeant, ruleOf } from "./rule";
 import { BACK_IN_STOCK, isShopRule, PRICE_DROPS, priceWords, readShopText, sells, shopNow, shopRuleName, targetAsk, targetFor, type ShopRule } from "./shop";
 import { choicesOf, chooseWords } from "./priceChoice";
 import type { Choice } from "../../shop/core/read";
+import { NEW_POSTS, newWords } from "../posts/words";
 import type { Reading, Rule, ShopState } from "./types";
 
 /** What the form needs of a page: its own lines, in memory only. */
-export type PageNow = Pick<Reading, "title" | "lines" | "extra"> & Partial<Pick<Reading, "url" | "data" | "shop">>;
+export type PageNow = Pick<Reading, "title" | "lines" | "extra"> & Partial<Pick<Reading, "url" | "data" | "shop">> & { /** The posts it lists, when it lists any: how many, and the newest by name. */ posts?: PostsNow };
+export interface PostsNow { n: number; newest: string[] }
 
 export interface Hint {
   /**
@@ -35,7 +37,10 @@ export const saysAsk = (words: string): string => `When it says “${words}”`;
 export const goneAsk = (words: string): string => `When “${words}” is gone`;
 
 /** Words that say "not now" on a page: when one of them goes, what the person waits for has most likely happened. */
-const NOT_NOW = ["Sold out", "Out of stock", "Currently unavailable", "Not available", "Unavailable", "Coming soon", "Fully booked", "No appointments", "Registration closed", "Applications closed", "Join the waitlist"] as const;
+const NOT_NOW = ["Sold out", "Out of stock", "Currently unavailable", "Not available", "Unavailable", "Coming soon", "Fully booked", "No appointments", "Registration closed", "Applications closed", "Join the waitlist",
+  "Ausverkauft", "Ausgebucht", "Nicht verfügbar", "Nicht lieferbar", "Demnächst", "Épuisé", "Complet", "Rupture de stock", "Indisponible", "Agotado", "Agotadas", "No disponible", "Próximamente", "Esaurito", "Non disponibile", "Prossimamente",
+  "Esgotado", "Indisponível", "Em breve", "Uitverkocht", "Niet beschikbaar", "Binnenkort", "स्टॉक में नहीं", "स्टॉक में नहीं है", "उपलब्ध नहीं", "उपलब्ध नहीं है", "आउट ऑफ स्टॉक", "जल्द आ रहा है", "विक्री संपली", "उपलब्ध नाही", "স্টক শেষ", "স্টকে নেই", "শীঘ্রই আসছে",
+  "விற்றுத் தீர்ந்தது", "கையிருப்பில் இல்லை", "விரைவில்", "స్టాక్ లేదు", "అందుబాటులో లేదు", "త్వరలో", "સ્ટોકમાં નથી", "ઉપલબ્ધ નથી"] as const;
 /** What a page usually says once a thing has happened. First match wins. */
 const USUAL: readonly [RegExp, string][] = [
   [/\b(?:tickets?|sale|presale)\b/i, "Buy tickets"],
@@ -47,6 +52,10 @@ const USUAL: readonly [RegExp, string][] = [
 ];
 /** Something to do, not something to look for: "buy it when…", "email Sam if…". */
 const DO = /^(?:please\s+)?(?:can you\s+|could you\s+)?(?:auto(?:matically)?\s+)?(?:buy|purchase|order|book|reserve|get me|pay|bid|sign\s+(?:me\s+)?(?:up|in)|log\s+(?:me\s+)?in|register me|apply for|send|email|text|call|message|post|reply|click|press|fill|submit|cancel|add)\b/i;
+/** The same in other languages. In German or Spanish it comes first; in Hindi, Bengali or Tamil last ("… to kharid lo"). */
+const DO_FIRST = /^(?:bitte\s+|por favor\s+)?(?:kauf(?:e|en)?|bestell(?:e|en)?|buch(?:e|en)|reservier(?:e|en)|ach[eè]te(?:z)?|commande(?:z)?|r[eé]serve(?:z)?|c[oó]mpra(?:lo|la|me)?|compre|reserva|p[ií]de(?:lo|la|me)|ordina(?:lo|la|mi)?|prenota(?:lo|mi)?|koop|bestel|boek|reserveer)(?!\p{L})/iu;
+const DO_LAST = /\s(?:(?:तो|तब|to|toh|tab)\s+)?(?:(?:खरीद|ख़रीद|kharid|khareed)\s+(?:लो|लेना|दो|देना|लीजिए|lo|lena|do|dena|lijiye)|(?:बुक|ऑर्डर|book|order)\s+(?:कर|kar)\s*(?:दो|देना|दीजिए|लो|लेना|do|dena|dijiye|lo|lena)|(?:புக்|ஆர்டர்|book|order)\s+(?:பண்ணு|பண்ணிடு|பண்ணுங்க|செய்|செய்யவும்)|வாங்கிடு|வாங்கிவிடு|(?:কিনে|বুক করে|অর্ডার করে)\s+(?:দাও|নাও|দিও|নিও|দিন|নিন))\s*$/iu;
+const WHEN_ELSE = /(?<!\p{L})(?:wenn|sobald|falls|quand|lorsque?|d[eè]s que|si|cuando|en cuanto|quando|appena|se|assim que|als|zodra|wanneer)\s.+$/iu;
 const WHEN = /\b(?:when(?:ever)?|if|once|as soon as)\s+(.+)$/i;
 
 /** Up to two of the page's own "not now" words, as they stand on it. */
@@ -66,7 +75,7 @@ export function waitingWords(page: PageNow | null | undefined): string[] {
 /** What to start from in an empty form: what this page itself suggests, then the plain ways to ask. */
 export function starters(page: PageNow | null | undefined): string[] {
   const shop = shopAsks(page);
-  return [ANY_CHANGE, ...shop, ...(shop.includes(BACK_IN_STOCK) ? [] : waitingWords(page).map(goneAsk))];
+  return [ANY_CHANGE, ...(page?.posts && page.posts.n > 1 && !shop.length ? [NEW_POSTS] : []), ...shop, ...(shop.includes(BACK_IN_STOCK) ? [] : waitingWords(page).map(goneAsk))];
 }
 
 const shopText = (page: PageNow) => ({ ...page, url: page.url ?? "" });
@@ -102,12 +111,21 @@ function shopHint(rule: ShopRule, page: PageNow, held: ShopState): Hint {
 /** Sold out in one size only: that is most likely the one that is meant. */
 const sizesOut = (page: PageNow): string[] => readShopText(shopText(page)).sizes.filter((s) => s.stock === "out").slice(0, 2).map((s) => `When size ${s.name.replace(/^size\s+/i, "")} is back in stock`);
 
+/** New posts: what the page lists now, so that the person sees which ones Mini goes by. */
+function postsHint(ask: string, page: PageNow | null | undefined): Hint {
+  const newest = page?.posts?.newest[0];
+  if (newest) return { kind: "new", text: `Mini tells you of ${newWords({ n: 2 }, ask).replace("2 ", "")} here from now on. The newest is:`, quote: newest, better: [] };
+  return { kind: "new", text: `Mini tells you when there are ${newWords({ n: 2 }, ask).replace("2 ", "")} here.`, better: [] };
+}
+
 /** Better ways to ask for the same thing: words that are on the page now and would go, then the words such pages use, then any change. */
 export function betterAsks(ask: string, page: PageNow | null | undefined): string[] {
   const said = clean(ask), out = waitingWords(page).map(goneAsk);
   const usual = USUAL.find(([re]) => re.test(said))?.[1];
   if (usual && !(page && lineWith([...page.lines, ...page.extra], usual))) out.push(saysAsk(usual));
   // One or two plain words by themselves: "tickets" was most likely meant as words to look for.
+  const amount = page ? priceMeant(said) : null, costs = page && amount?.below !== undefined ? readShopText(shopText(page)) : null;
+  if (costs && amount?.below !== undefined && sells(costs)) out.unshift(targetAsk({ n: amount.below, ...(amount.u ?? costs.price?.u ? { u: amount.u ?? costs.price?.u } : {}) }));
   const bare = said.replace(/[.!?“”"]+/g, "").trim();
   if (bare && bare.split(/\s+/).length <= 2 && !DO.test(bare)) out.unshift(saysAsk(bare));
   return [...new Set([...out, ANY_CHANGE])].filter((s) => s !== said).slice(0, 3);
@@ -115,7 +133,9 @@ export function betterAsks(ask: string, page: PageNow | null | undefined): strin
 
 /** An act the person asked for, and what is left to look for without it. Null when it is something to look for. */
 export function actIn(ask: string): { rest: string | null } | null {
-  const said = clean(ask);
+  const said = clean(ask).replace(/[.!।]+$/, "");
+  if (DO_FIRST.test(said) && !/^["“”„«]/.test(said)) return { rest: WHEN_ELSE.exec(said)?.[0].trim() ?? null };
+  if (DO_LAST.test(said)) return { rest: said.replace(DO_LAST, "").trim() || null };
   if (!DO.test(said) || /^["“”„«]/.test(said)) return null;
   const rest = WHEN.exec(said)?.[1]?.trim();
   return { rest: rest ? `When ${rest}` : null };
@@ -126,6 +146,7 @@ export function hintFor(ask: string, page: PageNow | null | undefined, rule: Rul
   if (/["“”„«]\s*["”»]/.test(ask)) return { kind: "unfinished", text: "Type the words between the quotes, as they stand on the page.", better: [] };
   const act = actIn(ask);
   if (act) return { kind: "cannot", text: "Mini can look and tell you. It can’t buy, book or send anything for you.", better: [...(act.rest ? [act.rest] : []), ...betterAsks(act.rest ?? ask, page)].filter((s, i, a) => a.indexOf(s) === i).slice(0, 3) };
+  if (rule.kind === "posts") return postsHint(ask, page);
   if (goesOn(rule)) return { kind: "new", text: page ? "Mini can read this page. It tells you what is new from now on." : "Mini tells you what is new from now on.", better: [] };
   if (rule.kind === "answer" || rule.kind === "meaning") return { kind: "reader", text: "Mini has to understand the page to tell this.", better: betterAsks(ask, page) };
   if (isShopRule(rule)) return page ? shopHint(rule, page, held) : { kind: "away", text: `Mini tells you when ${rule.kind === "stock" ? `it can be bought${rule.size ? ` in size ${rule.size}` : ""}` : rule.below !== undefined ? `it costs ${shopRuleName(rule)}` : rule.any ? "the price changes" : "the price drops"}.`, better: [] };
