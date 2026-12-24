@@ -3,6 +3,7 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide, type LauncherChange, type LauncherSettings } from "@mini/types";
 import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen, shortenRequest, storeKey, storeValue, webRequest } from "./core";
 import { logAnswer, logPlan, type LogAsk } from "./commits";
+import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscussion, type TeamItems } from "./team";
 
 type Empty = Record<string, never>;
 type Json = Record<string, unknown>;
@@ -32,6 +33,9 @@ export type Actions = {
   "platform.reminder.list.v1": { input: Empty; output: { reminders: Reminder[] } };
   "platform.reminder.remove.v1": { input: { id: string }; output: { removed: boolean } };
   "platform.reminder.fire.v1": { input: { id: string }; output: { shown: boolean } };
+  "platform.team.items.v1": { input: { show?: string; limit?: number }; output: TeamItems };
+  "platform.team.discussion.read.v1": { input: Asked & { limit?: number; before?: number }; output: TeamDiscussion };
+  "platform.team.discussion.join.v1": { input: Asked; output: { joined: boolean } };
 };
 
 type Schedule = { id: string; action: string; describe?: string; nextAt?: number | null; input?: { id?: string } };
@@ -191,4 +195,8 @@ export default defineWorker<Actions>({
     }
     return { shown: true };
   },
+
+  "platform.team.items.v1": (input, ctx) => listItems(ctx, input),
+  "platform.team.discussion.read.v1": (input, ctx) => readDiscussion(ctx, input),
+  "platform.team.discussion.join.v1": (input, ctx) => joinDiscussion(ctx, input),
 });
