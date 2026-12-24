@@ -93,7 +93,7 @@ describe("nothing long is sent twice", () => {
     const [first, second] = results(same.requests[2]!);
     expect(first).toContain("Line 5 of part 1");
     expect(second).toMatch(/Nothing has changed.*files__read__v1\(\{"path":"a.md"\}\)/);
-    expect(second!.length).toBeLessThan(300);
+    expect(second?.length).toBeLessThan(300);
     const changed = reader((n) => page(n), ["a.md", "a.md"]);
     await runTurn(changed, { text: "Read it twice", options: opts() });
     expect(results(changed.requests[2]!)[1]).toContain("Line 5 of part 2");
