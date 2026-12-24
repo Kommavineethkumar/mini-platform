@@ -1,7 +1,8 @@
 // What a table is good for: the kinds of column that can be worked out from it, each with an example of its own columns, and a name
 // for the result. A person who has never made one starts from these. Pure.
 import { isId, isLevel, isMoneyColumn, isPieces, isWho, splitName } from "../ask/names";
-import type { Column, Sheet, Work } from "../types";
+import { values } from "../ask/rows";
+import type { Column, Sheet, Test, Work } from "../types";
 import { OPS, workWords } from "./say";
 import { isCol } from "./terms";
 
@@ -63,19 +64,33 @@ export function startWith(sheet: Sheet, kind: KindOf, column?: number): Work | n
     }
   }
 }
+/** What a column is held against until the person says: over its middle, its most common word, a yes. */
+export function firstTest(sheet: Sheet, c: number): Test {
+  const kind = sheet.columns[c]?.kind;
+  if (kind === "number") return { is: "between", from: middleOf(sheet, c), over: true };
+  if (kind === "yesno") return { is: "any", values: ["yes"] };
+  if (kind === "date") { const days = middleKey(sheet, c); return { is: "between", from: Math.floor((days ?? Date.now()) / 86_400_000) * 86_400_000 }; }
+  const first = values(sheet, c).find((v) => v.value.trim());
+  return first ? { is: "any", values: [first.value] } : { is: "filled" };
+}
 /** A round number near the middle of a column, so that an example has rows on both sides of it. */
-function middleOf(sheet: Sheet, c: number): number {
+function middleKey(sheet: Sheet, c: number): number | undefined {
   const some: number[] = [];
   for (let r = 0, step = Math.max(1, Math.floor(sheet.rows / 500)); r < sheet.rows; r += step) { const k = sheet.key(r, c); if (k !== null) some.push(k); }
-  const m = some.sort((a, b) => a - b)[Math.floor(some.length / 2)] ?? 100, size = 10 ** Math.floor(Math.log10(Math.abs(m) || 1));
+  return some.sort((a, b) => a - b)[Math.floor(some.length / 2)];
+}
+function middleOf(sheet: Sheet, c: number): number {
+  const m = middleKey(sheet, c) ?? 100, size = 10 ** Math.floor(Math.log10(Math.abs(m) || 1));
   return Math.abs(m) < 1 ? 0 : Math.round(m / size) * size;
 }
 
 const KINDS: readonly (readonly [KindOf, string])[] = [["sum", "Plus, minus, times, divided by"], ["percent", "A percentage"], ["share", "A part of the total"], ["days", "Days between two dates"], ["part", "Month, year or weekday"], ["when", "One word or another"], ["join", "Two texts together"], ["word", "First or last word"]];
 /** What this table can have, each with an example of its own. */
 export function kindsFor(sheet: Sheet, column?: number): { kind: KindOf; label: string; example: string; work: Work }[] {
-  return KINDS.flatMap(([kind, label]) => { const work = startWith(sheet, kind, column); return work ? [{ kind, label, work, example: capital(workWords(work, (c) => sheet.columns[c])) }] : []; });
+  return KINDS.flatMap(([kind, label]) => { const work = startWith(sheet, kind, column); return work ? [{ kind, label, work, example: capital(shortWords(sheet, work)) }] : []; });
 }
+/** The first half of it, where that says enough of what it is. */
+const shortWords = (sheet: Sheet, w: Work): string => { const all = workWords(w, (c) => sheet.columns[c]); return w.do === "join" ? all.replace(/ with .*$/, "") : w.do === "when" ? all.replace(/, otherwise .*$/, "") : all; };
 /** What to begin with: the one most likely wanted of this table, or of this column. */
 export function suggested(sheet: Sheet, column?: number): Work | null {
   const c = column === undefined ? undefined : sheet.columns[column], { price, pieces, dates, texts } = columnsOf(sheet);

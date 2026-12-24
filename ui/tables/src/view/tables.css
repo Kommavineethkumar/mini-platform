@@ -101,7 +101,8 @@
 .tb-foot-dim { color: var(--muted); }
 .tb-foot-name { flex: none; max-width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tb-foot-tx { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; -webkit-user-select: text; }
-.tb-foot-fx { flex: 0 1 auto; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What it says comes before how it came about. */
+.tb-foot-fx { flex: 0 999 auto; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tb-foot-sum { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tb-foot-more { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; }
 .tb-foot-fx + .tb-foot-more { margin-left: 0; }
@@ -354,3 +355,24 @@
   .tb-fill, .tb-dot { background: Highlight; opacity: 1; forced-color-adjust: none; }
   .tb-bar[aria-pressed="true"], .tb-slot[aria-pressed="true"], .tb-figure[aria-pressed="true"] { outline: var(--bw-strong) solid Highlight; outline-offset: -2px; }
 }
+
+/* ---------------------------------------------------------------- working a column out */
+.tb-work { container-type: inline-size; display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.tb-work .tb-ask-line { min-width: 0; }
+/* The name is a word of the sentence that is typed in: the same text, unseen, makes it as wide as what it says. */
+.tb-work-name { display: inline-grid; max-width: 100%; vertical-align: baseline; font-weight: var(--fw-semibold); }
+.tb-work-name::after { content: attr(data-says); grid-area: 1 / 1; visibility: hidden; height: 0; overflow: hidden; padding: 0 calc(var(--sp-15) + 1px); white-space: pre; }
+.tb-work-name > .tb-word { grid-area: 1 / 1; width: 0; min-width: 100%; box-sizing: border-box; height: 1.6em; cursor: text; text-overflow: ellipsis; font-weight: inherit; }
+.tb-work-name > .tb-word:focus { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; background: var(--field); }
+.tb-work-other { align-items: flex-start; padding-top: 0; }
+.tb-work-foot { padding: 0; }
+.tb-peek { min-width: 0; }
+.tb-peek table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
+.tb-peek :is(th, td) { padding: var(--sp-1) var(--sp-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; border-bottom: var(--bw) solid var(--hair-0); }
+.tb-peek th { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); border-bottom-color: var(--hair2); }
+.tb-peek .n { text-align: end; }
+/* The new column stands out from those it comes from. */
+.tb-peek :is(th, td):last-child { background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--ink); }
+.tb-peek td:last-child { font-weight: var(--fw-semibold); }
+.tb-peek .tb-hush { padding: var(--sp-2) 0 0; }
+@media (forced-colors: active) { .tb-work-name > .tb-word { border: var(--bw) solid ButtonText; } }

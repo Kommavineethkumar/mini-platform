@@ -58,10 +58,12 @@ function columnIn(sheet: Sheet, phrase: string, want?: Kind): { col: number; sur
   }
   return null;
 }
+const bare = (sheet: Sheet, col: number): boolean => { for (let r = 0; r < Math.min(sheet.rows, 1_000); r++) if (sheet.text(r, col).trim()) return false; return true; };
+const wrong = (sheet: Sheet, col: number, needs: string): Said => new Said(bare(sheet, col) ? `“${sheet.columns[col].name}” has nothing in it to work with yet.` : `“${sheet.columns[col].name}” holds ${KIND[sheet.columns[col].kind]}, and this needs ${needs}.`);
 const KIND: Record<Kind, string> = { text: "words", number: "numbers", date: "dates", yesno: "yes or no" };
 function columnOf(sheet: Sheet, phrase: string, want: Kind): { col: number; sure: boolean } | null {
   const c = columnIn(sheet, phrase, want);
-  if (c && sheet.columns[c.col].kind !== want && want !== "text") throw new Said(`“${sheet.columns[c.col].name}” holds ${KIND[sheet.columns[c.col].kind]}, and this needs ${want === "date" ? "dates" : "numbers"}.`);
+  if (c && sheet.columns[c.col].kind !== want && want !== "text") throw wrong(sheet, c.col, want === "date" ? "dates" : "numbers");
   return c;
 }
 /** A number, a percentage or a column. */
@@ -103,8 +105,8 @@ function together(sheet: Sheet, op: Op, left: string, right: string, how: string
     if (kinds.every((k) => k === "date") && op === "minus") return { work: { do: "days", from: b.term.col, to: a.term.col }, sure };
     if (kinds.includes("text") && op === "plus") return { work: { do: "join", a: a.term.col, b: b.term.col, between: " " }, sure };
   }
-  const odd = [a.term, b.term].find((t, i) => kinds[i] !== "number") as { col: number }, c = sheet.columns[odd.col];
-  throw new Said(`“${c.name}” holds ${KIND[c.kind]}, and this needs numbers.`);
+  const odd = [a.term, b.term].find((t, i) => kinds[i] !== "number") as { col: number };
+  throw wrong(sheet, odd.col, "numbers");
 }
 function sums(sheet: Sheet, s: string): Found | null {
   let best: Found | null = null;
@@ -256,6 +258,9 @@ const unknown = (words: readonly string[]): string => `Not sure what ${words.sli
 
 function understand(sheet: Sheet, typed: string): Found | null {
   const quotes: string[] = [];
+  // Quotation marks inside a column's own name are its own.
+  const marked = sheet.columns.filter((c) => /["“”]/.test(c.name) && plain(c.name).length > 0);
+  for (const { name } of marked) { const at = typed.toLowerCase().indexOf(name.toLowerCase()); if (at >= 0) typed = `${typed.slice(0, at)}${plain(name).join(" ")}${typed.slice(at + name.length)}`; }
   const s = typed.replace(/"([^"]*)"|“([^”]*)”|(?<=^|[\s,])['‘]([^'’]*)['’](?=$|[\s,.;])/gu, (all, a?: string, b?: string, c?: string) => {
     const text = (a ?? b ?? c ?? "").trim();
     // A name in quotation marks is the column, unless something is to be written.

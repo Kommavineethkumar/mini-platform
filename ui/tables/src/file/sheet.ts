@@ -67,7 +67,7 @@ export class OpenSheet implements FileSheet {
   constructor(readonly source: Source, readonly name: string, readonly parts: readonly Part[], readonly habits: Habits, readonly notes: readonly string[], readonly whole: boolean) {
     this.columns = parts.map((p) => p.column);
     this.rows = source.rows;
-    this.formulas = parts.some((p) => source.hasFormula(p.col));
+    this.formulas = parts.some((p) => source.hasFormula(p.col) || p.column.work);
     this.foreign = parts.some((p) => source.hasFormula(p.col) && !p.column.work);
     if (source.raw) this.raw = (row, col) => { const p = this.parts[col]; return p && row >= 0 && row < this.rows ? source.raw?.(row, p.col) : null; };
   }
@@ -76,8 +76,8 @@ export class OpenSheet implements FileSheet {
   text(row: number, col: number): string { const p = this.parts[col]; return p && row >= 0 && row < this.rows ? this.source.text(row, p.col) : ""; }
   key(row: number, col: number): number | null { const p = this.parts[col]; return p && row >= 0 && row < this.rows ? p.keys.at(row) : null; }
   formula(row: number, col: number): string | null {
-    const p = this.parts[col], f = p && row >= 0 && row < this.rows ? this.source.formula(row, p.col) : null;
-    return f !== null && p.column.work ? workWords(p.column.work, (c) => this.columns[c]) : f;
+    const p = this.parts[col];
+    return !p || row < 0 || row >= this.rows ? null : p.column.work ? workWords(p.column.work, (c) => this.columns[c]) : this.source.formula(row, p.col);
   }
 }
 
@@ -200,7 +200,7 @@ export class TypedSheet implements FileSheet {
       const partOf = (id: number): Laid | undefined => { let p = byId.get(id); if (!p && (base.parts[id] || typed.has(id))) { p = lay({ col: id }, id); byId.set(id, p); } return p; };
       const around: Around = {
         column: (id) => (done.has(id) ? done.get(id)?.column : partOf(id)?.column), text: (r, id) => done.get(id)?.text(r) ?? this.textIn(partOf(id), r), key: (r, id) => { const w = done.get(id); return w ? w.key(r) : this.keyIn(partOf(id), r); },
-        rows: () => all ?? upTo(this.rows), comma: (id) => partOf(id)?.keys.how.comma || base.habits.comma, workbook: !!source.raw,
+        rows: () => all ?? upTo(this.rows), columns: () => ids.filter((id) => !works.has(id)), comma: (id) => partOf(id)?.keys.how.comma || base.habits.comma, workbook: !!source.raw,
       };
       const done = new Map<number, Worked>();
       for (let left = works.size; left > 0; left--) for (const [id, w] of works) {

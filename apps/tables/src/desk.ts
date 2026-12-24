@@ -1,15 +1,16 @@
 // The files open in one Tables view and everything the person does to them: opening, looking, typing, saving. One file is in front;
 // the others keep their sheet, order, words and place. A plain observable class, so the view draws from it and the tests drive it
 // without one. It owns no words of the start screen and no DOM.
-import type { Answer, FileSheet, Filter, Question, RowSort, TableFile } from "@mini/tables";
+import type { Answer, FileSheet, Filter, Question, RowSort, TableFile, Work } from "@mini/tables";
 import { another, answerCsv, answerName } from "./answerFile";
 import { chosenAt, groupOf, handAfter, has, packAsk, questionOf, rowsOf, together, unpackAsk, type Asked, type AskPlace } from "./asking";
 import { fingerprint, readAll, replaceFile, same, Stopped, writeNew, type Disk, type Stamp } from "./disk";
 import { Edits, type Mark, type Shape, type Typed } from "./edits";
 import { changesOf, fitsDraft, fitsMade, type Draft, type Keep, type Recent, type SheetPlace } from "./keep";
 import { EMPTY, fileNameOf, type Made, newKey, type Source } from "./made";
-import { answer, csvBytes, find, fits, holdsAnything, keep, type Making, newTable, openTable, order, pastedTable, read, rowsIn, starters, withChanges, xlsxBytes } from "./parts";
+import { answer, csvBytes, find, fits, holdsAnything, keep, type Making, newTable, openTable, order, pastedTable, read, rowsIn, starters, usesOf, withChanges, workTo, xlsxBytes } from "./parts";
 import { filtersTo, questionTo } from "./shifted";
+import { keptBy, savedAs } from "./works";
 import { basename, folderOf, joinPath, requireTable, wrongKind } from "./policy";
 import { copyFailure, count, openFailure, saveFailure, type Failure } from "./words";
 
@@ -200,8 +201,8 @@ export class Desk {
   private madeOf(f: OpenFile): Made | null {
     const v = f.sheets.get(0);
     if (!f.made || f.status !== "ready" || !v || !holdsAnything(v.shown)) return null;
-    const s = v.shown;
-    return { key: f.made.key, name: f.name, at: this.now(), ...(f.made.source ? { source: f.made.source } : {}), columns: s.columns.map((c) => (c.unnamed ? "" : c.name)), rows: all(s.rows).map((r) => s.columns.map((_, c) => s.text(r, c))) };
+    const s = v.shown, works = s.columns.flatMap((c, i) => (c.work && usesOf(c.work).every((x) => x >= 0) ? [[i, c.work] as const] : []));
+    return { key: f.made.key, ...(works.length ? { works } : {}), name: f.name, at: this.now(), ...(f.made.source ? { source: f.made.source } : {}), columns: s.columns.map((c) => (c.unnamed ? "" : c.name)), rows: all(s.rows).map((r) => s.columns.map((_, c) => s.text(r, c))) };
   }
   /** Writes the table to a new file of the workspace, and goes on in it. Words for the person when it could not be. */
   async saveMade(name: string, f = this.front): Promise<{ ok: true; path: string } | { ok: false; words: string }> {
@@ -228,7 +229,7 @@ export class Desk {
   private add(id: string, path: string, name: string): OpenFile {
     const f: OpenFile = {
       id, path, name, status: "opening", progress: 0, problem: "", readOnly: null, bytes: new Uint8Array(), stamp: { size: 0, mtime: 0 }, table: null,
-      sheet: 0, sheets: new Map(), edits: new Edits((i) => f.sheets.get(i)?.base), notice: null, made: null, refused: null, checking: false, saving: false, usedAt: this.use(),
+      sheet: 0, sheets: new Map(), edits: new Edits((i) => f.sheets.get(i)?.base, (i) => f.sheets.get(i)?.shown), notice: null, made: null, refused: null, checking: false, saving: false, usedAt: this.use(),
     };
     this.files.push(f);
     this.show(f);
@@ -545,7 +546,7 @@ export class Desk {
     const f = this.front, v = this.view();
     if (!f || !v || !this.canType(f)) return;
     const free = cells.filter((c) => v.shown.formula(c.row, c.col) === null);
-    if (!free.length && cells.length) { this.d.toast("A formula works this cell out, so it cannot be typed over."); return; }
+    if (!free.length && cells.length) { this.d.toast(cells.every((c) => v.shown.columns[c.col]?.work) ? "This column is worked out from others, so it cannot be typed over." : "A formula works this cell out, so it cannot be typed over."); return; }
     const { columns } = v.shown, wide = free.reduce((n, c) => Math.max(n, c.col + 1), 0);
     let put = free, names: string[] | undefined;
     if (f.made && free.length > 1 && !holdsAnything(v.shown)) {
@@ -637,11 +638,24 @@ export class Desk {
     if (!(await this.reshape((e, sheet) => ({ shape: { columns: [...e.columns(sheet), { col: id, name: f.made ? "" : `Column ${n}` }] }, at: { row: 0, col: id } })))) return null;
     return (this.view(f)?.shown.columns.length ?? 0) - 1;
   }
+  /**
+   * A column that works itself out, at the end, or in place of how column `at` does. The work names columns by their places; one step,
+   * taken back whole. Says which column it is.
+   */
+  async workOut(name: string, work: Work, at?: number): Promise<number | null> {
+    const f = this.front, v = this.view();
+    if (!f || !v) return null;
+    if (at === undefined && v.shown.columns.length >= 200) { this.d.toast("Tables opens up to 200 columns, so no more can be added here."); return null; }
+    const ids = f.edits.columns(f.sheet).map((c) => c.col), id = at === undefined ? f.edits.newColumn(f.sheet) : ids[at], one = { col: id, name, work: workTo(work, (c) => ids[c]) };
+    if (!(await this.reshape((e, sheet) => ({ shape: { columns: at === undefined ? [...e.columns(sheet), one] : e.columns(sheet).map((c) => (c.col === id ? one : c)) }, at: { row: 0, col: id } })))) return null;
+    return f.edits.columns(f.sheet).findIndex((c) => c.col === id);
+  }
   async removeColumn(col: number): Promise<boolean> {
     const f = this.front, column = this.view()?.shown.columns[col], id = f?.edits.columns(f.sheet)[col]?.col;
     if (!f || !column || id === undefined || (this.view()?.shown.columns.length ?? 0) < 2) return false;
+    const kept = keptBy(this.view()?.shown.columns ?? [], col);
     if (!(await this.reshape((e, sheet) => ({ shape: { columns: e.columns(sheet).filter((c) => c.col !== id) }, at: { row: 0, col: id } })))) return false;
-    this.done(f, `Removed ${column.unnamed ? "the column" : `the column ${column.name}`}`);
+    this.done(f, `Removed ${column.unnamed ? "the column" : `the column ${column.name}`}${kept}`);
     return true;
   }
   private done(f: OpenFile, words: string): void {
@@ -795,7 +809,7 @@ export class Desk {
       const before = f.bytes, was = f.edits.wasSaved(mark);
       Object.assign(f, { bytes: next, stamp: r.stamp, notice: this.aside.has(f) ? f.notice : null });
       this.store(f);
-      this.d.toast(`Saved ${f.name}`, "Undo", () => { void this.unsave(f, next, before, was); });
+      this.d.toast(`Saved ${f.name}${savedAs(f)}`, "Undo", () => { void this.unsave(f, next, before, was); });
       return true;
     } finally { f.saving = false; this.tell(); }
   }
@@ -857,7 +871,7 @@ export class Desk {
   async reload(f = this.front): Promise<void> {
     if (!f?.path) return;
     const d = this.draftOf(f), at = this.recentOf(f), wasFront = this.front === f;
-    const fresh: OpenFile = { ...f, status: "opening", progress: 0, notice: null, refused: null, checking: false, sheets: new Map(), sheet: 0, edits: new Edits((i) => fresh.sheets.get(i)?.base) };
+    const fresh: OpenFile = { ...f, status: "opening", progress: 0, notice: null, refused: null, checking: false, sheets: new Map(), sheet: 0, edits: new Edits((i) => fresh.sheets.get(i)?.base, (i) => fresh.sheets.get(i)?.shown) };
     await this.load(fresh, async (signal, onProgress) => {
       const st = await this.d.disk.stat(f.path), bytes = await readAll(this.d.disk, f.path, { signal, onProgress });
       return { bytes, stamp: { size: bytes.length, mtime: st.mtime } };

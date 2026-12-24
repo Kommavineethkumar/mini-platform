@@ -214,6 +214,13 @@ export function digitsFor(w: Extract<Work, { do: "math" }>, from: Cells, rows: (
   for (const r of rows()) { const v = at(r); if (typeof v === "number") most = Math.max(most, Math.abs(v)); if (++n > 20_000) break; }
   return !most || most >= 1 ? 2 : most >= 0.01 ? 4 : 6;
 }
+/** Whether rounding takes something off a result, or always would sooner or later: then how much is worth saying. */
+export function cutShort(w: Work, from: Cells, rows: number): boolean {
+  if (w.do !== "math" || w.op === "by") return w.do === "math";
+  const at = reckon(w, from, () => []), all = reckon({ ...w, digits: 9 }, from, () => []);
+  for (let r = 0; r < rows && r < 500; r++) { const a = at(r), b = all(r); if (typeof a === "number" && typeof b === "number" && Math.abs(a - b) > 1e-9 * Math.max(1, Math.abs(b))) return true; }
+  return false;
+}
 /** The digits filled in where the work leaves them open. */
 export const withDigits = (w: Work, from: Cells, rows: () => Iterable<number>): Work => (w.do === "math" && w.digits < 0 ? { ...w, digits: digitsFor(w, from, rows) } : w);
 /** The column whose look and place in the file the results take after. */

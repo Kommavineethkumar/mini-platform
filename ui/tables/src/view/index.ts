@@ -6,6 +6,7 @@ export { Conditions, type ConditionsProps } from "./Conditions";
 export { Grid, type GridCell, type GridHandle, type GridPlace, type GridProps } from "./Grid";
 export { RowMenu, type RowMenuProps } from "./RowMenu";
 export { Sentence, type SentenceProps } from "./Sentence";
+export { WorkBox, type WorkBoxProps } from "./WorkBox";
 export { forms, pasted } from "./gridMath";
 export { type Headline, headline } from "./headline";
 export { answerNote, answerWords, isAnswerLine, type NoteFrom } from "./noteWords";
