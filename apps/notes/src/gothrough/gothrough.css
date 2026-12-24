@@ -1,0 +1,93 @@
+/* Go through a checklist (labs): one step at a time in the editor's place, its result, and what was written. */
+.notes .go .bar h2 { margin: 0; }
+.notes:not(.compact) .go .bar { padding-inline-start: var(--sp-2); }
+.notes .go-line { height: 2px; border-radius: 0; --c: var(--accent); }
+.notes .go p, .notes .go h3, .notes .go h4 { margin: 0; }
+
+/* One column in the middle. The step's own part has a height that most steps fit in, so the buttons stay where they are. */
+.notes .go-col { width: 100%; max-width: 640px; box-sizing: border-box; margin: auto; padding: var(--sp-5) var(--sp-6); display: flex; flex-direction: column; min-height: 0; }
+.notes .go > .go-col { max-height: 100%; }
+.notes .go-over { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: var(--hit); font-size: var(--fs-body); color: var(--muted); }
+.notes span.go-section { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
+.notes .btn.go-section { min-width: 0; margin-inline-start: calc(-1 * var(--sp-2)); padding-inline: var(--sp-2); color: var(--ink2); font-size: var(--fs-body); font-weight: var(--fw-medium); }
+.notes .btn.go-section > bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes .go-count { flex: none; display: flex; align-items: center; gap: var(--sp-05); margin-inline-end: calc(-1 * var(--sp-15)); }
+.notes .go-count .num { min-width: 9em; text-align: center; font-variant-numeric: tabular-nums; }
+
+.notes .go-step { flex: 0 1 auto; min-height: calc(190px * var(--text-scale)); overflow-y: auto; padding-block: var(--sp-3) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-3); }
+.notes .go-step[data-more="end"], .notes .go-step[data-more="both"] { mask-image: linear-gradient(to bottom, black calc(100% - 32px), transparent); }
+.notes .go-step[data-more="start"] { mask-image: linear-gradient(to top, black calc(100% - 32px), transparent); }
+:root[data-contrast="more"] .notes .go-step[data-more] { mask-image: none; }
+.notes .go-words { font-size: calc(var(--fs-head) * 1.6); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); color: var(--ink); overflow-wrap: anywhere; text-wrap: pretty; }
+.notes .go-words[data-size="m"] { font-size: calc(var(--fs-head) * 1.2); }
+.notes .go-words[data-size="s"] { font-size: var(--fs-lg); line-height: var(--lh); font-weight: var(--fw-medium); letter-spacing: var(--track-title); }
+.notes .go-details { color: var(--ink2); font-size: var(--fs-lead); overflow-wrap: anywhere; }
+.notes .go-details .md { font-size: inherit; }
+.notes .go-said { display: flex; gap: var(--sp-2); font-size: var(--fs-body); line-height: var(--lh); color: var(--muted); overflow-wrap: anywhere; }
+.notes .go-said > svg { flex: none; margin-top: .2em; } /* style-ok: sits on the first line of text of any size */
+.notes .go-said > span { min-width: 0; }
+.notes .go-before { color: var(--ink2); }
+.notes .go-notice { flex: none; padding-bottom: var(--sp-3); font-size: var(--fs-body); color: var(--muted); }
+
+/* As high as the field with its label, so nothing moves when that takes their place. */
+.notes .go-acts, .notes .go-ask { min-height: calc(44px + var(--fs-sm) * var(--lh) + 6px); } /* style-ok: the kit label's own gap */
+.notes .go-acts { flex: none; display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2); }
+.notes .go-acts .btn, .notes .go-ask .btn { min-height: 44px; padding-inline: var(--sp-4); font-size: var(--fs-title); }
+.notes .go-acts .btn.primary { min-width: 160px; }
+.notes .go-acts .kbd { margin-inline-start: var(--sp-1); }
+.notes .go-acts .primary .kbd { color: inherit; background: transparent; box-shadow: none; opacity: var(--op-dim); }
+.notes .go-ask { flex: none; display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2); }
+.notes .go-ask > div:first-child { flex: 1 1 260px; min-width: 0; }
+.notes .go-ask .inp { height: 44px; font-size: var(--fs-title); }
+.notes .go-next { flex: none; display: flex; gap: var(--sp-2); min-height: calc(var(--lh) * 1em); font-size: var(--fs-body); color: var(--muted); }
+.notes .go p.go-next { margin-top: var(--sp-6); }
+.notes .go-next-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); }
+.notes .go-failed { display: flex; align-items: center; gap: var(--sp-15); padding-top: var(--sp-3); font-size: var(--fs-sm); color: var(--warn-ink); }
+.notes .go-none { align-items: center; gap: var(--sp-4); color: var(--muted); }
+
+/* The result. */
+.notes .go-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.notes .go-scroll > .go-col { margin-block: 0; padding-block: var(--sp-8) var(--sp-5); gap: var(--sp-6); }
+.notes .go-head h3, .notes .go-end h3 { font-size: calc(var(--fs-head) * 1.4); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); }
+.notes .go-head p { margin-top: var(--sp-2); font-size: var(--fs-lead); color: var(--muted); }
+.notes .go h4 { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
+.notes .go-group ul { list-style: none; margin: var(--sp-1) 0 0; padding: 0; }
+.notes .go-group li { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) 0; overflow-wrap: anywhere; }
+.notes .go-group li + li { border-top: 1px solid var(--hair-0); }
+.notes .go-r { color: var(--ink2); }
+.notes .go-group li:has(.go-r) > bdi:first-child { font-weight: var(--fw-medium); }
+.notes .go-was { font-size: var(--fs-sm); color: var(--muted); }
+.notes .go-where { display: flex; flex-direction: column; gap: var(--sp-2); }
+.notes .go .go-alone { font-size: var(--fs-body); color: var(--muted); }
+.notes .go-choices { display: flex; flex-direction: column; margin-inline: calc(-1 * var(--sp-2)); }
+.notes .go-choice { display: flex; align-items: flex-start; gap: var(--sp-25); padding: var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; cursor: pointer; }
+.notes .go-choice:hover { background: var(--hover); }
+.notes .go-choice:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.notes .go-dot { flex: none; box-sizing: border-box; width: 16px; height: 16px; margin-top: 1px; border-radius: var(--r-round); box-shadow: inset 0 0 0 1px var(--ctl-line); }
+.notes .go-choice[aria-checked="true"] .go-dot { box-shadow: inset 0 0 0 5px var(--accent); } /* style-ok: a ring that leaves the dot */
+.notes .go-sub { display: block; font-size: var(--fs-sm); color: var(--muted); }
+.notes .go-foot { flex: none; border-top: 1px solid var(--hair); background: var(--ground); }
+.notes .go-foot .go-acts, .notes .go-end .go-acts { min-height: 0; }
+.notes .go-foot .go-col { padding-block: var(--sp-3); gap: var(--sp-2); }
+
+/* What was written. */
+.notes .go-end { align-items: center; text-align: center; gap: var(--sp-3); }
+.notes .go-end p { font-size: var(--fs-lead); color: var(--muted); max-width: 44ch; overflow-wrap: anywhere; }
+.notes .go-end .go-acts { justify-content: center; margin-top: var(--sp-3); }
+.notes .go-mark { display: grid; place-items: center; width: 48px; height: 48px; border-radius: var(--r-round); background: var(--ok-wash); color: var(--ok-ink); }
+
+.notes.compact .go-col { padding: var(--sp-4); }
+.notes.compact .go > .go-col { margin-top: 0; }
+.notes.compact .go-scroll > .go-col { padding-top: var(--sp-5); }
+.notes.compact .go-acts { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.notes.compact .go-acts .btn { padding-inline: var(--sp-2); }
+.notes.compact .go-acts .primary, .notes.compact .go-foot .btn, .notes.compact .go-end .btn { grid-column: 1 / -1; }
+.notes.compact .go-ask > div:first-child { flex-basis: 100%; }
+.notes.compact .go-ask .btn { flex: 1 1 0; }
+.notes.compact .go-words[data-size="l"] { font-size: calc(var(--fs-head) * 1.35); }
+/* A low pane: the room under a short step goes first. */
+@media (max-height: 520px) {
+  .notes .go > .go-col { padding-block: var(--sp-3); }
+  .notes .go-step { min-height: calc(84px * var(--text-scale)); padding-bottom: var(--sp-3); }
+  .notes .go p.go-next { margin-top: var(--sp-3); }
+}

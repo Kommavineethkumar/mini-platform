@@ -15,6 +15,7 @@ import { BringForm } from "../src/ForEveryone";
 import { ItemForm } from "../src/ItemForm";
 import { PackForm, StartPacking } from "../src/PackingForms";
 import type { Desk } from "../src/shared";
+import { TodoForm } from "../src/TodoPart";
 import type { BookingOut, TripOut } from "../src/worker";
 
 let root: HTMLElement;
@@ -73,6 +74,8 @@ const FORMS: [name: string, sets: number, form: Form][] = [
   ["Edit thing to pack", 8, (onClose) => <PackForm item={{ id: "k", name: "Socks", group: "Clothes", amount: 2, packed: false }} groups={["Clothes"]} onSave={done} onClose={onClose} />],
   ["Make a packing list", 8, (onClose) => <StartPacking data={data} desk={desk} onClose={onClose} />],
   ["Edit thing for everyone", 3, (onClose) => <BringForm item={{ id: "k", name: "Tent", amount: 1, packed: false }} people={people} onSave={done} onClose={onClose} />],
+  ["Edit thing to do", 2, (onClose) => <TodoForm item={{ id: "j", text: "Get a visa", done: false }} people={[]} onSave={done} onClose={onClose} />],
+  ["Edit thing to do on a shared trip", 3, (onClose) => <TodoForm item={{ id: "j", text: "Get a visa", day: "2027-05-10", done: false, everyone: { did: [], left: ["me"] } }} people={people} onSave={done} onClose={onClose} />],
   ["Suggest dates", 2, (onClose) => <SuggestDates onSave={done} onClose={onClose} />],
 ];
 
