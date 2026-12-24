@@ -65,10 +65,23 @@ describe("Accounts and organisations", () => {
     expect(document.querySelector('[role="dialog"], [role="alertdialog"]')?.textContent).toContain("Leave studio.example.test?");
   });
 
-  it("opens More by itself for an account that is signed out, so the way out is in sight", async () => {
+  it("gives a signed-out account one button, which asks only for the password", async () => {
     await mount([account({ status: "signed_out" })]);
     expect(row("account-status").textContent).toContain("Signed out");
-    expect(row("account-leave").closest("details")?.open).toBe(true);
+    const inSight = [...row("account").querySelectorAll("button")].filter((b) => !b.closest("details") && !b.classList.contains("set-help-btn"));
+    expect(inSight.map((b) => b.textContent)).toEqual(["Sign in again"]);
+    expect(row("account-leave").closest("details")?.open).toBe(false);
     expect(root.querySelector('[data-setting="account-sessions"]')).toBeNull();
+    await act(async () => { must(inSight[0]).click(); });
+    const dialog = must(document.querySelector('[role="dialog"]'));
+    const value = (name: string) => dialog.querySelector<HTMLInputElement>(`[name="${name}"]`)?.value;
+    expect(dialog.textContent).toContain("Sign in again");
+    expect([value("portal"), value("email"), value("password")]).toEqual(["https://studio.example.test", "sam@studio.example.test", ""]);
+    await vi.waitFor(() => expect(document.activeElement?.getAttribute("name")).toBe("password"));
+  });
+
+  it("opens More by itself for an account waiting for approval, so the way out is in sight", async () => {
+    await mount([account({ status: "pending_approval" })]);
+    expect(row("account-leave").closest("details")?.open).toBe(true);
   });
 });
