@@ -26,6 +26,7 @@ import { ExportProjectDialog } from "./ProjectMove";
 import { ExternalReviews } from "./ExternalReviews";
 import { ProjectHome } from "./ProjectHome";
 import { ProjectSearch } from "./ProjectSearch";
+import { useLinkOnce } from "./linkOnce";
 import { Progress, openBoard } from "./Projects";
 import { SendTo, maySend } from "./SendTo";
 import { StartLike } from "./StartLike";
@@ -49,29 +50,22 @@ function assigneeName(t: OrgTask): string {
   return isBotTask(t) ? `${t.assigneeLabel ?? "A bot"} (bot)` : t.assigneeLabel || "Someone";
 }
 
-/** Links to a milestone that were followed already: closing the project and opening it again starts on its Home. */
-const followed = new WeakSet<object>();
-/** The milestone a link to this project names (the way back from an event), once for each time the link is followed. A press here that asked for a tab comes first. */
-function useLinkedMilestone(row: ProjectRow, asked: boolean): string | undefined {
-  const { nav } = useSession();
-  const [link] = useState(() => (!asked && nav.params.milestone && nav.params.project === bare(row.projectId) && !followed.has(nav.params) ? nav.params : undefined));
-  useEffect(() => { if (link) followed.add(link); }, [link]);
-  return link?.milestone;
-}
-
-type ProjectSheetProps = { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; initialTab?: string; initialMilestone?: string; onClose: () => void; onChanged: () => Promise<void> };
+type ProjectSheetProps = { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; /** False while the page still reads what the row and the tasks are made of. */ ready?: boolean; initialTab?: string; initialMilestone?: string; onClose: () => void; onChanged: () => Promise<void> };
 export function ProjectSheet(props: ProjectSheetProps) {
   const s = useSession();
   return <ProjectView key={JSON.stringify([s.account, s.org.id, props.row.workspaceId, props.row.projectId])} {...props} />;
 }
 
-function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose, onChanged }: ProjectSheetProps) {
+function ProjectView({ row, tasks, today, ready = true, initialTab, initialMilestone, onClose, onChanged }: ProjectSheetProps) {
   const s = useSession();
   const isProject = row.kind === "project" && !!row.projectId;
   useSharedProject(row, s);
-  const linkedMilestone = useLinkedMilestone(row, !!initialTab);
+  // The milestone a link names (the way back from an event), or a new check-in ("Check in…" in Mini's search). A press here that asked for a tab comes first.
+  const link = useLinkOnce((p) => isProject && !initialTab && p.project === bare(row.projectId) && !!(p.milestone || p.checkin));
+  const linkedMilestone = link?.milestone;
+  const [checkIn, setCheckIn] = useState(!!link?.checkin);
   const tabs = isProject ? TABS : WORKSPACE_TABS;
-  const [tab, setTab] = useState<Tab>(tabFrom(initialTab, tabs) ?? (isProject && linkedMilestone ? "milestones" : "home"));
+  const [tab, setTab] = useState<Tab>(tabFrom(initialTab, tabs) ?? (linkedMilestone ? "milestones" : checkIn ? "updates" : "home"));
   const [editing, setEditing] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [sending, setSending] = useState(false);
@@ -81,6 +75,8 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
   useEffect(() => { const t = tabFrom(initialTab, tabs); if (t) setTab(t); }, [initialTab, row.key]);
   const visibleTab = tab === "access" && !row.manages ? "overview" : tab;
   useEffect(() => { if (visibleTab !== tab) setTab(visibleTab); }, [tab, visibleTab]);
+  // Someone who looks elsewhere before the form is there does not get it on the way back.
+  useEffect(() => { if (visibleTab !== "updates") setCheckIn(false); }, [visibleTab]);
 
   return (
     <Sheet title={row.name} sub={`${row.kind === "workspace" ? "Workspace board" : row.workspaceName} · ${row.roleLabel}`} width={520} onClose={onClose}
@@ -97,7 +93,8 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
         <Button kind={visibleTab === "home" || visibleTab === "overview" ? "primary" : undefined} icon="kanban" onClick={() => openBoard(s, row)}>Open board</Button>
       </>}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-        {!isClosed(row) && (tasks !== undefined || row.countsFrom === "server" || row.healthFrom !== "tasks") && <>
+        {/* A workspace is linked to before its board has a task, and an empty board says nothing about health. */}
+        {!isClosed(row) && (isProject || row.total > 0) && (tasks !== undefined || row.countsFrom === "server" || row.healthFrom !== "tasks") && <>
           <Pill kind={HEALTH_KIND[row.health]} dot>{HEALTH_LABEL[row.health]}</Pill>
           <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{HEALTH_FROM_LABEL[row.healthFrom]}</span>
         </>}
@@ -112,7 +109,7 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
         : visibleTab === "home" ? <ProjectHome row={row} tasks={tasks} today={today} onTab={setTab} />
         : visibleTab === "search" ? <ProjectSearch projectId={row.projectId!} projectName={row.name} />
         : visibleTab === "reviews" && row.projectId ? <ExternalReviews projectId={row.projectId} projectName={row.name} manages={row.manages} />
-        : visibleTab === "updates" ? <CheckIns row={row} tasks={tasks} today={today} onChanged={onChanged} />
+        : visibleTab === "updates" ? <CheckIns row={row} tasks={tasks} today={today} start={checkIn} ready={ready} onStarted={() => setCheckIn(false)} onChanged={onChanged} />
         : visibleTab === "access" && row.projectId ? <ProjectAccess projectId={row.projectId} onChanged={onChanged} />
         : <Milestones row={row} today={today} fromRoadmap={initialMilestone} fromLink={linkedMilestone} onChanged={onChanged} />}
       </Panel>
@@ -297,7 +294,8 @@ function useProjectConfirmationScope() {
   return scope.signal;
 }
 
-function CheckIns({ row, tasks, today, onChanged }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; onChanged: () => Promise<void> }) {
+type CheckInsProps = { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; /** A link asked for a new check-in: the form opens once, and `onStarted` says that it was seen to. */ start: boolean; ready: boolean; onStarted: () => void; onChanged: () => Promise<void> };
+function CheckIns({ row, tasks, today, start, ready, onStarted, onChanged }: CheckInsProps) {
   const s = useSession();
   const res = useResource(() => api.projectUpdates(row.projectId!), [row.projectId], false, ["tasks", "tree"]);
   // A previous empty result does not confirm there are still no check-ins after a teammate update.
@@ -308,6 +306,15 @@ function CheckIns({ row, tasks, today, onChanged }: { row: ProjectRow; tasks: Or
   const may = canPostUpdate(row, s.role);
   const missing = res.error && api.isMissingRoute(res.error);
   const lastPosted = Math.max(0, ...(res.data ?? (row.latestUpdate ? [row.latestUpdate] : [])).map((u) => u.createdAt));
+  const write = () => { onStarted(); setWriting(true); };
+  // The form starts from the health, the tasks and the last check-in as they are when it opens, so a link waits for them. After a
+  // failed read, and for someone who may not post, the tab is all it opens.
+  const known = ready && (visible.data !== undefined || !!res.error);
+  useEffect(() => {
+    if (!start || !known) return;
+    onStarted();
+    if (may && !res.error) setWriting(true);
+  }, [start, known]);
   const own = (visible.data ?? []).filter((u) => byMe(u, s.me.user.id)).map((u) => u.id);
   // Showing a check-in here counts as seeing it (CR P34-1), so a recurring check's "seen by" includes Portal readers.
   // Each check-in is recorded once per open list; a failed record stays silent and is tried again on the next read,
@@ -332,10 +339,10 @@ function CheckIns({ row, tasks, today, onChanged }: { row: ProjectRow; tasks: Or
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)" }}>A short status from the team: what moved, what is next, what is in the way.</span>
         {/* With no check-ins the empty state holds the button, so there is one, not two. */}
-        {may && visible.data?.length !== 0 && <Button kind="primary" icon="plus" size="sm" onClick={() => setWriting(true)}>Post check-in</Button>}
+        {may && visible.data?.length !== 0 && <Button kind="primary" icon="plus" size="sm" onClick={write}>Post check-in</Button>}
       </div>
       <Async res={visible} rows={3} isEmpty={(d) => d.length === 0}
-        empty={<EmptyState icon="flag" title="No check-ins yet" sub="The latest check-in sets the project's health unless a manager set it directly." action={may ? <Button kind="primary" onClick={() => setWriting(true)}>Post the first check-in</Button> : undefined} />}>
+        empty={<EmptyState icon="flag" title="No check-ins yet" sub="The latest check-in sets the project's health unless a manager set it directly." action={may ? <Button kind="primary" onClick={write}>Post the first check-in</Button> : undefined} />}>
         {(list) => (
           <Rows keys={list.map((u) => u.id)} class="portal-list" aria-label={`Check-ins for ${row.name}`}>
             {list.map((u) => (

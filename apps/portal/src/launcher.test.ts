@@ -112,9 +112,22 @@ describe("what it finds", () => {
   });
   it("finds by workspace name, and names an unknown kind of share plainly", async () => {
     const r = await find("sales");
-    expect(r.titles.map(([t]) => t)).toEqual(["Projects", "People", "Shared"]);
+    expect(r.titles.map(([t]) => t)).toEqual(["Projects", "Workspaces", "People", "Shared"]);
     expect(r.items[0]?.title).toBe("Fair booth");
     expect(r.items.at(-1)).toMatchObject({ title: "Sales figures", subtitle: "Shared item" });
+  });
+  it("finds a workspace by its own name, says how many projects it has, and lists four at most", async () => {
+    const group = (r: Awaited<ReturnType<typeof find>>) => r.sections.find((s) => s.title === "Workspaces")?.items ?? [];
+    const [eng] = group(await find("engin"));
+    expect(eng).toMatchObject({ title: "Engineering", subtitle: "Workspace, 3 projects", icon: "layers" });
+    expect(eng?.actions?.map((a) => a.title)).toEqual(["Open workspace"]);
+    expect(placeOf(paramsOf(eng?.actions?.[0]))).toEqual({ section: "projects", params: { openWorkspace: "ws_1" } });
+    expect(group(await find("sales"))[0]?.subtitle).toBe("Workspace, 1 project");
+    // A project in it has a row of its own, and nothing typed lists projects alone.
+    for (const q of ["apollo", "", "engineering apollo"]) expect(group(await find(q)), q).toEqual([]);
+    const many = me({ workspaces: [...Array.from({ length: 6 }, (_, i) => ({ id: `w${i}`, name: `Team ${i}`, projects: [] })), { id: "../w", name: "Team bad" }, { id: "wx", name: "Team\n<b>\u202ex" }] });
+    const r = group(await find("team", { table: table({ me: many, people: 500 }) }));
+    expect(r.map((i) => [i.title, i.subtitle])).toEqual([["Team <b> x", "Workspace"], ["Team 0", "Workspace"], ["Team 1", "Workspace"], ["Team 2", "Workspace"]]);
   });
   it("reads once each, with GET, from the host's short memory, for this account and organisation", async () => {
     const { calls } = await find("a&b/c");
@@ -167,26 +180,42 @@ describe("what a row opens", () => {
   it("is always a place the Portal's view reads", async () => {
     const r = await find("apollo"), now = Date.now();
     const [project, , , admin, , self, page] = r.items;
-    expect(project?.actions?.map((a) => a.title)).toEqual(["Open project", "Open board"]);
+    expect(project?.actions?.map((a) => a.title)).toEqual(["Open project", "Open board", "Check in…"]);
     expect(placeOf(paramsOf(project?.actions?.[0]))).toEqual({ section: "projects", params: { project: "prj_1" } });
     expect(launcherPlace(paramsOf(project?.actions?.[1]), now)).toEqual({ section: "projects", params: { project: "prj_1", board: "1" } });
-    expect(admin?.actions?.map((a) => a.title)).toEqual(["Open person", "Write a message"]);
+    expect(launcherPlace(paramsOf(project?.actions?.[2]), now)).toEqual({ section: "projects", params: { project: "prj_1", checkin: "1" } });
+    expect(admin?.actions?.map((a) => a.title)).toEqual(["Open person", "Write a message", "Give a task…"]);
+    expect(launcherPlace(paramsOf(admin?.actions?.[2]), now)).toEqual({ section: "people", params: { person: "usr_2", give: "1" } });
     expect(launcherPlace(paramsOf(admin?.actions?.[0]))).toEqual({ section: "people", params: { person: "usr_2" } });
     expect(launcherPlace(paramsOf(admin?.actions?.[1]), now)).toEqual({ section: "messages", params: { to: "apo@acme.test" } });
     expect(self?.actions?.map((a) => a.title)).toEqual(["Open person"]);
     expect(pageParam(paramsOf(page?.actions?.[0]))).toBe("snap_1");
+  });
+  it("offers a check-in only where the person may post one", async () => {
+    const offered = async (o: Record<string, unknown> = {}, query = "apollo") => (await find(query, { table: table({ me: me(o) }) })).items.filter((i) => i.actions?.some((a) => a.title === "Check in…")).map((i) => i.title);
+    expect(await offered()).toEqual(["Apollo"]);
+    expect(await offered({ role: "admin" })).toEqual(["Apollo", "New Apollo site", "Old Apollo"]);
+    expect(await offered({ workspaces: [{ id: "ws_1", name: "Eng", role: "admin", projects: [{ id: "p1", name: "Apollo", role: null }] }] })).toEqual(["Apollo"]);
+    expect(await offered({ role: "guest" })).toEqual([]);
+    expect(await offered({ role: { a: 1 }, workspaces: [{ id: "ws_1", name: "Eng", role: ["admin"], projects: [{ id: "p1", name: "Apollo", role: {} }] }] })).toEqual([]);
+  });
+  it("offers no task for a guest", async () => {
+    const r = await find("gus", { table: table({ people: { people: [{ userId: "usr_9", name: "Gus", email: "gus@x.test", role: "guest" }] } }) });
+    expect(r.items[0]?.actions?.map((a) => a.title)).toEqual(["Open person", "Write a message"]);
   });
   it("a guest, who sees names only, writes to a person instead of opening a sheet they do not have", async () => {
     const r = await find("lena", { table: table({ me: me({ role: "guest" }), people: { people: [{ userId: "usr_1", name: "Lena" }] } }) });
     expect(r.items[0]?.actions?.map((a) => a.title)).toEqual(["Write a message", "Open People"]);
     expect(launcherPlace(paramsOf(r.items[0]?.actions?.[0]))?.params).toEqual({ to: "Lena" });
   });
-  it("params are read safely, and an old one neither writes nor goes on to Board", () => {
+  it("params are read safely, and an old one opens no form and does not go on to Board", () => {
     const now = 1_800_000_000_000, at = String(now - 1000), old = String(now - FRESH_MS - 1);
     for (const bad of [undefined, null, "people", {}, { section: "people" }, { section: "people", person: "a/b" }, { section: "people", person: { id: 1 } }, { person: "u1" },
       { section: "messages", to: "a@x.test" }, { section: "messages", to: "a@x.test", at: old }, { section: "messages", to: "a@x.test, b@x.test", at }, { section: "messages", to: "a\nb", at }, { section: "messages", to: "x".repeat(201), at }, { section: "messages", to: ["a"], at },
-      { section: "projects", project: "p1" }, { section: "projects", project: "p1", board: old }, { section: "projects", project: "p1", board: "1e99" }, { section: "projects", project: "../p", board: at }]) expect(launcherPlace(bad, now), JSON.stringify(bad)).toBeUndefined();
-    // The project itself still opens.
+      { section: "projects", project: "p1" }, { section: "projects", project: "p1", board: old }, { section: "projects", project: "p1", board: "1e99" }, { section: "projects", project: "../p", board: at },
+      { section: "projects", project: "p1", checkin: old }, { section: "projects", project: "p1", checkin: "yes" }, { section: "projects", project: "a/b", checkin: at }, { section: "projects", workspace: "w1", checkin: at }]) expect(launcherPlace(bad, now), JSON.stringify(bad)).toBeUndefined();
+    // The project and the person themselves still open.
+    for (const give of [old, "yes", 1, undefined]) expect(launcherPlace({ section: "people", person: "u1", give }, now)?.params).toEqual({ person: "u1" });
     expect(placeOf({ section: "projects", project: "p1", board: old })?.params).toEqual({ project: "p1" });
   });
   it("finds the board's workspace in the person's own tree only", () => {

@@ -1,7 +1,7 @@
 // "Between you two" on a person's sheet: what this teammate has open that the reader can see, what the two gave each other,
 // and the projects both are in; giving them a task on a board both are on, and getting ready to talk with them (TalkMenu.tsx).
 // The pure parts are ../personWork.ts, ../giveTask.ts and ../pairDigest.ts.
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { Button, LinkButton, Section } from "@mini/kit";
 import * as api from "../portal";
 import { EMPTY_GIVE, boardsFor } from "../giveTask";
@@ -13,6 +13,7 @@ import type { OrgTask, Person } from "../types";
 import { bare } from "../util";
 import { meOf } from "./answerParts";
 import { GiveTask } from "./GiveTask";
+import { useLinkOnce } from "./linkOnce";
 import { TalkMenu } from "./TalkMenu";
 
 export function BetweenYou({ person, onOpen }: { person: Person; onOpen: (task: OrgTask) => void }) {
@@ -29,6 +30,18 @@ function Between({ person, onOpen }: { person: Person; onOpen: (task: OrgTask) =
   const [giving, setGiving] = useState(false);
   const [draft, setDraft] = useState(EMPTY_GIVE);
   const boards = boardsFor({ ...meOf(s), workspaces: s.org.workspaces }, person);
+  const offered = boards.both.length > 0 || boards.ask.length > 0;
+  // "Give a task…" in Mini's search opens the form with the sheet. Which boards there are may come a moment later than the person;
+  // once the tasks are here too, the button is enough.
+  const link = useLinkOnce((p) => !!p.give && p.person === person.userId);
+  const [seenTo, setSeenTo] = useState<object>();
+  const asked = !!link && link !== seenTo;
+  const settled = tasks.data !== undefined || !!tasks.error;
+  useEffect(() => {
+    if (!asked || !(offered || settled)) return;
+    setSeenTo(link);
+    if (offered) setGiving(true);
+  }, [asked, offered, settled]);
   // Without a day the new task is last in the list, so the whole list is shown once one was given.
   const given = () => { setGiving(false); setDraft(EMPTY_GIVE); setAll(true); void tasks.reload(); };
   const rows = betweenTasks(tasks.data ?? [], s.me.user.id, person.userId, isoDay());
@@ -36,7 +49,7 @@ function Between({ person, onOpen }: { person: Person; onOpen: (task: OrgTask) =
   return (
     <Section title="Between you two" sub={betweenWords(rows)}
       right={<div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
-        {(boards.both.length > 0 || boards.ask.length > 0) && <Button size="sm" haspopup="dialog" onClick={() => setGiving(true)}>Give a task…</Button>}
+        {offered && <Button size="sm" haspopup="dialog" onClick={() => setGiving(true)}>Give a task…</Button>}
         {/* Not while the tasks are still on their way: they would be called unread. */}
         {(tasks.data || tasks.error) && <TalkMenu person={person} rows={tasks.data && rows} stale={!!tasks.error} />}
       </div>}>

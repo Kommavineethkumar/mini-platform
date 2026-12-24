@@ -8,6 +8,7 @@ import { mini, plainError } from "../host";
 import { ImportProjectDialog } from "./ProjectMove";
 import { EmptyState, LoadingRows, MoreMenu, Note, Page, QuietSelect, SearchBox, toast, useDebounced, useResource, PageHead } from "../kitx";
 import { useChoice } from "../choice";
+import { emptyBoardRow } from "../emptyBoard";
 import { Fold } from "../fold";
 import { useSession, type Session } from "../session";
 import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, boardContext, dueText, filterRows, isClosed, isoDay, rollupProjects, scopeCounts, sortRows, summaryMap, tasksOf, totals, type ProjectRow, type RowScope, type RowSort } from "../projects";
@@ -16,6 +17,7 @@ import { NoticeItems, ProjectUnavailable, useAccessNotices } from "./AccessNotic
 import { ProjectSheet } from "./ProjectSheet";
 import { Roadmap } from "./Roadmap";
 import { NewMark, useProjectNews } from "./SinceLooked";
+import { WorkspaceUnavailable } from "./WorkspaceUnavailable";
 import { WriteUpProjects } from "./WriteUp";
 import { toWrite } from "../portfolioDigest";
 import type { AccessNotice, Project, ProjectSummary } from "../types";
@@ -43,8 +45,8 @@ const VIEWS: readonly View[] = ["cards", "roadmap"];
 
 export function Projects() {
   const s = useSession();
-  const { project, workspace, view, at } = s.nav.params;
-  return <ScopedProjects key={JSON.stringify([s.account, s.me.user.id, s.org.id, project, workspace, view, at])} session={s} />;
+  const { project, openWorkspace, workspace, view, at } = s.nav.params;
+  return <ScopedProjects key={JSON.stringify([s.account, s.me.user.id, s.org.id, project, openWorkspace, workspace, view, at])} session={s} />;
 }
 
 function ScopedProjects({ session: s }: { session: Session }) {
@@ -86,7 +88,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
   // The page comes back the way it was left: cards or roadmap, and the order of the cards.
   const [sort, setSort] = useChoice<RowSort>("projects-order", SORTS.map((o) => o.value), "attention");
   const [view, setView] = useChoice<View>("projects-view", VIEWS, "cards", s.nav.params.view === "roadmap" ? "roadmap" : undefined);
-  const [openKey, setOpenKey] = useState<{ key: string; tab?: string; milestone?: string } | null>(s.nav.params.project ? { key: s.nav.params.project } : null);
+  const [openKey, setOpenKey] = useState<{ key: string; tab?: string; milestone?: string } | null>(s.nav.params.project ? { key: s.nav.params.project } : s.nav.params.openWorkspace ? { key: `ws:${s.nav.params.openWorkspace}` } : null);
 
   const all = useMemo(() => rollupProjects({ workspaces: s.org.workspaces, tasks: tasks.data ?? [], meId: s.me.user.id, today, orgAdmin: s.isAdmin, orgRole: s.role, extra: extra.data?.rows, summaries: summaries.data?.rows }),
     [s.org.workspaces, tasks.data, extra.data, summaries.data, s.me.user.id, today, s.isAdmin, s.role]);
@@ -99,7 +101,11 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const filterSet = !!ws || (ordered && sort !== "attention");
   const sum = totals(all);
   const news = useProjectNews(all, tasks.data);
-  const open = all.find((r) => r.key === openKey?.key) ?? null;
+  // A workspace a link opens may have an empty board, so no card: only its sheet gets a row then.
+  const linked = openKey && openKey.key === `ws:${s.nav.params.openWorkspace}` ? s.nav.params.openWorkspace : undefined;
+  const emptyBoard = useMemo(() => (linked ? emptyBoardRow({ workspaces: s.org.workspaces, meId: s.me.user.id, today, orgAdmin: s.isAdmin, orgRole: s.role }, linked) : undefined),
+    [linked, s.org.workspaces, tasks.data, extra.data, summaries.data, s.me.user.id, today, s.isAdmin, s.role]);
+  const open = all.find((r) => r.key === openKey?.key) ?? emptyBoard ?? null;
   const missingTaskList = tasks.data === undefined;
   const loadingCounts = missingTaskList && !tasks.error && summaries.data?.rows === undefined;
   const unknownTotals = missingTaskList && (!all.length || all.some(r => r.countsFrom !== "server"));
@@ -134,6 +140,8 @@ function ScopedProjects({ session: s }: { session: Session }) {
         tasks: tasks.data ?? null, stale: !!tasks.error, unread: { details: extra.data?.unread ?? [], rollups: summaries.data?.unread ?? [] }, today,
       }} />
       {s.nav.params.project && openKey?.key === s.nav.params.project && !open && <ProjectUnavailable id={s.nav.params.project} onChanged={notices.reload} />}
+      {/* The tasks can still name a board the tree leaves out. */}
+      {linked && !open && (!missingTaskList || !!tasks.error) && <WorkspaceUnavailable id={linked} onChanged={notices.reload} />}
 
       <div class="portal-stats" aria-live="polite">
         <StatCard n={sum.open} label="Open tasks" loading={unknownTotals} />
@@ -187,7 +195,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
       </Panel>
 
       {importing && <ImportProjectDialog org={org} workspaces={s.org.workspaces.map((w) => ({ id: bare(w.id), name: w.name }))} onClose={() => setImporting(false)} onImported={reloadAll} />}
-      {open && <ProjectSheet row={open} tasks={tasks.data === undefined ? undefined : tasksOf(open, tasks.data)} today={today} initialTab={openKey?.tab} initialMilestone={openKey?.milestone} onClose={() => setOpenKey(null)} onChanged={reloadAll} />}
+      {open && <ProjectSheet row={open} tasks={tasks.data === undefined ? undefined : tasksOf(open, tasks.data)} today={today} ready={settled} initialTab={openKey?.tab} initialMilestone={openKey?.milestone} onClose={() => setOpenKey(null)} onChanged={reloadAll} />}
     </Page>
   );
 }
