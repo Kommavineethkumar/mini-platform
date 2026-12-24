@@ -75,7 +75,7 @@ export type Outcome = { accepted: true; refreshed?: boolean } | { accepted: fals
 
 /** The words for a dropped suggestion (returned to the app that sent it). */
 export const DROP_TEXT: Record<DropReason, string> = {
-  policy: "Your organization has turned suggestions off.", locked: "Mini is locked.", presenting: "Mini is in Presenting mode.", focus: "Do Not Disturb is on.",
+  policy: "Your organisation has turned suggestions off.", locked: "Mini is locked.", presenting: "Mini is in Presenting mode.", focus: "Do Not Disturb is on.",
   never: "The person asked not to be shown suggestions for this app.", usage_off: "Usage suggestions are off.", added: "This widget was already added.",
   dismissed: "The person dismissed this suggestion twice.", snoozed: "The person said not now.", expired: "The suggestion had already expired.",
   one_visible: "This app already has a suggestion on screen.", app_hour: "At most one suggestion an hour from one app.",

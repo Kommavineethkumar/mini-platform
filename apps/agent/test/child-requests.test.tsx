@@ -603,7 +603,7 @@ describe("what the person answered, as a line", () => {
     expect(answeredLine(approval({ status: "denied", error: "The person denied it: not now", resolvedBy: "person" }))).toBe("You declined: Create a note");
   });
 
-  it("names an organization admin when one decided", () => {
+  it("names an organisation admin when one decided", () => {
     expect(answeredLine(approval({ status: "ok", resolvedBy: "admin" }))).toBe("An admin allowed: Create a note");
     expect(answeredLine(approval({ status: "denied", error: "The person denied it.", resolvedBy: "admin" }))).toBe("An admin declined: Create a note");
   });

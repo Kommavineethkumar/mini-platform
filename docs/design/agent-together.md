@@ -31,8 +31,11 @@ everywhere (`core/going-back.ts`): the copy Mini keeps of a file or note, and th
 
 ## Using it from another feature
 
-- **An app's action that should go back:** answer with `undo: {action, input, title}` (CONTRACT "Undo from the bar"), then add the
-  action to `NAMES_ITS_UNDO` in `core/way-back.ts`. Without the second step it still goes back, but the list says it can't.
+- **An app's action that should go back:** answer with `undo: {action, input, title}` (CONTRACT "Undo from the bar"), and give the
+  action's `output` in the manifest an `undo` of type `object`. That is all: `core/way-back.ts` reads it there. Without it the list
+  says that the change can't be put back, does it last and leaves it.
+- **An undo that touches only what the change left:** take an `expected…` in its input and refuse when that is no longer so. When a
+  part can't go back, answer with `leftCount` and `text`: the card then shows the text.
 - **An action whose id others need** ("add the booking to that trip"): give the answer an `output` schema. The Agent then hears of a
   wrong path (`{{1.trip.id}}`) before anything is changed.
 - **A step that made something in a list** has `step.takenBack` once it was put back. Read it wherever you count or list what a run

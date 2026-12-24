@@ -68,7 +68,7 @@ export function PlanCard(props: PlanCardProps) {
 }
 
 function Card({ plan, actions = {}, busy, noAsk, help, c }: PlanCardProps) {
-  const taken = [...new Set(plan.steps.flatMap((step) => help?.on.get(step.text)?.name ?? []))].join(" and ");
+  const taken = [...new Set(plan.steps.flatMap((step) => { const who = help?.on.get(step.text); return who && (who.is === "on" || who.is === "done") ? who.name : []; }))].join(" and ");
   const [sent, setSent] = useState("");
   const [checking, setChecking] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState("");

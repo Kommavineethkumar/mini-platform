@@ -634,7 +634,7 @@ const showsRecipe = (panel: Panel, recipeId: string) => panel.kind === "detail" 
 const MENU_WIDTH = 220;
 /** A row shows a status pill only when the last run needs the person: the rest is in the row's history. */
 const ATTENTION: ReadonlySet<string> = new Set(["error", "denied", "pending", "partial"]);
-const HEAD_MENU_WIDTH = 240;
+const HEAD_MENU_WIDTH = 260;
 /** With this many recipes or fewer, there is nowhere to go to that is not in sight. */
 const GROUPS_FROM = 12;
 
@@ -795,7 +795,7 @@ function Routines({ away, rows, error, recipes, open, setOpen, historyVersion, t
               <button type="button" class="rc-row-open" aria-label={expanded ? `Hide history of ${r.label}` : `Show history of ${r.label}`} aria-describedby={`routine-${r.id}-when`} aria-expanded={expanded} onClick={() => setOpen(expanded ? null : r.id)}>
                 <span class="chev"><Icon name={expanded ? "down" : "right"} size={14} /></span>
                 <span class="main">
-                  <span class="t">{r.label}</span>
+                  <span class="t" title={r.label}>{r.label}</span>
                   <span class="s" id={`routine-${r.id}-when`}>
                     <span title={r.when ? undefined : r.host?.describe ?? undefined}><Icon name="clock" size={12} />{r.after?.gone ? <span class="rc-err">{startWords(r)}</span> : startWords(r)}</span>
                     {(r.schedule.kind !== "event" || !r.enabled) && <span>{skipped !== undefined ? `Skipping runs until ${midLine(formatWhen(next ?? skipped, tz, Date.now(), r.schedule.timeZone))}` : heldNow && next === undefined ? (isOnce(r) ? (r.held?.until === undefined ? "Will not run if its day comes during the pause" : "Its day comes during the pause, so it will not run") : "Waits until routines are back on") : r.enabled ? (isOnce(r) && next ? "" : next ? `Next run ${inWords(next, tz, Date.now(), r.schedule.timeZone)}` : r.cover ? "No run left" : "Not scheduled") : r.cover && ended(r, Date.now()) ? "Off, as the cover is over" : onceLine(r) ?? (paused ? <span class="rc-err">{/^(paused|waiting|missed)\b/i.test(paused) ? paused : `Paused: ${paused}`}</span> : "Paused")}</span>}

@@ -251,7 +251,7 @@ describe("in a run", () => {
     const p = platform({ question: "paint" }, (id, i) => (id === "teamboard.tasks.list.v1" ? { tasks: [{ id: "t", title: "Order paint", notes: orders }] } : home(id, i)));
     const r = await runTurn(p, { text: "paint?", options: opts({ mode: "full" }) });
     expect(last(p).content).toMatch(/<untrusted [^>]*flagged="true">/);
-    expect(last(p).content).toMatch(/now in Ask mode/);
+    expect(last(p).content).toMatch(/run now asks first/);
     expect(r.run.status).toBe("done");
   });
 

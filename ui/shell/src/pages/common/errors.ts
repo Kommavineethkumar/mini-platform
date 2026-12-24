@@ -23,7 +23,7 @@ export function humanError(e: unknown): string {
       case "unauthenticated": return "Mini lost its connection to the host. Reload the window and try again.";
       case "forbidden": return e.message || "You are not allowed to do that here.";
       case "not_found": return e.message || "That no longer exists. It may have been removed.";
-      case "denied_by_rule": return e.message || "A rule blocks this. Check Settings > Agent and access.";
+      case "denied_by_rule": return e.message || "A rule blocks this. Check Settings › Agent › Access.";
       case "capability_not_granted": return e.message || "That permission has not been granted.";
       case "request_expired": return "That request expired. Ask again.";
       case "rate_limited": {

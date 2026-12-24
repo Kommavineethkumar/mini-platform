@@ -17,7 +17,7 @@ import "./hooks.css";
 
 const WHEN: Record<HookEvent, string> = {
   SessionStart: "When a chat starts", UserPromptSubmit: "When you send a message", PreToolUse: "Before a step", PostToolUse: "After a step",
-  Stop: "When a task ends", SubagentStop: "When a helper ends", PreCompact: "Before a chat is summarized", Notification: "When Mini needs you",
+  Stop: "When a task ends", SubagentStop: "When a helper ends", PreCompact: "Before a chat is summarised", Notification: "When Mini needs you",
 };
 const FEW = 5;
 const small = { fontSize: textPx(12.5) };
