@@ -48,6 +48,22 @@ function dueGroup(date) {
 const glance = (title, subtitle, date, table, record) => ({ title, table, record, ...(subtitle ? { subtitle } : {}), ...(date ? { badge: dateWords(date), ...(daysTo(date) < 0 ? { tint: "warn" } : {}) } : {}) });
 const byDate = (field) => (a, b) => (a[field] || "9999").localeCompare(b[field] || "9999");
 const newestFirst = (field) => (a, b) => (b[field] || "").localeCompare(a[field] || "") || b.createdAt - a.createdAt;
+//#total
+const total = (records, of) => records.reduce((n, r) => n + (of(r) || 0), 0);
+//#end
+//#time
+// A date with a time is kept as "2026-03-31T09:00".
+const day = (at) => (at || "").slice(0, 10);
+const clock = (at) => (at ? new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "");
+/** "Monday, 28 December": the heading of one day in a list. */
+const dayGroup = (at) => (daysTo(day(at)) === 0 ? "Today" : daysTo(day(at)) === 1 ? "Tomorrow" : asDate(day(at)).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }));
+//#end
+//#money
+// The money of the place this computer is set to, until the person picks another. It only changes how an amount is written.
+const CURRENCIES = { US: "USD", CA: "CAD", AU: "AUD", NZ: "NZD", GB: "GBP", IN: "INR", JP: "JPY", CN: "CNY", KR: "KRW", BR: "BRL", MX: "MXN", ZA: "ZAR", NG: "NGN", KE: "KES", CH: "CHF", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", TR: "TRY", ID: "IDR", PH: "PHP", SG: "SGD", AE: "AED", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", NL: "EUR", IE: "EUR", PT: "EUR", AT: "EUR", BE: "EUR", FI: "EUR", GR: "EUR" };
+const currency = () => load("currency", CURRENCIES[(navigator.language || "").split("-").pop()] || "USD");
+const money = (n) => new Intl.NumberFormat(undefined, { style: "currency", currency: currency(), ...(n % 1 ? {} : { maximumFractionDigits: 0 }) }).format(n);
+//#end
 const byName = (field) => (a, b) => a[field].localeCompare(b[field]);
 
 // ---- Records ------------------------------------------------------------------------
@@ -95,6 +111,46 @@ function dueTag(date, done) {
   el.title = dateWords(date);
   return el;
 }
+//#bar
+/** How far along something is: a share from 0 to 1, drawn as a line. */
+function bar(share) {
+  const part = Math.round(Math.max(0, Math.min(1, share)) * 100);
+  const el = make("span", "bar-track", make("i", ""));
+  el.setAttribute("role", "img");
+  el.setAttribute("aria-label", `${part}% done`);
+  el.firstChild.style.width = `${part}%`;
+  return el;
+}
+//#end
+//#steps
+/** A number changed one at a time, right where it stands. */
+function steps(table, r) {
+  const { field, less, more } = SHOW[table].steps;
+  const n = r[field] || 0;
+  const step = (sign, words, by) => {
+    const el = button(sign, "step", () => change(table, r.id, { [field]: Math.max(0, n + by) }));
+    el.title = words;
+    el.setAttribute("aria-label", `${words}: ${titleOf(table, r)}`);
+    el.dataset.key = `${words} ${r.id}`;
+    el.disabled = by < 0 && n === 0;
+    return el;
+  };
+  return make("span", "steps", less && step("−", less, -1), make("strong", "digits", String(n)), step("+", more, 1));
+}
+//#end
+//#photo
+const files = {};
+/** A kept photo as a picture, any other file as a link that saves it. Each is read once. */
+function attached(file) {
+  if (!file) return "";
+  const picture = file.type.startsWith("image/");
+  const el = make(picture ? "img" : "a", picture ? "photo" : "", ...(picture ? [] : [file.name]));
+  if (picture) el.alt = file.name;
+  else el.download = file.name;
+  (files[file.id] ||= mini.fileUrl(file)).then((src) => { el[picture ? "src" : "href"] = src; }, () => el.replaceWith("This file could not be opened."));
+  return el;
+}
+//#end
 /** A record as a row. `from` is the table whose page it stands on, so the row need not name that again. */
 function row(table, r, from) {
   const show = SHOW[table];
@@ -109,12 +165,12 @@ function row(table, r, from) {
     box.addEventListener("change", () => tick(table, r));
     li.append(make("label", "tick-box", box));
   }
-  const open = make("button", "open", make("span", "name", titleOf(table, r, from)), make("span", "sub", show.sub ? show.sub(r, from) : ""));
+  const open = make("button", "open", make("span", "name", titleOf(table, r, from)), make("span", "sub", show.sub ? show.sub(r, from) : "")/*#bar*/, show.bar && bar(show.bar(r))/*#end*/);
   open.type = "button";
   open.dataset.key = `open ${r.id}`;
   open.addEventListener("click", () => openRecord(table, r.id));
   li.append(open);
-  const side = [show.due && dueTag(show.due(r), done), show.side?.(r) && make("span", "due", show.side(r)), show.tag && tag(show.tag(r))].filter(Boolean);
+  const side = [show.due && dueTag(show.due(r), done), show.side?.(r) && make("span", "due", show.side(r)), show.tag && tag(show.tag(r))/*#steps*/, show.steps && steps(table, r)/*#end*/].filter(Boolean);
   if (side.length) li.append(make("span", "ends", ...side));
   return li;
 }
@@ -268,7 +324,7 @@ function drawRecord() {
     select.dataset.key = `quick ${field}`;
     select.addEventListener("change", () => change(table, id, { [field]: select.value }));
     return select;
-  }));
+  })/*#steps*/, ...(SHOW[table].steps ? [steps(table, r)] : [])/*#end*/);
   $("record-figures").replaceChildren(...(about.figures ? about.figures(r).map(figure) : []));
   const facts = about.facts(r).filter(([, value]) => value);
   const texts = about.texts(r).filter(([, words]) => words);
@@ -283,7 +339,17 @@ function drawRecord() {
     const words = WORDS[l.table];
     const add = button(`Add ${words.one}`, i ? "" : "primary", () => edit(l.table, null, { [l.by]: id }));
     add.dataset.key = `add ${l.table}`;
-    return make("section", "panel", make("div", "toolbar", make("h2", "grow", capital(words.many)), add), ...(all.length ? list(l.table, all, { from: table }) : [make("p", "sub", l.empty)]));
+    const head = make("div", "toolbar", make("h2", "grow", capital(words.many)), add);
+//#every
+    // One press for all of them that are left, with Undo.
+    const left = l.every ? all.filter(l.every.keep) : [];
+    if (left.length > 1) add.before(button(l.every.words, "", () => {
+      const was = left.map((r) => ({ ...r }));
+      for (const r of left) change(l.table, r.id, l.every.makes(r));
+      undoToast(`${SHOW[l.table].tickWord}: ${count(left.length, words.one, words.many)}`, () => { for (const r of was) TABLES[l.table].update(r.id, r); });
+    }));
+//#end
+    return make("section", "panel", head, ...(all.length ? list(l.table, all, { from: table }) : [make("p", "sub", l.empty)]));
   }));
 //#notes
   const notes = about.lists?.find((l) => l.notes);
@@ -409,5 +475,12 @@ for (const [name, v] of Object.entries(VIEWS)) if (v.kind === "list") startList(
 $("add").addEventListener("click", () => edit(VIEWS[view].table));
 $("back").addEventListener("click", () => { const { id } = page; page = null; draw(); document.querySelector(`[data-key="open ${id}"]`)?.focus(); });
 $("record-edit").addEventListener("click", () => edit(page.table, page.id));
+//#money
+const pickCurrency = make("select", "field", ...[...new Set([...Object.values(CURRENCIES), currency()])].sort().map((c) => new Option(c, c)));
+pickCurrency.value = currency();
+pickCurrency.setAttribute("aria-label", "Currency");
+pickCurrency.addEventListener("change", () => { save("currency", pickCurrency.value); draw(); });
+$("currency").append("Amounts are in", pickCurrency);
+//#end
 for (const table of Object.values(TABLES)) table.onChange(draw);
 draw();
