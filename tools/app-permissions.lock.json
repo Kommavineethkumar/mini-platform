@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.85.0",
+    "version": "1.85.1",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -497,7 +497,7 @@
     }
   },
   "dev.mini.portal": {
-    "version": "0.29.1",
+    "version": "0.29.2",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
