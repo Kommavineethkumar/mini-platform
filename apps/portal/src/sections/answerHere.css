@@ -1,0 +1,28 @@
+/* An answer inside a row of Needs you or a project's reviews: its buttons sit beside Open, and its box takes the full width under the row. */
+.pt-answer-actions { display: contents; }
+.pt-answer { order: 1; flex: 1 0 100%; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) 0 var(--sp-2); }
+.pt-answer p { margin: 0; overflow-wrap: anywhere; }
+.pt-answer-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); }
+.pt-answer-foot > .muted { flex: 1 1 14rem; min-width: 0; font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.pt-answer-notice { font-size: var(--fs-sm); color: var(--warn-ink); }
+.pt-answer-quote { font-size: var(--fs-sm); color: var(--muted); white-space: pre-wrap; }
+.pt-answer-done { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ok-ink); }
+.pt-answer-done:focus-visible, .pt-answer-notes:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+/* Where the work stands and what comes next, in the words of whoever gave it. */
+.pt-answer-lines { margin: var(--sp-1) 0 0; display: grid; gap: var(--sp-05); font-size: var(--fs-body); }
+.pt-answer-lines dt { display: inline; color: var(--muted); }
+.pt-answer-lines dt::after { content: ": "; }
+.pt-answer-lines dd { display: inline; margin: 0; }
+/* The task that would be approved. Long notes scroll here, so the buttons stay under what they are about. */
+.pt-answer-task { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-25) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-lg); overflow-wrap: anywhere; font-size: var(--fs-body); }
+.pt-answer-notes { max-height: 15rem; overflow-y: auto; white-space: pre-wrap; }
+/* A project's review row holds its box too, so it may wrap. */
+.pt-answer-row { flex-wrap: wrap; }
+.pt-answer-row > .portal-rowbtn { flex: 1 1 12rem; }
+/* In a narrow pane the words take the whole row and the buttons sit together under them. */
+@container (max-width: 520px) {
+  .pt-need > .pt-need-body { order: 1; flex: 1 0 100%; }
+  .pt-need > .btn, .pt-need > .pt-answer-actions > .btn, .pt-need > .pt-answer-actions > .pt-answer-done { order: 2; flex: none; align-self: center; }
+  .pt-need > .pt-need-dot { margin-left: auto; }
+  .pt-need .pt-answer { order: 3; }
+}

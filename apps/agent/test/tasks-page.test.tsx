@@ -208,6 +208,21 @@ describe("AGT-11 · 7-day use", () => {
   });
 });
 
+describe("a week with no runs", () => {
+  it("says so in a line; the chart comes with the first run", async () => {
+    const { c } = await setup();
+    await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+    await until(() => expect(c.state.tasks.loaded).toBe(true));
+    const week = () => need(root.querySelector('[aria-labelledby="tasks-last-7"]'), "week");
+    expect(week().textContent).toContain("No runs in this time.");
+    expect(week().querySelector(".tasks-days")).toBeNull();
+    await c.store.saveRun(run("r1"));
+    await act(() => c.refreshTasks());
+    await until(() => expect(week().querySelector(".tasks-days")).not.toBeNull());
+    expect(week().textContent).toContain("1 run");
+  });
+});
+
 describe("Tasks count read evidence", () => {
   const head = () => root.querySelector(".tasks-head")?.textContent;
   const usage = () => root.querySelector('[aria-labelledby="tasks-last-7"]');

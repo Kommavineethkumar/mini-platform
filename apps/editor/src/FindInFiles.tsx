@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChild } from "preact";
-import { Button, EmptyPanel, Icon, Kbd, Spinner, useFocusScope, formatShortcut } from "@mini/kit";
+import { Button, EmptyPanel, Icon, Kbd, Spinner, useFocusScope, formatShortcut, useExit } from "@mini/kit";
 import { fileIcon } from "./fileIcon";
 import { useGiveBack } from "./keyboard";
 import { basename, dirname } from "./paths";
@@ -8,7 +8,6 @@ import { memoryFor, rowOf, type FindMemory } from "./findMemory";
 import { MIN_QUERY, flatten, matchInSight, type ResultTarget, type SearchOptions, type SearchResult } from "./search";
 import { ReplacePane, useReplaceState } from "./replace/ReplacePane";
 import type { ReplaceHost } from "./replace/useReplaceFiles";
-import type { UseScope } from "./goto/useGoTo";
 
 /** `text` with the matched ranges marked. Built from text nodes only. */
 export function Marked({ text, ranges }: { text: string; ranges: [number, number][] }) {
@@ -29,13 +28,10 @@ const sourceNote = (source: SearchResult["source"]) => source === "files" ? "Sea
  * search runs again for what is typed.
  * `memory`: where the person was in the last list (findMemory.ts), so opening the panel again with the same search goes back there.
  * `replace`: Replace in every file (Labs, ./replace), only while its switch is on.
- * `scope`: where a name is used (Labs, ./goto): the whole word with its capitals, in one kind of file, for as long as the text is
- * that name. The panel says so, with a button that takes it off; Replace, which does not know of it, waits until then.
  */
-export function FindInFiles({ initial = "", memory, run, replace: replaceHost, scope: asked, held, onLibrary, onQuery, onPick, onClose }: {
+export function FindInFiles({ initial = "", memory, run, replace, held, onLibrary, onQuery, onPick, onClose }: {
   initial?: string;
   memory?: { current: FindMemory | null };
-  scope?: UseScope | null;
   replace?: ReplaceHost;
   held?: string;
   onLibrary?(): void;
@@ -45,10 +41,9 @@ export function FindInFiles({ initial = "", memory, run, replace: replaceHost, s
   onClose(): void;
 }) {
   const back = useRef(memoryFor(memory?.current, initial));
-  const [criteria, paintCriteria] = useState({ q: initial, caseSensitive: asked ? true : back.current?.caseSensitive ?? false, scoped: !!asked });
+  const [criteria, paintCriteria] = useState({ q: initial, caseSensitive: back.current?.caseSensitive ?? false });
   const currentCriteria = useRef(criteria);
   const { q, caseSensitive } = criteria;
-  const scope = asked && criteria.scoped && q === asked.query ? asked : null, replace = scope ? undefined : replaceHost;
   const [composition, setComposition] = useState<string | null>(null);
   const composing = useRef(false);
   const deferredSearch = useRef(false);
@@ -63,6 +58,7 @@ export function FindInFiles({ initial = "", memory, run, replace: replaceHost, s
   const listId = useId();
   // Tab goes round the field, Match case and Retry, never on into the page behind the panel.
   const root = useRef<HTMLDivElement>(null);
+  useExit(root);
   useFocusScope(root, { trap: true, autofocus: false, restore: false });
   useGiveBack(root);
   const retired = useRef(false);
@@ -101,8 +97,7 @@ export function FindInFiles({ initial = "", memory, run, replace: replaceHost, s
     onClose();
   };
 
-  // The name is there to read the list by, so it is not selected: typing goes on after it.
-  useEffect(() => { input.current?.focus(); if (!asked) input.current?.select(); return () => { seq.current++; }; }, []);
+  useEffect(() => { input.current?.focus(); input.current?.select(); return () => { seq.current++; }; }, []);
 
   const heldNow = !!held, withTexts = !!replace;
   useEffect(() => {
@@ -114,7 +109,7 @@ export function FindInFiles({ initial = "", memory, run, replace: replaceHost, s
     const id = setTimeout(() => {
       if (retired.current || seq.current !== mine) return;
       if (composing.current) { deferredSearch.current = true; return; }
-      run(query, { ...(withTexts ? { caseSensitive, keepTexts: true } : { caseSensitive }), ...(scope ? { word: true, ends: scope.ends } : {}) }, () => seq.current !== mine)
+      run(query, withTexts ? { caseSensitive, keepTexts: true } : { caseSensitive }, () => seq.current !== mine)
         .then((r) => { if (seq.current !== mine || !r) return; setAnswer({ seq: mine, result: r }); setI(rowOf(flatten(r.groups), back.current?.at)); back.current = null; setErr(null); setBusy(false); })
         .catch((e) => { if (seq.current !== mine) return; setErr(e instanceof Error ? e.message : String(e)); setBusy(false); });
     }, 250);
@@ -175,7 +170,6 @@ export function FindInFiles({ initial = "", memory, run, replace: replaceHost, s
           <Button size="sm" kind="ghost" pressed={caseSensitive} title="Match case" label="Match case" disabled={composition !== null || replaceBusy} onClick={() => { if (!composing.current) changeCriteria({ caseSensitive: !currentCriteria.current.caseSensitive }); }}>Aa</Button>
           {replace && !held && <Button size="sm" kind="ghost" disabled={replaceBusy} expanded={replacing} icon={replacing ? "down" : "right"} title={replacing ? "Hide Replace" : "Replace what is found, in every file"} onClick={() => { replace.memory.open = !replaceOpen; setReplaceOpen(!replaceOpen); }}>Replace</Button>}
         </div>
-        {scope && !held && <div class="fif-scope"><span>Only the whole word{scope.ends.length > 0 ? `, in ${scope.words}` : ""}</span><Button size="sm" kind="ghost" onClick={() => { changeCriteria({ scoped: false }); input.current?.focus(); }}>Look everywhere</Button></div>}
         {!replacing && statusLine}
         {held && <EmptyPanel size="compact" icon="lock" title={held} attrs={{ "data-access-taken": "find-in-files" }} action={onLibrary ? { label: "Open in Library", onClick: onLibrary } : undefined} />}
         {!held && err && !short && composition === null && <div class="fif-status"><Button size="sm" onClick={retry}>Retry search</Button></div>}

@@ -26,6 +26,10 @@ import { openBoard } from "./Projects";
 import { BlockedEscalation, type DecisionSummary } from "./BlockedEscalation";
 import { ApprovalsRow, DueLine, NEEDS_TITLE, NeedsEmpty, TaskRow } from "./WhatNeedsMe";
 import { Rows } from "../moves";
+import { readable } from "../answerHere";
+import { AnswerHere } from "./AnswerHere";
+import { useKeptRows } from "./answerParts";
+import { namesOf } from "./answerPorts";
 
 /** What Home already has loaded and hands to the list, so one list shows it all: this person's tasks and the approvals count. */
 export type NeedsExtra = {
@@ -175,7 +179,9 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
   const filtered = filter !== "all";
   const chips = lastFilter ? NEED_FILTERS.filter(f => f === "all" || f === lastFilter || available.includes(f)) : available;
   const counts = needCounts(merged.items);
-  const list = applyNeedFilter(merged.items, filter);
+  // A row being answered keeps its place until it is done, whatever the feed says meanwhile.
+  const kept = useKeptRows(merged.items);
+  const list = applyNeedFilter(kept.rows, filter);
   const taskCheck = filter === "task" ? extra?.dueTaskCheck : undefined;
   const visible = showAll ? list : list.slice(0, NEEDS_LIMIT);
   const firstExtra = list[NEEDS_LIMIT];
@@ -215,13 +221,16 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
       ? `${openLabel}${sender ? ` from ${sender}` : ""}${conversation ? ` in ${conversation}` : ""}`
       : undefined;
     return (
-      <li key={it.key} class="portal-row pt-need" data-need={it.kind}
+      <AnswerHere key={it.key} it={it} mark={mark} reading={reading.has(item.id)} keep={on => kept.keep(it.key, on)} refresh={refresh}
+        done={item.kind === "task_assigned" && !!extra?.tasks?.some(t => t.done && bare(t.id) === bare(item.taskId))}>{answer =>
+      <li class="portal-row pt-need" data-need={it.kind}
         tabIndex={item.kind === "message" ? -1 : undefined} ref={showAll && it.key === firstExtraMessage ? expandedMessage : undefined}>
         <Pill kind={KIND_PILL[it.kind].tone}>{KIND_PILL[it.kind].label}</Pill>
         <div class="pt-need-body">
           <b>{words.who}</b> {words.action} <b>{item.title}</b>
           {destination && <span class="pt-need-due" id={destinationId}>{destination}</span>}
-          {(item.kind === "task" || item.kind === "message") && <p>{item.body}</p>}
+          {(item.kind === "task" || item.kind === "message") && <p>{readable(item.body, namesOf(s))}</p>}
+          {answer.lines}
           {it.due && <DueLine due={it.due} />}
           {item.externalReview && <ExternalReviewLine key={JSON.stringify([item.id, ...reviewIdentity(item.externalReview)])}
             account={s.account} review={item.externalReview} onRefreshed={refresh} />}
@@ -233,11 +242,12 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
           !item.readAt && <Button size="sm" disabled={reading.has(item.id)} onClick={() => {
             if (mark(item.id, "Could not mark this item as read. Try again.", it.also)) setReadError("");
           }}>Mark as read</Button>
-        ) : <Button size="sm" {...(messageLabel ? { label: messageLabel } : {})} {...(destinationId ? { describedBy: destinationId } : {})} disabled={reading.has(item.id)} onClick={() => { openRow(item, it.also); }}>
+        ) : <>{answer.actions}<Button size="sm" kind={answer.actions ? "ghost" : undefined} {...(messageLabel ? { label: messageLabel } : {})} {...(destinationId ? { describedBy: destinationId } : {})} disabled={reading.has(item.id)} onClick={() => { openRow(item, it.also); }}>
           {openLabel}
-        </Button>}
+        </Button></>}
         {!item.readAt && <span role="img" aria-label="Unread" class="pt-need-dot">●</span>}
-      </li>
+        {answer.panel}
+      </li>}</AnswerHere>
     );
   };
   return (

@@ -3,7 +3,7 @@
 import type { Text } from "@codemirror/state";
 
 /** A place in a file; line and column start at 1. */
-export interface Spot { path: string; line: number; column: number }
+export interface Spot { path: string; line: number; column: number; /** The words of its line, to find it again in a file that changed while it was not open. */ text?: string }
 export interface Edit { at: number; removed: number; inserted: number }
 
 /** How many places are kept each way. */
@@ -27,7 +27,15 @@ export function movedSpot(spot: Spot, edits: readonly Edit[], from: Text, to: Te
   }
   pos = Math.max(0, Math.min(pos, to.length));
   const now = swallowed ? to.line(Math.min(spot.line, to.lineAt(pos).number)) : to.lineAt(pos);
-  return { path: spot.path, line: now.number, column: swallowed ? Math.min(spot.column, now.length + 1) : pos - now.from + 1 };
+  return { path: spot.path, line: now.number, column: swallowed ? Math.min(spot.column, now.length + 1) : pos - now.from + 1, ...(spot.text === undefined ? {} : { text: now.text.trim() }) };
+}
+
+/** Where the remembered line is in the text now: its own number if it still says the same, else the nearest line that does. */
+export function lineNow(text: string, stop: Pick<Spot, "line" | "text">): number {
+  const lines = text.split("\n"), is = (n: number) => lines[n - 1]?.trim() === stop.text;
+  if (!stop.text || is(stop.line)) return Math.min(stop.line, lines.length);
+  for (let d = 1; d < lines.length; d++) { if (is(stop.line - d)) return stop.line - d; if (is(stop.line + d)) return stop.line + d; }
+  return Math.min(stop.line, lines.length);
 }
 
 export class Trail {

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef } from "preact/hooks";
 import type { Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { isApplePlatform } from "@mini/kit";
-import { type Edit, type Spot, Trail, samePlace } from "./model";
+import { type Edit, type Spot, Trail, lineNow, samePlace } from "./model";
 
 export const backKey = (): string => (isApplePlatform() ? "Ctrl+-" : "Alt+Left");
 export const forwardKey = (): string => (isApplePlatform() ? "Ctrl+Shift+-" : "Alt+Right");
@@ -28,6 +28,8 @@ export interface TrailParts {
   /** Whether a place can be gone to at all: a draft that was closed can't be opened again from here. */
   usable(path: string): boolean;
   open(path: string, at: { line: number; column: number; quiet: true }): Promise<unknown>;
+  /** Where Back and Forward go to has changed. */
+  moved?(): void;
 }
 
 export function useTrail(parts: TrailParts) {
@@ -41,9 +43,9 @@ export function useTrail(parts: TrailParts) {
       if (!path) return null;
       if (!v || !now.current.shows(path)) return { path, line: 1, column: 1 };
       const at = v.state.selection.main.head, line = v.state.doc.lineAt(at);
-      return { path, line: line.number, column: at - line.from + 1 };
+      return { path, line: line.number, column: at - line.from + 1, text: line.text.trim() };
     };
-    const leave = (from: Spot | null, to?: Spot) => { held = null; if (from && trail.leave(from, to)) left = performance.now(); };
+    const leave = (from: Spot | null, to?: Spot) => { held = null; if (from && trail.leave(from, to)) { left = performance.now(); now.current.moved?.(); } };
     const usable = (s: Spot) => now.current.usable(s.path);
     const next = (dir: -1 | 1) => trail.next(dir, here(), usable);
     return {
@@ -56,7 +58,7 @@ export function useTrail(parts: TrailParts) {
         leave(from, at?.line ? { path, line: at.line, column: at.column ?? 1 } : undefined);
       },
       /** The caret jumped inside the file in front. */
-      jumped(from: { line: number; column: number }) {
+      jumped(from: { line: number; column: number; text?: string }) {
         const path = now.current.front.current;
         if (!path || quiet || held || performance.now() - left < SAME_PRESS_MS) return;
         leave({ path, ...from });
@@ -74,9 +76,17 @@ export function useTrail(parts: TrailParts) {
         const spot = next(dir), from = here();
         if (!spot || going) return false;
         going = true;
-        try { await now.current.open(spot.path, { line: spot.line, column: spot.column, quiet: true }); trail.went(dir, spot, from); return true; }
+        const open = (line: number) => now.current.open(spot.path, { line, column: spot.column, quiet: true });
+        try {
+          await open(spot.line);
+          trail.went(dir, spot, from);
+          // A file that was not open since may have been changed elsewhere: to the line that still says the same.
+          const doc = now.current.front.current === spot.path && now.current.shows(spot.path) ? now.current.view.current?.state.doc : undefined, line = doc ? lineNow(doc.toString(), spot) : spot.line;
+          if (line !== spot.line) await open(line);
+          return true;
+        }
         catch { trail.drop(spot); return false; } // the Editor said why
-        finally { going = false; }
+        finally { going = false; now.current.moved?.(); }
       },
     };
   }, []);

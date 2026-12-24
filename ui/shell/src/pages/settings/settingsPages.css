@@ -39,6 +39,8 @@
 /* Vault: a label and its value share one line height, so they line up beside an icon button too. */
 .vault-kv > div:first-child { align-items: start; }
 .vault-kv > div:first-child > span { min-height: var(--hit-sm); display: flex; align-items: center; }
+.vault-hides { font-size: var(--fs-sm); }
+.vault-hides-soon { color: var(--ink); }
 .vault-secret { display: flex; align-items: center; gap: var(--sp-3); }
 /* The switch between kinds, and in the same place (so the list under it does not jump) what a search found in all of them. */
 .vault-switch { min-height: calc(var(--seg-h) + var(--sp-1)); display: flex; align-items: center; min-width: 0; }
