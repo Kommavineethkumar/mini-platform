@@ -72,6 +72,7 @@ body { overflow: hidden; background: var(--ground); }
 
 .notes .foot { flex: none; min-height: 28px; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-35); border-top: 1px solid var(--hair); background: var(--ground); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); }
 .notes .foot .err { min-width: 0; padding: var(--sp-1) 0; color: var(--danger-ink); }
+.notes .foot .agents-read { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }
 /* One line at any text size: the count stays whole, and the state beside it gives way first. */
 .notes .foot .count { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .notes .center { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; overflow: auto; padding: var(--sp-6); }

@@ -11,6 +11,8 @@ const reopenTab = vi.fn(), inspectTab = vi.fn();
 vi.mock("../pages", () => ({ pages, evalIn: vi.fn(), control: vi.fn(), inspectTab, reopenTab }));
 vi.mock("../state", () => ({ tabs }));
 vi.mock("../mini", () => ({ mini: { context: { workspace: "w" }, intents: { send: vi.fn() } } }));
+const setReadPage = vi.fn(async (_tab: unknown, on: boolean) => ({ on }));
+vi.mock("../agentReadPages", async (original) => ({ ...await original<typeof import("../agentReadPages")>(), setReadPage }));
 vi.mock("../live", () => ({ quietToast: vi.fn() }));
 vi.mock("../tabActions", () => ({ copyText: vi.fn(), openTab: vi.fn(), splitTab: vi.fn() }));
 vi.mock("../shell", () => ({ postShell: vi.fn() }));
@@ -141,4 +143,19 @@ it("starts at rest again on a new right-click", () => {
   show();
   expect(has("Save page to Notes")).toBe(false);
   expect(labels()).toContain("More…");
+});
+
+it("marks a page that agents can only read from under More…, and not in a private tab", async () => {
+  const label = "Agents can only read this page";
+  const row = () => [...root.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((b) => b.textContent?.trim().startsWith(label));
+  setReadPage.mockClear();
+  show();
+  expect(row()).toBeUndefined();
+  more();
+  await act(async () => { row()?.click(); });
+  expect(setReadPage).toHaveBeenCalledExactlyOnceWith(tab, true);
+  render(null, root);
+  tabs.value = { activeId: "a", tabs: [{ ...tab, private: true }] };
+  show(); more();
+  expect(row()).toBeUndefined();
 });

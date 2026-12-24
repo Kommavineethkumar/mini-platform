@@ -22,6 +22,7 @@ import { toolbarStates } from "../../state/toolbar";
 import { clearPicked, dropPicksOutside, pickedRows } from "../../state/makeStack";
 import { sidebarCommand } from "./commands";
 import { pickedWith } from "./pickedActs";
+import { runRowAction } from "./placeUndo";
 import { askAgentAbout, askSource } from "./tabActions";
 
 export const SIDEBAR_DRAG = "sidebar:";
@@ -74,30 +75,42 @@ export function planGroupMove(src: SbEntry, appId: string, groupId: string): Mov
   return { groupId };
 }
 
+/** One step of a drop: pin or unpin first when the rows go among the pinned tabs or come out of them, then the move. */
+export interface DropStep { src: SbEntry; pin?: "pin" | "unpin"; args?: MoveArgs }
+
+/** Can this row become a pinned tab: only when its app offers to pin it. */
+const canPin = (e: SbEntry) => e.kind === "tab" && !e.redacted && !e.pinned && !!e.actions?.some((a) => a.id === "pin");
+const isPin = (e: SbEntry) => e.kind === "tab" && !!e.pinned;
+
 /**
- * Where several rows go when dropped together `pos` of `target`: one move each, in order, so they land side by side. Each
- * position counts the moves before it. Rows that are already in place are left out; empty when the drop changes nothing or
- * lands on one of the rows themselves.
+ * Where rows go when dropped together `pos` of `target`: in order, so they land side by side. Each position counts the steps
+ * before it. Rows that are already in place are left out; empty when the drop changes nothing, lands on one of the rows
+ * themselves, or would pin a row its app does not pin. An app keeps its pinned tabs ahead of the others, so a tab just pinned
+ * is the last of the pins and one just unpinned the first of the rest.
  */
-export function planMoves(srcs: readonly SbEntry[], target: SbEntry, pos: Exclude<DropPos, "into">, list: readonly SbEntry[], keepGroup = false): { src: SbEntry; args: MoveArgs }[] {
-  if (srcs.some((e) => keyOf(e) === keyOf(target))) return [];
+export function planDrop(srcs: readonly SbEntry[], target: SbEntry, pos: Exclude<DropPos, "into">, list: readonly SbEntry[], keepGroup = false): DropStep[] {
+  if (srcs.some((e) => keyOf(e) === keyOf(target) || (isPin(target) && !isPin(e) && !canPin(e)))) return [];
   const same = list.filter((e) => e.appId === target.appId && e.kind === target.kind);
   const at = new Map(same.map((e, i) => [keyOf(e), e.order ?? i]));
+  const put = (e: SbEntry, to: number) => {
+    const from = at.get(keyOf(e));
+    if (from === undefined) return;
+    for (const [k, v] of at) if (from < v && v <= to) at.set(k, v - 1); else if (to <= v && v < from) at.set(k, v + 1);
+    at.set(keyOf(e), to);
+  };
   const now = (e: SbEntry): SbEntry => ({ ...e, order: at.get(keyOf(e)) ?? e.order });
-  const out: { src: SbEntry; args: MoveArgs }[] = [];
+  let pins = same.filter(isPin).length;
+  const out: DropStep[] = [];
   let beside = target, side = pos;
   for (const src of srcs) {
-    const from = now(src);
+    if (src.appId !== target.appId || src.kind !== target.kind) continue;
+    const pin = isPin(target) === isPin(src) ? undefined : isPin(target) ? "pin" : "unpin";
+    if (pin === "pin") put(src, pins++);
+    else if (pin === "unpin") put(src, --pins);
     // Beside the row before it, but always into the group of the row they were dropped on.
-    const args = planMove(from, { ...now(beside), group: target.group }, side, undefined, keepGroup);
-    if (args) {
-      out.push({ src, args });
-      const s = from.order, o = args.order;
-      if (s !== undefined && o !== undefined) {
-        for (const [k, v] of at) if (s < v && v <= o) at.set(k, v - 1); else if (o <= v && v < s) at.set(k, v + 1);
-        at.set(keyOf(src), o);
-      }
-    }
+    const args = planMove(pin ? { ...now(src), group: undefined } : now(src), { ...now(beside), group: target.group }, side, undefined, keepGroup);
+    if (args?.order !== undefined) put(src, args.order);
+    if (pin || args) out.push({ src, ...(pin ? { pin } : {}), ...(args ? { args } : {}) });
     beside = src; side = "after";
   }
   return out;
@@ -124,12 +137,15 @@ const say = (text: string) => announce(text);
 /** The words for what a drag carries: the row's title, or "3 tabs". */
 const carried = (rows: readonly SbEntry[]) => (rows.length > 1 ? `${rows.length} tabs` : rows[0]?.title ?? "");
 
-/** Several moves for one drop, one after another, said once. */
-async function sendAll(moves: readonly { src: SbEntry; args: MoveArgs }[], text: string) {
-  if (!moves.length) return;
+/** The steps of one drop, one after another, said once. Pinning and unpinning go the way the row's own menu does. */
+async function sendAll(steps: readonly DropStep[], text: string) {
+  if (!steps.length) return;
   say(text);
   clearPicked();
-  for (const m of moves) await sidebarCommand(m.src, "move", m.args as Record<string, unknown>);
+  for (const { src, pin, args } of steps) {
+    if (pin) await runRowAction(src, pin);
+    if (args) await sidebarCommand(src, "move", args as Record<string, unknown>);
+  }
 }
 
 async function send(src: SbEntry, args: MoveArgs, text: string) {
@@ -179,7 +195,7 @@ function clearSidebarDrag() {
 }
 
 /** What dropping the drag `pos` of `target` (drawn as `el`) would send. */
-const movesOnto = (target: SbEntry, pos: Exclude<DropPos, "into">, el: HTMLElement) => planMoves(sbDragAll.value, target, pos, entries.value, keepsGroup(el));
+const movesOnto = (target: SbEntry, pos: Exclude<DropPos, "into">, el: HTMLElement) => planDrop(sbDragAll.value, target, pos, entries.value, keepsGroup(el));
 
 /** dragover on a row: show the hairline when the drop is allowed. */
 export function overRow(target: SbEntry, ev: DragEvent, el: HTMLElement) {
@@ -223,7 +239,8 @@ export function dropOnRow(target: SbEntry, ev: DragEvent, el: HTMLElement) {
   ev.preventDefault();
   if (tabPairable(src, target) && midRow(ev.clientY, el.getBoundingClientRect())) { pairTabs(src, target); return; }
   const first = moves[0];
-  if (first) void sendAll(moves, `Moved ${carried(rows)} ${pos === "before" ? "above" : "below"} ${target.title}${groupWords(first.src, target, first.args)}.`);
+  const out = moves.some((m) => m.pin === "unpin") ? ", out of the pinned tabs" : "";
+  if (first) void sendAll(moves, `Moved ${carried(rows)} ${pos === "before" ? "above" : "below"} ${target.title}${out}${groupWords(first.src, target, first.args ?? {})}.`);
 }
 
 export function dropOnFolder(appId: string, groupId: string, title: string, ev: DragEvent) {
@@ -231,8 +248,70 @@ export function dropOnFolder(appId: string, groupId: string, title: string, ev: 
   endDrag();
   if (!rows.length) return;
   ev.preventDefault();
-  const moves = rows.flatMap((src) => { const args = planGroupMove(src, appId, groupId); return args ? [{ src, args }] : []; });
+  const moves = rows.flatMap((src) => { const args = planGroupMove(src, appId, groupId); return args ? [{ src, args, ...(isPin(src) ? { pin: "unpin" as const } : {}) }] : []; });
   void sendAll(moves, `Moved ${carried(moves.map((m) => m.src))} into ${title}.`);
+}
+
+// ---------------------------------------------------------------- pinned tabs
+//
+// A pinned tab is a tile in the strip above the list (Arc.tsx `PinButton`). It drags as a row does: along the strip to change
+// its place, onto a row or a folder to unpin it there, onto a pane. A row dropped on a tile is pinned beside it, and dropped
+// anywhere else on the strip it is pinned last. From the keyboard Alt with an arrow moves a tile one step.
+
+/** The strip itself as a drop target (`sbDrop.key`). */
+export const PIN_STRIP = "pins";
+
+/** Before or after, from the pointer's place across the tile. */
+const sideOf = (clientX: number, r: { left: number; width: number }): "before" | "after" => (clientX < r.left + r.width / 2 ? "before" : "after");
+
+export function overPin(target: SbEntry, ev: DragEvent, el: HTMLElement) {
+  const pos = sideOf(ev.clientX, el.getBoundingClientRect());
+  if (!isPin(target) || !planDrop(sbDragAll.value, target, pos, entries.value).length) { if (sbDrop.value?.key === keyOf(target)) sbDrop.value = null; return; }
+  ev.preventDefault();
+  ev.stopPropagation(); // the tile takes it, not the strip under it
+  if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
+  if (sbDrop.value?.key !== keyOf(target) || sbDrop.value.pos !== pos) sbDrop.value = { key: keyOf(target), pos };
+}
+
+export function dropOnPin(target: SbEntry, ev: DragEvent, el: HTMLElement) {
+  const rows = sbDragAll.value;
+  const pos = sideOf(ev.clientX, el.getBoundingClientRect());
+  const steps = isPin(target) ? planDrop(rows, target, pos, entries.value) : [];
+  if (!steps.length) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  endDrag();
+  void sendAll(steps, `${steps.some((s) => s.pin) ? "Pinned" : "Moved"} ${carried(rows)} ${pos} ${target.title}.`);
+}
+
+export function overPinStrip(ev: DragEvent) {
+  if (!sbDragAll.value.some(canPin)) return;
+  ev.preventDefault();
+  if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
+  if (sbDrop.value?.key !== PIN_STRIP) sbDrop.value = { key: PIN_STRIP, pos: "into" };
+}
+
+export function dropOnPinStrip(ev: DragEvent) {
+  const rows = sbDragAll.value.filter(canPin);
+  if (!rows.length) return;
+  ev.preventDefault();
+  endDrag();
+  void sendAll(rows.map((src) => ({ src, pin: "pin" as const })), `Pinned ${carried(rows)}.`);
+}
+
+/** Alt with an arrow on a pinned tab's tile: one step along the strip. Returns true when it took the key. */
+export function pinKeyMove(e: SbEntry, ev: KeyboardEvent): boolean {
+  const dir = ev.key === "ArrowLeft" || ev.key === "ArrowUp" ? -1 : ev.key === "ArrowRight" || ev.key === "ArrowDown" ? 1 : 0;
+  if (!dir || !ev.altKey || ev.metaKey || ev.ctrlKey || ev.shiftKey || !isPin(e)) return false;
+  ev.preventDefault();
+  const pins = entries.value.filter((x) => x.appId === e.appId && isPin(x)).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const target = pins[pins.findIndex((x) => keyOf(x) === keyOf(e)) + dir];
+  const pos = dir < 0 ? "before" : "after";
+  const steps = target ? planDrop([e], target, pos, entries.value) : [];
+  if (!target || !steps.length) { say(dir < 0 ? `${e.title} is already first.` : `${e.title} is already last.`); return true; }
+  keepFocusOn(keyOf(e));
+  void sendAll(steps, `Moved ${e.title} ${pos} ${target.title}.`);
+  return true;
 }
 
 // ---------------------------------------------------------------- keyboard
