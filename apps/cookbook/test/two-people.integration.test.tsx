@@ -73,6 +73,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one week of dinners, and who cooks", as
     await ben.press("I’ll cook Dal");
     await asha.says("Ben cooks"); await vic.says("Ben cooks"); await ben.says("You cook");
     expect(vic.control("I’ll cook")).toBeUndefined();
+    await asha.press("I’m in for Dal");
+    await ben.says("Asha is in"); await vic.says("Asha is in"); await asha.says("You are in");
+    expect(vic.control("I’m in")).toBeUndefined(); expect(ben.control("I’m in")).toBeUndefined();
 
     // Ben has the whole dish without having it among his own, and none of what Asha wrote for herself.
     await ben.press("Dal");
@@ -87,7 +90,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one week of dinners, and who cooks", as
     await asha.says("Took Dal off today.");
     await asha.press("Undo");
     await until("Ben's page with it again", () => ben.control("More for Dal"));
-    expect(ben.root.querySelector(".meal-cooks")?.textContent).toContain("You cook");
+    expect(ben.root.querySelector(".meal-cooks")?.textContent).toContain("You cook"); await ben.says("Asha is in");
 
     // What it needs goes on the shared list, once, and the mark on the dinner shows everywhere.
     await ben.press("Add this week to shopping");

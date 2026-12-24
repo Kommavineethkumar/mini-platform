@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.36.0",
-    "sha256": "bbd95bfcaba07104964d3bca812cdb98009a90996a951c2f96a915769894a924",
-    "size": 1932193,
+    "version": "1.37.0",
+    "sha256": "b8b79936e2b2cd7031ba57bb012fa9811dd635a72037d66b0fa48f457019e7ff",
+    "size": 1962547,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.36.0",
+      "version": "1.37.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5417,14 +5417,14 @@
           "key": "backgroundAi",
           "type": "boolean",
           "title": "Let Mini read finished runs with a cheaper model",
-          "description": "Coming with judged signals: today this switch does nothing and Mini sends no run to any model. Later, Mini will send a short digest of a finished run (never tool arguments or output) to the model you choose below, only up to your daily limit. Turning it off stops every such call. Turn it on in the Issues tab: it shows the model and its price first, and a model typed here is not used until you have confirmed it there. The Issues tab also shows the digest in a preview.",
+          "description": "Lets you press What went wrong? on a finished run: Mini then sends a short digest of that run (never tool arguments or output), and for a bot its instructions, to the model you choose below, up to your daily limit. Nothing is sent on its own. Turning it off stops every such call. Turn it on in the Issues tab: it shows the model and its price first, and a model typed here is not used until you have confirmed it there. The Issues tab also shows the digest in a preview.",
           "default": false
         },
         {
           "key": "backgroundModel",
           "type": "string",
           "title": "Model for background reading (provider::model)",
-          "description": "The one model Mini would use for the switch above. Empty means none is chosen: the Issues tab suggests one and Mini never picks it for you. A model typed here is used only after you confirm it, with its price, in the Issues tab. A model with no known price is refused, unless it is an Ollama model.",
+          "description": "The one model Mini uses for the switch above. Empty means none is chosen: the Issues tab suggests one and Mini never picks it for you. A model typed here is used only after you confirm it, with its price, in the Issues tab. A model with no known price is refused, unless it is an Ollama model.",
           "default": ""
         },
         {
@@ -5776,8 +5776,8 @@
   {
     "packageId": "dev.mini.articles",
     "version": "0.2.0",
-    "sha256": "1515c191a1e0b859170947514459e07b8e87c0b0507608f259e4cda96be9152d",
-    "size": 308639,
+    "sha256": "2a3da7d5393b6cf31ac8e0ddfa8d950746aabefd693d53aadb8eed80232f90e7",
+    "size": 309061,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.articles",
@@ -7604,8 +7604,8 @@
   {
     "packageId": "dev.mini.belongings",
     "version": "0.6.0",
-    "sha256": "637db2ecd11b2fc689adc2932a4a625fb7cd5068a6ca3e11ee5b7fc890b0440e",
-    "size": 250351,
+    "sha256": "948c2e980152be8a707996fac8c5132e756a28f218597eda78ec80edb8dd2aa7",
+    "size": 250751,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
@@ -10447,8 +10447,8 @@
   {
     "packageId": "dev.mini.bills",
     "version": "0.5.0",
-    "sha256": "f333d10d7d41005385d5a773a10a8206677abc65c1c1f627df07affc9e0ae452",
-    "size": 256141,
+    "sha256": "b61d420f7eaed4c72246a94839d0cfd0fd9e554df1f4d9a89fc86d55ffd896d9",
+    "size": 256544,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
@@ -13697,8 +13697,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.33.0",
-    "sha256": "249c64ea4a88cbe31f40e24561cdddf236ad19fedc04bb7d190d808fb0f9f767",
-    "size": 1091662,
+    "sha256": "bfa97fd60c1d085e3273254c5bbe706b778d7808b7899277d8ae17368906fa31",
+    "size": 1091939,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -18227,8 +18227,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.8.0",
-    "sha256": "f3718b89d734a08b091e599aa95d0eb89ab0e01aa476a0b576ce97c524c06ed3",
-    "size": 986698,
+    "sha256": "4fe5123b29df90b870bc3a52162b6d2b460c6558d84d1b80069e465fd12a2af9",
+    "size": 987905,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -19136,8 +19136,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.13.0",
-    "sha256": "09e0a8b7785a745079871bfba717ae4327c0b3b5da2d00b85c78c730d78a0d2d",
-    "size": 739495,
+    "sha256": "376c91a05311a7897de9329a28f6435dc5af7419b0840f55d77422087abe9be5",
+    "size": 739822,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -19147,7 +19147,7 @@
         "id": "mini",
         "name": "Mini"
       },
-      "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a local workspace it stays on this device.",
+      "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a personal workspace it stays on this device.",
       "icon": "icon.svg",
       "category": "productivity",
       "kind": "app",
@@ -20820,8 +20820,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.7.0",
-    "sha256": "8a937ad842b2ff8acb526a6fd64ee45b1a4c8ba47af64cd4b902f0b5f80f2da1",
-    "size": 229955,
+    "sha256": "9fb37f172584a90d79fab816ce15ede71ccb92df24974b6a565cde7cf8bdd461",
+    "size": 230354,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -21847,8 +21847,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.14.0",
-    "sha256": "4b51b3af77a481fbb1a02cb5baa651a31f8aa48743540c8d5cc134edba966dae",
-    "size": 276890,
+    "sha256": "4a411150febcc208c0d4050bdf5f15c83646d842cbcc0c087ef689dacd4e2508",
+    "size": 277276,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -22347,8 +22347,8 @@
   {
     "packageId": "dev.mini.chores",
     "version": "0.4.0",
-    "sha256": "5be92c6e67f78cdc02979d53c277431f704a76030c78cf0db28c27224e6c298b",
-    "size": 225966,
+    "sha256": "0014f84abbe7ef0a8a0b81f4399046ef8b04894d53cdea68d0932fe288dfb69b",
+    "size": 226572,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
@@ -24379,14 +24379,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.5.0",
-    "sha256": "7b1aafe4d7ca20fe5d73eda689cd87ff66d9a0809cd88bb1dd121bcb08b94385",
-    "size": 271792,
+    "version": "0.6.0",
+    "sha256": "760df37de6f7f65ea32bd59c5a770c9ebf315a45dececed7e57d3cd822a479e4",
+    "size": 273186,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27104,8 +27104,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.14.0",
-    "sha256": "ac8a43f3d8abd76e4572e7ad11075a207e81c8a67c4c2fead17d4dae9d4f331f",
-    "size": 409034,
+    "sha256": "2947d6771eede839f3055f105e2e8b2ead67fef0574cc7a51efcdd44c78e11ac",
+    "size": 409349,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -27115,7 +27115,7 @@
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Live sessions for your workspace or project: a shared board of cards to sort and vote on for a brainstorm, a build session, a review or a meeting, with a host, a countdown, raised hands, reactions and a card put on screen for everyone. In a local workspace it stays on this device.",
+      "description": "Live sessions for your workspace or project: a shared board of cards to sort and vote on for a brainstorm, a build session, a review or a meeting, with a host, a countdown, raised hands, reactions and a card put on screen for everyone. In a personal workspace it stays on this device.",
       "icon": "icon.svg",
       "category": "productivity",
       "kind": "app",
@@ -27379,8 +27379,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.18.0",
-    "sha256": "0d45eff07292e38514e473f423011c21d31ffe251c24ea820e50ce25f88f487a",
-    "size": 392523,
+    "sha256": "4f706d80c04cd65e74b8810025299a059995ade15e62a613a08d49459ff9e665",
+    "size": 392845,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -27862,8 +27862,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.13.0",
-    "sha256": "004d69232c4c981a57792e6d4d8ccd556f0c168db257b72c79188e5905bde251",
-    "size": 1066706,
+    "sha256": "e3187827a0c1b4ebf023f3623b988f3a65619a459b32a1b42120c52fe3f60d98",
+    "size": 1067017,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -28889,8 +28889,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.3.0",
-    "sha256": "445bc09f0195cfa1505b0198543e668f1507b0a6083aac9d75ddfc0bc53fbe79",
-    "size": 170298,
+    "sha256": "163790921cf0b1adc197b188d74a43c8a52f898877b5f7adb0ffa6ff4c7b9e4f",
+    "size": 170649,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -28982,8 +28982,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.13.0",
-    "sha256": "f51ff9713265115831d5a834ae5a649c9f7168fa2002577b5ab04db3ee2f3926",
-    "size": 529541,
+    "sha256": "5d7d1df978c45544c61b85c6dbefa21091bada11feb7bf2baa19ccbe6824efa2",
+    "size": 529899,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -31147,14 +31147,14 @@
   },
   {
     "packageId": "dev.mini.flashcards",
-    "version": "0.6.0",
-    "sha256": "d7f4758c722eed2c84c5f2398a6e79488c60328a0ff0163ac6d48d3b5135c52b",
-    "size": 233398,
+    "version": "0.7.0",
+    "sha256": "066c1f3ce1c7f59a9938847b9994bf61b8c1e580d79e2493cee6ca7b22ffdef1",
+    "size": 235243,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -31281,6 +31281,24 @@
                         "edits": {
                           "type": "integer",
                           "minimum": 0
+                        },
+                        "news": {
+                          "type": "object",
+                          "description": "Set when others added or changed cards since the person last looked at the deck in Flashcards.",
+                          "properties": {
+                            "added": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "changed": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "added",
+                            "changed"
+                          ]
                         }
                       },
                       "required": [
@@ -32129,6 +32147,24 @@
                       "edits": {
                         "type": "integer",
                         "minimum": 0
+                      },
+                      "news": {
+                        "type": "object",
+                        "description": "Set when others added or changed cards since the person last looked at the deck in Flashcards.",
+                        "properties": {
+                          "added": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "changed": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "added",
+                          "changed"
+                        ]
                       }
                     },
                     "required": [
@@ -32224,6 +32260,14 @@
                         "id",
                         "as"
                       ]
+                    },
+                    "news": {
+                      "type": "string",
+                      "enum": [
+                        "added",
+                        "changed"
+                      ],
+                      "description": "Set when somebody else added or changed it since the person last looked."
                     }
                   },
                   "required": [
@@ -32547,6 +32591,9 @@
                     },
                     "back": {
                       "type": "string"
+                    },
+                    "mine": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -32633,6 +32680,57 @@
               "set",
               "del",
               "here"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "flashcards.team.looked.v1",
+          "title": "Mark new cards of a shared flashcard deck as seen",
+          "description": "The person has seen what others added or changed in a shared deck. It works only for the person, in Flashcards.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "deck": {
+                "type": "string",
+                "description": "The id of the person's own deck."
+              },
+              "cards": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 600,
+                "description": "The ids of those cards in the shared deck."
+              }
+            },
+            "required": [
+              "deck",
+              "cards"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "deck": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              }
+            },
+            "required": [
+              "deck"
             ]
           },
           "sideEffect": "local",
@@ -33166,6 +33264,24 @@
                       "edits": {
                         "type": "integer",
                         "minimum": 0
+                      },
+                      "news": {
+                        "type": "object",
+                        "description": "Set when others added or changed cards since the person last looked at the deck in Flashcards.",
+                        "properties": {
+                          "added": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "changed": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "added",
+                          "changed"
+                        ]
                       }
                     },
                     "required": [
@@ -33463,8 +33579,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.15.0",
-    "sha256": "d3139534b1254bd67ddb90de2a29f1fac2774814faa86de6799697d96010583a",
-    "size": 256920,
+    "sha256": "b5c51583389ca70de026668b08ed5f7428dc3a908a1ae7c05b20250fc5ad941a",
+    "size": 257220,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -34247,8 +34363,8 @@
   {
     "packageId": "dev.mini.habits",
     "version": "0.4.0",
-    "sha256": "4637240f1383ed01f5f1e285434828d164f463ead2bbf653daf504e8b3e6110b",
-    "size": 223002,
+    "sha256": "7a8c24e0951e98568050ec3cd0f992923511a88a24591f7e312caee232793467",
+    "size": 223444,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
@@ -37105,8 +37221,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.2.0",
-    "sha256": "60a489ada664e1d29721ac76fa8572012b0a5ab0d2fe0f61dbc726e1a6a9946b",
-    "size": 187256,
+    "sha256": "19d6736b6e9642612d54d8fc06041861f1a8d46e0c1769ec4d615c910a22c5db",
+    "size": 187605,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -37197,8 +37313,8 @@
   {
     "packageId": "dev.mini.keepintouch",
     "version": "0.2.1",
-    "sha256": "fcd1936500ec142bfb96d0c32fd512c6d298e4e9eecfaf78890b3fbd182aad87",
-    "size": 229676,
+    "sha256": "363c0fd6beaca75daf130fcfdd1a21b465d3af054a950d72ca6533093ddc719d",
+    "size": 230087,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
@@ -40242,8 +40358,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.14.0",
-    "sha256": "a8077c9c039b4850ded26bb0da2c0b9e95100f185ece7443b2a7e6484fe33b75",
-    "size": 325228,
+    "sha256": "1eadb077908f9d439f87808ff20fd18e62fa4c6889c35efdff6b7305812ef067",
+    "size": 325546,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -40878,8 +40994,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.31.0",
-    "sha256": "d4b776a8aaa68ebdf24d60d81e1732220dbe64a0283f2b3e8a9bef6ad2b7a550",
-    "size": 652313,
+    "sha256": "fef4235c188fbc7df1c8d8f56c0da2eca103f097daf1b09e807eda4774ee1c10",
+    "size": 652610,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -43734,8 +43850,8 @@
   {
     "packageId": "dev.mini.people",
     "version": "0.3.0",
-    "sha256": "df91877be4ccb530241b0fb2439872bffd4c152ef5c5198fc6df2543ff06d859",
-    "size": 280032,
+    "sha256": "543bcf92101e526028df89d3d40963662d28a761c81ab8b1b10c8173cecd8e66",
+    "size": 280445,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
@@ -44287,8 +44403,8 @@
   {
     "packageId": "dev.mini.platform",
     "version": "1.9.0",
-    "sha256": "6f643ea820170a60199807fc40fc066a01616cc40ec1a703554969eb0c48a5f8",
-    "size": 37546,
+    "sha256": "2234331739ce6a35de4e554167d691202914bc35ccc9d38ec1d112300c6f5168",
+    "size": 37946,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.platform",
@@ -46738,8 +46854,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.11.0",
-    "sha256": "0cd222730676eb5e1cc356f2c9c345021e55b8d6677a8f156006b12914cfb8ff",
-    "size": 765962,
+    "sha256": "b3a7de5bfd24ab84bc20a137e6e05a43b63495e342a089bc334750ea1fe9bdb0",
+    "size": 766315,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -47307,8 +47423,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.8.0",
-    "sha256": "62b13345034703649973850f2d2718ea3af7346a28e2afbe2b1bf7c4fb686267",
-    "size": 939511,
+    "sha256": "fcfa4d4682d3a9792d1b178d3ff054c46a78031d02bc5d48833b283b1fb6ce4b",
+    "size": 939835,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -48196,8 +48312,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.14.0",
-    "sha256": "18c6394eb30a03e2c5c050e68153aa2111fca262c1c5efebe317059691da8744",
-    "size": 394136,
+    "sha256": "a705b65be538c3dce35de4bdbded9056635d3f8739f762a2476808596bb489dd",
+    "size": 394499,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -50216,14 +50332,14 @@
   },
   {
     "packageId": "dev.mini.remote",
-    "version": "1.5.0",
-    "sha256": "343790776957df9324cfc7d078ecc4ad5b51a00e174a279f7ead5f8cfc5ca747",
-    "size": 345137,
+    "version": "1.6.0",
+    "sha256": "2f889cf299281cf91e233976a255b21b88b3f7936178b5d89d977bead38f5f78",
+    "size": 347144,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
       "name": "Remote",
-      "version": "1.5.0",
+      "version": "1.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -50548,8 +50664,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.20.0",
-    "sha256": "77ef1a4c769ceea9495285811d20d444123b695529a4c96e6a4a24655709b375",
-    "size": 363143,
+    "sha256": "57e93f6616e93e19e03e8b9dd7e01c61fef11fd01133ecfa0759750c082f192e",
+    "size": 363492,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -50559,7 +50675,7 @@
         "id": "mini",
         "name": "Mini"
       },
-      "description": "The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, who is coming, what to talk about and what came of it, repeating events, live sessions in Mini, and what comes next. Events marked Only me stay on this device, and in a local workspace everything does. Offer a few times and see which suit before you settle on one. You can choose to let others see when you are busy, never what it is.",
+      "description": "The week of your workspace or project, shared with your team: meetings, brainstorms, build sessions and reviews at their real times, who is coming, what to talk about and what came of it, repeating events, live sessions in Mini, and what comes next. Events marked Only me stay on this device, and in a personal workspace everything does. Offer a few times and see which suit before you settle on one. You can choose to let others see when you are busy, never what it is.",
       "icon": "icon.svg",
       "category": "productivity",
       "kind": "app",
@@ -51940,14 +52056,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.3.1",
-    "sha256": "975af581c47648ba083b851b6931a4232c18c6cf1cb8396d0b272fa7266d7466",
-    "size": 262076,
+    "version": "0.4.0",
+    "sha256": "a1d5fbf95099f3f8ba36fd6dc52e00025773d7be15b6c4b10536cf581752b2ca",
+    "size": 264029,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.3.1",
+      "version": "0.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -52156,6 +52272,10 @@
                       "type": "string",
                       "description": "The person's shares are written into the Spending app, for costs from this day on"
                     },
+                    "trip": {
+                      "type": "string",
+                      "description": "The id of the trip in the Trips app that these costs are for"
+                    },
                     "shared": {
                       "type": "object",
                       "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -52333,6 +52453,10 @@
               "intoSpending": {
                 "type": "string",
                 "description": "The person's shares are written into the Spending app, for costs from this day on"
+              },
+              "trip": {
+                "type": "string",
+                "description": "The id of the trip in the Trips app that these costs are for"
               },
               "shared": {
                 "type": "object",
@@ -52693,6 +52817,10 @@
               "intoSpending": {
                 "type": "string",
                 "description": "The person's shares are written into the Spending app, for costs from this day on"
+              },
+              "trip": {
+                "type": "string",
+                "description": "The id of the trip in the Trips app that these costs are for"
               },
               "shared": {
                 "type": "object",
@@ -53185,6 +53313,10 @@
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
                   },
+                  "trip": {
+                    "type": "string",
+                    "description": "The id of the trip in the Trips app that these costs are for"
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -53553,6 +53685,10 @@
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
                   },
+                  "trip": {
+                    "type": "string",
+                    "description": "The id of the trip in the Trips app that these costs are for"
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -53843,6 +53979,10 @@
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
                   },
+                  "trip": {
+                    "type": "string",
+                    "description": "The id of the trip in the Trips app that these costs are for"
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -54132,6 +54272,10 @@
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
                   },
+                  "trip": {
+                    "type": "string",
+                    "description": "The id of the trip in the Trips app that these costs are for"
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -54397,6 +54541,10 @@
                   "intoSpending": {
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
+                  },
+                  "trip": {
+                    "type": "string",
+                    "description": "The id of the trip in the Trips app that these costs are for"
                   },
                   "shared": {
                     "type": "object",
@@ -54664,6 +54812,10 @@
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
                   },
+                  "trip": {
+                    "type": "string",
+                    "description": "The id of the trip in the Trips app that these costs are for"
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -54769,6 +54921,11 @@
               "currency": {
                 "type": "string",
                 "description": "ISO 4217 code, like INR. Without it, the one used last."
+              },
+              "trip": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "The id of a trip in the Trips app, when the group is for its costs."
               }
             },
             "required": [
@@ -54827,6 +54984,10 @@
                   "intoSpending": {
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
+                  },
+                  "trip": {
+                    "type": "string",
+                    "description": "The id of the trip in the Trips app that these costs are for"
                   },
                   "shared": {
                     "type": "object",
@@ -54933,6 +55094,11 @@
               "intoSpending": {
                 "type": "boolean",
                 "description": "True: write the person's own share of each cost into the Spending app, for costs from today on. False stops it."
+              },
+              "trip": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "The id of the trip in the Trips app that these costs are for. Empty takes the link away."
               }
             },
             "required": [
@@ -54990,6 +55156,10 @@
                   "intoSpending": {
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
+                  },
+                  "trip": {
+                    "type": "string",
+                    "description": "The id of the trip in the Trips app that these costs are for"
                   },
                   "shared": {
                     "type": "object",
@@ -55140,6 +55310,10 @@
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
                   },
+                  "trip": {
+                    "type": "string",
+                    "description": "The id of the trip in the Trips app that these costs are for"
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -55288,6 +55462,10 @@
                   "intoSpending": {
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
+                  },
+                  "trip": {
+                    "type": "string",
+                    "description": "The id of the trip in the Trips app that these costs are for"
                   },
                   "shared": {
                     "type": "object",
@@ -55448,6 +55626,10 @@
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
                   },
+                  "trip": {
+                    "type": "string",
+                    "description": "The id of the trip in the Trips app that these costs are for"
+                  },
                   "shared": {
                     "type": "object",
                     "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -55601,6 +55783,10 @@
                   "intoSpending": {
                     "type": "string",
                     "description": "The person's shares are written into the Spending app, for costs from this day on"
+                  },
+                  "trip": {
+                    "type": "string",
+                    "description": "The id of the trip in the Trips app that these costs are for"
                   },
                   "shared": {
                     "type": "object",
@@ -55904,8 +56090,8 @@
   {
     "packageId": "dev.mini.spending",
     "version": "0.2.1",
-    "sha256": "580498bdfe27b538059249d2cc2380df7ddefd3a73419ac9c30a4b3433f8dd19",
-    "size": 238062,
+    "sha256": "abf83822a8a0e36692ea50a92cbde1ab9a03fd36548246ef0fd00dd2f947aff4",
+    "size": 238460,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
@@ -57573,8 +57759,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.4.0",
-    "sha256": "98d047fda7edf035b598d639aa0bd52ca42119ead8c264b2e87b904edfde4923",
-    "size": 248654,
+    "sha256": "8eedc5e5c9de13514a9b808814c7e8311d0ef0fede208c50bbbab309d02c0546",
+    "size": 249039,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -58041,8 +58227,8 @@
   {
     "packageId": "dev.mini.tables",
     "version": "0.3.0",
-    "sha256": "1ce45fd46cd6dffefe4d9c0cba659b32af0a2f3b357aab9cfc4cd2605040bd1f",
-    "size": 308151,
+    "sha256": "5525e0b70d84565fcc75c7d8595061e1063a46f08d7583a53590b8510e35a677",
+    "size": 308450,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
@@ -58285,8 +58471,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.14.0",
-    "sha256": "f447f77476a658ab19b280d30625beb8feb7dace281e612a0ca94875986e97e6",
-    "size": 570068,
+    "sha256": "79ca337b091e811fbbdd588606301bb4fbe8b2fc6ebf7a2886ce24720fec986a",
+    "size": 570371,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -58296,7 +58482,7 @@
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Your organisation's shared task board. Tasks belong to a workspace or project and are assigned to people or to agents, who can add, update and comment on them too. In a local workspace it is your personal board, kept on this device.",
+      "description": "Your organisation's shared task board. Tasks belong to a workspace or project and are assigned to people or to agents, who can add, update and comment on them too. In a personal workspace it is your personal board, kept on this device.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
@@ -59044,7 +59230,7 @@
         {
           "id": "teamboard.task.delete.v1",
           "title": "Delete a personal board task",
-          "description": "Deletes a task from your personal board (the one Board keeps on this device in a local workspace), with its comments. Tasks on an organisation's shared board are deleted from the Board view instead.",
+          "description": "Deletes a task from your personal board (the one Board keeps on this device in a personal workspace), with its comments. Tasks on an organisation's shared board are deleted from the Board view instead.",
           "input": {
             "type": "object",
             "properties": {
@@ -60096,8 +60282,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.21.0",
-    "sha256": "33030d629c3d4bab844f906345160022267abfebe4f4420f116c8ae33d5b55ec",
-    "size": 578651,
+    "sha256": "200e91410be2eb64a693c0fc8813f483ac9ceccd2b9fa0397007b0bb0f296242",
+    "size": 578936,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -61687,8 +61873,8 @@
   {
     "packageId": "dev.mini.testing",
     "version": "1.0.0",
-    "sha256": "82573183c1a6d9e1a6ad0ec45739b229c40f2cdbb9415c19210bb14dc8ea8a85",
-    "size": 259040,
+    "sha256": "2839e8c4fd6442abec4f741d470762abdd94f7d478cac9efc78343c08b9bb589",
+    "size": 259447,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.testing",
@@ -62196,14 +62382,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.4.0",
-    "sha256": "55c5928dd5f127926da1f0157e71154b5e2bd6064273f069faef18ba2d92bb5b",
-    "size": 263118,
+    "version": "0.5.0",
+    "sha256": "c8b626cc0982634cfc33fc111755a0532d34ec6e6cb39ec05a0095fb3dab06bd",
+    "size": 264877,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -65438,10 +65624,16 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Add something from a trip to your Schedule when you ask for it",
+          "reason": "Add something from a trip to your Schedule when you ask for it, and show what the trip costs from Shared costs",
           "actions": [
-            "schedule.event.create.v1"
+            "schedule.event.create.v1",
+            "sharedcosts.groups.list.v1",
+            "sharedcosts.costs.list.v1"
           ]
+        },
+        {
+          "id": "shell.views",
+          "reason": "Open Shared costs when you add what a trip costs"
         }
       ],
       "provides": [
@@ -65486,8 +65678,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.9.0",
-    "sha256": "95de8c1b4df6cb81423a6e3cd87e7edcea326942cec7402c5460bd6b5e5453c3",
-    "size": 217374,
+    "sha256": "c879323c011c7db9388f74cf46f77a0f009156e232603b0c5a1f0cd871d40029",
+    "size": 217725,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -65657,8 +65849,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.9.0",
-    "sha256": "5da9f072df97fe499feb402ca1a5015ba81bdef6fd0205a26e504ec10e06c948",
-    "size": 285103,
+    "sha256": "abe16dd243844d990deef73697682210bf3906e4eb91dc7610dce275ca216faf",
+    "size": 285417,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
