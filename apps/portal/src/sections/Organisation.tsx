@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Disclosure, Field, KV, Section, TextArea } from "@mini/kit";
 import * as api from "../portal";
 import { Note, Page, run, useBusy, PageHead } from "../kitx";
-import { can } from "../perms";
+import { ROLE_LABEL, can, type OrgRole } from "../perms";
 import { useSession } from "../session";
 import { AccessSettings } from "./AccessSettings";
 import { BotSharing } from "./BotSharing";
@@ -105,7 +105,7 @@ function ScopedOrganisation({ s }: { s: ReturnType<typeof useSession> }) {
 
         <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
           <Section title="About">
-            <KV keyWidth={100} rows={[["Name in links", <span class="mono" title="Short name used in links">{info?.slug ?? "—"}</span>], ["Created", info?.createdAt ? fmtDate(info.createdAt) : "—"], ["Portal", s.portalHost || "—"], ["Your role", s.role]]} />
+            <KV keyWidth={100} rows={[["Name in links", <span class="mono" title="Short name used in links">{info?.slug ?? "—"}</span>], ["Created", info?.createdAt ? fmtDate(info.createdAt) : "—"], ["Portal", s.portalHost || "—"], ["Your role", ROLE_LABEL[s.role as OrgRole] ?? s.role]]} />
           </Section>
         </div>
       </div>
