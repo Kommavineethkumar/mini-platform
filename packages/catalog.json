@@ -8560,14 +8560,14 @@
   },
   {
     "packageId": "dev.mini.belongings",
-    "version": "0.19.0",
-    "sha256": "3b849f86386f34a3f2065011d23e8b548b13826677c4b338734f318f155c3958",
-    "size": 355983,
+    "version": "0.21.0",
+    "sha256": "37fdd4ff86ff8b6da8613dfd080b33c1312245d422d8fb9a5d59d36bd4b5f351",
+    "size": 357712,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
       "name": "Belongings",
-      "version": "0.19.0",
+      "version": "0.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -11405,6 +11405,76 @@
           "handler": "worker"
         },
         {
+          "id": "belongings.linked.items.v1",
+          "title": "Name belongings for a link",
+          "description": "For links between items of different apps: what the person's things with these keys are called and where they are kept, or which things a few words find. Never a price or a serial number, and never what a team shares. Only Mini's own linking asks this. To find out more, use belongings.get.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "keys": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+              },
+              "query": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "In place of keys: words of the item's name."
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20,
+                "description": "With query: the most to answer. 8 when left out."
+              },
+              "unattended": {
+                "type": "boolean",
+                "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+              }
+            },
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "title",
+                    "kind"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "items"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "belongings.remind.v1",
           "title": "Morning reminder",
           "description": "Scheduled each morning by Belongings itself, when the person turned the reminder on: at most one notice a day about something to return, a warranty that ends, something due back, or something of a team that was booked or needs its regular care. Nobody else can call it.",
@@ -11835,6 +11905,10 @@
         },
         {
           "id": "dates.items",
+          "version": "1.0.0"
+        },
+        {
+          "id": "linked.items",
           "version": "1.0.0"
         }
       ],
@@ -30438,14 +30512,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.23.1",
-    "sha256": "e5cdbbb515b3ec419b5b80823eec4bfab1cc6d7c9d7a3395095f482db04d0402",
-    "size": 331316,
+    "version": "0.24.0",
+    "sha256": "0a87b1bafc67649d73040eddecba0720e66b5fa41d3a3ca86c66833b462b8642",
+    "size": 332254,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.23.1",
+      "version": "0.24.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -32476,6 +32550,76 @@
           "handler": "worker"
         },
         {
+          "id": "chores.linked.items.v1",
+          "title": "Name chores for a link",
+          "description": "For links between items of different apps: what the person's own chores with these keys are called and when they are due, or which chores a few words find. Never a shared chore of the team. Only Mini's own linking asks this. To find out more, use chores.last.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "keys": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+              },
+              "query": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "In place of keys: words of the item's name."
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20,
+                "description": "With query: the most to answer. 8 when left out."
+              },
+              "unattended": {
+                "type": "boolean",
+                "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+              }
+            },
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "title",
+                    "kind"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "items"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "chores.remind.v1",
           "title": "Send the morning reminder",
           "description": "Scheduled once a day while the person has the morning reminder on: tells them how many chores are due, also when it is their turn on a shared one, at most once a day. Only Chores itself can run it.",
@@ -33240,6 +33384,10 @@
       ],
       "provides": [
         {
+          "id": "linked.items",
+          "version": "1.0.0"
+        },
+        {
           "id": "dates.items",
           "version": "1.0.0"
         }
@@ -33269,14 +33417,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.27.1",
-    "sha256": "d5e5164d8ac73e4f14dd666b8e60b2d4be8208ba9df96e3a7638b386cded2589",
-    "size": 398340,
+    "version": "0.29.0",
+    "sha256": "7385f900e3c56918566b9701b5fb3196fd2f1ac65daf305c1fee05f34a6d6543",
+    "size": 399342,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.27.1",
+      "version": "0.29.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -33362,6 +33510,10 @@
           "id": "page.links",
           "version": "1.0.0",
           "features": []
+        },
+        {
+          "id": "linked.items",
+          "version": "1.0.0"
         }
       ],
       "intents": [
@@ -36813,6 +36965,76 @@
             },
             "required": [
               "dates"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "cookbook.linked.items.v1",
+          "title": "Name dishes for a link",
+          "description": "For links between items of different apps: what the person's own dishes with these keys are called, or which of them a few words find. Never one of the team's. Only Mini's own linking asks this. To find out more, use cookbook.dish.get.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "keys": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+              },
+              "query": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "In place of keys: words of the item's name."
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20,
+                "description": "With query: the most to answer. 8 when left out."
+              },
+              "unattended": {
+                "type": "boolean",
+                "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+              }
+            },
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "title",
+                    "kind"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "items"
             ]
           },
           "sideEffect": "none",
@@ -100789,14 +101011,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.24.0",
-    "sha256": "83053269b717ba96b22f7aa1d501744b0e1aab2e777ce34ae8703686612b16a4",
-    "size": 348916,
+    "version": "0.25.0",
+    "sha256": "1ddd07e6af943db8688157349381b860c016ea766f68298b6baa24d2aa57b024",
+    "size": 427153,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.24.0",
+      "version": "0.25.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -105009,6 +105231,76 @@
           "handler": "worker"
         },
         {
+          "id": "trips.linked.items.v1",
+          "title": "Name trips for a link",
+          "description": "For links between items of different apps: what the person's own trips with these keys are called and when they are, or which trips a few words find. Never a booking, a place or a note, and never a trip that a team shares. Only Mini's own linking asks this. To find out more, use trips.get.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "keys": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+              },
+              "query": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "In place of keys: words of the item's name."
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20,
+                "description": "With query: the most to answer. 8 when left out."
+              },
+              "unattended": {
+                "type": "boolean",
+                "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+              }
+            },
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "title",
+                    "kind"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "items"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "trips.remind.v1",
           "title": "Send the morning reminder",
           "description": "Scheduled once a day while the person has the morning reminder on: the day before a trip it says how much is not packed or done yet, on the days of a trip how much is planned, and what the person has to do before a trip the day before it is due, on that day and once the day after. Only Trips itself can run it.",
@@ -105833,6 +106125,10 @@
         }
       ],
       "provides": [
+        {
+          "id": "linked.items",
+          "version": "1.0.0"
+        },
         {
           "id": "dates.items",
           "version": "1.0.0"
