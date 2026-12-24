@@ -516,7 +516,7 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
   return (
     <span class="imp" ref={root}>
       <Button size={size} kind={kind} icon="upload" disabled={held} onClick={() => input.current?.click()}>{label}</Button>
-      <input ref={input} type="file" accept=".html,.htm,.json,.txt,text/html,application/json,text/plain" class="imp-file" tabIndex={-1} aria-hidden="true" onChange={onFile} />
+      <input ref={input} type="file" accept=".html,.htm,.json,.txt,.csv,text/html,application/json,text/plain" class="imp-file" tabIndex={-1} aria-hidden="true" onChange={onFile} />
       <span class={`imp-status${status.done && !busy ? " done" : ""}`} role="status" aria-live="polite">{busy ? "Reading the file…" : status.text}</span>
       {imported && !busy && <Button size="sm" kind="ghost" title="Remove the bookmarks and folders this import added" onClick={(e) => void undoImport(imported, e.currentTarget)}>Undo</Button>}
       {/* On the page's body, not in here: a header can be a containing block that would trap a fixed dialog. */}

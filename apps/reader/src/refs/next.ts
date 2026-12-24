@@ -124,7 +124,7 @@ export function readingList(refs: readonly Listed[], style: CiteStyle, from: { t
     if (size > NOTE_MAX) break;
     lines.push(line); kept.push(r);
   }
-  const works = style === "bibtex" ? kept.map((r) => r.parts).filter((p) => p.title && p.authors?.length) : [];
+  const works = style === "bibtex" ? kept.filter((r) => r.parts.title && (r.parts.authors?.length || r.sure)).map((r) => r.parts) : [];
   const text = [lines.join("\n"), works.length ? `\`\`\`bibtex\n${formatReferences(works, "bibtex").join("\n\n")}\n\`\`\`` : ""].filter(Boolean).join("\n\n");
   const title = `Reading list from ${oneLine(from.title) || "a PDF"}`.slice(0, 300);
   return {
