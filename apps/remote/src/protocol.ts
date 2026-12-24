@@ -17,6 +17,7 @@ export interface RemoteBootstrapMeta {
 import type { SayDigest } from "./sayland";
 import type { HandDigest } from "./remotehand";
 import type { RunCardDigest } from "./runcard";
+import type { PadDigest } from "./phonepad";
 
 // ------------------------------------------------------------------ Shell <-> Host Sync
 
@@ -303,6 +304,8 @@ export interface RemoteSnapshot {
    * there (title, pane or app, step titles and progress only). Taken out of `shell.statusItems` (as `RUNCARD_STATUS`).
    */
   runcard?: RunCardDigest | null;
+  /** The pad an app on the computer puts on the paired phone (`mini.phone`). Taken out of `shell.statusItems` (as `PHONEPAD_STATUS`). */
+  phonepad?: PadDigest | null;
 }
 
 // ------------------------------------------------------------------ Commands

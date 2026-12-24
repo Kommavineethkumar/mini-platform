@@ -43,6 +43,7 @@ import { versionsOf, versionsOn } from "../core/versions";
 import { type Asked, askAbout, askOn } from "../core/askabout";
 import { sizesOn } from "../core/sizes";
 import { Versions } from "./Versions";
+import { type AwayNote, type AwayWhat, awayNote, awayWhat } from "../core/awayNote";
 import { afterTurn } from "../core/afterTurn";
 import { type AppMark, faceOf, markOf } from "../core/appIcon";
 import { type AppPicture, MAX_MARKS, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
@@ -71,6 +72,7 @@ import { changeRequest, type HomeNote } from "../core/feedback";
 import { movedTo } from "../core/naming";
 import { canGoForwardTo, canGoTo, canRedo, canUndo, commit, goForwardTo, goTo, redo, undo, withApp } from "../core/app/history";
 import { failedWords } from "../core/app/failedWords";
+import { noAnswerWords } from "../core/app/noAnswer";
 import { withAnswer } from "../core/app/planread";
 import { BuildStage, EmptyStage, FailedStage, StageBusy, stepOf } from "./BuildProgress";
 import { ChangesSheet, KeysDialog } from "./WorkingSheets";
@@ -109,7 +111,9 @@ import {
 import { boardKitsOn, type KitShelf } from "../core/kitShelf";
 import type { KitTeam } from "../core/kitTeam";
 import type { TeamApp, TeamComment, TeamPage } from "../core/teamApps";
+import type { OwnVersion } from "./TeamAppView";
 import { beforePublish } from "../core/teamAnswers";
+import { baseOf, newSince, suggestTo, whatChanged, withSuggested } from "../core/teamSuggest";
 import { type TeamHost, useTeamApps } from "./useTeamApps";
 
 /** The Builder's tools, in the order of the side nav. */
@@ -299,6 +303,8 @@ export interface Host extends TeamHost {
    * asked of Canvas and Creative over `work.feedback` while the working screen is on screen. Absent outside Mini.
    */
   feedback?: FeedbackHost;
+  /** Tell Mini how a build is going when Builder is not on screen (core/awayNote.ts). Absent outside Mini. */
+  away?: { now(): boolean; tell(note: AwayNote): void };
   /** Ask Mini (`mini.request`): which apps are installed, before a hand-off opens one. Absent outside Mini. */
   request?: (method: string, path: string) => Promise<unknown>;
   /**
@@ -336,6 +342,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [running, setRunning] = useState<ThreadRun | undefined>(undefined);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [unsent, setUnsent] = useState<{ ask: string; message: string } | null>(null);
+  /** The new app whose first version the person stopped, so the empty stage says that and not that nothing was asked. */
+  const [stoppedFirst, setStoppedFirst] = useState<string | undefined>(undefined);
   // Plan first: the one question Builder asked in place of making the app. The next thing sent answers it.
   const [newChat, setNewChat] = useState<{ id: string; project?: string } | null>(null);
   const [planAsk, setPlanAsk] = useState<{ ask: string; question: string; project?: string } | null>(null);
@@ -795,7 +803,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const step = (dir: "undo" | "redo") => { switchSeq.current += 1; const d = history.current[dir](); currentDraft.current = d; edited.current = true; setDraft(d); };
   const tools = PANES.filter((p) => p !== "workshop" || hasWorkshop);
   const sideRef = useRef<HTMLElement>(null);
-  useEdgeCue(sideRef, pane);
+  useEdgeCue(sideRef, pane, !atStart && !working);
   // Another tool is another page: it opens at its top, not where the last one was scrolled to.
   useEffect(() => { const page = document.scrollingElement; if (page && pane) page.scrollTop = 0; }, [pane]);
 
@@ -895,6 +903,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const live = () => runCtl.current === ctl;
     setRunning({ ask });
     setUnsent(null);
+    setStoppedFirst(undefined);
     setPlanAsk(null);
     outcome.current = null;
     declined.current = false;
@@ -921,6 +930,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       }
       pushTogether();
     }
+    // The person may be elsewhere by now: Mini says that the app is ready, or that Builder waits for them (core/awayNote.ts).
+    const began = Date.now();
+    let asked = false;
+    const tellAway = (what: AwayWhat | null) => { const note = awayNote(what, host.away?.now() === true, Date.now() - began); if (note) host.away?.tell(note); };
     const beat = tgRun ? setInterval(() => keepTogether((k) => withBeat(k, tgRun.turn, Date.now())), BEAT_MS) : undefined;
     try {
       if (!live()) return;
@@ -957,6 +970,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         // The finished app is read once against the plan's "done when" list.
         review: true,
         onPlan: (plan) => { if (live()) setRunning((r) => r && { ...r, plan }); },
+        onQuiet: (quiet) => { if (live()) setRunning((r) => r && { ...r, quiet }); },
         // Steps made for each build (Labs): what the writing reply says of its own steps, as it streams. A session's turn always
         // asks for them, so the stage has the steps; Builder's own stage shows them only with that lab on.
         ...(stepsLab || tgRun ? { steps: (read) => {
@@ -995,6 +1009,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           answer.current = settle;
           if (tgRun) { tgRun.waiting = true; pushTogether(); }
           setRunning((r) => r && { ...r, approval: added, asks });
+          tellAway("asks");
         }),
         // Cross-app data: the other apps' read-only actions on this Mini, and the same Allow / Not now before an app that
         // reads from them is kept.
@@ -1012,6 +1027,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           answer.current = settle;
           if (tgRun) { tgRun.waiting = true; pushTogether(); }
           setRunning((r) => r && { ...r, uses: usesSentence(added) });
+          tellAway("asks");
         }),
         ...(modelStatus?.contextWindow ? { contextWindow: modelStatus.contextWindow } : {}),
       });
@@ -1019,6 +1035,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (result.question) {
         setPlanAsk({ ask, question: result.question, ...(base.projectId ? { project: base.projectId } : {}) });
         outcome.current = "unsent";
+        asked = true;
       } else if (result.committed) {
         // What was pointed at is done with: the pins come off and the places glow once the new version shows.
         const lit = pointedPaths(ask);
@@ -1067,7 +1084,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       outcome.current = "unsent";
       tgEnd = "failed";
       if (e instanceof engine.ModelAccessError) setModelStatus({ access: "denied", message: e.message });
-      else setUnsent({ ask, message: e instanceof Error ? e.message : String(e) });
+      else setUnsent({ ask, message: noAnswerWords(e) });
     } finally {
       clearInterval(beat);
       if (live()) {
@@ -1075,6 +1092,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         endTogether(tgRun, tgEnd);
         runCtl.current = null;
         setRunning(undefined);
+        tellAway(awayWhat({ outcome: outcome.current, asked, first: !base.app }));
         // Anything but a kept change (a stop, Not now, a failure, a question) leaves the app as it was: the places fade.
         if (watchLab && !watchKept && watchRef.current.length) {
           showWatch(watchRef.current, "stopped");
@@ -1193,6 +1211,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     runCtl.current = null;
     ctl?.abort();
     if (ctl) outcome.current = "stopped";
+    if (ctl && !currentDraft.current?.app) setStoppedFirst(currentDraft.current?.projectId);
     setRunning(undefined);
     // Build together: a stop of the session's turn, from Builder's own Stop or from the stage, tells the session.
     if (ctl && tg.current?.ctl === ctl) endTogether(tg.current, "stopped");
@@ -1411,11 +1430,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   };
   const teamUi = useTeamApps(host, working && draft.app ? draft.projectId : undefined, teamKey, setTeamKey, openTeamOwn);
   const { team } = teamUi;
-  const showToTeam = async (question: string) => {
+  const origin = team && !draft.visual ? suggestTo(draft, team.list()) : undefined;
+  const showToTeam = async (question: string, suggest: boolean, changed: string) => {
     const d = currentDraft.current;
     if (!team || !d?.app || !d.projectId) throw new Error("There is no app to show yet.");
-    const { header, html, head } = d.app;
-    await team.show({ projectId: d.projectId, name: header.name || d.name, about: header.description || d.description, number: head + 1, mark: markOf(d), question, page: { header, html } });
+    const { header, html, head } = d.app, of = suggest ? baseOf(d, teamUi.card) : undefined;
+    await team.show({ ...(of ? { of } : {}), projectId: d.projectId, name: header.name || d.name, about: header.description || d.description, number: head + 1, mark: markOf(d), question, ...(changed && !suggest ? { changed } : {}), page: { header, html } });
   };
   const copyTeamApp = async (from: TeamApp, page: TeamPage) => {
     if (runCtl.current) throw new Error("Builder is still making a change to your own app. Make the copy when that is done.");
@@ -1427,8 +1447,43 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setTeamKey(null);
     await openApp(fresh.projectId);
   };
+  const ownOf = async (key: string) => (await host.store.projects()).find((a) => team?.keyOf(a.id) === key);
+  /** The version that the person's own app is at, for one that a teammate suggests a version for; and that app with what the teammate
+   *  changed, where the person went on after the version that the teammate started from. */
+  const ownVersion = async (key: string, theirs?: { since: string; page: TeamPage }): Promise<OwnVersion | null> => {
+    const mine = await ownOf(key);
+    if (!mine) return null;
+    const open = currentDraft.current, d = open?.projectId === mine.id ? open : await host.store.project(mine.id);
+    const version = d.app?.turns[d.app.head]?.sha;
+    if (!version || !d.app) return null;
+    const now = { version, page: { header: d.app.header, html: d.app.html } };
+    return theirs && version !== theirs.since ? { ...now, both: (await import("../core/teamMerge")).together(d.app, theirs.since, theirs.page) } : now;
+  };
+  const takeSuggested = async (from: TeamApp, page: TeamPage, both: boolean) => {
+    if (runCtl.current) throw new Error("Builder is still making a change to your app. Use this version when that is done.");
+    const mine = from.of && await ownOf(from.of.app);
+    if (!team || !mine) throw new Error("This app isn't on this device. Open Builder where you make it.");
+    if (currentDraft.current?.projectId !== mine.id || !working) await openApp(mine.id);
+    const base = currentDraft.current;
+    if (base?.projectId !== mine.id || !base.app) throw new Error("Builder couldn't open your app. Try again in a moment.");
+    // Put together again from the app as it is now, which may have gone on in another window.
+    const put = both && from.of ? (await import("../core/teamMerge")).together(base.app, from.of.version, page) : { page };
+    if (typeof put === "string") throw new Error("Your app was changed just now. Open the suggested version again.");
+    const next = await withSuggested(base, from, put.page, both);
+    if (currentDraft.current !== base || runCtl.current) throw new Error("Your app was changed just now. Try again.");
+    setProblem(undefined);
+    update(next);
+    setTeamKey(null);
+    // The app has it, whether or not its maker's thanks arrives.
+    void team.setUsed(from, (next.app?.head ?? 0) + 1, both).catch(() => {});
+  };
+  // From a suggested version the way back is the app it is for, unless that is the person's own.
+  const teamFrom = teamKey ? team?.list().find((a) => a.key === teamKey)?.of?.app : undefined;
+  const teamParent = teamFrom ? team?.list().find((a) => a.key === teamFrom && !a.mine) : undefined;
   const teamOpen = teamDialog !== null && teamDialog === draft.projectId && working && !teamKey;
-  useEffect(() => { if (teamOpen && teamUi.card) teamUi.read(teamUi.card.key); }, [teamOpen, teamUi.card?.key, teamUi.comments.length, teamUi.answers.at(-1)?.at]);
+  useEffect(() => { if (teamOpen && teamUi.card) teamUi.read(teamUi.card.key); }, [teamOpen, teamUi.card?.key, teamUi.comments.length, teamUi.answers.at(-1)?.at, teamUi.suggested[0]?.at, teamUi.card?.used?.at]);
+  // A teammate's app is seen while it is on screen, with whatever is said there meanwhile.
+  useEffect(() => { if (teamKey && team) teamUi.read(teamKey); });
   const teamShelfMod = useLazy(loadTeamShelf, atStart && Boolean(team?.list().length));
   const teamViewMod = useLazy(loadTeamView, teamKey !== null);
   const teamDialogMod = useLazy(loadTeamDialog, teamOpen);
@@ -1842,6 +1897,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [views, setViews] = useState<Views>(NO_VIEWS);
   const [openView, setOpenView] = useState<{ key: number; name: string } | undefined>(undefined);
   const [mapOn, setMapOn] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(false);
   useEffect(() => { setViews(NO_VIEWS); setOpenView(undefined); setMapOn(false); }, [draft.projectId, atStart]);
   useEffect(() => { if (views.names.length < 2) setMapOn(false); }, [views.names.length]);
   const manyScreens = noCode && working && !atStart && Boolean(draft.app) && views.names.length > 1;
@@ -1850,7 +1906,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // The map takes the list's place while it is on: both show the same screens.
   const screensShown = docked && !mapOn && manyScreens;
   // Pictures are of the app with sample data in it, so a screen looks like itself before anything has been kept.
-  const wantPictures = manyScreens && (appFirst || mapOn);
+  // Publish and About this app show them too, also of an app with one screen.
+  const wantPictures = noCode && working && !atStart && Boolean(draft.app) && (appFirst || mapOn || aboutOpen || publishOpen);
   const pictures0 = useScreenPictures(wantPictures ? appHtml : undefined, theme, sample, sample !== undefined || sampleFailed === appHtml);
   const planned = useMemo(() => (mapOn && draft.app ? screensOf(draft.app) : []), [mapOn, appHtml]);
   const links = useMemo(() => (mapOn && appHtml ? screenLinks(views.names, appHtml) : []), [mapOn, appHtml, views.names.join("\n")]);
@@ -1867,7 +1924,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     return (
       <div ref={screenRef} class={`bd bd-working${embedded ? " embedded" : ""}`}>
         {teamViewMod && team
-          ? <teamViewMod.TeamAppView key={teamKey} team={team} appKey={teamKey} theme={theme} back={atStart ? "Apps" : "Back"} onBack={() => setTeamKey(null)} onCopy={copyTeamApp} />
+          ? <teamViewMod.TeamAppView key={teamKey} team={team} appKey={teamKey} theme={theme} back={teamParent?.name ?? (atStart ? "Apps" : "Back")} onBack={() => setTeamKey(teamParent?.key ?? null)} onCopy={copyTeamApp} onOpen={setTeamKey} own={ownVersion} onUse={takeSuggested} />
           : <Loading what="Getting your team's apps…" />}
       </div>
     );
@@ -1910,7 +1967,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onOpenPermissions={openLibrary}
           apps={apps} marks={marks} inMini={inMini} {...(host.openView ? { onOpenInMini: (id: string) => { const app = appIds[id]; if (app) host.openView?.({ app, view: "main" }); } } : {})} notice={appsNotice} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { if (runCtl.current && host.another) host.another({ project: id }); else void openApp(id); }}
           onNameApp={(id) => { void naming.open(id); }} onDuplicateApp={(id) => { void duplicateApp(id); }} onDeleteApp={(id) => { void deleteApp(id); }}
-          {...(teamShelfMod && team ? { team: <teamShelfMod.TeamShelf team={team.name} apps={team.list()} said={(key) => ({ all: team.comments(key).length, fresh: teamUi.fresh(key), good: team.answers(key).filter((x) => x.good && x.version === team.list().find((y) => y.key === key)?.version).length })} onOpen={(a) => { if (a.mine) void openTeamOwn((id) => team.keyOf(id) === a.key).then((here) => { if (!here) setTeamKey(a.key); }); else setTeamKey(a.key); }} /> } : {})}
+          {...(teamShelfMod && team ? { team: <teamShelfMod.TeamShelf team={team.name} apps={team.list().filter((a) => !a.of || !team.list().some((b) => b.key === a.of?.app))} said={(key) => ({ versions: team.suggested(key).filter((x) => !x.used).length, all: team.comments(key).length, fresh: teamUi.fresh(key), since: teamUi.since(key), good: team.answers(key).filter((x) => x.good && x.version === team.list().find((y) => y.key === key)?.version).length })} onOpen={(a) => { if (a.mine) void openTeamOwn((id) => team.keyOf(id) === a.key).then((here) => { if (!here) setTeamKey(a.key); }); else setTeamKey(a.key); }} /> } : {})}
           {...(storageNote ? { trouble: storageNote } : {})} prefs={startPrefs} onPrefs={changeStartPrefs} onTemplate={openTemplates} />
         {/* Arrive where you were sent (Labs, Trail; ui/trailArrive.ts): the prompt settles into Start's box, saying where it came from. */}
         <TrailArrive arrival={!arrival || arrival.from === "agent" ? null : promptArrived({ ...arrival, from: arrival.from }, trailLab)} target={promptBox} />
@@ -1949,10 +2006,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         <Header name={activeTitle} {...(appFirst && draft.app ? { middle: setModeSlot } : {})} {...(versionNow > 0 ? { version: `Version ${versionNow}` } : {})} {...(live ? { live } : {})} {...(draft.app || draft.icon ? { face: faceOf(draft) } : {})} onName={() => { void naming.open(); }}
           canUndo={turnUndoable} canRedo={turnRedoable}
           onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
-          scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop && Boolean(host.inProject), send: Boolean(draft.app && view), app: Boolean(draft.app) && !draft.visual, ...(team && draft.app && draft.projectId ? { team: teamUi.card ? "shown" as const : "show" as const } : {}), empty: !draft.app && !draft.visual }}
+          scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop && Boolean(host.inProject), send: Boolean(draft.app && view), app: Boolean(draft.app) && !draft.visual, ...(team && draft.app && draft.projectId ? { team: teamUi.card ? "shown" as const : "show" as const, ...(origin ? { suggestTo: origin.by } : {}) } : {}), empty: !draft.app && !draft.visual }}
           onOpen={openMore} onSend={(to) => { void sendApp(to); }}
           {...(host.share ? { share: <ShareButton draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }} share={host.share} onFix={send} onAsk={askInBox} /> } : {})}
-          publish={<PublishMenu draft={draft} {...(teamWord ? { team: teamWord } : {})} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }}
+          publish={<PublishMenu draft={draft} {...(teamWord ? { team: teamWord } : {})} {...(noCode && draft.app ? { pictures: pictures0, at: views.at, onShow: setPublishOpen } : {})} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }}
             install={host.install} installed={host.installed} onFix={send} onAsk={askInBox} onPutBack={putBackVersion}
             onOut={(version, to) => { void keepOut(draft.id, version, to); }} onName={() => { void naming.open(); }}
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
@@ -1993,6 +2050,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           <div class="bd-work-side">
             <Segmented<WorkSide> label="Show" value={side} onChange={setSide}
               items={[{ value: "app", label: "App" }, { value: "chat", label: needsAnswer ? "Chat, answer needed" : "Chat" }]} />
+            {/* The ways to work with the app and how it is shown, on the same row (as the header and the row under it have them in a wider window). */}
+            {noCode && draft.app && <><span class="bd-side-tools" ref={setModeSlot} /><span class="grow" /><span class="bd-side-tools" ref={setToolsSlot} /></>}
           </div>
         )}
         <div ref={partRef} class="bd-work">
@@ -2059,7 +2118,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                       phase: watched.phase,
                       onLeave: (id: string) => { if (running) showWatch(toggleLeft(watchRef.current, id), "running"); },
                     } } : {})}
-                    {...(appFirst ? { slots: { mode: modeSlot, tools: toolsSlot } } : {})}
+                    {...(noCode ? { slots: { mode: modeSlot, tools: toolsSlot, ...(narrow ? { narrow } : {}) } } : {})}
                     {...(noCode ? { views: { onViews: setViews, ...(openView ? { open: openView } : {}) } } : {})}
                     {...(noCode && views.names.length > 1 ? { map: { on: mapOn, onToggle: setMapOn, node: (
                       <ScreenMap screens={views.names.map((name) => ({ name, about: aboutScreen(name, planned) }))} at={views.at} pictures={pictures0} links={links} keeps={keeps}
@@ -2069,14 +2128,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                     {...(sketchBeside ? { beside: sketchBeside } : {})}
                     {...(pointLab ? { point: { on: pointing, onToggle: setPointing, pins, glow, onPointed: (p: Pointed, add: boolean) => { markActed(); setPins((now) => pinNext(now, p, add)); } } } : {})}
                     // The docked box says how far a change is, so the app under it need not move down for a second line.
-                    busy={running && !running.approval && !running.uses && (!docked || watchLab || stepsLab) ? <StageBusy step={running.step} watching={watchLab && watched.claims.length > 0} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} /> : undefined} />
+                    busy={running && !running.approval && !running.uses && (!docked || watchLab || stepsLab) ? <StageBusy step={running.step} quiet={narrow && running.quiet === true} watching={watchLab && watched.claims.length > 0} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} /> : undefined} />
                 : <div class="bd-build" role="status" aria-label="Loading your app"><Skeleton height={32} /><Skeleton height={240} /></div>)
               : running
-                ? <BuildStage step={running.step} detail={running.progress} plan={running.plan} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} />
+                ? <BuildStage step={running.step} quiet={narrow && running.quiet === true} detail={running.progress} plan={running.plan} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} />
                 : unsent
                   ? <FailedStage message={unsent.message} retry={() => send(unsent.ask)}
                       edit={() => fillBox(splitPointed(unsent.ask).said)} />
-                  : <EmptyStage asked={Boolean(planAsk)} docked={docked} />}
+                  : <EmptyStage asked={Boolean(planAsk)} stopped={stoppedFirst !== undefined && stoppedFirst === draft.projectId} docked={docked} />}
           </div>
           {/* App first: the row under the app. The box to ask is in the middle of it (Thread, docked). */}
           {appFirst && versions > 0 && (
@@ -2109,14 +2168,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         )}
         {teamOpen && teamDialogMod && team && (
           <teamDialogMod.TeamDialog key={teamDialog} name={activeTitle} team={team.name} number={versionNow} {...(teamUi.card ? { shown: teamUi.card } : {})}
-            behind={Boolean(teamUi.card && draft.app?.turns[draft.app.head]?.sha !== teamUi.card.version)} comments={teamUi.comments} answers={teamUi.answers} canWrite={team.canWrite()} busy={Boolean(running)}
+            behind={Boolean(teamUi.card && draft.app?.turns[draft.app.head]?.sha !== teamUi.card.version)} {...(teamUi.card ? { since: newSince(draft.app, teamUi.card.number) } : {})} comments={teamUi.comments} answers={teamUi.answers} suggested={teamUi.suggested} {...(origin ? { origin: { app: origin, note: whatChanged(draft.app) } } : {})} onTry={(a) => { setTeamDialog(null); if (a.key !== teamUi.card?.key) setTeamKey(a.key); }} canWrite={team.canWrite()} busy={Boolean(running)}
             onShow={showToTeam} onStop={() => (teamUi.card ? team.takeBack(teamUi.card.key) : Promise.resolve())}
             onChange={(c: TeamComment) => { setTeamDialog(null); askInBox(c.part ? `On “${c.part.label}”: ${c.text}` : c.text); }}
-            onDone={(c, done) => team.setDone(c.id, done)} onClose={() => setTeamDialog(null)} />
+            onDone={(c, done) => team.setDone(c.id, done)} onReply={(c, text) => (teamUi.card ? team.reply(teamUi.card, c, text) : Promise.resolve())} onClose={() => setTeamDialog(null)} />
         )}
         {keysOpen && <KeysDialog onClose={() => setKeysOpen(false)} />}
         {aboutOpen && draft.app && (
-          <AppDetails name={activeTitle} face={faceOf(draft)} onName={() => { void naming.open(); }} version={`Version ${versionNow}`} description={draft.app.header.description || draft.description} app={draft.app} check={smokeOnce}
+          <AppDetails name={activeTitle} face={faceOf(draft)} onName={() => { void naming.open(); }} version={`Version ${versionNow}`} description={draft.app.header.description || draft.description} app={draft.app} check={smokeOnce} {...(noCode ? { pictures: pictures0, onScreen: showScreen } : {})}
             onAsk={(ask) => { setSide("chat"); fillBox(ask); }}
             // A copy to give away is a version like one that is shared: its own number, and kept, so a later one is an update to it.
             onDownload={() => {
@@ -2156,7 +2215,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             aria-label={p === "problems" && problems > 0 ? `Problems, ${problems} open` : undefined}
           />
         ))}
-        <div class="bd-me" title={`${draft.id} ${draft.version}`}><span>Draft<small class="num">Version {draft.version}</small></span></div>
+        <div class="bd-me" title={`${draft.id}, package ${draft.version}`}><span>Draft<small class="num">Version {draft.app ? draft.app.head + 1 : draft.version}</small></span></div>
       </nav>
       <div class="bd-main">
         <header class="bd-head">
@@ -2274,7 +2333,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                   </div>
                   <div class="bd-col">
                     <div class="panel">
-                      <div class="ph"><h2 class="cap-t">Preview</h2><span class="grow" /><span class="muted small bd-ver">{draft.version} · draft</span></div>
+                      <div class="ph"><h2 class="cap-t">Preview</h2><span class="grow" /><span class="muted small bd-ver">{draft.app ? `Version ${draft.app.head + 1}` : draft.version} · draft</span></div>
                       {previewMod
                         ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active saves={saves} onSaveReload={setSaveReload} />
                         : <Loading what="Loading preview…" />}

@@ -24,7 +24,7 @@ const PLAIN: Record<string, { title: string; sentence: string }> = {
   "host.process": { title: "Run a program", sentence: "Run a program on this computer and read what it prints." },
   "net.fetch": { title: "Get things from the web", sentence: "Open a web address and read what comes back." },
   model: { title: "Ask an AI model", sentence: "Ask one of the AI models you set up. Your keys stay in Mini." },
-  condense: { title: "Shorten text", sentence: "Make a long piece of text shorter, using one of your AI models." },
+  condense: { title: "Shorten or translate text", sentence: "Shorten a long text, or put it into another language, using one of your AI models." },
   notify: { title: "Show you a message", sentence: "Show a short message in Mini. Nothing leaves this computer." },
   "activity.read": { title: "Read the activity log", sentence: "See what was done in Mini, by whom, and how it went." },
   schedule: { title: "Set reminders", sentence: "Set a reminder for later, and list or remove reminders." },

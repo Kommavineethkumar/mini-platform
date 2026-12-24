@@ -32,6 +32,7 @@ describe("toolbarState", () => {
     expect(s.security).toBe("secure");
     expect(s.web).toBe(true);
     expect(toolbarState({ ...base, url: "http://example.com" }).security).toBe("insecure");
+    expect(toolbarState({ ...base, url: "http://example.com", noConnection: true }).security).toBe("none");
   });
   it("hands over the page title for the muted part of the field, capped, and never on a blank tab or when it only repeats the field", () => {
     expect(toolbarState(base).title).toBe("PR 18");
@@ -108,6 +109,8 @@ describe("toolbarMenu, Lasso a region (BRW-22)", () => {
     expect(toolbarMenu(base).some((m) => m.id === "menu:lassoRegion")).toBe(false);
     expect(toolbarMenu({ ...base, markPage: true }).find((m) => m.id === "menu:markPage")).toMatchObject({ label: "Take a picture of this page…" });
     expect(toolbarMenu(base).some((m) => m.id === "menu:markPage")).toBe(false);
+    expect(toolbarMenu({ ...base, makeGuide: true }).find((m) => m.id === "menu:makeGuide")).toMatchObject({ label: "Make a how-to guide…" });
+    expect(toolbarMenu(base).some((m) => m.id === "menu:makeGuide")).toBe(false);
     expect(toolbarMenu({ ...base, lassoRegion: true, web: false }).some((m) => m.id === "menu:lassoRegion")).toBe(false);
   });
 });
@@ -227,11 +230,24 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, designPick: true, web: false })).not.toContain("menu:designPick");
     expect(ids({ ...base, designPick: true, standalone: true })).not.toContain("menu:designPick");
   });
+  it("offers page checks only with their Labs switch on, and recording only on a page of the person's own", () => {
+    expect(ids(base).filter((id) => /check/i.test(id))).toEqual([]);
+    expect(ids({ ...base, pageChecks: "record" })).toEqual(expect.arrayContaining(["menu:pageChecks", "menu:recordCheck"]));
+    expect(ids({ ...base, web: false, pageChecks: "list" }).filter((id) => /check/i.test(id))).toEqual(["menu:pageChecks"]);
+    expect(ids({ ...base, standalone: true, pageChecks: "record" }).filter((id) => /check/i.test(id))).toEqual([]);
+  });
+
   it("offers a practice copy only with its Labs switch on, on a web page, in the main window", () => {
     expect(ids(base)).not.toContain("menu:practice");
     expect(toolbarMenu({ ...base, practice: true }).find((m) => m.id === "menu:practice")).toEqual({ id: "menu:practice", label: "Practice copy of this page…", icon: "wand" });
     expect(ids({ ...base, practice: true, web: false })).not.toContain("menu:practice");
     expect(ids({ ...base, practice: true, standalone: true })).not.toContain("menu:practice");
+  });
+  it("offers Translate page only with its Labs switch on, on a web page, beside Find", () => {
+    expect(ids(base)).not.toContain("menu:translate");
+    expect(ids({ ...base, translate: true, web: false })).not.toContain("menu:translate");
+    const on = ids({ ...base, translate: true });
+    expect(on.indexOf("menu:translate")).toBe(on.indexOf("menu:find") + 1);
   });
   it("Reopen is disabled with nothing closed; snoozed tabs list with their wake time; private tabs offer a close-all", () => {
     expect(toolbarMenu({ ...base, closedCount: 0 }).find((m) => m.id === "menu:reopen")?.disabled).toBe(true);
@@ -253,7 +269,7 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, agentStorage: undefined })).not.toContain("menu:agentStorage");
   });
   it("stays inside what the shell accepts, with every optional entry on", () => {
-    const full = toolbarMenu({ ...base, designPick: true, practice: true, lassoRegion: true, tables: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
+    const full = toolbarMenu({ ...base, designPick: true, practice: true, pageChecks: "record", lassoRegion: true, markPage: true, makeGuide: true, liveCard: true, tables: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
     expect(full.length).toBeLessThanOrEqual(TOOLBAR_LIMITS.menu);
     expect(full.some((x) => x.id === "menu:agentStorage")).toBe(true);
   });

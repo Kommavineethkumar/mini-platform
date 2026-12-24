@@ -1,5 +1,6 @@
 // Pick several files (Labs): one job over many items, done one at a time through Files' own actions, and its one Undo.
 // Pure but for the functions it is handed, so what it says can be checked.
+import { roughly } from "../sendready/plan";
 import { parentPath } from "../policy";
 
 export type JobKind = "move" | "copy" | "rename" | "trash";
@@ -11,7 +12,10 @@ export interface Done { from: string; to: string; trashId?: string; skipped?: nu
 export interface Failed { path: string; why: string }
 export interface JobResult { kind: JobKind; total: number; done: Done[]; failed: Failed[]; stopped: boolean; folder?: string; undo?: boolean;
   /** A move into several folders (tidy/): the ones made for it, which an Undo takes away again when they are empty. */ made?: string[];
-  /** Of an Undo: how many of those went to Trash, and how many stay because something is in them. */ cleared?: number; kept?: number }
+  /** A job that says how it ended in its own words (zip/): the line, and what heads the list of what did not work. */ said?: string; missed?: string;
+  /** `folder` is the one file it made, not a folder. */ file?: true;
+  /** Of an Undo: how many of those went to Trash, and how many stay because something is in them. */ cleared?: number; kept?: number;
+  /** Copies made ready to send (sendready/): what they weighed, what they weigh now, and the folder or file to show. */ ready?: { before: number; after: number; show: string } }
 
 export interface JobSteps {
   move(path: string, to: string): Promise<{ from?: string; path?: string; trackingIncomplete?: true }>;
@@ -24,7 +28,8 @@ export interface JobSteps {
 export interface JobWatch {
   /** False once the job should end before the next item: the person stopped it, or the view it belongs to is gone. */
   go(): boolean;
-  progress(finished: number): void;
+  /** `share`: how far it is, from 0 to 1, when that is not `finished` of the total; `total`: a total found out on the way. */
+  progress(finished: number, share?: number, total?: number): void;
   /** Said right after each item that changed place, so the view can follow it. `to` is null when it went to Trash. */
   moved(from: string, to: string | null): void;
   /** Words for why an item must be left alone right now (unsaved edits begun while the job ran), or nothing. */
@@ -113,17 +118,20 @@ export const countItems = (n: number) => `${n} ${n === 1 ? "item" : "items"}`;
 const place = (folder: string | undefined) => folder ? `“${leaf(folder)}”` : "the workspace folder";
 
 /** What the job is doing now: "Moving 3 of 12". */
-export function progressWords(kind: JobKind, undo: boolean, finished: number, total: number): string {
-  const verb = undo ? "Putting back" : kind === "move" ? "Moving" : kind === "copy" ? "Copying" : kind === "rename" ? "Renaming" : "Moving to Trash";
+export function progressWords(kind: JobKind, undo: boolean, finished: number, total: number, doing?: string): string {
+  const verb = doing ?? (undo ? "Putting back" : kind === "move" ? "Moving" : kind === "copy" ? "Copying" : kind === "rename" ? "Renaming" : "Moving to Trash");
+  if (!total) return verb;
   return `${verb} ${Math.min(finished + 1, total)} of ${total}`;
 }
 
 /** The one line a finished job ends with, honest about what worked and what did not. */
 export function resultWords(job: JobResult): string {
+  if (job.said) return job.said;
   const did = job.done.length, all = did === job.total, some = all ? countItems(did) : `${did} of ${countItems(job.total)}`;
   const said: string[] = [];
   if (job.undo) said.push(did ? job.kind === "copy" ? `Moved ${all ? did === 1 ? "the copy" : `the ${did} copies` : `${did} of ${job.total} copies`} to Trash.` : `Put back ${some}.` : "Nothing was put back.");
   else if (!did) said.push(job.kind === "copy" ? "Nothing was copied." : job.kind === "rename" ? "Nothing was renamed." : "Nothing was moved.");
+  else if (job.ready) said.push(`Made ${did === 1 ? all ? "a copy" : "1 copy" : `${did} copies`}${did === 1 && all ? `, “${leaf(job.done[0]?.to ?? "")}”` : ` in “${leaf(job.ready.show)}”`}.`);
   else if (job.made) { const n = new Set(job.done.map((d) => parentPath(d.to))).size; said.push(`Moved ${some} into ${n} ${n === 1 ? "folder" : "folders"}.`); }
   else if (job.kind === "move") said.push(`Moved ${some} to ${place(job.folder)}.`);
   else if (job.kind === "copy") said.push(`Copied ${some} to ${place(job.folder)}.`);
@@ -131,8 +139,9 @@ export function resultWords(job: JobResult): string {
   else said.push(`Moved ${some} to Trash.`);
   if (job.cleared) said.push(job.cleared === 1 ? "The folder made for them went to Trash." : `The ${job.cleared} folders made for them went to Trash.`);
   if (job.kept) said.push(job.kept === 1 ? "1 folder stays, because it is not empty." : `${job.kept} folders stay, because they are not empty.`);
+  if (job.ready && did) said.push(`${roughly(job.ready.before)} became ${roughly(job.ready.after)}.`);
   if (job.stopped) said.push(did ? "Stopped before the rest." : "Stopped before the first item.");
-  const renamed = job.undo ? job.done.filter((d) => d.to && leaf(d.to) !== leaf(d.from) && job.kind !== "copy").length
+  const renamed = job.ready ? 0 : job.undo ? job.done.filter((d) => d.to && leaf(d.to) !== leaf(d.from) && job.kind !== "copy").length
     : job.kind === "move" ? job.done.filter((d) => leaf(d.to) !== leaf(d.from)).length : job.kind === "copy" ? job.done.filter((d) => leaf(d.to) !== leaf(d.from)).length : 0;
   if (renamed) said.push(`${renamed === 1 ? "1 has a number in its name, because the name was" : `${renamed} have a number in their names, because the names were`} taken.`);
   const skipped = job.done.reduce((n, d) => n + (d.skipped ?? 0), 0);
@@ -143,6 +152,7 @@ export function resultWords(job: JobResult): string {
 
 /** Heads the list of what did not work: "2 were not moved". */
 export function failedWords(job: JobResult): string {
+  if (job.missed) return job.missed;
   const n = job.failed.length, was = n === 1 ? "was" : "were";
   if (job.undo) return `${n} ${n === 1 ? "stays as it is" : "stay as they are"}`;
   return `${n} ${was} not ${job.kind === "copy" ? "copied" : job.kind === "rename" ? "renamed" : "moved"}`;
