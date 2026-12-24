@@ -66,11 +66,11 @@ const COUNTED = "counted";
 type Counted = Record<string, Record<string, number>>;
 export interface Found { id: string; day: number; n: number }
 
-/** Those that are more than what was counted before, and from now on counted. Days before `from`, and habits not in `found`, are let go. */
-export async function claim(ctx: WorkerCtx, found: readonly Found[], from: number): Promise<Found[]> {
+/** Those that are more than what was counted before, and from now on counted. Days before `from`, and habits not in `ids`, are let go. */
+export async function claim(ctx: WorkerCtx, ids: readonly string[], found: readonly Found[], from: number): Promise<Found[]> {
   return change(ctx, COUNTED, (stored) => {
     const was = (stored as { habits?: Counted } | undefined)?.habits ?? {}, habits: Counted = {};
-    for (const { id } of found) habits[id] ??= Object.fromEntries(Object.entries(was[id] ?? {}).filter(([d]) => d >= dateText(from)));
+    for (const id of ids) habits[id] = Object.fromEntries(Object.entries(was[id] ?? {}).filter(([d]) => d >= dateText(from)));
     const more = found.filter(({ id, day, n }) => n > (Number(habits[id]?.[dateText(day)]) || 0));
     for (const { id, day, n } of more) (habits[id] as Record<string, number>)[dateText(day)] = n;
     return { store: more.length ? { v: 1, habits } : stored, answer: more };
