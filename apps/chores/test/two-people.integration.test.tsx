@@ -17,7 +17,7 @@ async function openChores(mini: Mini) {
   render(h(App, {}), root);
   const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim().startsWith(name) && !b.disabled);
   const press = async (name: string) => { (await until(`the button ${name}`, () => button(name))).click(); };
-  await press("Shared");
+  await press("Studio");
   return { root, button, press, says: (words: string) => until(words, () => root.textContent?.includes(words)), close: () => { render(null, root); root.remove(); } };
 }
 
