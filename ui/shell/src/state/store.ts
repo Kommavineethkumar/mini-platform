@@ -66,6 +66,7 @@ import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
 import { parseOpenContext } from "./bridgeMsg";
 import { PREVIEW } from "./packPreview";
 import { startSwitchTimer } from "./switchTiming";
+import { setAppLookup } from "./askWords";
 
 // ------------------------------------------------------------------ small persistence helpers
 const ls = {
@@ -298,6 +299,15 @@ export const resolvedTheme = computed<"light" | "dark">(() => (themePref.value =
 export const desktopAppearance = computed<ThemePref>(() =>
   themePref.value === "system" && (window as Window & { __MINI__?: { platform?: string } }).__MINI__?.platform === "linux" ? "system" : resolvedTheme.value);
 
+// A window kept ready beside the main one (the menu bar panel, the floating command bar) hears a new choice too: it read the theme
+// once, as it loaded, and stayed light over a dark Mini.
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("storage", (e: StorageEvent) => {
+    if (e.key !== "mini.theme" || !e.newValue) return;
+    try { const t: unknown = JSON.parse(e.newValue); if (t === "light" || t === "dark" || t === "system") themePref.value = t; } catch { /* not ours */ }
+  });
+}
+
 export function setTheme(pref: ThemePref) {
   crossfade(() => { themePref.value = pref; }); // light to dark is a fade of the whole window, not a flash (state/crossfade.ts)
   ls.set("mini.theme", pref);
@@ -386,6 +396,7 @@ function themeFromSettings(s: Record<string, unknown> | null | undefined): Theme
 
 // ------------------------------------------------------------------ derived
 export const appById = computed(() => new Map(apps.value.map((a) => [a.id, a])));
+setAppLookup((id) => appById.value.get(id));
 const APP_ORDER = ["browser", "agent", "terminal", "editor", "voice", "notes", "portal"];
 export const launchable = computed(() =>
   apps.value
@@ -2275,10 +2286,13 @@ export function handleEvent(ev: MiniEvent) {
       // the main window. A view in another workspace is always the main window's.
       if (context ? isRuntimeWindow : !isPrimary(isRuntimeWindow ? selfWindowId() : "main")) break;
       if (!isRuntimeWindow && windowsMeta().mainVisible === false) showMainWindow(); // a hidden main shows itself first
+      const wanted = s(ev.viewId) ?? s(ev.view), views = appById.value.get(appId)?.manifest.views;
+      // The host names the view's own default where nobody asked for a place, so a full page here is no wish to give up a split.
+      const own = s(ev.slot) === "full-page" && (wanted ? views?.find((v) => v.id === wanted) : views?.[0])?.default === "full-page";
       const req: OpenRequest = {
         appId,
-        viewId: s(ev.viewId) ?? s(ev.view),
-        slot: s(ev.slot) as Slot | undefined,
+        viewId: wanted,
+        slot: own ? undefined : s(ev.slot) as Slot | undefined,
         ...(s(ev.instance) ? { instance: s(ev.instance) } : {}),
         ...(ev.newInstance === true ? { newInstance: true } : {}),
         params: ev.params ?? undefined,

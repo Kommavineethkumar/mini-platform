@@ -6,8 +6,10 @@
 //   Runs      `agent.runs.list.v1`, the same latest 20 that Today reads: runs whose status is done and that ended today.
 //   Board     `teamboard.tasks.list.v1`: tasks carry when they last changed, not when they were completed, so the finished line
 //             says "in Done, changed today" and nothing stronger. In a team workspace only tasks assigned to the person are asked for.
-//   Schedule  `schedule.events.list.v1` for tomorrow. An event only the person can see comes back without its title; Schedule's
-//             own widget (which the Dashboard may show) names it when it is among its rows.
+//             What can be done about them from the card is in closeDay.ts.
+//   Schedule  `schedule.day.v1` for tomorrow, with titles unless the person turned them off in Schedule's settings. A Schedule
+//             without it is asked for `schedule.events.list.v1`: an event only the person can see then comes back without its title,
+//             and Schedule's own widget (which the Dashboard may show) names it when it is among its rows.
 // In an organisation's workspace the host lists no widget of Focus, an app for the person alone, so its blocks are left out there too.
 // An app that is not installed is left out. One that could not be read is named in one quiet line, never shown as "nothing".
 import type { RequestsResult } from "../client";
@@ -21,7 +23,7 @@ const SCHEDULE = "dev.mini.schedule";
 /** How many runs and tasks are asked for: at the limit the count is only a lower bound, and the words say so. */
 export const RUNS_ASKED = 20;
 export const TASKS_ASKED = 500;
-const TASK_LINES = 3;
+export const TASK_LINES = 3;
 
 export interface WrapSource {
   installed: boolean;
@@ -38,7 +40,7 @@ export interface WrapInput {
   focus: WrapSource;
   board: WrapSource;
   schedule: WrapSource;
-  /** Schedule's "Up next" widget, read only when tomorrow's first event has no title of its own. */
+  /** Schedule's "Up next" widget, read only when a Schedule without `schedule.day.v1` gives tomorrow's first event no title. */
   next?: WidgetData;
 }
 
@@ -63,14 +65,14 @@ function localTime(v: unknown): number | null {
 }
 const clockOf = (ts: number) => new Date(ts).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
-interface Run { status: string; startedAt: number; endedAt: number }
+interface Run { id: string; status: string; startedAt: number; endedAt: number }
 function runsOf(out: unknown): Run[] {
   const list = isObj(out) && Array.isArray(out.runs) ? out.runs : [];
-  return list.filter(isObj).map((r) => ({ status: text(r.status, 20), startedAt: count(r.startedAt), endedAt: count(r.endedAt) }));
+  return list.filter(isObj).map((r) => ({ id: text(r.id, 200), status: text(r.status, 20), startedAt: count(r.startedAt), endedAt: count(r.endedAt) }));
 }
 
-interface Task { id: string; title: string; due: string; done: boolean; changed: number }
-function boardOf(out: unknown): { tasks: Task[]; doneName: string; capped: boolean } | null {
+export interface Task { id: string; title: string; due: string; done: boolean; changed: number }
+export function boardOf(out: unknown): { tasks: Task[]; doneName: string; capped: boolean } | null {
   if (!isObj(out) || !Array.isArray(out.tasks) || !isObj(out.board) || !Array.isArray(out.board.columns)) return null;
   const columns = out.board.columns.filter(isObj);
   const done = columns.find((c) => typeof c.id === "string" && c.id === (out.board as Record<string, unknown>).doneColumn) ?? columns[columns.length - 1];
@@ -83,18 +85,24 @@ function boardOf(out: unknown): { tasks: Task[]; doneName: string; capped: boole
   return { tasks, doneName: text(done.name, 40) || "Done", capped: out.tasks.length >= TASKS_ASKED };
 }
 
-interface First { at: number; title: string; busy: boolean; more: number }
+/** Open tasks due today or before, the oldest date first. */
+export const dueOf = (tasks: Task[], today: string): Task[] => tasks.filter((t) => !t.done && t.due && t.due <= today).sort((a, z) => a.due.localeCompare(z.due));
+
+interface First { id: string; at: number; title: string; busy: boolean; more: number }
 /** The first event that starts tomorrow. One that began earlier and still runs is not "first tomorrow". */
 export function firstTomorrow(out: unknown, now: number): First | null {
   const day = dayAfter(now);
   const list = (isObj(out) && Array.isArray(out.events) ? out.events : []).filter(isObj).flatMap((e) => {
     const at = localTime(e.start);
-    return at !== null && dayOf(at) === day ? [{ at, title: text(e.title) || "An event", busy: e.busy === true }] : [];
+    return at !== null && dayOf(at) === day ? [{ id: text(e.id, 200), at, title: text(e.title) || "An event", busy: e.busy === true }] : [];
   }).sort((a, b) => a.at - b.at);
   return list.length ? { ...list[0], more: list.length - 1 } : null;
 }
 /** Schedule answers a read it cannot do with one plain sentence instead of an error. */
 export const problemOf = (out: unknown): string => (isObj(out) ? text(out.problem) : "");
+
+/** A line about one thing opens that thing; a line about several opens the app. */
+const oneOf = <T extends { id: string }>(list: T[], params: (t: T) => Record<string, unknown>): { params?: Record<string, unknown> } => (list.length === 1 && list[0].id ? { params: params(list[0]) } : {});
 
 const NAMES = { focus: "Focus", runs: "Agent", board: "Board", schedule: "Schedule" } as const;
 type SourceId = keyof typeof NAMES;
@@ -119,17 +127,17 @@ export function buildWrap(input: WrapInput, now: number): Wrap {
     if (n) done.push({ id: "focus", icon: "clock", text: `${plural(n, "focus block")} finished`, ...(min ? { note: plural(min, "minute") } : {}), open: { app: FOCUS, view: "main" } });
   }
 
-  if (input.requests?.ok && input.requests.requests.length) open.push({ id: "requests", icon: "bell", text: `${plural(input.requests.requests.length, "request")} waiting for your decision`, open: { app: "core", view: "requests" } });
+  if (input.requests?.ok && input.requests.requests.length) open.push({ id: "requests", icon: "bell", text: `${plural(input.requests.requests.length, "request")} waiting for your decision`, open: { app: "core", view: "requests", ...oneOf(input.requests.requests, (r) => ({ request: r.id })) } });
   else if (input.requests && !input.requests.ok && input.requests.reason === "error") failed.set(input.requests.message, [...(failed.get(input.requests.message) ?? []), "Requests"]);
 
   if (usable("runs")) {
     const runs = runsOf(input.runs.out);
     const n = runs.filter((r) => r.status === "done" && r.endedAt && dayOf(r.endedAt) === today).length;
-    const waiting = runs.filter((r) => r.status === "waiting").length;
+    const waits = runs.filter((r) => r.status === "waiting"), waiting = waits.length, asks = oneOf(waits, (r) => ({ runId: r.id }));
     // The list holds only the latest runs: when all of them started today there may be more.
     const more = runs.length >= RUNS_ASKED && runs.every((r) => dayOf(r.startedAt) === today);
     if (n) done.push({ id: "runs", icon: "agent", text: `${more ? `At least ${n}` : n} agent ${n === 1 ? "run" : "runs"} finished`, open: { app: AGENT, view: "main" } });
-    if (waiting) open.push({ id: "waiting", icon: "agent", text: `${plural(waiting, "agent run")} waiting for you`, open: { app: AGENT, view: "main" } });
+    if (waiting) open.push({ id: "waiting", icon: "agent", text: `${plural(waiting, "agent run")} waiting for you`, open: { app: AGENT, view: asks.params ? "run" : "main", ...asks } });
   }
 
   if (usable("board")) {
@@ -138,11 +146,11 @@ export function buildWrap(input: WrapInput, now: number): Wrap {
       const least = b.capped ? "At least " : "";
       const changed = b.tasks.filter((t) => t.done && t.changed && dayOf(t.changed) === today).length;
       if (changed) done.push({ id: "board", icon: "kanban", text: `${least}${plural(changed, "task")} in ${b.doneName}, changed today`, open: { app: BOARD, view: "main" } });
-      const due = b.tasks.filter((t) => !t.done && t.due && t.due <= today).sort((a, z) => a.due.localeCompare(z.due));
+      const due = dueOf(b.tasks, today);
       for (const t of due.slice(0, TASK_LINES)) open.push({ id: `task:${t.id}`, icon: "kanban", text: t.title, note: t.due < today ? "Overdue" : "Due today", open: { app: BOARD, view: "main", params: { task: t.id } } });
       if (due.length > TASK_LINES) open.push({ id: "tasks-more", icon: "kanban", text: `${least}${plural(due.length - TASK_LINES, "more task")} due`, open: { app: BOARD, view: "main" } });
-      const then = b.tasks.filter((t) => !t.done && t.due === tomorrow).length;
-      if (then) next.push({ id: "due-tomorrow", icon: "kanban", text: `${least}${plural(then, "task")} due tomorrow`, open: { app: BOARD, view: "main" } });
+      const later = b.tasks.filter((t) => !t.done && t.due === tomorrow), then = later.length;
+      if (then) next.push({ id: "due-tomorrow", icon: "kanban", text: `${least}${plural(then, "task")} due tomorrow`, open: { app: BOARD, view: "main", ...oneOf(later, (t) => ({ task: t.id })) } });
     }
   }
 
@@ -154,7 +162,7 @@ export function buildWrap(input: WrapInput, now: number): Wrap {
     const f = firstTomorrow(input.schedule.out, now);
     if (f) {
       const named = f.busy ? input.next?.items?.find((i) => i.time === f.at)?.title : undefined;
-      next.unshift({ id: "first", icon: "cal", text: `${clockOf(f.at)}: ${named ?? f.title}`, ...(f.more ? { note: `${f.more} more after it` } : {}), open: { app: SCHEDULE, view: "main" } });
+      next.unshift({ id: "first", icon: "cal", text: `${clockOf(f.at)}: ${named ?? f.title}`, ...(f.more ? { note: `${f.more} more after it` } : {}), open: { app: SCHEDULE, view: "main", ...(f.id ? { params: { eventId: f.id, day: tomorrow } } : {}) } });
     }
   }
 

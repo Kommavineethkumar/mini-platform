@@ -15,9 +15,11 @@ export interface MeetingFindInput {
 /** Ids, a day and counts. Never a note's words. */
 export interface MeetingFindOutput {
   /** This meeting's own note, when it has one that is not in Trash. */
-  note?: { noteId: string; openTodos: number };
+  note?: { noteId: string; openTodos: number; /** Lines the note says were decided, as "Write a follow-up" reads them. */ decisions: number };
   /** The newest earlier note of the same repeating event. `stays`: its to-dos can't be moved (the person marked it read only for agents and apps). */
   last?: { noteId: string; day: string; openTodos: number; stays?: true };
+  /** How many things are to be brought up: those in the note's list, and those waiting for a note. Left out when there are none. */
+  bring?: number;
 }
 export interface MeetingStartInput {
   key: string;
@@ -36,7 +38,7 @@ export interface MeetingStartInput {
   carry?: boolean;
   expectedWorkspace?: string;
 }
-export interface MeetingStartOutput { noteId: string; created: boolean; /** To-dos moved here from last time. */ moved: number }
+export interface MeetingStartOutput { noteId: string; created: boolean; /** To-dos moved here from last time. */ moved: number; /** Things that were waiting to be brought up and are in the note now. Left out when there were none. */ brought?: number }
 
 const PEOPLE_MOST = 70, NAME_MOST = 80, AGENDA_MOST = 4000, AGENDA_LINES = 80, WORDS_MOST = 80, TITLE_MOST = 300;
 /** `titleOf` cuts a longer one, and a link to the note goes by its title. */
