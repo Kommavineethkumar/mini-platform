@@ -170,6 +170,18 @@ export function readSessionArrival(params: unknown, now: number): Read<SessionAr
   return { ok: true, value: { id: h.id, from, title, kind: isKind(h.kind) ? h.kind : "brainstorm", cards, ...(back ? { back } : {}) } };
 }
 
+// ------------------------------------------------------------------ a session to begin (the launcher's "New" rows)
+
+/** What the form of a new session is filled with. Nothing is started by it. */
+export interface Begin { title: string; kind?: Kind }
+/** `begin: { title?, kind? }` from view params: a title on one line, cut to its length, and one of the four kinds. Null when it holds neither. */
+export function readBegin(params: unknown): Begin | null {
+  const b = rec(rec(params)?.begin);
+  if (!b) return null;
+  const title = typeof b.title === "string" ? line(b.title).slice(0, LIMITS.title).trimEnd() : "";
+  return title || isKind(b.kind) ? { title, ...(isKind(b.kind) ? { kind: b.kind } : {}) } : null;
+}
+
 /** The ids of hand-offs already offered, as stored: well-formed ids only, the newest last, at most HANDOFF_SEEN_MAX. */
 export function readSeen(stored: unknown): string[] {
   return Array.isArray(stored) ? stored.filter((s): s is string => typeof s === "string" && ID.test(s)).slice(-HANDOFF_SEEN_MAX) : [];

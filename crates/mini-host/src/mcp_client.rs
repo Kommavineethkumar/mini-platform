@@ -1695,7 +1695,7 @@ impl McpHub {
                             Some(APP_ID),
                             Some("cap:mcp.start"),
                             Some("mcp"),
-                            format!("{} wants to start the {server} tool", actor.name()),
+                            format!("{} wants to start the {server} tool", crate::app_words::asker(state, actor)),
                             detail,
                             risk,
                             match actor {
