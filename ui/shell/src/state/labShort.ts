@@ -441,7 +441,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   linecomments: "Comment on a line of a file, and see what your team said there.",
   edittogether: "Type in one text file with your team, at the same time.",
   codeguides: "Lines that show which block you are in, and the function's name kept in sight.",
-  commitfiles: "Read what changed since the last commit, tick what goes in, and commit it.",
+  commitfiles: "Read what changed since your last commit, tick what goes in, and commit it.",
   runandfix: "Run your tests from the file you write in, and step through what failed.",
   findnames: "Press a name in code to go to where it is defined, or see everywhere it is used.",
   // Widgets
@@ -485,6 +485,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   printnote: "Prints the open note, or saves it as a PDF, on a clean page.",
   teamnote: "One note a day that everyone in the team writes in.",
   // Files
+  copyacross: "Copies a file or folder to another workspace, and says what stays behind.",
   foldercheckpoint: "Keeps a copy of a folder, so you can see what changed and put it back.",
 };
 

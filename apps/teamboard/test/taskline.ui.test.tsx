@@ -92,6 +92,8 @@ it("leaves no trace when it is off, and adds the line as it was typed", async ()
   expect(made).toEqual([expect.objectContaining({ title: LINE })]);
   expect(made[0]).not.toHaveProperty("due");
   expect([h.lists, h.calls, bar()]).toEqual([0, [], null]);
+  await type("Call the dentist tomorrow");
+  expect([root.querySelectorAll(".due-read").length, chips()]).toEqual([1, []]);
 });
 
 it("shows nothing for a line that says only a title, and asks nobody", async () => {
@@ -99,7 +101,14 @@ it("shows nothing for a line that says only a title, and asks nobody", async () 
   expect(root.querySelector(".line-read")).toBeNull();
   await type("Prepare the workshop due Friday"); await pause();
   expect(chips()).toEqual(["Due Fri, Mar 13"]);
+  await type("Call the dentist tomorrow"); await pause();
+  // The day the box reads anyway is one of the chips, and is not shown a second time.
+  expect([chips(), root.querySelector(".due-read")]).toEqual([["Due Thu, Mar 12"], null]);
   expect([h.lists, h.calls]).toEqual([0, []]);
+  await press(named("No due date, keep the words in the title"));
+  expect(chips()).toEqual([]);
+  await enter();
+  expect(made).toEqual([expect.objectContaining({ title: "Call the dentist tomorrow" })]);
 });
 
 it("adds the task in one call and its time in one event, says both once, and one Undo takes both back", async () => {

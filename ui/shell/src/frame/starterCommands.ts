@@ -7,15 +7,18 @@ import { openHelp } from "../state/firstDayStore";
 import { openSteps } from "../state/firstStepsStore";
 import { openGoals, shownGoals } from "../state/goalsStore";
 import { canHand, openHand } from "../state/handWorkStore";
+import { canInvite, openInvite } from "../state/inviteStore";
 import { activeTeamScope } from "../state/itemDiscussions";
 import { focused, paletteOpen } from "../state/store";
 import { explained } from "../state/teamWords";
 import { alone, sharedPlace } from "../state/teamSize";
+import { addTeamApps, appsMissing } from "../state/teamAppsStore";
 import { openWords, teamWords, wordsScope } from "../state/teamWordsStore";
 import { topicWords } from "../state/whoToAsk";
 import { openWhoSees } from "../state/whoCanSeeStore";
 import { askAbout, asks, openAsk } from "../state/whoToAskStore";
 import { canKeepSet, canStart, openShape, openStarters, openStory, placeName, placeWord, undoStarter, undoable } from "../state/starters";
+import { guestsScope, openGuests } from "../state/guestsStore";
 import { canKick, openKick } from "../state/kickOffStore";
 import { canWrap, openWrap } from "../state/wrapUpStore";
 import { shareable } from "./discussionCommands";
@@ -31,8 +34,12 @@ function seeFront(): void {
 }
 
 /** Always a command, so a person can give it a key of their own in Settings. */
-export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, getReady: () => { paletteOpen.value = false; openComing(); }, kickOff: () => { paletteOpen.value = false; openKick(); }, wrapUp: () => { paletteOpen.value = false; openWrap(); }, handWork: () => { paletteOpen.value = false; openHand(); }, goAway: () => { paletteOpen.value = false; openAway(); }, getStarted: () => { paletteOpen.value = false; openHelp(); }, readStory: () => { paletteOpen.value = false; openStory(); }, firstSteps: () => { paletteOpen.value = false; openSteps(); }, whoToAsk: () => { paletteOpen.value = false; openAsk(); }, whoCanSee: () => { paletteOpen.value = false; seeFront(); }, teamWords: () => { paletteOpen.value = false; openWords(); }, meetTeam: () => { paletteOpen.value = false; openTeam(); }, goals: () => { paletteOpen.value = false; openGoals(); }, introduceMe: () => { paletteOpen.value = false; openTeam({ write: true }); } };
+export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () => { paletteOpen.value = false; openStarters(); }, saveAsSet: () => { paletteOpen.value = false; openShape(); }, getReady: () => { paletteOpen.value = false; openComing(); }, teamApps: () => { paletteOpen.value = false; void addTeamApps(); }, kickOff: () => { paletteOpen.value = false; openKick(); }, wrapUp: () => { paletteOpen.value = false; openWrap(); }, handWork: () => { paletteOpen.value = false; openHand(); }, goAway: () => { paletteOpen.value = false; openAway(); }, getStarted: () => { paletteOpen.value = false; openHelp(); }, readStory: () => { paletteOpen.value = false; openStory(); }, firstSteps: () => { paletteOpen.value = false; openSteps(); }, whoToAsk: () => { paletteOpen.value = false; openAsk(); }, whoCanSee: () => { paletteOpen.value = false; seeFront(); }, guestAccess: () => { paletteOpen.value = false; openGuests(); }, teamWords: () => { paletteOpen.value = false; openWords(); }, meetTeam: () => { paletteOpen.value = false; openTeam(); }, goals: () => { paletteOpen.value = false; openGoals(); }, introduceMe: () => { paletteOpen.value = false; openTeam({ write: true }); } };
+STARTER_COMMANDS.invitePeople = () => { paletteOpen.value = false; openInvite(); };
 export const STARTER_PALETTE_COMMANDS: Row[] = [{
+  name: "invitePeople", title: "Invite people…", sub: "Bring teammates into this workspace. The Portal sends the invites",
+  keywords: ["invite", "add", "people", "person", "teammate", "member", "team", "join", "share", "workspace", "email", "bring"], icon: "users", available: () => canInvite.value,
+}, {
   name: "startWithSet", title: "Start with a set…", sub: "The first items for this workspace or project",
   keywords: ["start", "set", "starter", "template", "project", "launch", "weekly", "begin", "first", "new"], icon: "plus", available: () => canStart.value,
 }, {
@@ -54,11 +61,17 @@ export const STARTER_PALETTE_COMMANDS: Row[] = [{
   name: "whoCanSee", title: "Who can see this…", sub: "Everyone who can see what is shared here, and who of them can change it",
   keywords: ["who", "see", "access", "permission", "permissions", "guest", "guests", "viewer", "private", "shared", "visible", "edit", "read only", "sharing", "allowed", "ask for access"], icon: "eye", available: () => sharedPlace.value != null,
 }, {
+  name: "guestAccess", title: "What guests can see…", sub: "Every guest of your organisation, the places each one can open, and a way to end it",
+  keywords: ["guest", "guests", "external", "outside", "client", "contractor", "access", "remove", "end", "revoke", "permission", "who"], icon: "users", available: () => guestsScope.value != null,
+}, {
   name: "meetTeam", title: "Meet your team…", sub: "What everybody does, how to reach them, and their usual hours in your time",
   keywords: ["meet", "team", "people", "who", "about", "teammates", "colleagues", "contact", "hours", "time zone", "reach", "profile", "new"], icon: "users", available: () => teamScope.value?.self != null && !alone.value,
 }, {
   name: "introduceMe", title: "Introduce yourself…", sub: "A few words about you, for everyone in this workspace",
   keywords: ["introduce", "about", "me", "myself", "profile", "bio", "hours", "reach", "working hours", "time zone", "hello"], icon: "user", available: () => teamScope.value?.self != null && teamScope.value.capabilities.canWrite,
+}, {
+  name: "teamApps", title: "Add the apps your team uses", sub: "What teammates share here opens in them, and they are not on this computer yet",
+  keywords: ["apps", "app", "team", "install", "add", "get", "missing", "onboard", "new", "library", "download"], icon: "download", available: () => appsMissing.value.length > 0,
 }, {
   name: "teamWords", title: "Words we use…", sub: "What the short names and abbreviations of your team mean, and a way to ask",
   keywords: ["words", "glossary", "dictionary", "abbreviation", "acronym", "jargon", "term", "meaning", "mean", "means", "what", "define", "stands for", "new"], icon: "book", available: () => wordsScope.value?.self != null,

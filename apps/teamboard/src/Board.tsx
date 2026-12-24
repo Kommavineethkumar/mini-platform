@@ -81,8 +81,11 @@ import { applyDue } from "./dueAhead";
 import { InProjectChip, useInProject } from "./InProjectChip";
 import { inProject } from "./inProject";
 import { DueStrip, useDayTurn, useDueAhead } from "./DueStrip";
+import { CardMenu, CardMenuButton, useCardMenu } from "./CardMenu";
+import { DueRead, useDueRead } from "./DueRead";
+import "./cardRow.css";
 import { HereAlreadyList } from "./HereAlreadyList";
-import { planSaid, useLinePlan, useTaskLine, type LineOf, type LineSaid } from "./TaskLine"; // Labs
+import { planSaid, useLinePlan, useTaskLine, type LineAdd, type LineOf, type LineSaid } from "./TaskLine"; // Labs
 import { everyWords, roundKey, ruleOf } from "./comesRound";
 import { RoundList, RoundNotice, RoundSetting } from "./ComesRoundView";
 import { useRounds } from "./useRounds";
@@ -219,7 +222,7 @@ const NO_TASKS: Task[] = [];
 const notReady = (why: string): Error => Object.assign(new Error(why), { code: "not_ready" });
 /** What shows under the title of a new task while it is typed (Labs). */
 type Already = (text: string, composing: boolean) => ComponentChildren;
-type AddQuick = (title: string, values: FieldValues, said?: LineSaid) => Promise<boolean>;
+type AddQuick = (title: string, values: FieldValues, due?: string, said?: LineSaid) => Promise<boolean>;
 type ReadQuickAddDraft = () => { version: symbol; input: HTMLInputElement | null } | "composing" | undefined;
 
 /** The one row useListMotion follows when the filters open above the view, and the board's cards while another view shows. */
@@ -971,6 +974,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // The filters row opens above the view, which slides down for it instead of dropping.
   const page = useRef<HTMLDivElement>(null);
   useKeepPlace(page);
+  const cardMenu = useCardMenu(page, can.write);
   useListMotion(page, VIEW_ROW, { selector: ":scope > .tb-view", layout: filtersShown ? "filters" : "" });
   // What the filters let through. When it changes the tasks are other tasks, so the board settles instead of shuffling.
   const shownBy = JSON.stringify([filter, kind, ffDef && fieldFilter?.value ? [ffDef.id, fieldFilter.value] : null, effectiveQuery.trim(), quick, quietOnly, !!sinceOnly, !!follows.only, effMs, projectOnly?.name ?? "", groupDef?.id ?? ""]);
@@ -1059,13 +1063,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
       }
       since.own(t, { ...t, due: fresh.due });
       replaceTask(fresh, { keepNewer: shared });
-      if (undoing || !due) { if (undoing) say(undoAnnouncement(undoing)); return; }
+      if (undoing) { say(undoAnnouncement(undoing)); return; }
       const title = current?.title ?? t.title;
       // Several days one after another (the arrow keys) are one change: undo goes back to the day it started from.
       const last = activeUndo.current;
       const from = last?.kind === "due" && last.id === t.id && last.to === t.due ? last.from : t.due;
       setUndo(from === due ? null : { kind: "due", id: t.id, title, from, to: due, expires: Date.now() + UNDO_MS });
-      say(`${title}: ${t.due ? shortDay(t.due) : "no date"} → ${shortDay(due)}`);
+      say(`${title}: ${t.due ? shortDay(t.due) : "no date"} → ${due ? shortDay(due) : "no date"}`);
     } catch (e) { if (liveBoardApi.current === api) mini.ui.toastError(explain(e)); }
     finally { if (shared) reschedulingSharedCards.delete(t.id); }
   };
@@ -1272,7 +1276,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // ---- adding
   const linePlan = useLinePlan({ active: activeUndo, show: setUndo, say, today }); // Labs: a new task's time, said with it
-  const quickAdd = async (column: string, title: string, values: FieldValues, said?: LineSaid): Promise<boolean> => {
+  const quickAdd = async (column: string, title: string, values: FieldValues, dueOn?: string, said?: LineSaid): Promise<boolean> => {
     const t = title.trim();
     if (!data || !t || quickAddFlight.current) return false;
     if (column === reviewWorkflow?.doneColumn) { mini.ui.toast("Create this task outside Done so it can be reviewed."); return false; }
@@ -1282,7 +1286,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     // …and while the list is filtered by a milestone, a new task joins it for the same reason
     const milestoneId = effMs && effMs !== "none" ? effMs : undefined;
     // …and while one day of Due dates ahead (Labs) is shown alone, it is due that day
-    const day = said?.due ?? (due.only && due.only !== "past" ? due.only : undefined);
+    const day = dueOn ?? (due.only && due.only !== "past" ? due.only : undefined);
     const who = said?.who ?? (filter === "me" ? meId : "");
     quickAddFlight.current = true;
     try {
@@ -1305,7 +1309,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       void sync(true);
       if (made.milestoneId) void reloadMilestones();
       const to = columns.find((c) => c.id === column)?.name ?? "the board";
-      say(`${made.title} added to ${to}`);
+      say(`${made.title} added to ${to}${dueOn ? `, due ${shortDay(dueOn)}` : ""}`);
       if (said) void linePlan.added(made, to, said.time, filtering ? " The board is filtered, so it may not show." : "");
       // Only the person puts a thing in their project, so the new card is not in it and does not show.
       if (projectOnly) mini.ui.toast(`Task added. It is not in ${projectOnly.name}, so it does not show here.`);
@@ -1678,7 +1682,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (u.kind === "project") { void undoProject(u); return; }
     if (u.kind === "due") {
       const now = tasks.find((t) => t.id === u.id);
-      if (now?.due !== u.to) mini.ui.toast("This task has a newer date. The earlier change was not undone.");
+      if (!now || (now.due ?? null) !== u.to) mini.ui.toast("This task has a newer date. The earlier change was not undone.");
       else void reschedule(now, u.from, u);
       return;
     }
@@ -1837,7 +1841,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // ---- keyboard: single keys while you are not typing (`keyIntent`), j and k through the tasks on screen
   const kb = useRef({ canWrite: false, canUndo: false, canSelect: false, canPlan: false, selecting: false, blocked: false, view: "board" as ViewMode });
-  kb.current = { canWrite: can.write, canUndo: takesBack(undo) || !!several.result?.undo, canSelect: several.on && view !== "timeline", canPlan: labs.plan && !!data, selecting: several.picking || !!several.run || several.selected.length > 0, blocked: !!several.menu || !!openId || !!arrival || !!arrivals.now || settingsOpen || bringOpen || helpOpen || shareOpen || !!moreMenu || !!msManager || !!held || !!labs.view || !!roomColumn || completion?.request.api === api, view };
+  kb.current = { canWrite: can.write, canUndo: takesBack(undo) || !!several.result?.undo, canSelect: several.on && view !== "timeline", canPlan: labs.plan && !!data, selecting: several.picking || !!several.run || several.selected.length > 0, blocked: !!several.menu || !!openId || !!arrival || !!arrivals.now || settingsOpen || bringOpen || helpOpen || shareOpen || !!moreMenu || !!cardMenu.at || !!msManager || !!held || !!labs.view || !!roomColumn || completion?.request.api === api, view };
   const act = useRef<(i: string) => void>(() => {});
   act.current = (intent) => {
     if (intent === "search") { searchRef.current?.focus(); searchRef.current?.select(); }
@@ -1857,6 +1861,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
       // e opens the focused card's sheet, where its fields are edited; with nothing focused it does nothing
       const id = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-task]")?.dataset.task;
       if (id) setOpenId(id);
+    }
+    else if (intent === "menu") {
+      const id = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-task]")?.dataset.task;
+      if (id) cardMenu.openAt(id);
     }
     else if (intent === "next" || intent === "prev") {
       const els = [...document.querySelectorAll<HTMLElement>("[data-task]")];
@@ -2151,7 +2159,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {view === "table" && (
         <TableView doneColumn={doneColumn} tasks={shown} columns={columns} defs={shownDefs} people={people} today={today} sort={sort} canWrite={can.write} selected={openId}
           view={shownBy} filtered={filtering} total={tasks.length} milestones={milestones} personal={personal} alsoOn={surface.alsoOn} since={sinceOnly} several={several} onSort={chooseSort} onOpen={(t) => setOpenId(t.id)} onStatus={(t, c) => void doMove(t.id, c)}
-          addSlot={adding !== null ? <div class="tv-add"><QuickAdd already={already} line={line} draftProbe={quickAddDraft} column={columns.find((c) => c.id === adding)?.name ?? "the first column"} defs={requiredDefs} people={people} agents={allAgents} meId={meId} onSubmit={(t, v, said) => quickAdd(adding, t, v, said)} onClose={() => setAdding(null)} /></div> : undefined} />
+          addSlot={adding !== null ? <div class="tv-add"><QuickAdd already={already} line={line} draftProbe={quickAddDraft} column={columns.find((c) => c.id === adding)?.name ?? "the first column"} defs={requiredDefs} people={people} agents={allAgents} meId={meId} onSubmit={(t, v, d, said) => quickAdd(adding, t, v, d, said)} onClose={() => setAdding(null)} /></div> : undefined} />
       )}
 
       {view === "timeline" && (
@@ -2178,8 +2186,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
               roomOffered={room.offered(c.id)} room={room.of(c.id)} roomOpen={roomColumn?.id === c.id} onRoom={(opener) => setRoomAt((r) => (r ? null : { column: c.id, opener }))}
               heads={heads} cardDefs={groupedCardDefs} people={people} msTitles={msTitles} personal={personal} requiredDefs={requiredDefs} agents={allAgents} meId={meId}
               filtered={filtering} nothingMatches={nothingMatches} today={today} selected={openId} drag={drag} dropIndex={dropAt?.column === c.id ? dropAt.index : null}
-              canWrite={can.write} allowAdd={c.id !== reviewWorkflow?.doneColumn} adding={adding === c.id} onAdd={() => startAdding(c.id)} onCloseAdd={() => setAdding(null)} onQuickAdd={(t, v, said) => quickAdd(c.id, t, v, said)}
-              onOpen={(t) => setOpenId(t.id)} onRun={onRun} onDragStart={startDrag} onDragEnd={endDrag} onDragOver={(e) => overColumn(e, c.id)} onDrop={(e) => dropOn(e, c.id)} onKey={onKeyMove} />
+              canWrite={can.write} allowAdd={c.id !== reviewWorkflow?.doneColumn} adding={adding === c.id} onAdd={() => startAdding(c.id)} onCloseAdd={() => setAdding(null)} onQuickAdd={(t, v, d, said) => quickAdd(c.id, t, v, d, said)}
+              onOpen={(t) => setOpenId(t.id)} onMenu={cardMenu.openAt} onRun={onRun} onDragStart={startDrag} onDragEnd={endDrag} onDragOver={(e) => overColumn(e, c.id)} onDrop={(e) => dropOn(e, c.id)} onKey={onKeyMove} />
           ))}
           </OpenBy.Provider>
         </div>
@@ -2486,6 +2494,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
       {linePlan.panel}
       <FinishedBar finished={finished} />
+      <CardMenu menu={cardMenu} tasks={tasks} columns={columns} done={doneColumn} today={today}
+        onMove={(id, c) => void doMove(id, c)} onDue={(t, d) => void reschedule(t, d)} />
       {surface.picker}
       <div class="tb-sr" aria-live="polite" aria-atomic="true">{announce}</div>
     </div>
@@ -2511,7 +2521,7 @@ function ColumnView(p: {
   /** Room in a column (Labs): whether this one can have a number, and the number. */
   roomOffered: boolean; room: number | null; roomOpen: boolean; onRoom: (opener: HTMLElement) => void;
   canWrite: boolean; allowAdd: boolean; adding: boolean; onAdd: () => void; onCloseAdd: () => void; onQuickAdd: AddQuick;
-  onOpen: (t: Task) => void; onRun: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onDragOver: (e: DragEvent) => void; onDrop: (e: DragEvent) => void; onKey: (e: KeyboardEvent, t: Task) => void;
+  onOpen: (t: Task) => void; onMenu: (id: string, by: Element) => void; onRun: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onDragOver: (e: DragEvent) => void; onDrop: (e: DragEvent) => void; onKey: (e: KeyboardEvent, t: Task) => void;
 }) {
   const body = useRef<HTMLDivElement>(null);
   // A long column draws a part of itself. Its foot too while a task is added there.
@@ -2527,7 +2537,7 @@ function ColumnView(p: {
     const head = p.heads.get(t.id);
     if (head) items.push(<li key={`g-${head.key}`} class="grp-h" data-flip-key={`group:${p.column.id}:${head.key}`}><h3>{head.label}</h3><span class="num">{head.tasks.length}<span class="sr-only"> {head.tasks.length === 1 ? "task" : "tasks"}</span></span></li>);
     if (!dragged) { if (p.dropIndex === k) items.push(line); k++; }
-    items.push(same(t.id, () => <Card key={t.id} task={t} completed={p.completed} alsoOn={p.alsoOn(t.id)} linked={p.linkedCount(t.id)} from={p.cameFrom(t.id)} quietDays={p.quietDays.get(t.id)} since={p.since?.get(t.id)} several={p.several} cardDefs={p.cardDefs} people={p.people} today={p.today} milestone={t.milestoneId ? p.msTitles.get(t.milestoneId) ?? null : null} personal={p.personal} selected={p.selected === t.id} dragging={dragged} canWrite={p.canWrite} onOpen={p.onOpen} onRun={p.onRun} onDragStart={p.onDragStart} onDragEnd={p.onDragEnd} onKey={p.onKey} />));
+    items.push(same(t.id, () => <Card key={t.id} task={t} completed={p.completed} alsoOn={p.alsoOn(t.id)} linked={p.linkedCount(t.id)} from={p.cameFrom(t.id)} quietDays={p.quietDays.get(t.id)} since={p.since?.get(t.id)} several={p.several} cardDefs={p.cardDefs} people={p.people} today={p.today} milestone={t.milestoneId ? p.msTitles.get(t.milestoneId) ?? null : null} personal={p.personal} selected={p.selected === t.id} dragging={dragged} canWrite={p.canWrite} onOpen={p.onOpen} onMenu={p.onMenu} onRun={p.onRun} onDragStart={p.onDragStart} onDragEnd={p.onDragEnd} onKey={p.onKey} />));
   }
   if (p.dropIndex !== null && p.dropIndex >= k) items.push(line);
   if (drawn.gap && !drawn.foot) items.push(gap);
@@ -2539,6 +2549,11 @@ function ColumnView(p: {
     el.toggleAttribute("data-more-down", el.scrollTop + el.clientHeight < el.scrollHeight - 1);
   }, []);
   useEffect(cue, [p.tasks, p.adding, drawn.head, cue]);
+  // A card that lands above the form pushes it down: whoever is typing the next one gets the whole form back.
+  useLayoutEffect(() => {
+    const form = body.current?.querySelector(".quick");
+    if (form?.contains(document.activeElement)) form.scrollIntoView?.({ block: "nearest" });
+  }, [p.tasks.length]);
   useEffect(() => {
     const el = body.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -2610,6 +2625,9 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose, draft
   const box = useRef<HTMLDivElement>(null);
   const reveal = () => box.current?.scrollIntoView?.({ block: "nearest" });
   useEffect(() => { ref.current?.focus({ preventScroll: true }); reveal(); }, []);
+  const reading = useDueRead(), read = reading.of(text);
+  // The line with the day makes the form taller.
+  useLayoutEffect(() => { if (read) reveal(); }, [!!read]);
   const missing = missingRequired(defs, values);
   const ready = !!text.trim() && missing.length === 0;
   const submit = async () => {
@@ -2619,16 +2637,14 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose, draft
     submitting.current = true;
     setSending(true);
     try {
-      const as = reads.settle(title), read = as instanceof Promise ? await as : as;
-      if (await onSubmit(read.title, fields, read.said)) {
-        reads.clear();
+      const as = line && reads.settle(title), now: LineAdd | null = as ? as instanceof Promise ? await as : as : reading.of(title);
+      if (await onSubmit(now?.title ?? title, fields, now?.due, now?.said)) {
+        reading.reset(); reads.clear();
         currentTitle.current = ""; currentValues.current = {};
         setText(""); setValues({});
         const input = ref.current;
         const focus = document.activeElement;
         if (input && (focus === document.body || input.parentElement?.contains(focus))) input.focus();
-        // the new card pushed the form down: bring it back for the next one
-        requestAnimationFrame(reveal);
       }
     } finally {
       submitting.current = false;
@@ -2659,8 +2675,8 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose, draft
           if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) void submit(); }
           else if (e.key === "Escape") { e.stopPropagation(); close(); }
         }} />
-      {reads.view}
-      {!sending && already?.(reads.title, titleComposing)}
+      {line ? reads.view : <DueRead read={read} onKeep={reading.keep} />}
+      {!sending && already?.(line ? reads.title : text, titleComposing)}
       {defs.map((d) => {
         const id = `qa-${column}-${d.id}`.replace(/\s+/g, "_");
         return (
@@ -2683,9 +2699,9 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose, draft
   );
 }
 
-function Card({ task, completed, alsoOn = "", linked, from, quietDays, since, several, cardDefs, people, today, milestone, personal, selected, dragging, canWrite, onOpen, onRun, onDragStart, onDragEnd, onKey }: {
+function Card({ task, completed, alsoOn = "", linked, from, quietDays, since, several, cardDefs, people, today, milestone, personal, selected, dragging, canWrite, onOpen, onMenu, onRun, onDragStart, onDragEnd, onKey }: {
   task: Task; completed: boolean; alsoOn?: string; linked: number; from: Origin | undefined; quietDays: number | undefined; since: string | undefined; several: Several; cardDefs: FieldDef[]; people: Person[]; today: string; milestone: string | null; personal: boolean; selected: boolean; dragging: boolean; canWrite: boolean;
-  onOpen: (t: Task) => void; onRun: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onKey: (e: KeyboardEvent, t: Task) => void;
+  onOpen: (t: Task) => void; onMenu: (id: string, by: Element) => void; onRun: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onKey: (e: KeyboardEvent, t: Task) => void;
 }) {
   const due = completed ? null : dueInfo(task.due, today);
   const targetDate = completed && isDay(task.due) ? task.due : null;
@@ -2746,6 +2762,7 @@ function Card({ task, completed, alsoOn = "", linked, from, quietDays, since, se
       title={gate === "open" ? (!personal && assignedUserId(task) ? "Plan with Agent" : "Run with Agent") : gate === "pending" ? "Approval pending" : "Needs approval before an agent runs it"} onClick={() => onRun(task)}>
       <Icon name={gate === "open" ? "agent" : "shield"} size={14} />
     </button>
+    {canWrite && <CardMenuButton task={task} onOpen={onMenu} />}
     </li>
   );
 }

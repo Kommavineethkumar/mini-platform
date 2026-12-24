@@ -17,10 +17,14 @@ import { UNDO_DELETE_MS, type UndoAdded, type UndoStep } from "./undo";
 /** How long the typing rests before Schedule is asked about a time. */
 export const TIME_PAUSE_MS = 350;
 
+/** The same words as where the day alone is read (DueRead.tsx). */
+const KEEP_DAY = "No due date, keep the words in the title";
+
 /** Who a line is read for. Absent while the switch is off. */
 export interface LineOf { people: Person[]; meId: string; today: string }
-/** What goes with the title when the task is added. */
-export interface LineSaid { who: string | null; due: string | null; time: Slot | null }
+/** What goes with the title and the due date when the task is added. */
+export interface LineSaid { who: string | null; time: Slot | null }
+export interface LineAdd { title: string; due?: string; /** Left out when only a title was read. */ said?: LineSaid }
 interface Able { here: boolean; actions: ReadonlySet<string>; minutes: number }
 const NOT_HERE: Able = { here: false, actions: new Set(), minutes: 60 };
 
@@ -45,7 +49,7 @@ export interface LineUse {
   /** What the task would be called now. */
   title: string;
   /** The title and what goes with it, as Enter adds them. It waits only while it is not known yet whether there is a Schedule. */
-  settle: (text: string) => { title: string; said?: LineSaid } | Promise<{ title: string; said?: LineSaid }>;
+  settle: (text: string) => LineAdd | Promise<LineAdd>;
   /** After the task was added: the next line starts afresh. */
   clear: () => void;
   view: ComponentChildren;
@@ -87,8 +91,8 @@ export function useTaskLine(of: LineOf | undefined, text: string, focusBox: () =
   // An emptied box is a new line.
   useEffect(() => { if (!text.trim()) { setLeft([]); setInstead(undefined); } }, [!text.trim()]);
 
-  const saidOf = (l: TaskLine | null, typed: string): { title: string; said?: LineSaid } =>
-    (l && (l.who || l.due || l.time) ? { title: l.title, said: { who: l.who?.id ?? null, due: l.due?.day ?? null, time: l.time } } : { title: typed });
+  const saidOf = (l: TaskLine | null, typed: string): LineAdd =>
+    (l && (l.who || l.due || l.time) ? { title: l.title, ...(l.due ? { due: l.due.day } : {}), said: { who: l.who?.id ?? null, time: l.time } } : { title: typed });
   const use = {
     title: line?.title ?? text,
     settle: (typed: string) => {
@@ -109,7 +113,7 @@ export function useTaskLine(of: LineOf | undefined, text: string, focusBox: () =
     <span class="tb-sr" role="status">{chips.length ? `${chips.map((c) => c.text).join(". ")}. ${clash?.said ?? ""}`.trim() : ""}</span>
     {chips.length > 0 && <div class="line-read">
       <ul class="line-chips" aria-label="Added with the task">
-        {chips.map((c) => <li key={c.part}><Chip icon={c.icon} tone={c.part === "time" && clash ? "warn" : "neutral"} title={`Read from “${c.words.replace(/^[\s,;–—-]+/, "")}”`} removeLabel={`Keep “${c.words.replace(/^[\s,;–—-]+/, "")}” in the title`} onRemove={() => off(c.part, c.words)}>{c.text}</Chip></li>)}
+        {chips.map((c) => <li key={c.part}><Chip icon={c.icon} tone={c.part === "time" && clash ? "warn" : "neutral"} removeLabel={c.words ? `Keep “${c.words.replace(/^[\s,;–—-]+/, "")}” in the title` : KEEP_DAY} onRemove={() => off(c.part, c.words)}>{c.text}</Chip></li>)}
       </ul>
       {clash && <div class="line-taken">
         <span>{clash.said}</span>

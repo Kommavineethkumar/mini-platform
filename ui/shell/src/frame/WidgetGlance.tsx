@@ -6,9 +6,9 @@
 // What each card draws has been through the shared redaction function at the person's own level, as on the sidebar: while Presenting
 // it shows no private line and nothing to press. While Mini is locked it does not open (state/widgetGlance.ts).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Button, Dialog, Empty, Icon, useCountdown, WidgetCard, WidgetSkeleton, WidgetStateLine, type WgActions, type WgData } from "@mini/kit";
+import { Button, Dialog, Empty, Icon, useCountdown, WidgetCard, WidgetSkeleton, WidgetStateLine, type WgActions, type WgData } from "@mini/kit";
 import { normalizeWidgetStyle, widgetPreset, type WidgetData, type WidgetOpen } from "@mini/types";
-import { api } from "../api/client";
+import { WidgetIcon } from "./widgetIcon";
 import { appById, openCore } from "../state/store";
 import { audienceFilter } from "../state/widgetAudience";
 import { runWidgetButton, runWidgetMany } from "../state/widgetButton";
@@ -56,7 +56,7 @@ function GlanceCard({ w, first, tab, onFocus, onKeyDown }: { w: SidebarWidget; f
   return (
     // biome-ignore lint/a11y/useSemanticElements: a card the arrow keys move to, not a form group; a fieldset would bring form chrome
     <div role="group" class="wgl-card" data-wgl-card="" data-widget={`${w.app}/${w.widget}`} aria-label={`${title}, ${name}`} tabIndex={tab ? 0 : -1} autofocus={first} onFocus={onFocus} onKeyDown={onKeyDown as never}>
-      <WidgetCard size="m" title={title} icon={<AppIcon src={api.iconUrl(w.app)} size={18} fallback="box" />} style={style} preset={widgetPreset(style.preset)}
+      <WidgetCard size="m" title={title} icon={<WidgetIcon app={w.app} widget={w.widget} size={18} />} style={style} preset={widgetPreset(style.preset)}
         data={full ? { ...full, footer: foot.footer } as unknown as WgData : undefined} body={body} act={act} rows={ROWS} now={widgetNow.value} />
       {line && <WidgetStateLine tone={line.tone === "info" ? "muted" : line.tone} text={line.said ? "" : line.text} action={line.action && line.actionLabel ? { label: line.actionLabel, onClick: () => { if (taken || line.action === "enable" || line.action === "install" || line.action === "choose") closeWidgetGlance(); fixWidget(w, state); } } : undefined} />}
       <div class="wgl-f">

@@ -4,10 +4,12 @@
 // Only the end of the line is read, one piece after another from the back: "@name" and "due Fri" as a pasted list reads them
 // (listTasks.ts), and a time as Schedule's own "Type an event" reads it (typeEvent.ts). There is no reader of days or times here,
 // only what makes a piece certain enough to take off a title. Anything that may be part of the title stays in it, and the first
-// piece that is not certain ends the reading. TaskLine.tsx draws what was understood and asks Schedule about the time.
+// piece that is not certain ends the reading. A day the box reads without this switch too ("Call the dentist tomorrow", dayWords.ts)
+// is still its due date, unless a clock time or a date that could be two stands in what is left. TaskLine.tsx draws what was understood and asks Schedule about the time.
 import { atMinute, dayKey } from "../../schedule/src/model";
 import { readLine } from "../../schedule/src/typeEvent";
 import type { Person } from "./core";
+import { readDue } from "./dayWords";
 import { LOOSE_BEFORE, dayWords, parseDay, takeDue, takeWho } from "./listTasks";
 import { dayWord, startClock, type Slot } from "@mini/kit/src/planTimeModel";
 import { lengthWords } from "./todayPicks";
@@ -19,6 +21,7 @@ export interface TaskLine {
   /** What the task will be called. */
   title: string;
   who: { id: string; name: string; words: string } | null;
+  /** `words` is empty for a day that did not stand at the end ("Tomorrow call Ana"): all of the line is the title without it. */
   due: { day: string; words: string } | null;
   time: (Slot & { minutes: number; words: string }) | null;
 }
@@ -31,6 +34,7 @@ export interface LineContext {
   left: readonly Left[];
 }
 
+const YEAR_MS = 365 * 86_400_000;
 /** How many words from the end are looked at for a time: "for 1 hour 30 min on Friday, 5 March at 3:00 pm". */
 const REACH = 11;
 /** Words before a time or a day that make it part of what is said: "slides for Tuesday at 3pm", "every Monday at 9:00", "Black Friday". */
@@ -43,6 +47,9 @@ const FOR_SOMETHING = /\s(?:for|before|after|until|till|about)\s/i;
 const TO_PERSON = new Set("ask thank call ping tell remind email message chase nudge meet invite congratulate help pay text dm phone welcome interview onboard like".split(" "));
 /** A time nobody can take for something else. A bare "10-11" or "Mon 10" is not one. */
 const CLEAR = /(?:\bat|@)\s*\d|\d\s*[ap]\.?m\b|\d:\d\d|\b(?:noon|midday|midnight)\b/i;
+
+/** "5/3": the third of May or the fifth of March. */
+const TWO_DAYS = /(?<![\d/.])(?:0?[1-9]|1[0-2])[/.](?:0?[1-9]|1[0-2])(?![\d/])/;
 
 const lastWord = (s: string): string => /([\p{L}\p{N}'’.:/-]+)[^\p{L}\p{N}]*$/u.exec(s)?.[1]?.toLowerCase() ?? "";
 const firstWord = (s: string): string => /^[^\p{L}\p{N}]*([\p{L}\p{N}'’]+)/u.exec(s)?.[1]?.toLowerCase() ?? "";
@@ -82,7 +89,8 @@ function timeOff(text: string, c: LineContext): Piece<Omit<NonNullable<TaskLine[
     // A second day before it, which was not read: "5/3 at 3pm", "Friday, 5/3, at 3pm".
     if (!t.dayNamed && (/^\d{1,2}[./]\d{1,2}(?:[./]\d+)?$/.test(before) || parseDay(before, dayKey(c.now)))) return null;
     const minutes = t.length ?? c.minutes, start = atMinute(t.day, t.start), end = start + minutes * 60_000;
-    if (start <= c.now) return null;
+    // Gone by, or further away than Schedule takes an event.
+    if (start <= c.now || start - c.now > YEAR_MS) return null;
     const d = new Date(start), two = (n: number) => String(n).padStart(2, "0"), day = dayKey(start);
     return { rest, words, found: { day, stamp: `${day}T${two(d.getHours())}:${two(d.getMinutes())}`, start, end, minutes } };
   }
@@ -116,7 +124,7 @@ export function readTaskLine(text: string, c: LineContext): TaskLine {
   const put = (part: Part, p: Piece<unknown>): boolean => {
     taken.add(part);
     rest = p.rest;
-    const words = same(p.words), off = c.left.some((l) => { const w = same(l.words); return l.part === part && (w.startsWith(words) || words.startsWith(w)); });
+    const words = same(p.words), off = c.left.some((l) => { const w = same(l.words); return l.part === part && w && (w.startsWith(words) || words.startsWith(w)); });
     if (off) back = p.words + back;
     return !off;
   };
@@ -128,6 +136,10 @@ export function readTaskLine(text: string, c: LineContext): TaskLine {
     if (who) { if (put("who", who)) line.who = { ...who.found, words: who.words }; more = true; continue; }
     const time = !c.times || taken.has("time") ? null : timeOff(rest, c);
     if (time) { if (put("time", time)) line.time = { ...time.found, words: time.words }; more = true; }
+  }
+  if (!taken.has("due") && !c.left.some((l) => l.part === "due" && !l.words) && !CLEAR.test(rest) && !TWO_DAYS.test(rest)) {
+    const day = readDue(rest, c.now);
+    if (day) { rest = day.title; line.due = { day: day.due, words: "" }; }
   }
   if (line.who || line.due || line.time) line.title = `${rest}${back}`;
   return line;

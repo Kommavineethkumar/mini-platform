@@ -67,21 +67,27 @@ describe("what stays in the title, all of it", () => {
     // nothing said
     "Write the launch post", "a", "due Friday", "@Asha", "tomorrow at 3", "2 hours tomorrow at 3",
     // dates that are two dates, or none
-    "Send the invoice due 5/3", "Send the invoice by 5/3", "Send the invoice, 5/3", "Send the invoice due 31 Feb", "Send the invoice due soon", "Send the invoice due 5/3 at 3pm", "Send the invoice, 5/3, at 3pm",
-    "Send the invoice due 1 Dec", "Send the invoice due Friday at 5pm", "Send the invoice by Friday 3pm",
+    "Send the invoice due 5/3", "Send the invoice by 5/3", "Send the invoice, 5/3", "Send the invoice due 31 Feb", "Send the invoice due soon", "Call Ana tomorrow about 5/3", "Send the invoice due 5/3 at 3pm", "Send the invoice, 5/3, at 3pm",
+    "Send the invoice due Friday at 5pm", "Send the invoice by Friday 3pm",
     // days that are part of the title
-    "Plan Friday", "Write the post tomorrow", "Slides for Friday", "Notes from Monday", "Lunch orders for Mon, Wed", "Weekly update - Friday", "Backup 2026-12-30", "Send Friday's report", "Prices since 24/7",
+    "Move the review to Friday", "Notes from Monday", "Weekly update - Friday", "Send Friday's report", "Prices since 24/7", "Ask Zoe about tomorrow", "Take the bins out every Friday",
     // names nobody has, or two have, or that the title is about
     "Send the invoice @Sam", "Send the invoice @Ben", "Thank @Asha", "Review the plan with @Asha", "Tell @Asha about the launch", "Write to asha@x.test", "Send the invoice Asha",
     // numbers and lengths that belong to it
-    "Prepare 2 hour workshop", "Prepare the 2 hours", "Write the launch post 2h", "Write the launch post, 2 hours", "Write the launch post, 2 hours tomorrow", "Read pages 10-11", "Read pages 10-11 tomorrow", "Read John 3:16", "Read John 3:16 tomorrow", "Ship version 3", "Raise prices by 3", "Release notes Mon 10",
+    "Prepare 2 hour workshop", "Prepare the 2 hours", "Write the launch post 2h", "Write the launch post, 2 hours", "Read pages 10-11", "Read John 3:16", "Read John 3:16 tomorrow", "Ship version 3", "Raise prices by 3", "Release version 10.2",
     // times that belong to it
     "Move the review to Tuesday at 3pm", "Book a table Saturday at 8pm", "Slides for the call on 5/3 at 3pm", "Slides for Thursday at 3pm", "Send slides before Friday 3pm", "Find out why it restarts at 3am", "Change the opening time to 9am", "Compare 9am and 3pm", "Standup every Monday at 9:00", "Standup Mondays at 9am", "Report daily at 9am", "Order pizza in 2 hours", "Plan the Black Friday at 9am", "Run the numbers for tomorrow at 3", "Slides for the call Tuesday at 3pm", "Check when the flight lands Saturday at 8pm",
     // no hour, and an hour that has passed
-    "Write the launch post tomorrow morning", "Write the launch post, tonight", "Write the launch post today at 9am",
+    "Write the launch post today at 9am", "Renew the lease, 30 min on 3 March 2028 at 10am",
     // more words after it
     "Tomorrow at 3 is too late", "Write the post tomorrow at 3 with the team in the big room",
   ])("%s", (text) => { expect(read(text)).toEqual([text, "", "", ""]); });
+
+  it.each([
+    ["Call the dentist tomorrow", "Call the dentist", "Due Wed, Dec 30"], ["Tomorrow call Ana", "call Ana", "Due Wed, Dec 30"], ["Read pages 10-11 tomorrow", "Read pages 10-11", "Due Wed, Dec 30"],
+    ["Write the launch post, 2 hours tomorrow", "Write the launch post, 2 hours", "Due Wed, Dec 30"], ["Write the launch post tomorrow morning", "Write the launch post in the morning", "Due Wed, Dec 30"],
+    ["Write the launch post Friday, 2 hours tomorrow at 3 @Asha", "Write the launch post", "Due Fri, Jan 1, 2027"],
+  ])("except a day the box reads without this switch too: %s", (text, title, due) => { const [t, , d] = read(text); expect([t, d]).toEqual([title, due]); });
 
   it("a time, while there is no Schedule, but not what stands after it", () => {
     expect(read("Write the launch post tomorrow at 3", { times: false })).toEqual(["Write the launch post tomorrow at 3", "", "", ""]);
@@ -96,6 +102,10 @@ describe("a piece that was taken off", () => {
     expect(read(TEXT, left(["due", ", due Fri"]))).toEqual(["Write the launch post, due Fri", "2 hr tomorrow at 3:00 PM", "", ""]);
     expect(read(TEXT, left(["time", ", 2 hours tomorrow at 3"]))).toEqual(["Write the launch post, 2 hours tomorrow at 3", "", "Due Fri, Jan 1, 2027", ""]);
     expect(read(TEXT, left(["due", ", due Fri"], ["time", ", 2 hours tomorrow at 3"]))).toEqual([TEXT, "", "", ""]);
+  });
+  it("keeps a day that did not stand at the end, until the box is empty", () => {
+    expect(read("Tomorrow call Ana", left(["due", ""]))).toEqual(["Tomorrow call Ana", "", "", ""]);
+    expect(read("Tomorrow call Ana, 2h tomorrow at 3", left(["due", ""]))[1]).toBe("2 hr tomorrow at 3:00 PM");
   });
   it("stays off while the same words go on, and other words are read again", () => {
     expect(read("Send it due Friday", left(["due", " due Fri"]))[2]).toBe("");

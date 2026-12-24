@@ -134,7 +134,7 @@ const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const WHEN = { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" } as const;
 /** Where a version went, in a few words. */
 function wentTo(entry: SentVersion, inMini?: string): string {
-  const to = [entry.version === inMini ? "In your Mini now" : "", entry.out?.includes("shared") ? "Shared" : "", entry.out?.includes("file") ? "Saved as a file" : ""].filter(Boolean);
+  const to = [entry.version === inMini ? "In your Mini now" : "", entry.out?.includes("shared") ? "Shared" : entry.out?.includes("asked") ? "Waiting for an admin" : "", entry.out?.includes("file") ? "Saved as a file" : ""].filter(Boolean);
   const when = entry.at ? new Date(entry.at).toLocaleString(undefined, WHEN) : "";
   return [when, ...to].filter(Boolean).join(" · ");
 }

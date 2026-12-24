@@ -52,6 +52,8 @@ body { overflow: hidden; background: var(--ground); }
 .fc-goals { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
 @container (min-width: 540px) { .fc-goals { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container (min-width: 1040px) { .fc-goals { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.fc-group { margin-top: var(--sp-2); }
+.fc-group > .fc-cap { margin-bottom: var(--sp-15); font-weight: var(--fw-medium); }
 .fc-goals li { display: flex; min-width: 0; }
 .fc-goal { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-25); min-height: 60px; padding: var(--sp-2) var(--sp-25); border: 0; border-radius: var(--c-group-r, var(--r-lg)); background: var(--c-group-c, var(--fill)); box-shadow: var(--c-group-sh, none); color: var(--ink); font: inherit; text-align: start; cursor: default; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .fc-goal:hover { background-image: linear-gradient(var(--hover), var(--hover)); }
@@ -974,7 +976,19 @@ section.tt { position: relative; box-sizing: border-box; max-width: 1400px; marg
 .tt-all { display: inline-flex; margin-inline-start: calc(-1 * var(--sp-15)); }
 .tt-next { padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
 .tt-quiet { color: var(--muted); }
-:root[data-motion="reduced"] :is(section.tt, .tt-line, .cu-line) { animation: none; }
+/* The card turned to the team's week (ui/TeamWeek.tsx): the days in a rail, each with one line that may wrap. */
+.tt-head { flex-wrap: wrap; }
+.tt-head > .tt-title { flex: 1 1 5em; }
+.tt-turn { display: inline-flex; flex-wrap: wrap; min-width: 0; }
+.wk-lines { animation: mini-fade var(--dur-enter) var(--ease) both; }
+.wk-day { display: flex; align-items: baseline; gap: var(--sp-2); font-size: var(--fs-body); line-height: var(--lh); }
+.wk-on { position: relative; flex: 0 0 auto; min-width: 4em; color: var(--muted); }
+.wk-on.cu-near { color: var(--ink); }
+.wk-what { position: relative; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.wk-over { color: var(--muted); }
+.wk-go { display: inline; padding: var(--sp-05) var(--sp-1); margin: 0 calc(-1 * var(--sp-1)); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--muted); font: inherit; text-align: start; transition: background-color var(--dur-fast) var(--ease); }
+.wk-go:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
+:root[data-motion="reduced"] :is(section.tt, .tt-line, .cu-line, .wk-lines) { animation: none; }
 @media (max-width: 400px) { section.tt { padding-inline: var(--sp-3); } .tt-own:not(.tt-form) { flex-wrap: wrap; } .tt-mine { flex-basis: 100%; } }
 @media (prefers-contrast: more) { section.tt { box-shadow: 0 0 0 1px var(--hair3); } }
 @media (forced-colors: active) { section.tt { border: 1px solid CanvasText; } }
