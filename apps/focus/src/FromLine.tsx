@@ -22,7 +22,7 @@ export function FromLine({ origin, beside, onRemove, onProblem }: { origin: Orig
   const words = <><AppIcon src={`${mini.hostUrl}/api/v1/apps/${encodeURIComponent(origin.app)}/icon`} size={14} fallback="link" /><span class="t">From {name}{origin.title.toLowerCase() === beside.trim().toLowerCase() ? "" : `: ${origin.title}`}</span></>;
   return <div class="from-line">
     {how
-      ? <button type="button" class="sec-btn quiet from-open" title={how === "back" ? `Open in ${name}` : "Open the page"} onClick={open}>{words}<Icon name="right" size={11} /></button>
+      ? <button type="button" class="sec-btn quiet from-open" title={how === "back" ? `Open in ${name}` : "Open the page"} onClick={open}>{words}<Icon name="right" size={12} /></button>
       : <span class="from-open still">{words}</span>}
     {onRemove && <button type="button" class="sec-btn quiet from-off" aria-label="Leave out where it came from" title="Leave out where it came from" onClick={onRemove}><Icon name="x" size={12} /></button>}
   </div>;
