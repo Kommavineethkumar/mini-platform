@@ -15,8 +15,7 @@ import { duplicateOf } from "./core/sameTabs";
 import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
 import { hostOf, normalizeWebUrl } from "./core/url";
 import { readClosed } from "./core/closed";
-import { addLater, LATER_MAX, laterUrl, readLaterList, setLaterRead, type LaterList } from "./core/readLater";
-import { readLaterWidget, recentPagesWidget, tabsWidget } from "./widgets";
+import { recentPagesWidget, tabsWidget } from "./widgets";
 import { pagesScreen, tabsScreen } from "./launcherScreen";
 import { GROUP_COLORS } from "./core/types";
 
@@ -141,22 +140,6 @@ function mayReadIcons(ctx: Ctx): boolean {
 function seesPrivateBookmarks(ctx: Ctx): boolean {
   const a = ctx.actor;
   return !ctx.task && (a?.kind === "user" || (a?.kind === "app" && a.appId === "dev.mini.browser"));
-}
-
-/** Read later is the person's own list: no agent run and no other app reads or changes it (../readLater.ts says why). */
-const notYours = () => Object.assign(new Error("Only the person can use their Read later list."), { code: "forbidden" });
-function personOnly(ctx: Ctx): void { if (ctx.task || ctx.actor?.kind !== "user") throw notYours(); }
-
-/** Change the stored list on top of what is stored now: the Read later page or another window may have changed it meanwhile. */
-async function changeLater(ctx: Ctx, fn: (s: LaterList) => LaterList): Promise<void> {
-  const write = tabWriter((cap, op, args) => ctx.cap(cap, op, args), (key, value) => set(ctx, key, value));
-  for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
-    const stored = await get<unknown>(ctx, KV.readLater), cur = readLaterList(stored);
-    if (!cur) throw new Error("The saved Read later list could not be read.");
-    const next = fn(cur);
-    if (next === cur || await write(KV.readLater, stored, next)) return;
-  }
-  throw new Error("Read later kept changing while saving. Try again.");
 }
 
 /**
@@ -359,38 +342,6 @@ export default {
   async "browser.widget.recent.v1"(_input: unknown, ctx: Ctx) {
     const [history, bookmarks] = await Promise.all([get<HistoryEntry[]>(ctx, KV.history), get<BookmarksState>(ctx, KV.bookmarks)]);
     return recentPagesWidget(history, bookmarks);
-  },
-
-  /** The "Read later" widget: the list the Read later page keeps. An agent is never handed it (../readLater.ts). */
-  async "browser.widget.readLater.v1"(_input: unknown, ctx: Ctx) {
-    if (!seesPrivateBookmarks(ctx)) throw notYours();
-    return readLaterWidget(readLaterList(await get<unknown>(ctx, KV.readLater)));
-  },
-
-  /** Put a link aside to read, from the widget's box. With no title, the one it had when it was last visited. */
-  async "browser.readLater.add.v1"(input: { url?: unknown } | undefined, ctx: Ctx) {
-    personOnly(ctx);
-    const typed = typeof input?.url === "string" ? normalizeWebUrl(input.url) : null, url = typed && laterUrl(typed);
-    if (!url) throw new InvalidInput("That is not a web address. Try one such as example.com.");
-    const history = await get<HistoryEntry[]>(ctx, KV.history).catch(() => undefined);
-    let title = "";
-    for (const h of Array.isArray(history) ? history : []) if (h?.url === url && typeof h.title === "string" && h.title) title = h.title;
-    const made = id("l"), at = Date.now();
-    await changeLater(ctx, (list) => {
-      const r = addLater(list, { id: made, url, title, at });
-      if (r.kind === "full") throw Object.assign(new Error(`Read later is full (${LATER_MAX} pages). Mark some as read first.`), { code: "conflict" });
-      return r.list;
-    });
-    return { ok: true };
-  },
-
-  /** A page put aside was read, or waits again (`read: false`, the widget's Undo). It stays on the Read later page either way. */
-  async "browser.readLater.done.v1"(input: { id?: unknown; read?: unknown } | undefined, ctx: Ctx) {
-    personOnly(ctx);
-    const want = typeof input?.id === "string" ? input.id : "";
-    if (!want) throw new InvalidInput("id must be the id of a page in Read later.");
-    await changeLater(ctx, (list) => setLaterRead(list, want, input?.read === false ? null : Date.now()));
-    return { ok: true };
   },
 
   /** "Switch to a tab" in Mini's launcher: every shared tab, or the main list alone when a part of a long one cannot be read. */

@@ -3,7 +3,6 @@
 import type { BookmarksState, HistoryEntry, Tab, TabsState } from "./core/types";
 import { identityOf, profileField } from "./core/identity";
 import { hostOf, urlKey } from "./core/url";
-import { laterName, minutesWords, waitingLater, type LaterList } from "./core/readLater";
 
 export const APP_ID = "dev.mini.browser";
 const LIMIT = 6;
@@ -90,29 +89,5 @@ export function recentPagesWidget(history: HistoryEntry[] | undefined | null, bo
     kind: "list" as const, title: "Recent pages", updatedAt: now, value: distinct, subtitle: distinct === 1 ? "page" : "pages", items,
     footer: { text: marks ? plural(marks, "bookmark") : "History", open: open() },
     glance: { text: plural(distinct, "recent page"), icon: "history" },
-  };
-}
-
-/** What waits on the Read later page: a tick marks a page as read, with a way back, and the box takes a pasted link. Undefined: a list this Mini cannot read. */
-export function readLaterWidget(later: LaterList | undefined, now = Date.now()) {
-  if (!later) return { kind: "empty" as const, title: "Read later", updatedAt: now, empty: { text: "Your Read later list can't be read right now." } };
-  const list = waitingLater(later);
-  const base = {
-    title: "Read later", updatedAt: now,
-    add: { id: "browser.readLater.add.v1", label: "Add a link to read later", placeholder: "Paste a link", field: "url", done: "Saved to read later" },
-  };
-  if (!list.length) {
-    return { kind: "empty" as const, ...base, empty: { text: "Nothing waiting to be read." }, glance: { text: "Nothing to read", icon: "book" } };
-  }
-  return {
-    kind: "list" as const, ...base, value: list.length, subtitle: "to read",
-    items: list.slice(0, LIMIT).map((b): Item => {
-      const about = [hostOf(b.url), minutesWords(b.minutes)].filter(Boolean).join(" · ");
-      return {
-        id: b.id, title: laterName(b).slice(0, 200), ...(about ? { subtitle: about } : {}), icon: "book", private: true, open: open({ url: b.url }),
-        action: { id: "browser.readLater.done.v1", label: "Done reading", icon: "check", input: { id: b.id }, done: "Marked as read", undo: { id: "browser.readLater.done.v1", input: { id: b.id, read: false } } },
-      };
-    }),
-    glance: { text: `${list.length} to read`, icon: "book" },
   };
 }

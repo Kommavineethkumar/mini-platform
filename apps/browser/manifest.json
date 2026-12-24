@@ -2529,24 +2529,6 @@
       "handler": "worker"
     },
     {
-      "id": "browser.readLater.add.v1",
-      "title": "Save a page to read later",
-      "description": "Puts a web address on the person's Read later list, with the title it had when it was last visited. A page already on it moves to the top and waits again. Only the person can run this.",
-      "input": { "type": "object", "properties": { "url": { "type": "string" } }, "required": ["url"] },
-      "output": { "type": "object", "properties": { "ok": { "type": "boolean" } } },
-      "sideEffect": "local",
-      "handler": "worker"
-    },
-    {
-      "id": "browser.readLater.done.v1",
-      "title": "Mark a page as read",
-      "description": "Marks one page on the person's Read later list as read, or as waiting again with read false. It stays on the Read later page. Only the person can run this.",
-      "input": { "type": "object", "properties": { "id": { "type": "string" }, "read": { "type": "boolean", "description": "False to put it back among the waiting ones" } }, "required": ["id"] },
-      "output": { "type": "object", "properties": { "ok": { "type": "boolean" } } },
-      "sideEffect": "local",
-      "handler": "worker"
-    },
-    {
       "id": "browser.bookmarks.import.v1",
       "title": "Import bookmarks from a file",
       "description": "Reads an exported bookmarks file (HTML from Safari, Chrome, Arc, Edge or Firefox, Chrome's Bookmarks file, or a Firefox .json backup) and adds the new bookmarks. With dryRun it only says what would move. Only web links are kept; returns a batch id that can undo the import.",
@@ -2930,15 +2912,6 @@
           "kind"
         ]
       },
-      "sideEffect": "none",
-      "handler": "worker"
-    },
-    {
-      "id": "browser.widget.readLater.v1",
-      "title": "Read later widget",
-      "description": "The pages waiting on the person's Read later list, as a widget. Agents cannot read it.",
-      "input": { "type": "object", "properties": {} },
-      "output": { "type": "object" },
       "sideEffect": "none",
       "handler": "worker"
     },
@@ -3684,114 +3657,6 @@
         "glance": {
           "text": "15 recent pages",
           "icon": "history"
-        }
-      }
-    },
-    {
-      "id": "read-later",
-      "title": "Read later",
-      "description": "Pages you put aside to read. Paste a link to add one, open it when you have time, and tick it off when you are done.",
-      "action": "browser.widget.readLater.v1",
-      "sizes": [
-        "s",
-        "m",
-        "l"
-      ],
-      "defaultSize": "m",
-      "refreshSec": 60,
-      "placements": [
-        "sidebar",
-        "dashboard"
-      ],
-      "privacy": "private",
-      "needs": [
-        "storage.kv"
-      ],
-      "preview": {
-        "kind": "list",
-        "title": "Read later",
-        "value": 3,
-        "subtitle": "to read",
-        "items": [
-          {
-            "id": "b1",
-            "title": "How cities plan for heat",
-            "subtitle": "weather.example.org",
-            "icon": "book",
-            "private": true,
-            "open": {
-              "app": "dev.mini.browser",
-              "view": "main",
-              "params": {
-                "url": "https://weather.example.org/"
-              }
-            },
-            "action": {
-              "id": "browser.readLater.done.v1",
-              "label": "Done reading",
-              "icon": "check",
-              "input": {
-                "id": "b1"
-              },
-              "done": "Marked as read"
-            }
-          },
-          {
-            "id": "b2",
-            "title": "A short history of maps",
-            "subtitle": "maps.example.com",
-            "icon": "book",
-            "private": true,
-            "open": {
-              "app": "dev.mini.browser",
-              "view": "main",
-              "params": {
-                "url": "https://maps.example.com/"
-              }
-            },
-            "action": {
-              "id": "browser.readLater.done.v1",
-              "label": "Done reading",
-              "icon": "check",
-              "input": {
-                "id": "b2"
-              },
-              "done": "Marked as read"
-            }
-          },
-          {
-            "id": "b3",
-            "title": "Notes on writing clearly",
-            "subtitle": "writing.example.net",
-            "icon": "book",
-            "private": true,
-            "open": {
-              "app": "dev.mini.browser",
-              "view": "main",
-              "params": {
-                "url": "https://writing.example.net/"
-              }
-            },
-            "action": {
-              "id": "browser.readLater.done.v1",
-              "label": "Done reading",
-              "icon": "check",
-              "input": {
-                "id": "b3"
-              },
-              "done": "Marked as read"
-            }
-          }
-        ],
-        "add": {
-          "id": "browser.readLater.add.v1",
-          "label": "Add a link to read later",
-          "placeholder": "Paste a link",
-          "field": "url"
-        },
-        "glance": {
-          "text": "3 to read",
-          "icon": "book"
         }
       }
     }

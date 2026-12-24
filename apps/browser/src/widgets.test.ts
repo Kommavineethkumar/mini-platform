@@ -149,13 +149,6 @@ describe("the manifest's widgets", () => {
       expect(w.placements).toEqual(["sidebar", "dashboard"]);
     }
   });
-  it("buttons and boxes name actions the Browser's worker answers, so they work with the Browser closed", () => {
-    const ids = new Set(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id));
-    type Drawn = { add?: { id: string }; actions?: { id: string }[]; items?: { action?: { id: string } }[] };
-    const used = manifest.widgets.flatMap(({ preview }) => { const d = preview as Drawn; return [d.add?.id, ...(d.actions ?? []).map((a) => a.id), ...(d.items ?? []).map((i) => i.action?.id)]; }).filter((id) => id !== undefined);
-    expect(new Set(used)).toEqual(new Set(["browser.readLater.add.v1", "browser.readLater.done.v1"]));
-    for (const id of used) { expect(ids).toContain(id); expect(Object.keys(worker)).toContain(id); }
-  });
   it("preview items open a view the app has", () => {
     const views = new Set(m.views.map((v: any) => v.id));
     for (const w of m.widgets) for (const i of [...w.preview.items, ...(w.preview.footer ? [w.preview.footer] : [])]) expect(views.has(i.open.view)).toBe(true);
