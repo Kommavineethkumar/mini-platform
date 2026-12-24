@@ -2,6 +2,7 @@
 // organisation, and the instructions the organisation gives its members' agents.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, Dialog, Field, IconButton, KV, LinkButton, MenuItem, MenuSep, Pill, Popover, Section, Segmented, Select, Sheet, TextArea, Tile, ago } from "@mini/kit";
+import { TASK_LINK_ICON, TASK_LINK_LABEL } from "@mini/sdk/taskLink";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, MoreMenu, Note, Page, QuietSelect, SearchBox, confirmDialog, copyText, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import { PageText } from "../pageText";
@@ -19,7 +20,7 @@ import { OpenPartnerShare, PartnerShares, ShareWithPartner } from "./PartnerRevi
 import { PartnerWorkOrders } from "./PartnerWorkOrders";
 import { SendTo, maySend } from "./SendTo";
 import { answered, Panel, Rows } from "../moves";
-import { SECRET_WORDS, heldBack, readable, taskPlace, requestFor, usedWords, type Use } from "../useShared";
+import { SECRET_WORDS, heldBack, linkFor, linkedWords, mayLinkTask, readable, taskPlace, requestFor, usedWords, type Use } from "../useShared";
 
 type Tab = "snapshots" | "partners" | "skills";
 const isTab = (t: string | undefined): t is Tab => t === "snapshots" || t === "partners" || t === "skills";
@@ -333,7 +334,7 @@ function useSharedIn(open: () => boolean) {
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ text: string; bad?: boolean }>();
   useLayoutEffect(() => () => { flight.current?.abort(); flight.current = undefined; }, []);
-  const send = async (use: Use, snap: Snapshot) => {
+  const send = async (use: Use | "link", snap: Snapshot) => {
     if (flight.current || !open() || api.getAccount() !== s.account) return;
     const mine = new AbortController();
     flight.current = mine;
@@ -342,11 +343,12 @@ function useSharedIn(open: () => boolean) {
     setSaid(undefined);
     let board: string | undefined;
     try {
-      const request = requestFor(use, snap, snap.authorName ?? s.nameOf(snap.authorId));
+      const request = use === "link" ? linkFor(snap) : requestFor(use, snap, snap.authorName ?? s.nameOf(snap.authorId));
       if (!request) { setSaid({ text: SECRET_WORDS, bad: true }); return; }
       const from = here(), moved = () => placeKey(here()) !== placeKey(from);
       const held = heldBack(from.instance);
       if (held) { setSaid({ text: held, bad: true }); return; }
+      if (use === "link" && !mayLinkTask(snap, from.at, s)) { setSaid({ text: "To add it to a task, open a workspace of this organisation first.", bad: true }); return; }
       if (use === "task") {
         const place = taskPlace(snap, from.at, s);
         if ("why" in place) { setSaid({ text: place.why, bad: true }); return; }
@@ -356,7 +358,7 @@ function useSharedIn(open: () => boolean) {
         if (moved()) { setSaid({ text: "You are in another workspace or project now, so nothing was sent. Try again.", bad: true }); return; }
       }
       const sent = await mini.intents.send(request).catch(() => undefined);
-      if (current()) setSaid(usedWords(use, sent, board));
+      if (current()) setSaid(use === "link" ? linkedWords(sent) : usedWords(use, sent, board));
     } finally {
       if (flight.current === mine) { flight.current = undefined; setBusy(false); }
     }
@@ -364,7 +366,7 @@ function useSharedIn(open: () => boolean) {
   return { busy, said, send };
 }
 
-/** What a shared item can be used for: a task, a note, a question to the Agent, or a copy. */
+/** What a shared item can be used for: a new task, a link on one that is there, a note, a question to the Agent, or a copy. */
 function UseMenu({ snap, use, main }: { snap: Snapshot; use: ReturnType<typeof useSharedIn>; main: boolean }) {
   const s = useSession();
   const [at, setAt] = useState<{ x: number; y: number }>();
@@ -378,6 +380,7 @@ function UseMenu({ snap, use, main }: { snap: Snapshot; use: ReturnType<typeof u
     const why = held ?? ("why" in place ? place.why : undefined);
     return <>
       {!held && "board" in place && <MenuItem icon="kanban" sub={`On the ${place.board} board`} onClick={pick(() => use.send("task", snap))}>Add as a task</MenuItem>}
+      {!held && mayLinkTask(snap, now.at, s) && <MenuItem icon={TASK_LINK_ICON} sub="A link only you will see" onClick={pick(() => use.send("link", snap))}>{TASK_LINK_LABEL}</MenuItem>}
       {!held && <MenuItem icon="note" onClick={pick(() => use.send("note", snap))}>Save to my notes</MenuItem>}
       {!held && <MenuItem icon="agent" onClick={pick(() => use.send("agent", snap))}>Ask the Agent about it</MenuItem>}
       {!held && <MenuSep />}

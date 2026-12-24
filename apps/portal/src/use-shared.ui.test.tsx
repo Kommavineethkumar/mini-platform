@@ -43,7 +43,7 @@ it("offers every use in one menu, and adds a task once however often it is press
   w.send.mockReturnValue(new Promise((r) => { answer = r; }));
   await open();
   await press("Use in…");
-  expect(items()).toEqual(["Add as a task", "Save to my notes", "Ask the Agent about it", "Copy as text"]);
+  expect(items()).toEqual(["Add as a task", "Add to a task…", "Save to my notes", "Ask the Agent about it", "Copy as text"]);
   const add = find("Add as a task");
   expect(add?.textContent).toContain("On the Design board");
   await act(async () => { add?.click(); add?.click(); });
@@ -54,6 +54,39 @@ it("offers every use in one menu, and adds a task once however often it is press
   await act(async () => { answer({ ok: true, status: "ok", handler: "dev.mini.teamboard/teamboard.task.create.v1" }); });
   await said("Added to the Design board.");
   expect(find("Use in…")?.getAttribute("aria-busy")).toBeNull();
+});
+
+it("puts a link on a task that is there, with only the title and the way back, and says who sees it", async () => {
+  let answer: (v: unknown) => void = () => {};
+  w.send.mockReturnValue(new Promise((r) => { answer = r; }));
+  await open({}, "password: hunter2");
+  await press("Use in…");
+  const add = find("Add to a task…");
+  expect(add?.textContent).toContain("A link only you will see");
+  await act(async () => { add?.click(); add?.click(); });
+  expect(w.send.mock.calls).toEqual([[{ intent: "task.link", data: { title: "Launch message", back: { view: "main", params: { section: "shared", page: "snap_1" } } } }]]);
+  await act(async () => { answer({ ok: true, status: "opened", handler: "dev.mini.teamboard/view:main" }); });
+  await said("Choose the task in Board.");
+  w.send.mockResolvedValueOnce({ ok: false, status: "none", handler: null }).mockRejectedValueOnce(new Error("timeout"));
+  await press("Use in…"); await press("Add to a task…");
+  expect(root.textContent).not.toMatch(/Choose the task|No app here/);
+  await press("Use in…"); await press("Add to a task…");
+  await said("Board could not be opened. Try again.");
+  expect(root.textContent).not.toContain("timeout");
+});
+
+it("links from any board of the organisation, and not once another one is in front", async () => {
+  w.context = { account: "acct", org: "o1", workspace: "acct/ops" };
+  await open({ projectId: "launch" });
+  await press("Use in…");
+  expect(items()).not.toContain("Add as a task");
+  expect(items()).toContain("Add to a task…");
+  w.context = { account: "acct", org: "o2", workspace: "acct/else" };
+  await press("Add to a task…");
+  await said("To add it to a task, open a workspace of this organisation first.");
+  await press("Use in…");
+  expect(items()).not.toContain("Add to a task…");
+  expect(w.send).not.toHaveBeenCalled();
 });
 
 it("sends a note and a question with their own intents, and says so when no app takes them", async () => {

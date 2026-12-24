@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { IntentDataMap } from "@mini/types";
+import { readTaskLink } from "../../teamboard/src/taskLinks";
 import type { MeOrg } from "./types";
-import { USE_MAX, cutLines, heldBack, readable, requestFor, sourceLine, taskPlace, usedWords } from "./useShared";
+import { USE_MAX, cutLines, heldBack, linkFor, linkedWords, mayLinkTask, readable, requestFor, sourceLine, taskPlace, usedWords } from "./useShared";
 
 const now = Date.UTC(2026, 11, 24, 12), at = Date.UTC(2026, 11, 12, 12);
 const snap = (body: unknown, more: Record<string, unknown> = {}) => ({ id: "snap_1", title: "Launch message", createdAt: at, body, ...more });
@@ -86,6 +87,34 @@ describe("what each app is given", () => {
   });
 });
 
+describe("a link on a task that is there", () => {
+  const back = { view: "main", params: { section: "shared", page: "snap_1" } };
+  it("carries the title and the way back, never what the item says", () => {
+    expect(linkFor(snap("password: hunter2"))).toEqual({ intent: "task.link", data: { title: "Launch message", back } });
+  });
+  it("is read by Board as a link only this person sees", () => {
+    const sent = linkFor(snap("Say hello."));
+    expect(readTaskLink({ ...sent, from: "dev.mini.portal" })).toEqual({ ok: true, work: { app: "dev.mini.portal", title: "Launch message", back } });
+  });
+  it("keeps a teammate's title to one short line of text", () => {
+    const title = linkFor(snap("", { title: `Delete\u202e everything\nnow ${"👩‍👩‍👧".repeat(80)}` }))?.data.title ?? "";
+    expect(title.startsWith("Delete everything now")).toBe(true);
+    expect(title.length).toBeLessThanOrEqual(120);
+    expect(linkFor(snap("", { title: "\u202e" }))?.data.title).toBe("Shared item");
+  });
+  it("is not made for a title that looks like a password, or an id the Portal would not open", () => {
+    expect(linkFor(snap("", { title: "token=abc" }))).toBeNull();
+    for (const id of ["../x", "", "42"]) expect(linkFor(snap("", { id }))).toBeNull();
+  });
+  it("says what is next, and leaves it to Mini to say that no app takes it", () => {
+    expect(linkedWords({ ok: true, status: "opened", handler: "dev.mini.teamboard/view:main" })).toEqual({ text: "Choose the task in Board." });
+    expect(linkedWords({ ok: true, status: "opened", handler: "com.acme.todo/view:main" })?.text).toBe("Opened in the app you chose.");
+    for (const status of ["none", "cancelled"] as const) expect(linkedWords({ ok: false, status, handler: null })).toBeUndefined();
+    expect(linkedWords({ ok: false, status: "denied", handler: null })?.text).toContain("not allowed");
+    for (const sent of [undefined, { ok: false, status: "error" as const, handler: null }]) expect(linkedWords(sent)).toEqual({ text: "Board could not be opened. Try again.", bad: true });
+  });
+});
+
 describe("the board a task lands on", () => {
   const org: MeOrg = { id: "o1", name: "Acme", role: "member", workspaces: [
     { id: "design", name: "Design", role: "member", projects: [{ id: "launch", name: "Launch", role: "member" }, { id: "brand", name: "Brand", role: "viewer" }] },
@@ -113,6 +142,13 @@ describe("the board a task lands on", () => {
     expect(taskPlace({}, ctx("design", "brand"), s)).toEqual({ why: "You can read the Brand board, but not add to it." });
     expect(taskPlace({}, ctx("ops"), { ...s, org: { ...org, role: "guest" } })).toHaveProperty("why");
     expect(taskPlace({}, ctx("design", "brand"), { ...s, org: { ...org, role: "admin" } })).toHaveProperty("board");
+  });
+  it("may be any board of the organisation for a link, which nobody else sees, and none elsewhere", () => {
+    const item = { id: "snap_1", projectId: "launch", workspaceId: "design" };
+    for (const at of [ctx("design", "launch"), ctx("design"), ctx("design", "brand"), ctx("ops")]) expect(mayLinkTask(item, at, s)).toBe(true);
+    for (const at of [undefined, { workspace: "local" }, { ...ctx("ops"), account: "other" }, { ...ctx("ops"), org: "acct/o2" }, ctx("gone"), ctx("ops", "gone")]) expect(mayLinkTask(item, at, s)).toBe(false);
+    expect(mayLinkTask({ ...item, orgId: "o2" }, ctx("ops"), s)).toBe(false);
+    expect(mayLinkTask({ ...item, id: "../x" }, ctx("ops"), s)).toBe(false);
   });
   it("hands nothing over from a pane of another workspace", () => {
     expect(heldBack("v_1~other")).toBeTruthy();

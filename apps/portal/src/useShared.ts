@@ -1,9 +1,10 @@
 // "Use in…" on a shared item: what a snapshot says as readable text, and what each standard intent (CONTRACT § 3.8) is given of
-// it. It goes to the person's own apps, by their own press. A task is the one thing others see, so `taskPlace` says which board
-// takes it, and who that shows it to, before anything is sent.
+// it. It goes to the person's own apps, by their own press. A new task is the one thing others see, so `taskPlace` says which board
+// takes it, and who that shows it to, before anything is sent. A link on a task that is there (`linkFor`) only this person sees.
 //
 // Pure, unit-tested in useShared.test.ts. What a teammate's Mini wrote is only ever read as text.
 import type { Context, IntentDataMap, IntentResult } from "@mini/types";
+import { taskLink, type TaskLink } from "@mini/sdk/taskLink";
 import { looksLikeSecret } from "./approvalCard";
 import { EVIDENCE_LABEL, viewOfSnapshot, type PacketView, type SnapshotView } from "./collab";
 import { plain } from "./kept";
@@ -101,13 +102,18 @@ export const holdsSecret = (text: string) => looksLikeSecret(text) || looksLikeS
 type Given<K extends keyof IntentDataMap> = { intent: K; data: IntentDataMap[K] };
 type UseRequest = Given<"create.task"> | Given<"create.note"> | Given<"ask.agent">;
 
+/** The view params that open a snapshot here again (`pageParam` reads them). Ids only; none for an id the Portal would not open. */
+function wayBack(id: string) {
+  const page = pageParam({ section: "shared", page: id });
+  return page ? { view: "main", params: { section: "shared", page } } : undefined;
+}
+
 /** The intent for one use of a snapshot, or null when it seems to hold a password or a key: that is not handed on. */
 export function requestFor(use: Use, snap: Shared, author: string, now = Date.now()): UseRequest | null {
   const { text, raw } = readable(snap.body), name = plain(snap.title, TITLE_CHARS) || "Shared item";
   if ([snap.title, text, raw ?? ""].some(holdsSecret)) return null;
-  // The note, task or question can lead back here. Ids only; only one the Portal would open is given.
-  const page = pageParam({ section: "shared", page: snap.id });
-  const back = page ? { back: { view: "main", params: { section: "shared", page } } } : {};
+  // The note, task or question can lead back here.
+  const way = wayBack(snap.id), back = way ? { back: way } : {};
   const from = sourceLine(snap, author, now), whole = `${from}\n\n${text.trim()}`.trim();
   if (use === "task") return { intent: "create.task", data: { title: head(name, TITLE_BYTES), notes: cutLines(whole, USE_MAX.task), ...back } };
   if (use === "note") return { intent: "create.note", data: { title: head(name, TITLE_BYTES), text: cutLines(whole, USE_MAX.note), ...back } };
@@ -116,6 +122,15 @@ export function requestFor(use: Use, snap: Shared, author: string, now = Date.no
     prompt: "Read the attached text, which a teammate shared with me. Say in a few lines what it is about and what I could do next.",
     attachments: [{ kind: "text", title: plain(name, 100), text: cutLines(whole, USE_MAX.agent) }], ...back,
   } };
+}
+
+/**
+ * "Add to a task…": Board asks which task, and keeps a link there that opens this item again. Only its title and id go. Null when
+ * the title seems to hold a password or a key, or when there is no way back to link to.
+ */
+export function linkFor(snap: Pick<Snapshot, "id" | "title">): TaskLink | null {
+  const back = wayBack(snap.id);
+  return back && !holdsSecret(snap.title) ? taskLink(plain(snap.title, TITLE_CHARS) || "Shared item", back) : null;
 }
 
 // ---------------------------------------------------------------- where it goes
@@ -131,19 +146,33 @@ export function heldBack(instance: string | undefined): string | undefined {
   return instance?.endsWith(OTHER_PANE) ? "To use this in another app, open its workspace first." : undefined;
 }
 
+type Placed = Pick<Snapshot, "orgId">;
+type Reader = { account: string; org: Pick<MeOrg, "id" | "role" | "workspaces"> };
+/** The workspace, and the project, in front, where they belong to the item's own organisation and this account. */
+function inFront(snap: Placed, at: Context | undefined, s: Reader) {
+  const org = bare(s.org.id);
+  if (!at || at.account !== s.account || (at.org && bare(at.org) !== org) || (snap.orgId && bare(snap.orgId) !== org)) return undefined;
+  const workspace = s.org.workspaces.find((w) => bare(w.id) === bare(at.workspace));
+  const inProject = bare(at.project), project = workspace?.projects.find((p) => bare(p.id) === inProject);
+  return workspace && (project || !inProject) ? { workspace, project } : undefined;
+}
+
+/**
+ * Whether a link to the item can go on a task of the board in front. Board shows such a link to this person alone, so any board of
+ * the organisation will do, one they may only read too. From another organisation or account it would open nothing.
+ */
+export const mayLinkTask = (snap: Placed & Pick<Snapshot, "id">, at: Context | undefined, s: Reader): boolean => !!wayBack(snap.id) && !!inFront(snap, at, s);
+
 export type TaskPlace = { board: string; /** People who could not open the shared item see that board. */ wider: boolean } | { why: string };
 
 /**
  * The board a task would land on. `create.task` names none: Board adds it to the project in front, else to the workspace. So it is
  * offered only where that board is the item's own, and what is shared with everyone may go on any board of the organisation.
  */
-export function taskPlace(snap: Pick<Snapshot, "orgId" | "workspaceId" | "projectId"> & { visibility?: unknown }, at: Context | undefined, s: { account: string; org: Pick<MeOrg, "id" | "role" | "workspaces"> }): TaskPlace {
-  const org = bare(s.org.id), none = { why: "To add it as a task, open a workspace of this organisation first." };
-  if (!at || at.account !== s.account || (at.org && bare(at.org) !== org) || (snap.orgId && bare(snap.orgId) !== org)) return none;
-  const workspace = s.org.workspaces.find((w) => bare(w.id) === bare(at.workspace));
-  if (!workspace) return none;
-  const inProject = bare(at.project), project = workspace.projects.find((p) => bare(p.id) === inProject);
-  if (inProject && !project) return none;
+export function taskPlace(snap: Pick<Snapshot, "orgId" | "workspaceId" | "projectId"> & { visibility?: unknown }, at: Context | undefined, s: Reader): TaskPlace {
+  const front = inFront(snap, at, s);
+  if (!front) return { why: "To add it as a task, open a workspace of this organisation first." };
+  const { workspace, project } = front, inProject = bare(project?.id);
   const owner = bare(snap.projectId), shareWorkspace = bare(snap.workspaceId);
   if (owner && owner !== inProject) {
     const name = s.org.workspaces.flatMap((w) => w.projects).find((p) => bare(p.id) === owner)?.name;
@@ -197,4 +226,11 @@ export function usedWords(use: Sent, sent: Pick<IntentResult, "ok" | "status" | 
     case "none": return { text: NONE[use], bad: true };
     default: return { text: UNSURE[use], bad: true };
   }
+}
+
+/** The same for "Add to a task…". Nothing to say when the person closed the choice of apps, or when Mini has said that no app takes it. */
+export function linkedWords(sent: Pick<IntentResult, "ok" | "status" | "handler"> | undefined): { text: string; bad?: boolean } | undefined {
+  if (sent?.status === "cancelled" || sent?.status === "none") return undefined;
+  if (sent?.ok) return { text: sent.handler?.startsWith("dev.mini.teamboard/") ? "Choose the task in Board." : "Opened in the app you chose." };
+  return sent?.status === "pending" || sent?.status === "denied" ? usedWords("task", sent) : { text: "Board could not be opened. Try again.", bad: true };
 }
