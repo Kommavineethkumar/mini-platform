@@ -9,7 +9,7 @@ import { maskSecrets } from "../readable";
 import { RESULTS_MOST, RESULT_TEXT_MOST, RESULT_TITLE_MOST, type TeamResult, cleanLine, cleanText, madeBy, makingRoom, secretIn } from "../teamResults";
 import { DiscussButton, copyText } from "./parts";
 import type { Discuss } from "./sharedItem";
-import { useTrying } from "./Suggest";
+import { StopSharing, useTrying } from "./Suggest";
 import type { Team } from "./useTeam";
 
 const dayOf = (at: number) => new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric", ...(new Date(at).getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
@@ -17,6 +17,8 @@ const dayOf = (at: number) => new Date(at).toLocaleDateString(undefined, { month
 const when = (at: number) => (new Date(at).toDateString() === new Date().toDateString() ? new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : dayOf(at));
 /** "Kim, 3:10 PM, from Weekly summary" */
 const resultLine = (r: TeamResult) => [r.mine ? "You" : r.by, when(r.at), r.recipe && `from ${r.recipe}`].filter(Boolean).join(", ");
+/** The same on screen, where a name written from right to left leaves the time after it in place. */
+const ResultLine = ({ r }: { r: TeamResult }) => <><bdi>{r.mine ? "You" : r.by}</bdi>, {when(r.at)}{r.recipe && <>, from <bdi>{r.recipe}</bdi></>}</>;
 
 // ---------------------------------------------------------------- sharing one
 
@@ -96,10 +98,10 @@ export function ResultCards({ results, offline, view, onOpen }: { results: reado
         {shown.map((r, i) => (
           // biome-ignore lint/a11y/useSemanticElements: the card a recipe has, with a title and lines in it
           <div key={r.key} data-flip-key={r.key} class="card rc-card" role="button" data-grid-cell data-grid-focus tabIndex={grid.tabIndex(i)} aria-label={`Result: ${r.title}`} aria-describedby={`${r.key}-meta`} onClick={() => onOpen(r.key)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(r.key); } }}>
-            <div class="title">{r.title}</div>
-            <div class="desc">{r.text.slice(0, 200).replace(/\s+/g, " ")}</div>
+            <div class="title" dir="auto">{r.title}</div>
+            <div class="desc" dir="auto">{r.text.slice(0, 200).replace(/\s+/g, " ")}</div>
             <div class="meta" id={`${r.key}-meta`}>
-              <span class="rt-who"><Icon name="users" size={11} /><span title={resultLine(r)}>{resultLine(r)}</span></span>
+              <span class="rt-who"><Icon name="users" size={11} /><span title={resultLine(r)}><ResultLine r={r} /></span></span>
               {offline && r.waiting && <span><Icon name="cloudoff" size={11} />Waiting for a connection</span>}
             </div>
           </div>
@@ -123,7 +125,7 @@ export function ResultSheet({ itemKey, team, discuss, onOpen, onClose }: { itemK
   const source = r.from ? team.items.find((t) => t.key === r.from) : undefined;
   return (
     <>
-      <Sheet title={r.title} sub={resultLine(r)} width={540} onClose={onClose} label={`Shared result ${r.title}`}
+      <Sheet title={r.title} sub={<ResultLine r={r} />} width={540} onClose={onClose} label={`Shared result ${r.title}`}
         footer={<div class="rc-foot">{r.mine && team.canWrite && !gone && <Button kind="ghost" onClick={() => setStopping(true)}>Stop sharing…</Button>}<div>
           {gone ? <Button onClick={onClose}>Close</Button> : <><DiscussButton discuss={discuss} /><Button kind="primary" icon="copy" onClick={() => copyText(r.text, "Result copied")}>Copy result</Button></>}
         </div></div>}>
@@ -135,23 +137,8 @@ export function ResultSheet({ itemKey, team, discuss, onOpen, onClose }: { itemK
           </>}
         </div>
       </Sheet>
-      {stopping && !gone && <StopResultDialog result={r} team={team} onDone={(did) => { setStopping(false); if (did) onClose(); }} />}
+      {stopping && <StopSharing team={team} title={r.title} sub={`Nobody in ${team.name} can open it any more. What people already copied stays with them.`}
+        stop={() => team.stopResult(r)} onDone={(did) => { setStopping(false); if (did) onClose(); }} />}
     </>
-  );
-}
-
-function StopResultDialog({ result, team, onDone }: { result: TeamResult; team: Team; onDone: (did: boolean) => void }) {
-  const { busy, trying, error } = useTrying();
-  const stop = () => trying(async () => {
-    await team.stopResult(result);
-    mini.ui.toast(team.offline ? `“${result.title}” will stop being shared once you are back online` : `Stopped sharing “${result.title}”`);
-    onDone(true);
-  });
-  const cancel = () => { if (!busy) onDone(false); };
-  return (
-    <Dialog title={`Stop sharing “${result.title}”?`} width={420} onClose={cancel} sub={`Nobody in ${team.name} can open it any more. What people already copied stays with them.`}
-      footer={<><Button onClick={cancel} disabled={busy}>Keep sharing</Button><Button kind="danger" onClick={() => void stop()} disabled={busy}>{busy ? "Stopping…" : "Stop sharing"}</Button></>}>
-      {error}
-    </Dialog>
   );
 }

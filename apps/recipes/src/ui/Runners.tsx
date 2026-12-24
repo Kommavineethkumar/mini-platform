@@ -3,23 +3,17 @@
 import { Button, Dialog, Icon } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import type { Recipe, Routine } from "../core";
 import type { TeamRecipe } from "../teamRecipes";
 import { type TeamRunner, inside, myWhen, newestOf } from "../teamRuns";
-import { focusFell } from "./focus";
+import { useFocusStays } from "./focus";
 import { useTrying } from "./Suggest";
 import type { Team } from "./useTeam";
 
 const runsLine = (r: Pick<TeamRunner, "by" | "when">): string => `${r.by} runs this ${inside(r.when)}.`;
 /** So many teammates are named before the rest is only counted. */
 const NAMED = 4;
-
-/** A press takes its own button away: focus goes to the first button left there, `where`. */
-function useFocusStays(offers: string, where: string): void {
-  const was = useRef(offers);
-  useLayoutEffect(() => { if (was.current && was.current !== offers && focusFell()) document.querySelector<HTMLElement>(where)?.focus({ preventScroll: true }); was.current = offers; }, [offers]);
-}
 
 /** Tell the team, say that it is over, or take back what still holds. */
 type Press = "tell" | "stop" | "hide";

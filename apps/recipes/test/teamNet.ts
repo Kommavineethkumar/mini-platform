@@ -24,7 +24,8 @@ export function relay() {
   const kept: { user: string; send: () => void }[] = [];
   const net = {
     entries, log, members,
-    refuse: false,
+    /** Says no to every write; 413: the room is full. */
+    refuse: false as boolean | 413,
     offline(user: string, on: boolean) { if (on) away.add(user); else away.delete(user);
       for (const m of members) if (m.user === user) m.deliver({ k: "status", status: on ? "offline" : "live" });
       if (!on) for (const k of kept.splice(0).filter((x) => x.user === user)) k.send();
@@ -50,7 +51,7 @@ export function relay() {
             kept.push({ user: me.user, send: () => { void this.send(ops).then((result) => me.deliver({ k: "flushed", ops, result })); } });
             return { head, applied: [], rejected: [], queued: true };
           }
-          if (net.refuse) throw new MiniApiError("invalid_input", "The portal refused these ops.", 400);
+          if (net.refuse) throw new MiniApiError("invalid_input", "The portal refused these ops.", net.refuse === 413 ? 413 : 400);
           const applied: { i: number; seq: number }[] = [], rejected: { i: number; code: string; current?: unknown }[] = [], numbered: WireOp[] = [];
           ops.forEach((op, i) => {
             if (op.op === "arr") return;
