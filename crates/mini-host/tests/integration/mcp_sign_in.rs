@@ -251,14 +251,24 @@ async fn a_service_that_must_know_mini_first_says_what_to_type() {
     assert_eq!(r["error"]["detail"]["back"], "http://127.0.0.1:47823/callback");
     // The door it names can be taken by another test of this file at the same moment.
     let mut b = (0, Value::Null);
-    for _ in 0..100 {
-        b = t.begin(json!({ "clientId": "by-hand", "clientSecret": "hush-hush" })).await;
-        if b.1["error"]["detail"]["reason"] != "door_taken" {
-            break;
+    for id in ["mistyped", "by-hand"] {
+        for _ in 0..100 {
+            b = t.begin(json!({ "clientId": id, "clientSecret": "hush-hush" })).await;
+            if b.1["error"]["detail"]["reason"] != "door_taken" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(b.0, 200, "{}", b.1);
+        if id == "mistyped" {
+            // Only the service's own page shows it. Trying again asks for the ID again.
+            assert_eq!(get(b.1["page"].as_str().unwrap()).await.0, 400);
+            assert_eq!(t.sh("DELETE", &format!("/api/v1/mcp/servers/fake/sign-in/{}", b.1["id"].as_str().unwrap()), None).await.0, 200);
+            assert_eq!(t.begin(json!({})).await.1["error"]["detail"]["reason"], "client_needed");
+        }
     }
-    assert_eq!(b.0, 200, "{}", b.1);
+    let (_, items) = t.sh("GET", "/api/v1/vault/items", None).await;
+    assert_eq!(items.as_array().unwrap().iter().filter(|i| i["name"] == "fake: app secret").count(), 1, "the mistyped one's secret is gone: {items}");
     let back = get(b.1["page"].as_str().unwrap()).await.1;
     get(&back).await;
     assert_eq!(t.step(&b.1["id"]).await["state"], "done");

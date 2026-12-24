@@ -76,6 +76,9 @@ struct ByHand {
     id: String,
     /// The Vault item with its secret, if the service gave one.
     secret: Option<String>,
+    /// A sign-in worked with it. Until then the person is asked again: a mistyped ID shows only on the service's own page.
+    #[serde(default)]
+    works: bool,
 }
 
 /// The keys as the Vault item holds them.
@@ -140,7 +143,7 @@ pub struct SignIns {
 }
 
 fn locked() -> MiniError {
-    MiniError::forbidden("Unlock your Vault first. Mini keeps the sign-in there.").with_detail(json!({ "reason": "vault_locked" }))
+    MiniError::new(ErrorCode::Conflict, "Unlock your Vault first. Mini keeps the sign-in there.").with_detail(json!({ "reason": "vault_locked" }))
 }
 
 fn vault_open(state: &HostState) -> MiniResult<()> {
@@ -321,6 +324,7 @@ impl SignIns {
         let port = listener.local_addr().map_err(|e| MiniError::internal(e.to_string()))?.port();
         let mut back = format!("http://127.0.0.1:{port}/callback");
 
+        let mut typed = false;
         if let Some(id) = body["clientId"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
             if id.len() > 2000 || id.chars().any(char::is_control) {
                 return Err(MiniError::invalid("That app ID cannot be read."));
@@ -329,10 +333,14 @@ impl SignIns {
                 Some(s) => state.vault()?.create(json!({ "kind": "api_key", "provider": name, "name": format!("{name}: app secret"), "key": s })).map_err(as_locked)?["id"].as_str().map(String::from),
                 None => None,
             };
-            kept.by_hand = Some(ByHand { issuer: service.issuer.clone(), id: id.to_string(), secret });
+            if let Some(old) = kept.by_hand.take().and_then(|h| h.secret) {
+                let _ = state.vault()?.delete(&old);
+            }
+            typed = true;
+            kept.by_hand = Some(ByHand { issuer: service.issuer.clone(), id: id.to_string(), secret, works: false });
             self.write(state, name, Some(kept.clone()))?;
         }
-        let client = if let Some(h) = kept.by_hand.as_ref().filter(|h| h.issuer == service.issuer) {
+        let client = if let Some(h) = kept.by_hand.as_ref().filter(|h| h.issuer == service.issuer && (h.works || typed)) {
             if port != DOOR {
                 return Err(MiniError::new(ErrorCode::Conflict, format!("Another program uses the address this service sends you back to (port {DOOR}). Close it, then try again.")).with_detail(json!({ "reason": "door_taken" })));
             }
@@ -443,6 +451,9 @@ impl SignIns {
         let mut kept = self.at(state, &f.server, &f.url);
         kept.signed_in = Some(was(item));
         kept.needs = None;
+        if let Some(h) = kept.by_hand.as_mut().filter(|h| h.id == f.client.id) {
+            h.works = true;
+        }
         self.write(state, &f.server, Some(kept))?;
         if let Some(o) = old.and_then(|o| o.signed_in) {
             let _ = vault.delete(&o.item);

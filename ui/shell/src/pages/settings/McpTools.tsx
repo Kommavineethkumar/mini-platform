@@ -5,6 +5,7 @@ import { Button, Dialog, ErrorNote, Pill, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
 import { useAction } from "../common/hooks";
 import { LongList } from "./LongList";
+import { accessLine } from "./mcpAccess";
 import { toolEffect, toolTitle, type McpServer, type McpTool } from "./mcpServersModel";
 
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -53,6 +54,7 @@ export function McpTools({ server, onChanged, onClose, toast }: { server: McpSer
     <Dialog title={`What ${server.name} can do`} sub={`In the words of whoever makes ${server.name}, not Mini's.`} width={560} onClose={onClose}
       footer={waiting.length ? <><Button onClick={onClose}>Not now</Button><Button kind="primary" disabled={act.busy || !waiting.some(isOn)} onClick={agree}>{waiting.length === 1 ? "Allow this change" : "Allow these changes"}</Button></> : <Button kind="primary" onClick={onClose}>Done</Button>}>
       <ErrorNote error={act.error} />
+      {server.signIn?.state === "in" && <div class="mcp-in">Signed in at <b>{server.signIn.host}</b>{accessLine(server.signIn.scopes)}</div>}
       {waiting.length > 0 && (
         <section class="mcp-tools-new" aria-label="New and changed">
           <div class="mcp-tools-h">{waiting.length === 1 ? "This one is new or different, so the agent can't use it yet." : "These are new or different, so the agent can't use them yet. Turn off any you don't want."}</div>
