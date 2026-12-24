@@ -149,7 +149,7 @@ describe("getting it ready", () => {
     expect([comingSheet.value, helpSheet.value?.to]).toEqual([null, "u_ben"]);
   });
   it("lists what is ready, lets me change and take out my own, and marks a kept task", async () => {
-    const put = async (mail: string, by: string, name: string) => { const key = await mailKey("org", mail); portal.seq++; (portal.rooms.starters ??= {})[comingId(key, by)] = { value: comingValue({ key, name, byName: by === "u_me" ? "Asha" : "Cara", words: "Hi", task: name === "Priya" ? { id: "t1", title: "Write the plan" } : null }), seq: portal.seq, by, at: Date.now() }; };
+    const put = async (mail: string, by: string, name: string) => { const key = await mailKey("org", mail); portal.seq++; portal.rooms.starters ??= {}; portal.rooms.starters[comingId(key, by)] = { value: comingValue({ key, name, byName: by === "u_me" ? "Asha" : "Cara", words: "Hi", task: name === "Priya" ? { id: "t1", title: "Write the plan" } : null }), seq: portal.seq, by, at: Date.now() }; };
     await put("priya@a.test", "u_me", "Priya"); await put("sam@a.test", "u_x", "Sam");
     await open();
     expect(said()).toContain("kept for Priya");
