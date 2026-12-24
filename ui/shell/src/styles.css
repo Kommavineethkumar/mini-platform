@@ -82,9 +82,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .phead .ph-state[data-kind="needs"] { color: var(--agent-ink); }
 .phead .sub::before { content: "·"; margin-right: var(--sp-15); color: var(--faint); }
 .tb-view { display: flex; align-items: center; gap: var(--sp-1); }
-/* Flat, crisp icon buttons: no boxed well. The current pane count and an open picker read as a selected button. */
 /* A link drawn as a button (the update sheet, Settings › About) reads as the buttons beside it, not as a link inside a button. */
 a.btn { text-decoration: none; }
+/* Flat, crisp icon buttons: no boxed well. The current pane count and an open picker read as a selected button. */
 .tb-layouts { display: flex; align-items: center; gap: var(--sp-1); }
 .tb-layouts .ib, .tb-layouts .lp-btn { border-radius: var(--c-btn-r, var(--r-sm)); color: var(--ink2); }
 .tb-layouts .ib[data-on="1"], .tb-layouts .lp-btn[aria-expanded="true"] { background: var(--c-tab-sel-c, var(--sel)); color: var(--ink); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
