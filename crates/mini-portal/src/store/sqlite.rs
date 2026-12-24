@@ -5654,10 +5654,10 @@ impl SqliteTx<'_> {
         )?;
         Ok(())
     }
-    /// `user` said "I have this": what gave them the task is read, and so is what asked for it back, which it answers.
+    /// `user` said "I have this": what gave them the task is read, and so is what asked for it back or sent the work back, which it answers.
     pub fn notifications_taken(&mut self, task: &str, user: &str) -> MiniResult<()> {
         self.exec(
-            &format!("UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND (kind = 'task_assigned' OR {})", note_to_reader(&[HANDED[0], HANDED[1], ASKED_BACK])),
+            &format!("UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND (kind = 'task_assigned' OR {})", note_to_reader(&[&HANDED[..], &WANTED].concat())),
             params![task, user, mini_contract::now_ms()],
         )?;
         Ok(())

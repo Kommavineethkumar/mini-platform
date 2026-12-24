@@ -161,23 +161,23 @@ describe("Settings › Appearance › Look", () => {
       setToolsSide("right");
     }
   });
-  it("switches a collapsed sidebar between icons and hidden and remembers the choice when expanded", async () => {
+  it("switches a hidden sidebar between icons and hidden and remembers the choice when expanded", async () => {
     await mount();
     const pick = (id: string, label: string) => {
       const buttons = root.querySelectorAll<HTMLButtonElement>(`[data-setting="${id}"] button`);
       act(() => must([...buttons].find(b => b.textContent === label), label).click());
     };
     try {
-      pick("sidebar", "Collapsed");
+      pick("sidebar", "Hidden");
       expect(sidebarHidden.value).toBe(true);
       expect(sidebarCollapsed.value).toBe(false);
       pick("sidebar-collapse", "Show icons");
       expect(sidebarHidden.value).toBe(false);
       expect(sidebarCollapsed.value).toBe(true);
-      pick("sidebar", "Expanded");
+      pick("sidebar", "Open");
       expect(sidebarCollapsed.value).toBe(false);
       expect(localStorage.getItem("mini.hideSidebarOnCollapse")).toBe("false");
-      pick("sidebar", "Collapsed");
+      pick("sidebar", "Hidden");
       expect(sidebarCollapsed.value).toBe(true);
       pick("sidebar-collapse", "Hide completely");
       expect(sidebarHidden.value).toBe(true);

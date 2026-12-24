@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.platform",
   "name": "Platform tools",
-  "version": "1.39.0",
+  "version": "1.40.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -4461,6 +4461,17 @@
             "type": "string",
             "maxLength": 128,
             "description": "The app's view that shows the item, for an item the team does not have yet."
+          },
+          "replyTo": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "To answer one comment: its seq in the discussion. The answer stands under it, and whoever wrote it is told. Give answering with it."
+          },
+          "answering": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000,
+            "description": "The words of the comment that replyTo is, exactly as they were read. The person sees them."
           }
         },
         "required": [
@@ -5501,7 +5512,7 @@
     {
       "id": "platform.team.message.correct.v1",
       "title": "Correct a message",
-      "description": "Gives a message that an agent sent for the person other words, for a mistake in it. It keeps its place and says that it was edited. The person is asked first and sees the old words and the new ones. Only a message with via can be corrected: one the person wrote themselves is theirs to change. For something new send another message.",
+      "description": "Gives a message, or a comment beside an item, that an agent wrote for the person other words, for a mistake in it. It keeps its place and says that it was edited. The person is asked first and sees the old words and the new ones. Only a message with via can be corrected: one the person wrote themselves is theirs to change. For something new send another message.",
       "input": {
         "type": "object",
         "properties": {
@@ -5509,12 +5520,22 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200,
-            "description": "The conversation's title, exactly as it was read (the teammate's name for a direct message), followed by \" · \" and its where when another one has the same title. The person sees it when they are asked."
+            "description": "The conversation's title, exactly as it was read (the teammate's name for a direct message), followed by \" · \" and its where when another one has the same title. For a comment: the item's title. The person sees it when they are asked."
           },
           "conversation": {
             "type": "string",
             "maxLength": 128,
-            "description": "The conversation it is in: its id from platform.team.messages.v1."
+            "description": "For a message in Messages: the id of the conversation it is in, from platform.team.messages.v1."
+          },
+          "app": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "For a comment beside an item, in place of conversation: the id of the app the item is in. Give key with it."
+          },
+          "key": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "With app: the item's key."
           },
           "seq": {
             "type": "integer",
@@ -5544,7 +5565,6 @@
         },
         "required": [
           "to",
-          "conversation",
           "seq",
           "was",
           "text"
@@ -5583,7 +5603,7 @@
     {
       "id": "platform.team.message.takeback.v1",
       "title": "Take a message back",
-      "description": "Takes back a message the person sent, or an agent sent for them, when they ask for that. Its words are gone for everyone, and a line says so in its place. The person is asked first and sees which message it is. People may have read it already.",
+      "description": "Takes back a message the person sent, or a comment of theirs beside an item, or one an agent wrote for them, when they ask for that. Its words are gone for everyone, and a line says so in its place. The person is asked first and sees which message it is. People may have read it already.",
       "input": {
         "type": "object",
         "properties": {
@@ -5591,12 +5611,22 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200,
-            "description": "The conversation's title, exactly as it was read (the teammate's name for a direct message), followed by \" · \" and its where when another one has the same title. The person sees it when they are asked."
+            "description": "The conversation's title, exactly as it was read (the teammate's name for a direct message), followed by \" · \" and its where when another one has the same title. For a comment: the item's title. The person sees it when they are asked."
           },
           "conversation": {
             "type": "string",
             "maxLength": 128,
-            "description": "The conversation it is in: its id from platform.team.messages.v1."
+            "description": "For a message in Messages: the id of the conversation it is in, from platform.team.messages.v1."
+          },
+          "app": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "For a comment beside an item, in place of conversation: the id of the app the item is in. Give key with it."
+          },
+          "key": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "With app: the item's key."
           },
           "seq": {
             "type": "integer",
@@ -5612,7 +5642,6 @@
         },
         "required": [
           "to",
-          "conversation",
           "seq",
           "was"
         ],
