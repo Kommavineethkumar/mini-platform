@@ -544,6 +544,36 @@ describe("the menu bar popover", () => {
     expect(box().value).toBe("Buy oat milk");
   });
 
+  it("talks to one of your bots, picked from the name on top", async () => {
+    const bot = { id: "b1", title: "Invoices", line: "Watches what is overdue", look: { seed: "b1" } };
+    const who = () => root.querySelector<HTMLElement>(".mb-who");
+    const item = (name: string) => [...document.querySelectorAll<HTMLElement>("[role^=menuitem]")].find((i) => i.textContent?.includes(name));
+    await show(model(ASK));
+    expect(who()).toBeNull();
+    await show(model({ ...ASK, bots: [bot] }));
+    await tap(who());
+    await tap(item("Invoices"));
+    expect(view()).toBe("chat");
+    expect(who()?.textContent).toBe("Invoices");
+    expect(root.querySelector(".mb-line")?.textContent).toBe("Watches what is overdue");
+    expect(box().placeholder).toBe("Message Invoices");
+    await type("Any overdue?");
+    await tap(named("Send"));
+    expect(send).toHaveBeenLastCalledWith({ kind: "ask", to: "agent", text: "Any overdue?", bot: "b1" });
+    await act(async () => { answer({ ok: true }); await Promise.resolve(); });
+    await show(model({ ...ASK, bots: [bot], chat: { ...must(turns()), with: bot } }));
+    expect(root.querySelector(".mb-answer strong")?.textContent).toBe("Two");
+    expect(named("New chat")).toBeNull();
+    await tap(who());
+    await tap(item("Mini"));
+    expect(view()).toBe("home");
+    expect(text()).toContain("Back to Invoices");
+    await tap(root.querySelector<HTMLElement>(".mb-row.is-held"));
+    expect(who()?.textContent).toBe("Invoices");
+    await key("Escape");
+    expect(view()).toBe("home");
+  });
+
   it("Escape goes one step back, then closes", async () => {
     const close = vi.spyOn(bridge, "closeMenubarPopover").mockReturnValue(true as never);
     await show(model(ASK));
