@@ -16,6 +16,7 @@ import { readPasted } from "./paste";
 import { copyName, folderOf, suggestCopy } from "./policy";
 import { useRows } from "./rows";
 import { Start } from "./Start";
+import { TidyPanel } from "./Tidy";
 import { count, type Way } from "./words";
 
 /** The path a hand-off names: view params (`{path}`), or the standard `open.file` intent (`{intent, data: {path}}`). */
@@ -57,6 +58,8 @@ export function App() {
   const [naming, setNaming] = useState<OpenFile | null>(null);
   const [pasting, setPasting] = useState(false);
   const [rowMenu, setRowMenu] = useState<{ rows: number[]; row: number; at: { x: number; y: number }; key: number } | null>(null);
+  /** "Tidy up" is open, and which column it begins with. */
+  const [tidying, setTidying] = useState<{ at?: number } | null>(null);
   const [sourceSeen, setSourceSeen] = useState<string[]>([]);
   const [formulasSeen, setFormulasSeen] = useState<string[]>([]);
   const root = useRef<HTMLDivElement>(null), fileInput = useRef<HTMLInputElement>(null), findInput = useRef<HTMLInputElement>(null);
@@ -67,7 +70,7 @@ export function App() {
   const file = desk.front, view = desk.view(), ready = file?.status === "ready" && !!view;
   const unsaved = file ? desk.unsaved(file) : 0;
   const lit = useMemo(() => (view ? litRows(view) : undefined), [view, view?.answer, view?.chosen]);
-  useEffect(() => { setHeading(null); setRowMenu(null); }, [file?.id, file?.sheet]);
+  useEffect(() => { setHeading(null); setRowMenu(null); setTidying(null); }, [file?.id, file?.sheet]);
   // The rows behind a figure come with the column it was worked out from in sight. Where there is room for two or three columns
   // only, what the rows are matters more.
   const measured = view?.chosen && view.asked && view.asked.measure.of !== "rows" ? view.asked.measure.column : -1;
@@ -253,7 +256,7 @@ export function App() {
       <input ref={fileInput} type="file" multiple accept=".csv,.tsv,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="sr-only" tabIndex={-1} aria-hidden="true"
         onChange={(e) => { const i = e.currentTarget, files = [...(i.files ?? [])]; i.value = ""; void openFiles(files); }} />
       {file && <Bar desk={desk} file={file} unsaved={unsaved} canSave={!gate.closed} words={view?.words ?? ""} onWords={(w) => desk.setWords(w)} finding={finding} onFinding={(on) => { if (on) startFind(); else { setFinding(false); desk.setWords(""); } }} findRef={findInput}
-        onLeaveFind={() => { if (!desk.view()?.words) setFinding(false); grid.current?.focus(); }} onSave={saveNow} onCopy={() => setCopying(file)} onHome={home} onNew={() => void begin()} onClose={close} onUndo={now.current.undo} onRedo={now.current.redo} />}
+        onLeaveFind={() => { if (!desk.view()?.words) setFinding(false); grid.current?.focus(); }} onSave={saveNow} onCopy={() => setCopying(file)} onHome={home} onNew={() => void begin()} onTidy={() => setTidying({})} onClose={close} onUndo={now.current.undo} onRedo={now.current.redo} />}
       {ready && file && <SheetTabs file={file} onSheet={(i) => void desk.setSheet(i)} />}
       <div class="line">{line()}</div>
       {/* The work area: asking first, then the table, which gives way to an answer (beside it where there is room, below it where not). */}
@@ -263,7 +266,7 @@ export function App() {
             : file.status === "failed" ? <div class="center" role="alert"><Icon name="warn" size={22} /><p>{file.problem}</p>
               <div class="center-ways">{file.path && <Button kind="primary" onClick={() => void open(file.path)}>Try again</Button>}<Button onClick={() => { desk.close(file); home(); }}>Choose another file</Button></div></div>
               : view && <>
-                {view.shown.columns.length > 0 && view.shown.rows > 0 && (!file.made || unsaved > 0) && <Ask key={`${file.id}\n${file.sheet}`} desk={desk} asker={asker} file={file} view={view} canSave={!gate.closed} fieldRef={askInput} answerRef={answerBox} onAway={away} onRow={goRow} say={{ toast: (t) => mini.ui.toast(t), error: (t) => mini.ui.toastError(t), note: (data) => { mini.intents.send({ intent: "create.note", data }).catch(() => mini.ui.toastError("Mini could not hand the answer to Notes. Copy it as a table instead.")); } }} />}
+                {view.shown.columns.length > 0 && view.shown.rows > 0 && (!file.made || unsaved > 0) && <Ask key={`${file.id}\n${file.sheet}`} desk={desk} asker={asker} file={file} view={view} canSave={!gate.closed} fieldRef={askInput} answerRef={answerBox} onAway={away} onRow={goRow} onTidy={desk.canType(file) ? (at) => setTidying({ at }) : undefined} say={{ toast: (t) => mini.ui.toast(t), error: (t) => mini.ui.toastError(t), note: (data) => { mini.intents.send({ intent: "create.note", data }).catch(() => mini.ui.toastError("Mini could not hand the answer to Notes. Copy it as a table instead.")); } }} />}
                 <div class="table-side">
                   <RowsLine desk={desk} view={view} onAll={() => { desk.choose(null); }} />
                   <div class="table-area" key={`${file.id}\n${file.sheet}`}>
@@ -279,6 +282,7 @@ export function App() {
               </>}
       </main>
       {ready && view && <span class="sr-only" role="status">{view.rows.length !== view.shown.rows ? `${view.rows.length.toLocaleString("en-US")} of ${count(view.shown.rows, "row")}` : count(view.shown.rows, "row")}</span>}
+      {tidying && ready && view && file && <TidyPanel key={`${file.id}\n${file.sheet}\n${tidying.at}`} desk={desk} file={file} view={view} at={tidying.at} onRow={(row, col) => { desk.bring(row); if (window.innerWidth <= NARROW) setTidying(null); go({ row, col }); }} onLeft={() => paint(0)} onClose={() => setTidying(null)} />}
       {ready && !!view?.base.notes.length && <footer class="foot">{view.base.notes.map((n) => <span key={n}>{n}</span>)}</footer>}
       {dropping && <div class="drop" aria-hidden="true">Drop a CSV or Excel file to open it</div>}
       {copying && <CopyDialog file={copying} onClose={() => setCopying(null)} save={(name) => desk.saveCopy(folderOf(copying.path), name, copying)} />}

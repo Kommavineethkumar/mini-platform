@@ -11,7 +11,8 @@ import { locked } from "./zip";
 
 export { cellsOf, type Changed, withCells, withChanges } from "./sheet";
 export { type Making, newTable, pastedTable } from "./made";
-export { countRows, cut, put, rowsIn, runsOf } from "./runs";
+export { countRows, cut, put, rowsIn, runsOf, within } from "./runs";
+export { asNumber } from "./typed";
 export { csvBytes, holdsAnything, xlsxBytes } from "./write";
 
 export interface OpenOptions {

@@ -14,7 +14,7 @@ const atEnd = (el: HTMLElement, width: number): At => { const r = el.getBounding
 export interface BarProps {
   desk: Desk; file: OpenFile; unsaved: number; canSave: boolean;
   words: string; onWords: (words: string) => void; finding: boolean; onFinding: (on: boolean) => void; findRef: RefObject<HTMLInputElement>;
-  onLeaveFind: () => void; onSave: () => void; onCopy: () => void; onHome: () => void; onNew: () => void; onClose: (f: OpenFile) => void; onUndo: () => void; onRedo: () => void;
+  onLeaveFind: () => void; onSave: () => void; onCopy: () => void; onHome: () => void; onNew: () => void; onTidy: () => void; onClose: (f: OpenFile) => void; onUndo: () => void; onRedo: () => void;
 }
 
 export function Bar(p: BarProps) {
@@ -69,7 +69,7 @@ function FileButton({ desk, file, onHome, onNew, unsaved }: BarProps) {
 }
 
 const MORE_W = 250;
-function MoreMenu({ desk, file, unsaved, onCopy, onClose, onHome, onUndo, onRedo }: BarProps) {
+function MoreMenu({ desk, file, unsaved, onTidy, onCopy, onClose, onHome, onUndo, onRedo }: BarProps) {
   const [at, setAt] = useState<At>();
   const close = () => setAt(undefined), ready = file.status === "ready";
   const pick = (go: () => void) => () => { close(); go(); };
@@ -81,6 +81,7 @@ function MoreMenu({ desk, file, unsaved, onCopy, onClose, onHome, onUndo, onRedo
       {again && <MenuItem icon="redo" shortcut={formatShortcut("Mod+Shift+Z")} onClick={pick(onRedo)}>Redo</MenuItem>}
       {unsaved > 0 && !file.made && <MenuItem icon="history" onClick={pick(() => desk.leaveChanges())}>{unsaved === 1 ? "Take back the change" : `Take back all ${count(unsaved, "change")}`}</MenuItem>}
       {(back || again || (unsaved > 0 && !file.made)) && <MenuSep />}
+      {ready && desk.canType(file) && (desk.view(file)?.shown.rows ?? 0) > 1 && <MenuItem icon="wand" onClick={pick(onTidy)}>Tidy up…</MenuItem>}
       {ready && !file.made && <MenuItem icon="copy" onClick={pick(onCopy)}>Save a copy…</MenuItem>}
       <MenuItem icon="folder" shortcut={formatShortcut("Mod+O")} onClick={pick(onHome)}>Open another file</MenuItem>
       <MenuItem icon="x" onClick={pick(() => onClose(file))}>{file.made ? "Close table" : "Close file"}</MenuItem>

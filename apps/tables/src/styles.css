@@ -42,6 +42,13 @@ body { margin: 0; background: var(--ground); color: var(--ink); font-family: var
 .answer { container-type: inline-size; flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-top: var(--sp-1); padding: var(--sp-2) var(--sp-35) var(--sp-3); outline: none; }
 .answer > .tb-answer { margin-top: var(--sp-4); }
 .answer-tools { float: right; display: flex; margin: 0 calc(-1 * var(--sp-15)) 0 var(--sp-2); }
+/* "Tidy up" (Tidy.tsx): the line beside an answer, and what the panel says it did. */
+.tidy-line { margin: var(--sp-3) 0 0; color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; }
+.tidy-line button { min-height: var(--hit-sm); padding: 0 var(--sp-1); margin: 0 calc(-1 * var(--sp-1)); border: 0; border-radius: var(--r-sm); background: none; color: var(--accent-text, var(--accent)); font: inherit; white-space: nowrap; }
+.tidy-line button:hover { background: var(--hover); }
+.tidy-body { display: flex; flex-direction: column; gap: var(--sp-25); }
+.tidy-said { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-3); border-radius: var(--r-md); background: var(--wash); font-size: var(--fs-sm); }
+.tidy-said:empty { display: none; }
 .rows-line { flex: none; display: flex; align-items: center; gap: var(--sp-1) var(--sp-3); min-height: 36px; padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-35); box-sizing: border-box; border-bottom: 1px solid var(--hair); color: var(--ink2); font-size: var(--fs-sm); }
 .rows-tx { min-width: 0; overflow-wrap: anywhere; }
 .rows-tx b { color: var(--ink); font-weight: var(--fw-semibold); }
