@@ -19,3 +19,4 @@
 .wset-note { margin: 0; font-size: var(--fs-meta); color: var(--muted); outline: none; }
 .wset-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); }
 .wset-done { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ok-ink, var(--ink)); }
+@media (forced-colors: active) { .wset { border: 1px solid CanvasText; } }

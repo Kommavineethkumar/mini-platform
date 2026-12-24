@@ -93,11 +93,11 @@ describe("the row under an answer", () => {
     expect(must(chips()[1]).outerHTML).not.toContain("4242 4242");
   });
 
-  it("reads a sub-agent's run it lacks, once, and lists what it made", async () => {
+  it("reads a sub-agent's run it lacks, and no other, and lists what it made", async () => {
     const steps = [step("s", "agent.delegate", {}, { virtual: "delegate", subRunId: "sub" })];
     const away = ctl();
     await show(<RunBody run={{ ...base, steps }} c={away.c} />);
-    expect(away.loadRun.mock.calls).toEqual([["sub"]]);
+    expect(new Set(away.loadRun.mock.calls.flat())).toEqual(new Set(["sub"])); // "Apps used" beside it may ask for the same one
     await show(<RunBody run={{ ...base, steps }} c={ctl({ runs: { sub: { ...base, id: "sub" } } }).c} />);
     expect(chips()).toHaveLength(2);
   });

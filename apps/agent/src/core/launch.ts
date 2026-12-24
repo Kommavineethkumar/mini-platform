@@ -51,6 +51,8 @@ export const MAX_LAUNCH_IMAGE_B64 = Math.ceil((4 * 1024 * 1024) / 3) * 4;
 export interface Launch {
   prefill: string;
   attachments: ContextAttachment[];
+  /** PDFs handed over as they are (`{kind: "file", mediaType: "application/pdf", data}`): the view reads their words and attaches those. */
+  pdfs?: { name: string; data: string }[];
   send: boolean;
   source?: string;
   /** RC4: a mode the hand-off asks for. It can only make the run stricter than the person's mode (see `stricterMode`). */
@@ -127,6 +129,13 @@ function imageOf(v: Record<string, unknown>): ContextAttachment | undefined {
   const data = str(v.data);
   if (!mediaType || !data || data.length > MAX_LAUNCH_IMAGE_B64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return undefined;
   return { kind: "image", label: label(str(v.title) || v.label, "Image"), text: "", mediaType, data, ...placeOf(v, ""), ...privateOf(v) };
+}
+
+/** A PDF another view hands over ("Add from a receipt"): plain base64 within the size limit, or nothing. */
+function pdfOf(v: unknown): { name: string; data: string } | undefined {
+  if (!isRecord(v) || v.kind !== "file" || v.mediaType !== "application/pdf") return undefined;
+  const data = str(v.data);
+  return data && data.length <= MAX_LAUNCH_IMAGE_B64 && /^[A-Za-z0-9+/]+={0,2}$/.test(data) ? { name: label(str(v.title) || v.label, "PDF"), data } : undefined;
 }
 
 const MAX_COMMAND = 2000, MAX_FOLDER = 4096;
@@ -235,6 +244,7 @@ export function parseLaunch(params: unknown): Launch {
   const p = fromIntent(isRecord(params) ? params : {});
   const prefill = (str(p.prefill) || str(p.prompt) || str(p.text)).slice(0, MAX_PREFILL);
   const attachments: ContextAttachment[] = [];
+  const pdfs = Array.isArray(p.attachments) ? p.attachments.map(pdfOf).filter((x) => !!x).slice(0, MAX_ATTACHMENTS) : [];
   // Set by `fromIntent` alone: params that say it themselves are no hand-off of an app.
   const reply = p !== params ? (p.replies as ReplyTo | undefined) : undefined;
   const page = pageAttachment(p.page);
@@ -252,14 +262,15 @@ export function parseLaunch(params: unknown): Launch {
   // does what a patch cable carried (labs, core/cable.ts) and a block the person circled with a pen (Circle it, labs).
   // Sources gathered elsewhere come with no question, so there is nothing to send yet.
   const askedIn = attachments.length ? parseAskedIn(p.askedIn) : null;
-  const send = !askedIn && !DRAFT_ONLY.has(source ?? "") && (p.send === true || (source === "palette" && !!prefill.trim()));
+  // What came as a PDF is still to be read, so the message waits for the person.
+  const send = !askedIn && !pdfs.length && !DRAFT_ONLY.has(source ?? "") && (p.send === true || (source === "palette" && !!prefill.trim()));
   // Customs, round fifty-nine: a fresh start carries nothing at all, whatever else the params say.
   const crossing = crossingOf(p, prefill), elsewhere = elsewhereOf(p, prefill);
   if (crossing?.fresh) return { prefill: "", attachments: [], send: false, source, crossing };
   // Only the intent names a chat of its own; it stays a draft there.
   const chat = source === "intent" && typeof p.chat === "string" && AGENT_REF.test(p.chat) ? p.chat : undefined;
   const taken = attachments.slice(0, MAX_ATTACHMENTS).map(({ part, ...a }) => (askedIn ? { ...a, askedIn, ...(part ? { part } : {}) } : a));
-  return { prefill, attachments: taken, send: send && !chat, ...(askedIn ? { askedIn } : {}), source, ...(chat ? { chat } : {}), ...(mode ? { mode } : {}), ...(recipe ? { recipe } : {}), ...(crossing ? { crossing } : {}), ...(elsewhere ? { elsewhere } : {}) };
+  return { prefill, attachments: taken, ...(pdfs.length ? { pdfs } : {}), send: send && !chat, ...(askedIn ? { askedIn } : {}), source, ...(chat ? { chat } : {}), ...(mode ? { mode } : {}), ...(recipe ? { recipe } : {}), ...(crossing ? { crossing } : {}), ...(elsewhere ? { elsewhere } : {}) };
 }
 
 /** A run id or a sub-agent's id as view params may carry it: printable, with no spaces, and bounded. */
@@ -287,7 +298,7 @@ export function agentsLaunchParams(conversationId: string, runId?: string, id?: 
 }
 
 /** True when the params carry something to act on (a prompt or context), so the Agent should start a fresh chat for it. */
-export const hasLaunch = (l: Launch) => !!l.prefill.trim() || l.attachments.length > 0 || !!l.crossing;
+export const hasLaunch = (l: Launch) => !!l.prefill.trim() || l.attachments.length > 0 || !!l.pdfs?.length || !!l.crossing;
 
 /** Keep different captured passages, even from the same address. Identical replays keep their original position. What takes the place of a private chip is private too. */
 export function mergeAttachments(cur: ContextAttachment[], add: ContextAttachment[]): ContextAttachment[] {

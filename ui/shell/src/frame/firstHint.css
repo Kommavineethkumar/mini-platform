@@ -27,3 +27,4 @@
 .first-hint.moment[data-in="sidebar"] > svg { margin-top: var(--sp-05); }
 .first-hint.moment[data-in="sidebar"] .btn { grid-column: 2; justify-self: start; max-width: 100%; }
 .first-hint.moment[data-in="sidebar"] .first-hint-close { grid-column: 3; grid-row: 1; margin: calc(-1 * var(--sp-1)); }
+@media (forced-colors: active) { .first-hint { border: 1px solid CanvasText; } }

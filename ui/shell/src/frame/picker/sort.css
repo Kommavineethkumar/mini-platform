@@ -17,3 +17,4 @@
 .palette .lsort-note { flex: none; margin: 0; padding: var(--sp-2) var(--sp-4); }
 /* Beside a narrow launcher the presses go under the words. */
 @media (max-width: 560px) { .lsort-row { flex-wrap: wrap; } .lsort-acts { width: 100%; padding-inline-start: var(--sp-6); flex-wrap: wrap; } }
+@media (forced-colors: active) { .lsort-row[aria-current] { outline: 2px solid Highlight; outline-offset: -2px; } }
