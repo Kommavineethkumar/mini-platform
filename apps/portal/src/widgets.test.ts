@@ -94,7 +94,7 @@ describe("organisationWidget", () => {
   it("shows the counts an administrator can read and the teams", () => {
     const w = organisationWidget({ name: "Acme", role: "admin", overview, teams: [{ name: "Design" }, { name: "Build" }] }, NOW);
     expect(w.items!.map((i) => [i.id, i.badge])).toEqual([["members", "24"], ["invited", "2"], ["devices", "1"], ["approvals", "3"], ["teams", "2"]]);
-    expect(w.subtitle).toBe("Acme · Admin");
+    expect([w.value, w.subtitle, w.footer?.text]).toEqual([6, "to review", "Open the Portal · Acme"]);
     expect(w.glance).toEqual({ text: "6 to review", icon: "org", tint: "warn" });
     valid(w);
   });
@@ -102,13 +102,15 @@ describe("organisationWidget", () => {
     const w = organisationWidget({ name: "Acme", role: "member", overview: null, teams: [{}] }, NOW);
     expect(w.items!.map((i) => i.id)).toEqual(["teams"]);
     expect(w.glance).toEqual({ text: "Acme", icon: "org" });
+    // A card leads with a figure: it has to say of what, not how many rows there are.
+    expect([w.value, w.subtitle]).toEqual([1, "team"]);
     valid(w);
   });
   it("reads a numeric overview, no teams at all and an unknown role", () => {
     const w = organisationWidget({ name: "Acme", role: "wizard", overview: { members: 5, pendingApprovals: 0 }, teams: null }, NOW);
     expect(w.items!.map((i) => [i.id, i.badge])).toEqual([["members", "5"], ["approvals", "0"]]);
     expect(w.items!.find((i) => i.id === "approvals")!.tint).toBeUndefined();
-    expect(w.subtitle).toBe("Acme");
+    expect([w.value, w.subtitle]).toEqual([5, "members"]);
     valid(w);
   });
   it("is empty without a name, truncates a long one and ignores nonsense counts", () => {

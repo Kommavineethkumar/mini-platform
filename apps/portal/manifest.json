@@ -192,7 +192,7 @@
       "preview": {
         "kind": "list",
         "title": "Organisation",
-        "subtitle": "Acme \u00b7 Admin",
+        "value": 6, "unit": "to review", "subtitle": "to review",
         "items": [
           {
             "title": "Members",
@@ -264,7 +264,7 @@
           }
         ],
         "footer": {
-          "text": "Open the Portal",
+          "text": "Open the Portal · Acme",
           "open": {
             "app": "dev.mini.portal",
             "view": "main"

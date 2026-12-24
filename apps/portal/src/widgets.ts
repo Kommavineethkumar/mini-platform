@@ -107,14 +107,12 @@ export interface OrgFacts {
   overview?: { members?: { active?: unknown } | number; invited?: unknown; devices?: { byStatus?: { pending?: unknown } }; pendingApprovals?: { total?: unknown } | number } | null;
 }
 
-const ROLE: Record<string, string> = { owner: "Owner", admin: "Admin", approver: "Approver", member: "Member", guest: "Guest" };
 
 /** The organisation in a few counts: members, invitations, devices waiting and approvals (administrators), and the teams (everyone). */
 export function organisationWidget(f: OrgFacts, now = Date.now()): PortalWidget {
   const title = "Organisation";
   const name = oneLine(f.name, 60);
   if (!name) return { kind: "empty", title, updatedAt: now, empty: { text: "No organisation found on this portal.", icon: "org" } };
-  const role = ROLE[String(f.role)] ?? undefined;
   const items: NonNullable<PortalWidget["items"]> = [];
   const row = (id: string, label: string, n: number | undefined, icon: string, sec: string, tint?: Tint) => {
     if (n === undefined) return;
@@ -129,9 +127,11 @@ export function organisationWidget(f: OrgFacts, now = Date.now()): PortalWidget 
   const teams = Array.isArray(f.teams) ? f.teams : undefined;
   row("teams", "Teams", teams?.length, "layers", "workspaces");
   const waiting = (o ? (num(o.invited) ?? 0) + (num(o.devices?.byStatus?.pending) ?? 0) + (num(typeof o.pendingApprovals === "object" ? o.pendingApprovals?.total : o.pendingApprovals) ?? 0) : 0);
+  // The figure a card leads with has its word: what waits, else how many people there are, else (a member) how many teams.
+  const [value, word] = waiting > 0 ? [waiting, "to review"] : members !== undefined ? [members, members === 1 ? "member" : "members"] : [teams?.length, teams?.length === 1 ? "team" : "teams"];
   return {
-    kind: "list", title, subtitle: [name, role].filter(Boolean).join(" · "), updatedAt: now, items,
-    footer: { text: "Open the Portal", open: { app: APP_ID, view: "main" } },
+    kind: "list", title, ...(value === undefined ? {} : { value, unit: word, subtitle: word }), updatedAt: now, items,
+    footer: { text: `Open the Portal · ${name}`, open: { app: APP_ID, view: "main" } },
     glance: { text: oneLine(waiting > 0 ? `${waiting} to review` : name, 24), icon: "org", ...(waiting > 0 ? { tint: "warn" as Tint } : {}) },
   };
 }

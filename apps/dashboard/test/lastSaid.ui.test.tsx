@@ -24,19 +24,19 @@ const old = (error: string): HostWidget => ({ status: "error", data: LIST, error
 it("says that it is what was said before, why in plain words, and tries again on a press", async () => {
   const t = await open(old("Could not reach the portal: io: Connection refused (os error 111)"));
   expect(root.textContent).toContain("Send the newsletter");
-  expect(root.textContent).toMatch(/Could not reach the portal\. Last updated 14 min ago\./);
+  expect(root.textContent).toMatch(/Could not reach the portal · 14 min ago/);
   expect(root.textContent).not.toContain("os error");
   t.now({ status: "ok", data: LIST, updatedAt: Date.now() } as HostWidget);
   await press("Retry");
   await act(settle);
-  expect([t.reads.at(-1), button("Retry"), root.textContent?.includes("Last updated")]).toEqual([true, undefined, false]);
+  expect([t.reads.at(-1), button("Retry"), root.textContent?.includes("Could not reach")]).toEqual([true, undefined, false]);
 });
 it("says signed out for a session that ended, and nothing of a program's own message", async () => {
   await open(old("Sign in again: your session is missing or expired."));
-  expect(root.textContent).toContain("You are signed out. Last updated 14 min ago.");
+  expect(root.textContent).toContain("You are signed out · 14 min ago");
   render(null, root);
   await open(old("Cannot read properties of undefined (reading 'rows')"));
-  expect(root.textContent).toContain("Couldn't refresh. Last updated 14 min ago.");
+  expect(root.textContent).toContain("Couldn't refresh · 14 min ago");
 });
 it("one that never had anything to show says why without what the network library said", async () => {
   await open({ status: "error", data: null, error: "Could not reach the portal: io: Connection refused (os error 111)" } as HostWidget);

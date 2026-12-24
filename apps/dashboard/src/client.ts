@@ -102,8 +102,8 @@ export function explain(e: unknown, what = "That"): string {
   }
 }
 
-/** Why an app's widget could not be read, when Mini has what it showed before: in words, or nothing for a program's own message. */
-export const whyNotRead = (error: string | undefined): string => (/^Sign in again\b/.test(error ?? "") ? "You are signed out." : /^Could not reach the portal\b/.test(error ?? "") ? "Could not reach the portal." : "Couldn't refresh.");
+/** Why an app's widget could not be read, when Mini has what it showed before. Short: a tile's line has some forty letters, and how old it is stands after it. */
+export const whyNotRead = (error: string | undefined): string => (/^Sign in again\b/.test(error ?? "") ? "You are signed out" : /^Could not reach the portal\b/.test(error ?? "") ? "Could not reach the portal" : "Couldn't refresh");
 
 export const asDashError = (e: unknown): DashError => (e instanceof DashError ? e : new DashError((e as { code?: string })?.code ?? "internal", explain(e)));
 
