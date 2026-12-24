@@ -13,7 +13,7 @@ import { forgetHanded } from "./awayHanded";
 import { bareId, changeEntry, entryOf, eventIn, indexOf, loadIndex, markRead, offIndex, orgPath, wroteIn } from "./itemDiscussions";
 import type { Actor, Decision, DiscussedItem, DiscussionChange } from "./itemDiscussionsLogic";
 import { HANDOVER_SUBJECT, NO_WORDS, handoverBody, lineOf, wireBody, withLinks, type Looked, type PickedLink } from "./itemThreadLogic";
-import { itemDid, sharedRef } from "./sharedItems";
+import { itemDid, itemMoment, sharedRef } from "./sharedItems";
 import { eventTaps } from "./store";
 
 export interface Thread {
@@ -302,7 +302,7 @@ export async function mark(t: Thread, kind: "resolve" | "reopen" | "done"): Prom
   catch (e) { return explain(e); }
   // Settled by this person themselves: no news when they are back.
   if (kind !== "reopen") forgetHanded(t.item);
-  if (kind === "resolve") itemDid(t.item, DID_ITS_DISCUSSION);
+  if (kind === "resolve") { itemDid(t.item, DID_ITS_DISCUSSION); itemMoment(t.item, { m: "settled" }); }
   return null;
 }
 
@@ -329,6 +329,8 @@ export async function decide(t: Thread, what: Message | Decision, nameOf: (addre
   try {
     await listed(t, t.conversation);
     await changeEntry(t.item, t.conversation, { kind: "decide", decision, ...(instead ? { instead } : {}) });
+    // One put back as it was is not decided anew.
+    if ("body" in what) itemMoment(t.item, { m: "decided", text: decision.text });
     return null;
   } catch (e) { return isReadOnly(e) ? "You can read this discussion but not change it." : explain(e); }
 }
@@ -347,7 +349,7 @@ export async function handOver(t: Thread, to: Actor, note: string, clientId: str
     const { noted } = await say(t, handoverBody(to.id, note), clientId, (m, by) => ({ kind: "hand", seq: m.seq, at: m.at, by, to }), HANDOVER_SUBJECT);
     itemDid(t.item, didHandOver(to.name));
     if (noted) return { ok: true, warning: `${to.name} was told, but Mini could not show the item as with them. ${noted}` };
-    if (!(await notReached(t, [`user:${to.id}`], [])).length) return { ok: true };
+    if (!(await notReached(t, [`user:${to.id}`], [])).length) { itemMoment(t.item, { m: "handed", to }); return { ok: true }; }
     // Nobody is told an item is with someone who cannot open it.
     const id = onScreen(t).conversation;
     if (id) await changeEntry(t.item, id, { kind: "done" }).catch(() => {});

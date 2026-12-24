@@ -16,7 +16,7 @@ import { afterRead, missedOps, patchEntries, startedOver } from "./itemDiscussio
 import { CORE } from "./layout";
 import { PREVIEW } from "./packPreview";
 import { selfWindowId } from "./runtimeBus";
-import { itemDid, sharedViews, type SharedView, onShowIn } from "./sharedItems";
+import { itemDid, itemMoment, sharedViews, type SharedView, onShowIn } from "./sharedItems";
 import { appById, connection, contexts, eventTaps, toast } from "./store";
 import { SHELF_MAX, cleanNote, firstPos, moved, parseShelfEntry, retitled, shelfOrder, shelfValue, type ShelfEntry } from "./teamShelfLogic";
 
@@ -192,7 +192,7 @@ const refused = (what: string, e: unknown): void => { toast(`${what} ${whyNot(e)
 export const keptEntry = (v: Pick<SharedView, "scope" | "appId" | "key">): ShelfEntry | undefined => shelfOf(v.scope)?.entries.get(itemId(v));
 
 /** Put an item on the shelf, in front. */
-export async function keepForTeam(v: Pick<SharedView, "scope" | "appId" | "viewId" | "key" | "title">): Promise<boolean> {
+export async function keepForTeam(v: Pick<SharedView, "scope" | "appId" | "viewId" | "key" | "title" | "discussion">): Promise<boolean> {
   const id = itemId(v), at = Date.now(), by = { id: v.scope.self?.id ?? "", name: v.scope.self?.name || "A teammate" };
   let there = false;
   try {
@@ -203,7 +203,7 @@ export async function keepForTeam(v: Pick<SharedView, "scope" | "appId" | "viewI
       return { set: [{ id, app: v.appId, view: v.viewId, key: v.key, title: v.title, by, at, pos: firstPos(shelfOrder(now.values())), seq: 0 }] };
     });
   } catch (e) { refused("Not kept.", e); return false; }
-  if (!there) itemDid(v, DID_SHELF);
+  if (!there) { itemDid(v, DID_SHELF); itemMoment(v, { m: "kept" }); }
   toast(there ? "It is on the team shelf already" : `${v.title} is on the team shelf`, shelfSheet.peek() ? {} : { action: "Show shelf", onAction: () => openShelf(v.scope) });
   return true;
 }

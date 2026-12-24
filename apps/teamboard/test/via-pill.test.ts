@@ -5,6 +5,7 @@ it("names one of Mini's own apps in words, and never as an agent", () => {
   expect(viaWords("dev.mini.canvas")).toEqual({ text: "from Canvas", agent: false });
   expect(viaWords("dev.mini.checkin")).toEqual({ text: "from Check-ins", agent: false });
   expect(viaWords("dev.mini.teamboard")).toBeNull();
+  expect(viaWords("Team rule")).toEqual({ text: "by a team rule", agent: false });
 });
 it("still says when an agent wrote it", () => {
   expect(viaWords("dev.mini.agent")).toEqual({ text: "via Agent", agent: true });
