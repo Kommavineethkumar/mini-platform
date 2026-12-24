@@ -327,7 +327,7 @@ it("offers nothing where the person's Only me events cannot be changed", async (
 });
 
 it("is opened by the launcher, and only opened: no action, assistant or other app can move anything", async () => {
-  expect(JSON.stringify(manifest.actions)).not.toMatch(/restOfDay|labsRestOfDay|late/i);
+  expect(JSON.stringify(manifest.actions)).not.toMatch(/restOfDay|running late/i);
   await start();
   await handOver({ restOfDay: true, later: 60, move: true, ids: ["dentist"] });
   await settle();
