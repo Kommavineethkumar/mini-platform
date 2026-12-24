@@ -2373,7 +2373,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "whohasroom",
     name: "Who has room",
-    sentence: "Shows how the board's open tasks are spread, person by person and in no ranking, with the tasks nobody has at the top, ready to hand to someone with an undo.",
+    sentence: "Shows each person's open tasks beside their next two weeks: days away, hours busy and what is due. Tasks nobody has are at the top, ready to hand to someone with an undo. Nobody is ranked.",
     where: "An organisation's Board: More, Who has room",
     switch: { kind: "app", app: TEAMBOARD_APP, key: "labsWhoHasRoom" },
   },
