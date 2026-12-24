@@ -33,6 +33,7 @@ import { placeOfKey, shownPlace, stillThere, useOpenPlaces } from "./openPlaces"
 import { jsonNode } from "./previews/jsonTree";
 import { itemCount, kindWord } from "./previewWords";
 import { useAsk } from "./askfolder/useAsk";
+import { useFinder } from "./finder/useFinder";
 import { useCompare } from "./compare/useCompare";
 import { useCopies } from "./copies/useCopies";
 import { NOTE_KEY, useFolderNote } from "./foldernote/useFolderNote";
@@ -843,6 +844,15 @@ export function App() {
     folder: path, workspace: mini.context?.workspace, selection, preview, body: previewBody, covered: narrow && showPreview, uncover: () => setShowPreview(false), copy: (text) => copyText(text),
     open: (file) => { setAutoFile(null); if (file !== selectionRef.current || !preview) void openFile(file, false, narrow ? "preview" : undefined); else showFilePreview(narrow); },
   });
+  const finder = useFinder({ // Find a file you half remember (Labs: finder/)
+    folder: path, workspace: mini.context?.workspace, narrow, covered: narrow && showPreview, selection, taken: !!ask.panel, makeRoom: () => { ask.leave(); setShowPreview(false); }, unsaved: () => dirtyRef.current || fileTextComposing(),
+    open: (file, words) => { if (resumeOpenDraft(file, true)) return; setAutoFile(null); if (file !== selectionRef.current || !preview) void openFile(file, false, narrow ? "preview" : undefined); else showFilePreview(narrow); if (words) find.at(file, words); },
+    show: (file) => guard(() => {
+      rowInSight(file); setQuery(""); setFilter("all"); setAutoFile(null); setShowPreview(false);
+      void loadFolder(parent(file), true).then(() => listRef.current?.focus({ preventScroll: true }));
+      if (file !== selectionRef.current || dirtyRef.current) void openFile(file, true);
+    }),
+  });
   const tree = useTree({ workspace: mini.context?.workspace, folder: path, entries, whole: !searching && filter === "all", selection, sort: (rows) => sortBy === "name" ? rows : sortEntries(rows, sortBy), list: listRef });
   const shown = useMemo(() => {
     if (searching) return result?.rows ?? [];
@@ -887,7 +897,7 @@ export function App() {
   }, [showPreview]);
   const findFile = useCallback(async () => {
     if (!canFind()) return { focused: false };
-    if (ask.leave()) await new Promise((done) => setTimeout(done, 0));
+    if ([ask.leave(), finder.leave()].includes(true)) await new Promise((done) => setTimeout(done, 0));
     const focused = narrow && showPreview
       ? await new Promise<boolean>(resolve => backToFiles("filter", resolve))
       : focusFilter();
@@ -1984,7 +1994,7 @@ export function App() {
   const bookmarkRows: MoreRow[] = bookmarkReady ? bookmarks.map((b) => ({ key: `bookmark:${b}`, label: b || "Workspace root", icon: "folder", selected: b === path, onSelect: () => void loadFolder(b) })) : [];
   const sortRows: MoreRow[] = SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: sortBy === by, onSelect: () => chooseSort(by) }));
   // The menu stays about ten rows: two of the tools show, the ones that apply to this folder first, and the rest wait behind “More…”.
-  const tools = [...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...tidy.rows];
+  const tools = [...finder.rows, ...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...tidy.rows];
   const trashRows: MoreRow[] = [...shelf.folderRows, ...tools.slice(0, 2), { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
   // What is done to the open folder itself waits behind "More…", ahead of the bookmarks that did not fit.
   const itemBusy = savingFile || renamingFile.current || itemPending;
@@ -2097,7 +2107,7 @@ export function App() {
       : <><header class="toolbar" data-mini-region="toolbar" data-mini-region-label="Toolbar"><div class="toolbar-grow" />{folderActions}</header>
         <div class="location" data-mini-region="location" data-mini-region-label="Location bar">{crumbs}<span class="location-spacer" />{count}</div></>}
     <div class="browser-body" data-mini-region="browser" data-mini-region-label="Browser">
-      {ask.panel}
+      {finder.panel ?? ask.panel}
       <section class={`file-column ${narrow && showPreview ? "hidden-narrow" : ""}`} aria-label="Workspace files" data-mini-region="file-column" data-mini-region-label="Files">
         <label class="search-row" data-mini-region="file-column/search" data-mini-region-label="Filter"><Icon name="search" size={14}/><input ref={filterRef} value={query} onInput={(e) => setQuery(e.currentTarget.value)}
           onCompositionStart={() => { composingSearch.current = true; setSearchComposing(true); }}
@@ -2131,7 +2141,7 @@ export function App() {
               body={searching ? (result?.truncated ? undefined : "Try a shorter name or phrase.")
                 : emptyKindInNonemptyFolder || filter === "blocked" || showingRecent ? "Choose All to see the other items." : "Files you add to this folder show here."}
               action={!searching && filter !== "blocked" && !showingRecent && !emptyKindInNonemptyFolder ? { label: "New file", icon: "plus", onClick: () => openFolderName("create") } : undefined}
-              secondary={!searching && filter !== "blocked" && !showingRecent && !emptyKindInNonemptyFolder ? { label: "Add files", icon: "upload", onClick: adding.choose } : undefined} />}
+              secondary={!searching && filter !== "blocked" && !showingRecent && !emptyKindInNonemptyFolder ? { label: "Add files", icon: "upload", onClick: adding.choose } : undefined} actions={searching ? finder.offer(query) : undefined} />}
         </div>}
         {tree.on && <span class="sr-only" role="status">{tree.said}</span>}
         {adding.progress && <p class="folder-summary" role="status">{adding.progress}</p>}
