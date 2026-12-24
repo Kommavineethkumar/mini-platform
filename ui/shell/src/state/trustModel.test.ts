@@ -505,6 +505,12 @@ describe("copy helpers", () => {
     expect(s.length).toBe(40);
     expect(s.endsWith("budget.test.js")).toBe(true);
   });
+  it("cuts between words, and never past the length", () => {
+    const s = middleEllipsis("Move the shared workspace Quarterly planning into a folder with everything older than May", 60);
+    expect(s).toBe("Move the shared…with everything older than May");
+    expect(middleEllipsis("a".repeat(80), 60).length).toBe(60);
+    for (let max = 8; max < 88; max++) expect(middleEllipsis("Move the shared workspace Quarterly planning into a folder with everything older than May", max).length).toBeLessThanOrEqual(max);
+  });
   it("shows control characters", () => {
     expect(visibleControls("a\x1b[2Jb")).toBe("a␛[2Jb");
   });

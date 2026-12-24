@@ -263,7 +263,9 @@ pub struct OfferOpts {
     pub task: Option<bool>,
 }
 
-/// Middle ellipsis so a path keeps its file name and an address keeps its domain (`middleEllipsis` in the shell).
+/// Middle ellipsis so a path keeps its file name and an address keeps its domain (`middleEllipsis` in the shell, the same rule).
+/// Between words the cut falls on a space, so no part of a word is left on either side of it; a path, an address or a long word
+/// has none near and is cut where it is. Never longer than `max`.
 pub fn middle_ellipsis(s: &str, max: usize) -> String {
     let chars: Vec<char> = s.chars().collect();
     if chars.len() <= max {
@@ -271,9 +273,20 @@ pub fn middle_ellipsis(s: &str, max: usize) -> String {
     }
     let keep = max.saturating_sub(1);
     let tail = (keep * 6).div_ceil(10);
-    let head: String = chars[..keep - tail].iter().collect();
-    let end: String = chars[chars.len() - tail..].iter().collect();
-    format!("{head}…{end}")
+    let (mut head, mut end) = (keep - tail, chars.len() - tail);
+    if chars[head] != ' ' {
+        if let Some(i) = chars[..head].iter().rposition(|c| *c == ' ').filter(|i| *i > 0 && i * 2 >= head) {
+            head = i;
+        }
+    }
+    if end > 0 && chars[end - 1] != ' ' {
+        if let Some(i) = chars[end..].iter().position(|c| *c == ' ').filter(|i| i * 2 <= tail) {
+            end += i;
+        }
+    }
+    let before: String = chars[..head].iter().collect();
+    let after: String = chars[end..].iter().collect();
+    format!("{}…{}", before.trim_end_matches(' '), after.trim_start_matches(' '))
 }
 
 fn offer(id: OfferId, decision: Decision, label: impl Into<String>) -> Offer {
