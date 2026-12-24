@@ -53,7 +53,7 @@ export function Inspector({
           />
           <h4>Appearance</h4>
           <div class="insp-field">
-            <ColorField label="Accent color" value={current.color} onInput={(color) => update({ color })} />
+            <ColorField label="Accent colour" value={current.color} onInput={(color) => update({ color })} />
           </div>
           <h4>Layout</h4>
           <div class="insp-field">

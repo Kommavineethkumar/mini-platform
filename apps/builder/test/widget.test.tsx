@@ -179,10 +179,10 @@ describe("the tile and the simulator", () => {
     expect(root.textContent).toContain("every 90 seconds");
   });
 
-  it("the sm / md toggle changes the tile, and says when the widget does not offer a size", async () => {
+  it("the Small and Medium toggle changes the tile, and says when the widget does not offer a size", async () => {
     await mount();
-    expect(seg("Tile size", "sm").getAttribute("aria-checked") ?? seg("Tile size", "sm").getAttribute("aria-pressed") ?? seg("Tile size", "sm").getAttribute("aria-selected")).toBe("true");
-    await press("Tile size", "md");
+    expect(seg("Tile size", "Small").getAttribute("aria-checked") ?? seg("Tile size", "Small").getAttribute("aria-pressed") ?? seg("Tile size", "Small").getAttribute("aria-selected")).toBe("true");
+    await press("Tile size", "Medium");
     const tile = root.querySelector(".tile")!;
     expect(tile.getAttribute("data-size")).toBe("m");
     expect(tile.querySelectorAll(".wl li")).toHaveLength(4);
