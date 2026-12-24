@@ -67,7 +67,7 @@ it("moves on from an input that is removed, and from an action that leaves the l
   expect(focused()).toBe(named("Remove input one"));
   await press(focused());
   expect(focused()).toBe(named("Add input"));
-  const pattern = need(all(".rc-checks > div").find((d) => d.title === "gone.*")?.querySelector("input"), "pattern");
+  const pattern = need(all(".rc-checks div").find((d) => d.title === "gone.*")?.querySelector("input"), "pattern");
   await press(pattern);
   expect(pattern.isConnected).toBe(false);
   expect(focused().closest(".rc-checks")).not.toBeNull();

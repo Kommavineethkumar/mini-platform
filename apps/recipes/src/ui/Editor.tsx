@@ -1,10 +1,11 @@
 // Recipe editor: title, description, icon, category, mode, typed inputs, steps (actions with templated input),
 // the agent prompt, and the actions it may use (the apps follow from them).
-import { Button, Checkbox, Dialog, Field, Icon, IconButton, Segmented, Select, Sheet, TextArea, rovingNext, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, Icon, IconButton, Segmented, Select, Sheet, TextArea, rovingNext, useListMotion } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Category, type InputType, type Mode, type OnFail, type Recipe, type RecipeInput, type RecipeStep, type SideEffect, AGENT_APP, BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, STEP_EVENT, allowed, stepAllowed, appInfo, setAllowedAction, validateRecipe } from "../core";
 import { followersOf, goneWords, renamedWords } from "../chain";
+import { ActionPick } from "./ActionPick";
 import { EarlierVersions } from "./EarlierVersions";
 import { QUESTION, QuestionError, cleanQuestion } from "../question";
 import { UNDO } from "../recentlyDeleted";
@@ -102,9 +103,6 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
     const left = inputRows.ref.current?.querySelectorAll<HTMLElement>('button[aria-label^="Remove input "]') ?? [];
     (left[Math.min(at, left.length - 1)] ?? inputRows.ref.current?.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
   }, [inputs]);
-  // A pattern goes from the list when it is unticked.
-  const checks = useRef<HTMLDivElement>(null);
-  useKeepFocus(checks);
   const [prompt, setPrompt] = useState(start.prompt);
   const currentText = useRef({ title, description, prompt });
   const composingText = useRef(new Set<keyof typeof currentText.current>());
@@ -330,15 +328,9 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
         <div class="rc-group">
           <span class="cap">Actions it may use</span>
           <div class="rc-sub">Tick what it may do. It can do nothing else.{patterns.some((p) => p.endsWith(".*")) ? " A line that says “All” also covers what the app learns later. Untick one action it covers, and only the ones ticked now stay." : ""}</div>
-          <div ref={checks} class="rc-checks">
-            {byApp.map(([app, list]) => (
-              <div key={app} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
-                <div class="rc-sub" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><Icon name={appInfo(app).icon} size={12} />{list[0]?.appName ?? appInfo(app).name}</div>
-                {list.map((a) => <div key={a.id} title={a.id}><Checkbox checked={allowed(picked, a.id)} label={a.title} sub={SIDE_EFFECT_WORDS[a.sideEffect] ?? a.sideEffect} onChange={(v) => setPicked((c) => setAllowedAction(c, a.id, v, [...known.map((x) => x.id), ...steps.map((x) => x.action)]))} /></div>)}
-              </div>
-            ))}
-            {patterns.map((p) => <div key={p} title={p}><Checkbox checked label={patternLabel(p)} sub={actions.some((a) => allowed([p], a.id)) ? undefined : "Not installed"} onChange={() => setPicked((c) => c.filter((x) => x !== p))} /></div>)}
-          </div>
+          <ActionPick byApp={byApp} picked={picked} on={(id) => allowed(picked, id)} effect={(a) => SIDE_EFFECT_WORDS[a.sideEffect] ?? a.sideEffect}
+            onToggle={(id, v) => setPicked((c) => setAllowedAction(c, id, v, [...known.map((x) => x.id), ...steps.map((x) => x.action)]))}
+            patterns={patterns.map((p) => <div key={p} title={p}><Checkbox checked label={patternLabel(p)} sub={actions.some((a) => allowed([p], a.id)) ? undefined : "Not installed"} onChange={() => setPicked((c) => c.filter((x) => x !== p))} /></div>)} />
         </div>
 
         <div class="rc-group" ref={list.box}>

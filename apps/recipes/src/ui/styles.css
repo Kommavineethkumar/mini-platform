@@ -265,6 +265,8 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-tok-back mark[data-off] { background: var(--warn-wash); text-decoration: underline dashed var(--warn-ink); }
 .rc-checks { display: flex; flex-direction: column; gap: var(--sp-15); max-height: 220px; overflow: auto; }
 .rc-sub { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rc-checks-app { display: flex; flex-direction: column; gap: var(--sp-1); }
+.rc-checks-app > .rc-sub { display: flex; gap: var(--sp-15); align-items: center; }
 .rc-puts { margin-top: calc(-1 * var(--sp-2)); overflow-wrap: anywhere; }
 /* The run mode under a recipe's steps: clear of the last step, its shield set off from the words. */
 .rc-mode { margin-top: var(--sp-2); }
