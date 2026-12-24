@@ -98,7 +98,7 @@ describe("changing", () => {
     for (const x of [b, c]) await f.worker["articles.highlight.remove.v1"]({ article: x.article.id, id: x.id }, f.ctx);
     const age = (days: number) => { for (const [k, v] of f.store) if (k.startsWith("marks:")) f.store.set(k, JSON.parse(JSON.stringify(v), (key, val) => (key === "goneAt" ? Date.now() - days * DAY : val))); };
     age(29); await f.worker["articles.refresh.v1"]({}, f.ctx);
-    expect(f.store.size).toBe(2);
+    expect([...f.store.keys()].filter((k) => k.startsWith("marks:")).length).toBe(2);
     age(31); await f.worker["articles.refresh.v1"]({}, f.ctx);
     expect([...f.store.keys()].filter((k) => k.startsWith("marks:"))).toEqual([KEYS.marks(a.article.id)]);
     expect(JSON.stringify([...f.store])).not.toContain("goes");

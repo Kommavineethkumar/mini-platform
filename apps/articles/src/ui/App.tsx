@@ -288,7 +288,7 @@ export function App() {
             <MoreMenu>{(close) => <>
               <MenuItem icon="refresh" shortcut="R" disabled={state.looking || !state.sites.length} onClick={() => { close(); void store.look(); }}>Look for new posts</MenuItem>
               <MenuItem icon="check" disabled={!unread} onClick={() => { close(); void store.markAll(); }}>Mark all as read</MenuItem>
-              {state.sites.length > 0 && <MenuItem icon="search" onClick={() => { close(); store.go({ at: "words" }); }}>Words to watch or leave out</MenuItem>}
+              {state.sites.length > 0 && <MenuItem icon="filter" onClick={() => { close(); store.go({ at: "words" }); }}>Words to watch or leave out</MenuItem>}
               <MenuSep />
               <MenuItem icon="upload" disabled={bringer.busy} onClick={() => { close(); setBringing(true); }}>Bring sites from another reader</MenuItem>
               {state.sites.length > 0 && <MenuItem icon="download" onClick={() => { close(); takeSites(store); }}>Take your sites with you</MenuItem>}
