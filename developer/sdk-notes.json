@@ -83,7 +83,7 @@
   "type.Manifest.description": "One or two sentences for the Library.",
   "type.Manifest.icon": "Path of an SVG in the package.",
   "type.Manifest.category": "`browser`, `agent`, `developer`, `productivity`, `communication`, `data`, `admin`, `other`.",
-  "type.Manifest.entry": "Package paths of the UI entry and the worker.",
+  "type.Manifest.entry": "Package paths of the UI entry and the worker. `widgetWorker` is a second, small worker with only the actions the app's own widgets read (developer/widgets.md, \"Budgets\").",
   "type.Manifest.views": "The screens of the app; the first is the main view.",
   "type.Manifest.actions": "The typed functions the app offers.",
   "type.Manifest.capabilities": "What the app needs, each with a reason.",

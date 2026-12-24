@@ -51,11 +51,13 @@ export interface FormatBarProps {
   blocked: boolean;
   /** Comment on the chosen words, where the note takes comments: one bar by the words, not two. */
   onComment?: () => void;
+  /** Suggest other words for them, where the note takes comments. */
+  onSuggest?: () => void;
 }
 interface Asking { from: number; to: number; /** The words the link will be on. */ on: { from: number; to: number }; value: string; start: string; linked: boolean }
 interface Place { left: number; top: number; over: boolean }
 
-export function FormatBar({ taRef, text, notes, noteId, blocked, onComment }: FormatBarProps) {
+export function FormatBar({ taRef, text, notes, noteId, blocked, onComment, onSuggest }: FormatBarProps) {
   const [asking, setAsking] = useState<Asking | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; up: boolean } | null>(null);
   const [place, setPlace] = useState<Place | null>(null);
@@ -262,6 +264,7 @@ export function FormatBar({ taRef, text, notes, noteId, blocked, onComment }: Fo
                   <>
                     <span class="format-rule" aria-hidden="true" />
                     <Button size="sm" kind="ghost" class="format-turn" icon="chat" onClick={() => { putAway(); onComment(); }}>Comment</Button>
+                    {onSuggest && <Button size="sm" kind="ghost" class="format-turn" onClick={() => { putAway(); onSuggest(); }}>Suggest a change</Button>}
                   </>
                 )}
               </>

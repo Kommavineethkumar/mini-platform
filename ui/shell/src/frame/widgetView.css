@@ -116,5 +116,6 @@
 .wg-side-i { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-card-r, var(--r-3xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); min-width: 0; }
 .wg-side-pv { flex: none; }
 .wg-side-tx { flex: 1; min-width: 90px; display: flex; flex-direction: column; font-size: var(--fs-sm); }
+.wg-side-ch { margin: var(--sp-1) 0 0 calc(-1 * var(--sp-2)); }
 .wg-side-tx b { font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wg-side-i .mini-seg { flex: none; }

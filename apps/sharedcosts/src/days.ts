@@ -1,7 +1,7 @@
 // Calendar days as the person means them: `YYYY-MM-DD` from the computer's own clock, counted by calendar day so a clock
 // change never skips or repeats one. Months are `YYYY-MM`. Words are English, like the rest of the app. Pure.
 
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const DAY_MS = 86_400_000;
 
