@@ -59,11 +59,13 @@ function indexOf(all: readonly NoteMark[]): MarkIndex {
   return { all, page: (n) => byPage.get(n) ?? NO_PAGE, of: (id) => byNote.get(id) };
 }
 
-/** The same marks with their numbers, once some comments are resolved: a mark whose comments all are is quiet, or not on the page. */
+/** The same marks with their numbers, once some comments are resolved: a mark whose comments all are is quiet, or not on the page, and
+ * the others name, count and lead to those still open. */
 export function withResolved(index: MarkIndex, resolved: ReadonlySet<string>, shown: boolean): MarkIndex {
   if (!resolved.size) return index;
   const quiet = (m: NoteMark) => m.notes.every((n) => resolved.has(n.id));
-  const all = index.all.flatMap((m) => (!quiet(m) ? m : shown ? { ...m, resolved: true } : []));
+  const open = (m: NoteMark) => (m.notes.some((n) => resolved.has(n.id)) ? { ...m, notes: m.notes.filter((n) => !resolved.has(n.id)) } : m);
+  const all = index.all.flatMap((m) => (!quiet(m) ? open(m) : shown ? { ...m, resolved: true } : []));
   const byPage = new Map<number, NoteMark[]>();
   for (const m of all) byPage.set(m.page, [...byPage.get(m.page) ?? [], m]);
   // The panel numbers its comments by all of them.

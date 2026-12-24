@@ -2,7 +2,7 @@
  "schema": "mini.app/v1",
  "id": "dev.mini.sharedcosts",
  "name": "Shared costs",
- "version": "0.20.0",
+ "version": "0.20.1",
  "publisher": {
   "id": "mini",
   "name": "Mini"
@@ -5611,6 +5611,10 @@
      "intoSpending": {
       "type": "boolean",
       "description": "True: write the person's own share of each cost into the Spending app, for costs from today on. False stops it."
+     },
+     "spendFrom": {
+      "type": "string",
+      "description": "For an undo, with intoSpending true: the day, YYYY-MM-DD, that it had started on"
      },
      "trip": {
       "type": "string",
