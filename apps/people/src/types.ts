@@ -190,6 +190,8 @@ export interface PeopleActions {
   /** Whether the Agent may look people up. On until the person turns it off. */
   "people.agent.v1": { input: Record<string, never> | undefined; output: { on: boolean } };
   "people.agent.set.v1": { input: { on: boolean }; output: { on: boolean } };
+  /** The person's contacts for Mini's own "Choose from People" list. `any`: there is someone to choose at all. */
+  "people.pick.v1": { input: { query?: string } | undefined; output: { any: boolean; people: { id: string; name: string; under?: string }[] } };
   "people.launcher.find.v1": { input: { query?: string } | undefined; output: Record<string, unknown> };
   /** Contacts by name for the launcher's own list of people, without the person's own card. `is`: the one of the `emails` asked about that is on the card. */
   "people.launcher.names.v1": { input: { query: string; emails?: string[] }; output: { people: { id: string; name: string; has: ("phone" | "email")[]; is?: string }[] } };

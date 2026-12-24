@@ -4,6 +4,7 @@ import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CHOOSE_CONTACT, watchContactPick } from "@mini/kit";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 
@@ -397,6 +398,31 @@ describe("groups and people", () => {
     await press("Done");
     expect(lines(".balance-text")).toEqual(["You get back ₹10", "Anna owes ₹10", "Dan is even"]);
   });
+
+  it("takes the contact picked in Mini's own list: into the names of a new group, and straight into one there is", async () => {
+    const off = watchContactPick({ on: (_e, f) => { const set = shell.heard.get("command") ?? new Set(); shell.heard.set("command", set.add(f as (v: unknown) => void)); return () => { set.delete(f as (v: unknown) => void); }; } });
+    const say = async (name: string, args: unknown): Promise<void> => { await act(async () => { for (const f of shell.heard.get("command") ?? []) f({ name, args }); }); await settle(); };
+    const post = vi.fn(), real = Object.getOwnPropertyDescriptor(window, "parent");
+    Object.defineProperty(window, "parent", { configurable: true, value: { postMessage: post } });
+    const pick = async (name: string): Promise<void> => { await press(CHOOSE_CONTACT); await say("contact.picked", { id: post.mock.calls.at(-1)?.[0].id, name }); };
+    try {
+      await goa(["Ana", "Ben"]);
+      await open();
+      await press("More");
+      await press("People", "[role=menuitem]");
+      expect(all(`[aria-label="${CHOOSE_CONTACT}"]`)).toHaveLength(0);
+      await say("contact.pick.may", { on: true });
+      await pick("Asha Rao");
+      expect(document.querySelector("#person-says")?.textContent).toContain("Added Asha Rao to Goa.");
+      expect((control("Add a person") as HTMLInputElement).value).toBe("");
+      await pick("Ana");
+      expect(document.querySelector("#person-says")?.textContent).toContain("Ana is in the group already.");
+    } finally {
+      await say("contact.pick.may", { on: false });
+      if (real) Object.defineProperty(window, "parent", real);
+      off();
+    }
+  });
 });
 
 describe("asked for a trip's costs", () => {
@@ -517,6 +543,27 @@ describe("text from another app", () => {
     await type("Currency it was paid in", "EUR");
     await type("Group", id);
     expect(field("Currency it was paid in")).toBe("EUR");
+  });
+
+  it("waits until what is open is closed, one text after the other, and leaves that as it is", async () => {
+    const id = await goa();
+    await run("cost.add", { group: id, what: "Rent", amount: 900, date: "2026-12-01" });
+    await open({ group: id });
+    await act(async () => { document.querySelector<HTMLElement>("[data-entry] .mini-lr-main")?.click(); });
+    await settle();
+    await type("What for", "Rent and power");
+    await hand({ text: "Museum 40" });
+    await hand({ text: "Taxi 12" });
+    expect(document.querySelector(".mini-dialog")?.textContent).toContain("Edit cost");
+    expect([field("What for"), field(/^Amount/)]).toEqual(["Rent and power", "900"]);
+    expect(told()).toContain("What you sent comes once this is closed.");
+    await press("Save");
+    expect([field("What for"), field(/^Amount/)]).toEqual(["Museum", "40"]);
+    await press("Add cost");
+    expect([field("What for"), field(/^Amount/)]).toEqual(["Taxi", "12"]);
+    await press("Cancel");
+    expect(document.querySelector(".mini-dialog")).toBeNull();
+    expect((await costsOf(id)).map((c) => c.what).sort()).toEqual(["Museum", "Rent and power"]);
   });
 
   it("asks for a group first when there is none, and then goes on to the cost", async () => {
