@@ -115,7 +115,7 @@ import { LayersContext, keyIs, type Layers } from "./picker/keys";
 import { kindWord } from "./picker/kind";
 import { launcher } from "./picker/launch";
 import { Places, type Place, type PlaceHost } from "./picker/Place";
-import { liftOpenTabs } from "./picker/openTabs";
+import { liftNamed } from "./picker/named";
 import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, aliasMatch, appCommandRows, launchOf, leadRow, ownCommandRows, screenActions, shownRows, withScreenUse } from "./picker/rows";
 import { LongText } from "./palette/LongText";
 import { clipName, plainWords, readsAsCode, shortAddress, sizeWords } from "./palette/plainWords";
@@ -161,6 +161,10 @@ const WEB_KINDS: ReadonlySet<string> = new Set(["tab", "bookmark", "history"]);
 /** The leading row for a typed web address. */
 const ADDRESS_ID = "web:address", ADDRESS_GROUP_KEY = "address";
 const CALC_ICON: Record<CalcResult["kind"], string> = { math: "plus", unit: "refresh", base: "code", tz: "clock", date: "cal" };
+/** How long after the last key an answer may still change which row is first and selected. Later, the selected row stays selected. */
+const SETTLED_MS = 700;
+/** Rows for when nothing is found: something found takes their place whenever it comes. */
+const LAST_RESORT: ReadonlySet<string> = new Set(["verb", "agent", "web"]);
 const OPEN_KINDS: ReadonlySet<string> = new Set(["quicklink", "web", "tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot"]);
 const NOTE_CREATE = "notes.create.v1", TASK_CREATE = "teamboard.task.create.v1", RECIPE_RUN = "recipes.run.v1", BOT_TRIGGER = "agent.bot.trigger.v1";
 /** How long a key bound to a row waits for the launcher to list it (its own set-up and the apps are read as it opens). */
@@ -592,6 +596,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Follow a selected row across pin changes and arriving result groups.
   const follow = useRef<string | null>(null);
   const searchSelection = useRef<string | null>(null);
+  /** The row Return would run now, and when the words last changed: an answer that comes late must not put another row under it. */
+  const onReturn = useRef<string | null>(null);
+  const typedAt = useRef(0);
   const [cross, setCross] = useState<CrossResult & { q: string; source?: ReelSource }>({ q: "", workspace: ws, hits: [], failed: [] });
   // Reel: on only in the "All" scope and while Mini is unlocked; a stop whose app has gone reads as Everywhere.
   const reelOn = labReel.value && scope === "all" && !locked && !scopedOn;
@@ -606,13 +613,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const query = q.trim();
     if (locked || scope !== "all" || query.length < CROSS_MIN_CHARS || !actions.length || source === "themes") { setCross({ q: "", workspace: ws, hits: [], failed: [] }); return; }
     let live = true;
+    typedAt.current = Date.now();
     // An answer for a workspace the person has since left is dropped (here and in `currentHits` below).
     // On a Reel stop, only that place's apps are asked.
     const kinds = source !== "everywhere" ? reelKinds(stops, source) : undefined;
     const accept = (r: CrossResult) => {
       if (!live || r.workspace !== activeWorkspaceId.value) return;
       // A new result group can move the row selected with the arrow keys.
-      if (!follow.current) follow.current = searchSelection.current;
+      if (!follow.current) follow.current = searchSelection.current ?? (Date.now() - typedAt.current > SETTLED_MS ? onReturn.current : null);
       setCross({ ...r, q: query, source });
     };
     const t = setTimeout(() => { void searchWorkspace(query, actions, api.invoke, contexts.value?.active, kinds, accept).then(accept); }, 180);
@@ -965,8 +973,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       gs = at < 0 ? [...gs, und] : [...gs.slice(0, at), und, ...gs.slice(at)];
     }
     if ("skills" in ranked && ranked.skills?.length) gs = placeSkills(gs, { kind: "agent", key: SKILLS_GROUP_KEY, title: focusedAgent ? `Skills in ${paneApp || "Agent"}` : skillPane ? "Skills in Agent" : "Skills", items: ranked.skills }, q);
-    // An open tab named by what was typed is one of the first rows, not under every command that matches a little.
-    if (!reelFocus) gs = liftOpenTabs(gs, q, named);
+    // An open tab, file, note or chat named by what was typed is one of the first rows, not under every command that matches a little.
+    if (!reelFocus) gs = liftNamed(gs, q, named);
     // The selection's rows, then the pinned ones, lead after the calculation and quicklinks.
     const lead: PaletteGroup[] = [];
     // Plain words for the pane's verbs lead: what was typed names one of the pane's own verbs and what it acts on.
@@ -1041,6 +1049,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const flat = groups.flatMap((g) => g.items);
   const cur = flat[Math.max(0, Math.min(sel, flat.length - 1))];
   searchSelection.current = sel > 0 ? cur?.id ?? null : null;
+  onReturn.current = cur && !LAST_RESORT.has(cur.kind) ? cur.id : null;
   // Why the selected row is where it is (lab on, the window's bar): read from what the bar ranked with, never stored.
   const whyGroup = barOn && !locked && !reelFocus && cur ? groups.find((g) => g.items.includes(cur)) : undefined;
   // Nothing typed in one of the tabs: the row is there because everything of its kind is, which needs no reason.
