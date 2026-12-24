@@ -22,6 +22,7 @@ import { gateStep } from "./stepGate";
 import { fitInput, schemaOf } from "./fitInput";
 import { type Part, Mixed, maskSecrets, secretKey } from "./readable";
 import { type EventAnswers, type Happened, hideEvent } from "./whenFire";
+import { FILE_TEXT, documentBlocks, documentSteps, hideDocuments, nothingRead } from "./readInside";
 
 /**
  * What became of a step in a practice:
@@ -108,13 +109,13 @@ const READS: ReadonlySet<string> = new Set([
   "capital.analytics.weekly.v1", "capital.backlog.list.v1", "capital.hour.list.v1", "capital.task.list.v1",
   "chores.list.v1", "cookbook.shopping.needed.v1", "cookbook.week.needs.v1",
   "editor.files.recent.v1", "editor.read.v1",
-  "files.bookmark.list.v1", "files.checkpoint.diff.v1", "files.checkpoint.list.v1", "files.large.v1", "files.list.v1", "files.read.v1", "files.search.v1", "files.tidy.plan.v1", "files.trash.list.v1",
+  "files.bookmark.list.v1", "files.checkpoint.diff.v1", "files.checkpoint.list.v1", "files.large.v1", "files.list.v1", "files.read.v1", "files.search.v1", "files.text.read.v1", "files.tidy.plan.v1", "files.trash.list.v1",
   "focus.presets.list.v1", "focus.session.digest.v1", "focus.widget.active.v1",
   "habits.list.v1", "keepintouch.coming.v1",
   "moldable.page.read.v1", "moldable.pages.list.v1", "moldable.search.v1",
   "notes.about.v1", "notes.backup.v1", "notes.export.v1", "notes.get.v1", "notes.list.v1", "notes.meeting.find.v1", "notes.revisions.list.v1", "notes.search.v1", "notes.todos.dated.v1", "notes.todos.open.v1", "notes.todos.ticked.v1", "notes.trash.list.v1", "notes.unchanged.v1",
   "platform.activity.recent.v1", "platform.git.diff.v1", "platform.git.log.v1", "platform.git.status.v1", "platform.guide.v1", "platform.reminder.list.v1", "platform.store.get.v1", "platform.store.list.v1",
-  "recipes.activity.v1", "recipes.find.v1", "recipes.kept.list.v1", "recipes.list.v1", "recipes.text.join.v1", "recipes.text.lines.v1", "recipes.text.list.v1",
+  "recipes.activity.v1", "recipes.find.v1", "recipes.kept.list.v1", "recipes.list.v1", "recipes.text.find.v1", "recipes.text.join.v1", "recipes.text.lines.v1", "recipes.text.list.v1",
   "schedule.event.get.v1", "schedule.events.list.v1", "sharedcosts.owed.v1", "spending.month.v1",
   "sysmon.check.v1", "sysmon.report.v1", "sysmon.snapshot.v1",
   "teamboard.report.v1", "teamboard.task.get.v1",
@@ -268,6 +269,8 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
   const ev = d.routine;
   // The agent reads a step's name with every value from the event pointed at the quoted block, as in a run (worker.ts).
   const own = recipe.inputs.some((i) => i.name === "event");
+  // What a document says goes to it quoted, with whatever was made of it (readInside.ts).
+  const inDocs = documentSteps(recipe.steps);
   const named = (step: RecipeStep): string => (ev && step.label ? hideEvent(step.label, own) : step.label ?? step.action);
   const steps: PracticeStep[] = recipe.steps.map((s) => ({ name: stepName(s), action: s.action, fate: "todo", why: "" }));
   const tell = () => d.onSteps?.(steps.map((s) => ({ ...s })));
@@ -367,7 +370,7 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
       if (output === aborted) { put(i, { fate: "stopped", why: "You stopped the practice while it was reading." }); continue; }
       results.push({ output });
       const said = typeof output === "string" ? output : JSON.stringify(output);
-      notes.push(`- ${named(step)}: ${said}`.slice(0, 4000));
+      if (!inDocs.has(i)) notes.push(`- ${named(step)}: ${said}`.slice(0, 4000));
       put(i, { fate: "read", why: [changedFirst === undefined ? "It was read. Reading changes nothing." : `It was read as things are now, before step ${changedFirst} has run.`, ...(list ? [`It read ${list.length === 1 ? "1 thing" : `${Math.min(list.length, MAX_EACH)} things`}, one by one.`] : []), ...(gate.found ? [`It ran because ${gate.found}.`] : [])].join(" "), output: without(output, secrets), ...(changedFirst !== undefined ? { before: changedFirst } : {}) });
     } catch (e) {
       if (d.signal.aborted) { put(i, { fate: "stopped", why: "You stopped the practice while it was reading." }); continue; }
@@ -388,13 +391,16 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
   const stopped = d.signal.aborted;
   let agent: PracticeAgent | null = null;
   if (recipe.prompt.trim()) {
-    const parts = ev ? renderParts(hideEvent(recipe.prompt.trim(), own), { ...templateVars(ev.answers.prompt, d.now, d.tz), steps: results }, unknown) : renderParts(recipe.prompt.trim(), vars, unknown);
+    const text = hideDocuments(recipe.prompt.trim(), inDocs);
+    const parts = ev ? renderParts(hideEvent(text, own), { ...templateVars(ev.answers.prompt, d.now, d.tz), steps: results }, unknown) : renderParts(text, vars, unknown);
     if (ev) parts.push({ text: `\n\n${eventContextBlock(ev.event.context)}${ev.answers.note}` });
-    const tail = composePrompt(recipe, "", [...notes, ...lostNotes]);
+    const quotedDocs = documentBlocks(inDocs, results);
+    if (quotedDocs) parts.push({ text: quotedDocs });
+    const tail = composePrompt(inDocs.size ? { ...recipe, mode: recipe.mode === "full" ? "ask" : recipe.mode, actions: recipe.actions.filter((a) => a !== FILE_TEXT) } : recipe, "", [...notes, ...lostNotes]);
     const last = parts[parts.length - 1];
     if (last && "text" in last) last.text = `${last.text.trimEnd()}${tail}`; else parts.push({ text: tail });
     agent = {
-      reached: !ends && !stopped,
+      reached: !ends && !stopped && nothingRead(steps.map((s, i) => ({ action: s.action, status: s.fate === "read" ? "ok" : "skipped", output: results[i]?.output }))) === undefined,
       parts: (without(new Mixed(parts), secrets) as Mixed).parts,
       later: [...unknown].map((i) => i + 1),
     };

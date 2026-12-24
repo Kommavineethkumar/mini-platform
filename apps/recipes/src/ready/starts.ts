@@ -8,6 +8,7 @@
 import type { Recipe } from "../core";
 import { missingApps } from "../gallery";
 import type { When } from "../when";
+import { DOCUMENT_STARTS } from "./documents";
 import { TIDY } from "./tidy";
 
 /** What starts it. The folder is the one thing only the person knows. */
@@ -217,9 +218,10 @@ const TOLD_BY: Record<When["on"], string> = { file: FILES, meeting: SCHEDULE, do
 /**
  * The ones that work here: every app is installed and offers every action. `routines`: what the person has already, so that
  * one that waits for every meeting or every download is not offered twice; one for a folder can be made for another folder.
+ * `documents`: the ones that read what a file says are on (Labs, `labsReadInside`), and come first.
  */
-export function startsFor(installed: ReadonlySet<string>, actions: readonly { id: string }[], routines: readonly { recipeId: string; when?: When }[] = []): Start[] {
+export function startsFor(installed: ReadonlySet<string>, actions: readonly { id: string }[], routines: readonly { recipeId: string; when?: When }[] = [], documents = false): Start[] {
   const ids = new Set(actions.map((a) => a.id));
-  return STARTS.filter((s) => installed.has(TOLD_BY[s.when.on]) && !missingApps(s.recipe, installed).length && s.recipe.actions.every((a) => ids.has(a))
+  return [...(documents ? DOCUMENT_STARTS : []), ...STARTS].filter((s) => installed.has(TOLD_BY[s.when.on]) && !missingApps(s.recipe, installed).length && s.recipe.actions.every((a) => ids.has(a))
     && (s.when.on === "file" || !routines.some((r) => r.recipeId === s.recipe.id && r.when?.on === s.when.on)));
 }
