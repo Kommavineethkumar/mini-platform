@@ -292,6 +292,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("dates: Asha adds one, everyone counts t
     // Removed for everyone, and back for everyone.
     await b.press("More for Release 2.4"); await b.item("Remove for everyone");
     await until("gone everywhere", () => [a, b, v].every((x) => x.card() === null));
+    // The Undo of what came before may still be there until the Portal has this.
+    await until("its own Undo", () => b.p.root.textContent?.includes("Release 2.4 is removed for everyone."));
     await b.press("Undo");
     await until("back everywhere", () => [a, b, v].every((x) => x.lines() === "in 3 days: Release 2.4"));
 
@@ -463,11 +465,15 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("team goals: presses at the same moment 
     // Away once more, and both type a number: one of the two is the number for everyone, and the other person is told.
     await t.portal.stop();
     for (const [x, n] of [[a, "8"], [b, "9"]] as const) { await x.press("Customers interviewed"); await x.type("to", n); await x.press("Save"); await until("their own", () => x.where() === `${n} of 20 customers`, 45_000); }
+    // The line that tells it goes away by itself, maybe before the third Mini is back: it is looked for from here on.
+    const told = new Set<unknown>(), watching = setInterval(() => { for (const x of [a, b]) if (x.p.root.textContent?.includes("Someone else set “Customers interviewed” while you were offline, so theirs was kept.")) told.add(x); }, 40);
+    pages.push({ leave: () => clearInterval(watching) });
     await t.portal.start();
     const kept = await until("one number", () => { const [first = "", ...rest] = all.map((x) => x.where()); return rest.every((w) => w === first) && all.every((x) => !x.text().includes("Offline")) ? first : ""; }, 45_000);
     expect(["8 of 20 customers", "9 of 20 customers"]).toContain(kept);
     const loser = kept.startsWith("8") ? b : a;
-    await until("the other is told", () => loser.p.root.textContent?.includes("Someone else set “Customers interviewed” while you were offline, so theirs was kept."));
+    await until("the other is told", () => told.has(loser));
+    clearInterval(watching);
     await loser.press("Customers interviewed"); await loser.type("to", "20.5"); await loser.press("Save");
     await until("set again", () => all.every((x) => x.where().startsWith("20.5 ")));
 
@@ -673,6 +679,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("duties: two people change the same turn
     // Removed by Ben, gone for all; his Undo brings it back with the turns that were handed over.
     await b.pick("More for Support", "Remove for everyone");
     await until("gone", () => [a, b, v].every((x) => x.lines().length === 0));
+    // The Undo of what came before may still be there until the Portal has this.
+    await until("its own Undo", () => b.p.root.textContent?.includes("Support is removed for everyone."));
     await b.press("Undo");
     await until("back", () => [a, b, v].every((x) => x.lines()[0]?.startsWith("Support: Cleo, for ")));
   } finally { for (const p of pages) p.leave(); await t.end(); }

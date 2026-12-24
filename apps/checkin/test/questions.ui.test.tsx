@@ -258,6 +258,17 @@ it("a viewer reads the questions and the answers and has nothing to change or fi
   expect(fields()).toHaveLength(0);
 });
 
+it("tells a viewer they cannot post before they write a check-in, and lets them ask for access", async () => {
+  join({ viewer: true });
+  const who = vi.fn();
+  Object.assign(mini.collab as object, { who });
+  await mount(App);
+  expect(root.querySelector(".composer")).toBeNull();
+  expect(root.textContent).toContain("You can read the check-ins here, but not post one.");
+  await click("Ask for access…");
+  expect(who).toHaveBeenCalledWith({ ask: true });
+});
+
 it("a personal workspace has nothing of this and does not open the room", async () => {
   state.context = LOCAL; saveLocal([post("1", NOW, said([]))]); join();
   await mount(App);

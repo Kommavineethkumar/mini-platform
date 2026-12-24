@@ -35,6 +35,8 @@ export const DONES_KEPT = 16;
 /** Days from before it was shared that go along, so "usually every 5 weeks" still holds. Only days: notes stay with their writer. */
 export const PAST_KEPT = 24;
 const GONE_DAYS = 30;
+/** How many days a thank-you is kept. */
+const THANKS_KEPT = 60;
 /** "Say thanks" is offered this long. */
 export const THANKS_DAYS = 7;
 const NAME_LENGTH = 200;
@@ -326,7 +328,7 @@ export function readParts(text: string): string[] {
 export function doneOps(entries: readonly SharedEntry[], chore: string, day: string, me: Person, note: string, others: readonly Person[] = []): SharedOp[] {
   const old = entries.flatMap((e) => { const k = keyOf(e.id); return k && k.chore === chore && k.who === me.id && e.by === me.id && (k.kind === "d" || k.kind === "h") ? [k] : []; });
   const kept = old.filter((k) => k.kind === "d" && k.day !== day).map((k) => k.day).sort().slice(-(DONES_KEPT - 1));
-  const stale = old.filter((k) => (k.kind === "d" ? k.day !== day && !kept.includes(k.day) : daysBetween(k.day, day) > 60));
+  const stale = old.filter((k) => (k.kind === "d" ? k.day !== day && !kept.includes(k.day) : daysBetween(k.day, day) > THANKS_KEPT));
   return [
     { op: "set", id: doneId(chore, day, me.id), value: { name: myName(me.name), ...(note ? { note } : {}), ...(others.length ? { with: others.slice(0, PARTS_MAX) } : {}) } },
     ...stale.map((k): SharedOp => ({ op: "del", id: k.kind === "d" ? doneId(chore, k.day, me.id) : thanksId(chore, k.day, me.id) })),
@@ -345,8 +347,15 @@ export function factsBack(was: FactsValue, made: FactsValue, now: FactsValue): F
   return next as unknown as FactsValue;
 }
 
-/** Everything of the chores that were taken off the list a month ago. */
+/** From this many entries on, the oldest days go: a room holds 2,000, and then nobody could mark anything done. */
+const FULL_FROM = 1500;
+/** What nobody needs any more: everything of the chores that were taken off the list a month ago, thanks of two months ago, and in a
+ *  room that is nearly full all but the last days each chore was done, whoever did it. */
 export function goneOps(entries: readonly SharedEntry[], today: string): SharedOp[] {
   const gone = new Set(entries.flatMap((e) => { const k = keyOf(e.id), f = e.value as FactsValue; return k?.kind === "c" && f.gone && daysBetween(f.gone, today) > GONE_DAYS ? [k.chore] : []; }));
-  return entries.filter((e) => gone.has(keyOf(e.id)?.chore ?? "")).map((e) => ({ op: "del", id: e.id }));
+  const last = new Map<string, string[]>();
+  if (entries.length >= FULL_FROM) for (const e of entries) { const k = keyOf(e.id); if (k?.kind === "d") last.set(k.chore, [...(last.get(k.chore) ?? []), k.day]); }
+  for (const [chore, days] of last) last.set(chore, days.sort().slice(-DONES_KEPT));
+  const over = (k: Key): boolean => gone.has(k.chore) || (k.kind === "h" && daysBetween(k.day, today) > THANKS_KEPT) || (k.kind === "d" && k.day < (last.get(k.chore)?.[0] ?? ""));
+  return entries.filter((e) => { const k = keyOf(e.id); return !!k && over(k); }).map((e) => ({ op: "del", id: e.id }));
 }

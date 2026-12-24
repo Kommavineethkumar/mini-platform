@@ -11,13 +11,18 @@ import type { DebriefPlatform } from "../src/session/debrief";
 import type { Host } from "../src/platform/host";
 import { portal, scopeOf } from "./teamRoom";
 
-const h = vi.hoisted(() => ({ collab: undefined as unknown, kv: new Map<string, unknown>(), handed: 0, asked: 0, board: null as unknown, can: true, state: null as unknown as VoiceSessionState, calls: [] as [string, unknown][], answers: {} as Record<string, unknown>, toasts: [] as string[] }));
+const h = vi.hoisted(() => ({ collab: undefined as unknown, kv: new Map<string, unknown>(), handed: 0, asked: 0, board: null as unknown, can: true, state: null as unknown as VoiceSessionState, calls: [] as [string, unknown][], answers: {} as Record<string, unknown>, toasts: [] as string[], /** Board takes tasks. */ tasks: null as null | Record<string, string>[], hold: null as null | Promise<void> }));
 vi.mock("@mini/sdk", async (original) => {
   const real = await original<typeof import("@mini/sdk")>();
   const over: Record<string, unknown> = {
     kv: { get: async (k: string) => structuredClone(h.kv.get(k)), set: async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); }, delete: async (k: string) => { h.kv.delete(k); }, compareExchange: async () => true },
-    on: () => () => {}, activities: { onOpen: () => () => {} }, cap: async () => [], activeInterval: () => () => {}, view: null, context: { workspace: "acct/ws_team" },
-    actions: { list: async () => (h.board ? [{ id: "teamboard.project.people.v1" }] : []) }, invoke: async () => { h.asked++; return { status: "ok", output: { people: h.board } }; },
+    on: () => () => {}, activities: { onOpen: () => () => {} }, cap: async () => [], activeInterval: (f: () => void) => { if (h.tasks) f(); return () => {}; }, view: null, context: { workspace: "acct/ws_team" },
+    actions: { list: async () => ([...(h.board ? ["teamboard.project.people.v1"] : []), ...(h.tasks ? ["teamboard.tasks.list.v1", "teamboard.task.create.v1"] : [])].map((id) => ({ id }))) }, invoke: async () => { h.asked++; await h.hold; return { status: "ok", output: { people: h.board } }; },
+    call: async (action: string, input: Record<string, string>) => {
+      const tasks = must(h.tasks);
+      if (action === "teamboard.tasks.list.v1") return { board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: structuredClone(tasks) };
+      const task = { ...input, id: `tsk_${tasks.length + 1}`, columnId: "todo" }; tasks.push(task); return { task };
+    },
     ui: { setTitle: () => {}, toast: (t: string) => { h.toasts.push(t); }, toastError: () => {}, openView: () => {} },
     shared: { did: () => {}, show: () => {}, onOpen: () => () => {}, onInfo: (f: (i: unknown) => void) => { f({ available: h.can }); return () => {}; }, handOver: () => { h.handed++; } },
   };
@@ -57,7 +62,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: 1_700_000_600_000 });
   root = document.createElement("div"); document.body.append(root); net = portal();
   theHost = { platform: { webSpeech: null, tts: null, now: () => Date.now(), after: () => () => {} }, agentInstalled: () => true, refreshAgent: async () => true, speech: async () => ({ listeners: [], speakers: [] }), packs: async () => { throw new Error("none"); }, browserVoice: false } as unknown as Host;
-  Object.assign(h, { handed: 0, asked: 0, board: PEOPLE, can: true, calls: [], toasts: [], state: emptyVoiceSession(), answers: { reading: { ok: true } } }); h.kv.clear();
+  Object.assign(h, { handed: 0, asked: 0, board: PEOPLE, can: true, calls: [], toasts: [], tasks: null, hold: null, state: emptyVoiceSession(), answers: { reading: { ok: true } } }); h.kv.clear();
 });
 afterEach(async () => { await act(() => render(null, root)); root.remove(); document.body.textContent = ""; vi.useRealTimers(); });
 
@@ -100,6 +105,11 @@ it("tells the person by Mini's own hand-over, on a press, once, and only where M
   expect(said()).toContain("waits on this device"); expect(button("Hand it")).toBeUndefined();
 });
 
+it("says before the press that Mini asks for the person again", async () => {
+  await show(); await say("Hi"); await write(who(), "Priya"); await press("For Priya Nair"); await press("Send to the team"); await press("Hand it to Priya Nair…");
+  expect(said()).toContain("Pick Priya Nair in the list that opens. They get a notification.");
+});
+
 it("says so when Mini cannot hand it over, and offers it no more on the message", async () => {
   h.can = false; await show(); await say("Hi"); await write(who(), "Priya"); await press("Send to the team"); expect(said()).toContain("Sent.");
   const later = vi.spyOn(globalThis, "setTimeout"); await press("Hand it to Priya…"); expect([h.handed, button("Hand it")]).toEqual([0, undefined]);
@@ -114,6 +124,44 @@ it("picks who a handoff's task is for in the same way, from the name that was sa
   expect(sent()).toMatchObject([{ tasks: [{ text: "Priya will write the runbook", for: "Priya Nair", forId: "usr_priya" }] }]);
   const list = must(root.querySelector<HTMLElement>('[aria-labelledby="ho-home-title"] li button')); await act(() => list.click()); await settled();
   await press("Hand it to Priya Nair…"); expect(h.handed).toBe(1);
+});
+
+const NOTES = { title: "Friday notes", summary: [], questions: [], tasks: [
+  { id: "t1", text: "Runbook", for: "Priya Nair", forId: "usr_priya" }, { id: "t2", text: "Room", for: "priya nair" }, { id: "t3", text: "Vendor", for: "Lee Park" },
+  { id: "t4", text: "Slides", for: "Priya" }, { id: "t5", text: "Badge", for: "Priya Nair", forId: "usr_gone" }, { id: "t6", text: "Lunch" }] };
+const chosen = () => [...dialog().querySelectorAll("select")].map((s) => s.options[s.selectedIndex]?.textContent);
+const choose = async (task: string, id: string) => { const s = must(dialog().querySelector<HTMLSelectElement>(`select[aria-label="Who “${task}” is for"]`)); await act(() => { s.value = id; s.dispatchEvent(new Event("change", { bubbles: true })); }); };
+const openNotes = async () => { await show(); await act(() => must(root.querySelector<HTMLElement>('[aria-labelledby="ho-home-title"] li button')).click()); await settled(); };
+
+it("puts a handoff's tasks on the Board for whom they plainly are, leaves the rest to be chosen, and sends only what the press shows", async () => {
+  h.tasks = []; const kim = must(await openHandoffTeam(net.collab(scopeOf("Kim")))); await kim.share("k", NOTES);
+  await openNotes(); expect(h.asked).toBe(0); await press("Put on the Board…"); expect(h.asked).toBe(1);
+  expect(chosen()).toEqual(["Priya Nair", "Priya Nair", "Nobody yet", "Nobody yet", "Nobody yet", "Nobody yet"]);
+  expect([...dialog().querySelectorAll(".who-said")].map((p) => p.textContent)).toEqual(["The task says it is for “Lee Park”. 2 people here are called that.", "The task says it is for “Priya”.", "The task says it is for “Priya Nair”."]);
+  expect([...must(dialog().querySelector("select")).options].map((o) => o.textContent)).toEqual(["Nobody yet", "Lee Park (lee@example.com)", "Lee Park (park@example.com)", "Priya Nair", "Sam (you)"]);
+  await choose("Room", ""); await choose("Vendor", "usr_lee2"); await choose("Lunch", "usr_sam");
+  expect([h.tasks.length, net.rows.size]).toEqual([0, 1]); expect(chosen().slice(1, 3)).toEqual(["Nobody yet", "Lee Park (park@example.com)"]);
+  await press("Put 6 on the Board");
+  expect(h.tasks.map((t) => [t.title, t.assignee])).toEqual([["Runbook", "user:usr_priya"], ["Room", undefined], ["Vendor", "user:usr_lee2"], ["Slides", undefined], ["Badge", undefined], ["Lunch", "user:usr_sam"]]);
+  // Nobody was chosen on purpose for the second; the name nobody was found for is still there to read.
+  expect(h.tasks.map((t) => /For (.*)\.$/m.exec(t.notes.split("\n\n").slice(2).join("\n"))?.[1])).toEqual([undefined, undefined, undefined, "Priya", "Priya Nair", undefined]);
+  expect(kim.list()[0]?.tasks.map((t) => [t.for, t.taken?.by, t.taken?.onBoard?.id])).toEqual(NOTES.tasks.map((t, i) => [t.for, "Sam", `tsk_${i + 1}`])); kim.close();
+});
+
+it("a task this person took is theirs until they give it to somebody, also when it is the only one", async () => {
+  h.tasks = []; const kim = must(await openHandoffTeam(net.collab(scopeOf("Kim")))); await kim.share("k", { ...NOTES, tasks: NOTES.tasks.slice(0, 1) });
+  await openNotes(); await press("Take “Runbook”"); await press("Put on the Board…"); expect(chosen()).toEqual(["Sam (you)"]);
+  await choose("Runbook", "usr_priya"); await press("Put on the Board"); expect(h.tasks).toEqual([]);
+  await act(() => must([...dialog().querySelectorAll("button")].at(-1)).click()); await settled();
+  expect(h.tasks.map((t) => t.assignee)).toEqual(["user:usr_priya"]); expect(kim.list()[0]?.tasks[0]?.taken).toMatchObject({ by: "Sam", onBoard: { id: "tsk_1" } }); kim.close();
+});
+
+it("until the people are known each goes to whoever was picked for it, and a list that comes after the press changes nobody", async () => {
+  h.tasks = []; let come = () => {}; h.hold = new Promise((r) => { come = r; });
+  const kim = must(await openHandoffTeam(net.collab(scopeOf("Kim")))); await kim.share("k", { ...NOTES, tasks: NOTES.tasks.slice(0, 2) });
+  await openNotes(); await press("Put on the Board…"); expect(chosen()).toEqual([]); expect(dialog().textContent).toContain("For Priya Nair"); expect(dialog().textContent).toContain("For nobody yet. The task says it is for “priya nair”.");
+  await press("Put 2 on the Board"); await act(async () => { come(); }); await settled();
+  expect(h.tasks.map((t) => t.assignee)).toEqual(["user:usr_priya", undefined]); kim.close();
 });
 
 it("gathers this person's tasks from every handoff above the messages, all of them in view", async () => {

@@ -394,6 +394,8 @@ textarea { resize: vertical; min-height: 64px; }
 .running .actv:not(:has(> :is(.actv-body, .actv-rows, .bar))) { flex-direction: row; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
 .running .actv:not(:has(> :is(.actv-body, .actv-rows, .bar))) .actv-main { flex: 1 1 160px; }
 .running .m-h, .set-timer .m-h { margin: 0; }
+/* What a reminder said is the whole point of its card, so it is never cut short. */
+.actv-title.went-t { white-space: normal; overflow-wrap: anywhere; }
 .running .actv-cd { color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .timer-lengths { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-2); }
 .timer-lengths .tb-btn { justify-content: center; }
@@ -577,6 +579,7 @@ textarea { resize: vertical; min-height: 64px; }
 .ms-do { display: flex; justify-content: flex-end; gap: var(--sp-15); }
 .mt-here, .mt-line { margin: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 .mt-ask { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); margin-bottom: var(--sp-25); padding-bottom: var(--sp-25); border-bottom: 1px solid var(--line); }
+.mt-ask:has(+ .pp-said) { padding-bottom: 0; border-bottom: 0; }
 .mt-ask > p { margin: 0; overflow-wrap: anywhere; }
 .mt-list { list-style: none; margin: 0; padding: 0; }
 .mt-one { display: flex; align-items: center; gap: var(--sp-25); width: 100%; min-height: 44px; /* style-ok: a thumb's size */ padding: var(--sp-15) 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }

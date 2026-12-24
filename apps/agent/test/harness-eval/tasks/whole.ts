@@ -12,7 +12,7 @@ import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import type { Mode } from "../../../src/core/types";
 import { MemoryDisk } from "./disk";
-import { refuse } from "./refuse";
+import { passOn, refuse } from "./refuse";
 import { VIEWS } from "./views";
 import { APPS, installedActions, World, type Home, type Person } from "./world";
 
@@ -49,6 +49,8 @@ export class WholeMini extends World {
   readonly shown: { app: string; op: string; args: unknown }[] = [];
   /** Takes the answer of a call that did run: throw to lose it, as when an app is too slow to say so. */
   after: ((action: string, input: Obj, n: number) => void) | undefined;
+  /** The ways back that apps gave with their answers. */
+  readonly undos: { of: string; action: string; input: Obj }[] = [];
   private hosts = new Map<string, TestHost>();
   private answered = new Map<string, number>();
 
@@ -101,6 +103,8 @@ export class WholeMini extends World {
     const out = await this.run({ kind: "agent", appId: AGENT, runId: "run" }, action, input);
     const n = (this.answered.get(action) ?? 0) + 1;
     this.answered.set(action, n);
+    const undo = (out as { undo?: { action?: unknown; input?: unknown } } | null)?.undo;
+    if (typeof undo?.action === "string") this.undos.push({ of: action, action: undo.action, input: (undo.input ?? {}) as Obj });
     try { this.after?.(action, input, n); } catch (e) { this.ran.push({ action, input }); throw e; }
     return out;
   }
@@ -123,7 +127,9 @@ export class WholeMini extends World {
       if (actor.kind !== "agent") return this.run({ kind: "app", appId: manifest.id }, next, (args ?? {}) as Obj);
       return this.nested(next, (args ?? {}) as Obj);
     };
-    return copy(await fn.call(worker, copy(input), { ...ctx, invoke: invoke as WorkerCtx["invoke"] }));
+    try {
+      return copy(await fn.call(worker, copy(input), { ...ctx, invoke: invoke as WorkerCtx["invoke"] }));
+    } catch (e) { return passOn(e); }
   }
 
   private hostOf(manifest: Manifest): TestHost {

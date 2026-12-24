@@ -8,6 +8,7 @@ import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, Invoke
 import { allowSkill, forgetSkill } from "../core/skillChoices";
 import { skillPorts } from "./skills";
 import { answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, endedText, islandText, swappedInputOf } from "./common";
+import { inThread } from "../core/script-thread";
 export { islandText };
 
 export interface UiPlatformOptions {
@@ -53,6 +54,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     : fetch(`${host}${path}`, { ...init, headers: { Authorization: `Bearer ${o.token}`, ...(init.headers as Record<string, string> | undefined) } });
   const runs = new Map<string, Run>();
   const platform: AgentPlatform = {
+    runScript: inThread,
     asyncChildren: true,
     ...(o.mail ? { mail: o.mail } : {}),
     statPath: (path) => mini.cap("host.fs", "stat", { path }),
@@ -166,6 +168,8 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       if (!mode && !extra?.idempotencyKey && !extra?.mustAsk && !extra?.attended) return mini.invoke(action, input, { task, waitMs: 0, ...stain });
       return mini.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs: 0, ...(mode ? { mode } : {}), ...stain, ...key, ...here });
     },
+    changeTogether: (task, o, context) =>
+      mini.cap("actions.invoke", "together", { task, ...o, ...(context?.workspace || context?.project ? { context: { workspace: context.workspace ?? workspace, ...(context.project ? { project: context.project } : {}) } } : {}) }),
     ask(task, q, onRequest, signal) {
       return askAndWait((args) => mini.cap("actions.invoke", "ask", args), (id, s) => this.waitRequest(id, s), task, q, onRequest, signal);
     },

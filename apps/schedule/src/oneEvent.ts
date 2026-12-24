@@ -24,7 +24,7 @@ const LOOK = 366; // days either way for a repeating event's next or last time
 const ID = /^(me:)?([^@\s]{1,120})(?:@(\d{4}-\d{2}-\d{2}))?$/;
 
 /** The time of the event that is meant: the day named, or the one that is on or comes next, or else the last one. */
-function occurrenceOf(s: Stored, day: string | undefined, now: number): Occurrence | undefined {
+export function occurrenceOf(s: Stored, day: string | undefined, now: number): Occurrence | undefined {
   if ((s.value.repeat ?? "none") === "none") return expandEvents([s], { start: s.value.start, end: s.value.end })[0];
   const named = day ? dayFromKey(day) : null;
   if (named !== null) return expandEvents([s], { start: named, end: addDays(named, 1) }).find((o) => o.day === day);
@@ -61,31 +61,30 @@ export const keyOf = (s: Stored, at: Occurrence, onlyMe: ReadonlySet<Stored>): s
 /** The event an id names, as far as the one who asks may see it. `last`: without a day, the time that ended latest and not the next one. */
 export function findEvent(stored: readonly Stored[], asked: unknown, now: number, o: MaySee, last = false): FoundEvent {
   const m = ID.exec(typeof asked === "string" ? asked.trim() : "");
-  if (!m) throw new Error('"id" must be an event\'s id from schedule.events.list.v1.');
+  if (!m) throw Object.assign(new Error('"id" must be an event\'s id from schedule.events.list.v1.'), { code: "invalid_input" });
   const [, mine, id, day] = m;
   const can = stored.filter((s) => s.id === id && (!mine || s.private) && (!s.private || o.includePrivate));
   const s = can.find((x) => o.onlyMe.has(x) === !!mine) ?? can[0];
   const at = s && ((last && !day && (s.value.repeat ?? "none") !== "none" ? expandEvents([s], { start: addDays(startOfDay(now), -LOOK), end: now }).filter((x) => x.value.end <= now).at(-1) : undefined) ?? occurrenceOf(s, day, now));
-  if (!s || !at) throw new Error(NO_EVENT);
+  if (!s || !at) throw Object.assign(new Error(NO_EVENT), { code: "not_found" });
   return { s, at, key: keyOf(s, at, o.onlyMe) };
 }
 
 export function oneEvent(stored: readonly Stored[], input: EventAsk | undefined, now: number, o: MaySee): OneEvent {
   const { s, at, key } = findEvent(stored, input?.id, now, o);
   const before = input?.before;
-  if (before !== undefined && !Object.hasOwn(BEFORE, before)) throw new Error(`"before" must be one of: ${Object.keys(BEFORE).join(", ")}.`);
+  if (before !== undefined && !Object.hasOwn(BEFORE, before)) throw Object.assign(new Error(`"before" must be one of: ${Object.keys(BEFORE).join(", ")}.`), { code: "invalid_input" });
   const e = at.value;
-  const people = [...new Set([e.host, ...e.attendees].filter((p) => !o.me.includes(p.id)).map((p) => clean(p.name, 64)).filter(Boolean))];
-  // Alone on it, the host is the person: nobody else is named.
-  const others = s.private && !e.attendees.length ? [] : people;
+  // An Only me event is the person's own: its host is them, and is not somebody to greet or to list as coming.
+  const people = [...new Set([...(s.private ? [] : [e.host]), ...e.attendees].filter((p) => !o.me.includes(p.id)).map((p) => clean(p.name, 64)).filter(Boolean))];
   const title = clean(e.title, 120) || "An event", when = whenWords(e.start, e.end), notes = linesOf(e.notes);
   const link = isJoinLink(e.link) ? e.link : undefined;
   const remind = before ? e.start - BEFORE[before] * MINUTE : 0;
   return {
     id: key, title, day: at.day, date: dayWords(at.day), start: localStamp(e.start), end: localStamp(e.end), when,
-    people: others, who: others.length ? andList(others) : "everyone", notes, noteKey: key,
+    people, who: people.length ? andList(people) : "everyone", notes, noteKey: key,
     ...(link ? { link } : {}), ...(remind > now ? { remindAt: withOffset(remind) } : {}), ...(s.private ? { private: true as const } : {}),
     untrusted: { source: "your schedule", notice: UNTRUSTED_NOTICE },
-    text: [`When: ${when}`, ...(others.length ? [`Who: ${andList(others)}`] : []), ...(link ? [`Join: ${link}`] : [])].join("\n") + (notes ? `\n\n${notes}` : ""), count: 1,
+    text: [`When: ${when}`, ...(people.length ? [`Who: ${andList(people)}`] : []), ...(link ? [`Join: ${link}`] : [])].join("\n") + (notes ? `\n\n${notes}` : ""), count: 1,
   };
 }
