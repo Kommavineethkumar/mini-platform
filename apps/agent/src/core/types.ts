@@ -552,6 +552,8 @@ export interface Conversation {
   goalRevision?: string;
   /** The mode the composer is in for this chat (absent: act). */
   interactionMode?: InteractionMode;
+  /** The setup chosen for this chat, as it was when it was last used here (core/setups.ts). Never on a bot's chat. */
+  setup?: import("./setups").Setup;
   /** How much this chat asks before it changes anything, when that is not the person's default (core/chat-mode.ts). */
   permission?: Mode;
   /** The plan this chat is working from. */
@@ -1384,6 +1386,10 @@ export interface RunOptions {
   firstSite?: string;
   /** Act, plan or review (absent: act). */
   interactionMode?: InteractionMode;
+  /** The setup a new chat starts with (core/setups.ts). A chat that exists has its own (`Conversation.setup`). */
+  setup?: import("./setups").Setup;
+  /** `mode` is what the person picked for this chat, so it stands as it is; absent, the chat's setup can make it stricter. */
+  modePicked?: true;
   /** What the person set this chat's `permission` to, kept on the chat; null: their default again. Absent: left as it is. */
   keepPermission?: Mode | null;
   /** The chat is a worktree thread: work in this folder and branch (the system prompt says so). */

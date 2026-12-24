@@ -66,7 +66,8 @@ README.md            optional
   "consumes": [ { "id": "voice.session", "range": "^1.0.0", "optional": true } ],               // optional
   "retention": [ { "prefix": "conv:", "class": "transcripts", "days": 14 } ],                    // optional, see "Retention" below
   "surfaces": [ { "id": "status", "type": "status", "title": "Usage", "action": "notes.status.v1", "needs": ["host.metrics"] } ]   // optional, see § 3.14
-  "topbar": { "actions": [ { "id": "new", "title": "New note", "icon": "plus", "action": "notes.create.v1" } ] }   // optional, see "Top-bar actions" below
+  "topbar": { "actions": [ { "id": "new", "title": "New note", "icon": "plus", "action": "notes.create.v1" } ] },   // optional, see "Top-bar actions" below
+  "launcher": { "commands": [ { "id": "jot", "title": "Save a quick note", "mode": "run", "action": "notes.create.v1" } ] }   // optional, see "Launcher commands" below
 }
 ```
 
@@ -106,6 +107,14 @@ An app may say that it needs a computer, a large screen and a keyboard: `"needsC
 - **Validity.** Optional; when present it is a boolean. The build check (`checkManifest` in `sdk/js/src/vite.ts`) refuses any other value ("needsComputer must be true or false"); the shell counts only an explicit `true` (`needsComputer` in `@mini/types/needsComputer`), so a malformed value never hides an app. The rules are `sdk/types/needsComputer.ts`.
 - **What it does** (core lab `labs.phoneshell`, off by default): while the lab is on and the window is narrower than a phone (under 520 px), the app's panes are left out of the panes the strip steps through, the swipes included, and a line under the strip says which, why and how to see them (for an app named Lathe: "Lathe needs a computer (a large screen and a keyboard), so it is left out here. Make the window wider, or open this room on a computer, to see it."). A room's card on the home screen names such a pane "Lathe (on a computer)". The focus never stays on such a pane there, so the commands button and the bar act on the pane on screen. Nothing is closed, moved or written: a wider window shows the pane where it was. With the lab off, at 520 px or wider, or with the flag unset, nothing changes. It grants and refuses nothing: the app's actions, capabilities and installs are the same on every screen.
 - **Host.** Not kept by the Rust host yet: `mini-contract`'s `Manifest` has no such field, so app rows (full and slim) do not carry it, and a third-party install with it is refused as an unknown top-level field (`KNOWN_FIELDS`). Until `mini-contract` keeps it (the field, `KNOWN_FIELDS`, the JSON Schema and the slim row), the shell reads it only where an app row carries it, so in a running Mini nothing is left out yet. A bundled app (first-party source) installs with it as before.
+
+### Requires (`requires`, optional)
+
+An app may name which of its own capabilities it cannot do its job without: `"requires": ["host.pty"]` for a terminal. Everything else it asks for is something it can do without. Of the bundled apps only the Terminal sets it; the Browser does not, because it falls back to framed pages.
+
+- **Validity.** Optional; a list of capability ids, each one also in `capabilities`, once. The build check (`requiresProblem`, `sdk/types/requires.ts`) and the install (`Manifest::validate`) refuse anything else with the same words. It is kept in the full and the slim app row. A Mini older than the one that added the field refuses a third-party package that carries it as an unknown field, so such a package also sets `minHost`.
+- **What it does.** It grants nothing and blocks nothing. The Library compares it with `capabilityAvailability` (`GET /api/v1/status`): when this Mini answers `available: false` for one of them, the card says "Not on this computer", the details and the install say what is needed and why ("Needs a terminal. That works only in Mini on a computer."), and Install reads "Install anyway". A capability the host does not mention never counts as missing.
+- **In the app.** `missingHere(ids, await mini.capabilities())` gives the same words for anything the app would rather explain than hide.
 
 ### Where an app runs (`roles`, optional)
 
@@ -147,6 +156,29 @@ At most 12 declared (`TOPBAR_MAX_DECLARED`), five shown (`TOPBAR_MAX_VISIBLE`); 
 **Person's choices** (hide, show, reorder, Reset) are kept per app id in the core setting `topbar.actions.<appId>` as `{order?: string[], show?: {id: boolean}}` (an id over 100 characters is shortened with a hash). Nothing is stored while the strip equals what the manifest declares. The setting is not removed on uninstall or reinstall. `topbarStripModel(manifest, stored, max)` in `@mini/types/topbar` computes `{visible, more, hidden}` and is the preview hook for the Builder.
 
 **Locked.** The strip is not drawn while Mini is locked, and the island/takeover contract (§ 5) is not touched by it. The strip is a toolbar with a roving tab stop: arrow keys move along it, Enter and Space press.
+
+### Launcher commands (`launcher.commands`; `mini-contract/src/launcher.rs` and its twin `sdk/types/launcher.ts`, shared cases `sdk/js/contract/launcher.cases.json`)
+
+Any package with actions or views may add up to 20 rows to Mini's launcher. Developer page: `developer/launcher.md`. Design: `docs/superpowers/specs/2026-12-24-launcher-platform-design.md`.
+
+```jsonc
+"launcher": { "commands": [
+  { "id": "search", "title": "Search notes", "icon": "search", "keywords": ["find note"], "mode": "screen", "action": "notes.launcher.search.v1" },
+  { "id": "jot", "title": "Save a quick note", "mode": "run", "action": "notes.create.v1", "arguments": [{ "name": "text", "title": "Note", "required": true }] }
+] }
+```
+
+| Field | Rule |
+|---|---|
+| `id` | `^[a-z0-9][a-z0-9._-]{0,39}$`, unique. What a person sets on the row (alias, pin, hide) is kept under `<app id>/<id>` |
+| `title`, `subtitle?` | one line, 60 and 120 characters |
+| `icon?`, `keywords?` | a kit icon name; at most 12 words of 40 characters |
+| `mode` | `run` (an own `action`), `screen` (an own `action` with `sideEffect: "none"` that answers a `LauncherScreen`, § 5) or `open` (an own `view`) |
+| `arguments?` | at most 3 of `{name, title, required?, options?: [{value, title}]}`. A value reaches the action's input, or the view's params, under `name` |
+| `input?` | fixed input or params, an object of at most 4096 bytes of JSON; an argument of the same name wins |
+| `default?` | `false` starts it hidden |
+
+Anything else is an install error that names the path. A command adds no permission: a press runs the action through the dispatcher as the person, with the action's own side effect, confirmation and approval, exactly as its own row does.
 
 ### Retention (`retention`, decided 2026-11-08, D7; data protection DP7)
 
@@ -392,7 +424,7 @@ Every engine (the built-in `system` engine on each platform and engine packs) im
 | `console` | `{id, since?: seq, levels?: ["error"\|"warning"\|"info"\|"log"\|"debug"], limit? (default 100)}` | `{entries:[{seq, level, text, source?, line?, ts}], next}` — ring buffer of 500 entries per page, kept across navigations, cleared on `close`; text trimmed to 2000 chars |
 | `network` | `{id, since?: seq, limit? (default 100)}` | `{entries:[{seq, method, url, status?, type, ms?, bytes?, ts, failed?}], next, complete}` — ring buffer of 500; `complete: false` when only resource timing is available (no status/method for subresources) |
 | `capture` | `{id, area?: "viewport" \| "fullPage" \| {x,y,w,h} \| {ref}, format?: "png"\|"jpeg", quality?}` | `{mime, data (base64), width, height, scale}` (existing op; `area` added, default `"viewport"`) |
-| `print` | `{id, toPdf?: true \| {pageSize?: "letter"\|"legal"\|"tabloid"\|"a3"\|"a4"\|"a5"\|{width,height}, margins?: number\|{top,right,bottom,left}, landscape?}}` (inches) | no `toPdf`: `{}` once the system print dialog is shown; `toPdf`: `{mime: "application/pdf", data (base64)}`. CR IDE3. macOS makes the PDF at the page's own size, so `pageSize`, `margins` and `landscape` answer `unsupported` there; Linux and Windows answer `unsupported` for now. An engine row says `features.page.print: true` where the op works. **Downloadable Chromium engines** take `{id}` only and answer `{path, name, bytes}`: the page saved as a PDF in the Downloads folder, named after the page's title, always as a new file (CDP `Page.printToPDF`, `crates/mini-host/src/engines/chromium/print.rs`; side effect `local`; `conflict` with `detail.reason: "write_failed"` when the file cannot be written). They draw off screen and have no print dialog. CEF does not offer the op |
+| `print` | `{id, toPdf?: true \| {pageSize?: "letter"\|"legal"\|"tabloid"\|"a3"\|"a4"\|"a5"\|{width,height}, margins?: number\|{top,right,bottom,left}, landscape?}}` (inches) | no `toPdf`: `{}` once the system print dialog is shown; `toPdf`: `{mime: "application/pdf", data (base64)}`. CR IDE3. macOS makes the PDF at the page's own size, so `pageSize`, `margins` and `landscape` answer `unsupported` there; Linux honours them (WebKitGTK prints through GTK), and `toPdf: true` uses the paper of the computer's language. Windows answers `unsupported` for now. An engine row says `features.page.print: true` where the op works. **Downloadable Chromium engines** take `{id}` only and answer `{path, name, bytes}`: the page saved as a PDF in the Downloads folder, named after the page's title, always as a new file (CDP `Page.printToPDF`, `crates/mini-host/src/engines/chromium/print.rs`; side effect `local`; `conflict` with `detail.reason: "write_failed"` when the file cannot be written). They draw off screen and have no print dialog. CEF does not offer the op |
 | `answerDialog` | `{id, requestId, accept, text?}` | `{}` |
 | `answerPermission` | `{id, requestId, allow, remember?: boolean}` | `{}` — `remember` stores the decision for the origin in the page's data store scope (personal / agent / private = this session only) |
 | `answerDownload` | `{id, downloadId, allow}` | `{}`: the answer to a `download` whose `started` event said `awaitsAnswer: true` (the page was created with `holdDownloads: true`). `allow: true` lets it go ahead and land; `allow: false` stops it and deletes whatever it wrote (its `failed` event says `denied: true`). `downloadId` is 1 to 128 letters, digits, `-`, `_`, `.` or `:`; `allow` must be a boolean (`invalid_input` otherwise, checked by the host before any engine). `not_found` when the download is not waiting (answered, denied by the backstop, or another page's). Only the app that owns the page answers: an agent or external actor is `forbidden` (`detail.reason: "agent"`). An engine that does not wait for an answer refuses with `unsupported` and the app stops the download with `cancelDownload` or `stop` as before. `cancelDownload` of a download that waits is a denial. Side effect `external`. Types and checks: `crates/mini-contract/src/webview_download.rs`, `sdk/types/engines.ts` |
@@ -1318,6 +1350,16 @@ The list stays on the device, and the model sees nothing new: the same skills ar
 
 **What's beside this (`beside.list`, `BesideView`).** The Agent can ask the shell which pages and notes are on screen next to it: app → shell `beside.list`, answered `beside.list.result {re, views}` (ids, titles and a host, no text; a Notes view tells the shell its open note with `beside.note`, kept in memory only). The Agent handles `{type:"command", command:"beside.add"}` by reading each listed view (a page by its tab, a note by `notes.get.v1`) into a chip on the message being written. A chip's `refId` is `beside:note:<id>` or `beside:page:<tabId>`; a note chip also carries `updatedAt`, and the message wraps the note as `<context kind="doc" label=… note-id=… updated-at=…>` so the model can write to it with `notes.update.v1` and `expectedUpdatedAt`. An app with no handler answers `not_found` (the SDK does this by itself), and the palette then shows no skill rows.
 
+### Launcher screens (`LauncherScreen`, `sdk/types/launcher.ts`)
+
+What an action behind a `screen` command (§ 2 "Launcher commands") answers, and the shell draws in the launcher. Data only, as for widgets (§ 3.7): no app code runs in the shell. All text is text, never markup.
+
+- **Asked** with the command's `input` and arguments, plus `query` (a list with `search: "app"`, as the person types) and `cursor` (the `next` of the answer before). It has 10 s.
+- **List** `{screen: "list", title?, layout?: "list" | "grid", placeholder?, search?: "mini" | "app", items | sections: [{title?, items}], empty?: {title, text?}, next?}`. **Item** `{id, title, subtitle?, icon? | mark? | color?, keywords?, tags?: [{text, tone?, icon?}], detail?, actions?}`. **Detail** `{screen: "detail", title?, heading?, text?, facts?: [{label, value}], actions?}`.
+- **Action** `{title, icon?, key?, tone?: "danger", section?}` and one of `do: "run" | "form"` `{action, input?, after?: "close" | "stay" | "refresh" | "back"}`, `"screen"` `{action, input?}`, `"open"` `{view, params?}`, `"copy" | "insert"` `{text}`, `"link"` `{url}` (`https:`, `http:`, `mailto:`). The first is what Return does.
+- **Bounds** (`LAUNCHER_SCREEN`): 200 items, 20 sections, 12 actions, 3 tags, 20 facts, 512 KB. `readLauncherScreen` leaves out an entry that is not well formed and unknown fields; an answer that is no screen shows an error. `checkLauncherScreen` gives an app's tests the first problem.
+- **Reach.** An action or view on a screen must be the package's own, and the action of a `screen` step must have `sideEffect: "none"` (`launcherActionAllowed`). The shell checks when it draws and again when it is pressed. `run` and `form` go through the dispatcher as the person, with the same confirmation as the action's own row.
+
 ### Ink commands (Circle it, labs)
 
 With core setting `labs.circleit` on (off by default; docs/design/mini-vision/mobile.html, "Ink commands"), a pen stroke over Mini is read as a command on what is under it, never as drawing. Pen only: the SDK and the shell read `pointerType: "pen"` alone, so mouse and touch behave as before, and a pen press on a control (button, link, input other than a textarea, `[role=button]` and the like, or anything marked `data-ink="off"`) stays that control's. A short pen tap on a field still places the caret. Types and checks: `sdk/types/ink.ts`; SDK: `sdk/js/src/ink.ts`; shell: `ui/shell/src/state/circleit.ts` (the classifier) and `circleitStore.ts`; Notes: `apps/notes/src/ink.ts` and `inkView.ts`.
@@ -1563,6 +1605,7 @@ The shell also reports its viewport to the desktop, `{type:"viewport", w, h}` (C
 **Frame lifecycle (no reloads when switching).**
 - **Frames stay put.** App iframes are never re-parented: moving an iframe in the DOM reloads it. They live in one frame layer and are positioned over their slot's placeholder. Switching apps, panes, slots or layouts only moves and shows or hides them.
 - **Hidden frames stay alive,** up to `core.frames.keepAlive` (default 6) app frames beyond the visible ones. The least recently used hidden frame is discarded after the app has been sent `lifecycle {state: "discarding"}` and been given 300 ms to save.
+- **A new version saves first too.** When an app is updated or rebuilt while one of its views is open, the running document gets the same `lifecycle {state: "discarding"}` and the same 300 ms before the new version opens in its place, whoever started the update (`ui/shell/src/state/updateHold.ts`). An app keeps what the person was doing by saving on `discarding` and reading it back when it opens.
 - **States:** apps get `lifecycle {state: "active"|"hidden"|"discarding"}` (in addition to `visibility`).
 - **Opening from a link clicked outside Mini:** a view sets `"outsideLinks": true` in its manifest ViewDef (§ 5, "Links from outside Mini"). Absent means no.
 - **Left out of the palette:** a view that only makes sense opened by an app with params (Notes' "Save to Notes" sheet and "Kept about this" panel) sets `"unlisted": true` in its manifest ViewDef; the command palette does not offer it as a view of its own. It still opens through `openView`, intents and links. Absent means listed (change request `palette-PL1`).

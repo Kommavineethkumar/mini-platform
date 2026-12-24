@@ -16,10 +16,19 @@ vi.mock("../../state/shortcuts", async (orig) => {
   return { ...m, saveShortcutPrefs: vi.fn(async (p: import("../../state/shortcutsModel").ShortcutPrefs) => { m.shortcutPrefs.value = p; return true; }) };
 });
 
+vi.mock("../../state/gestures", async (orig) => {
+  const m = await orig<typeof import("../../state/gestures")>();
+  return { ...m, saveGestures: vi.fn(async (p: import("../../state/gesturesModel").GesturePrefs) => { m.gesturePrefs.value = p; return true; }) };
+});
+
 import { labHyper } from "../../state/labs";
+import { gesturePrefs, saveGestures } from "../../state/gestures";
+import { EMPTY_GESTURES } from "../../state/gesturesModel";
 import { activeBindings, mapButtonHeld, mapKeepLit, recordingChord, saveShortcutPrefs, shortcutOs, shortcutPrefs } from "../../state/shortcuts";
 import { EMPTY_PREFS, formatChord } from "../../state/shortcutsModel";
 import { Shortcuts } from "./Shortcuts";
+
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
 
 const nav = vi.fn();
 const toast = vi.fn();
@@ -40,6 +49,36 @@ beforeEach(async () => {
   await mount();
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); document.body.innerHTML = ""; });
+
+describe("gestures", () => {
+  const select = (label: string) => must(root.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`));
+  const choose = async (label: string, value: string) => { await act(async () => { const s = select(label); s.value = value; s.dispatchEvent(new Event("change", { bubbles: true })); }); await flush(); };
+  afterEach(() => { gesturePrefs.value = EMPTY_GESTURES; });
+
+  it("shows the sidebar swipe on workspaces and everything else doing nothing", () => {
+    expect(select("Swipe sideways on the sidebar").value).toBe("workspace");
+    expect(select("Swipe sideways on the top bar").value).toBe("none");
+    expect(select("Double-click a pane's name").value).toBe("none");
+    expect(root.querySelector<HTMLDetailsElement>('details[data-more="gestures"]')?.open).toBe(false);
+  });
+
+  it("saves a choice, and only what differs from the default", async () => {
+    await choose("Swipe sideways on the sidebar", "room");
+    expect(vi.mocked(saveGestures).mock.lastCall?.[0]).toEqual({ swipes: { "sidebar.swipe": "room" }, presses: {} });
+    await choose("Swipe sideways on the sidebar", "workspace");
+    expect(vi.mocked(saveGestures).mock.lastCall?.[0]).toEqual({ swipes: {}, presses: {} });
+  });
+
+  it("offers every action the page lists, and resets them all at once", async () => {
+    expect([...select("Double-click a pane's name").options].map((o) => o.value)).toEqual(expect.arrayContaining(["none", "closeView", "pane.dock", "openInbox"]));
+    await choose("Double-click a pane's name", "pane.dock");
+    expect(gesturePrefs.value.presses).toEqual({ "pane.double": "pane.dock" });
+    expect(root.querySelector<HTMLDetailsElement>('details[data-more="gestures"]')?.open).toBe(true);
+    click("Reset");
+    await flush();
+    expect(gesturePrefs.value).toEqual(EMPTY_GESTURES);
+  });
+});
 
 describe("the list", () => {
   it("lists every action from the catalog by app, with its key", () => {

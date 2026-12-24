@@ -6,7 +6,7 @@ import { AppIcon, Chip, Icon, MenuItem, MenuSep, Popover, Spinner, listStep, use
 import { glanceAudience } from "../../state/glanceSafeStore";
 import { TabCardBody, tabCardOf } from "./tabCard";
 import { api, hostUrl } from "../../api/client";
-import { entries, folded, now, rowShow, sidebarLayoutEntries, toggleFold } from "../../state/sidebar";
+import { folded, now, rowShow, sidebarLayoutEntries, toggleFold } from "../../state/sidebar";
 import { keyOf, snoozeChoices, type Node, type SbEntry } from "../../state/sidebarModel";
 import { otherMarks, primaryMark, rowFacts, rowLabel, rowView, type RowShow, type RowView } from "../../state/rowFacts";
 import type { PaneName } from "../../state/threadModel";
@@ -14,10 +14,11 @@ import { sidebarCommand } from "./commands";
 import { runRowAction } from "./placeUndo";
 import { closeRow } from "./closeUndo";
 import { Spark } from "./Spark";
-import { cancelKeyLift, dropOnRow, endDrag, keyLift, keyLiftBlur, keyLiftUp, keyMove, leave, liftDrop, overRow, pairMenuTabs, pairTabs, pairTabWithAgent, restoreRowFocus, sbDrag, sbDrop, sbKeyLift, startDrag, tabOf } from "./dnd";
+import { askAgentAbout, askSource, askWords, canOpenBeside, openRowBeside } from "./tabActions";
+import { cancelKeyLift, dropOnRow, endDrag, keyLift, keyLiftBlur, keyLiftUp, keyMove, leave, liftDrop, overRow, pairMenuTabs, pairTabs, restoreRowFocus, sbDrag, sbDrop, sbKeyLift, startDrag } from "./dnd";
 import { labPair, labTabCards } from "../../state/labSignals";
-import { canPair, tapPairTab } from "../../state/pair";
-import { AGENT_APP, BROWSER_APP, labKin } from "../../state/labs";
+import { tapPairTab } from "../../state/pair";
+import { BROWSER_APP, labKin } from "../../state/labs";
 import { askingOf } from "../../state/askPulse";
 import { liveLineOf, liveRunOf } from "../../state/agentRow";
 import { askFor, canStack, clearPicked, dropPicksOutside, makeStackAsk, pickedRows, stackKeyShown, stackMenuLabel, togglePicked } from "../../state/makeStack";
@@ -326,17 +327,12 @@ export function SnoozeMenu({ e, x, y, onClose, onPick }: { e: SbEntry; x: number
 export const KIN_SHOW_WORDS = "Show related";
 export const KIN_HIDE_WORDS = "Hide related";
 
-/** An app's row that only repeats a shell row of the same menu: its Snooze (its times are all behind Snooze…) or its Close. */
-const repeatsShellRow = (a: { id: string; label: string }, snooze: boolean, close: boolean): boolean =>
+/** An app's row that only repeats a shell row of the same menu: its Snooze (its times are all behind Snooze…), its Close, or
+ * the Browser's "Open in Split Pane" beside "Open beside". */
+const repeatsShellRow = (a: { id: string; label: string }, snooze: boolean, close: boolean, beside: boolean): boolean =>
   (snooze && (a.id === "snooze" || a.id.startsWith("snooze:") || a.label === "Snooze" || a.label === "Snooze…"))
-  || (close && (a.id === "close" || a.label === "Close"));
-
-/** A menu may outlive its tab or its page. Never attach an old snapshot or silently switch the page being shared. */
-function agentPairSource(e: SbEntry): SbEntry | null {
-  if (!labPair.value || e.kind !== "tab" || e.appId !== BROWSER_APP || e.redacted || e.private || !canPair(AGENT_APP)) return null;
-  const current = entries.value.find((x) => keyOf(x) === keyOf(e) && x.ownerInstance === e.ownerInstance);
-  return current?.kind === "tab" && !current.private && !current.redacted && current.url === e.url ? current : null;
-}
+  || (close && (a.id === "close" || a.label === "Close"))
+  || (beside && a.id === "splitTab");
 
 /**
  * Right-click menu (docs/dev/SIMPLE_FIRST.md): what to do with the row, then how to organise it, then the app's own rows (behind
@@ -351,8 +347,10 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
   const runActs = run?.actions ?? [];
   // Pair lab: the menu does what a tab's drag onto the Agent's icon or onto another tab does, so the keyboard can too. Never a private tab.
   const pairTab = labPair.value && e.kind === "tab" && e.appId === BROWSER_APP && !e.redacted && !e.private;
-  const toAgent = agentPairSource(e);
+  // The same two for a Browser tab, a chat and a Terminal session (tabActions.ts): a pane of its own, and the Agent beside it.
+  const toAgent = askSource(e);
   const front = pairTab ? pairMenuTabs(e)?.target : null;
+  const beside = !front && canOpenBeside(e);
   const stackLabel = stackMenuLabel(e, sidebarLayoutEntries.value, pickedRows.value);
   const linksLabel = copyLinksLabel(e, sidebarLayoutEntries.value, pickedRows.value);
   // Kin, round one hundred and ninety-five: a page an Agent run cited. "Open" opens its chat, as a press on the row does, so
@@ -391,12 +389,12 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
   const dialogOnly = (id: string) => browserTab && (id === TAB_RENAME_ACTION || id === TAB_RENAME_RESET_ACTION || id === GROUP_RENAME_ACTION);
   const shownActs = acts.filter((a) => !(offered && a.id === KIN_OPEN_FILE) && !(madeNote && a.id === KIN_OPEN_NOTE)
     && !(dialogOnly(a.id) && !renameAsk(a.id)) && !GROUP_MENU_HEADER_ONLY.includes(a.id)
-    && !repeatsShellRow(a, canSnooze, canClose));
+    && !repeatsShellRow(a, canSnooze, canClose, beside));
   const appActs = shownActs.filter((a) => !a.destructive);
   const runAppActs = run ? runActs.filter((a) => !a.destructive) : [];
   const dangerActs = shownActs.filter((a) => a.destructive);
   const runDangerActs = run ? runActs.filter((a) => a.destructive) : [];
-  const core = [true, page, file, madeNote, fromChat, kin, front, toAgent, stackLabel, linksLabel, canSnooze, canClose].filter(Boolean).length
+  const core = [true, page, file, madeNote, fromChat, kin, front, beside, toAgent, stackLabel, linksLabel, canSnooze, canClose].filter(Boolean).length
     + dangerActs.length + runDangerActs.length;
   // The app's own rows wait behind More… when the menu would run long (frame/menuFold.ts); Close and destructive rows stay last.
   const [more, showMore] = useMoreFold();
@@ -419,12 +417,13 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
         onClose();
         pairTabs(current.source, current.target);
       }}>Split with {front.title}</MenuItem>}
+      {beside && <MenuItem icon="beside" onClick={() => { if (openRowBeside(e)) onClose(); }}>Open beside</MenuItem>}
       {toAgent && <MenuItem icon="agent" onClick={() => {
-        const current = agentPairSource(e);
-        if (!current) return;
+        // A menu may outlive its row: one that closed, moved or went elsewhere is not attached in its old state.
+        if (!askSource(e)) return;
         onClose();
-        pairTabWithAgent(tabOf(current), current);
-      }}>Ask the Agent beside it</MenuItem>}
+        void askAgentAbout(e);
+      }}>{askWords(e)}</MenuItem>}
       {stackLabel && <MenuItem icon="layers" shortcut={stackKeyShown(e, sidebarLayoutEntries.value, pickedRows.value) ? chordLabel("makeStack") : undefined} onClick={() => { onClose(); makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{stackLabel}</MenuItem>}
       {linksLabel && <MenuItem icon="copy" onClick={() => { onClose(); void copyPickedLinks(sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{linksLabel}</MenuItem>}
       {canSnooze && <><MenuSep /><MenuItem icon="clock" onClick={() => { onClose(); onSnooze({ ...m, snooze: true }); }}>Snooze…</MenuItem></>}

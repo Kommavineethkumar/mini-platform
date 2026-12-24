@@ -70,7 +70,7 @@ function turn(model: TurnRequest["model"], extra: Partial<TurnRequest> = {}) {
 describe("the meta-prompt", () => {
   it("tells the planner what Mini offers and how to call it, and leaves sizes and budgets to code", () => {
     const text = briefSystemPrompt();
-    for (const part of ["localStorage", '"app:"', "mini.notify", '"storage.kv"', '"notify"', "no plain fetch", "mini.net.fetch(url)"]) expect(text).toContain(part);
+    for (const part of ["localStorage", '"app:"', "mini.notify", '"storage.kv"', '"notify"', "no plain fetch", "than mini.fetch ("]) expect(text).toContain(part);
     expect(text).not.toContain(SIZE_TARGET_TEXT);
     expect(text).not.toContain(`${BUILD_PROMPT_TOKEN_BUDGET}`);
     for (const heading of ["APP:", "FOR:", "DATA:", "SCREEN:", "FEATURES:", "RULES:", "MINI:", "SWAPPED:", "DONE WHEN:"]) expect(text).toContain(`\n${heading}`);
