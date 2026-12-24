@@ -60,6 +60,7 @@ export * from "./trailSaid";
 export * from "./trailLive";
 export * from "./trailWhere";
 export * from "./trailStory";
+export * from "./sentIn";
 export * from "./widgets";
 export * from "./bringUp";
 export * from "./connection";

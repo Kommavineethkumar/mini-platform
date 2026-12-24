@@ -6,6 +6,9 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
+import costsManifest from "../../sharedcosts/manifest.json";
+import { tripAsked } from "../../sharedcosts/src/trip";
+import costsWorker from "../../sharedcosts/src/worker";
 import { fakeSchedule } from "./schedule";
 
 type Listener = (v: unknown) => void;
@@ -429,6 +432,68 @@ describe("Schedule", () => {
     await press("More for Train to Florence"); await press("Add to Schedule"); await save();
     expect(asked).toEqual([{ title: "Train to Florence", date: "2027-05-14", time: "10:15", minutes: 145 }]);
     expect(dialog()?.textContent).toContain("That is already on your schedule.");
+  });
+});
+
+describe("Shared costs", () => {
+  // The other app as its own worker answers, so that what is sent and read here fits it.
+  let costs: ReturnType<typeof createTestHost>, id = "";
+  const theirs = <T = { group: { id: string } }>(action: string, input: unknown) => costs.run<T>(costsWorker, `sharedcosts.${action}.v1`, input);
+  const asked = () => { const { params, ...to } = shell.openView.mock.lastCall?.[0] ?? {}; expect(to).toEqual({ app: "dev.mini.sharedcosts", view: "main" }); return params; };
+  beforeEach(async () => {
+    costs = createTestHost({ manifest: costsManifest, now: new Date(2027, 4, 5, 10) });
+    const own = shell.call;
+    shell.call = (action, input) => (action.startsWith("sharedcosts.") ? costs.run(costsWorker, action, input) : own(action, input));
+    shell.apps = [{ id: "dev.mini.sharedcosts" }];
+    id = await tuscany();
+  });
+  it("is not spoken of when it is not here, and the plan stands in for the tab", async () => {
+    shell.apps = [{ id: "dev.mini.sharedcosts", enabled: false }];
+    await run("trips.booking.add.v1", { trip: id, type: "stay", title: "Hotel Giotto" });
+    await mount({ trip: id, tab: "costs" });
+    expect(has("Costs")).toBe(false);
+    expect(text()).toContain("Fri 14 May");
+    await press("Bookings"); await press("More for Hotel Giotto");
+    expect(has("Add its cost")).toBe(false);
+  });
+  it("starts the trip's group there, and shows what it holds from then on", async () => {
+    await mount({ trip: id, tab: "costs" });
+    expect(text()).toContain("Split what this trip costs");
+    await press("Start the costs");
+    expect(tripAsked(asked())).toEqual({ id, name: "Tuscany", people: [] });
+    const { group } = await theirs("group.add", { name: "Tuscany", people: ["Asha"], currency: "EUR", trip: id });
+    await theirs("group.add", { name: "Flat", people: ["Ben"], currency: "EUR" });
+    await theirs("cost.add", { group: group.id, what: "Dinner", amount: "80", date: "2027-05-04" });
+    await theirs("cost.add", { group: "Flat", what: "Rent", amount: "900" });
+    await act(async () => { window.dispatchEvent(new Event("focus")); }); await settle(20);
+    expect(text()).toContain("€80");
+    expect(text()).toContain("1 cost");
+    expect(text()).toContain("You get back €40");
+    expect(text()).toContain("Only you see these costs");
+    expect(part("Latest")).toContain("Dinner");
+    expect(text()).not.toMatch(/Rent|€900/);
+    await press("Add a cost"); expect(tripAsked(asked())?.cost).toEqual({ what: "" });
+    await press("Open in Shared costs"); expect(asked()).toEqual({ group: group.id });
+  });
+  it("sends what a booking was for and its day, and nothing else of it", async () => {
+    await run("trips.booking.add.v1", { trip: id, type: "stay", title: "Hotel Giotto", from: "2027-05-14", code: "HX7K2P", phone: "+39 055 1", place: "Via Roma 6", note: "Ask for Luca" });
+    await run("trips.booking.add.v1", { trip: id, type: "flight", title: "Flight to Pisa", from: "2027-05-01" });
+    await mount({ trip: id, tab: "bookings" });
+    // Its day is still to come: what was paid was paid before it.
+    await press("More for Hotel Giotto"); await press("Add its cost");
+    expect(asked()).toEqual({ forTrip: { id, name: "Tuscany", people: [], cost: { what: "Hotel Giotto" } } });
+    await press("More for Flight to Pisa"); await press("Add its cost");
+    expect(tripAsked(asked())?.cost).toEqual({ what: "Flight to Pisa", date: "2027-05-01" });
+  });
+  it("says when the costs could not be read, and reads them again", async () => {
+    const call = shell.call;
+    shell.call = (action, input) => (action.startsWith("sharedcosts.") ? Promise.reject(new Error("Shared costs did not answer.")) : call(action, input));
+    await mount({ trip: id, tab: "costs" });
+    expect(text()).toContain("The costs could not be read");
+    expect(text()).toContain("Shared costs did not answer.");
+    shell.call = call;
+    await press("Try again");
+    expect(text()).toContain("Split what this trip costs");
   });
 });
 
