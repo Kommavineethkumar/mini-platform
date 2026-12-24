@@ -42,10 +42,17 @@ export function tripText(t: Trip, me: string, today: string, now: string): strin
 /** The days one can say, from today on: a week. */
 export const tripDays = (today: string): string[] => Array.from({ length: WEEK }, (_, i) => addDays(today, i));
 
+const FIRST_HOUR = 7, LAST_HOUR = 22;
+/** The times one can say for a day: each half hour that shops may be open, and for today only those to come. `kept`: one said before stays. */
+export const tripTimes = (date: string, today: string, now: string, kept?: string): string[] => {
+  const all = Array.from({ length: (LAST_HOUR - FIRST_HOUR) * 2 + 1 }, (_, i) => `${String(FIRST_HOUR + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
+  return [...new Set([...all, ...(kept ? [kept] : [])])].sort().filter((time) => !isOver({ date, time }, today, now));
+};
+
 /** What was chosen, or why it can not be. */
 export function readTrip(date: string, time: string, today: string, now: string): { date: string; time?: string } {
   if (!tripDays(today).includes(date)) throw new Error("Choose a day in the coming week.");
-  if (time && !isClock(time)) throw new Error("Write the time like 18:00, or leave it empty.");
-  if (time && isOver({ date, time }, today, now)) throw new Error(`${clock(time)} is over for today. Choose a later time, or leave it empty.`);
+  if (time && !isClock(time)) throw new Error("Choose one of the times.");
+  if (time && isOver({ date, time }, today, now)) throw new Error(`${clock(time)} is over for today. Choose a later one.`);
   return { date, ...(time ? { time } : {}) };
 }

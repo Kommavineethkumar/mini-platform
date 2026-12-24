@@ -191,19 +191,21 @@ describe("shopping together", () => {
 });
 
 describe("who goes shopping", () => {
+  const choose = async (name: string, value: string): Promise<void> => { const e = find(name) as HTMLSelectElement; await act(async () => { e.value = value; e.dispatchEvent(new Event("change", { bubbles: true })); }); };
+  const times = (): string[] => [...(find("Time") as HTMLSelectElement).options].map((o) => o.value);
   const goes = async (person: string, value: object): Promise<void> => { await act(async () => { team.put("trips", person, `t:${person}`, value); }); await settle(); };
   it("is said for oneself, seen by all, changed, and taken off again", async () => {
     await open();
     await press("More"); await press("Say when you go shopping");
     expect(text()).toContain("Everyone in Flat 4 sees it above the list");
-    await write("Time", "18:00"); await press("Save");
+    await choose("Time", "18:00"); await press("Save");
     expect(team.all("trips")).toMatchObject([{ id: "t:me1", by: "me1", value: { name: "Ben", date: "2026-12-24", time: "18:00" } }]);
     expect(text()).toMatch(/You go shopping today at 6:00\sPM/);
     expect(text()).not.toContain("Add what you need before then.");
     expect(h.did).toHaveBeenLastCalledWith("said when they go shopping");
     await press("Change");
-    expect((find("Time") as HTMLInputElement).value).toBe("18:00");
-    await write("Time", ""); await press("Save");
+    expect((find("Time") as HTMLSelectElement).value).toBe("18:00");
+    await choose("Time", ""); await press("Save");
     expect(text()).toContain("You go shopping today");
     await press("I’m back");
     expect(team.all("trips")).toEqual([]);
@@ -222,13 +224,16 @@ describe("who goes shopping", () => {
     await press("Yours");
     expect(text()).not.toContain("Asha was going shopping");
   });
-  it("is refused for a time that is over, and says so when it could not be saved", async () => {
+  it("offers no time that is over, and says so when it could not be saved", async () => {
     await open();
     await press("More"); await press("Say when you go shopping");
-    await write("Time", "09:00"); await press("Save");
-    expect(document.querySelector("[role=alert]")?.textContent).toMatch(/9:00\sAM is over for today/);
+    expect(times().slice(0, 2)).toEqual(["", "10:30"]);
+    await choose("Day", "2026-12-25"); await choose("Time", "09:00");
+    expect(times()).toContain("07:00");
+    await choose("Day", "2026-12-24");
+    expect((find("Time") as HTMLSelectElement).value).toBe("");
     team.state.refuse = new Error("No answer.");
-    await write("Time", "11:00"); await press("Save");
+    await press("Save");
     expect(document.querySelector("[role=alert]")?.textContent).toBeTruthy();
     expect(team.all("trips")).toEqual([]);
   });

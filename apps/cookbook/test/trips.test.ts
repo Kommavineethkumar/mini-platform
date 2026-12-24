@@ -1,6 +1,6 @@
 // Who goes shopping and when: what is let into the room, whose word counts, and the sentences.
 import { describe, expect, it } from "vitest";
-import { isOver, readTrip, readTrips, tripDays, tripKey, type TripEntry, tripProblem, tripText } from "../src/trips";
+import { isOver, readTrip, readTrips, tripDays, tripKey, type TripEntry, tripProblem, tripText, tripTimes } from "../src/trips";
 
 const TODAY = "2026-12-24";
 const trip = (person: string, date: string, time?: string, by = person): TripEntry => ({ id: tripKey(person), value: { name: person, date, ...(time ? { time } : {}) }, by, at: 1 });
@@ -38,9 +38,15 @@ describe("what one can say", () => {
     expect(readTrip(TODAY, "10:30", TODAY, "10:00")).toEqual({ date: TODAY, time: "10:30" });
     expect(readTrip("2026-12-25", "08:00", TODAY, "10:00")).toEqual({ date: "2026-12-25", time: "08:00" });
   });
+  it("offers each half hour, today only those to come, and keeps one said before", () => {
+    expect(tripTimes("2026-12-25", TODAY, "20:45").slice(0, 3)).toEqual(["07:00", "07:30", "08:00"]);
+    expect(tripTimes(TODAY, TODAY, "20:45")).toEqual(["21:00", "21:30", "22:00"]);
+    expect(tripTimes(TODAY, TODAY, "20:45", "21:10")).toEqual(["21:00", "21:10", "21:30", "22:00"]);
+    expect(tripTimes(TODAY, TODAY, "23:00", "21:10")).toEqual([]);
+  });
   it("is not in the past or further off", () => {
     for (const day of ["2026-12-23", "2026-12-31", ""]) expect(() => readTrip(day, "", TODAY, "10:00")).toThrow("Choose a day in the coming week.");
-    expect(() => readTrip(TODAY, "09:00", TODAY, "10:00")).toThrow(/^9:00\sAM is over for today\. Choose a later time, or leave it empty\.$/);
-    expect(() => readTrip(TODAY, "9", TODAY, "10:00")).toThrow("Write the time like 18:00, or leave it empty.");
+    expect(() => readTrip(TODAY, "09:00", TODAY, "10:00")).toThrow(/^9:00\sAM is over for today\. Choose a later one\.$/);
+    expect(() => readTrip(TODAY, "9", TODAY, "10:00")).toThrow("Choose one of the times.");
   });
 });

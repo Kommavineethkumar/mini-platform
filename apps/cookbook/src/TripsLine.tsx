@@ -1,11 +1,12 @@
 // Above the shared list: who goes shopping and when, so that the others add what they need before then. And the way to say it.
-import { Avatar, BusyButton, Button, Dialog, ErrorNote, Select, TimeField } from "@mini/kit";
+import { Avatar, BusyButton, Button, Dialog, ErrorNote, Select } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { type Desk, words } from "./api";
 import { dayInWords, dayOf } from "./days";
 import { Words } from "./parts";
+import { clock, clockNow } from "./remind";
 import { capital } from "./shopping";
-import { tripDays } from "./trips";
+import { tripDays, tripTimes } from "./trips";
 import type { Trips } from "./useTrips";
 
 export function TripsLine({ trips, desk, onChange }: { trips: Trips; desk: Desk; onChange: () => void }) {
@@ -35,7 +36,8 @@ export function TripsLine({ trips, desk, onChange }: { trips: Trips; desk: Desk;
 
 export function TripDialog({ trips, desk, onClose }: { trips: Trips; desk: Desk; onClose: () => void }) {
   const today = dayOf(new Date()), days = tripDays(today), { own, place } = trips;
-  const [date, setDate] = useState(own?.date ?? today), [time, setTime] = useState(own?.time ?? ""), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const [date, setDate] = useState(own?.date ?? today), [time, setTime] = useState(() => (own?.time && tripTimes(own.date, today, clockNow(new Date()), own.time).includes(own.time) ? own.time : "")), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const times = tripTimes(date, today, clockNow(new Date()), own?.time);
   async function save(): Promise<void> {
     if (busy) return;
     setBusy(true); setError("");
@@ -45,8 +47,8 @@ export function TripDialog({ trips, desk, onClose }: { trips: Trips; desk: Desk;
     <Dialog title="Say when you go shopping" sub={`Everyone in ${place} sees it above the list, and can add what they need before then.`} width={400} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
       <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <Select label="Day" value={date} options={days.map((d) => ({ value: d, label: capital(dayInWords(d, today)) }))} onChange={(d) => { setDate(d); setError(""); }} />
-        <TimeField label="Time" value={time} hint="You can leave it empty." onInput={(t) => { setTime(t); setError(""); }} />
+        <Select label="Day" value={date} options={days.map((d) => ({ value: d, label: capital(dayInWords(d, today)) }))} onChange={(d) => { setDate(d); if (!tripTimes(d, today, clockNow(new Date()), own?.time).includes(time)) setTime(""); setError(""); }} />
+        <Select label="Time" value={time} options={[{ value: "", label: "Any time" }, ...times.map((t) => ({ value: t, label: clock(t) }))]} onChange={(t) => { setTime(t); setError(""); }} />
         <ErrorNote error={error} />
         <button type="submit" hidden>Save</button>
       </form>
