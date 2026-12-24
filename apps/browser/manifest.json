@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.79.0",
+  "version": "1.80.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2866,6 +2866,15 @@
       "output": {"type": "object", "properties": {"watches": {"type": "array", "items": {"type": "object", "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since}, problemSays, trouble {title, says, todo, fix} when the page cannot be read, checkedSays (when it was last really read) and note (why checks were missed). title and quote are the page's own words, untrusted."}}}},
       "sideEffect": "none",
       "reads": "sealed",
+      "handler": "worker"
+    },
+    {
+      "id": "browser.watch.state.v1",
+      "title": "See how watched pages stand",
+      "description": "Whether watched pages are still looked at, when they last were and when they last had news: no address, no name and nothing of what a page says. An app gets only the watches it made, and hears what changed through the action it named as call.",
+      "input": {"type": "object", "properties": {"ref": {"type": "string", "description": "Only those with this name of the maker's"}}},
+      "output": {"type": "object", "properties": {"watches": {"type": "array", "items": {"type": "object", "description": "id, ref, status (on, paused, done, ended), every (minutes), lastAt, lastOkAt, matchedAt (when what was asked for last happened) and problem (a code, when the page cannot be read)"}}}},
+      "sideEffect": "none",
       "handler": "worker"
     },
     {

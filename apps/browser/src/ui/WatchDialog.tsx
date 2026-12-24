@@ -10,7 +10,7 @@ import { everyWords } from "../watch/core/cadence";
 import { problemWords } from "../watch/core/trouble";
 import { checkWords, dayWords, partName, sentence } from "../watch/core/list";
 import { amountIn } from "../watch/core/priceChoice";
-import { ruleOf } from "../watch/core/rule";
+import { goesOn, ruleOf } from "../watch/core/rule";
 import { isShopRule } from "../watch/core/shop";
 import { ASK_MAX, DAY, DEFAULT_DAYS, type Check, type ShopState } from "../watch/core/types";
 import { changeWatch, heardWords, lastChecks, planWatch, quietWords, removeWatch, startWatch, tryWatch, watchAsk, type Tried, type WatchAsk, type WatchChoice } from "../watchPages";
@@ -87,7 +87,7 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
   // Of one part of a page the form does not say how it is now: a line elsewhere on the page would answer for it.
   const page = usePageNow(watch?.part ? "" : url, given ? tabId : undefined), now = page.state === "read" ? page.page : null;
   const rule = ruleOf(ask), hint = hintFor(ask, now, rule, held), said = useSettled(ask, SAY_MS), shown = hintFor(said, now, undefined, held);
-  const reader = hint.kind === "reader", tellOnce = once ?? rule.kind !== "change", rightAway = heard ?? rule.kind !== "change", slow = Number(every) >= 1440;
+  const reader = hint.kind === "reader", tellOnce = once ?? !goesOn(rule), rightAway = heard ?? !goesOn(rule), slow = Number(every) >= 1440;
   // A tab that never got a name is called by its address: the page's own name says more.
   const name = watch?.title || (title && title !== displayHost(given) ? title : "") || now?.title || "";
   useEffect(() => { if (reader && model === null) planWatch(ask).then((p) => setModel(p.modelReady === true), () => setModel(false)); }, [reader]);
