@@ -3604,6 +3604,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && !loading && roundLive && round && (
         <RoundBar round={round} count={roundTally} canRun={canRun} onFinish={finishRound} />
       )}
+      {room && !loading && guide && <GuideLine guide={guide} kind={kind} canRun={canRun} me={me} onMove={setGuide} />}
       {room && !loading && kind === "build" && (
         <BuildTogether room={room} entries={rs.entries} board={board} kind={kind} me={me} peers={peers} session={opening.session} title={opening.title} readOnly={rs.readOnly}
           onPart={aboutOpen ? startAbout : undefined} pointing={aboutOpen ? aboutAsk?.about : undefined} />
@@ -3612,7 +3613,6 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         <DecideSpace room={room} entries={rs.entries} me={me} runs={canRun} readonly={rs.readOnly} ask={decideAsk} hues={hues}
           cards={decideCards.cards} shortlist={decideCards.shortlist} />
       )}
-      {room && !loading && guide && <GuideLine guide={guide} kind={kind} canRun={canRun} me={me} onMove={setGuide} />}
       {room && !loading && gamesOn && (
         <GameStage room={room} game={game} entries={rs.entries} board={board} me={me} peers={peers} here={hereIds} canRun={canRun}
           readOnly={rs.readOnly} veiled={veiled} chooser={gameSheet} onChooser={setGameSheet} track={track} failed={failed} said={setSaid} />

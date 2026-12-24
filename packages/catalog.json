@@ -13307,7 +13307,6 @@
           "default": false
         },
         {
-          "key": "labsFanOut",
           "key": "labsHostNotes",
           "type": "boolean",
           "title": "Labs: How it went, for the host",
@@ -13315,6 +13314,7 @@
           "default": false
         },
         {
+          "key": "labsFanOut",
           "type": "boolean",
           "title": "Labs: Fan out in Builder",
           "description": "In a build session, More › Fan out in Builder sends the cards in To build to Builder, which makes an app for each one side by side; the cards then move to Building. Builder's own Fan out switch has to be on too. Off by default; also in Settings › Labs.",
@@ -13328,17 +13328,17 @@
           "default": false
         },
         {
-          "key": "labsPour",
-          "type": "boolean",
-          "title": "Labs: Pour in from the top",
-          "description": "A small Add pill rests at the top of the board and wakes as you near it (or press Alt+A). It opens a sheet of the board's lanes; pick one and its Add box pours out of the pill, ready to type. Drag a card onto the pill to keep a copy in its pocket, and pour it back out as a new card later. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
           "key": "labsPointers",
           "type": "boolean",
           "title": "Labs: Everyone's pointers",
           "description": "Everyone's pointers in a Creative session: each person's pointer on the board, with their name and colour, gliding as they move. A pointer is placed by the card or lane it is over, so it lands on the same card on every screen. It stays calm in a crowd: a still pointer folds its name away and fades, only the few people moving most recently show their names, and pointers bunched together share one name. Moving by keyboard puts your pointer on the card you are on. P (or a card's menu) points at a card for everyone, with a ring, a frame and your name for a few seconds; someone who cannot see it gets a chip that brings it into view. Nothing is stored. Press someone's name, or Shift+P, to follow their view: the card they rest on comes into sight on your screen until you move the board yourself. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsPour",
+          "type": "boolean",
+          "title": "Labs: Pour in from the top",
+          "description": "A small Add pill rests at the top of the board and wakes as you near it (or press Alt+A). It opens a sheet of the board's lanes; pick one and its Add box pours out of the pill, ready to type. Drag a card onto the pill to keep a copy in its pocket, and pour it back out as a new card later. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -13416,13 +13416,6 @@
           "type": "boolean",
           "title": "Labs: Move cards by holding them",
           "description": "Move cards by holding them in a Creative session on a touch screen, where cards could not be dragged before: rest a finger on a card for a moment and it lifts into a copy that follows the finger, leaning as it moves, while the lanes it can go to light up. Let go over another lane to move it there, or in its own lane to put it back. With one lane shown at a time, hold the card over another lane's name or at the side of the screen and that lane opens; near the top or bottom the board scrolls. Over the middle of another card it joins that card's stack when Card stacks is on. A finger that moves first scrolls as before, and a screen reader hears what was picked up and where it went. Under reduced motion the card moves without flying. Off by default; also in Settings › Labs.",
-      "default": false
-    },
-    {
-          "key": "labsLinks",
-          "type": "boolean",
-          "title": "Labs: Idea maps",
-          "description": "Idea maps in a Creative session: draw links between cards to show how the ideas hang together. Hover a card and pull the small knob on its edge onto another card, or use Connect to… in the card's menu. Each line follows both cards wherever they go, across lanes, up a lane as votes reorder it, into a stack or out of sight as the lane scrolls. A pill halfway along names the link in one press (leads to, because, needs, goes with, blocks, instead of) or in your own words, turns it around or takes it off. A link someone else makes draws itself on in their colour. On a phone a link to another lane is a small tag that goes there. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -13454,10 +13447,17 @@
           "default": false
         },
         {
+          "key": "labsLinks",
+          "type": "boolean",
+          "title": "Labs: Idea maps",
+          "description": "Idea maps in a Creative session: draw links between cards to show how the ideas hang together. Hover a card and pull the small knob on its edge onto another card, or use Connect to… in the card's menu. Each line follows both cards wherever they go, across lanes, up a lane as votes reorder it, into a stack or out of sight as the lane scrolls. A pill halfway along names the link in one press (leads to, because, needs, goes with, blocks, instead of) or in your own words, turns it around or takes it off. A link someone else makes draws itself on in their colour. On a phone a link to another lane is a small tag that goes there. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsGames",
           "type": "boolean",
           "title": "Labs: Game modes",
-          "description": "Game modes in a Creative session: whoever runs it starts a game over the session's cards from More \u203a Play a game. Idea battle puts two cards face to face at a time and everyone picks the one they'd keep; the cards that win most rise to the top. Bracket knocks cards out two at a time, seeded by votes when they are not hidden, until one is left, and an upset is called as one. Hot seat gives each person's card a minute in the seat while everyone fires quick builds at it, which land around the card in each person's colour and stay with it. Picks are not votes and never change a card's count. Off by default; also in Settings \u203a Labs.",
+          "description": "Game modes in a Creative session: whoever runs it starts a game over the session's cards from More › Play a game. Idea battle puts two cards face to face at a time and everyone picks the one they'd keep; the cards that win most rise to the top. Bracket knocks cards out two at a time, seeded by votes when they are not hidden, until one is left, and an upset is called as one. Hot seat gives each person's card a minute in the seat while everyone fires quick builds at it, which land around the card in each person's colour and stay with it. Picks are not votes and never change a card's count. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
