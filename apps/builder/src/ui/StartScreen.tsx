@@ -373,10 +373,13 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onR
   const appBody = (a: ProjectInfo, label?: string) => (
     <>
       {renaming === a.id ? (
-        <RenameField name={appName(a)} onDone={(name) => {
-          setRenaming(null);
-          if (name && name !== a.name) onRenameApp?.(a.id, name);
-        }} />
+        <>
+          <AppBadge name={appName(a)} mark={marks?.[a.id]} />
+          <RenameField name={appName(a)} onDone={(name) => {
+            setRenaming(null);
+            if (name && name !== a.name) onRenameApp?.(a.id, name);
+          }} />
+        </>
       ) : (
         <button type="button" class="bd-app-open" onClick={() => open(a.id)} {...(label ? { "aria-label": `Open ${appName(a)}` } : {})}>
           <AppBadge name={appName(a)} mark={marks?.[a.id]} />
