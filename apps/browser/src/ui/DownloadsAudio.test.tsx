@@ -652,7 +652,8 @@ it.each(["Clear", "Remove old.pdf from the list"])("does not restore dismissed d
   expect(live.downloads.value.map(r => r.id)).toEqual([privateRow.id, active.id]);
   await act(async () => { finish([old]); await Promise.resolve(); });
   expect(live.downloads.value.map(r => r.id)).toEqual([privateRow.id, active.id]);
-  expect(document.body.textContent).not.toContain("old.pdf");
+  // The line that offers Undo may name the file; its row is not back.
+  expect([...document.body.querySelectorAll(".dl-name")].map((n) => n.textContent)).not.toContain("old.pdf");
   const saved = storage.get("browser.downloads") as { id: string }[];
   expect(saved.map(r => r.id)).toEqual([active.id]);
 });
