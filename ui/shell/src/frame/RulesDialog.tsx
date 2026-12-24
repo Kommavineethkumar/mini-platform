@@ -19,13 +19,16 @@ import "./rules.css";
 
 export function RulesDialog() {
   const it = rulesSheet.value;
-  return it ? <Sheet key={it.scope.key} scope={it.scope} did={!!it.did} /> : null;
+  return it ? <Sheet key={it.scope.key} it={it} /> : null;
 }
 
 /** What a rule that was just saved or switched on is for. */
 const onFor = (on: On): string => `The rule is on, for ${on === "late" ? "what becomes late" : "what is done"} from now on`;
 
-function Sheet({ scope, did }: { scope: CollabScope; did: boolean }) {
+/** The first thing to do in the dialog, for the keyboard, when what it was on is gone. */
+const FIRST = ".rules-list h3, .rules-ideas button, .rules-add";
+function Sheet({ it }: { it: NonNullable<typeof rulesSheet.value> }) {
+  const { scope } = it, did = !!it.did;
   const place = placeName(scope), word = placeWord(scope), may = scope.capabilities.canWrite;
   const [read, setRead] = useState<Rules | null>(null), [failed, setFailed] = useState(false), [turn, setTurn] = useState(0), [tab, setTab] = useState<"rules" | "did">(did ? "did" : "rules");
   const [form, setForm] = useState<{ was: Rule | null; from: Draft; draft: Draft } | null>(null), [taking, setTaking] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState<string | undefined>();
@@ -38,7 +41,9 @@ function Sheet({ scope, did }: { scope: CollabScope; did: boolean }) {
     const t = setTimeout(() => { setFailed(false); readRules(scope).then((r) => { if (live.current) setRead(r); }, () => { if (live.current) setFailed(true); }); }, read ? 300 : 0);
     return () => clearTimeout(t);
   }, [turn, heard]);
-  useEffect(() => { if (go.current && box.current) { const el = box.current.querySelector<HTMLElement>(go.current); if (el) { go.current = ""; el.focus(); } } });
+  // "Show rules" on a notice, while it is open already. A rule somebody is writing stays.
+  useEffect(() => { if (!did) return; setTab("did"); setTaking(false); setForm((f) => (f && sameDraft(f.draft, f.from) ? null : f)); }, [it]);
+  useEffect(() => { if (go.current && box.current) { const el = (box.current.closest("[role=dialog]") ?? box.current).querySelector<HTMLElement>(go.current); if (el) { go.current = ""; el.focus(); } } });
 
   /** Do something to the rules, and show them as they are then. */
   const act = async (what: () => Promise<Kept | undefined>, said: string, then: string) => {
@@ -58,7 +63,7 @@ function Sheet({ scope, did }: { scope: CollabScope; did: boolean }) {
     } finally { if (live.current) setBusy(false); }
   };
   const write = (was: Rule | null, draft: Draft) => { setError(undefined); go.current = ".rules-when select"; setForm({ was, from: draft, draft }); };
-  const back = () => { setError(undefined); go.current = form?.was ? `[data-rule="${form.was.id}"] h3` : ""; setForm(null); };
+  const back = () => { setError(undefined); go.current = form?.was ? `[data-rule="${form.was.id}"] h3` : FIRST; setForm(null); };
 
   if (taking && read) return <RulesTake scope={scope} place={read.place} have={read.rules} onBack={() => { go.current = ".rules-from"; setTaking(false); }} onClose={closeRules} onTaken={again} />;
   if (form && read) {
@@ -71,7 +76,7 @@ function Sheet({ scope, did }: { scope: CollabScope; did: boolean }) {
         <div ref={box}>
           <Form scope={scope} draft={form.draft} place={all} busy={busy} me={scope.self?.id ?? ""} onChange={(draft) => { setForm({ ...form, draft }); setError(undefined); }} />
           <p class="rules-says" role="status">{made ? `${ruleWords(withNames(made, all))}.` : "Fill in what is missing, and the rule stands here in words."}</p>
-          {form.was && <Button class="rules-out" size="sm" kind="ghost" icon="trash" disabled={busy} onClick={() => void act(() => dropRule(scope, form.was as Rule), "Rule taken out. What it did stays", "")}>Take this rule out</Button>}
+          {form.was && <Button class="rules-out" size="sm" kind="ghost" icon="trash" disabled={busy} onClick={() => void act(() => dropRule(scope, form.was as Rule), "Rule taken out. What it did stays", FIRST)}>Take this rule out</Button>}
         </div>
         <ErrorNote error={error} />
       </Dialog>
@@ -82,7 +87,7 @@ function Sheet({ scope, did }: { scope: CollabScope; did: boolean }) {
   return (
     <Dialog class="rules" title={`Team rules in ${place}`} sub="When somebody does one thing, Mini does the next one for them." width={600} onClose={busy ? undefined : closeRules} footer={<>
       <Button onClick={closeRules} disabled={busy}>Close</Button>
-      {may && read && !failed && tab === "rules" && <Button kind="primary" icon="plus" disabled={busy || full} title={full ? `${RULES_MAX} rules are the most in one place` : undefined} onClick={() => write(null, newDraft())}>Add a rule</Button>}
+      {may && read && !failed && tab === "rules" && <Button class="rules-add" kind="primary" icon="plus" disabled={busy || full} title={full ? `${RULES_MAX} rules are the most in one place` : undefined} onClick={() => write(null, newDraft())}>Add a rule</Button>}
     </>}>
       {!read ? (failed
         ? <Empty icon="warn" title="Mini could not read the rules" sub="Check your connection, then try again." action={<Button onClick={() => setTurn(turn + 1)}>Try again</Button>} />
