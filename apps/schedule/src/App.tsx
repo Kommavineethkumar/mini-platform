@@ -21,7 +21,7 @@ import { River, useFrameWidth } from "./RiverView";
 import { BusyThen, FindTime } from "./FindTimeView";
 import { KeptDay, KeptDialog, KeptMonth, KeptRow, KeptThen, useKept } from "./KeptView";
 import { hitSaid, keptAfterMove, keptOn, keptSpans } from "./kept";
-import { awayAt as goneAt, awayOn, awayThenSaid, mostAway, mostAwaySaid, spanAlone, type Away } from "./away";
+import { awayAt as goneAt, awayOn, awayThenSaid, mostAway, mostAwaySaid, awayWithin, spanAlone, type Away } from "./away";
 import { daySaid as openOn } from "./openHours";
 import { AwayDay, AwayDialog as TeamAwayDialog, AwayLine as TeamAwayLine, AwayThen, useAway } from "./AwayView";
 import { BusyChoice, useBusy } from "./BusyView";
@@ -50,7 +50,7 @@ import { canFree } from "./spent";
 import { doneOnCard, useSpent } from "./useSpent";
 import { useLanded } from "./useLanded";
 import { canBeAway, isOwn, saysAway } from "./daysAway";
-import { useDaysAway } from "./useDaysAway";
+import { useDaysAway, type AwayView } from "./useDaysAway";
 import { AwayDialog, AwayLine, AwayTick, type AwayListProps } from "./DaysAwayView";
 import { blockSaid, itemTasks } from "./taskBlocks";
 import { peopleOn, slotLabel } from "./findTime";
@@ -436,7 +436,7 @@ export function App() {
   /** "Share when you are free" (Labs): its panel is open. */
   const [sharing, setSharing] = useState(false);
   /** Their own days away are open, at the list or at one of them. */
-  const [teamAwayOpen, setTeamAwayOpen] = useState<{ change?: Away } | null>(null);
+  const [teamAwayOpen, setTeamAwayOpen] = useState<{ change?: Away; days?: Pick<Away, "from" | "to"> } | null>(null);
   /** What the team keeps free of meetings is open. */
   const [keptOpen, setKeptOpen] = useState(false);
   /** Open hours (openHours.ts): their own, or what the others offer. */
@@ -2726,6 +2726,12 @@ export function App() {
       onOpenEvent: (o) => { daysAway.setOpen(id); setAnchor(startOfDay(o.value.start)); openOccurrence(o); },
       onOpenTask: (task) => { try { mini.ui.openView({ app: BOARD_APP, view: "main", params: { task } }); } catch (e) { setNotice(`Could not open that task: ${explain(e)}`); } } };
   };
+  /** From days marked for oneself to telling the team, with those days filled in. Only days ahead that nobody here was told of yet. */
+  const tellAway = (view: AwayView): (() => void) | null => {
+    const { start, end } = view.event.value, days = { from: dayKey(Math.max(start, now)), to: dayKey(end - 1) };
+    if (!offersAway || days.to < days.from || awayWithin(teamAway.all, me, days)) return null;
+    return () => { daysAway.setOpen(null); setNotice(null); setInfo(null); setTeamAwayOpen({ days }); };
+  };
   /** Its tick, in the window of a whole-day event of the person's own: in sight when the title says it or it is ticked, else in the menu. */
   const awayFor = (id: string, there: boolean, host: Person): EventDialogProps["away"] => !labs.away ? undefined : (value, visibility, changed) => {
     const own = visibility === "me";
@@ -2890,7 +2896,7 @@ export function App() {
           </>}
           {(offersBusy || offersAway || offersHours || offersKept || teamAway.state === "failed" || labs.shareFree || repeatShown || wentShown || stepsShown || catchShown || (labs.everyonesDay && view === "day") || fitRow || labs.workHours || restCan) && <>
             {(offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate) && <MenuSep />}
-            {restCan && <MenuItem icon="history" onClick={() => { setMoreAt(null); rest.start(); }}>Running late…</MenuItem>}
+            {restCan && <MenuItem icon="clock" onClick={() => { setMoreAt(null); rest.start(); }}>Running late…</MenuItem>}
             {stepsShown && <MenuItem icon="check" onClick={() => moreRow(() => setStepsOpen(true))} sub={talk.state === "ready" ? stepsSaid(nextSteps(talk.steps(), me), now) : undefined}>Your next steps…</MenuItem>}
             {catchShown && <MenuItem icon="history" onClick={() => moreRow(() => setCatching(true))} sub={talk.state === "ready" ? caughtSaid(caught) : undefined}>Catch up on meetings…</MenuItem>}
             {fitRow && <MenuItem icon="kanban" onClick={() => { setMoreAt(null); fit.setOpen(true); }}>Fit my tasks</MenuItem>}
@@ -2933,7 +2939,7 @@ export function App() {
 
       {saidLines.length > 0 && <SaidFound found={saidLines} query={q} me={me.id} onOpen={openMeeting} />}
 
-      {awaySays ? <AwayLine view={awaySays} onOpen={() => daysAway.setOpen(awaySays.event.id)} onClose={daysAway.putAway} /> : <WhichTimeLine which={which} onOpen={openQuestion} />}
+      {awaySays ? <AwayLine view={awaySays} onOpen={() => daysAway.setOpen(awaySays.event.id)} onTell={tellAway(awaySays)} onClose={daysAway.putAway} /> : <WhichTimeLine which={which} onOpen={openQuestion} />}
 
       {nextShown.length > 0 && (
         <section class="next" aria-label="Up next">
@@ -3152,7 +3158,7 @@ export function App() {
           now={now} hour12={hour12} otherZone={otherZone?.zone} onClose={() => setSharing(false)} />
       )}
       {teamAwayOpen && teamAway.state === "ready" && (
-        <TeamAwayDialog key={teamAwayOpen.change?.id ?? ""} away={teamAway} me={me} known={known} place={place} change={teamAwayOpen.change} now={now}
+        <TeamAwayDialog key={teamAwayOpen.change?.id ?? ""} away={teamAway} me={me} known={known} place={place} change={teamAwayOpen.change} days={teamAwayOpen.days} now={now}
           onShared={(said) => { setTeamAwayOpen(null); setInfo(said); }} onClose={() => setTeamAwayOpen(null)} />
       )}
       {keptOpen && kept.state === "ready" && (
@@ -3178,7 +3184,7 @@ export function App() {
         during={eventsDuring(menuItem, mineIn, now)} onOpenEvent={openDuring} onAway={sayAway(menuItem)} onShowDays={() => setAnchor(Math.max(todayStart, dayFromKey(menuItem.day) ?? todayStart))}
         onDone={canFinish(menuItem) ? () => void finish(menuItem) : undefined}
         onOpenApp={() => openItem(menuItem)} onOpenKept={openKept} onKeep={(at) => void keepHour(menuItem, at)} onOther={() => otherHour(menuItem)} onClose={() => setDateMenu(null)} />}
-      {daysAway.open && !open && (() => { const list = awayList(daysAway.open.event.id); return list && <AwayDialog {...list} onClose={() => daysAway.setOpen(null)} />; })()}
+      {daysAway.open && !open && (() => { const list = awayList(daysAway.open.event.id); return list && <AwayDialog {...list} onTell={tellAway(list.view)} onClose={() => daysAway.setOpen(null)} />; })()}
       {pickingApps && labs.appDates && <AppDatesDialog dates={appDates} now={now} onClose={() => setPickingApps(false)} />}
       {catching && catchShown && (
         <CatchUpDialog list={caught} state={talk.state === "failed" ? "failed" : talk.state === "ready" ? "ready" : "opening"} me={me} onRetry={talk.retry} onClose={closeCaught}

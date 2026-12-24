@@ -96,6 +96,42 @@ describe("AGT-08 · the run page", () => {
     expect(text(".run-reach")).toBe("3 reads · 1 write in Mini");
   });
 
+  it("tells the run in plain lines first, each opening to its steps, with the technical part folded below", async () => {
+    const { c } = await setup();
+    await open(c, run({ endedAt: 60_001, cost: { usd: 0.21, unpriced: false }, steps: [
+      step({ action: "notes.read.v1", title: "Read a note", risk: "read", startedAt: 1, endedAt: 2001 }),
+      step({ action: "notes.write.v1", title: "Write a note", risk: "write_local", status: "error", error: "The app is closed.", input: { password: "hunter2hunter2", text: "4242 4242 4242 4242" }, startedAt: 3001, endedAt: 9001 }),
+    ], segments: [{ type: "text", text: "Done." }] }));
+    const told = byLabel("What it did");
+    expect(told.textContent).toContain("Done in 1m");
+    expect(told.textContent).toContain("It cost $0.21.");
+    const rows = [...told.querySelectorAll<HTMLButtonElement>("button.rh-row")];
+    expect(rows.map((r) => r.querySelector(".rh-words")?.textContent)).toEqual(["Read a note", "Write a noteIt did not work. The app is closed."]);
+    expect(rows.map((r) => r.getAttribute("aria-expanded"))).toEqual(["false", "false"]);
+    await act(() => must(rows[1]).click());
+    expect(must(rows[1]).getAttribute("aria-expanded")).toBe("true");
+    for (const b of told.querySelectorAll<HTMLButtonElement>("button.step")) await act(() => b.click());
+    expect(root.textContent).not.toMatch(/hunter2|4242 4242/);
+    const tech = q("details.run-tech") as HTMLDetailsElement;
+    expect([tech.open, text(".run-tech > summary")]).toEqual([false, "Technical details"]);
+    for (const has of [".run-count", ".trace", ".rh-record"]) expect(tech.querySelector(has)).not.toBeNull();
+  });
+
+  it("deletes the details only after a yes, and says they are gone", async () => {
+    const { c } = await setup();
+    await open(c, run({ steps: VISION_STEPS() }));
+    const press = async (label: string, within: ParentNode = document) => { await act(() => must([...within.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent?.trim() === label).pop(), label).click()); await settle(); };
+    await press("Delete details…");
+    expect((await c.store.getRun("r1"))?.steps.length).toBe(5);
+    expect(document.body.textContent).toContain("You cannot undo this.");
+    await press("Delete details");
+    expect((await c.store.getRun("r1"))?.steps).toEqual([]);
+    expect(byLabel("What it did").textContent).toContain("You deleted the details of this run.");
+    // Nothing on the page may read as if the run had done nothing.
+    for (const gone of ["Save for replay", "Technical details", "Save as recipe", "Nothing was changed"]) expect(q(".run-main").textContent).not.toContain(gone);
+    expect(q(".run-body").hasAttribute("data-tech")).toBe(false);
+  });
+
   it("keeps N of M while the run is going", async () => {
     const { c } = await setup();
     await open(c, run({ status: "running", endedAt: undefined, steps: [step({ action: "notes.read.v1", risk: "read" }), step({ action: "notes.write.v1", risk: "write_local", status: "running", endedAt: undefined })] }));
