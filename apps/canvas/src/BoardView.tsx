@@ -6,7 +6,7 @@ import { EdgeMarks } from "./EdgeTabs";
 import type { FollowWho } from "./follow";
 import { FollowNote } from "./FollowNote";
 import { SpotlightNote } from "./SpotlightNote";
-import { RollCall } from "./RollList";
+import { HereCount, RollCall } from "./RollList";
 import { HopNote } from "./HopNote";
 import { Component, Fragment, type ComponentChildren, type JSX, type RefObject } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type Dispatch, type MutableRef, type StateUpdater } from "preact/hooks";
@@ -36,7 +36,7 @@ import { CAPTION_H, CAPTION_SIZE, pictureOf as pictureOn } from "./pictures";
 import { frameTitle, layerName, layerRowName, layerWhere, shapeName, threadsAt } from "./review";
 import { fullMessage, type CanvasRoom, type Coords } from "./collab";
 import {
-  descendants, isBox, isDrawn, isKnown, type Rect, type Shape, type ShapeId, type Tree,
+  descendants, isBox, isConnector, isDrawn, isKnown, type Rect, type Shape, type ShapeId, type Tree,
 } from "./model";
 import { TOOL_ENTRIES } from "./kinds";
 import { readPalette } from "./palette";
@@ -92,6 +92,7 @@ import { freshSince, markerOf, newFromOthers, replay } from "./commentMotion";
 import { SessionNewsLine } from "./SessionNews";
 import { LineUpNote, type LineUpNoteProps } from "./LineUpNote";
 import { SketchSinceLine } from "./SketchSinceLine";
+import { ProjectBoardLine, type ProjectOffer } from "./useProjectBoard";
 import { openWords } from "./asks";
 
 /** The Agent's place in the kit presence palette: its cursor is always this colour, with its name beside it. */
@@ -132,7 +133,7 @@ export interface BoardViewProps {
   /** "Lay out a note or table…" (useLayOut.tsx, Labs): its row in More and its dialog. */
   layOut?: import("./useLayOut").LayOutParts;
   /** Cards of other apps' things (useThings.tsx): their names as they are now, opening one, and adding more. */
-  things?: Pick<import("./useThings").Things, "name" | "row" | "add" | "picker">;
+  things?: Pick<import("./useThings").Things, "name" | "row" | "rows" | "add" | "picker" | "notice">;
   thingsNow?: { current: import("./thingDraw").ThingsNow | null };
   /** Where frames stand (FrameState.tsx): the row of a frame's menu, the menu of its mark, and the list in Comments. */
   stands?: Omit<import("./FrameState").FrameStates, "marks">;
@@ -157,7 +158,9 @@ export interface BoardViewProps {
   voteNote?: import("preact").ComponentChild;
   /** Whether that vote takes dots now. */
   voting?: boolean;
-  /** Find on the board (Labs): the bar at the top while finding; the board's other top notes sit below it. */
+  /** Opens Find on the board; absent when it is turned off. */
+  openFind?: (() => void) | undefined;
+  /** Find on the board: the bar at the top while finding; the board's other top notes sit below it. */
   findNote?: import("preact").ComponentChild;
   /** Speaker notes (Labs): the panel that writes a slide's notes, docked at the board's bottom right. */
   notesPanel?: import("preact").ComponentChild;
@@ -316,6 +319,8 @@ export interface BoardViewProps {
   sessionNews?: { arrival: string; text: string; onBring?: () => void; focus?: boolean; onFocused?: () => void } | null;
   /** The board's sketch since you looked (Labs, Trail; sketchSince.ts): what Builder changed on a sketch while you were away. */
   sketchSince?: { frame: string; text: string; onShow: () => void; onDismiss: () => void } | null;
+  /** A project's own board (Labs: Projects; useProjectBoard.tsx): what is in the project and not on the board yet. */
+  projectOffer?: ProjectOffer | null;
   /** Make an app from this (Builder), Start a session about this (Creative): the selection's words to another app. */
   sendSelection?: (to: "builder" | "creative") => void;
   /** Send to…: the selection's words, or its page, to an app the person picks. */
@@ -386,6 +391,9 @@ export const NARROW_BAR = "(max-width: 560px), (pointer: coarse) and (max-width:
 const FLOAT_ACTIONS = "(max-width: 820px), (pointer: coarse) and (max-width: 1100px)";
 /** Below this a frame's own buttons and four faces do not fit on one row together: fewer faces, so picking a frame does not fold the bar. */
 const FEW_FACES_BAR = "(max-width: 1240px)";
+/** In the narrowest pane the tools take the row: who is here is one count, and Export is in More, so teammates who arrive do not fold the
+ *  bar in two and push the board down. Someone who may only view the board has no tools, and the room for both. */
+const TIGHT_BAR = "(max-width: 400px)";
 
 /** Whether the pane is narrow (NARROW_BAR), following it as the pane is resized. False where it cannot be told. */
 function useNarrow(ref: RefObject<HTMLElement>, width = NARROW_BAR): boolean {
@@ -552,7 +560,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const [allNotes, setAllNotes] = useState(false);
   const keysHelp = useKeyboardHelp(!nav.presenting);
   const barRef = useRef<HTMLElement>(null);
-  const narrow = useNarrow(barRef), faces = useNarrow(barRef, FEW_FACES_BAR) ? (narrow ? 1 : 2) : undefined;
+  const narrow = useNarrow(barRef), tight = useNarrow(barRef, TIGHT_BAR) && !readOnly, faces = useNarrow(barRef, FEW_FACES_BAR) ? (tight ? 0 : narrow ? 1 : 2) : undefined;
+  /** Opens Export under a button of the bar, where its own is not drawn. */
+  const openExport = useRef<((under: HTMLElement) => void) | null>(null);
   const floating = useNarrow(barRef, FLOAT_ACTIONS) || narrow;
   /** Who is here, opened by its own button and by the count after the faces. */
   const [hereOpen, setHereOpen] = useState(false);
@@ -734,6 +744,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     : p.landed ? { key: "landed", cls: "toast-wrap", node: <ArrivalNotice {...p.landed} onUndo={p.undoLanded} onBack={p.openLandedBack} onDismiss={p.dismissLanded} /> }
     : p.pasteOffer ? { key: "pasted", cls: "toast-wrap", node: <Toast icon="note" text={p.pasteOffer.words} action={p.pasteOffer.make} onAction={p.takePasteOffer} onDismiss={p.dropPasteOffer} /> }
     : p.plan?.notice ? { key: `planned:${p.plan.notice.at}`, cls: "toast-wrap", node: p.plan.notice.node }
+    : p.things?.notice ? { key: `moved:${p.things.notice.at}`, cls: "toast-wrap", node: p.things.notice.node }
     : p.deleted ? { key: "deleted", cls: "toast-wrap", node: <Toast icon={p.deletedIcon ?? "trash"} text={p.deleted} action="Undo" onAction={p.undoDelete} onDismiss={p.dismissDeleted} /> }
     : p.copies?.notice ? { ...p.copies.notice, cls: "toast-wrap" }
     : p.lineUpNote ? { key: "lineup", cls: "toast-wrap", node: <LineUpNote {...p.lineUpNote} /> }
@@ -743,6 +754,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const news = p.sessionNews ? { key: `session-news:${p.sessionNews.arrival}`, cls: "toast-wrap", node: <SessionNewsLine {...p.sessionNews} /> } : null;
   // Quieter still: what Builder changed on a sketch since you looked (Labs, Trail; SketchSinceLine.tsx).
   const since = p.sketchSince ? { key: `sketch-since:${p.sketchSince.frame}`, cls: "toast-wrap", node: <SketchSinceLine {...p.sketchSince} /> } : null;
+  // Last of all: what is new in the project this board is of (Labs: Projects; useProjectBoard.tsx).
+  const offer = p.projectOffer ? { key: `project-offer:${p.projectOffer.board}`, cls: "toast-wrap", node: <ProjectBoardLine {...p.projectOffer} /> } : null;
 
   // The notes under the toolbar share one slot, most urgent first; the rest wait behind "Show N more notes".
   const notes: { key: string; node: JSX.Element }[] = [];
@@ -826,7 +839,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   sheets.current.side = side;
   const covered = feedbackOpen || chatOpen || workshopOpen || reviewOpen || p.outcomes?.open || (narrow && layersOpen);
   const boardSince = p.boardSince && !covered && (p.boardSince.going || notes.length === 0) ? { ...p.boardSince, cls: "toast-wrap" } : null;
-  const bottomNotice = useLeavingValue(notice ?? news ?? boardSince ?? since ?? (p.copies?.line ? { ...p.copies.line, cls: "toast-wrap" } : null), unavailable || reducedMotion() ? 0 : NOTICE_EXIT_MS);
+  const bottomNotice = useLeavingValue(notice ?? news ?? boardSince ?? since ?? (p.copies?.line ? { ...p.copies.line, cls: "toast-wrap" } : null) ?? offer, unavailable || reducedMotion() ? 0 : NOTICE_EXIT_MS);
 
   // The More menu: what a person reaches for now and then, each row only when it applies. The rest waits behind "More…".
   const moreDaily: MoreRow[] = [];
@@ -854,6 +867,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (!selection.length) moreDaily.push(...starting);
   if (diagram.shown) moreDaily.push({ label: "Describe a diagram", icon: "wand", run: diagram.open });
   moreDaily.push({ label: "Layers", icon: "layers", check: layersOpen, run: () => setLayersOpen(!layersOpen) });
+  // Once More has closed, so that Export takes its place and the keyboard.
+  if (tight && !unavailable) moreDaily.push({ label: "Export…", icon: "download", run: () => { const under = barRef.current?.querySelector<HTMLElement>(':scope > [aria-label="More"]'); if (under) void Promise.resolve().then(() => openExport.current?.(under)); } });
   // A narrow pane folds Comments and the zoom figure into More; wide, they are on the bar.
   if (narrow && room) moreDaily.push({ label: "Comments", icon: "chat", check: feedbackOpen, sub: openWords(openThreads, forYou) || undefined, run: toggleFeedback });
   if (chat.status !== "off") moreDaily.push({ label: "Chat", icon: "users", check: chatOpen, sub: chat.unread > 0 && !chatOpen ? `${chat.unread} unread` : undefined, run: toggleChat });
@@ -933,7 +948,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     ...(p.addToTask ? { addToTask: () => p.addToTask?.("selection") } : {}),
     copyLink: () => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection")),
     zoomToSelection: () => nav.goTo(selection), add: (kind) => p.pressMenu?.add(kind, menuUp.at),
-    selectAll: () => setSelection(selectable(store.current)), selectAlike: (by) => setSelection(alike(store.current.doc, selectable(store.current), selection, by)), fit, layouts: () => p.setLayoutPicker(true), apps: () => p.things?.add?.(), commandMenu: nav.openMenu,
+    selectAll: () => setSelection(selectable(store.current)), selectAlike: (by) => setSelection(alike(store.current.doc, selectable(store.current), selection, by)), fit, layouts: () => p.setLayoutPicker(true), apps: () => p.things?.add?.(), commandMenu: nav.openMenu, find: p.openFind,
     // A shape unlocked where it was pressed is picked, as a press on it now does.
     flag: (flag, on) => { const { locked } = menuUp; p.flagLayer?.(locked ? [locked] : selection, flag, on); if (locked) setSelection([locked]); },
   } : null;
@@ -1029,7 +1044,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         <span class="group">
           {!narrow && <ZoomMenu zoom={vp.zoom} stirring={zoomStirring} selection={selection.length > 0} onFit={fit} onActual={() => zoomBy(1 / vp.zoom)}
             onSelection={() => nav.goTo(selection)} onIn={() => zoomBy(1.25)} onOut={() => zoomBy(1 / 1.25)} />}
-          {!unavailable && <ExportMenu room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} doc={() => store.current.doc} selection={selection} say={sayExport} onCopyMermaid={mermaid.copy} onSaveNotes={p.saveToNotes} keepAs={p.copies?.rows} onSaveFiles={p.saveFiles?.open}
+          {!unavailable && <ExportMenu opener={tight ? openExport : undefined} room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} doc={() => store.current.doc} selection={selection} say={sayExport} onCopyMermaid={mermaid.copy} onSaveNotes={p.saveToNotes} keepAs={p.copies?.rows} onSaveFiles={p.saveFiles?.open}
             palette={() => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null)} team={() => mini.team ?? null} things={() => p.thingsNow?.current ?? null} />}
           {room && !narrow && (
             <Button size="sm" kind="ghost" icon="chat" pressed={feedbackOpen} label={openThreads ? `Comments, ${openWords(openThreads, forYou)}` : "Comments"} onClick={toggleFeedback}>
@@ -1045,9 +1060,10 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         {p.boardName}
         <span class="grow" />
         {room && team && (rs.status === "loading" || rs.status === "closed") && <Pill kind={status.kind} dot>{status.text}</Pill>}
-        {team && doorwayOn && door.items.length > 0 && <DoorwayStack door={door} max={faces} onOverflow={() => setHereOpen(true)} anchors={chipAnchors.current} />}
-        {team && !doorwayOn && rs.peers.length > 0 && (roll ? <RollCall {...roll} faces={faces} /> : <PresenceStack peers={rs.peers} max={faces} onOverflow={() => setHereOpen(true)} />)}
-        {room && <CollabStatusPill compact scope={room.scope} peers={rs.peers} status={rs.status} open={hereOpen} onOpenChange={setHereOpen} />}
+        {team && (tight && (doorwayOn || !roll) ? rs.peers.length > 0 && <HereCount n={rs.peers.length} expanded={hereOpen} onClick={() => setHereOpen(true)} />
+          : doorwayOn ? door.items.length > 0 && <DoorwayStack door={door} max={faces} onOverflow={() => setHereOpen(true)} anchors={chipAnchors.current} />
+            : rs.peers.length > 0 && (roll ? <RollCall {...roll} faces={faces} /> : <PresenceStack peers={rs.peers} max={faces} onOverflow={() => setHereOpen(true)} />))}
+        {room && <CollabStatusPill compact scope={room.scope} peers={rs.peers} status={rs.status} open={hereOpen} onOpenChange={setHereOpen} onWho={() => mini.collab.who?.()} />}
         <BoardMoreMenu daily={moreDaily} menu={{ label: "Command menu", icon: "search", shortcut: hintText(MENU_SHORTCUT), run: nav.openMenu }} rest={moreRest} />
       </header>
       {notes.length > 0 && (
@@ -1169,7 +1185,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               style={naming ? frameNameField(editShape, vp) : captioned
                 ? { left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y + editShape.h - CAPTION_H - vp.y) * vp.zoom, width: editShape.w * vp.zoom, height: CAPTION_H * vp.zoom, padding: `${6 * vp.zoom}px ${8 * vp.zoom}px`, fontSize: CAPTION_SIZE * vp.zoom, textAlign: "center", background: "var(--ground-solid)", overflow: "hidden" }
                 : editBox ? editorStyle(editBox.kind, draft, editShape, grownFor(editing, draft) ?? editShape.h, vp, textMeasure, typedPx)
-                : { left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y - vp.y) * vp.zoom, width: Math.max(40, editShape.w * vp.zoom), minHeight: editShape.h * vp.zoom, fontSize: TEXT_SIZE * vp.zoom }}
+                : { left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y - vp.y) * vp.zoom, width: Math.max(40, editShape.w * vp.zoom), minHeight: editShape.h * vp.zoom, fontSize: textPx(isConnector(editingShape) ? editingShape : undefined) * vp.zoom }}
               onInput={(e) => setDraft(naming ? e.currentTarget.value.replace(/\s*\n\s*/g, " ") : e.currentTarget.value)}
               onCompositionStart={(e) => { composingText.current = e.currentTarget; }}
               onCompositionEnd={(e) => {
@@ -1286,7 +1302,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {bottomNotice.value && <div key={bottomNotice.value.key} class={bottomNotice.value.cls} {...leavingProps(bottomNotice.leaving)}>{bottomNotice.value.node}</div>}
       <div class="sr-only" role="status" aria-live="polite">{own ? `${own.text}${own.n % 2 ? "" : "\u00a0"}` : said}</div>
       {menuUp && menuActs && <BoardContextMenu x={menuUp.x} y={menuUp.y} label={menuUp.locked ? "Locked shape" : menuUp.on === "selection" ? "Selected shapes" : "Board"} onClose={() => setPressed(null)}
-        menu={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, order: selectable(store.current), selection, readOnly, inList: menuUp.inList, task: p.tasks?.row, time: p.plan?.row, stand: p.stands?.row, dates: p.timelines?.rows, keep: p.layouts?.row, open: p.things?.row, loose: p.lineUp ? tidyScope(store.current, selection).ids.length : 0 }, menuActs) : (menuUp.locked ? lockedRows : boardRows)({ count, readOnly, apps: !!p.things?.add }, menuActs)} />}
+        menu={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, order: selectable(store.current), selection, readOnly, inList: menuUp.inList, task: p.tasks?.row, time: p.plan?.row, stand: p.stands?.row, dates: p.timelines?.rows, keep: p.layouts?.row, open: p.things?.row, card: p.things?.rows, loose: p.lineUp ? tidyScope(store.current, selection).ids.length : 0 }, menuActs) : (menuUp.locked ? lockedRows : boardRows)({ count, readOnly, apps: !!p.things?.add }, menuActs)} />}
       {nav.overlay}
       {p.tasks?.dialog}
       {p.copies?.dialog}
@@ -1301,7 +1317,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {past.overlay}
       {diagram.overlay}
       {p.layoutPicker && !readOnly && <StarterDialog timeline={p.timelines?.starter} onPick={p.startLayout} own={p.layouts?.list(() => p.setLayoutPicker(false))} onClose={() => p.setLayoutPicker(false)} />}
-      {keysHelp.open && <KeyboardHelpSheet groups={shortcutGroups({ tools: TOOLS, readOnly, comment: canAnnotate, vote: voting, dates: anyTimeline(store.current.doc) })} onClose={keysHelp.close} />}
+      {keysHelp.open && <KeyboardHelpSheet groups={shortcutGroups({ tools: TOOLS, find: !!p.openFind, readOnly, comment: canAnnotate, vote: voting, dates: anyTimeline(store.current.doc) })} onClose={keysHelp.close} />}
     </div>
   );
 }

@@ -297,6 +297,18 @@ describe("browser.snooze.wake.v1", () => {
     expect(c.calls.some((x) => x.cap === "schedule" && x.op === "remove")).toBe(false); // another tab is still snoozed
   });
 
+  it("says once that several are back, and leaves a page that repeats open with its rule", async () => {
+    const s = base(Date.now() - 1000, Date.now() - 1000);
+    const slow = must(s.tabs[1], "slow tab");
+    slow.snoozeRepeat = { at: "09:00", days: [1, 2, 3, 4, 5] };
+    const c = wctx({ [KV.tabs]: s });
+    expect(await worker["browser.snooze.wake.v1"]({}, c)).toEqual({ woken: 2 });
+    expect(c.calls.filter((x) => x.cap === "notify").map((x) => x.args.text)).toEqual(["Slow read and 1 more tab are back"]);
+    expect((c.kv.get(KV.tabs) as TabsState).tabs.find((t) => t.id === "s")).toMatchObject({ snoozedUntil: null, snoozeRepeat: { at: "09:00", days: [1, 2, 3, 4, 5] } });
+    // An open page needs no clock: its next time starts when it is closed.
+    expect(c.calls.find((x) => x.cap === "schedule")).toMatchObject({ op: "remove" });
+  });
+
   it("does not restore or announce a snoozed tab a view closed during the wake", async () => {
     const initial = base(Date.now() - 1000);
     const c = wctx({ [KV.tabs]: initial });
@@ -393,6 +405,15 @@ describe("browser.page.snooze.v1", () => {
     expect(saved(c)).toEqual([]);
     expect(c.calls.at(-1)).toEqual({ cap: "shell.sidebar", op: "remove", args: { ids: [a.tabId] } });
     expect(await worker["browser.page.snooze.undo.v1"](a.undo.input, c)).toMatchObject({ undone: false });
+  });
+  it("comes back on a rule, and the undo puts the earlier rule back", async () => {
+    const c = sctx(), first = later(1), second = later(5), daily = { at: "09:00" }, monthly = { at: "10:30", monthDay: 1 };
+    const a = await worker["browser.page.snooze.v1"]({ url, until: first, repeat: daily }, c), b = await worker["browser.page.snooze.v1"]({ url, until: second, repeat: monthly }, c);
+    expect(saved(c)).toEqual([expect.objectContaining({ id: a.tabId, snoozedUntil: Date.parse(second), snoozeRepeat: monthly })]);
+    expect(must(c.calls.filter((x) => x.op === "upsert").at(-1)).args.entries).toEqual([expect.objectContaining({ snoozeRepeat: monthly })]);
+    expect(await worker["browser.page.snooze.undo.v1"](b.undo.input, c)).toMatchObject({ undone: true });
+    expect(saved(c)).toEqual([expect.objectContaining({ id: a.tabId, snoozedUntil: Date.parse(first), snoozeRepeat: daily })]);
+    for (const repeat of ["daily", {}, { at: "9am" }, { at: "09:00", days: [9] }, { at: "09:00", days: [1], monthDay: 2 }]) await expect(worker["browser.page.snooze.v1"]({ url, until: first, repeat }, c)).rejects.toMatchObject({ code: "invalid_input" });
   });
   it("uses the profile new tabs open in, and the personal one when that profile is gone", async () => {
     const profiles = [{ key: "acme", projectId: "p1", name: "Acme", createdAt: 1 }];

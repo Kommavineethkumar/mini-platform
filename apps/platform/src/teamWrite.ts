@@ -81,11 +81,23 @@ export function saidBy(v: unknown, what: string, max: number, need: boolean): st
 
 // ---------------------------------------------------------------- the discussion
 
-export async function send(ctx: WorkerCtx, at: Place, item: Item, body: string, subject?: string): Promise<{ channel: MailItem; message: Message }> {
+/** One message of a conversation by its number, as it stands now. */
+export async function messageAt(ctx: WorkerCtx, at: Place, c: MailItem, seq: number): Promise<Message> {
+  const r = await portal<{ messages?: unknown[] }>(ctx, "GET", orgPath(at, `conversations/${enc(c.id)}/messages?since=${seq - 1}&limit=1`));
+  const m = (Array.isArray(r?.messages) ? r.messages : []).map(parseMessage).find((x) => x?.conversation === c.id && x.seq === seq);
+  if (!m) throw coded("not_found", `There is no message ${seq} in this conversation.`);
+  return m;
+}
+/** The words the card shows of a message have to be what it says now. */
+export function saysStill(m: Message, c: MailItem, said: unknown, field: string): void {
+  if (flat(String(said ?? "")) !== flat(words(m.body, c.names ?? {}))) throw coded("invalid_input", `That is not what the message says now. Read it again, and give ${field} exactly as it stands there.`);
+}
+
+export async function send(ctx: WorkerCtx, at: Place, item: Item, body: string, more: { subject?: string; replyTo?: string } = {}): Promise<{ channel: MailItem; message: Message }> {
   try {
     // Joining makes the channel when this is the first word about the item, as writing in Mini does.
     const channel = await joinChannel(ctx, at, item);
-    const r = await portal<{ message?: unknown }>(ctx, "POST", orgPath(at, `conversations/${enc(channel.id)}/messages`), { body, clientId: `platform-${newId()}`, ...(subject ? { subject } : {}) });
+    const r = await portal<{ message?: unknown }>(ctx, "POST", orgPath(at, `conversations/${enc(channel.id)}/messages`), { body, clientId: `platform-${newId()}`, ...more });
     const message = parseMessage(r?.message);
     if (!message) throw coded("not_found", "The Portal did not answer properly, so it is not known whether that was sent. Read the discussion before you try again.");
     return { channel, message };
@@ -108,11 +120,22 @@ export async function mentioned(ctx: WorkerCtx, at: Place, text: string, mention
   return picked;
 }
 
-export async function reply(ctx: WorkerCtx, input: ItemInput & { text?: unknown; mention?: unknown }): Promise<{ sent: true; seq: number; notReached?: string[]; note?: string }> {
-  const text = saidBy(input.text, "The comment", COMMENT_MAX, true);
-  const at = await placeOf(ctx), item = itemOf(input, await seenBy(ctx, at, discussionEntryId(askedItem(input).app, askedItem(input).key)));
-  const picked = await mentioned(ctx, at, text, input.mention, "comment");
-  const { channel, message } = await send(ctx, at, item, encodeMentions(text, picked));
+/** The comment that is answered, as the person was shown it. */
+async function commentAt(ctx: WorkerCtx, at: Place, item: Item, known: boolean, seq: number, said: unknown): Promise<Message> {
+  const c = await channelOf(ctx, at, item);
+  if (!c) throw known ? notOpened(at) : coded("not_found", "Nobody has written about this item yet, so there is no comment to answer.");
+  const m = await messageAt(ctx, at, c, seq);
+  if (m.removed) throw coded("not_found", "That comment was taken back, so there is nothing to answer.");
+  saysStill(m, c, said, "answering");
+  return m;
+}
+
+export async function reply(ctx: WorkerCtx, input: ItemInput & { text?: unknown; mention?: unknown; replyTo?: unknown; answering?: unknown }): Promise<{ sent: true; seq: number; notReached?: string[]; note?: string }> {
+  const text = saidBy(input.text, "The comment", COMMENT_MAX, true), one = input.replyTo === undefined ? null : seqOf(input.replyTo);
+  if ((one === null) !== (input.answering === undefined)) throw coded("invalid_input", "To answer one comment, give replyTo (its number) and answering (its words) together.");
+  const at = await placeOf(ctx), seen = await seenBy(ctx, at, discussionEntryId(askedItem(input).app, askedItem(input).key)), item = itemOf(input, seen);
+  const [picked, answered] = await Promise.all([mentioned(ctx, at, text, input.mention, "comment"), one === null ? null : commentAt(ctx, at, item, !!seen.entry, one, input.answering)]);
+  const { channel, message } = await send(ctx, at, item, encodeMentions(text, picked), answered ? { replyTo: answered.id } : {});
   const missed = picked.length ? await notReached(ctx, at, channel.id, picked) : [];
   const done = { sent: true as const, seq: message.seq, ...(missed.length ? { notReached: missed } : {}) };
   try { await changeEntry(ctx, at, item, channel.id, { kind: "said", seq: message.seq, at: message.at, by: at.me }); return done; } catch (e) {
@@ -133,7 +156,7 @@ export async function handOver(ctx: WorkerCtx, input: ItemInput & { to?: unknown
   const asked = askedItem(input), at = await placeOf(ctx), item = itemOf(input, await seenBy(ctx, at, discussionEntryId(asked.app, asked.key)));
   const to = await personNamed(ctx, at, input.to), via = agentName(ctx.actor);
   if (to.id === at.me.id) throw coded("invalid_input", `That is ${at.me.name}, who you work for. Hand it to a teammate.`);
-  const { channel, message } = await send(ctx, at, item, handoverBody(to.id, note), HANDOVER_SUBJECT);
+  const { channel, message } = await send(ctx, at, item, handoverBody(to.id, note), { subject: HANDOVER_SUBJECT });
   const told = !(await notReached(ctx, at, channel.id, [{ address: `user:${to.id}` as Address, name: to.name }])).length;
   const words = told ? [] : [`${to.name} cannot open this ${at.kind}, so they were not told.`];
   try { await changeEntry(ctx, at, item, channel.id, { kind: "hand", seq: message.seq, at: message.at, by: at.me, to, ...(via ? { via } : {}) }); } catch (e) {

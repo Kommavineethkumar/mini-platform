@@ -80,7 +80,7 @@ export function IntentDialog({ ask }: { ask: Ask }) {
   const at = Math.min(sel, shown.length - 1);
   const cur = shown[at];
   const verb = chooserTitle(ask.intent, ask.choose), sends = verb === chooserTitle("share.text", true), title = ask.there ? `${verb} in ${ask.there}` : verb;
-  const canPick = sends && ask.choose && !ask.there && ask.handlers.length > 1, full = (picked?.length ?? 0) >= MOST_PLACES;
+  const canPick = sends && ask.choose && !ask.there && !ask.several && ask.handlers.length > 1, full = (picked?.length ?? 0) >= MOST_PLACES;
   const press = (h: IntentHandler, e?: MouseEvent) => {
     const add = canPick && !!e && (e.metaKey || e.ctrlKey);
     if (picked || add) { setPicked(togglePlace(picked ?? [], h.id)); setSel(Math.max(0, shown.indexOf(h))); find.current?.focus(); }
@@ -125,7 +125,7 @@ export function IntentDialog({ ask }: { ask: Ask }) {
     else if (!q && e.key === " ") { e.preventDefault(); if (picked && cur && !e.repeat) press(cur); }
     else if (!q && copy && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "c" && !window.getSelection?.()?.toString()) { e.preventDefault(); copyInstead(); }
   };
-  const sent = sentPreview(ask.intent, ask.data);
+  const sent: SentPreview = ask.several ? { title: String(ask.data.title), lines: ask.several.names.map((text) => ({ text, mark: "item" })) } : sentPreview(ask.intent, ask.data);
   // Beside the sender, the site of a link that is opened (its whole address is below) or whose address is not shown.
   const site = (ask.intent === "open.url" || (ask.intent === "share.url" && !sent.address)) && linkKind(ask.data.url) !== null ? summarize(ask.intent, { url: ask.data.url }) : "";
   const quiet = !q && ask.handlers.length <= FIND_ROWS;
@@ -138,11 +138,12 @@ export function IntentDialog({ ask }: { ask: Ask }) {
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the keys of the one field and of its buttons, together */}
       <div class="ic" onKeyDown={onKey}>
         {(sent.title || sent.address || sent.lines || copy) && <Sent sent={sent} whole={linkAddress(ask.intent, ask.data)} onCopy={copy ? copyInstead : undefined} />}
+        {!!ask.several?.left.length && <div class="ic-left" id="ic-left" role="note">{ask.several.left.map((l) => <p key={l}><Icon name="warn" size={12} />{l}</p>)}</div>}
         <div class={`ic-find${quiet ? " quiet" : ""}`}>
           <Icon name="search" size={13} color="var(--muted)" />
           {/* With few apps no keyboard comes up on a touch screen until the field is in sight. */}
           <input ref={find} autofocus value={q} placeholder="Find an app" autocomplete="off" spellcheck={false} inputMode={quiet ? "none" : "search"}
-            role="combobox" aria-label="Find an app" aria-expanded="true" aria-controls="ic-list" aria-autocomplete="list" aria-activedescendant={cur ? `ic-${at}` : undefined} aria-describedby="ic-sent"
+            role="combobox" aria-label="Find an app" aria-expanded="true" aria-controls="ic-list" aria-autocomplete="list" aria-activedescendant={cur ? `ic-${at}` : undefined} aria-describedby={ask.several ? "ic-sent ic-left ic-how" : "ic-sent"}
             onInput={(e) => search(e.currentTarget.value)} />
         </div>
         <div class={`ic-list mini-scroll-fade${shown.length > 2 ? " long" : ""}`} id="ic-list" ref={list} role="listbox" aria-label="Apps" aria-multiselectable={picked ? "true" : undefined}>
@@ -159,6 +160,7 @@ export function IntentDialog({ ask }: { ask: Ask }) {
           ])}
         </div>
         <div class="ic-none" role="status">{shown.length ? "" : `No app ${ask.there ? "there" : "here"} matches “${q.trim()}”.`}</div>
+        {ask.several && cur && <p class="ic-how" id="ic-how" role="status">{ask.several.how(cur)}</p>}
         <div class={ask.elsewhere ? "ic-foot wraps" : "ic-foot"}>
           {/* "Send to…" asks every time, whatever was remembered, so there is nothing to offer there. */}
           {/* biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is a button, which a press on the words turns too */}

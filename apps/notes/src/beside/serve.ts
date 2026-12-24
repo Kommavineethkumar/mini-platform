@@ -50,7 +50,7 @@ export async function findBeside(input: { key?: unknown } | undefined, ctx: Work
 const ATTEMPTS = 4;
 export async function addBeside(input: { reading?: unknown; text?: unknown } | undefined, ctx: WorkerCtx, store: BesideStore): Promise<BesideAddOutput> {
   const may = hears(ctx), reading = readingOf(input?.reading);
-  if (may === null || !reading?.key.startsWith(may)) throw new Error("These words cannot be added from here.");
+  if (may === null || !reading?.key.startsWith(may)) throw Object.assign(new Error("These words cannot be added from here."), { code: "forbidden" });
   const all = notebooksOf(await readKey(ctx, BESIDE_KEY)).filter((n) => here(ctx, n)), one = notebookFor(all, reading.key);
   if (!one) return { status: "none" };
   if (one.room) return { status: "view", note: named(one) };

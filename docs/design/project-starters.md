@@ -87,7 +87,8 @@ product tour (`state/welcomeTour.ts`), which shows Mini itself.
 * **What it says.** The place and what it is for, who started it and with which set. Up to six people: who leads it first, then who is
   here now, then who looks after it. Up to three things: a task that is already theirs, then what the team keeps on its shelf, then a
   task nobody has. The first of them is marked "Start here" and has the button. Opening it moves the mark to the next, and after the
-  last the card goes. With nothing to open it offers to go to what a teammate has open.
+  last the card goes. With nothing to open it offers to go to what a teammate has open. In a place with nothing to open, read or ask
+  about yet, it offers "See what your team can do" (below), the one place that list is mentioned unasked.
 * **Who gets it.** Mini keeps, on this computer and for each account, which places the person knows. The first time it looks, somebody
   who joined the organisation in the last two weeks is new in all of them, and everybody else in none. A place added later is new.
   Whoever made the place is not welcomed to it, nor is somebody alone in it.
@@ -171,6 +172,11 @@ both are on their Home.
 * **Nothing is sent**, to them or to the team. What waits is listed in the dialog, where whoever wrote it can change it or take it out.
 * **On Home**, whoever invited somebody here is offered to get ready for them, until something is ready, they are here, or "Not now".
   The Portal tells only an owner or admin of the organisation who was invited, so nobody else is offered it there.
+* **When they come**, "Priya joined Design" says to whoever got ready what is on Priya's Home, and offers a time to say hello.
+* **What is kept.** One entry in the place's `starters` room, `coming-<hash>~<who keeps it>`, for 60 days.
+
+The rules are in `state/coming.ts` (pure), what is read and written in `state/comingStore.ts`. `state/coming.e2e.test.ts` gets a day
+ready as one person and takes it up as another, on a Portal of its own.
 
 ## Nobody else is here yet
 
@@ -184,11 +190,20 @@ Somebody who makes a workspace is alone in it until they invite people, and that
 * **It comes last on Home.** One suggestion shows at a time, and a waiting card is hidden by a `~` rule in the stylesheet of the card
   before it. A rule in `home.css` that says `display` for these cards has to be in `:where(.home)`, or it shows them all at once
   (`frame/oneSuggestion.test.ts`).
-* **When they come**, "Priya joined Design" says to whoever got ready what is on Priya's Home, and offers a time to say hello.
-* **What is kept.** One entry in the place's `starters` room, `coming-<hash>~<who keeps it>`, for 60 days.
 
-The rules are in `state/coming.ts` (pure), what is read and written in `state/comingStore.ts`. `state/coming.e2e.test.ts` gets a day
-ready as one person and takes it up as another, on a Portal of its own.
+## What your team can do
+
+Most of what a team has in Mini is found only by somebody who knows its name. "What your team can do here…" in the command bar, and the
+last row of "Here now" › More, name nine everyday jobs in three groups, each one press from what does it (`frame/CanDoDialog.tsx`,
+`state/canDoStore.ts`).
+
+* **A job, not a feature.** "Find out who to ask", and never the name of a dialog. One short line under it says what is there.
+* **Only what works now.** Somebody who may only look is not offered "Say you are going away", and with something shared in front the first
+  row is about that: "Talk about “Launch plan”". The list goes away when another place comes to the front.
+* **Never pushed.** It does not open by itself, has no badge and does not count what was tried. Somebody alone is not offered it. The
+  welcome mentions it once, only when it has nothing better to offer.
+* **"Try new things for teams…"** opens Settings › Labs at the Team set. It turns nothing on.
+* **Nine is the most.** A new feature takes the place of a line, or waits in the command bar.
 
 ## First steps
 
@@ -383,8 +398,28 @@ What the team here is working toward, in words, and how far it is (`frame/GoalsD
   dialog says so and keeps what was typed. Somebody who may only look sees them without the buttons.
 
 A goal is an entry `goal-<id>` in the room `goals` of the place (Mini's own, app id `core`): its words, its day and the ids of what it is linked to. No title
-of a task or an item is copied there, so a name that changes or is taken back is not left behind. The rules are in `state/goals.ts` (pure), the reads and
+of a task or an item is copied there, so a name that changes or is taken back is not left behind. The rules are in `sdk/types/teamGoals.ts` and their words in `state/goals.ts` (both pure), the reads and
 writes in `state/goalsStore.ts`, and `goals.e2e.test.ts` has one person set a goal, another move it by finishing a task, and a third only look.
+
+## How the week went
+
+A short recap of a week that a person shares with everyone in the place (`frame/WeekDialog.tsx`, "How the week went…" in the command bar and in
+"Goals"). Mini finds the lines and a person decides which ones to say, so that nobody has to write it from nothing and nothing is said by itself.
+
+* **The lines come from the work,** in four parts: how far each goal is and which one was reached; what was finished; what was marked as decided in
+  the comments, with the item it is about; and what is still open, by its day when that is past or within a week, the rest as a number. All of it is
+  already shared here. A board keeps no list of when a task was finished, so one counts in the week it last changed, and can be unticked.
+* **Nothing is sent by itself.** Every line can be taken out, and there is a field for a person's own words. Nobody sees any of it before "Share recap".
+* **It is about the work, not about people.** No line says who did a thing, and nothing is counted for a person.
+* **This week or the last one.** On a Monday or Tuesday it opens at the week that is over. Earlier weeks are in the same list when they have a recap.
+* **On Home** a teammate's recap is a card until "Got it" (`frame/WeekCard.tsx`), and is news again when it was changed. It waits while something
+  there waits for this person, and hides Mini's own suggestions.
+* **One recap for a week,** which everybody who may write here may change, with "Undo". When two write at the same time, what the first one shared
+  comes into the form of the second beside their own words. Somebody who may only look reads it.
+
+It is an entry `week-<its Monday>` in the room `goals`, so that Home reads both at once. It holds words, not links: it says how things stood when it
+was shared. Whoever shares the next one takes out those older than half a year. The rules are in `state/weekRecap.ts` (pure), the reads and writes in
+`state/weekRecapStore.ts`, and `weekRecap.e2e.test.ts` has three people read, change and take back one.
 
 ## Kick off a project
 
@@ -437,3 +472,4 @@ through `startersIn` (`state/coreRooms.ts`) and `membersIn` (`state/firstDayStor
 is under way or within a quarter of a second after it (`state/sameRead.ts`). A write from this window and any event from the Portal end the
 sharing, so nobody is given an answer from before a change. Whoever reads in order to write asks for itself, with `readCoreRoom`.
 `frame/homeAsks.ui.test.ts` counts what a project with nothing up asks for. A new card that needs either of the two uses the same calls.
+`frame/homeFirstDays.e2e.test.ts` walks two people through the first days of one project on a real Portal, and says what each finds on Home.

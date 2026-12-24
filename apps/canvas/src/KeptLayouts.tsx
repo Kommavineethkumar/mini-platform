@@ -86,7 +86,7 @@ function LayoutList({ store, onPlace, onRename, onRemove }: { store: LayoutsStor
   return (
     <section ref={list} class="layouts" tabIndex={-1} aria-label={listName(team)}>
       <h3 class="layouts-title">{listName(team)}</h3>
-      {store.state === "waiting" ? <p class="layouts-note" role="status">Looking for them…</p> : !store.list.length ? <p class="layouts-note">None yet. Select a frame, then choose “{saveLabel(team)}” in its right-click menu.</p> : (
+      {store.state === "waiting" ? <p class="layouts-note" role="status">Looking for them…</p> : !store.list.length ? <p class="layouts-note">None yet. Select a frame, then choose “{saveLabel(team)}” under More in its right-click menu.</p> : (
         // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
         <ul class="layouts-list" role="list">
           {shown.map((l) => (

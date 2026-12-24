@@ -137,7 +137,7 @@ export function eventsBeside(events: readonly DayEvent[], blocks: readonly TimeB
     const b = left[i];
     if (!b) return [e];
     left.splice(i, 1);
-    return quiet(b) ? [] : [{ ...e, title: lineOf(b.title), team: false }];
+    return quiet(b) ? [] : [{ title: lineOf(b.title), start: e.start, team: false }];
   });
 }
 /** What stays out of that line in any case: a task that is done, and what the running or the last block is for. */
