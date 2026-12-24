@@ -5,6 +5,7 @@ import { runTurn } from "../src/core/loop";
 import { findInterruptedRuns, OWNER_TIMEOUT_MS, resumeRun } from "../src/core/resume";
 import { AgentStore } from "../src/core/store";
 import { parseTogether, planTogether, saysNotDone, withValues, type Together } from "../src/core/together";
+import { forgetMade } from "../src/core/together-run";
 import type { ActionInfo, CompleteRequest, InvokeResponse, Run } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool, type OkResponse } from "./fake";
 
@@ -222,6 +223,13 @@ describe("or not at all", () => {
     expect(r.run.steps.filter((s) => s.together).map((s) => s.together!.status)).toEqual(["none", "made"]);
     expect(r.run.unresolved ?? []).toEqual([]);
   });
+});
+
+it("takes what was put back off the run's list of things it wrote, and nothing else", () => {
+  const note = (id: string) => ({ app: "dev.mini.notes", appName: "Notes", action: "notes.create.v1", id, title: id });
+  const run = { files: [note("n_1"), note("n_2")] } as unknown as Pick<Run, "files">;
+  forgetMade(run, { action: "notes.create.v1", app: "Notes", output: { id: "n_1", note: { id: "n_1", title: "Lamp" } }, files: [] });
+  expect(run.files?.map((f) => f.id)).toEqual(["n_2"]);
 });
 
 it("puts half a group back, once, when Mini was closed in the middle of it", async () => {

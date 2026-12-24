@@ -2,6 +2,7 @@
 // One person's Thursday in Mini, from planning the day to a long chat in the evening, in one go: every agent feature on, one after
 // another in the same Mini, with what is kept in the apps read back after each part. The features have their own tests; this holds
 // what goes wrong between them. The model is a script, so this says nothing of what a real one would choose to do or say.
+import { madeThings } from "../../../src/core/madeThings";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { CompleteRequest } from "../../../src/core/types";
 import { Day, steps } from "./mini";
@@ -262,7 +263,10 @@ describe("the evening, in a chat grown long", () => {
   it("still undoes the morning's receipt whole after a restart and a summary, and says why the chat goes back no further", async () => {
     await d.openView();
     const items = d.conv.items, morning = [...(await d.c.store.getRuns(items.flatMap((i) => (i.kind === "run" ? [i.runId] : [])))).values()].find((x) => x.steps.some((s) => s.together?.changes.some((c) => c.action === "belongings.add.v1")))!;
+    const listed = () => madeThings(d.c.state.runs[morning.id] ?? morning, undefined, d.c.state.actions).map((t) => t.title);
+    expect(listed()).toEqual(["IKEA Pune", "Desk lamp FORSA"]);
     await d.c.undoTogether(morning.id, morning.steps.find((s) => s.together)!.id);
+    expect(listed(), "what was put back is still said to be made").toEqual([]);
     const now = await all();
     expect([now.spent.includes("IKEA Pune 2698"), now.things, now.flat.includes("1349")]).toEqual([false, [], false]);
     const early = items.find((i) => i.kind === "user" && i.text.startsWith("Tick my walk"))!;

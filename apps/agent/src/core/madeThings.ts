@@ -121,9 +121,9 @@ function goneNames(input: Rec, output: Rec): Set<string> {
 
 // ---------------------------------------------------------------- reading a run
 
-/** A call of an app that ran and did what it says: not one that failed, was only tried out, or whose effect nobody knows. */
+/** A call of an app that ran and did what it says: not one that failed, was only tried out, was put back since, or whose effect nobody knows. */
 const happened = (s: Step): boolean =>
-  s.kind === "tool" && s.status === "ok" && !!s.action && !s.virtual && !s.simulated && !s.blocked && !s.unsettled;
+  s.kind === "tool" && s.status === "ok" && !!s.action && !s.virtual && !s.simulated && !s.blocked && !s.takenBack && !s.unsettled;
 
 const isFile = (app: string) => app === FILES || app === EDITOR;
 const keyOf = (app: string, ref: string) => (isFile(app) ? `file:${ref}` : `${app}:${ref}`);

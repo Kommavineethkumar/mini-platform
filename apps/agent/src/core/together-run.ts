@@ -64,6 +64,15 @@ function undoing(g: GroupRun): UndoPlatform {
   return { store: g.p.store, listTools: () => g.p.listTools(), invoke: (a, i, _t, _m, c) => g.p.invoke(a, i, undefined, undefined, c) };
 }
 
+/** What was put back is no longer on the run's list of things it wrote. */
+export function forgetMade(run: Pick<Run, "files">, back: MadeChange | undefined): void {
+  const made: { path?: string; id?: string }[] = (back?.files ?? []).filter((f) => !f.existed);
+  // One that an app keeps, such as an event, has no copy: its answer names it.
+  const item = back && fileRecord({ id: back.action, appId: "", title: "" }, undefined, back.output, [], 0);
+  if (item && !item.existed) made.push(item);
+  if (made.length) run.files = run.files?.filter((r) => !made.some((f) => (f.path ? f.path === r.path : !!f.id && f.id === r.id)));
+}
+
 /** Put back what a group made so far and note it on its steps, the run's list of files and its checkpoint. */
 async function takeBack(g: GroupRun, step: Step, load: (i: number) => Promise<MadeChange | undefined>): Promise<void> {
   const together = step.together as Together;
@@ -79,11 +88,7 @@ async function takeBack(g: GroupRun, step: Step, load: (i: number) => Promise<Ma
       const child = g.run.steps.find((s) => s.id === together.changes[i]?.stepId);
       if (child) child.takenBack = true;
       const back = loaded.get(i), files = back?.files ?? [];
-      const made: { path?: string; id?: string }[] = files.filter((f) => !f.existed);
-      // One that an app keeps, such as an event, has no copy: its answer names it.
-      const item = back && fileRecord({ id: back.action, appId: "", title: "" }, undefined, back.output, [], 0);
-      if (item && !item.existed) made.push(item);
-      if (made.length) g.run.files = g.run.files?.filter((r) => !made.some((f) => (f.path ? f.path === r.path : !!f.id && f.id === r.id)));
+      forgetMade(g.run, back);
       await g.recorder.forget(files);
       await g.save();
     },
