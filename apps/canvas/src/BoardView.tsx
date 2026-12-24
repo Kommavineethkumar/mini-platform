@@ -143,6 +143,8 @@ export interface BoardViewProps {
   plan?: Pick<import("./PlanTime").PlanTime, "row" | "panel" | "notice">;
   /** Timelines on the board (TimelinePanels.tsx): menu rows, the open panel, the starter, and what a shape's date is called. */
   timelines?: import("./TimelinePanels").Timelines;
+  /** Layouts kept here (KeptLayouts.tsx): the row that saves one, its dialog, and their list. */
+  layouts?: import("./KeptLayouts").TeamLayouts;
   /** Peek (Labs): the whole board while Z is held, with where letting go lands. */
   peek?: import("preact").ComponentChild;
   /** Board timer (Labs): the clock in the corner. */
@@ -1180,7 +1182,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           <BoardLoading on={!!room && rs.status === "loading"} />
           {room && readOnly && rs.status !== "loading" && !count && <div class="hint">Nothing on this board yet. Shapes appear here when someone who can edit adds them.</div>}
           {room && !readOnly && rs.status !== "loading" && !count && !editing && toolHint(tool, TOOLS) && <p class="hint tool-hint">{toolHint(tool, TOOLS)} <Kbd>{hintText("Escape")}</Kbd> goes back to Select.</p>}
-          {room && !readOnly && <FirstRunCard show={rs.status !== "loading" && !count && tool === "select"} tools={TOOLS} menuShortcut={MENU_SHORTCUT} onFirstStep={p.firstSticky} onStarter={p.startLayout} timeline={p.timelines?.starter}
+          {room && !readOnly && <FirstRunCard show={rs.status !== "loading" && !count && tool === "select"} tools={TOOLS} menuShortcut={MENU_SHORTCUT} onFirstStep={p.firstSticky} onStarter={p.startLayout} timeline={p.timelines?.starter} own={p.layouts?.start}
             copied={p.pressMenu?.clipboard.copied()} onPaste={p.pressMenu && (() => {
               const c = p.pressMenu?.clipboard;
               // The card is on its way out: the keyboard goes to the board, where what was pasted is selected.
@@ -1258,7 +1260,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {bottomNotice.value && <div key={bottomNotice.value.key} class={bottomNotice.value.cls} {...leavingProps(bottomNotice.leaving)}>{bottomNotice.value.node}</div>}
       <div class="sr-only" role="status" aria-live="polite">{own ? `${own.text}${own.n % 2 ? "" : "\u00a0"}` : said}</div>
       {menuUp && menuActs && <BoardContextMenu x={menuUp.x} y={menuUp.y} label={menuUp.locked ? "Locked shape" : menuUp.on === "selection" ? "Selected shapes" : "Board"} onClose={() => setPressed(null)}
-        menu={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, order: selectable(store.current), selection, readOnly, inList: menuUp.inList, task: p.tasks?.row, time: p.plan?.row, stand: p.stands?.row, dates: p.timelines?.rows, open: p.things?.row, loose: p.lineUp ? tidyScope(store.current, selection).ids.length : 0 }, menuActs) : (menuUp.locked ? lockedRows : boardRows)({ count, readOnly, apps: !!p.things?.add }, menuActs)} />}
+        menu={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, order: selectable(store.current), selection, readOnly, inList: menuUp.inList, task: p.tasks?.row, time: p.plan?.row, stand: p.stands?.row, dates: p.timelines?.rows, keep: p.layouts?.row, open: p.things?.row, loose: p.lineUp ? tidyScope(store.current, selection).ids.length : 0 }, menuActs) : (menuUp.locked ? lockedRows : boardRows)({ count, readOnly, apps: !!p.things?.add }, menuActs)} />}
       {nav.overlay}
       {p.tasks?.dialog}
       {p.copies?.dialog}
@@ -1268,10 +1270,11 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {p.plan?.panel}
       {p.things?.picker}
       {p.timelines?.panel}
+      {p.layouts?.dialog}
       {mermaid.overlay}
       {past.overlay}
       {diagram.overlay}
-      {p.layoutPicker && !readOnly && <StarterDialog timeline={p.timelines?.starter} onPick={p.startLayout} onClose={() => p.setLayoutPicker(false)} />}
+      {p.layoutPicker && !readOnly && <StarterDialog timeline={p.timelines?.starter} onPick={p.startLayout} own={p.layouts?.list(() => p.setLayoutPicker(false))} onClose={() => p.setLayoutPicker(false)} />}
       {keysHelp.open && <KeyboardHelpSheet groups={shortcutGroups({ tools: TOOLS, readOnly, comment: canAnnotate, vote: voting, dates: anyTimeline(store.current.doc) })} onClose={keysHelp.close} />}
     </div>
   );

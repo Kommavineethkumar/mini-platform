@@ -340,7 +340,7 @@ describe("a right-click on the board", () => {
     await mount();
     await rightClick(250, 50);
     await choose("Selected shapes", "More…");
-    expect(labels("Selected shapes")).toEqual(["Back", "Bring forward", "Send backward", "Put in a new frame", "Change shape…", "Text size…", "Lock in place", "Hide", "Select all rectangles", "Select all in this colour", "Zoom to selection", "Add to a task…"]);
+    expect(labels("Selected shapes")).toEqual(["Back", "Bring forward", "Send backward", "Put in a new frame", "Change shape…", "Text size…", "Lock in place", "Hide", "Select all rectangles", "Select all in this colour", "Zoom to selection", "Add to a task…", "Save as a layout…"]);
     expect([...(openMenu("Selected shapes")?.querySelectorAll('[role="group"]') ?? [])].map((g) => g.getAttribute("aria-label"))).toEqual(["Arrange", "Change", "Find", "Share and plan"]);
     const rows = menuRows("Selected shapes");
     expect(document.activeElement).toBe(rows[0]);

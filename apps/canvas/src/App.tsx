@@ -59,6 +59,9 @@ import { NewBoardDialog } from "./NewBoardDialog";
 import { TEAM_BOARD_ELSEWHERE, besideBoard, isTeamBoard } from "./teamBoards";
 import { boardAsked, teamCopyOps } from "./teamShare";
 import { useTeamBoards } from "./useTeamBoards";
+import { useLayoutParts } from "./KeptLayouts";
+import { placeLayout } from "./teamLayouts";
+import { useTeamLayouts } from "./useTeamLayouts";
 import { FRAME_LABEL, TEXT_SIZE, textPx } from "./textLayout";
 import { stickyShape, textOfShape } from "./surface";
 import { useSurface } from "./useSurface";
@@ -976,6 +979,9 @@ export function App() {
     const { doc, tree } = store.current;
     const taken = [...doc.keys()].flatMap((k) => { const b = isBox(doc.get(k)) ? store.current.bounds(k) : undefined; return b ? [b] : []; });
     const placed = starterOps(id, { doc, tree, anchor: clearMiddle(viewMiddle(), starterRoom(id), taken), nextId });
+    landLayout(placed);
+  };
+  const landLayout = (placed: { ops: DocOp[]; top: ShapeId[]; bounds: Rect }) => {
     if (!commit(placed.ops)) return;
     for (const t of placed.top) arrive(t);
     setTool("select");
@@ -984,6 +990,18 @@ export function App() {
     if (w && h) easeTo(fitViewport(placed.bounds, { width: w, height: h, pad: 64, zoomMin: ZOOM_MIN, zoomMax: 1 }));
   };
   const [layoutPicker, setLayoutPicker] = useState(false);
+  // The layouts kept in this workspace or project (teamLayouts.ts): read once somebody could want one, placed as the ones above are.
+  const [savingLayout, setSavingLayout] = useState(false);
+  const layoutParts = useLayoutParts({
+    store: useTeamLayouts({ collab, wanted: layoutPicker || savingLayout || (!!room && !readOnly && rs.status === "live" && rs.entries.length === 0), tell }),
+    picked: () => ({ doc: store.current.doc, ids: selRef.current }), canEdit: !readOnly,
+    place: (l) => {
+      if (readOnly || mode.current.kind !== "idle" || !fits(l.drawing.doc.size)) return;
+      const placed = placeLayout(store.current, l.drawing, viewMiddle(), nextId);
+      if (placed) landLayout(placed);
+    },
+    openPicker: () => setLayoutPicker(true), onAsking: setSavingLayout, tell, done: tell, explain,
+  });
   // "Start from a layout…" and one command per layout, in the command menu as long as the board can be changed.
   const layoutAct = useRef(startLayout);
   layoutAct.current = startLayout;
@@ -3201,7 +3219,7 @@ export function App() {
     palette: () => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null), things: () => thingsNow.current, team: () => mini.team ?? null,
   });
   return (<>
-    <BoardView stands={stands} timelines={timelines} tasks={tasks} things={things} thingsNow={thingsNow} copies={copies} layOut={layOut} saveFiles={saveFiles} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+    <BoardView layouts={layoutParts} stands={stands} timelines={timelines} tasks={tasks} things={things} thingsNow={thingsNow} copies={copies} layOut={layOut} saveFiles={saveFiles} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });
