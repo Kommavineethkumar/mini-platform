@@ -39,7 +39,8 @@
 .canvas-app .dock-about, .canvas-app .dock-offer, .canvas-app .dock-mode { flex: none; display: inline-flex; align-items: center; gap: var(--sp-15); min-height: 30px; padding: var(--sp-05) var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: var(--muted); font: inherit; font-size: var(--fs-title); white-space: nowrap; max-width: 40%; }
 .canvas-app :is(.dock-about, .dock-offer) span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .canvas-app .dock-about svg { flex: none; }
-.canvas-app :is(.dock-offer, .dock-mode):hover { background: var(--hover); color: var(--ink); }
+.canvas-app :is(.dock-offer, .dock-mode):hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.canvas-app .dock-mode:disabled { opacity: var(--op-disabled); }
 .canvas-app .dock-about { background: var(--fill2); color: var(--ink); font-weight: 600; }
 .canvas-app .dock-about:hover { background: var(--sel-strong); }
 .canvas-app .dock-about:not(:hover) svg { color: var(--muted); }
