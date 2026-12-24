@@ -1,5 +1,5 @@
 // The panel's lasting views: every page check, one check with its last result, and a run as it goes.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Dialog, Disclosure, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Skeleton, wgAgo } from "@mini/kit";
 import { mustNotKeep } from "../core/redact";
 import { blankName, blanksUsed, countSteps, type Step } from "../core/steps";
@@ -57,7 +57,7 @@ export function ListPanel() {
         {list.length > 0 && <Button size="sm" kind="primary" disabled={!!no || busy} title={no ?? undefined} onClick={beginRecording}>Record a page check</Button>}
         <IconButton icon="more" label="More" haspopup="menu" active={!!menu && !m} onClick={(e) => setMenu(anchorBelow(e.currentTarget as Element, 220))} />
       </>}>
-      <ErrorNote error={fileError} />
+      {fileError && <div class="pc-wrong"><ErrorNote error={fileError} /></div>}
       {state === "loading" && !list.length ? <div role="status" aria-busy="true" aria-label="Loading page checks">{[0, 1, 2].map((i) => <div key={i} style={{ padding: "var(--sp-2)" }}><Skeleton height={32} /></div>)}</div>
         : state === "unavailable" && !list.length ? <Empty icon="warn" title="Page checks couldn't be read" sub="They are still kept on this device." action={<Button onClick={() => void loadChecks()}>Try again</Button>} />
         : !list.length ? <Empty icon="list" title="No page checks yet" sub={no ?? "Do something on this page once, like signing up or searching. Mini can then do it again whenever you like, and say if it still works."}
@@ -230,7 +230,8 @@ const SECRET_ASK: Record<SecretKind, string> = { password: "Type your password",
 
 export function RunPanel({ run: r }: { run: RunView }) {
   const at = r.steps.findIndex((s) => s.state === "running"), a = asking.value;
-  const now = useMemo(() => (at < 0 ? "Opening the page" : `Step ${at + 1} of ${r.steps.length}`), [at, r.steps.length]);
+  const begun = r.steps.some((s) => s.state === "passed" || s.state === "failed");
+  const now = at >= 0 ? `Step ${at + 1} of ${r.steps.length}` : begun ? "Finishing" : "Opening the page";
   const body = useRef<HTMLDivElement>(null);
   // The step under way stays in sight as the list goes on.
   useEffect(() => { body.current?.querySelector('[data-state="running"]')?.scrollIntoView?.({ block: "nearest" }); }, [at]);

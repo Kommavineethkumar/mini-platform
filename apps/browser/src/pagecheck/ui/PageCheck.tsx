@@ -58,7 +58,7 @@ export function Dock({ title, sub, onBack, onClose, actions, children, foot, lab
       <header class="pc-head" data-back={onBack ? "" : undefined}>
         {onBack && <IconButton icon="left" label="All page checks" onClick={onBack} />}
         <div class="pc-title"><h2 ref={head} tabIndex={-1}>{title}</h2>{sub && <span>{sub}</span>}</div>
-        {actions}
+        {actions && <div class="pc-head-acts">{actions}</div>}
         {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
       </header>
       <div class="pc-body">{children}</div>
