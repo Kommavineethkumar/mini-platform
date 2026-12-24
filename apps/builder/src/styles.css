@@ -285,7 +285,7 @@ button.bd-work-name:hover { background: var(--hover); }
 :root[data-motion="reduced"] .bd-around :is(.bd-around-msg, .bd-around-item, [data-arriving]), :root[data-frame-hidden] .bd-around :is(.bd-around-msg, .bd-around-item, [data-arriving]) { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bd-around :is(.bd-around-msg, .bd-around-item, [data-arriving]) { transition: none; } }
 /* Feedback comes home (ui/AroundThisApp.tsx): the list Read opens under the strip. */
-.bd-feedback-list { display: grid; gap: var(--sp-1); max-height: 40vh; overflow: auto; margin: var(--sp-1) 0 0; padding: 0; list-style: none; font-size: var(--fs-body); }
+ul.bd-feedback-list { display: grid; gap: var(--sp-1); max-height: 40vh; overflow: auto; margin: var(--sp-1) 0 0; padding: 0; list-style: none; font-size: var(--fs-body); }
 .bd-feedback-item { display: grid; gap: var(--sp-1); padding: var(--sp-2); border-radius: var(--r-in); background: var(--fill2); }
 .bd-feedback-text { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 .bd-feedback-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin: 0; color: var(--muted); font-size: var(--fs-meta); }
@@ -298,10 +298,10 @@ button.bd-feedback-from:hover { background: var(--press); color: var(--ink); }
 .bd-ask { display: flex; align-items: center; gap: var(--sp-1); margin: var(--sp-1) 0 0; }
 .bd-ask > .inp { flex: 1 1 auto; min-width: 0; }
 .bd-ask-group { display: grid; gap: var(--sp-1); }
-.bd-ask-heading { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
-.bd-ask-answers { display: grid; gap: var(--sp-1); margin: 0; padding: 0; padding-inline-start: var(--sp-3); list-style: none; }
+p.bd-ask-heading { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+ul.bd-ask-answers { display: grid; gap: var(--sp-1); margin: 0; padding: 0; padding-inline-start: var(--sp-3); list-style: none; }
 /* Nothing came back yet, and the questions still waiting: plain quiet words, no buttons. */
-.bd-ask-none { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-meta); }
+p.bd-ask-none { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-meta); }
 /* Notes from one place (Where this app is): the line naming it over the list, in the same meta words, with Show all beside it. */
 .bd-feedback-from-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-meta); }
 .bd-feedback-only { margin: 0; outline: none; }
