@@ -79,6 +79,10 @@ The percentage in the message box is how full the chat's memory is. Press it to 
 
 When a task you type again and again also happens at about the same time on three different days, the card that offers a skill offers a bot too. `Meet the bot` shows its name, what it would be asked, when, which actions it would use and what each time has cost. `Add this bot` makes it; until then nothing exists. It may use only the actions those runs used, asking first, and it runs on its own only after `Turn on schedule` in its chat. If one of your bots already does this work, the card names that bot instead. No model call is made. The code is `apps/agent/src/core/bot-offer.ts`; the tests are `test/bot-offer.test.ts` and `test/bot-offer-card.test.tsx`.
 
+### A bot that looks around by itself
+
+A bot does nothing by itself until its person starts it. Then it compares what is in the apps they chose every 15 minutes inside their hours, which costs no AI. When something changed it asks one small model whether that is worth a closer look, and only then runs, reading only. What it finds comes as an update: one matter, why, and what it got ready. It is kept with the bot and shown once, never outside the hours or on Do Not Disturb. Every AI call fits the daily limit for background AI first, which all bots share. Nothing it does this way can send, change or delete anything. How it works: [the design](../superpowers/specs/2026-12-24-bots-come-to-you-design.md).
+
 ### A bot your team already has
 
 When that card offers a new bot and you are signed in to an organisation, Mini looks at the bots published there (Portal › Team bots). If one does this work, the card names it, and `Meet the bot` says who published it, what it is for, what it may use and when it is meant to run; its instructions can be read first. `Add this bot` makes your own copy in this workspace through the same action as the Portal's `Add to my agent`. It gets no more than its published actions, and its schedule stays off until you turn it on. `Make my own instead` and `Not now` are beside it. If you have a copy already, the card offers yours.
