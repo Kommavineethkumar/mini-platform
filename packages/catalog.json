@@ -27253,14 +27253,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.17.0",
-    "sha256": "ff6e15e8726dc681456f292ce496f8edbd8e3b81ab743ed0ce409ef1d001284d",
-    "size": 419845,
+    "version": "0.18.0",
+    "sha256": "c74fc2a4341a8e37e914e55f15a50c836c97e903db01dbef617de9e1a3746e68",
+    "size": 426197,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.17.0",
+      "version": "0.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
