@@ -24,7 +24,7 @@ export interface FoundMessage {
   /** The item it is about, or the name of the channel it stands in. */
   item?: FoundItem; channel?: string;
 }
-export interface FoundTask { id: string; title: string; column?: string; assignee?: string; at: string; notes?: string }
+export interface FoundTask { id: string; title: string; link?: string; column?: string; assignee?: string; at: string; notes?: string }
 export interface TeamFound {
   place: { kind: Place["kind"]; name: string }; query: string; person?: string;
   decisions: FoundDecision[]; messages: FoundMessage[]; items: TeamItem[]; tasks: FoundTask[];
@@ -33,6 +33,8 @@ export interface TeamFound {
   gaps: string[]; note?: string; untrusted: Untrusted;
 }
 
+/** The app a task opens in; its key there is `task:<id>` (apps/teamboard/src/Board.tsx, `taskOfKey`). */
+const BOARD = "dev.mini.teamboard";
 const enc = encodeURIComponent;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(isObj) : []);
@@ -126,7 +128,7 @@ export async function searchTeam(ctx: WorkerCtx, input: { query?: unknown; perso
   const columns = new Map((isObj(board?.board) ? list(board.board.columns) : []).map((c) => [c.id, str(c.name)]));
   const tasks = list(board?.tasks).filter((t) => str(t.id) && holds(ws, str(t.title), str(t.notes))).sort((a, b) => Number(b.updatedAt) - Number(a.updatedAt)).map((t): FoundTask => {
     const column = columns.get(t.column), assignee = str(t.assigneeLabel), notes = str(t.notes);
-    return { id: String(t.id), title: String(t.title), ...(column ? { column } : {}), ...(assignee ? { assignee: t.assignee === self ? "You" : assignee } : {}), at: iso(t.updatedAt), ...(notes && ws.some((w) => holds([w], notes)) ? { notes: around(notes, ws) } : {}) };
+    return { id: String(t.id), title: String(t.title), ...linkTo(at, { app: BOARD, key: `task:${t.id}` }), ...(column ? { column } : {}), ...(assignee ? { assignee: t.assignee === self ? "You" : assignee } : {}), at: iso(t.updatedAt), ...(notes && ws.some((w) => holds([w], notes)) ? { notes: around(notes, ws) } : {}) };
   });
 
   if (said?.gap) gaps.push(said.gap);

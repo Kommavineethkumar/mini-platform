@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.platform",
   "name": "Platform tools",
-  "version": "1.14.0",
+  "version": "1.15.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2342,6 +2342,9 @@
                 "title": {
                   "type": "string"
                 },
+                "link": {
+                  "type": "string"
+                },
                 "column": {
                   "type": "string"
                 },
@@ -2394,6 +2397,32 @@
           "tasks",
           "gaps",
           "untrusted"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "platform.team.screen.v1",
+      "title": "Find what the team said, in the launcher",
+      "description": "What the team decided, said, named and planned as a screen of Mini's launcher. To look for something yourself, use platform.team.search.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
         ]
       },
       "sideEffect": "none",
@@ -3097,6 +3126,27 @@
       }
     }
   ],
+  "launcher": {
+    "commands": [
+      {
+        "id": "team",
+        "title": "Find what the team said",
+        "subtitle": "Decisions, comments, shared items and tasks, by the words in them",
+        "icon": "search",
+        "keywords": [
+          "team search",
+          "decided",
+          "decision",
+          "discussion",
+          "comments",
+          "who said",
+          "where did we decide"
+        ],
+        "mode": "screen",
+        "action": "platform.team.screen.v1"
+      }
+    ]
+  },
   "roles": [
     "desktop",
     "server"
