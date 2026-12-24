@@ -8,12 +8,14 @@
 import { signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Button, Icon } from "@mini/kit";
+import { Button, Icon, IconButton } from "@mini/kit";
 import { asDashError, type SentIntent } from "../client";
 import { DEST, DESTS, dataFor, firstLine, isDest, isLong, suggest, tooLong, whenIn, type Dest, type When } from "@mini/sdk/write-down";
+import { captureOpens, capturedFrom } from "../core/captures";
 import type { Instance } from "../core/types";
 import type { Store } from "../store";
 import { useStore } from "./ctx";
+import { pinShown } from "./PinTiles";
 
 export const draftKey = (id: string): string => `capture.v1.${id}`;
 const SAVE_MS = 250;
@@ -55,6 +57,8 @@ async function deliver(store: Store, to: Dest, text: string, when?: When): Promi
     if (!store.host.sendIntent) return { keep: true, said: { text: "Open the Dashboard in Mini to send this on. Your words are still here.", tone: "bad" } };
     const r = await store.host.sendIntent(DEST[to].intent, dataFor(to, text, when));
     if (r.ok && r.handler) store.refreshApp(r.handler.split("/")[0]);
+    const kept = r.ok ? capturedFrom(to, text, r) : null;
+    if (kept) store.captures.add(kept);
     return readAnswer(to, r);
   } catch (e) {
     const err = asDashError(e);
@@ -185,10 +189,33 @@ export function Composer({ inst, preview, sample = "", first, label, placeholder
   );
 }
 
+/**
+ * Under the empty box, once something was written down today: the last three, each opening where it went. They take the place of
+ * `other`, what stands there on a day with nothing written down, so the box never grows.
+ */
+export function Lately({ preview, other }: { preview?: boolean; other: ComponentChildren }) {
+  const store = useStore();
+  const list = preview ? [] : store.captures.list;
+  useEffect(() => { if (!preview) void store.captures.load(); }, [preview, store.docWorkspace]);
+  if (!list.length || !pinShown()) return <>{other}</>;
+  const appOf = (id: string) => store.pins.appName(id) ?? "its app";
+  return (
+    <div class="late" role="group" aria-label="Written down today">
+      <span class="late-w">Today</span>
+      {list.map((c) => (
+        <button type="button" key={`${c.app} ${c.id ?? c.title}`} class="late-i" title={`${c.title}. Open in ${appOf(c.app)}`} aria-label={`Open ${c.title}, a ${c.to} in ${appOf(c.app)}`} onClick={() => store.open(captureOpens(c))}>
+          <Icon name={DEST[c.to].icon} size={13} /><span>{c.title}</span>
+        </button>
+      ))}
+      <IconButton icon="x" size={12} label="Clear this list. What you wrote stays where it went." onClick={() => store.captures.clear()} />
+    </div>
+  );
+}
+
 /** The tile: the box on its own, for a dashboard without the greeting. */
 export function Capture({ inst, preview }: { inst: Instance; preview?: boolean }) {
   return (
     <Composer inst={inst} preview={preview} sample={SAMPLE} first="note" class="cap-tile" label="Write it down" placeholder="Type or paste anything…"
-      idle={() => <span class="cap-idle"><Icon name="note" size={13} /><Icon name="check" size={13} /><Icon name="cal" size={13} /><Icon name="agent" size={13} /><span>A note, a task, an event or a question</span></span>} />
+      idle={() => <Lately preview={preview} other={<span class="cap-idle"><Icon name="note" size={13} /><Icon name="check" size={13} /><Icon name="cal" size={13} /><Icon name="agent" size={13} /><span>A note, a task, an event or a question</span></span>} />} />
   );
 }

@@ -2,9 +2,14 @@
 // pin changes the layout. Adding one never reaches anyone else: a dashboard is kept on this device for this person, and a team's
 // layout is not theirs to change. Where that needs saying first (a dashboard that follows the team's layout) or pinning is not
 // possible at all (one the organization fixed), `asking` holds the pin for ui/PinAsk.tsx and nothing is added meanwhile.
+//
+// A pin of a task, an event, a note or a chat stays alive (core/livePins.ts): its tile is read again like any other, from the app it
+// came from, and shows how the thing is now. The copy that was sent is kept, and stands whenever the app cannot be asked.
 import { signal } from "@preact/signals";
+import { asDashError } from "./client";
 import { MAX_ITEMS } from "./core/doc";
-import { arrivalMark, isPin, pinFromIntent, pinOf, pinTile, pinTitle, samePin, setCheck, type Pin } from "./core/pins";
+import { TASKS_MAX, isLive, isPart, noteIsGone, readChat, readEvent, readNote, readTask, tickNote, type Live, type LiveNote } from "./core/livePins";
+import { arrivalMark, isPin, liveRef, pinFromIntent, pinOf, pinTile, pinTitle, samePin, setCheck, type LiveRef, type Pin } from "./core/pins";
 import type { Instance } from "./core/types";
 import type { Store } from "./store";
 
@@ -28,7 +33,14 @@ export class Pins {
    * pane was opened with. A pane keeps those and hands them over again each time its page starts, so the last one taken in this
    * pane is remembered, and does nothing the second time.
    */
-  async receive(a: Arrival, opened = false): Promise<void> {
+  receive(a: Arrival, opened = false): Promise<void> {
+    const next = () => this.receiveOne(a, opened);
+    this.line = this.line.then(next, next);
+    return this.line;
+  }
+  /** One at a time, in the order they came: each is added to the dashboard the one before it left. */
+  private line: Promise<void> = Promise.resolve();
+  private async receiveOne(a: Arrival, opened: boolean): Promise<void> {
     const ws = this.store.workspace(), mark = arrivalMark(a, this.pane);
     if (opened && (await this.store.kv.get(PIN_MARK_KEY, ws).catch(() => null)) === mark) return;
     void this.store.kv.set(PIN_MARK_KEY, mark, ws).catch(() => { /* at worst it is offered once more */ });
@@ -59,7 +71,7 @@ export class Pins {
     const s = this.store, before = s.doc.peek();
     if (!before) return;
     this.asking.value = null;
-    const id = s.add(pinTile(pin));
+    const id = s.add(pinTile({ ...pin, at: Date.now() }));
     if (s.doc.peek() === before) return;
     s.focusId = id;
     this.reveal(id);
@@ -73,6 +85,66 @@ export class Pins {
     if (!inst) { this.store.say("That tile is no longer on your Dashboard.", "info"); return; }
     if (this.store.dayParts.aside.peek().has(id)) this.store.dayParts.all.value = true;
     this.show.value = { id };
+  }
+
+  // ---------------------------------------------------------------- how the thing is now
+  /** What a tile is about, or null for a plain copy. */
+  refOf(inst: Pick<Instance, "ref" | "input">): LiveRef | null { return isPin(inst.ref) ? liveRef(pinOf(inst)) : null; }
+
+  /** Read it from its app. It never throws: an app that cannot be asked leaves the copy standing, and only its own word makes a thing gone. */
+  async read(inst: Instance): Promise<Live | null> {
+    const ref = this.refOf(inst), s = this.store;
+    if (!ref) return null;
+    try {
+      switch (ref.k) {
+        case "task": return readTask(await s.sharedRead("teamboard.tasks.list.v1", { limit: TASKS_MAX }), ref.id);
+        case "event": return readEvent(await s.readOther("schedule.event.when.v1", { id: ref.id, day: ref.day }));
+        case "chat": return readChat(await s.cachedAgentRuns(20), ref.id);
+        case "note": {
+          const now = readNote(await s.readOther("notes.get.v1", { id: ref.id }));
+          const pin = pinOf(inst);
+          if (now.s === "ok" && now.k === "note" && pin?.kind === "note" && isPart(pin, now)) { s.keepInput(inst.id, { ...inst.input, part: true }); return null; }
+          return now;
+        }
+      }
+    } catch (e) {
+      const err = asDashError(e);
+      return { k: ref.k, s: ref.k === "note" && noteIsGone(err.message) ? "gone" : "away" };
+    }
+  }
+  /** What was read last for this tile. Subscribes, so what draws it follows. */
+  now(inst: Instance): Live | undefined {
+    if (!this.refOf(inst)) return undefined;
+    const d = this.store.state(inst.id).value.data;
+    return isLive(d) ? d : undefined;
+  }
+  /** The pin with the words it has now: a live note's own text, a renamed task's title. */
+  current(inst: Instance): Pin | null {
+    const pin = pinOf(inst), now = pin?.kind === "note" ? this.now(inst) : undefined;
+    if (pin?.kind !== "note" || now?.s !== "ok" || now.k === "chat") return pin;
+    if (now.k !== "note") return now.title ? { ...pin, title: now.title } : pin;
+    const { cut: _cut, ...rest } = pin;
+    return { ...rest, text: now.text, ...(now.title ? { title: now.title } : {}), ...(now.cut ? { cut: true } : {}) };
+  }
+  /**
+   * Tick a row in the note itself; Notes finds it by its words, so a row of the copy will do until the note was read. The tile shows
+   * it at once; a refusal reads the note again.
+   */
+  tickInNote(inst: Instance, note: LiveNote | undefined, row: { at: number; text: string }, done: boolean): void {
+    const ref = this.refOf(inst);
+    if (ref?.k !== "note") return;
+    if (note) {
+      const st = this.store.state(inst.id), lines = note.text.split("\n");
+      lines[row.at] = (lines[row.at] ?? "").replace(/\[[ xX]\]/, done ? "[x]" : "[ ]");
+      st.value = { ...st.value, data: { ...note, text: lines.join("\n") } satisfies LiveNote };
+    }
+    void this.store.runAction(inst.id, tickNote(ref.id, row, done, this.store.workspace())).then((ok) => { if (!ok) this.store.refresh(inst.id); });
+  }
+  /** The thing is gone but its words are worth keeping: the copy stays, and is not looked for again. */
+  keepCopy(inst: Instance): void {
+    const { back: _back, ...rest } = inst.input ?? {};
+    this.store.keepInput(inst.id, { ...rest, part: true });
+    this.store.say("Kept as a copy on your Dashboard.");
   }
 
   /** Tick or clear one row of a note tile. The copy on the tile changes, never the note it came from. */

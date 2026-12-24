@@ -1,13 +1,11 @@
 // What a session leads on to: one button, "What next", with the jobs that usually follow a session. It is at the foot of the recap,
 // and once the session has ended, beside Start again, where the end is said and no scrolling is needed. Never in both places.
 // Each row sends the session's words to an app the person picks, or opens it on a board or in Builder; nothing is made here.
-// "Make tasks…" first shows which cards, each ticked, on a sheet like the one a new session is offered on (StartOffer.tsx).
-import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
+// "Make tasks…" first shows which cards (MakeTasks.tsx).
+import { useState } from "preact/hooks";
+import { Button, Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { ADD_TO_TASK, TASK_ICON } from "./addToTask";
 import { MAKE_A_NOTE } from "./recapNote";
-import { Picks } from "./StartOffer";
-import type { NextCard } from "./nextJobs";
 
 export interface NextJobs {
   /** The session after this one, once it has ended: started from here, or opened when it is there already (nextSession.ts). */
@@ -55,43 +53,5 @@ export function WhatNext({ jobs, foot = false }: { jobs: NextJobs; foot?: boolea
         </Popover>
       )}
     </>
-  );
-}
-
-/** Make tasks…: the cards, those that ask for something ticked, then where they go. */
-export function MakeTasks({ cards, onSend, onClose }: {
-  cards: readonly NextCard[];
-  /** Sends the picked ones; true once they were taken, and the sheet closes. */
-  onSend: (picked: readonly NextCard[]) => Promise<boolean>;
-  onClose: () => void;
-}) {
-  // By card, so a teammate's change while the sheet is open keeps what this person picked.
-  const [changed, setChanged] = useState<ReadonlyMap<string, boolean>>(new Map());
-  const isOn = (c: NextCard) => changed.get(c.id) ?? c.on;
-  const [busy, setBusy] = useState(false);
-  const here = useRef(true);
-  useEffect(() => () => { here.current = false; }, []);
-  const picked = cards.filter(isOn);
-  const send = async () => {
-    if (busy || !picked.length) return;
-    setBusy(true);
-    const ok = await onSend(picked);
-    if (!here.current) return;
-    setBusy(false);
-    if (ok) onClose();
-  };
-  return (
-    <Dialog title="Make tasks" class="creative-offer" width={480} onClose={onClose}
-      footer={<>
-        <span class="grow" />
-        <Button onClick={onClose}>Cancel</Button>
-        <Button kind="primary" icon="send" disabled={!picked.length || busy} onClick={() => { void send(); }}>Send to…</Button>
-      </>}>
-      <div class="offer">
-        <Picks legend="Cards" cards={cards.map((c) => c.text)} picked={cards.map(isOn)}
-          say={(n, all) => (n === 0 ? "Pick at least one card." : n === 1 ? "1 card will become a task." : n === all ? `All ${all} cards will become tasks.` : `${n} of ${all} cards will become tasks.`)}
-          onPick={(i, v) => setChanged((was) => { const id = cards[i]?.id; return id ? new Map(was).set(id, v) : was; })} />
-      </div>
-    </Dialog>
   );
 }
