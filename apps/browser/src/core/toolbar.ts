@@ -15,8 +15,6 @@ import { LOOK_AGAIN_LABEL, lookAgainTitle } from "./lookAgain";
 export const LOOK_AGAIN_ITEM = "lookAgain";
 /** The `toolbar.item` id the band's change chip sends: open (or close) the diff panel, as the Browser's own chip does. */
 export const LOOK_AGAIN_CHANGES_ITEM = "lookAgainChanges";
-/** The `toolbar.item` id of the extension-shaped hole (Labs): the band's piece on a store listing; a press opens its panel. */
-export const EXT_HOLE_ITEM = "exthole";
 /** The `toolbar.item` id of the saved-login offer (flow BRW-31): shown while a sign-in field has focus; a press lists the Vault's logins. */
 export const LOGIN_OFFER_ITEM = "vaultLogin";
 /** The `toolbar.item` id of the offer to save a login (core/loginSave.ts): shown after a sign-in form is sent; a press opens the question. */
@@ -241,9 +239,6 @@ export interface ToolbarInput {
   /** Look again (Labs) found changes the person has not looked at (src/lookAgain.ts `noteFor`): the chip's sentence, how many, and
    *  whether its panel is open. The band draws the chip by the address pill while it carries the bar. */
   changes?: { label: string; count: number; open: boolean };
-  /** The extension-shaped hole (Labs) is on and this tab shows a store listing (src/extHole.ts `holeLink`): the piece's sentence, and
-   *  the name of what fills it once "Use this" was pressed. The band shows it as a page item; a press opens the Browser's panel. */
-  extHole?: { label: string; filled?: string };
   /** Flow BRW-31: a sign-in field has focus on this page (src/loginOffer.ts): the band shows "Use saved login" for the site. */
   loginOffer?: { host: string };
   /** A sign-in form was sent on this tab (src/loginSave.ts): the band shows "Save login" or "Update saved login" for the site. */
@@ -425,11 +420,6 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   }
   if (i.pageLinks) {
     list.push({ id: PAGE_LINKS_ITEM, name: "Links to this page", title: i.pageLinks.sentence.slice(0, 120), icon: "link", default: "band", text: i.pageLinks.label });
-  }
-  if (i.extHole) {
-    const ext: ToolbarItem = { id: EXT_HOLE_ITEM, name: "Extension hole", title: i.extHole.label.slice(0, 120), icon: "puzzle", default: "band", text: (i.extHole.filled ?? "Extension").slice(0, 16) };
-    if (!i.extHole.filled) ext.hollow = true;
-    list.push(ext);
   }
   return list;
 }

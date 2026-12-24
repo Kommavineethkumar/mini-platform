@@ -1,6 +1,7 @@
 // Intents (CONTRACT § 3.8), the shell's side: pure helpers for the chooser (frame/IntentChooser.tsx).
 // Which handlers fit the data, the remembered "Always use this" choice (core setting `intents.defaults`,
 // `{ [intent]: handlerId }`), plain-words labels and the one-line summary of what is being sent.
+import { headOf } from "./headOf";
 import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import type { IntentHandler } from "@mini/types";
 import { isMiniAppId } from "@mini/types/appNames";
@@ -248,7 +249,7 @@ export const intentPress = (intent: string, kind?: IntentHandler["kind"]) => (in
 /** One hand-off, as Activity says it: "Sent {a task} to Board". */
 export const intentOne = (intent: string) => wordsOf(intent).one;
 
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+const clip = (s: string, n: number) => (s.length > n ? `${headOf(s, n - 1)}…` : s);
 const str = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
 
 /** A path as a person reads it: from the workspace folder where it says so, and its end kept when it is long, since the name is there. */

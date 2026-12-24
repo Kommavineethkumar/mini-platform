@@ -7,7 +7,7 @@ import { fullDate, inDays, MONTHS, weekday } from "./days";
 import { capital } from "./glances";
 import { useOpensRest } from "./motion";
 import { menuAt, type MenuAt } from "./PersonMenu";
-import { useRowStops } from "./rowStops";
+import { useRowStops } from "@mini/kit/src/rowStops";
 
 /** People marked talked to a moment ago, as they were before: they keep their place, so nothing moves under a second press. */
 export type Held = ReadonlyMap<string, PersonRow>;
@@ -17,7 +17,7 @@ const COMING_SHOWN = 5;
 const HELLO_SHOWN = 4;
 const PROMISES_SHOWN = 3;
 
-/** Up and Down go to the same control of the next row, Home and End to the first and last (rowStops.ts has the Tab stops). */
+/** Up and Down go to the same control of the next row, Home and End to the first and last (the kit's rowStops.ts has the Tab stops). */
 export function moveRows(e: KeyboardEvent): void {
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]"), row = from?.closest("li");

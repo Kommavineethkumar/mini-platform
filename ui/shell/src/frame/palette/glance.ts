@@ -1,6 +1,7 @@
 // The launcher's answer to a question about the days ahead ("today", "what's next", "free tomorrow"), in words and rows: one
 // line that sums it up, then the things themselves as ordinary found rows, so Return opens them, the side previews them and the
 // Actions menu works as after any search. What the question is and which things answer it: state/dayGlance.ts. Pure.
+import { headOf } from "../../state/headOf";
 import type { WorkingDays } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import type { CrossHit } from "../../state/crossSearch";
@@ -61,7 +62,7 @@ export function dayName(day: number, now: number, short = false): string {
 const onDay = (day: number, now: number): string => { const d = dayName(day, now); return d === "today" || d === "tomorrow" ? d : `on ${d}`; };
 const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 const many = (n: number, one: string, more = `${one}s`): string => `${n} ${n === 1 ? one : more}`;
-const clip = (s: string, max = 48): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+const clip = (s: string, max = 48): string => (s.length > max ? `${headOf(s, max - 1).trimEnd()}…` : s);
 const listed = (parts: readonly string[]): string => (parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`);
 const isDue = (t: Thing): boolean => t.kind === "task" || t.kind === "todo";
 const onNow = (t: Thing, now: number): boolean => t.kind === "event" && !t.over && t.at !== null && t.at <= now;

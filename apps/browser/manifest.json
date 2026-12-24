@@ -4794,6 +4794,8 @@
       "description": "A finished download shows as a card at the bottom of the pane that started it. One press keeps a copy in your workspace and opens it, or shows it in Files. You can also drag it or copy its location, and a shelf keeps recent ones.",
       "default": true
     },
+    { "key": "labsReaderExtras", "type": "boolean", "title": "Labs: Reader extras", "description": "In Reader: footnotes in the margin and numbered pages, pinch an article to shorten it, and ask for it rewritten shorter, plainer or for a goal. Shortening and rewriting use your AI model. Off by default; also in Settings › Labs." },
+    { "key": "labsSiteChecks", "type": "boolean", "title": "Labs: Check your website", "description": "Record what you do on a page and run it again to see if it still works, and see the calls a page makes, the failed and slow ones first. Passwords are never recorded, and no model is used. Off by default; also in Settings › Labs." },
     {
       "key": "labsTypeset",
       "type": "boolean",
@@ -4813,13 +4815,6 @@
       "type": "boolean",
       "title": "Labs: Rewrite an article for you",
       "description": "In Reader, ask Mini to rewrite the article shorter, plainer or for a goal you type. Every sentence points to the passage it came from, what it left out is listed and can be put back, and anything it can't find in the page is not shown as fact. Uses your model the way Pinch to shorten does, or the page's own sentences on this device when there is no model. Never on a private tab, and nothing is saved. Off by default; also in Settings › Labs.",
-      "default": false
-    },
-    {
-      "key": "labsExtHole",
-      "type": "boolean",
-      "title": "Labs: What an extension would do in Mini",
-      "description": "On a Chrome Web Store or Firefox Add-ons listing, a dashed piece in the toolbar says what the extension does and which part of Mini does the same job. Mini reads only the listing you opened and never installs or runs extension code. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

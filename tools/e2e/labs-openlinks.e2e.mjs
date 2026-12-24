@@ -45,7 +45,7 @@ try {
   const { page } = await t.open(NOTES, { shell: "Notes", w: 1240, h: 760 });
   // The two addresses the event names are answered here too.
   await page.route("https://*.lake.example/**", (r) => r.fulfill({ contentType: "text/html", body: "<!doctype html><title>Lake</title><h1>Lake</h1>" }));
-  page.on("response", (r) => { if (r.status() === 401) refused.push(`${notesOff ? "off" : "on"} ${r.request().method()} ${r.url().replace(t.host.url, "")}`); });
+  page.on("response", (r) => { if (r.status() === 401 || r.status() === 403) refused.push(`${notesOff ? "off" : "on"} ${r.request().method()} ${r.url().replace(t.host.url, "")}`); });
   page.on("response", (r) => { if (r.status() === 404) gone.push(`${r.url().replace(t.host.url, "")} ${(r.request().postData() ?? "").slice(0, 120)}`); });
   const viewOf = (app) => page.frames().find((f) => !f.isDetached() && f.url().includes(`/apps/${app}/`) && new URL(f.url()).searchParams.get("view") === "main");
   const bar = page.getByRole("complementary", { name: "Sidebar" });
@@ -214,7 +214,9 @@ try {
   });
 } finally { await t.close().catch(() => {}); site.close(); }
 // The Browser's start page asks the Dashboard for its widgets, which is not installed here.
-// Notes' own view, still open when Notes is turned off above, hears that the apps changed and asks for them with a key that has ended.
+// Notes' own view, still open when Notes is turned off above, hears that the apps changed and asks for them with a key that has ended,
+// and is refused a new one.
 const known = (e) => (/status of 404/.test(e) && gone.every((g) => g.includes('"action":"dashboard.widgets.read.v1"')))
-  || (e.startsWith(`[${NOTES}]`) && /status of 401/.test(e) && refused.every((g) => g === "off GET /api/v1/apps?context=current"));
+  || (e.startsWith(`[${NOTES}]`) && /status of 40[13]/.test(e) && refused.every((g) => g === "off GET /api/v1/apps?context=current" || g === `off POST /api/v1/apps/${NOTES}/token`));
+if (refused.length) console.log("  refused:", [...new Set(refused)].join(", "));
 done(t.errors.filter((e) => !known(e)));

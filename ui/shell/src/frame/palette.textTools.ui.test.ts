@@ -154,8 +154,19 @@ describe("on the selected text", () => {
     key("Enter");
     await flush();
     const sent = win.postMessage.mock.calls.map((c) => c[0] as { name?: string; args?: unknown }).find((m) => m.name === "text.insert");
-    expect(sent?.args).toEqual({ text: "HELLO", keep: "ends" });
+    expect(sent?.args).toEqual({ text: "HELLO", keep: "ends", was: "hello" });
     pane.unregister();
+  });
+  it("copies when the text changed under the open launcher, and leaves what is there now", async () => {
+    const ta = writing("say hello now", 4, 9);
+    await open();
+    await type("uppercase");
+    ta.value = "do not say it";
+    key("Enter");
+    await flush();
+    expect(ta.value).toBe("do not say it");
+    expect(writeText).toHaveBeenCalledWith("HELLO");
+    expect(lastToast()).toBe("Copied the result, because the selected text could not be replaced.");
   });
   it("leaves a selection alone that the person took off", async () => {
     copied("from the clipboard");

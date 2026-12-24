@@ -5,7 +5,7 @@
 // says so; the one who asked keeps the rows and comes again. Only the two ends of a file are read, so a long log costs no more than
 // a short one. A worker can read text and no zip, so an Excel file cannot be logged to. Pure but for the `Disk` it is given.
 import { openCsvOnly, plainCell } from "@mini/tables/csv";
-import { type Disk, type Refusal, refusalOf, replaceFile, writeNew } from "./disk";
+import { type Disk, isNoFolder, NO_FOLDER, type Refusal, refusalOf, replaceFile, writeNew } from "./disk";
 import { fileNameOf, text } from "./made";
 import { basename, folderOf, isBlocked, joinPath } from "./policy";
 
@@ -17,7 +17,7 @@ export const MAX_ROWS = 500, MAX_COLUMNS = 20, MAX_CELL = 2000;
 /** What a program keeps beside a file it has open (Excel, LibreOffice). Older than a day, it was left behind by one that crashed. */
 const BESIDE = [(n: string) => `~$${n}`, (n: string) => `.~lock.${n}#`], LEFT_BEHIND_MS = 86_400_000;
 
-export type Why = Refusal | "unsaved" | "open" | "format" | "unnamed" | "columns";
+export type Why = Refusal | "unsaved" | "open" | "format" | "unnamed" | "columns" | "noFolder";
 /** `wait`: nothing for the person to repair, the same call works later. Otherwise they have to choose or change something. */
 export type Added = { added: number; /** Rows that were there already (`once`). */ had: number } | { added: 0; why: Why; words: string; wait: boolean };
 export interface Rows { columns: readonly string[]; rows: readonly (readonly string[])[]; /** Leave out rows that are at the end of the file already: for a call that is made again because its answer got lost. */ once?: boolean }
@@ -38,6 +38,7 @@ export function appendWords(why: Why, path: string, columns: readonly string[] =
     case "readOnly": return `This computer did not let Mini write to ${name}.`;
     case "full": return "The disk is full. New rows wait until there is room.";
     case "host": return `Tables could not reach ${name} just now. Mini tries again.`;
+    case "noFolder": return `This workspace has no folder, so Mini can't reach ${name}.`;
     case "exists": return "There are many tables with this name already. Choose another name.";
     case "format": return `${name} is saved in an older text format that can't hold every letter. Save it as “CSV UTF-8”, or choose another table.`;
     case "unnamed": return `The columns of ${name} have no names, so Mini can't tell where a row goes. Name them first, or choose another table.`;
@@ -140,7 +141,7 @@ export async function appendRows(disk: Disk, path: string, ask: Rows, o: { known
     // The file ends as it did: with a line break or without.
     if (lines.length) await disk.append(path, enc.encode(`${ends ? "" : eol}${lines.join(eol)}${ends ? eol : ""}`));
     return { answer: { added: lines.length, had: all.length - lines.length }, known };
-  } catch (e) { return no(refusalOf(e)); }
+  } catch (e) { return no(isNoFolder(e) ? "noFolder" : refusalOf(e)); }
 }
 
 /** The first rows of a log in a table that does not have its columns yet: they come at the right, and the rest stays as it is. */
@@ -173,6 +174,7 @@ export async function createTable(disk: Disk, name: string, columns: readonly st
   for (let n = 1; n <= 50; n++) {
     const path = another(file, n), r = await writeNew(disk, path, bytes);
     if (r.ok) return { path };
+    if (isNoFolder(r.error)) return { path: "", why: "noFolder", words: NO_FOLDER };
     if (r.why !== "exists") return { path: "", why: r.why, words: appendWords(r.why, path) };
   }
   return { path: "", why: "exists", words: appendWords("exists", file) };
