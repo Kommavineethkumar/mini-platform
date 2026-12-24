@@ -79,6 +79,8 @@ type Filter = "all" | "files" | "folders" | "pictures" | "recent" | "blocked";
 export const APP_NAME = "Files";
 /** Saved folders shown in the bar's More before "More…": with the sort and Trash rows the menu stays at about ten rows. */
 const BOOKMARKS_SHOWN = 2;
+/** Up to this many lines, each line of a code preview is an element that carries its own number. */
+const MAX_LINED = 5000;
 /** Rows the folder menu opens with at most, "More…" among them (docs/dev/SIMPLE_FIRST.md). */
 const MENU_ROWS = 10;
 
@@ -1761,7 +1763,7 @@ export function App() {
     follow: (from, to) => followItem(from, to, true),
     // The open folder may have gone with the job (an Undo takes back the folder it made): then the one the view is on its way to is read.
     finished: () => { void loadFolder(leavingFor.current ?? pathRef.current, true, leavingFor.current === undefined); void loadBookmarks(true); if (searching) setSearchAttempt((n) => n + 1); },
-    focusList: () => listRef.current?.focus({ preventScroll: true }), compare: comparing.pair, ready: sendReady.picked,
+    focusList: () => listRef.current?.focus({ preventScroll: true }), compare: comparing.pair, ready: sendReady.picked, share: shelf.many,
   });
   const rowMenu = useRowMenu<(typeof shown)[number]>({
     workspace: itemWorkspace, shown, point: rowCursor,
@@ -1903,14 +1905,12 @@ export function App() {
     () => (preview?.kind === "json" && !edit && preview.tree !== undefined ? jsonNode(preview.tree, "root", 0, { nodes: 0, truncated: false }) : null),
     [preview?.kind, preview?.tree, edit],
   );
-  const memoLineNumbers = useMemo(() => {
-    if (!preview || edit || preview.kind === "json" || preview.kind === "markdown" || preview.kind === "csv" || preview.kind === "pdf" || preview.kind === "image" || preview.kind === "binary" || preview.kind === "oversize") return "";
-    const text = preview.content ?? "";
-    let lines = 1;
-    for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) lines++;
-    const nums = new Array<number>(lines);
-    for (let i = 0; i < lines; i++) nums[i] = i + 1;
-    return nums.join("\n");
+  const memoCode = useMemo(() => {
+    if (!preview || edit || preview.kind === "json" || preview.kind === "markdown" || preview.kind === "csv" || preview.kind === "pdf" || preview.kind === "image" || preview.kind === "binary" || preview.kind === "oversize") return null;
+    const text = preview.content ?? "", lines = text.split("\n");
+    // A very long file keeps its numbers as one column: an element for every line would take too long to draw.
+    if (lines.length > MAX_LINED) return <><pre class="line-numbers" aria-hidden="true">{lines.map((_, i) => i + 1).join("\n")}</pre><pre class="code">{text}</pre></>;
+    return <pre class="code lined" style={{ "--digits": String(lines.length).length }}>{lines.map((line, i) => <span key={i} class="code-line">{i < lines.length - 1 ? `${line}\n` : line}</span>)}</pre>;
   }, [preview?.kind, preview?.content, edit]);
   /** The Labs view of the open file (previews/), which draws its own line of facts; nothing while it is being edited. */
   const richPreview = () => {
@@ -1953,7 +1953,7 @@ export function App() {
           composingFile.current = null;
           setComposingInEditor(false);
           updateFileText(e.currentTarget.value);
-        }} /> : preview.kind === "markdown" ? <pre class="markdown">{content}</pre> : <div class="numbered-code" role="group" aria-label="Code preview with line numbers"><pre class="line-numbers" aria-hidden="true">{memoLineNumbers}</pre><pre class="code">{content}</pre></div>}</div>;
+        }} /> : preview.kind === "markdown" ? <pre class="markdown">{content}</pre> : <div class="numbered-code" role="group" aria-label="Code preview with line numbers">{memoCode}</div>}</div>;
   };
 
   const shell = inShell();
