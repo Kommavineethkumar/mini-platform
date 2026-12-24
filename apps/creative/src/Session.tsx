@@ -3557,7 +3557,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       const given = going.map((c) => ({ id: voteId(c.id, self.id), value: { t: "vote" as const, card: c.id, by: self, at } }));
       const mine = () => (ctxRef.current.room === r ? ctxRef.current.entries : entries).filter((e) => e.value.t === "vote" && ids.has(e.value.card) && e.value.by.id === self.id);
       const had = mine().map((e) => ({ id: e.id, value: e.value }));
-      if (before !== null) ctxRef.current.left = before + (giving ? -without.length : chosen.length);
+      if (before !== null) ctxRef.current.left = before + (giving ? -without.length : chosen.reduce((n, c) => n + mineOn(c), 0));
       setSaid("");
       const of = cardsText(going.length), failure = giving ? VOTES_FAILED : UNVOTES_FAILED;
       const offered = offerUndo(r, {
