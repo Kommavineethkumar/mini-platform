@@ -84,7 +84,7 @@ describe("the row of open files", () => {
     act(() => names()[2]?.focus());
     await press("ArrowLeft");
     expect(at()).toBe(names()[1]);
-    expect(root.querySelector('.tab[aria-selected="true"]')?.getAttribute("data-tab")).toBe("c.md");
+    expect(root.querySelector('.tab[data-on="true"]')?.getAttribute("data-tab")).toBe("c.md");
     expect([...root.querySelectorAll<HTMLElement>(".tabs .x")].map((x) => x.tabIndex)).toEqual([-1, 0, -1]);
     await press("Home");
     expect(at()).toBe(names()[0]);
