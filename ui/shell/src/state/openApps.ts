@@ -3,7 +3,7 @@
 // leaves only when the person closes it. Switching goes through `openApp`, which brings the app's own running frame back.
 import { batch, computed, effect, signal } from "@preact/signals";
 import { CORE, columnSlots, type ViewItem } from "./layout";
-import { busyViews, closeParked, discarding, mountedFrames, parked, parkedTitle } from "./frames";
+import { busyViews, closeParked, discarding, mountedFrames, parked, parkedTitle, unsavedViews } from "./frames";
 import { openApp } from "./launcher";
 import { lastApp, parseOpen, stepApp, touched, withOpen, withoutOpen, type OpenApp } from "./openAppsModel";
 import { PREVIEW } from "./packPreview";
@@ -134,6 +134,8 @@ export function closeOpenApp(appId: string): void {
     keep(withoutOpen(openList.peek(), [appId]));
   });
   if (back) showApp(back);
+  // Something in it is not saved: it stays in the list, and the frame's own notice says so (frames.ts).
+  if (parked.peek().some((p) => p.item.appId === appId && unsavedViews.peek().has(p.item.id))) { keep(before); return; }
   const name = row?.name ?? appId;
   const said = `Closed ${name}.`;
   announce(said);
