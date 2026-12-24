@@ -94,6 +94,10 @@ const STACK_FAILED = "The stack did not change";
 const NO_THEMES: readonly Theme[] = [];
 const DELETE_FAILED = "The card was not deleted";
 const COPY_CARD_FAILED = "The card could not be copied";
+/** Undo of a move, when someone has moved or deleted the card meanwhile: their change stays. */
+export const MOVE_PASSED = "Someone changed this card after you moved it, so it stays where it is.";
+const UNDO_FAILED = "The card was not moved back";
+const MOVE_FAILED = "The card was not moved";
 const LABEL_FAILED = "The label was not changed";
 const RULES_FAILED = "The voting rules were not changed";
 const ROUND_FAILED = "The writing round was not changed";
@@ -2295,8 +2299,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const togetherOn = useTogetherLab() && kind === "build";
   const togetherHere = useRef(togetherOn);
   togetherHere.current = togetherOn;
-  const ctxRef = useRef({ room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, rules });
-  ctxRef.current = { room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, rules };
+  const ctxRef = useRef({ room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, rules, kind });
+  ctxRef.current = { room, entries: rs.entries, me, spot, canShow, live, session: opening.session, left, rules, kind };
   const copyRequest = useRef(0);
   useLayoutEffect(() => {
     // A room can lose and regain access without being replaced. An old copy must stay retired.
@@ -2350,10 +2354,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     }
     const writable = ctxRef.current.room !== null && !ctxRef.current.room.readOnly;
     const moving = writable ? sending.map((l) => cards.get(l.id)).filter((c): c is CardView => c !== undefined && c.card.lane !== BUILDING) : [];
-    const moved = moving.length > 0 && (await Promise.all(moving.map((c) => patchCard(c, { lane: BUILDING }, "The card was not moved")))).every(Boolean);
+    const moved = moving.length > 0 && (await Promise.all(moving.map((c) => patchCard(c, { lane: BUILDING }, MOVE_FAILED)))).every(Boolean);
     setSaid(sentText(sending.length, moved));
   };
 
+  /** A card the keyboard goes with once its lane is on screen: one just moved, if nothing else has taken the keyboard, or
+   *  one moved back by Undo (`sure`), which takes it from wherever the notice left it. */
+  const followFocus = useRef<{ id: string; sure?: boolean } | null>(null);
   const laneTitles = useRef(laneOptions);
   laneTitles.current = laneOptions;
   // A vote pressed with none left says why near the cards, and once to a screen reader; the line goes quiet again.
@@ -2411,15 +2418,37 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       // Dropped or picked from the menu, the move is said once in the status line.
       const to = laneTitles.current.find((o) => o.value === lane)?.label;
       setSaid("");
-      void patchCard(c, { lane }, "The card was not moved").then((ok) => { if (ok && to) setSaid(`Moved to ${to}.`); });
+      const r = ctxRef.current.room;
       // Card stacks (Labs): a stack goes with its top card; a card moved out of a stack leaves it.
       const st = stacksNow.current;
-      for (const id of st.piles.get(c.id) ?? []) {
-        const v = cardsNow.current.get(id);
-        if (v) void patchCard(v, { lane }, "The card was not moved");
-      }
-      const r = ctxRef.current.room;
-      if (r && !r.readOnly && st.under.has(c.id)) track(r.batch([{ op: "del" as const, id: stackId(c.id) }])).catch(failed(STACK_FAILED, c.id));
+      const pile = (st.piles.get(c.id) ?? []).flatMap((id) => cardsNow.current.get(id) ?? []);
+      const stackRow = r && !r.readOnly && st.under.has(c.id) ? r.get(stackId(c.id)) : undefined;
+      // Undo puts each card back in the lane it came from, and back in its stack. A card someone has moved on since stays there.
+      const offered = r && !r.readOnly && to ? offerUndo(r, {
+        text: `Card moved to ${to}`, items: [], said: true,
+        restore: async () => {
+          const back = (v: CardView) => {
+            const now = r.get(v.id)?.value;
+            return now?.t === "card" && now.lane === lane ? patchCard({ ...v, card: now }, { lane: v.card.lane }, UNDO_FAILED) : null;
+          };
+          const first = back(c);
+          if (!first) { setNotice({ text: MOVE_PASSED, tone: "ok" }); return false; }
+          movedByMe.current = c.id;
+          followFocus.current = { id: c.id, sure: true };
+          setSaid("");
+          const done = await Promise.all([first, ...pile.map(back)]);
+          if (stackRow && r.get(stackRow.id) === undefined) await r.batch([{ op: "set" as const, id: stackRow.id, value: stackRow.value }]);
+          if (done[0]) setSaid(`Moved back to ${laneTitles.current.find((o) => o.value === laneOf(c.card, ctxRef.current.kind).id)?.label ?? "its lane"}.`);
+          return done[0] === true;
+        },
+      }) : null;
+      if (offered) setNotice((n) => (n?.tone === "ok" || (n?.what === MOVE_FAILED && n.of === c.id) ? null : n));
+      void patchCard(c, { lane }, MOVE_FAILED).then((ok) => {
+        if (ok && to) setSaid(`Moved to ${to}.`);
+        else if (!ok && offered?.()) dropUndo();
+      });
+      for (const v of pile) void patchCard(v, { lane }, MOVE_FAILED);
+      if (stackRow) track(r?.batch([{ op: "del" as const, id: stackRow.id }]) ?? Promise.resolve()).catch(failed(STACK_FAILED, c.id));
     },
     rewrite(c, text) {
       return patchCard(c, { text }, "The card was not changed").then((ok) => {
@@ -2447,7 +2476,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       if (top.card.lane !== c.card.lane) {
         for (const id of going) {
           const v = cardsNow.current.get(id);
-          if (v && v.card.lane !== top.card.lane) void patchCard(v, { lane: top.card.lane }, "The card was not moved");
+          if (v && v.card.lane !== top.card.lane) void patchCard(v, { lane: top.card.lane }, MOVE_FAILED);
         }
       }
     },
@@ -3141,12 +3170,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const lastStage = useRef<string | null>(null);
   if (stageId !== null) lastStage.current = stageId;
   // A card moved from its menu goes with the keyboard to its new lane; on a phone that lane is shown a render later,
-  // so the card is remembered until it can take the keyboard.
-  const followFocus = useRef<string | null>(null);
+  // so the card is remembered (followFocus) until it can take the keyboard.
   useEffect(() => {
-    const id = followFocus.current;
-    if (id === null) return;
-    if (!focusLost()) { followFocus.current = null; return; }
+    const follow = followFocus.current;
+    if (follow === null) return;
+    const { id } = follow;
+    if (!follow.sure && !focusLost()) { followFocus.current = null; return; }
     const el = lanesRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(id)}"]`);
     if (!el) { followFocus.current = null; return; }
     if (el.closest("[hidden]")) return;
@@ -3165,7 +3194,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const moved = (lost.closest(".card[data-card]") as HTMLElement | null)?.dataset.card;
     const home = moved ? lanes?.querySelector<HTMLElement>(`[data-card="${CSS.escape(moved)}"]`) : null;
     const stays = moved !== undefined && letGone.current.delete(moved);
-    if (home?.closest("[hidden]") && !stays) { followFocus.current = moved ?? null; return; }
+    if (home?.closest("[hidden]") && !stays) { followFocus.current = moved ? { id: moved } : null; return; }
     const was = lost.closest(".stage, .creative-focus") && lastStage.current;
     const to = open(home)
       ?? (was ? open(lanes?.querySelector<HTMLElement>(`[data-card="${CSS.escape(was)}"]`)) : null)
@@ -3272,7 +3301,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           card draft to review, then being offline, then a quiet confirmation. The room offers no retry, so no Try again.
           A failure comes a moment after the change was shown: its slot opens, so the board eases down rather than jumps. */}
       {error ? <ErrorNote error={error} /> : undoShown && undoOffer ? (
-        <UndoNotice text={undoOffer.text} onUndo={undoRemoval} onDismiss={dropUndo} hold={holdUndo} />
+        <UndoNotice text={undoOffer.text} said={undoOffer.said} onUndo={undoRemoval} onDismiss={dropUndo} hold={holdUndo} />
       ) : notice?.tone === "error" || (notice && !offlineLine) ? (
         <NoticeSlot class="creative-error-slot"><Banner class="creative-notice" tone={notice.tone === "error" ? "danger" : "ok"} role={notice.tone === "error" ? "alert" : "status"} onDismiss={() => setNotice(null)}>{notice.text}</Banner></NoticeSlot>
       ) : offlineLine && (
