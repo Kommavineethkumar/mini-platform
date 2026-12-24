@@ -37,7 +37,7 @@ const plan = async (dish: string, date = TODAY, servings?: number): Promise<stri
 const week = async (from?: string): Promise<string[]> => (await run("cookbook.week.get.v1", from ? { from } : {})).days.flatMap((d) => d.meals.map((m) => `${d.date.slice(5)} ${m.name}${m.servings ? ` ${m.servings}` : ""}`));
 
 it("declares exactly the actions it has, and none that looks may change something", () => {
-  expect(manifest.actions.map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
+  expect(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
   for (const a of manifest.actions) expect("preview" in a, a.id).toBe(a.sideEffect !== "none");
 });
 

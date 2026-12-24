@@ -42,7 +42,7 @@ describe("the list", () => {
   it("puts what the person is to read by a day first, the soonest on top, and leaves the rest as it was", () => {
     expect(toReadBy(rows, now).map((r) => r.id)).toEqual(["soon", "later"]);
     expect(neededFirst(rows, now).map((r) => r.id)).toEqual(["soon", "later", "plain", "done", "own", "old"]);
-    expect(neededFirst([rows[0]!], now)).toEqual([rows[0]]);
+    expect(neededFirst(rows.slice(0, 1), now)).toEqual(rows.slice(0, 1));
   });
 
   it("says the day to who has it to read and to who added it, until a week after it", () => {
