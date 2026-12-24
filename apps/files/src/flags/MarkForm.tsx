@@ -54,10 +54,10 @@ export function MarkForm({ about, now, replaced, lately, names, clock, onMark, o
   };
   return <form ref={form} class="flag-form" onSubmit={(e) => { e.preventDefault(); send(); }} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}>
     <h2>{now ? "Change the mark on " : "Mark "}<bdi>{about}</bdi></h2>
-    {!now && lately.length > 0 && <div class="flag-lately" role="group" aria-label="Used lately">
+    {!now && lately.length > 0 && <fieldset class="flag-lately" aria-label="Used lately">
       <span class="flag-cap" aria-hidden="true">Used lately</span>
       {lately.map((d) => <button type="button" key={`${d.mark}:${d.words ?? ""}`} title={d.words} onClick={() => onMark(d)}><MarkShape mark={d.mark} /><span>{nameOf(d.mark, names)}</span>{d.words && <><span class="sr-only">: </span><bdi>{d.words}</bdi></>}</button>)}
-    </div>}
+    </fieldset>}
     <fieldset class="flag-marks"><legend class="sr-only">Mark</legend>{MARKS.map((m) => <label key={m.id} title={m.colour}><input type="radio" name="flag-mark" value={m.id} checked={mark === m.id} onChange={() => setMark(m.id)} /><MarkShape mark={m.id} /><span>{nameOf(m.id, names)}</span></label>)}</fieldset>
     <div><label class="lbl" for={id}>What it waits for</label><input id={id} class="inp" value={words} maxLength={MAX_WORDS} placeholder="Optional, such as Omar’s signature" onInput={(e) => setWords(e.currentTarget.value)} /></div>
     <div class="flag-day">

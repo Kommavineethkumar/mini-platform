@@ -54,7 +54,7 @@ export function HabitForm({ habit, today, save, onClose }: { habit?: HabitView; 
               <NumberField label="Amount for a day" value={amount} min={1} max={999} steppers onInput={setAmount} />
               <Field label="What you count" value={unit} placeholder="glasses" onInput={(v) => setUnit([...v].slice(0, UNIT_MAX).join(""))} />
             </div>
-            <p class="hint">With an amount above 1, each press adds one until the day is done.</p>
+            <p class="hint">With an amount above 1, each press adds one. “Enter an amount” in its menu takes any number at once.</p>
             <DateField label="From" value={from} onInput={setFrom} required />
           </div>
         </Disclosure>

@@ -227,10 +227,10 @@ export function useFlags(needs: FlagNeeds): Flags {
     line(path) {
       const m = path ? marks.get(path) : undefined;
       if (!m) return null;
-      return <div class="flag-line" role="group" aria-label="Mark" data-mini-region="preview/mark" data-mini-region-label="Mark">
+      return <fieldset class="flag-line" aria-label="Mark" data-mini-region="preview/mark" data-mini-region-label="Mark">
         <MarkShape mark={m.mark} size={12} /><p><strong>{nameOf(m.mark, names)}</strong>{m.day && <span class="flag-line-day" title={fullDay(m.day, clock)}>{dueWords(m.day, clock)}</span>}{m.words && <bdi>{m.words}</bdi>}</p>
         <Button size="sm" kind="ghost" haspopup="dialog" onClick={(e) => ask([m], e.currentTarget as HTMLElement)}>Change</Button>
-        <Button size="sm" onClick={() => { unmark(m.path); setTimeout(() => document.querySelector<HTMLElement>('.preview-head [aria-haspopup="menu"]')?.focus({ preventScroll: true }), 0); }}>Done</Button></div>;
+        <Button size="sm" onClick={() => { unmark(m.path); setTimeout(() => document.querySelector<HTMLElement>('.preview-head [aria-haspopup="menu"]')?.focus({ preventScroll: true }), 0); }}>Done</Button></fieldset>;
     },
     panel: page && <MarkedPanel key={workspace} host={page} />,
     layer: asking && asking.workspace === workspace && own && <Popover key={asking.items[0]?.path} {...asking.at} width={WIDTH} role="dialog" modal label={one ? `Mark ${leaf(one.path)}` : "Mark the picked items"} onClose={() => setAsking(undefined)}>

@@ -3,6 +3,7 @@ import { worktreePrompt } from "./worktree";
 import { goalPrompt } from "./goal";
 import { SURFACE_PROMPT_LINE } from "./surface";
 import { AGENT_APP_ID, type ActionInfo, type BotPersonaPreset, type Goal, type InteractionMode, type Mode, type PinnedContextItem, type PlanArtifact, type RunOptions } from "./types";
+import { recipePrompt } from "./recipeOffer";
 import { sanitizeToolName } from "./tools";
 import { CAPABILITY_GUIDE, PLATFORM_GUIDE_ACTION, guideToolMatches } from "@mini/types";
 
@@ -159,6 +160,9 @@ export function systemPrompt(opts: RunOptions, actions: ActionInfo[], now = Date
       `- To hand a prompt over: ${dismissTool} {handOff: true}, then ask_user with waitFor naming the tab, and wait. If an answer is refused with \`forbidden\`, the prompt has already been handed over: go straight to ask_user with waitFor.`,
     );
   }
+  // Not for a sub-agent, nor where nobody is there to see the card.
+  const recipes = extras.sub || !extras.tools?.ask ? [] : recipePrompt(actions, sanitizeToolName);
+  if (recipes.length) lines.push("", ...recipes);
   const platform = platformCapabilitiesBlock(actions, opts.mode);
   if (platform.length) lines.push("", ...platform);
   if (extras.sub) {

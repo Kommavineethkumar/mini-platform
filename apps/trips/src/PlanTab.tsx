@@ -20,7 +20,7 @@ const flipOf = (e: Entry): string => (e.kind === "booking" ? `${e.id} ${e.what ?
 
 function EntryRow({ entry, timed, date, onOpen, onMenu, onShift }: { entry: Entry; /** Keeps the place for a time. */ timed: boolean; /** For one outside the trip's days. */ date?: string; /** Left out where the plan can only be read, with `onMenu` and `onShift`. */ onOpen?: () => void; onMenu?: (e: MouseEvent, days: boolean) => void; onShift?: (by: 1 | -1) => void }) {
   const booked = entry.kind === "booking";
-  const facts = booked ? dots("Booking", entry.what, entry.code && `Code ${entry.code}`) : entry.note;
+  const facts = booked ? dots(entry.open ? "Not booked yet" : "Booking", entry.what, entry.code && `Code ${entry.code}`) : entry.note;
   return (
     <li data-id={entry.id} data-flip-key={flipOf(entry)}>
       <ListRow size="lg" wrap data-col="open" title={entry.text} onClick={onOpen}
@@ -89,7 +89,7 @@ export function PlanTab({ data, desk, onBooking, onDates }: { data: TripOut; des
     <div ref={box} class="tr-parts">
       {trip.note && <p class="tr-note">{trip.note}</p>}
       {!days.length && !fixed && <p class="tr-tip">Add the dates to plan day by day. <Button size="sm" haspopup="dialog" onClick={onDates}>Set the dates</Button></p>}
-      {!fixed && days.length > 0 && !ideas.length && !outside.length && days.every((d) => !d.entries.length) && <p class="tr-tip">Press Add beside a day and type what you do, with the time in front if it has one.</p>}
+      {!fixed && days.length > 0 && !ideas.length && !outside.length && days.every((d) => !d.entries.length) && <p class="tr-tip">Press Add beside a day and type what you do, with its time if it has one.</p>}
       {before.length > 0 && <Disclosure title={plural(before.length, "earlier day")}><div class="tr-parts">{before.map(part)}</div></Disclosure>}
       {days.filter((d) => !before.includes(d)).map(part)}
       {outside.length > 0 && (

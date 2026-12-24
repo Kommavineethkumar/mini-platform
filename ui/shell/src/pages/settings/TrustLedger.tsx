@@ -935,7 +935,6 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
             <Button icon="plus" expanded={adding} disabled={adding} onClick={() => { setRenewing(undefined); setAdding(true); }}>Add a line</Button>
           </span>
         )}
-        {!bare && <ExportMenu disabled={shown.length === 0 || failed} onPick={(ext) => void exportShown(ext)} />}
       </div>
       {adding && canAdd && (
         <AddLine onCancel={closeAdd} onMaking={(sentence) => markMine([], [`s:${sentence}`])}
@@ -953,6 +952,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
         <div class="tl-summary-said sr-only" aria-live="polite" aria-atomic="true">{heard}</div>
         <div class="tl-elsewhere-said sr-only" aria-live="polite" aria-atomic="true">{emptyHeard}</div>
         {searching && manyInDetails && <Button size="sm" class="tl-open-details" onClick={openDetailOnly}>{DETAILS_OPEN_BUTTON}</Button>}
+        {!bare && <span class="tl-export"><ExportMenu disabled={shown.length === 0 || failed} onPick={(ext) => void exportShown(ext)} /></span>}
       </div>
       {view === "yes" && !readFailed && yeses.some(showsNoEnd) && (
         <div class="tl-banner" role="note">
@@ -1158,7 +1158,7 @@ function ExportMenu({ disabled, onPick }: { disabled: boolean; onPick: (ext: "js
   const pick = (ext: "json" | "csv") => { setAt(undefined); onPick(ext); };
   return (
     <>
-      <Button icon="download" haspopup="menu" expanded={!!at} disabled={disabled}
+      <Button size="sm" icon="download" haspopup="menu" expanded={!!at} disabled={disabled}
         onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: r.left, y: r.bottom + 4 }); }}>Export lines</Button>
       {at && (
         <Popover x={at.x} y={at.y} width={200} label="Export lines" onClose={() => setAt(undefined)}>

@@ -37,7 +37,7 @@ export type Bucket = "done" | "today" | "blockers";
  * `line`: what is written for it, when that is more than its title. `rest`: an open task that is not likely to be next, and
  * `whole`: a whole note. Both wait behind a press.
  */
-export interface Candidate { key: string; source: SourceId; bucket: Bucket; title: string; detail?: string; line?: string; rest?: true; whole?: true }
+export interface Candidate { key: string; source: SourceId; bucket: Bucket; title: string; detail?: string; line?: string; rest?: true; /** A run that says when it ended. */ at?: number; whole?: true }
 export const sourceLabel: Record<SourceId, string> = { board: "Board", schedule: "Schedule", agent: "Agent runs", focus: "Focus sessions", notes: "Notes" };
 const rec = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -53,7 +53,7 @@ export function runCandidates(out: unknown, since: number): Candidate[] | null {
     const r = rec(x); if (!r || r.status !== "done" || !str(r.id) || !str(r.title)) return [];
     const at = num(r.endedAt) ?? num(r.startedAt);
     if (at !== undefined && at <= since) return [];
-    return [{ key: `agent:${str(r.id)}`, source: "agent", bucket: "done", title: oneLine(str(r.title)), detail: "Agent run" }];
+    return [{ key: `agent:${str(r.id)}`, source: "agent", bucket: "done", title: oneLine(str(r.title)), detail: "Agent run", ...(at === undefined ? {} : { at }) }];
   }).slice(0, 10);
 }
 export function noteCandidates(out: unknown, since: number): Candidate[] | null {

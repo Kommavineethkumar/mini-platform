@@ -1,10 +1,10 @@
 /* Files to come back to (Labs, labsFlags). None of these classes is drawn while the switch is off. */
-.flag-shape { flex: none; color: var(--muted); }
-.flag-shape[data-mark="rose"] { color: var(--mark); }
-.flag-shape[data-mark="amber"] { color: var(--warn); }
-.flag-shape[data-mark="blue"] { color: var(--progress); }
-.flag-shape[data-mark="green"] { color: var(--ok); }
-.flag-shape[data-mark="violet"] { color: var(--private); }
+.flag-shape { flex: none; fill: var(--muted); stroke: var(--muted); }
+.flag-shape[data-mark="rose"] { fill: var(--mark); stroke: var(--mark); }
+.flag-shape[data-mark="amber"] { fill: var(--warn); stroke: var(--warn); }
+.flag-shape[data-mark="blue"] { fill: var(--progress); stroke: var(--progress); }
+.flag-shape[data-mark="green"] { fill: var(--ok); stroke: var(--ok); }
+.flag-shape[data-mark="violet"] { fill: var(--private); stroke: var(--private); }
 
 /* On a row the mark stands right after the name, where the eye already is. */
 .file-row:has(> .flag-on) > :is(.file-name, .file-text) { flex: 0 1 auto; }
@@ -12,7 +12,7 @@
 .file-row:has(> .flag-on .flag-due) > .row-date { display: none; }
 
 /* Over an open file. */
-.flag-line { display: flex; align-items: center; gap: var(--sp-2); flex: none; min-height: 36px; box-sizing: border-box; padding: var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); }
+.flag-line { display: flex; align-items: center; gap: var(--sp-2); flex: none; min-height: 36px; box-sizing: border-box; min-width: 0; margin: 0; padding: var(--sp-1) var(--sp-3); border: 0; border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); }
 .flag-line p { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); flex: 1; min-width: 0; margin: 0; color: var(--ink2); line-height: 1.45; overflow-wrap: anywhere; }
 .flag-line strong { color: var(--ink); font-weight: var(--fw-semibold); }
 .flag-line-day { color: var(--muted); }
@@ -21,7 +21,7 @@
 .flag-form { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2); font-size: var(--fs-sm); }
 .flag-form h2 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: inherit; letter-spacing: inherit; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .flag-cap { color: var(--muted); font-size: var(--fs-meta); }
-.flag-lately { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0 calc(-1 * var(--sp-1)); padding-bottom: var(--sp-2); border-bottom: 1px solid var(--hair); }
+.flag-lately { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; margin: 0 calc(-1 * var(--sp-1)); padding: 0 0 var(--sp-2); border: 0; border-bottom: 1px solid var(--hair); }
 .flag-lately > .flag-cap { padding: 0 var(--sp-1); }
 .flag-lately button { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: var(--hit); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
 .flag-lately button > span { flex: none; }
@@ -98,6 +98,6 @@
 }
 @media (forced-colors: active) {
   .flags-page { border-right: 1px solid CanvasText; }
-  .flag-shape, .flag-shape[data-mark] { color: CanvasText; }
+  .flag-shape, .flag-shape[data-mark] { fill: CanvasText; stroke: CanvasText; }
   .flag-marks label:has(input:checked), .flag-item.open { outline: 2px solid Highlight; outline-offset: -2px; }
 }
