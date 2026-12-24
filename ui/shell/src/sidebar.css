@@ -257,6 +257,9 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 /* section headers */
 .sb-secrow { flex: none; }
 .sb-sechead { width: 100%; display: flex; align-items: center; gap: var(--sp-1); min-height: max(30px, var(--hit-sm, 24px)); padding: var(--sp-2) var(--sp-4) 0; border: 0; background: transparent; font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--sb-dim); text-align: left; }
+/* A section can be headed by an app's name: a long one is cut, not run on over four lines or out of the sidebar. */
+.sb-sechead > .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-sechead > svg { flex: none; }
 .sb-sechead > svg:not(:first-child) { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .sb-sechead:hover > svg, .sb-sechead:focus-visible > svg { opacity: 1; }
 .sb-sechead[aria-expanded="false"] > svg:last-of-type { opacity: 1; }
