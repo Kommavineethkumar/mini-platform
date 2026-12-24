@@ -58,6 +58,8 @@ export function handoverOf(c: HandoverComment): Handover | undefined {
   const say = (label: string) => more.find(l => l.startsWith(label))?.slice(label.length).trim() ?? "";
   return { id: c.id, by: c.author, to, stands: say(STANDS), next: say(NEXT), at: c.createdAt };
 }
+/** Is this comment's text a hand-over note? For a list that has the text but not who wrote it. */
+export const isHandoverNote = (body: string): boolean => GAVE.test(body.split("\n")[0].trim());
 /** The words of a "Finished" note, or undefined when the comment is not one. */
 export const finishedNote = (c: HandoverComment): string | undefined => !c.from && FINISHED.test(c.body) ? rest(c.body) : undefined;
 

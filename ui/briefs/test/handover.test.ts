@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { finishedBody, finishedNote, giveBackBody, handoverBody, handoverOf, handoverState, takeBody, type HandoverComment } from "../src/handover";
+import { finishedBody, finishedNote, giveBackBody, handoverBody, handoverOf, handoverState, isHandoverNote, takeBody, type HandoverComment } from "../src/handover";
 
 const asha = { id: "usr_a", name: "Asha" }, ben = { id: "usr_b", name: "Ben" }, cy = { id: "usr_c", name: "Cy" };
 let at = 0;
@@ -10,6 +10,10 @@ describe("a task handed from one person to another", () => {
     const c = say(asha, handoverBody(ben.id, { stands: "Copy is done,\nimages are not", next: " Pick two images " }));
     expect(c.body).toBe("Handed over to @{usr_b}.\nWhere it stands: Copy is done, images are not\nWhat is next: Pick two images");
     expect(handoverOf(c)).toEqual({ id: c.id, by: asha, to: "usr_b", stands: "Copy is done, images are not", next: "Pick two images", at: c.createdAt });
+  });
+  it("is known from its text alone", () => {
+    expect(isHandoverNote(handoverBody(ben.id, { next: "Read it" }))).toBe(true);
+    expect(isHandoverNote("Handed over to the printer")).toBe(false);
   });
   it("leaves out a line nobody wrote", () => expect(handoverBody(ben.id, { stands: " " })).toBe("Handed over to @{usr_b}."));
   it("waits, is taken, and waits again when it is handed on", () => {
