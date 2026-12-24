@@ -33,6 +33,10 @@ The cards other labs put on the start page (Seasons, Mise en place, The next thi
   (`state/homeShown.ts`); a screen reader hears "1 waiting on you" instead.
 * **The keyboard and the pointer get the same.** The arrow keys go between the question, the rows and the tiles by where they are.
   With nothing focused, typing starts the question. A row's right-click or menu key opens the menu it has in the sidebar.
+* **There is always a way to it.** "Home" in the command bar puts the panes out of sight, as when another app opens over them, so
+  everything stays open; the focus goes to the question, and Undo layout change brings the panes back.
+* **A question is asked once.** The words travel with the open (`openView` hands them to an Agent that is already running) and leave
+  the layout once the Agent has them (`state/spentParams.ts`), so a restart or a press on Pick up never sends them again.
 * **Tokens only,** so every theme, material and contrast setting carries it. The one ornament, the light of the hour, is the lab's.
 
 ## Why it looks like this
