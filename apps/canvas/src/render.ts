@@ -1270,7 +1270,11 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     const width = crispWidth(hairline(1, zoom, dpr)), gx = (v: number) => crispAt(v, "x", width), gy = (v: number) => crispAt(v, "y", width);
     g.lineWidth = width; g.strokeStyle = pal.accent;
     g.beginPath();
-    const words = list.flatMap((id) => { const s = doc.get(id), b = s && isBox(s) && s.kind !== "frame" && s.text ? boundsOf(id) : undefined; return b ? [b] : []; });
+    const words = list.flatMap((id) => { const s = doc.get(id);
+      if (s && isConnector(s) && s.text) { const line = lineOf(id); g.font = `${TEXT_SIZE}px ${pal.font}`; return line ? [labelBox(g, s.text, line.mid)] : []; }
+      const b = s && isBox(s) && s.kind !== "frame" && s.text ? boundsOf(id) : undefined;
+      return b ? [b] : [];
+    });
     for (const l of scene.guides) if (l.gap === undefined) for (const [x1, y1, x2, y2] of guideParts(l, words, 2 / zoom)) { g.moveTo(gx(x1), gy(y1)); g.lineTo(gx(x2), gy(y2)); }
     g.stroke();
     for (const l of scene.guides) if (l.gap !== undefined) drawGap(g, l, pal, zoom, dpr);

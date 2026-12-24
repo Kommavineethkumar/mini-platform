@@ -79,6 +79,8 @@ export interface DrawLoopHost {
   deps: readonly unknown[];
   /** Follow the flow (Labs): on, the selection shows where it leads (flow.ts). */
   flowRef?: { current: boolean };
+  /** Whether only the slide should show (presenting): no dot grid round it, and no outline under the pointer. */
+  plain?: () => boolean;
   /** The lit grid (Labs, `labsLantern`): when on, the grid's dots brighten around your pointer and each collaborator. */
   lanternRef?: { current: boolean };
   /** Loops (Labs, `labsLoops`): lines that go back to an earlier step are drawn quieter and dashed (loops.ts). */
@@ -755,7 +757,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       editing: m.kind === "editingText" ? m.id : null,
       handles: !roomRef.current?.readOnly && m.kind !== "dragging",
       guides: guides.guides,
-      grid: true,
+      grid: !host.plain?.(),
       crisp: true,
       ...(flat ? {} : { depth: true }),
       ...(flowing.look ? { flow: flowing.look } : {}),
@@ -779,7 +781,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(readout ? { readout } : {}),
       ...(look.look ? { handleLook: look.look } : {}),
       ...(group.box ? { groupBox: group.box } : {}),
-      ...(!flat && m.kind === "idle" && shapeUnder(mode) ? { under: shapeUnder(mode) } : {}),
+      ...(!flat && m.kind === "idle" && shapeUnder(mode) && !host.plain?.() ? { under: shapeUnder(mode) } : {}),
     };
     draw(g, scene, shown(), { w, h, dpr }, palette.current);
     host.afterPaint?.();
