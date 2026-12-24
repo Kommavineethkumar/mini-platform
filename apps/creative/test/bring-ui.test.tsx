@@ -9,7 +9,7 @@ import { voteId, type Card, type Entry, type Item, type Kind, type SessionInfo }
 import { sharedRoom } from "./support/sharedRoom";
 
 type Shared = ReturnType<typeof sharedRoom>;
-const ANA = { id: "u_ana", name: "Ana" }, BEN = { id: "u_ben", name: "Ben Okafor" }, NOW = Date.now(), HOUR = 3_600_000;
+const BEN = { id: "u_ben", name: "Ben Okafor" }, NOW = Date.now(), HOUR = 3_600_000;
 const fx = vi.hoisted(() => ({
   room: undefined as unknown, me: { id: "u_ana", name: "Ana" }, viewOnly: false, settings: {} as Record<string, unknown>,
   commands: new Set<(c: { name: string }) => void>(), count: vi.fn(), read: vi.fn(), look: vi.fn(), take: vi.fn(),
