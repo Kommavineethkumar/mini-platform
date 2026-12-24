@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.24.0",
+    "version": "1.25.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -86,7 +86,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.5.0",
+    "version": "0.6.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
