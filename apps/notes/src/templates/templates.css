@@ -14,7 +14,7 @@
 .tpl-row.drawn { font-family: var(--mono); font-size: var(--fs-sm); color: var(--faint); }
 .tpl-row.table { font-family: var(--mono); font-size: var(--fs-sm); }
 .tpl-dot { flex: none; min-width: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.tpl-box { flex: none; width: 14px; height: 14px; margin-top: calc((var(--lh-loose) * 1em - 14px) / 2); /* style-ok: the 14px box in the middle of its line */ border: var(--bw-md) solid var(--hair2); border-radius: var(--r-xs); }
+.tpl-box { flex: none; box-sizing: border-box; width: 14px; height: 14px; margin-top: calc((var(--lh-loose) * 1em - 14px) / 2); /* style-ok: the 14px box in the middle of its line */ border: var(--bw-md) solid var(--hair2); border-radius: var(--r-xs); }
 .tpl-part { cursor: pointer; border-radius: var(--r-xs); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 /* Words can be chosen with the pointer, though a press on them does something. */
 .tpl-paper .tpl-part { -webkit-user-select: text; user-select: text; }
