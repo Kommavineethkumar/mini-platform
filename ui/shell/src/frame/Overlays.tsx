@@ -26,6 +26,7 @@ import { EXPIRY_SOON_MS, EXPIRY_WATCH_MS, clearSnoozes, expiryOf, expiryText, sn
 import { homeRequests } from "../state/homeShown";
 import { entries } from "../state/sidebar";
 import { requestRowKeys } from "../state/attention";
+import { keyOf } from "../state/sidebarModel";
 import { onScreenKeys } from "../state/threadModel";
 import { useToastLift } from "./toastLift";
 import { TideCells, clearShown, guardArmed, guardEnds, noteShown, toastLine } from "./tideCells";
@@ -124,8 +125,13 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
   // So does the home page, for the ones it is showing.
   const listed = homeRequests.value;
   // And so does the chat that asked, while it is on screen: its card has the same way to answer. The island still says who waits.
-  const here = onScreenKeys(layout.value, entries.value);
-  const inChat = (r: ApprovalRequest) => [...requestRowKeys([r], entries.value, now)].some((k) => here.has(k));
+  const side = entries.value;
+  const here = onScreenKeys(layout.value, side);
+  const inChat = (r: ApprovalRequest) => {
+    const [key] = requestRowKeys([r], side, now);
+    const run = key ? side.find((e) => keyOf(e) === key) : undefined;
+    return !!run && (here.has(keyOf(run)) || (!!run.parentId && here.has(keyOf({ appId: run.appId, id: run.parentId }))));
+  };
   const snoozes = tide ? snoozedRequests.value : null;
   const stainLab = stainLabOn.value;
   const pending = pendingRequests.value;

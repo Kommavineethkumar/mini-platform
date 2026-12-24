@@ -219,6 +219,7 @@ fn input_words(input: &Value) -> String {
                 None if s.trim().is_empty() || is_id(k, s) => {}
                 // A day as a person writes it, and "every day", need no quotes: neither is somebody's own words.
                 None if card::day_words(s.trim()) != s.trim() => parts.push(format!("{word} {}", card::day_words(s.trim()))),
+                None if s.bytes().all(|b| b.is_ascii_digit() || matches!(b, b':' | b'.' | b',')) => parts.push(format!("{word} {}", s.trim())),
                 None if k == "every" && matches!(s.as_str(), "day" | "weekday" | "week" | "month" | "year") => parts.push(format!("every {s}")),
                 None => parts.extend(text_words(s).map(|t| if matches!(k.as_str(), "title" | "name" | "text" | "body" | "path") && parts.is_empty() { t } else { format!("{word} {t}") })),
             },

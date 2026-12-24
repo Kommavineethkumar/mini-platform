@@ -47,7 +47,7 @@ export function TogetherCard({ step, run, c }: { step: Step; run: Run; c: Contro
             <li key={i} class="together-change" data-state={x.state}>
               <span class="together-mark" aria-hidden="true">{x.state === "making" && going ? <Spinner size={14} /> : x.state === "made" ? <Icon name="check" size={14} color="var(--ok-ink)" /> : x.state === "back" ? <Icon name="undo" size={14} /> : x.state === "failed" || x.state === "unknown" ? <Icon name="warn" size={14} color="var(--warn-ink)" /> : <span class="together-dot" />}</span>
               <span class="together-what">
-                {thing ? <LinkButton title={`Open in ${x.app}`} label={`${shownMasked(x.title)}. Open in ${x.app}`} onClick={() => openMade(c, thing)}>{shownMasked(x.title)}</LinkButton> : shownMasked(x.title)}
+                {thing ? <LinkButton size="inline" tone="inherit" underline="hover" title={`Open in ${x.app}`} label={`${shownMasked(x.title)}. Open in ${x.app}`} onClick={() => openMade(c, thing)}>{shownMasked(x.title)}</LinkButton> : shownMasked(x.title)}
                 {(word || note) && <span class="together-note">{[word, note].filter(Boolean).join(". ")}</span>}
               </span>
               <span class="together-app">{x.app}</span>

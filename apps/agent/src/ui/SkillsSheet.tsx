@@ -237,6 +237,8 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
     else if (now.read) c.skillKeep.close();
     else c.closeSkills();
   };
+  // An app by its own name, where the list of actions knows it.
+  const appNamed = (source: string) => (source.startsWith("app:") ? s.actions?.find((a) => a.appId === source.slice(4))?.appName : undefined);
   const busy = !!sheet.trying || sheet.edit?.phase === "saving" || sheet.reset?.phase === "working" || sheet.add?.phase === "saving" || sheet.remove?.phase === "working" || !!sheet.read?.working;
   const footer = sheet.canEdit && !sheet.add ? (
     <>
@@ -285,7 +287,7 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div class="skill-name">{skillTitle(k.name)} <span class="muted skill-cmd">/{k.name}</span></div>
                     {k.description && <div class="muted skill-says">{oneLine(k.description, 200)}</div>}
-                    {k.source !== OWN_SKILLS_SOURCE && <div class="muted skill-from">From {sourceLabel(k.source, k.scope)}</div>}
+                    {k.source !== OWN_SKILLS_SOURCE && <div class="muted skill-from">From {appNamed(k.source) ?? sourceLabel(k.source, k.scope)}</div>}
                   </div>
                   <Button size="sm" label={`Try /${k.name}`} disabled={busy} onClick={() => void c.trySkill(k.name)}>{sheet.trying === k.name ? "Trying…" : "Try"}</Button>
                   {!editing && !resetting && <SkillMore c={c} skill={k} {...(origin ? { origin } : {})} disabled={busy} />}

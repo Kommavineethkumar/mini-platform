@@ -799,6 +799,12 @@ pub struct CardInputs<'a> {
     pub known: Option<&'a Known>,
 }
 
+/// A note's first line without its heading marks: "# Lisbon plan" is called "Lisbon plan".
+fn no_marks(s: &str) -> &str {
+    let rest = s.trim_start_matches('#');
+    if rest.len() < s.len() && rest.starts_with(' ') && !rest.trim().is_empty() { rest.trim() } else { s }
+}
+
 /// The card for a request (spec 5.2). `None` for a question, and for a harness's own permission ask (spec step 10).
 pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> {
     if r.kind == RequestKind::Question || (r.kind == RequestKind::Action && r.action.is_none() && r.capability.is_none()) {
@@ -819,7 +825,7 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
     let subject = subject_of(input, inp.known);
     // "Delete a note: 'Old ideas'": the action's title and the one thing it is about.
     let titled = |t: &str| match subject.names.as_slice() {
-        [one] => format!("{t}: '{}'", middle_ellipsis(one, SUBJECT_MAX)),
+        [one] => format!("{t}: '{}'", middle_ellipsis(no_marks(one), SUBJECT_MAX)),
         _ => t.to_string(),
     };
 

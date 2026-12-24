@@ -1489,7 +1489,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
       {!compact && run.review && <ReviewCard review={run.review} busy={live} onApplyFix={onApplyFix && ((prompt) => onApplyFix(run, prompt))} />}
       {heldElse.map((r) => <ChildAskCard key={`${r.run.id}:${r.step.id}`} req={r} c={c} />)}
       {status === "running" && !lastIsText && (
-        <div class="run-working">{by ? by.face : stepLive ? null : <Spinner color="var(--muted)" />} {run.modelWait ? <WaitWords wait={run.modelWait} c={c} /> : by ? `${by.line}…` : retryWords(run) ?? (groups.length ? "Working…" : "Thinking…")}{!compact && <RunClock run={run} />}</div>
+        <div class="run-working">{by ? by.face : stepLive ? null : <Spinner color="var(--muted)" />} {run.modelWait ? <WaitWords wait={run.modelWait} c={c} /> : by ? `${by.line}…` : retryWords(run) ?? (groups.length ? "Working…" : "Thinking…")}{/* While it waits, the seconds to the next try are the one number. */}{!compact && !run.modelWait && <RunClock run={run} />}</div>
       )}
       {live && !compact && <OtherModel run={run} c={c} />}
       {!compact && status === "waiting" && !cardShown && <div class="run-waiting muted" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)" }}><Icon name="clock" size={12} />Waiting for you<RunClock run={run} /></div>}

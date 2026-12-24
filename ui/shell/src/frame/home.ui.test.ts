@@ -218,6 +218,21 @@ it("a request the page is showing has no toast on top of it; it gets one when th
   expect(requestToasts(false, NOW)).toHaveLength(1);
 });
 
+it("a request of the chat on screen has no toast on top of its card; it gets one when another view takes its place", () => {
+  const pane = (appId: string): ShellLayout => ({ ...emptyLayout(), columns: ["p1"], items: [{ id: "p1", appId, viewId: "main", slot: "pane", params: {} }] }) as never;
+  const chat: SbEntry = { appId: AGENT, id: "conv_1", kind: "chat", title: "Set up Lisbon", state: { active: true }, lastActiveAt: NOW };
+  pendingRequests.value = [request as never];
+  sb.entries.value = [chat, { ...run("x", true), parentId: "conv_1" }];
+  layout.value = pane(AGENT);
+  expect(requestToasts(false, NOW)).toEqual([]);
+  // Another chat is open in the same view.
+  sb.entries.value = [{ ...chat, state: { active: false } }, { ...run("x", true), parentId: "conv_1" }];
+  expect(requestToasts(false, NOW)).toHaveLength(1);
+  sb.entries.value = [chat, { ...run("x", true), parentId: "conv_1" }];
+  layout.value = pane(NOTES);
+  expect(requestToasts(false, NOW)).toHaveLength(1);
+});
+
 it("a row has the menu it has in the sidebar", () => {
   sb.entries.value = [{ ...note, actions: [{ id: "pin", label: "Pin note" }] }];
   show();

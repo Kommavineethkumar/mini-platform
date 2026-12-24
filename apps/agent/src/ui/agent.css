@@ -998,16 +998,15 @@ button.bot-working-open:hover { background: var(--wash); }
 .run-limit > svg { color: var(--muted); flex: none; }
 .run-failed { display: flex; flex-direction: column; gap: var(--sp-2); }
 .run-failed-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
-.run-error-words { min-width: 0; }
-.run-error-exact > summary { width: max-content; max-width: 100%; margin-top: var(--sp-05); color: inherit; font-size: var(--fs-meta); cursor: pointer; }
+.run-error-words { flex: 1; min-width: 0; }
+.run-error-exact > summary { width: fit-content; margin-top: var(--sp-05); color: inherit; font-size: var(--fs-meta); cursor: pointer; }
 .run-error-exact > div { margin-top: var(--sp-05); font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .run-failed > p { margin: 0; font-size: var(--fs-sm); }
 /* Another model that could go on (run/ModelDown.tsx): the button, then where the chat goes with it. */
 .run-other-model { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); min-width: 0; }
 .run-other-model > .muted { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
-/* After a failure its button stands in the one row of buttons, and where the chat goes is a line under them. */
+/* After a failure its button stands in the one row of buttons, with where the chat goes beside it. */
 .run-failed-acts > .run-other-model { display: contents; }
-.run-failed-acts > .run-other-model > .muted { flex-basis: 100%; }
 .run-stopped { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15) var(--sp-2); font-size: calc(12.5px * var(--text-scale)); }
 /* How a run of saved tests went (ui/TestRuns.tsx): one line, with its way to Tests. */
 .ag-tests { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
@@ -1514,6 +1513,8 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .run-result { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); min-width: 0; }
 .run-result:empty { display: none; }
 .run-result > .ag-rewind-row { margin-top: 0; }
+/* The chips just before it say what was changed, so its first dot would part nothing. */
+.ag-rewind-row[data-listed] > .ag-receipt + .ag-receipt-dot { display: none; }
 .run-result > .ag-check-again { flex: 1 0 100%; margin-top: 0; }
 /* Under an answer, the line about its run is the last of it: near the words, not a whole turn's gap below. */
 .msg-agent + .run-foot { margin-top: -8px; }

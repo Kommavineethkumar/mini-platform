@@ -282,7 +282,7 @@ export function Rewind({ c, cp, locked, listed, see, after }: { c: Controller; c
     : edited ? `Put back ${doable} of ${words.counted(n)}?${leftAlone}`
       : "Undo what this reply changed?";
   return <>
-    <div class="ag-rewind-row" ref={row}>
+    <div class="ag-rewind-row" ref={row} data-listed={listed && !receipt.lines ? "" : undefined}>
       <span class="ag-receipt">
         {listed && !receipt.lines ? <span class="visually-hidden">{what}</span> : what}
         {receipt.lines && <> <span class="add">+{receipt.lines.added}</span> <span class="del">−{receipt.lines.removed}</span></>}

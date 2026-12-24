@@ -395,13 +395,15 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   const only = fields.length === 1 ? fields[0]!.text : "";
   const inTitle = only.length > 0 && !only.includes("\n") && (title.includes(`“${only}”`) || title.endsWith(` ${only}`));
   const whole = fields.length === 1 && !fields[0]?.text.includes("\n") && (onlyId || inTitle || (!!words && !words.endsWith("…”") && whatCell === about));
+  // A row that only starts what the box under the card shows in full is left out: the words are read there.
+  const inBox = !!words && whatCell === words && fields.length === 1 && only.includes("\n");
   return (
     // biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset
     <div ref={root} class="req-thread req-card" role="group" aria-label={`${requestSource(c, source)} asks to: ${title}${app && !title.includes(app) ? `, in ${app}` : ""}`} tabIndex={-1} data-waits={step.id}>
       <ApprovalCard class="req" variant="compact" who="agent" source={requestSource(c, source)} title={title}
         kind={card?.kind ?? (step.risk ? RISK_KIND[step.risk] : undefined)} risk={card?.risk ?? (step.risk ? RISK_LEVEL[step.risk] : undefined)}
         riskLabel={riskClass ? RISK[riskClass].label : undefined}
-        what={sameAsTitle(whatCell, title) ? undefined : whatCell} where={card ? card.where.text : where}
+        what={inBox || sameAsTitle(whatCell, title) ? undefined : whatCell} where={card ? card.where.text : where}
         undo={card ? card.undo.text : undo.text} undoState={card ? card.undo.state : undo.state}
         expires={expires || undefined} expiresAt={step.requestExpiresAt ? new Date(step.requestExpiresAt).toISOString() : undefined}
         attrs={{ "data-card": card ? "host" : "step" }}
