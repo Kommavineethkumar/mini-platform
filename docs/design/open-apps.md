@@ -58,7 +58,7 @@ A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps l
 | --- | --- | --- |
 | Notes | The pinned notes, the nine newest others, the open one wherever it stands, and All notes | New note |
 | Browser, Agent and the others that did before | As before | none |
-| Builder | Every kept app, with a spinner while it is being built and a dot when it needs an answer or was finished out of sight | New app |
+| Builder | Every kept app, the ones pinned on Start first, with a spinner while it is being built and a dot when it needs an answer or was finished out of sight. Its menu has Start's Pin to top and Name and icon… | New app |
 | Canvas | The shared board, pinned boards, and boards of the person's own | New board |
 | Editor | The open files, each with a close button, beside the pinned ones | none |
 | Creative | The sessions of the workspace | New session |
