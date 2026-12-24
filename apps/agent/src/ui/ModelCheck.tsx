@@ -4,7 +4,7 @@
 import { Button, Checkbox, ErrorNote, Select, Sheet, Spinner, textPx } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { modelKey } from "../core/tools";
-import { CHECK_CAVEAT, CHECK_TERMS, CheckRow, checkUsd } from "./CheckRows";
+import { CHECK_CAVEAT, CHECK_TERMS, CheckRow, checkCost } from "./CheckRows";
 import { displayModelName, modelLabel } from "./Composer";
 import type { Controller, UiState } from "./controller";
 import { NO_CHECK } from "./controllerModelCheck";
@@ -43,7 +43,7 @@ export function ModelCheckSheet({ c, s }: { c: Controller; s: UiState }) {
         {changed && <Step n={2} title="Try it first">
           {blocked ? <div class="muted">{blocked}</div> : <>
             <div class="muted" style={{ fontSize: textPx(12.5) }}>
-              Runs your last {m.count === 1 ? "message" : `${m.count} messages`} on both{m.cost ? `, for about ${checkUsd(m.cost.usd)}${m.cost.estimated ? " at estimated prices" : ""}` : ""}. {CHECK_TERMS}
+              Runs your last {m.count === 1 ? "message" : `${m.count} messages`} on both{m.cost ? `, ${checkCost(m.cost)}` : ""}. {CHECK_TERMS}
             </div>
             <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
               {m.phase === "checking"

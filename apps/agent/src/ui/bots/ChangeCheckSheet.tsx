@@ -4,7 +4,7 @@ import { Button, Dialog, ErrorNote, Icon, Spinner, textPx } from "@mini/kit";
 import { useEffect, useRef } from "preact/hooks";
 import type { CheckSide, CheckVerdict } from "../../core/check-side";
 import { stampText } from "../bot";
-import { CHECK_CAVEAT, CHECK_TERMS, CheckRow, checkUsd } from "../CheckRows";
+import { CHECK_CAVEAT, CHECK_TERMS, CheckRow, checkCost, checkUsd } from "../CheckRows";
 import { kTokens } from "../common";
 import type { ChangeCheck, ChangeCheckEdit, ChangeCheckPlan, ChangeCheckRow } from "./changeCheck";
 
@@ -13,7 +13,7 @@ const small = { fontSize: textPx(12.5) };
 /** What will run, how often and for how much. */
 export function planWords(plan: ChangeCheckPlan, title: string): string {
   const what = plan.from === "cases" ? (plan.count === 1 ? "test case" : `${plan.count} test cases`) : plan.count === 1 ? "latest input" : `${plan.count} latest inputs`;
-  const cost = plan.cost ? `, for about ${checkUsd(plan.cost.usd)}${plan.cost.estimated ? " at estimated prices" : ""}` : "";
+  const cost = plan.cost ? `, ${checkCost(plan.cost)}` : "";
   return `Runs ${title}'s ${what} on the saved bot and on your edited one${cost}.${plan.cost ? "" : " There is no earlier run to tell the price from."} It uses the bot's own model, outside the daily limit for background AI.`;
 }
 

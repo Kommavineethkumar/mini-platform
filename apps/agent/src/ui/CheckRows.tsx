@@ -19,6 +19,8 @@ export const CHECK_TERMS = `Nothing is sent, saved or changed, and it can take u
 export const CHECK_CAVEAT = "One answer from each, so another try can differ. Changes were only simulated, and anything read is as it is today.";
 
 export const checkUsd = (n: number) => (n <= 0 ? "$0" : n < 0.01 ? "under $0.01" : `$${n.toFixed(2)}`);
+/** What a check is expected to cost, inside a sentence: "for about $0.04 at estimated prices", "for under $0.01". */
+export const checkCost = (c: { usd: number; estimated: boolean }) => `for ${c.usd > 0 && c.usd < 0.01 ? "" : "about "}${checkUsd(c.usd)}${c.estimated ? " at estimated prices" : ""}`;
 
 export function sideFacts(x: CheckSide): string {
   return [
