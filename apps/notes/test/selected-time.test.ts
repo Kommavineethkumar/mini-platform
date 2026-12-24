@@ -5,9 +5,9 @@ import { expect, it } from "vitest";
 
 const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
 
-it("draws the selected note's time in --ink2 on the selection fill", () => {
-  expect(css).toMatch(/\.notes \.item\[aria-current="true"\] \.when \{ color: var\(--ink2\); \}/);
-  expect(css).not.toMatch(/\.item\[aria-current="true"\] \.when \{ color: var\(--(muted|faint)\)/);
+it("draws the selected note's time, second line and open tasks in --ink2 on the selection fill", () => {
+  expect(css).toMatch(/\.notes \.item\[aria-current="true"\] :is\(\.when, \.sub, \.tasks\) \{ color: var\(--ink2\); \}/);
+  expect(css).not.toMatch(/\.item\[aria-current="true"\] [^{]*\.when[^{]*\{ color: var\(--(muted|faint)\)/);
 });
 
 it("draws every other note's time in --muted, not --faint", () => {

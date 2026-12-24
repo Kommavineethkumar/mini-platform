@@ -130,7 +130,7 @@ function NodeBody({ node: n, actions: a }: { node: GraphNode; actions: NodeActio
     <>
       {n.result && n.status === "done" && <div style={{ ...meta, whiteSpace: "pre-wrap", maxHeight: 120, overflow: "auto" }}>{n.result}</div>}
       {earlier.length > 0 && (
-        <details style={meta}>
+        <details class="ag-fold" style={meta}>
           <summary>Attempt history</summary>
           <p>Saved plan statuses, not worker receipts.</p>
           <ol style={{ listStyle: "none", margin: 0, padding: 0 }}>

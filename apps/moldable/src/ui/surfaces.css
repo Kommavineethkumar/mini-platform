@@ -10,6 +10,8 @@
 .sf-note { display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-3); }
 .sf-note:not(:has(button)) > :empty { margin: 0; }
 .sf-muted { color: var(--muted); font-size: var(--fs-meta); margin: var(--sp-1) 0; }
+/* A line that starts with a check or a spinner: the mark sits on the words' middle, not on their baseline. */
+.sf-result > .sf-muted, .sf-muted:has(> .mini-spin) { display: flex; align-items: center; gap: var(--sp-1); }
 .sf-p { margin: 0; font-size: var(--fs-body); }
 .sf-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .sf-toolbar { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: flex-end; padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); }
