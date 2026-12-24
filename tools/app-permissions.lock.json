@@ -315,7 +315,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.31.0",
+    "version": "1.32.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -527,7 +527,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.15.0",
+    "version": "1.16.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
