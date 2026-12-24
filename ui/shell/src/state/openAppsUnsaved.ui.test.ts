@@ -44,6 +44,13 @@ it("Open brings back the same page, with what was typed in it", () => {
   closeOpenApp(CANVAS);
   toasts.value[0].onAction?.();
   expect(layout.value.items.map((i) => i.id)).toEqual([id]);
+  // Closed once more from the screen, it is said again; closed while it is out of sight, it goes.
+  closeOpenApp(CANVAS);
+  expect(parked.value.map((p) => p.item.id)).toContain(id);
+  expect(toasts.value.filter((t) => t.text.startsWith("Canvas is still open"))).not.toHaveLength(0);
+  closeOpenApp(CANVAS);
+  expect(parked.value.map((p) => p.item.id)).not.toContain(id);
+  expect(openRows.value.map((r) => r.appId)).toEqual([NOTES]);
   markUnsaved(id, false);
 });
 

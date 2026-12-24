@@ -95,7 +95,7 @@ export const busyViews = signal<ReadonlySet<string>>(new Set());
  * they are in, so it is never let go to save memory, and closing it once hides it and says why.
  */
 export const unsavedViews = signal<ReadonlySet<string>>(new Set());
-/** Closed by the person while something in them was not saved: they go once it is, or when they are closed again. */
+/** Closed by the person while something in them was not saved: they go once it is, or when they are closed again while out of sight. */
 const closedUnsaved = new Set<string>();
 export function markUnsaved(id: string, on: boolean): void {
   if (unsavedViews.peek().has(id) !== on) {
@@ -275,6 +275,8 @@ export function startFrameLifecycle() {
     prevApps = appById.peek();
     prevContext = activeContext.peek();
     const inLayout = new Set(next.map((i) => i.id));
+    // Back on screen, a view is open like any other: closing it with something unsaved is said again.
+    for (const id of closedUnsaved) if (inLayout.has(id)) closedUnsaved.delete(id);
     const cur = parked.peek();
     // A workspace that is no longer the person's is not kept warm behind their back.
     const lost = (id: string) => { const f = leftOthers.get(id); return !!f && !resolveContext(contexts.peek(), f.context); };

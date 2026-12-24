@@ -152,12 +152,14 @@ describe("frame lifecycle", () => {
       vi.advanceTimersByTime(1000);
       expect(f.parked.value).toEqual([]);
     });
-    it("closed again, or with Close anyway, it closes", async () => {
+    it("closed again out of sight, or with Close anyway, it closes", async () => {
       const { s, f, id } = await open();
       f.markUnsaved(id, true);
       s.closeView(id);
       s.openView({ appId: "u.1" });
-      s.closeView(id);
+      s.closeView(id); // back on screen in between: said again
+      expect(f.parked.value.map((p) => p.item.id)).toEqual([id]);
+      f.closeParked("u.1");
       expect(f.parked.value).toEqual([]);
       f.markUnsaved(id, false);
       const next = must(s.openView({ appId: "u.3" }));
