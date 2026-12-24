@@ -317,9 +317,13 @@
 .portal-orggrid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 30px; align-items: start; }
 
 /* Roadmap: lanes of projects over months. The track scrolls inside its own box, never the page. */
-.portal-roadmap { overflow-x: auto; min-width: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); padding: var(--sp-2) var(--sp-3) var(--sp-25); }
+.portal-roadmap { overflow-x: auto; min-width: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); padding: var(--sp-2) var(--sp-3) var(--sp-25) 0; scroll-padding-left: 210px; }
 .portal-roadmap-inner { display: flex; flex-direction: column; }
-.portal-roadmap-head, .portal-roadmap-lane { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: var(--sp-25); align-items: center; }
+.portal-roadmap-head, .portal-roadmap-lane { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: var(--sp-25); align-items: center; }
+/* The project names stay while the months scroll under them. */
+.portal-roadmap-name { position: sticky; left: 0; z-index: 1; height: 100%; min-width: 0; box-sizing: border-box; padding-left: var(--sp-3); display: flex; align-items: center; background: var(--c-card-c, var(--raised)); }
+.portal-roadmap-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: 28px; }
+.portal-roadmap-top > .btn { flex: none; }
 .portal-roadmap-head { height: 24px; border-bottom: 1px solid var(--hair); }
 .portal-roadmap-lane { min-height: 52px; border-top: 1px solid var(--hair); }
 .portal-roadmap-lane:first-child { border-top: 0; }
