@@ -254,7 +254,7 @@ export function MetricExplainer(p: MetricExplainerProps) {
         <div class="mk-metric-pill static">{body}</div>
       )}
       {can && (
-        <div id={`${id}-b`} role="region" aria-label={`${p.label} breakdown`} class="mk-metric-pop" hidden={!open}>
+        <section id={`${id}-b`} aria-label={`${p.label} breakdown`} class="mk-metric-pop" hidden={!open}>
           <dl class="mk-metric-list">
             {parts.map((x) => (
               <div class="mk-metric-row">
@@ -267,7 +267,7 @@ export function MetricExplainer(p: MetricExplainerProps) {
             ))}
           </dl>
           {p.note && <div class="mk-metric-note">{p.note}</div>}
-        </div>
+        </section>
       )}
     </div>
   );

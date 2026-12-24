@@ -300,7 +300,7 @@ export function onlyInGroups(steps: readonly Pick<Step, "together">[], files: re
 }
 
 /** On the card: what became of the list, in one line. `live`: the run that makes it is going now. */
-export function togetherLine(t: Together, o: { live: boolean; simulated?: boolean } = { live: false }): string {
+export function togetherLine(t: Together, o: { live: boolean; simulated?: boolean; /** The person said no to the list. */ denied?: boolean } = { live: false }): string {
   const n = t.changes.length, made = t.changes.filter((c) => c.state === "made").length;
   if (o.live && t.status === "asking") return `${n} changes, made together if you say yes`;
   if (o.live && t.status === "making") return `Making ${Math.min(n, made + 1)} of ${n}`;
@@ -308,7 +308,7 @@ export function togetherLine(t: Together, o: { live: boolean; simulated?: boolea
   if (o.simulated) return `Would make ${n} changes together`;
   if (t.status === "made") return `${n} changes made together`;
   const back = t.changes.some((c) => c.state === "back"), unsure = t.changes.some((c) => c.state === "unknown" || c.state === "making");
-  if (!made && !unsure) return !back ? "Nothing was changed" : t.changes.some((c) => c.state === "failed") ? "One could not be made, so the rest was put back" : "Everything was put back";
+  if (!made && !unsure) return !back ? o.denied ? "You said no, so nothing was changed" : "Nothing was changed" : t.changes.some((c) => c.state === "failed") ? "One could not be made, so the rest was put back" : "Everything was put back";
   return unsure && !made ? "One may have been made. Check it" : `${made} of ${n} ${made === 1 ? "is" : "are"} still in place`;
 }
 

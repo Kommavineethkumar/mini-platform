@@ -1934,7 +1934,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   let goalCompletionChecked = false;
   /** The run's changes that were denied, failed or left unknown and never went through afterwards. */
   const openChangeSteps = (): Step[] => unresolvedSteps(run.steps, (id) => offered.find((a) => a.id === id)?.sideEffect === "none");
-  const openChanges = (): string[] => unresolvedLabels(openChangeSteps());
+  /** The document the model asked for last, while no try at it went as far as saving a note: no step of the run says so. */
+  let unwritten: string | undefined;
+  const openChanges = (): string[] => [...unresolvedLabels(openChangeSteps()), ...(unwritten ? [unwritten] : [])];
   /** What a met criterion may point at: the latest step of the tool the model named that went through in this run. */
   const goalProof = (name: string): GoalProof | string => {
     const id = allTools.byName.get(name)?.id ?? offered.find((a) => a.id === name)?.id;
@@ -2253,7 +2255,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const failed = openChanges();
       if (failed.length) {
         run.unresolved = failed;
-        run.segments.push({ type: "notice", kind: "info", text: unresolvedNotice(failed) });
+        // What came of each change of a list is on the list's own card, so the notice names only the rest.
+        const listed = new Set(run.steps.flatMap((s) => s.together?.changes.flatMap((x) => x.stepId ?? []) ?? []));
+        const rest = listed.size ? [...unresolvedLabels(openChangeSteps().filter((s) => !listed.has(s.id))), ...(unwritten ? [unwritten] : [])] : failed;
+        if (rest.length) run.segments.push({ type: "notice", kind: "info", text: unresolvedNotice(rest) });
       }
     }
     if (run.comparing) settleComparison(run, compared ?? textsFromHistory(conv?.history ?? [], run.prompt, run.comparing));
@@ -3807,6 +3812,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const told = (words: string) => (orders ? wrapUntrusted(doc.id, { web: false, envelope: false, source: "the apps the facts were read from", flagged: orders === "flagged", reasons: [], notice: "" }, words) : words);
     if (doc.id === DOCUMENT_WRITE) {
       const made = await prepareDocument(input, reader, { said, ...(record ? { before: record } : {}), asked: askedByPerson(run, conv!, opts, { sub: isSub, driven: goalDriven }) });
+      unwritten = "error" in made ? `${doc.title} (failed: a fact in it could not be used)` : undefined;
       if ("error" in made) return no(made.error);
       if (signal?.aborted) return no("Stopped by the person.");
       const { result, output } = await call(made.save.action, made.save.input, tu.id), note = (output as { id?: unknown } | undefined)?.id;
