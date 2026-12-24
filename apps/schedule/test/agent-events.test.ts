@@ -102,6 +102,15 @@ describe("listEvents", () => {
     expect(list([], {}, { includePrivate: true }).private).toBeUndefined();
   });
 
+  it("marks each event only the person can see, so nothing hands it on", () => {
+    const at = (day: number) => ({ start: new Date(2024, 1, day, 10).getTime(), end: new Date(2024, 1, day, 11).getTime() });
+    const out = listEvents([
+      { id: "t", value: { title: "Team", kind: "meeting", host: { id: "u", name: "Sam" }, attendees: [], ...at(5) }, private: false, readOnly: true },
+      { id: "p", value: { title: "Mine", kind: "meeting", host: { id: "u", name: "Sam" }, attendees: [], ...at(5) }, private: true, readOnly: true },
+    ], { from: "2024-02-05", to: "2024-02-05" }, new Date(2024, 1, 5, 9).getTime(), { includePrivate: true, incomplete: false });
+    expect(out.events.map((e) => [e.id, e.private])).toEqual([["p", true], ["t", undefined]]);
+  });
+
   it("with chatReadsPrivate off, nothing private is marked private and no private text appears anywhere in the output", () => {
     const out = list([mine("m", { title: "Therapy", notes: "Room 4", link: "https://meet.example.com/t" }), team("t", { title: "Planning" })]);
     expect(out.private).toBeUndefined();

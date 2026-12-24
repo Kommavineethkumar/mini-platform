@@ -1,0 +1,17 @@
+/* Labs: What to do after a command fails (afterFailBar.tsx). It lies over the foot of its pane and under the find bar (3), the pickers
+   (4) and Chat (3); `--after-shift` moves the drawn terminal up behind it where it would cover the prompt. */
+.term .pane-term.has-after { overflow: hidden; }
+.term .pane-term.has-after .xterm { isolation: isolate; transform: translateY(var(--after-shift, 0)); }
+.term .after-box { position: absolute; z-index: 2; /* style-ok: over the terminal, under the find bar (3) */ right: 0; bottom: 0; left: 0; container-type: inline-size; }
+.term .after-line { display: flex; align-items: center; gap: var(--sp-2); box-sizing: border-box; min-height: var(--hit-lg); padding: var(--sp-05) var(--sp-15) var(--sp-05) var(--sp-3); border-top: 1px solid var(--hair); background: var(--sheet); color: var(--ink); font-size: var(--fs-sm); }
+.term .after-line .btn { flex: none; }
+.term .after-said { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; font-variant-numeric: tabular-nums; }
+.term .after-said > svg { flex: none; }
+.term .after-said[data-kind="danger"] { color: var(--danger-ink); }
+.term .after-said[data-kind="ok"] { color: var(--ok-ink); }
+.term .after-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term .after-acts { display: inline-flex; flex: none; align-items: center; gap: var(--sp-05); margin-inline-start: auto; }
+/* A narrow pane: the actions keep their icons (their names are read out and in their tips), then the words go. */
+@container (max-width: 520px) { .term .after-fold { display: none; } }
+@container (max-width: 280px) { .term .after-words { display: none; } }
+@media (forced-colors: active) { .term .after-line { border-top-color: CanvasText; } }
