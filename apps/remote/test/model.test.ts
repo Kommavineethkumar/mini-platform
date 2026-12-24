@@ -9,9 +9,10 @@ import {
   applyFocusInput, categorizeActions, connExplain, disconnectedMessage, friendlyError, isUnreachable, pillState, coerceForm, deviceName, iconDataUrl, initialValues, layoutFor, liveStatus, needsConfirm, normalizePref,
   normalizeSnapshot, pairCodeFrom, resolveTarget, schemaFields, shortcutsWidget, statusLine, stripPairCode, summarize, togglePin,
   PINS_KEY, SUMMARY_KEY, STATUS_MAX_CHARS,
+  controllableApps,
 } from "../src/model";
 import { ICONS } from "@mini/kit";
-import { AGENT, NOTES, TERMINAL, snapshot } from "./fixtures";
+import { AGENT, NOTES, REMOTE, TERMINAL, snapshot } from "./fixtures";
 import { splitScrub } from "../src/ui/TouchBar";
 
 function ctx(store = new Map<string, unknown>()) {
@@ -333,5 +334,12 @@ describe("connection wording", () => {
   it("tells a host that could not be reached from a host that answered, even to refuse", () => {
     for (const e of [new TypeError("Failed to fetch"), new Error("Load failed"), new Error("")]) expect(isUnreachable(e)).toBe(true);
     for (const e of [Object.assign(new Error("That code is not valid."), { status: 400 }), Object.assign(new Error("Too many tries"), { status: 429 }), new Error("That code is not valid.")]) expect(isUnreachable(e)).toBe(false);
+  });
+});
+
+describe("apps to control", () => {
+  it("leaves out Remote and a theme, which has nothing to press", () => {
+    const theme = { ...NOTES, id: "dev.mini.theme-dusk", name: "Dusk", views: [], actions: [], topbarActions: [], widgets: [], settingsSchema: [] };
+    expect(controllableApps(snapshot({ apps: [NOTES, REMOTE, theme] })).map((a) => a.name)).toEqual(["Notes"]);
   });
 });
