@@ -107,7 +107,7 @@ const choose = async (menu: string, label: string) => {
 const label = () => stage().getAttribute("aria-label");
 
 describe("the rows", () => {
-  const acts = Object.fromEntries(["edit", "cut", "copy", "paste", "duplicate", "order", "copyLink", "remove", "zoomToSelection", "frame", "unframe", "reshape", "add", "selectAll", "selectAlike", "fit", "layouts", "commandMenu"].map((k) => [k, vi.fn()])) as unknown as ContextActs;
+  const acts = Object.fromEntries(["edit", "cut", "copy", "paste", "duplicate", "order", "tidyUp", "copyLink", "remove", "zoomToSelection", "frame", "unframe", "reshape", "add", "selectAll", "selectAlike", "fit", "layouts", "commandMenu"].map((k) => [k, vi.fn()])) as unknown as ContextActs;
   const A = "a:1" as ShapeId, F = "a:2" as ShapeId, L = "a:3" as ShapeId;
   const doc: Doc = new Map([[A, rect()], [F, rect({ kind: "frame", fill: "ok", stroke: "ok" })], [L, connector()]] as [ShapeId, Shape][]);
   const names = (m: ContextMenu) => m.groups.flat().map((r) => r.label);
@@ -122,6 +122,8 @@ describe("the rows", () => {
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [F], readOnly: false }, acts))).toEqual(expect.arrayContaining(["Name this frame", "Copy link to this frame"]));
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [L], readOnly: false }, acts))[0]).toBe("Edit label");
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [A, F], readOnly: false }, acts))[0]).toBe("Cut");
+    // Two or more that can be put in rows: that comes first.
+    expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [A, F], readOnly: false, loose: 2 }, acts))[0]).toBe("Tidy up");
     expect(names(boardRows({ count: 2, readOnly: false }, acts)).length).toBeLessThanOrEqual(10);
   });
 

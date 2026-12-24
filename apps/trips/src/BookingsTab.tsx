@@ -3,11 +3,13 @@ import { Button, Disclosure, EmptyPanel, IconButton, MenuItem, Popover, useKeepF
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BookingForm, PasteBooking } from "./BookingForm";
 import { CopyButton, dots, TypeIcon } from "./parts";
-import { TYPE_NAMES } from "./plan";
+import { ToSchedule } from "./dialogs";
+import { bookingEvent, TYPE_NAMES, type TripEvent } from "./plan";
+import { useSchedule } from "./schedule";
 import { attempt, trips, under, type Desk } from "./shared";
 import type { BookingOut, TripOut } from "./worker";
 
-const MENU = 170;
+const MENU = 190;
 
 function BookingCard({ b, desk, onMenu }: { b: BookingOut; desk: Desk; onMenu: (e: MouseEvent) => void }) {
   const line = (text: string | undefined, what: string) => text && <div class="tr-copy"><span class="tr-pick">{text}</span><CopyButton text={text} what={`the ${what} of ${b.title}`} onFail={desk.fail} /></div>;
@@ -29,6 +31,7 @@ export function BookingsTab({ data, desk, show, onShown }: { data: TripOut; desk
   const { trip, bookings } = data;
   const [open, setOpen] = useState<{ kind: "add" | "paste" } | { kind: "edit"; booking: BookingOut } | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; booking: BookingOut } | null>(null);
+  const plans = useSchedule(), [event, setEvent] = useState<TripEvent | null>(null);
   const box = useRef<HTMLDivElement>(null);
   useKeepFocus(box);
   const over = trip.status === "now" ? bookings.filter((b) => b.over) : [], rest = bookings.filter((b) => !over.includes(b));
@@ -58,6 +61,7 @@ export function BookingsTab({ data, desk, show, onShown }: { data: TripOut; desk
     await desk.reload();
     desk.tell(`Deleted: ${b.title}`, r.undo);
   });
+  const timed = plans && menu && !menu.booking.over ? bookingEvent(menu.booking) : null;
   const cards = (some: readonly BookingOut[]) => <ul class="tr-bookings">{some.map((b) => <BookingCard key={b.id} b={b} desk={desk} onMenu={(e) => setMenu({ ...under(e, MENU), booking: b })} />)}</ul>;
   // The menu and the forms stand outside the box: it settles as a whole, and a form that is fading out must not go with it.
   return <>
@@ -77,8 +81,10 @@ export function BookingsTab({ data, desk, show, onShown }: { data: TripOut; desk
     </div>
     {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${menu.booking.title}`} onClose={() => setMenu(null)}>
       <MenuItem icon="edit" onClick={() => { setMenu(null); setOpen({ kind: "edit", booking: menu.booking }); }}>Edit…</MenuItem>
+      {timed && <MenuItem icon="cal" onClick={() => { setMenu(null); setEvent(timed); }}>Add to Schedule…</MenuItem>}
       <MenuItem icon="trash" danger onClick={() => { setMenu(null); void remove(menu.booking); }}>Delete</MenuItem>
     </Popover>}
+    {event && <ToSchedule event={event} onClose={() => setEvent(null)} onAdded={() => { setEvent(null); desk.tell(`Added to Schedule: ${event.title}`); }} />}
     {open?.kind === "add" && <BookingForm trip={trip} onSave={save()} onClose={() => setOpen(null)} />}
     {open?.kind === "paste" && <PasteBooking trip={trip} onSave={save()} onClose={() => setOpen(null)} />}
     {open?.kind === "edit" && <BookingForm trip={trip} booking={open.booking} onSave={save(open.booking.id)} onClose={() => setOpen(null)} />}

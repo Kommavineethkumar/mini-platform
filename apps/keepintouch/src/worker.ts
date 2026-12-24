@@ -2,11 +2,12 @@ import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import {
   addGift, addNote, addTalk, byHello, byName, changeTalk, circlesOf, COMING_DAYS, comingAll, findByName, fold, fromFile, gone, matches, newPerson, notNowUntil, parseIdea, parseNote, parsePast, parseSaid,
-  cardOf, problem, removeEntry, rowOf, summaryText, withFields, wordsOf,
+  cardOf, problem, reminderText, removeEntry, rowOf, summaryText, withFields, wordsOf,
   type Card, type Coming, type Gift, type Incoming, type NewPerson, type Note, type NotNow, type OtherDate, type Person, type PersonFields, type PersonRow, type Talk,
 } from "./core";
-import { dateText, localDay } from "./days";
+import { dateText, localDay, weekday } from "./days";
 import { comingWidget, findScreen, PAGE_ROWS } from "./glances";
+import { APP, remind } from "./remind";
 import { addPeople, changePerson, countDeleted, deletedPeople, deletePeople, full, newId, readCards, readCardsNear, readPages, readPerson, restorePeople, takeBack } from "./store";
 
 /** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
@@ -43,11 +44,11 @@ export type Actions = {
   "keepintouch.deleted.v1": { input: Record<string, never>; output: { people: (Named & { when: string })[] } };
   "keepintouch.people.import.v1": { input: { people: Incoming[] }; output: { added: Named[]; undo: Undo } };
   "keepintouch.people.export.v1": { input: { after?: number }; output: { people: Whole[]; next?: number } };
+  "keepintouch.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "keepintouch.widget.coming.v1": { input: Record<string, never>; output: WidgetData };
   "keepintouch.launcher.find.v1": { input: { query?: string; cursor?: string }; output: LauncherAnswer };
 };
 
-const APP = "dev.mini.keepintouch";
 const SEARCH_MAX = 200;
 const IMPORT_MAX = 200;
 
@@ -219,6 +220,13 @@ export default defineWorker<Actions>({
     const from = Math.max(0, Math.floor(input?.after ?? 0)), cards: Card[] = (await readCards(ctx)).sort(byName), some = cards.slice(from, from + IMPORT_MAX), pages = await readPages(ctx, some.map((c) => c.id));
     const people = some.map(({ id, last: _l, since: _s, later: _w, ...card }): Whole => { const { changes: _c, ...page } = pages.get(id) ?? { notes: [], gifts: [], talks: [], changes: [] }; return { ...card, ...page }; });
     return { people, ...(from + some.length < cards.length ? { next: from + some.length } : {}) };
+  },
+
+  async "keepintouch.remind.v1"(_input, ctx) {
+    return remind(ctx, async (day, hello) => {
+      const cards = await readCards(ctx);
+      return reminderText(comingAll(cards, day, 1), hello && weekday(day) === "Monday" ? cards.filter((c) => rowOf(c, day).hello).length : 0);
+    });
   },
 
   async "keepintouch.widget.coming.v1"(_input, ctx) {

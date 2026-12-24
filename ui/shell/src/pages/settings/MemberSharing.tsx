@@ -45,7 +45,7 @@ export function MemberSharing({ account, org, id, named, toast }: { account: str
   return (
     <>
       <Setting id={id} title={named ? `${title} in ${org.name}` : title}
-        sub="When on, a member can share their own app in their workspace right away. When off, an admin approves it first. Apps already shared stay shared."
+        sub="On, a member's own app reaches the workspace at once. Off, an admin approves it first. Apps already shared stay shared."
         lock={EDITS.has(org.role) ? undefined : { who: org.name }}
         control={<Toggle label={title} on={on} disabled={act.busy} onChange={(v) => void change(v)} />} />
       <ErrorNote error={act.error} />
