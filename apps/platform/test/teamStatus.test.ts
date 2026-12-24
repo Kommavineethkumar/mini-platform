@@ -29,6 +29,18 @@ describe("platform.team.status", () => {
     expect([mine(p), mine(p, "status/w2")]).toEqual([undefined, undefined]);
   });
 
+  it("leaves who covers for them while the end stays the same, here only, and says when that is over", async () => {
+    const until = new Date(2026, 11, 28).getTime(), cover = { id: "u_ben", name: "Ben", note: "The demo is on Friday" };
+    const p = fakePortal({ workspaces: others, status: [["u_asha", { v: 1, text: "Away", at: 1, until, day: "2026-12-28", cover }]] });
+    expect(await set(p, { text: "Skiing", until: "2026-12-28" })).not.toHaveProperty("coverEnded");
+    expect([mine(p), mine(p, "status/w2")]).toEqual([expect.objectContaining({ text: "Skiing", cover }), expect.not.objectContaining({ cover: expect.anything() })]);
+    p.rooms.status.set("status:u_asha", { value: { v: 1, text: "Skiing", at: 1, until, day: "2026-12-28", cover }, seq: 200, by: "u_asha", at: 1 });
+    expect(await set(p, { text: "Back early", until: "2026-12-26" })).toMatchObject({ coverEnded: "Ben" });
+    expect(mine(p)).not.toHaveProperty("cover");
+    p.rooms.status.set("status:u_asha", { value: { v: 1, text: "Skiing", at: 1, until, day: "2026-12-28", cover }, seq: 201, by: "u_asha", at: 1 });
+    expect(await clear(p)).toMatchObject({ cleared: true, coverEnded: "Ben" });
+  });
+
   it("ends at a time with its zone", async () => {
     const p = fakePortal({}), until = new Date(NOW + HOUR).toISOString();
     expect(await set(p, { text: "In a meeting", until })).toMatchObject({ until, workspaces: ["Product"] });

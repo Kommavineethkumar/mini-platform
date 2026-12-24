@@ -7,7 +7,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { type PageLinks, pageLinksCollector, pagesIn, PAGE_LINKS_LIMITS } from "@mini/sdk/page-links";
 import { LINK_MAX_TARGETS, linkParams } from "./links";
 import type { ShapeId } from "./model";
-import { type BoardKind, BOARD_LABEL, listOwnBoards, ownBoardsKey } from "./widgets";
+import { type BoardKind, BOARD_LABEL, ownBoards, ownBoardsKey } from "./widgets";
 
 /** Boards read for one answer, the ones opened last (which a changed one always is), and shapes over all of them. */
 export const LINK_BOARDS = 100;
@@ -79,7 +79,7 @@ export async function boardPageLinks(ctx: WorkerCtx): Promise<PageLinks> {
     found.add({ id: board ?? "canvas", title, kind: "Board", updatedAt: editedAt || at, open: { view: "main", ...(params ? { params } : {}) } }, pages);
   };
   // The list first: when the storage itself cannot be read this says so, instead of an answer with nothing in it.
-  const own = listOwnBoards(await get(ownBoardsKey(ctx.context.workspace)));
+  const own = ownBoards(await get(ownBoardsKey(ctx.context.workspace)), Infinity);
   const shared = sharedBoard(ctx);
   // A copy kept from before this person's access was taken away is not theirs to see.
   if (!shared.removed || (await get(shared.removed)) !== true) await add(shared.prefix, null, BOARD_LABEL[shared.kind]);

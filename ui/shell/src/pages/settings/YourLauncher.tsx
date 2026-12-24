@@ -9,6 +9,7 @@ import { shellAppActions } from "../../state/nativeAppMenu";
 import { changeLauncherSettings, forgetLauncherRow, launcherSettings, resetLauncherSettings, wireLauncherSettings } from "../../state/launcherSettings";
 import { clearFoundWords, foundWords, reloadFoundWords, setFoundWord, type FoundWord } from "../../state/foundWords";
 import { hitOf, keepOpened, openedOn, reloadOpened } from "../../state/openedLately";
+import { nextUpOn, reloadNextUp, showNextUp } from "../../state/nextUp";
 import { readWord, type WordFor, type Words } from "../../frame/palette/ownWords";
 import { pinName } from "../../frame/palette/pins";
 import { thingsAppOf } from "../../frame/picker/appThings";
@@ -63,7 +64,7 @@ export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins:
   const [asking, setAsking] = useState(false);
   const [said, setSaid] = useState("");
   const keep = useRef<HTMLButtonElement>(null);
-  useEffect(() => { wireLauncherSettings(); reloadOpened(); reloadFoundWords(); }, []);
+  useEffect(() => { wireLauncherSettings(); reloadOpened(); reloadNextUp(); reloadFoundWords(); }, []);
   useEffect(() => { if (asking) keep.current?.focus(); }, [asking]);
   const aliases = Object.entries(s.aliases);
   const titles = useLauncherTitles(aliases.length + s.hidden.length > 0);
@@ -108,6 +109,8 @@ export function YourLauncher({ toast, pins }: { toast: PageProps["toast"]; pins:
         <Setting id="launcher-pick-up" title="Pick up again" sub="Before you type, the launcher shows the last few things you opened from it."
           help="Notes, files, pages, chats and tasks, by name. The list stays on this computer and is never sent anywhere. Turning it off empties it."
           control={<Toggle label="Pick up again" on={openedOn.value} onChange={(on) => { keepOpened(on); setSaid(on ? "" : "Off. The list is empty."); }} />} />
+        <Setting id="launcher-next-up" title="Show what is next" sub="Before you type, the launcher shows an event that is about to start, or a reminder you have not answered."
+          control={<Toggle label="Show what is next" on={nextUpOn.value} onChange={(on) => { showNextUp(on); setSaid(""); }} />} />
         {asking ? (
           <div class="set-row" role="group" aria-label="Reset the launcher" data-ask="">
             <div class="tx"><div class="ti">Reset the launcher?</div><div class="su">This removes {summary}. It cannot be undone.</div></div>
