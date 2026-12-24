@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.73.0",
-    "sha256": "a47841c070bc663e0e603c3b52a1e08ae3acef4d76712cfa5aa3e5ed2b1bfdc5",
-    "size": 2477840,
+    "sha256": "1b30637e66d3af74300e6d2864c673a4e46d52ed98d1201cf3a72ce32a55d6b1",
+    "size": 2477861,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -8549,8 +8549,8 @@
   {
     "packageId": "dev.mini.belongings",
     "version": "0.19.0",
-    "sha256": "3e6821eba0563808c52dbb446a985358c649c46ee5beb8125d70f44755ba42d5",
-    "size": 351557,
+    "sha256": "05c08a158c69281707df763f63e91e841cda9a6d202943c2a67159b97bb286af",
+    "size": 351594,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
@@ -11859,8 +11859,8 @@
   {
     "packageId": "dev.mini.bills",
     "version": "0.25.0",
-    "sha256": "326acf338b2facfa97abea7bea57f2d3ddf5c7ac951a5ad2913e71466f44ed99",
-    "size": 369676,
+    "sha256": "c81199410df8e062306f802e0024e8e190a98652ddc1e3e11da7f21233b8ac46",
+    "size": 369718,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
@@ -18958,14 +18958,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.68.0",
+    "version": "1.69.0",
     "sha256": "2296022e084d6f11b2e6a8c396cb403bcaab3461008a334e3b1375a7717d3236",
     "size": 1457952,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.68.0",
+      "version": "1.69.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -21657,7 +21657,7 @@
         {
           "id": "browser.team.pages.v1",
           "title": "See the team's pages",
-          "description": "Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), and the notes the team keeps on whole sites. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.",
+          "description": "Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), what people wrote that they took from it, and the notes the team keeps on whole sites. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.",
           "input": {
             "type": "object",
             "properties": {}
@@ -26200,14 +26200,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.27.0",
+    "version": "0.27.1",
     "sha256": "424faf4b6ee56f30708aa2fe4bbf0cc63fa24e26a7fa623a0f64cc39eb9b0bf7",
     "size": 828022,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.27.0",
+      "version": "0.27.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -54872,14 +54872,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.59.0",
+    "version": "1.60.0",
     "sha256": "ce1d8e33e2524c33fd9841a7c9cc16b4cb7e9b0182d06b287dd2104ae30bb1b7",
     "size": 926887,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.59.0",
+      "version": "1.60.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -59130,7 +59130,7 @@
           "key": "labsTemplates",
           "type": "boolean",
           "title": "Labs: Your own templates",
-          "description": "Choose Make a template… in a note's More menu. Mini marks what changes each time, by comparing it with your other notes laid out the same way, and you press any words to change that. Start a new note from one with today's date filled in, and press Tab to go from blank to blank. Worked out on this device, where your templates stay. Off by default; also in Settings › Labs.",
+          "description": "Choose Make a template… in a note's More menu. Mini marks what changes each time, by comparing it with your other notes laid out the same way, and you press any words to change that. Start a new note from one with today's date filled in, and press Tab to go from blank to blank. In a team's workspace or project you can share one, and everyone there finds it under Your team's; a copy of it can be yours. Worked out on this device, where your templates stay until you share one. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -83278,8 +83278,8 @@
   {
     "packageId": "dev.mini.spending",
     "version": "0.6.0",
-    "sha256": "75de0337b262233fb7741c2a7a80bd68c8b5cfee5acc4d0c0ef00039464a1a56",
-    "size": 306596,
+    "sha256": "bc0f779a30a8c176ae54daaac28657001726589b9cf2d363502bc074af093fd5",
+    "size": 306636,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
@@ -86006,19 +86006,19 @@
   },
   {
     "packageId": "dev.mini.tables",
-    "version": "0.10.0",
-    "sha256": "a48a738823656888d0dc5794b28a55bbf9c0b2dd8e3020bf9b66b27d6c00b6f5",
-    "size": 499159,
+    "version": "0.11.0",
+    "sha256": "10af928526adf04026577759b9a5e6f686a473a4a3369329904f0d8c0badf59f",
+    "size": 587260,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
       "name": "Tables",
-      "version": "0.10.0",
+      "version": "0.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. Every figure is counted from the table, and pressing it shows the rows behind it. Find, sort, keep only some rows, change cells, rows and columns, and save back to the same file. Add columns from another table, or see what is new, gone and changed between two. Start a new table, paste one, or take one from a web page.",
+      "description": "Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. Every figure is counted from the table, and pressing it shows the rows behind it. Find, sort, keep only some rows, change cells, rows and columns, and save back to the same file. Add columns from another table, or see what is new, gone and changed between two. Start a new table, paste one, or take one from a web page. In a team workspace, share a copy that several people edit at once.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
@@ -86906,14 +86906,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.41.0",
+    "version": "1.41.1",
     "sha256": "7d421f2637b4929e3a35fd44b2ef03d4c9a9829996560bdc1bc3f07c1c6185e3",
     "size": 707307,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.41.0",
+      "version": "1.41.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
