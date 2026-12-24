@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChild } from "preact";
-import { Button, EmptyPanel, Icon, Kbd, Spinner } from "@mini/kit";
+import { Button, EmptyPanel, Icon, Kbd, Spinner, formatShortcut } from "@mini/kit";
 import { basename, dirname } from "./paths";
 import { MIN_QUERY, flatten, type ResultTarget, type SearchOptions, type SearchResult } from "./search";
 
@@ -166,7 +166,7 @@ export function FindInFiles({ initial = "", run, held, onLibrary, onQuery, onPic
             );
           })}
         </div>
-        <div class="qo-foot"><Kbd>↑↓</Kbd> move <Kbd>↵</Kbd> open at line <Kbd>esc</Kbd> close</div>
+        <div class="qo-foot"><Kbd>↑↓</Kbd> move <Kbd>{formatShortcut("Enter")}</Kbd> open at line <Kbd>esc</Kbd> close</div>
       </div>
     </>
   );

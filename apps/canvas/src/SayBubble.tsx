@@ -1,5 +1,6 @@
 // Cursor chat (Labs, cursorSay.ts): the bubble you type beside your own pointer, and the ones others on the board are
 // typing beside theirs. Both live in the stage, over the board, and take no pointer: the board stays in reach under them.
+import { isApplePlatform } from "@mini/kit";
 import type { JSX } from "preact";
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { CollabPeer } from "@mini/types";
@@ -119,7 +120,7 @@ export function SayComposer({ handle, canvasRef, hue, send, keep }: SayComposerP
   return (
     <>
       <small ref={cue} id={disclosure} class="say-bubble say-draft-cue" data-peer-hue={hue % 8} style={cueStyle}>Shared as you type</small>
-      <span id={instructions} class="sr-only">Escape hides the bubble but does not take back words already seen. Ctrl+Enter or Command+Enter tries to keep a sticky note.</span>
+      <span id={instructions} class="sr-only">Escape hides the bubble but does not take back words already seen. {isApplePlatform() ? "Ctrl+Enter or Command+Enter" : "Ctrl+Enter"} tries to keep a sticky note.</span>
       <input key="typing" class="say-bubble say-input" data-peer-hue={hue % 8} style={style} aria-label="Say something to the board" aria-describedby={`${disclosure} ${instructions}`} placeholder="Say something…"
         maxLength={SAY_MAX} value={say.text} autoComplete="off" spellcheck={false} ref={(el) => {
           field.current = el;

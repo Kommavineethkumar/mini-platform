@@ -138,7 +138,7 @@ describe("recording", () => {
     press("KeyC", "c", mod);
     expect(rowOf("closeView").textContent).toContain("belongs to Copy, paste and undo");
     press("KeyJ", "j", { altKey: true });
-    expect(rowOf("closeView").textContent).toContain("Copy as call");
+    expect(rowOf("closeView").textContent).toContain(shortcutOs === "mac" ? "Copy as call" : "Alt with a key opens menus");
     press("Escape", "Escape");
     expect(recBox()).toBeNull();
     expect(saveShortcutPrefs).not.toHaveBeenCalled();

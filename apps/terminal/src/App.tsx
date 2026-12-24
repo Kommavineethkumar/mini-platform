@@ -383,6 +383,7 @@ export function App() {
     onHistory: () => openHistory(),
     onCommand: (line, id, atPrompt) => { if (historyFeed.typed(line, id, atPrompt)) saveHistory(); },
     copilotHistory: () => history.list(),
+    sessionShell: (id) => sessionsRef.current.find((x) => x.id === id)?.shell,
     onShortcut: (sc) => shortcut(sc),
     onFocus: (id) => focusPane(id),
     onInput: (data, id) => {

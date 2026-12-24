@@ -1,4 +1,5 @@
 // Search this workspace (SRC-20) and the Agent's skills as rows (SRC-21): the palette's pure helpers.
+import { keyWord } from "@mini/kit";
 import { describe, expect, it } from "vitest";
 import type { PaletteItem } from "../../state/rank";
 import { OWN_GROUP_KEY, type PaletteGroup } from "./bar";
@@ -107,11 +108,11 @@ describe("run a skill by typing its name (skills in the command bar)", () => {
   });
 
   it("says Press Return to run it on a run row only", () => {
-    expect(skillSub(SK[0] as PaneSkill, true)).toBe("Press Return to run it · Sort the inbox");
-    expect(skillSub({ name: "x", description: "", source: "" }, true)).toBe("Press Return to run it");
+    expect(skillSub(SK[0] as PaneSkill, true)).toBe(`Press ${keyWord("Enter")} to run it · Sort the inbox`);
+    expect(skillSub({ name: "x", description: "", source: "" }, true)).toBe(`Press ${keyWord("Enter")} to run it`);
     expect(skillSub(SK[0] as PaneSkill, false)).toBe("Sort the inbox");
     const rows = skillRows(SK, "triage", "p");
-    expect(rows[0]?.sub).toBe("Press Return to run it · Sort the inbox");
+    expect(rows[0]?.sub).toBe(`Press ${keyWord("Enter")} to run it · Sort the inbox`);
     expect(rows[1]?.sub).toBe("Sort it tomorrow");
   });
 });

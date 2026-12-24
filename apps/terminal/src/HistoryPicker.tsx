@@ -1,6 +1,6 @@
 import type { ComponentChild } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Kbd } from "@mini/kit";
+import { Kbd, formatShortcut } from "@mini/kit";
 
 /** The parts of `text` that match any search term, as [start, end) ranges in order, merged where they touch or overlap. */
 export function matchRanges(text: string, query: string): [number, number][] {
@@ -105,7 +105,7 @@ export function HistoryPicker(props: {
           </div>
         ))}
       </div>
-      <div class="histfoot" id="hist-note" title={HISTORY_NOTE}><Kbd>↑↓</Kbd> move <Kbd>↵</Kbd> insert, not run <Kbd>esc</Kbd> close<span class="sr-only"> {HISTORY_NOTE}</span></div>
+      <div class="histfoot" id="hist-note" title={HISTORY_NOTE}><Kbd>↑↓</Kbd> move <Kbd>{formatShortcut("Enter")}</Kbd> insert, not run <Kbd>esc</Kbd> close<span class="sr-only"> {HISTORY_NOTE}</span></div>
     </div>
   );
 }
