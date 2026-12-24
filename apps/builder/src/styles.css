@@ -939,6 +939,8 @@ select.inp { padding-right: var(--sp-2); }
 .bd-versions .is-undone button { border-style: dashed; border-color: var(--faint); --bd-version-pic: 0.45; }
 .bd-versions .is-undone button:hover, .bd-versions .is-undone button:focus-visible { --bd-version-pic: 0.85; }
 .bd-versions iframe { opacity: var(--bd-version-pic, 1); position: absolute; top: 0; left: 0; width: 800%; height: 800%; border: 0; transform: scale(0.125); transform-origin: 0 0; pointer-events: none; }
+/* A picture is the app's own markup without Mini's colours, so its words are the browser's black: it is drawn on white paper in dark too. */
+:is(.bd-versions button, .bd-app-pic) > iframe { color-scheme: light; background: #fff; } /* style-ok: paper under a picture, the same in both themes */
 .bd-versions-gone { display: grid; place-items: center; height: 100%; color: var(--muted); font-size: var(--fs-meta); }
 .bd-versions-n { position: absolute; right: 2px; bottom: 2px; box-sizing: border-box; min-width: 16px; padding: 0 var(--sp-05); border: 1px solid var(--hair2); border-radius: var(--r-pill); background: var(--pop); color: var(--ink); font-size: var(--fs-meta); line-height: 14px; text-align: center; } /* style-ok: a tiny number badge */
 .bd-versions-name { flex: none; margin: 0; min-height: calc(var(--lh) * 1em); color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
