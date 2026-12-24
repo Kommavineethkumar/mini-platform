@@ -323,14 +323,19 @@ fn duration_words(ms: u64) -> String {
 
 // ---------------------------------------------------------------- what the host can see in a request
 
-/// "Mon, Dec 28, 2026 at 14:00, for 30 minutes", when the input is a `start` on this computer's clock and `minutes`.
+/// "Mon, Dec 28, 2026 at 14:00, for 30 minutes", when the input is a `start` on this computer's clock and `minutes`; with an `answer`
+/// instead, the time of the meeting that is answered and what is said to it.
 fn meeting_time(input: &Value) -> Option<String> {
-    let minutes = input["minutes"].as_u64()?;
     let at: jiff::civil::DateTime = input["start"].as_str()?.trim().parse().ok()?;
+    let day = at.strftime("%a, %b %-d, %Y at %H:%M");
+    if let Some(said) = text_of(&input["answer"]) {
+        return Some(format!("{day}\nYour answer: {said}"));
+    }
+    let minutes = input["minutes"].as_u64()?;
     let (h, m) = (minutes / 60, minutes % 60);
     let many = |n: u64, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
     let long = match (h, m) { (0, _) => many(m, "minute"), (_, 0) => many(h, "hour"), _ => format!("{} {}", many(h, "hour"), many(m, "minute")) };
-    Some(format!("{}, for {long}", at.strftime("%a, %b %-d, %Y at %H:%M")))
+    Some(format!("{day}, for {long}"))
 }
 
 fn text_of(v: &Value) -> Option<String> {
@@ -1896,6 +1901,9 @@ mod tests {
         assert_eq!(words(meet.clone()).as_deref(), Some("Mon, Dec 28, 2026 at 14:00, for 1 hour 30 minutes\nBring the list"));
         assert_eq!(card_for(&team, &hand, meet, Some("run_1"), None, &Own::default()).r#where.text, "Platform tools · Ben, Vic");
         assert_eq!(words(json!({ "to": ["Ben"], "title": "T", "start": "2026-12-28T09:05", "minutes": 60, "anyway": true })).as_deref(), Some("Mon, Dec 28, 2026 at 09:05, for 1 hour\nAlso if somebody is busy then"));
+        // An invitation that is answered: which time of it, and what is said.
+        let yes = json!({ "event": "e1", "title": "Launch check", "start": "2026-12-28T14:00", "answer": "Maybe", "note": "10 minutes late" });
+        assert_eq!(words(yes).as_deref(), Some("Mon, Dec 28, 2026 at 14:00\nYour answer: Maybe\n10 minutes late"));
         // However long the old words are, the new ones are in sight.
         assert!(words(json!({ "text": "Short", "was": "x".repeat(900) })).unwrap().ends_with("x”:\nShort"));
         assert_eq!(ids(&c), OD);

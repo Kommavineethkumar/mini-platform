@@ -115,3 +115,13 @@ test("a stylesheet with a file of its own is kept", () => {
   const outputs = { "out/index.css": css("a.css", "b.css"), "out/same.css": css("b.css"), "out/own.css": css("b.css", "c.css"), "out/index.js": css("a.ts") };
   assert.deepEqual(repeatedStyles({ outputs }, "out/index.css"), ["out/same.css"]);
 });
+
+test("a name that only a library of the workspace asks for is in the runtime", async (t) => {
+  const w = workspace(t, { one: { runtime: "small", main: `import { past } from "@mini/past";\nconsole.log(past());` } });
+  w.put("apps/one/package.json", JSON.stringify({ name: "@mini-app/one", mini: { runtime: "small" }, dependencies: { "@mini/past": "workspace:*" } }));
+  w.put("apps/one/node_modules/@mini/past/package.json", JSON.stringify({ name: "@mini/past", type: "module", exports: "./src/index.ts" }));
+  w.put("apps/one/node_modules/@mini/past/src/index.ts", `import { Unused } from "@mini/kit";\nexport const past = () => Unused();`);
+  await buildAppWithEsbuild(w.dir("one"));
+  const files = w.assets("one");
+  assert.ok(files[pick(files, /^small-.*\.js$/)[0]].includes("kit-unused-code"));
+});

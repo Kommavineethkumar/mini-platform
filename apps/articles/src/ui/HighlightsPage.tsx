@@ -39,7 +39,7 @@ export function HighlightsPage({ store, state, current, onOpen, onBack }: { stor
       </div>
       {!all && <div class="end blank"><p class="end-title">No highlights yet</p><p class="end-sub">Choose words in an article and press Highlight. They are kept here, also when the article is gone.</p></div>}
       {all > LONG && <Filter value={query} onChange={setQuery} label="Search highlights" />}
-      <Rows>
+      <Rows keys={found.flatMap((a) => a.items.map((h) => `mark:${h.id}`))}>
         {found.map((a) => (
           <section key={a.id} class="group" aria-labelledby={`marks-${a.id}`}>
             <div class="marks-of">
@@ -53,7 +53,7 @@ export function HighlightsPage({ store, state, current, onOpen, onBack }: { stor
             {/* biome-ignore lint/a11y/noRedundantRoles: a list without bullets loses its role in Safari */}
             <ul role="list">
               {a.items.map((h) => (
-                <li key={h.id} class="row mark-row" data-color={h.color}>
+                <li key={h.id} data-flip-key={`mark:${h.id}`} class="row mark-row" data-color={h.color}>
                   <div class="row-main">
                     <button type="button" class="row-hit" data-row={`mark:${h.id}`} onClick={() => onOpen(a, h)}><span class="mark-text" dir="auto">{h.text}</span></button>
                     {h.note && <p class="mark-said" dir="auto">{h.note}</p>}

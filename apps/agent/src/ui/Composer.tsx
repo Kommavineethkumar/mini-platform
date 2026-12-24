@@ -1,5 +1,6 @@
 import { shownRunStatus } from "./childRequests";
 import { TextCount } from "./TextCount";
+import { PART_WORDS } from "../core/askSet";
 import { isCodingAgent } from "../core/project-folder";
 import { attachmentDisplayName } from "../core/launch";
 import { takeBack } from "../core/cable";
@@ -8,6 +9,7 @@ import { swapOnce } from "../core/seam-box";
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
 import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, useFocusScope, useKeepClear, useListMotion, type EffortLevel, type ModelOption } from "@mini/kit";
+import { listStep } from "@mini/kit/src/keys";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -64,7 +66,7 @@ import { stainFlavourOf } from "./copy";
 import { useCustomsPaste } from "./CustomsPaste";
 import { queuedShown } from "./numbersShown";
 import { TalkButton } from "./voiceCall";
-import { keyOf, whileAny } from "./motion";
+import { keyOf, useWordsLand, whileAny } from "./motion";
 import { type FileHit, pathLike, placeQuery, useFileMentions } from "./yourwork/files";
 import { readPlace } from "./yourwork/place";
 
@@ -106,10 +108,12 @@ function Menu({ children, onClose, opener, label, align = "left", width = 280, b
         }
         onClose();
       }
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const at = document.activeElement;
+      const steps = e.key === "ArrowDown" || e.key === "ArrowUp" || ((e.key === "Home" || e.key === "End") && !(at instanceof HTMLInputElement));
+      if (steps) {
         const items = [...(el?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
-        const i = items.indexOf(document.activeElement as HTMLButtonElement);
-        items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+        const to = listStep(e.key, items.indexOf(at as HTMLButtonElement), items.length, true);
+        if (to !== null) items[to]?.focus();
         e.preventDefault();
       }
     };
@@ -1116,7 +1120,7 @@ function AttachmentChips({ c, s }: { c: Controller; s: UiState }) {
         return src ? (
           <Chip key={keyOf(a)} class="img-chip" lead={<img src={src} alt={a.label} />} title={`${a.label} · image, sent with your next message`} onRemove={() => c.detach(i)}>{shortName(a.label, 32)}</Chip>
         ) : (
-          <Chip key={keyOf(a)} icon={attIcon(a.kind)} title={`${name} · ${a.text.length.toLocaleString()} characters, sent with your next message`} onRemove={() => c.detach(i)}>{name}</Chip>
+          <Chip key={keyOf(a)} icon={attIcon(a.kind)} title={`${name} · ${a.text.length.toLocaleString()} characters, sent with your next message`} onRemove={() => c.detach(i)}>{a.part ? `${shortName(name, 28)} · ${PART_WORDS[a.part]}` : name}</Chip>
         );
       })}
     </>
@@ -1413,6 +1417,8 @@ function DraftWait() {
   return slow ? <div class="ag-slash-unknown ag-draft-wait" role="status">Checking the saved draft…</div> : null;
 }
 
+/** The box that is just being replaced had the keyboard. */
+let keyboardHere = false;
 export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c: Controller; s: UiState; compact?: boolean; placeholder?: string; to?: string; onTasks?: () => void; hero?: ComposerHero }) {
   const [text, setText] = useState("");
   /** What the box holds as of the last render, for a callback that runs later (a chat that could not be brought). */
@@ -1430,6 +1436,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const [tabSlow, setTabSlow] = useState(false);
   const [drag, setDrag] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
+  /** Words a press elsewhere put in the box, counted, and whether it held some already. */
+  const landed = useRef({ n: 0, beside: false });
+  useWordsLand(ta, landed.current.n, landed.current.beside);
   /** Counts every change to the text (typing, a fill, a prefill, a restored draft): a send clears the box only if none
    *  came after it, so the same words typed again while it was going are a new draft, not the message that left. */
   const edits = useRef(0);
@@ -1557,6 +1566,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         // hand-off's words, never replaced by them; a draft that already holds them (a restored message) is not doubled.
         const next = pre.skill ? withSkill(existing, pre.skill) : !existing || existing.includes(pre.text) ? existing || pre.text : `${existing}\n\n${pre.text}`;
         edits.current++;
+        if (next !== existing) landed.current = { n: landed.current.n + 1, beside: !!existing };
         setText(next);
         c.saveDraft(convId, next);
         if (pre.send && next === pre.text) holdPrefill.current?.(edits.current);
@@ -1977,6 +1987,11 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     window.addEventListener("focus", claim);
     return () => window.removeEventListener("focus", claim);
   }, [compact]);
+  // A new chat gets its id with the first message, and the box is drawn anew: the keyboard goes on in it.
+  useLayoutEffect(() => {
+    if (keyboardHere) { keyboardHere = false; ta.current?.focus({ preventScroll: true }); }
+    return () => { if (ta.current && document.activeElement === ta.current) { keyboardHere = true; queueMicrotask(() => { keyboardHere = false; }); } };
+  }, []);
   const wasSlash = useRef(false);
   useEffect(() => {
     // Typing "/" is the cue to refresh the list (an app may have been installed since the view opened).
