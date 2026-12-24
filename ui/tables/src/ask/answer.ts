@@ -188,8 +188,9 @@ function changeOf(sheet: Sheet, measure: Measure, before: Group, after: Group): 
   if (value === 0) return { value: 0, shown: "the same", words: `${after.label} is the same as ${before.label}: ${after.shown}.` };
   // Between 40% and 50% lie ten points, and "10% more" would be 44%.
   const points = column.look.percent, size = showNumber(points ? { ...column, look: { ...column.look, suffix: "" } } : column, Math.abs(value), !adds);
-  const way = column === COUNT ? (value > 0 ? "more" : "fewer") : adds ? (value > 0 ? "more" : "less") : value > 0 ? "higher" : "lower";
+  // Money that went out is written below nought. There "more" would be taken for more spent, when it is the other way round.
+  const sums = adds && before.value >= 0 && after.value >= 0, way = column === COUNT ? (value > 0 ? "more" : "fewer") : sums ? (value > 0 ? "more" : "less") : value > 0 ? "higher" : "lower";
   const shown = /[1-9]/.test(size) ? `${size}${points ? ` ${size === "1" ? "point" : "points"}` : ""} ${way}` : `a little ${way}`;
   const percent = !points && before.value > 0 && after.value >= 0 ? showPart(Math.abs(value) / before.value) : undefined;
-  return { value, shown, ...(percent ? { percent } : {}), words: `${after.label} ${column === COUNT ? "has" : adds ? "comes to" : "is"} ${shown} than ${before.label}${percent ? ` (${percent})` : ""}.` };
+  return { value, shown, ...(percent ? { percent } : {}), words: `${after.label} ${column === COUNT ? "has" : sums ? "comes to" : "is"} ${shown} than ${before.label}${percent ? ` (${percent})` : ""}.` };
 }

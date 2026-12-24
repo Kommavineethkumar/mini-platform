@@ -23,7 +23,7 @@ describe("a column of money without figures", () => {
 
 describe("money in and money out in one column", () => {
   const rows = [["2026-01-03", "Rent", "Housing", "-900.00"], ["2026-01-04", "Lidl", "Groceries", "-40.10"], ["2026-01-28", "Salary", "Income", "2000.00"], ["2026-02-03", "Rent", "Housing", "-900.00"], ["2026-02-09", "Lidl", "Groceries", "-15.50"], ["2026-02-11", "Tesco", "Groceries", "-60.00"]];
-  const sheet = sheetOf([date("Date"), "Description", "Category", number("Amount")], rows);
+  const sheet = sheetOf([date("Date"), "Description", "Category", number("Amount", 2)], rows);
   it("is certain once only money that went out is kept, and the most is what lies lowest", () => {
     expect(read(sheet, "how much did I spend on groceries each month", NOW).sure).toBe(true);
     expect(said(sheet, "how much did I spend on groceries each month")).toBe("Add up Amount for each month of Date, only where Category is Groceries");
@@ -39,6 +39,11 @@ describe("money in and money out in one column", () => {
     expect(said(sheet, "spending by category")).toBe("Add up Amount for each Category, only where Amount is under 0, lowest first");
     expect(read(sheet, "3 biggest expenses", NOW)).toMatchObject({ sure: false, missed: ["expenses"] });
     expect(said(sheet, "3 biggest expenses")).toBe("Show the 3 rows with the lowest Amount among those where Amount is under 0");
+  });
+  it("does not say more of figures below nought, where it would be heard as more spent", () => {
+    const { question } = read(sheet, "total groceries in january vs february", NOW), a = question && answer(sheet, question);
+    expect(a?.groups.map((g) => g.shown)).toEqual(["−40.1", "−75.5"]);
+    expect(a?.change).toMatchObject({ shown: "35.4 lower", words: "Feb 2026 is 35.4 lower than Jan 2026." });
   });
   it("leaves alone what does not speak of spending, and a list of costs with a refund in it", () => {
     expect(read(sheet, "total amount by month", NOW).sure).toBe(true);

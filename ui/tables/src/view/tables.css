@@ -216,7 +216,7 @@
 .tb-bars.picked .tb-bar:not([aria-pressed="true"]) .tb-fill { opacity: .32; }
 .tb-bar[aria-pressed="true"] .tb-fill { opacity: 1; }
 /* Shares: the track is the whole, so a part is seen as one. The share leads and the figure stands beside it. */
-.tb-bars.parts .tb-bar { grid-template-columns: minmax(0, min(38%, var(--tb-label))) minmax(40px, 1fr) minmax(4ch, max-content) minmax(var(--tb-digits), max-content); }
+.tb-bars.parts .tb-bar { grid-template-columns: minmax(0, min(38%, var(--tb-label))) minmax(40px, 1fr) minmax(var(--tb-part), max-content) minmax(var(--tb-digits), max-content); }
 .tb-bars.parts .tb-run { right: 0; border-radius: var(--r-xs); background: var(--fill2); }
 .tb-bar-p { justify-self: end; font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); }
 .tb-bars.parts .tb-bar-v { color: var(--muted); font-size: var(--fs-sm); }

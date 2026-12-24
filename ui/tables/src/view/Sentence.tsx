@@ -120,8 +120,8 @@ export function Sentence({ sheet, question: q, onChange }: SentenceProps) {
   return (
     // biome-ignore lint/a11y/useSemanticElements: a sentence whose words are buttons, not a set of form fields
     <div ref={root} class="tb-say" role="group" aria-label="The question">
-      {/* The wide space stays behind at the end of a line, so what can be added begins at the edge like the words above it. */}
-      {parts.map(draw)}{"\u2002 "}
+      {/* The first space stays with the word before it, so what can be added begins at the edge like the words above it. */}
+      {parts.map(draw)}{"\u00a0 "}
       <span class="tb-adds">
         {!q.by && !q.compare && canGroup && word("by", "For each…")}
         {q.only.length < 8 && word("add", <><Icon name="plus" size={11} />{q.only.length ? "Another" : "Add a condition"}</>)}

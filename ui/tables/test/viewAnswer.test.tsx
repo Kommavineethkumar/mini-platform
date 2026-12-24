@@ -114,7 +114,7 @@ const words = () => root.querySelector(".tb-say")?.textContent;
 
 it("reads as a sentence, and only the words that can change are buttons", () => {
   showSentence({ ...byCategory, only: [{ column: 0, is: "any", values: ["Soup"] }] });
-  expect(words()).toBe("Add up Amount for each Category, only where Item is Soup, highest first\u2002 AnotherShow as…");
+  expect(words()).toBe("Add up Amount for each Category, only where Item is Soup, highest first\u00a0 AnotherShow as…");
   expect([...root.querySelectorAll(".tb-word")].map((b) => b.textContent)).toEqual(["Add up", "Amount", "Category", "Item is Soup", "highest first", "Another", "Show as…"]);
 });
 

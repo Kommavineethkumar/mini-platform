@@ -125,7 +125,7 @@ function Bars({ list, plain, level, view, chosen, onChoose, most, name }: { list
   const keys = (e: KeyboardEvent): void => { const next = stepped(e, root.current, ".tb-bar"); if (next !== null) setStop(next); };
   return (
     // biome-ignore lint/a11y/useSemanticElements: a list of buttons, one for each group, not a set of form fields
-    <div ref={root} class={`tb-bars${plain ? " plain" : ""}${parts && !plain ? " parts" : ""}${at >= 0 ? " picked" : marks ? " marks" : ""}`} role="group" aria-label={name} onKeyDown={keys} style={{ "--tb-label": `${wide}ch`, "--tb-digits": `${digits + 1}ch` }}>
+    <div ref={root} class={`tb-bars${plain ? " plain" : ""}${parts && !plain ? " parts" : ""}${at >= 0 ? " picked" : marks ? " marks" : ""}`} role="group" aria-label={name} onKeyDown={keys} style={{ "--tb-label": `${wide}ch`, "--tb-digits": `${digits + 1}ch`, "--tb-part": `${Math.max(3, ...shown.map((x) => x.g.partShown?.length ?? 0)) + .5}ch` }}>
       {shown.map(({ g, i }, k) => {
         const v = size(g), up = (v ?? 0) >= 0, part = v === null || plain ? 0 : Math.abs(share(v, span) - zero) / ((up ? 1 - zero : zero) || 1);
         const said = `${g.partShown ? `${g.partShown}, ` : ""}${g.shown}`;
