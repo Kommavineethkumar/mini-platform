@@ -9,12 +9,14 @@ import { isDay } from "./days";
 import { TYPE_NAMES } from "./plan";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
-const URL_MAX = 2000, SAID_MAX = 200;
+const URL_MAX = 2000, SAID_MAX = 200, LINES_MAX = 6;
 
 /** How the last look went. "signin": the page asks for one, so what is behind it is not read. "ended": the person ended the watch in the Browser. */
 export type PageState = "waiting" | "ok" | "signin" | "failed" | "ended";
+/** One detail of a page, before and now. Empty: it was not there, or is not any more. */
+export interface Line { was: string; now: string }
 /** What the page said when the person last looked, and what it says now, however often it changed in between. */
-export interface News { was: string; now: string; at: number; times: number }
+export interface News { lines: Line[]; at: number; times: number }
 export interface BookingPage {
   v: 1; booking: string; url: string; since: number;
   state: PageState; checked?: number; news?: News;
@@ -25,7 +27,7 @@ export interface BookingPage {
   /** The day its booking was found gone. It can still come back, and then the page is watched again. */
   gone?: string;
 }
-export interface PageChange { was: string; now: string; at: number }
+export interface PageChange { lines: readonly Line[]; at: number }
 
 // ------------------------------------------------------------------ the address
 
@@ -104,13 +106,22 @@ export const said = (v: unknown): string => {
   return s.length <= SAID_MAX ? s : `${s.slice(0, SAID_MAX - 1).trim()}…`;
 };
 
-/** Takes in what the watch found. Several changes are one piece of news, from what the person knew to what holds now; a page that is back to that is none. */
+/** Goes on from what is known of each detail: "B12 to B14" and then "B14 to C2" is "B12 to C2", and one that is back is no news. */
+function joined(known: readonly Line[], found: readonly Line[]): Line[] {
+  const out = known.map((l) => ({ ...l }));
+  for (const f of found) {
+    const was = said(f.was), now = said(f.now), at = out.find((l) => (was ? l.now === was : !l.now && l.was === now));
+    if (at) at.now = now; else if (was !== now) out.push({ was, now });
+  }
+  return out.filter((l) => l.was !== l.now).slice(0, LINES_MAX);
+}
+/** Takes in what the watch found. Several changes are one piece of news, from what the person knew to what holds now. */
 export function withChanges(p: BookingPage, changes: readonly PageChange[]): BookingPage {
   let next = p;
   for (const c of [...changes].sort((a, b) => a.at - b.at)) {
     if (!Number.isFinite(c.at) || c.at <= (next.heard ?? p.since - 1)) continue;
-    const { news, ...rest } = next, was = news?.was ?? said(c.was), now = said(c.now);
-    next = { ...rest, heard: c.at, ...(was === now ? {} : { news: { was, now, at: c.at, times: (news?.times ?? 0) + 1 } }) };
+    const { news, ...rest } = next, lines = joined(news?.lines ?? [], c.lines);
+    next = { ...rest, heard: c.at, ...(lines.length ? { news: { lines, at: c.at, times: (news?.times ?? 0) + 1 } } : {}) };
   }
   return next;
 }
@@ -125,12 +136,18 @@ function timesIn(s: string): string[] {
     return [`${String(half ? (n % 12) + (half === "p" ? 12 : 0) : n).padStart(2, "0")}:${m[2]}`];
   }))];
 }
-/** A new time for the booking, to fill in its form with: only where the page had the booking's own time and has exactly one other in its place. */
-export function newTimes({ was, now }: Pick<News, "was" | "now">, b: Pick<Booking, "fromTime" | "toTime">): { fromTime?: string; toTime?: string } {
-  const before = timesIn(was), after = timesIn(now), fresh = after.filter((t) => !before.includes(t)), only = fresh[0];
-  if (fresh.length !== 1 || !only || b.fromTime === b.toTime) return {};
-  const left = (t: string | undefined): boolean => !!t && before.includes(t) && !after.includes(t);
-  return left(b.fromTime) === left(b.toTime) ? {} : left(b.fromTime) ? { fromTime: only } : { toTime: only };
+/** A new time for the booking, to fill in its form with: only where a line had the booking's own time and has one other in just that place. */
+export function newTimes({ lines }: Pick<News, "lines">, b: Pick<Booking, "fromTime" | "toTime">): { fromTime?: string; toTime?: string } {
+  const other = (t: string | undefined): string | undefined => {
+    const found = new Set(lines.flatMap(({ was, now }) => {
+      const before = timesIn(was), after = timesIn(now), i = t ? before.indexOf(t) : -1, fresh = after[i];
+      return i >= 0 && before.length === after.length && fresh && fresh !== t ? [fresh] : [];
+    }));
+    return found.size === 1 ? [...found][0] : undefined;
+  };
+  if (b.fromTime === b.toTime) return {};
+  const fromTime = other(b.fromTime), toTime = other(b.toTime);
+  return { ...(fromTime ? { fromTime } : {}), ...(toTime ? { toTime } : {}) };
 }
 
 // ------------------------------------------------------------------ what is stored
@@ -143,10 +160,11 @@ export function readPage(v: unknown): BookingPage | null {
   let url: string;
   try { url = pageUrl(v.url); } catch { return null; }
   const checked = moment(v.checked), heard = moment(v.heard), n = isObj(v.news) ? v.news : null, at = moment(n?.at);
+  const lines = joined([], (Array.isArray(n?.lines) ? n.lines : []).flatMap((l) => (isObj(l) ? [{ was: said(l.was), now: said(l.now) }] : [])));
   const states: readonly unknown[] = ["waiting", "ok", "signin", "failed", "ended"] satisfies PageState[];
   return {
     v: 1, booking: v.booking, url, since: moment(v.since) ?? 0, state: states.includes(v.state) ? (v.state as PageState) : "waiting",
     ...(checked ? { checked } : {}), ...(heard ? { heard } : {}), ...(typeof v.told === "string" && v.told ? { told: v.told } : {}), ...(isDay(v.gone) ? { gone: v.gone } : {}),
-    ...(n && at ? { news: { was: said(n.was), now: said(n.now), at, times: typeof n.times === "number" && n.times > 0 ? Math.floor(n.times) : 1 } } : {}),
+    ...(at && lines.length ? { news: { lines, at, times: typeof n?.times === "number" && n.times > 0 ? Math.floor(n.times) : 1 } } : {}),
   };
 }

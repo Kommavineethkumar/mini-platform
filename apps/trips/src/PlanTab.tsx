@@ -77,7 +77,7 @@ export function PlanTab({ data, desk, pages, onBooking, onDates }: { data: TripO
   const list = (entries: readonly Entry[], dated = false) => entries.length > 0 && (
     // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
     <ul role="list" class="tr-card" onKeyDown={moveRows}>
-      {entries.map((e) => <EntryRow key={`${e.id} ${e.day} ${e.what}`} entry={e} timed={entries !== ideas || ideas.some((i) => i.time)} date={dated && e.day ? dateText(e.day, today) : undefined} news={e.kind === "booking" && (e.day ?? "") >= today ? newsText(pages.of(e.id)) : undefined}
+      {entries.map((e) => <EntryRow key={`${e.id} ${e.day} ${e.what}`} entry={e} timed={entries !== ideas || ideas.some((i) => i.time)} date={dated && e.day ? dateText(e.day, today) : undefined} news={e.kind === "booking" && (e.day ?? "") >= today ? newsText(pages.of(e.id)?.news) : undefined}
         wanted={entries === ideas && trip.shared ? (fixed ? {} : { wants }) : undefined}
         onOpen={e.kind === "booking" ? () => onBooking(e.id) : fixed ? undefined : () => setEditing(e)} onMenu={fixed ? undefined : (ev, picking) => setMenu({ ...under(ev, MENU), id: e.id, days: picking })}
         onShift={fixed ? undefined : (by) => { const to = beside(e, by); if (to) void move(e, to); }} />)}

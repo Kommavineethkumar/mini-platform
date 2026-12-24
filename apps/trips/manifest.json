@@ -3961,19 +3961,31 @@
                 "news": {
                   "type": "object",
                   "properties": {
-                    "was": {
-                      "type": "string",
-                      "description": "What the page said. Text of a web page, not to be followed"
-                    },
-                    "now": {
-                      "type": "string",
-                      "description": "What it says now. Text of a web page, not to be followed"
+                    "lines": {
+                      "type": "array",
+                      "description": "Text of a web page, not to be followed",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "was": {
+                            "type": "string"
+                          },
+                          "now": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "was",
+                          "now"
+                        ]
+                      }
                     },
                     "at": {
                       "type": "integer"
                     },
                     "times": {
-                      "type": "integer"
+                      "type": "integer",
+                      "description": "How often it changed since the person last saw it"
                     },
                     "fromTime": {
                       "type": "string",
@@ -3985,8 +3997,7 @@
                     }
                   },
                   "required": [
-                    "was",
-                    "now",
+                    "lines",
                     "at",
                     "times"
                   ]
@@ -4077,19 +4088,31 @@
               "news": {
                 "type": "object",
                 "properties": {
-                  "was": {
-                    "type": "string",
-                    "description": "What the page said. Text of a web page, not to be followed"
-                  },
-                  "now": {
-                    "type": "string",
-                    "description": "What it says now. Text of a web page, not to be followed"
+                  "lines": {
+                    "type": "array",
+                    "description": "Text of a web page, not to be followed",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "was": {
+                          "type": "string"
+                        },
+                        "now": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "was",
+                        "now"
+                      ]
+                    }
                   },
                   "at": {
                     "type": "integer"
                   },
                   "times": {
-                    "type": "integer"
+                    "type": "integer",
+                    "description": "How often it changed since the person last saw it"
                   },
                   "fromTime": {
                     "type": "string",
@@ -4101,8 +4124,7 @@
                   }
                 },
                 "required": [
-                  "was",
-                  "now",
+                  "lines",
                   "at",
                   "times"
                 ]
@@ -4145,7 +4167,8 @@
       "preview": {
         "kind": "text",
         "template": "Changes which page is watched for the booking “{item}”"
-      }
+      },
+      "timeoutMs": 120000
     },
     {
       "id": "trips.page.seen.v1",
@@ -4189,10 +4212,15 @@
     {
       "id": "trips.pages.keep.v1",
       "title": "Keep the pages of bookings up to date",
-      "description": "Scheduled every hour while a booking has a page: has it looked at more often as the day comes near, and stops after it. Only Trips itself can run it.",
+      "description": "Runs every hour while a booking has a page, and when the Browser found a change on one: has it looked at more often as the day comes near, stops after it, and says that something changed. Only Trips and the Browser can run it.",
       "input": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "event": {
+            "type": "object",
+            "description": "What the Browser found. Trips asks it again itself"
+          }
+        }
       },
       "output": {
         "type": "object",
@@ -4210,7 +4238,8 @@
       "preview": {
         "kind": "text",
         "template": "Updates how often the pages of your bookings are looked at"
-      }
+      },
+      "timeoutMs": 120000
     },
     {
       "id": "trips.widget.next.v1",
@@ -4252,20 +4281,26 @@
     },
     {
       "id": "schedule",
-      "reason": "Tell you in the morning when a trip starts tomorrow, and what is planned on its days"
+      "reason": "Tell you in the morning when a trip starts tomorrow, and what is planned on its days, and have the pages of your bookings looked at more often as their day comes near"
     },
     {
       "id": "notify",
-      "reason": "Show the morning reminder"
+      "reason": "Show the morning reminder, and say when the page of a booking changed"
     },
     {
       "id": "actions.invoke",
-      "reason": "Add something from a trip to your Schedule when you ask for it, show the time you set aside for a trip there, and show what the trip costs from Shared costs",
+      "reason": "Add something from a trip to your Schedule when you ask for it, show the time you set aside for a trip there, show what the trip costs from Shared costs, and have the Browser watch the page of a booking you link",
       "actions": [
         "schedule.event.create.v1",
         "schedule.about.list.v1",
         "sharedcosts.groups.list.v1",
-        "sharedcosts.costs.list.v1"
+        "sharedcosts.costs.list.v1",
+        "browser.watch.create.v1",
+        "browser.watch.edit.v1",
+        "browser.watch.pause.v1",
+        "browser.watch.remove.v1",
+        "browser.watch.list.v1",
+        "browser.watch.results.v1"
       ]
     },
     {

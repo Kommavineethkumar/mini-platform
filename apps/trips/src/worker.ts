@@ -16,7 +16,7 @@ import { tripDates } from "./forSchedule";
 import { keptTrips } from "./kept";
 import { nextTrip, type NextOut } from "./nextTrip";
 import { EXTRAS, groupsOf, missing, NIGHTS_MAX, progressOf, suggest, usualGroup, type Answers, type Packable, type PackGroup, type Progress } from "./packs";
-import { keepPages, linkPage, newsSeen, onlyItself, onlyPerson, pagesFor, type PageOut } from "./pageStore";
+import { linkPage, newsSeen, onlyItself, onlyPerson, type PageOut, pagesFor, tellOfPages } from "./pageStore";
 import { peopleOf, type Someone } from "./people";
 import { byStart, isOver, layOut, nextEntries, reminderText, whenText, type Entry, type Layout } from "./plan";
 import { remind } from "./remind";
@@ -81,7 +81,7 @@ export type Actions = FileActions & {
   "trips.pages.list.v1": { input: { trip: string }; output: { /** Whether this Mini can watch a page. */ can: boolean; pages: PageOut[] } };
   "trips.page.set.v1": { input: { trip: string; item: string; url: string }; output: { page?: PageOut; undo: Undo } };
   "trips.page.seen.v1": { input: { trip: string; item: string }; output: { seen: boolean } };
-  "trips.pages.keep.v1": { input: Record<string, never>; output: { pages: number } };
+  "trips.pages.keep.v1": { input: { event?: unknown }; output: { pages: number } };
   "trips.widget.next.v1": { input: Record<string, never>; output: WidgetData };
   "trips.launcher.open.v1": { input: { query?: string }; output: LauncherAnswer };
 };
@@ -436,12 +436,12 @@ export default defineWorker<Actions>({
   // The pages of bookings are the person's own, on this computer: pageStore.ts.
   async "trips.pages.list.v1"(input, ctx) {
     onlyPerson(ctx);
-    const { id } = await named(ctx, input?.trip), watcher = watcherOf(ctx);
+    const { id } = await named(ctx, input?.trip), watcher = await watcherOf(ctx);
     return { can: !!watcher, pages: await pagesFor(ctx, watcher, (await readOne(ctx, id)).bookings) };
   },
   async "trips.page.set.v1"(input, ctx) {
     onlyPerson(ctx);
-    const { id } = await named(ctx, input?.trip), b = pick((await readOne(ctx, id)).bookings, input.item, "booking", (x) => x.title), { page, was } = await linkPage(ctx, watcherOf(ctx), b, input.url);
+    const { id } = await named(ctx, input?.trip), b = pick((await readOne(ctx, id)).bookings, input.item, "booking", (x) => x.title), { page, was } = await linkPage(ctx, await watcherOf(ctx), b, input.url);
     return { ...(page ? { page } : {}), undo: { action: "trips.page.set.v1", input: { trip: id, item: b.id, url: was }, title: was ? "Watch the page again" : "Stop watching the page" } };
   },
   async "trips.page.seen.v1"(input, ctx) {
@@ -452,7 +452,7 @@ export default defineWorker<Actions>({
   },
   async "trips.pages.keep.v1"(_input, ctx) {
     onlyItself(ctx);
-    return { pages: (await keepPages(ctx, watcherOf(ctx))).pages.length };
+    return { pages: await tellOfPages(ctx, await watcherOf(ctx)) };
   },
 
   async "trips.widget.next.v1"(_input, ctx) {

@@ -64,12 +64,12 @@ describe("how often a page is looked at", () => {
 });
 
 describe("what a page says", () => {
-  const gate = (n: number, was: string, now: string) => ({ at: n, was, now });
+  const gate = (n: number, was: string, now: string) => ({ at: n, lines: [{ was, now }] });
   it("makes one piece of news of several changes on a day", () => {
     const p = withChanges(page, [gate(3000, "Gate B14", "Gate C2"), gate(2000, "Gate B12", "Gate B14")]);
-    expect(p.news).toEqual({ was: "Gate B12", now: "Gate C2", at: 3000, times: 2 });
+    expect(p.news).toEqual({ lines: [{ was: "Gate B12", now: "Gate C2" }], at: 3000, times: 2 });
     expect(withChanges(p, [gate(2000, "Gate B12", "Gate B14"), gate(3000, "Gate B14", "Gate C2")])).toEqual(p);
-    expect(withChanges(p, [gate(4000, "Gate C2", "Gate C9")]).news).toMatchObject({ was: "Gate B12", now: "Gate C9", times: 3 });
+    expect(withChanges(p, [gate(4000, "Gate C2", "Gate C9")]).news).toMatchObject({ lines: [{ was: "Gate B12", now: "Gate C9" }], times: 3 });
   });
   it("has no news when the page is back to what the person knew", () => {
     const p = withChanges(page, [gate(2000, "On time", "Delayed"), gate(3000, "Delayed", "On time")]);
@@ -79,8 +79,13 @@ describe("what a page says", () => {
   it("starts again from what was seen, and leaves out what came before the page was linked", () => {
     const seen = withoutNews(withChanges(page, [gate(2000, "B12", "B14")]));
     expect(withChanges(seen, [gate(2000, "B12", "B14")]).news).toBeUndefined();
-    expect(withChanges(seen, [gate(3000, "B14", "C2")]).news).toMatchObject({ was: "B14", now: "C2", times: 1 });
+    expect(withChanges(seen, [gate(3000, "B14", "C2")]).news).toMatchObject({ lines: [{ was: "B14", now: "C2" }], times: 1 });
     expect(withChanges(page, [gate(500, "a", "b")]).news).toBeUndefined();
+  });
+  it("keeps each detail apart, and drops only the one that is back", () => {
+    const p = withChanges(page, [{ at: 2000, lines: [{ was: "Gate B12", now: "Gate C2" }, { was: "Departs 10:15", now: "Departs 11:05" }] }, { at: 3000, lines: [{ was: "Gate C2", now: "Gate B12" }, { was: "", now: "Delayed" }] }]);
+    expect(p.news?.lines).toEqual([{ was: "Departs 10:15", now: "Departs 11:05" }, { was: "", now: "Delayed" }]);
+    expect(withChanges(p, [{ at: 4000, lines: [{ was: "Delayed", now: "" }] }]).news?.lines).toHaveLength(1);
   });
   it("is one short line without hidden characters", () => {
     expect(said(" Gate\u202e\n B12\u200b ")).toBe("Gate B12");
@@ -88,10 +93,11 @@ describe("what a page says", () => {
     expect(said({ html: "<b>" })).toBe("");
   });
   it("suggests a time only when it plainly stands in place of the booking's", () => {
-    const to = (was: string, now: string) => newTimes({ was, now }, flight);
+    const to = (was: string, now: string) => newTimes({ lines: [{ was, now }] }, flight);
     expect(to("Departs 10:15", "Departs 11:05")).toEqual({ fromTime: "11:05" });
     expect(to("Departs 10:15 AM, arrives 12:40 PM", "Departs 10:15 AM, arrives 1:20 PM")).toEqual({ toTime: "13:20" });
-    expect(to("Departs 10:15, arrives 12:40", "Departs 11:05, arrives 13:30")).toEqual({});
+    expect(to("Departs 10:15, arrives 12:40", "Departs 11:05, arrives 13:30")).toEqual({ fromTime: "11:05", toTime: "13:30" });
+    expect(newTimes({ lines: [{ was: "Departs 10:15", now: "Departs 11:05" }, { was: "Gate opens 10:15", now: "Gate opens 10:20" }] }, flight)).toEqual({});
     expect(to("Gate B12", "Gate B12 closes 09:55")).toEqual({});
     expect(to("Departs 10:15", "Departs 10:15, boarding 09:40")).toEqual({});
     expect(to("Departs 10:15", "Cancelled")).toEqual({});
@@ -101,7 +107,7 @@ describe("what a page says", () => {
 
 describe("a stored page", () => {
   it("reads back the same, and leaves out what makes no sense", () => {
-    const p = withChanges({ ...page, checked: 5000 }, [{ at: 2000, was: "a", now: "b" }]);
+    const p = withChanges({ ...page, checked: 5000 }, [{ at: 2000, lines: [{ was: "a", now: "b" }] }]);
     expect(readPage(JSON.parse(JSON.stringify(p)))).toEqual(p);
     expect(readPage({ ...p, state: "odd", news: { at: "x" }, gone: "soon", checked: -1 })).toEqual({ ...page, state: "waiting", heard: 2000 });
     for (const no of [null, "x", {}, { ...p, url: "javascript:1" }, { ...p, booking: "" }]) expect(readPage(no)).toBeNull();

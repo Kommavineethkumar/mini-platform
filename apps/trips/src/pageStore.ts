@@ -9,7 +9,7 @@ import { isOver } from "./plan";
 import { allTrips, getMany, readIn, rewrite } from "./store";
 
 const PAGE = "page:";
-const APP = "dev.mini.trips", ACTION = "trips.pages.keep.v1", ENTRY = "pages";
+const APP = "dev.mini.trips", BROWSER = "dev.mini.browser", ACTION = "trips.pages.keep.v1", ENTRY = "pages";
 /** How long the page of a deleted booking waits for it to come back: as long as a deleted trip does. */
 const GONE_DAYS = 30;
 const PAGES_MAX = 50;
@@ -28,8 +28,9 @@ export interface PageOut {
 export function onlyPerson(ctx: WorkerCtx): void {
   if (ctx.actor.kind !== "user" || ctx.task) throw problem("Only you can link a booking to its page, in Trips itself.", "forbidden");
 }
+/** The schedule runs it as Trips, and the Browser runs it when it found something on a page that Trips asked about. */
 export function onlyItself(ctx: WorkerCtx): void {
-  if (ctx.actor.kind !== "app" || ctx.actor.appId !== APP) throw problem("Only Trips itself does this.", "forbidden");
+  if (ctx.task || ctx.actor.kind !== "app" || (ctx.actor.appId !== APP && ctx.actor.appId !== BROWSER)) throw problem("Only Trips itself does this.", "forbidden");
 }
 
 async function readPages(ctx: WorkerCtx): Promise<BookingPage[]> {
@@ -68,24 +69,25 @@ function seen(p: BookingPage, look: Look | undefined): BookingPage {
 
 /**
  * Puts right what the Browser watches, and takes in what it found. A page whose booking is over is let go; one whose booking or trip
- * was deleted too, and it is watched again when that comes back.
+ * was deleted too, and it is watched again when that comes back. `fresh`: the booking whose page the person links just now.
  */
-export async function keepPages(ctx: WorkerCtx, watcher: Watcher | null, now = Date.now()): Promise<{ pages: BookingPage[]; bookings: Map<string, Booking>; /** What the Browser did not take, by booking. It is asked again the next time. */ refused: Map<string, unknown> }> {
+export async function keepPages(ctx: WorkerCtx, watcher: Watcher | null, now = Date.now(), fresh?: string): Promise<{ pages: BookingPage[]; /** The bookings still ahead whose page said something new. */ news: string[]; bookings: Map<string, Booking>; /** What the Browser did not take, by booking. It is asked again the next time. */ refused: Map<string, unknown> }> {
   const all = await readPages(ctx), bookings = all.length ? await bookingsOf(ctx) : new Map<string, Booking>(), today = localDay(now);
-  const looks = watcher && all.some((p) => p.told) ? await watcher.read(all.filter((p) => p.told).map((p) => p.booking)) : null;
-  const pages: BookingPage[] = [], refused = new Map<string, unknown>();
+  const looks = watcher && all.some((p) => p.told) ? await watcher.read(new Map(all.filter((p) => p.told).map((p) => [p.booking, p.heard ?? p.since]))) : null;
+  const pages: BookingPage[] = [], news: string[] = [], refused = new Map<string, unknown>();
   let on = false;
   for (const was of all) {
     const id = was.booking, b = bookings.get(id), pace = b ? paceOf(b, now) : null;
     if (!b && was.gone && daysBetween(was.gone, today) > GONE_DAYS) { await erase(ctx, id); continue; }
     let p: BookingPage | null = looks && was.told ? await edit(ctx, id, (x) => (x.told ? seen(x, looks.get(id)) : x)) : was;
+    if (b && pace && p?.news && p.news.at !== was.news?.at) news.push(id);
     const wanted = b && pace && p?.state !== "ended" ? { key: id, name: pageName(b), every: pace.every, until: pace.stop } : null;
     if (p && watcher) {
       const told = wanted ? JSON.stringify([p.url, wanted.name, wanted.every, wanted.until]) : undefined;
       if (told !== p.told) {
         const { url } = p;
         try {
-          if (wanted) await watcher.set({ ...wanted, url }); else await watcher.drop(id);
+          if (wanted) await watcher.set({ ...wanted, url }, id === fresh); else await watcher.drop(id);
           p = await edit(ctx, id, ({ told: _told, ...x }) => (x.url === url && told ? { ...x, told } : x));
           // The person took the page off while the Browser was being told of it.
           if (!p && wanted) await watcher.drop(id);
@@ -97,7 +99,19 @@ export async function keepPages(ctx: WorkerCtx, watcher: Watcher | null, now = D
     if (p) pages.push(p);
   }
   await keepEntry(ctx, on && !!watcher);
-  return { pages, bookings, refused };
+  return { pages, news, bookings, refused };
+}
+
+/**
+ * In the background: the same, and one notice for what is new. It can be seen by others, so like the morning reminder it says neither
+ * which trip or booking, nor a word of the page.
+ */
+export async function tellOfPages(ctx: WorkerCtx, watcher: Watcher | null): Promise<number> {
+  const { pages, news } = await keepPages(ctx, watcher), [first] = news;
+  if (first === undefined) return pages.length;
+  const trips = await allTrips(ctx), inside = await readIn(ctx, trips.map((t) => t.id)), trip = trips.find((t) => inside.get(t.id)?.bookings.some((b) => b.id === first));
+  await ctx.cap("notify", "toast", { text: news.length === 1 ? "The page of a booking changed" : `The pages of ${news.length} bookings changed`, action: "Open", view: { viewId: "main", ...(trip ? { params: { trip: trip.id, tab: "bookings" } } : {}) }, deliver: true });
+  return pages.length;
 }
 
 function outOf(p: BookingPage, b: Booking, now: number): PageOut {
@@ -132,7 +146,7 @@ export async function linkPage(ctx: WorkerCtx, watcher: Watcher | null, b: Booki
     if (old?.told) await watcher.drop(b.id);
     await rewrite(ctx, [key], () => ({ [key]: { v: 1, booking: b.id, url, since: now, state: "waiting" } satisfies BookingPage }));
   }
-  const { pages, refused } = await keepPages(ctx, watcher, now);
+  const { pages, refused } = await keepPages(ctx, watcher, now, b.id);
   if (refused.has(b.id)) { if (!old) await erase(ctx, b.id); throw refused.get(b.id); }
   const page = pages.filter((p) => p.booking === b.id).map((p) => outOf(p, b, now))[0];
   return { ...(page ? { page } : {}), was };

@@ -28,7 +28,7 @@ vi.mock("@mini/sdk", async (orig) => {
     },
   };
 });
-vi.mock("../src/browserWatch", () => ({ watcherOf: () => (web.here ? web.watcher : null) }));
+vi.mock("../src/browserWatch", () => ({ watcherOf: async () => (web.here ? web.watcher : null) }));
 import { App } from "../src/App";
 
 const URL = "https://flights.example.com/AZ1234";
@@ -52,7 +52,7 @@ const run = <T,>(action: string, input: object) => { host.clock.advance(1); retu
 const booking = async () => (await run<{ bookings: { fromTime?: string }[] }>("get", { trip, bookings: true })).bookings[0];
 async function open(tab: string): Promise<void> { shell.params = { trip, tab }; await act(async () => { render(<App />, root); }); await settle(); }
 async function link(url = URL): Promise<void> { await press("More for Flight to Pisa"); await press("Watch its page…"); await type("Address of the page", url); await press("Watch page"); }
-const change = (was: string, now: string): void => { host.clock.advance(60_000); web.looked(item, { checked: host.clock.now(), changes: [{ was, now, at: host.clock.now() }] }); };
+const change = (was: string, now: string): void => { host.clock.advance(60_000); web.looked(item, { checked: host.clock.now(), changes: [{ lines: [{ was, now }], at: host.clock.now() }] }); };
 
 beforeEach(async () => {
   web = fakeWatcher(); shell.did = []; shell.sent = []; shell.collab = undefined;
@@ -97,7 +97,7 @@ describe("the page of a booking", () => {
     await open("plan");
     expect(text()).toContain("Its page now says “Departs 11:05”");
     await press("Bookings");
-    expect(text()).toContain("“Departs 11:05”Before: “Departs 10:15”");
+    expect(text()).toContain("“Departs 11:05” before: “Departs 10:15”");
     expect(text()).toContain("changed 2 times");
     expect((await booking())?.fromTime).toBe("10:15");
     await press("Change the time to 11:05…");
@@ -106,7 +106,7 @@ describe("the page of a booking", () => {
     expect((await booking())?.fromTime).toBe("10:15");
     await press("Save changes");
     expect((await booking())?.fromTime).toBe("11:05");
-    expect(text()).not.toContain("Before: “");
+    expect(text()).not.toContain("before: “");
   });
   it("puts the news away when it was seen, with the booking as it was", async () => {
     await run("page.set", { trip, item, url: URL });

@@ -44,9 +44,11 @@ export function usePages(data: TripOut, desk: Desk): Pages {
 }
 
 export const openPage = (url: string): void => { void mini.intents.send({ intent: "open.url", data: { url } }); };
-const quoted = (s: string): string => (s ? `“${s}”` : "nothing");
-/** For the booking's line on the plan. */
-export const newsText = (p: PageOut | undefined): string => (p?.news ? `Its page now says ${quoted(p.news.now)}` : "");
+/** "Its page now says “Gate C2” and 1 more", for the booking's line on the plan and over its form. */
+export function newsText(news: PageOut["news"]): string {
+  const [first, ...more] = news?.lines ?? [];
+  return first ? `Its page ${first.now ? `now says “${first.now}”` : `no longer says “${first.was}”`}${more.length ? ` and ${more.length} more` : ""}` : "";
+}
 
 /** How the watch is doing, in one line. */
 function stateText(p: PageOut, now: number): string {
@@ -62,8 +64,7 @@ export function PageLine({ b, page: p, shared, desk, pages, onEdit }: { b: Booki
     <section class="tr-found tr-page" aria-label={`What changed on the page of ${b.title}`}>
       <Icon name="bell" size={16} />
       <div>
-        <p class="tr-page-now">{quoted(news.now)}</p>
-        <p>{`Before: ${quoted(news.was)}`}</p>
+        {news.lines.map((l) => <p key={`${l.was} ${l.now}`}>{l.now ? <strong>{`“${l.now}”`}</strong> : <strong>No longer there</strong>}{l.was && <span class="muted">{` before: “${l.was}”`}</span>}</p>)}
         <p class="muted tr-small">{dots(`From ${p.site}`, news.times > 1 && `changed ${news.times} times`, sinceText(news.at, now), shared && "only you see this")}</p>
         <div class="tr-page-do">
           {onEdit && <Button size="sm" haspopup="dialog" onClick={onEdit}>{time ? `Change the time to ${time}…` : "Change the booking…"}</Button>}

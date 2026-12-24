@@ -9,7 +9,7 @@ import { misfit, type Schema } from "./schema";
 import { fakeSchedule } from "./schedule";
 import { fakeWatcher } from "./watcher";
 
-vi.mock("../src/browserWatch", () => ({ watcherOf: () => (web.here ? web.watcher : null) }));
+vi.mock("../src/browserWatch", () => ({ watcherOf: async () => (web.here ? web.watcher : null) }));
 
 const SELF: TestCaller = { actor: { kind: "app", appId: "dev.mini.trips" } }, URL = "https://flights.example.com/AZ1234", HOUR = 3_600_000;
 let host: ReturnType<typeof createTestHost>, restore: () => void, plan: ReturnType<typeof fakeSchedule>, web: ReturnType<typeof fakeWatcher>, trip: string, item: string;
@@ -23,7 +23,7 @@ const undo = (u: Undo) => host.run(worker, u.action, u.input);
 const link = (url = URL) => run("trips.page.set.v1", { trip, item, url });
 const page = async () => (await run("trips.pages.list.v1", { trip })).pages[0];
 const keep = () => run("trips.pages.keep.v1", {}, SELF);
-const change = (was: string, now: string) => web.looked(item, { checked: host.clock.now(), changes: [{ was, now, at: host.clock.now() }] });
+const change = (was: string, now: string) => web.looked(item, { checked: host.clock.now(), changes: [{ lines: [{ was, now }], at: host.clock.now() }] });
 
 beforeEach(async () => {
   plan = fakeSchedule(); web = fakeWatcher();
@@ -60,12 +60,12 @@ describe("a booking linked to its page", () => {
     await link();
     const before = await run("trips.get.v1", { trip, bookings: true });
     host.clock.advance(HOUR); change("Departs 10:15", "Departs 10:40"); host.clock.advance(HOUR); change("Departs 10:40", "Departs 11:05");
-    expect((await page())?.news).toMatchObject({ was: "Departs 10:15", now: "Departs 11:05", times: 2, fromTime: "11:05" });
+    expect((await page())?.news).toMatchObject({ lines: [{ was: "Departs 10:15", now: "Departs 11:05" }], times: 2, fromTime: "11:05" });
     expect(await run("trips.get.v1", { trip, bookings: true })).toEqual(before);
     await run("trips.page.seen.v1", { trip, item });
     expect((await page())?.news).toBeUndefined();
     host.clock.advance(HOUR); change("Departs 11:05", "Gate B12");
-    expect((await page())?.news).toMatchObject({ was: "Departs 11:05", now: "Gate B12", times: 1 });
+    expect((await page())?.news).toMatchObject({ lines: [{ was: "Departs 11:05", now: "Gate B12" }], times: 1 });
   });
   it("follows the booking to a new day, and is let go with the booking and with the trip until they come back", async () => {
     await link();

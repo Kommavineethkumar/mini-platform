@@ -8,6 +8,7 @@ import { readBooking, typeOf, type Suggestion } from "./paste";
 import { momentsOf, TYPE_NAMES } from "./plan";
 import type { TripRow } from "./core";
 import type { Someone } from "./people";
+import { newsText } from "./PagePart";
 import type { PageOut } from "./pageStore";
 import type { BookingOut } from "./worker";
 
@@ -66,7 +67,7 @@ export function BookingForm({ booking, found, trip, people = [], claim = false, 
         {news && <div class="tr-found">
           <Icon name="info" size={16} />
           <div>
-            <p>{`Its page now says “${news.now}”, and said “${news.was}” before.`}</p>
+            <p>{`${newsText(news)}.`}</p>
             <p>{filled ? "The new time is filled in. Check it before you save." : "Change what is different, then save."}</p>
           </div>
         </div>}

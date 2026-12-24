@@ -5,6 +5,8 @@ export function fakeWatcher() {
   const watches = new Map<string, Watch>(), looks = new Map<string, Look>(), dropped: string[] = [];
   let sets = 0;
   const fake = {
+    /** The watches that were looked at right away. */
+    first: [] as string[],
     watches, dropped, get sets() { return sets; },
     /** Not there, in a Mini without one. */
     here: true,
@@ -15,9 +17,9 @@ export function fakeWatcher() {
     /** The person ended a watch in the Browser. */
     end(key: string): void { watches.delete(key); looks.delete(key); },
     watcher: {
-      set: async (w) => { if (fake.refuses) throw fake.refuses; sets++; watches.set(w.key, w); if (!looks.has(w.key)) looks.set(w.key, { state: "waiting", changes: [] }); },
+      set: async (w, now) => { if (fake.refuses) throw fake.refuses; sets++; if (now) fake.first.push(w.key); watches.set(w.key, w); if (!looks.has(w.key)) looks.set(w.key, { state: "waiting", changes: [] }); },
       drop: async (key) => { dropped.push(key); fake.end(key); },
-      read: async (keys) => new Map([...looks].filter(([k]) => keys.includes(k))),
+      read: async (since) => new Map([...looks].flatMap(([k, l]) => { const after = since.get(k); return after === undefined ? [] : [[k, { ...l, changes: l.changes.filter((c) => c.at > after) }] as const]; })),
     } satisfies Watcher as Watcher,
   };
   return fake;
