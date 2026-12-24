@@ -13,7 +13,7 @@ import { MiniApiError } from "@mini/sdk";
 import { quoteTries } from "./core/openQuote";
 import { restoreSpotScript, samePlace } from "./core/place";
 import { isWebUrl } from "./core/url";
-import { quietToast } from "./live";
+import { sayOverPage } from "./pageNotice";
 import { evalIn, iframeSrc, pages, visible } from "./pages";
 import { readerLeave } from "./readerLeave";
 import { activeTab, tabs } from "./state";
@@ -108,6 +108,6 @@ export const showPassage: (tabId: string, quote: string, quiet?: boolean) => Pro
   look,
   run: (tabId, script) => evalIn(tabId, script),
   leaveReader: (tabId) => { readerLeave.value = { tabId }; },
-  toast: (text) => { quietToast(text); },
+  toast: (text) => { sayOverPage(text); },
   wait: (ms) => new Promise((r) => setTimeout(r, ms)),
 });
