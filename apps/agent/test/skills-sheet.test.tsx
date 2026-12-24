@@ -8,7 +8,7 @@ import { AgentSession } from "../src/core/session";
 import type { SkillInfo } from "../src/core/types";
 import { Controller } from "../src/ui/controller";
 import { Composer } from "../src/ui/parts";
-import { SkillsSheet } from "../src/ui/SkillsSheet";
+import { SkillsSheet, skillWords } from "../src/ui/SkillsSheet";
 
 const root = document.createElement("div");
 document.body.append(root);
@@ -58,6 +58,9 @@ describe("opening the sheet", () => {
     expect(root.textContent).toContain("From your skills folder");
     expect(root.textContent).not.toContain("Shadowed copy");
     expect(tryButton("triage")).toBeTruthy();
+    // The name reads as words; what a person types stands under it.
+    expect([...root.querySelectorAll(".skill-name")].map((n) => n.textContent)).toContain("Triage");
+    expect(skillWords("recap-my-browsing")).toBe("Recap my browsing");
     expect(tryButton("summarize")).toBeTruthy();
   });
 
@@ -316,7 +319,6 @@ describe("changing a skill", () => {
     return { c, writes };
   }
   const named = (label: string) => buttons().find((b) => b.getAttribute("aria-label") === label);
-  const text = (b: HTMLButtonElement | undefined) => b?.textContent?.trim();
   const box = <T extends HTMLElement>(label: string): T => {
     const el = root.querySelector<T>(`[aria-label="${label}"]`);
     if (!el) throw new Error(`no ${label}`);

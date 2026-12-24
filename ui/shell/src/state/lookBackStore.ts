@@ -2,12 +2,13 @@
 // well, what did not and what to change, "Me too", tasks made of it, and what Home says. What counts is sdk/types/lookBacks.ts; the room
 // they are in is askedRoom.ts, which polls share. How a task stands is read from the Board each time, and never kept.
 import { computed, signal } from "@preact/signals";
+import { RULE_VIA } from "@mini/types/teamRules";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import type { CoreEntry, CoreOp } from "@mini/types/coreRoom";
 import { ABOUT_MAX, LOOKS_MAX, NOTES_MAX, NOTE_MAX, PARTS, lastTime, lineTooLong, linesOf, lookKey, lookValue, looksOf, nextKey, nextValue, noteKey, noteValue, parseLook, tidyLooks, tooKey, tooRefs, tooValue, type LookBack, type Looked, type Next, type Note, type Part } from "@mini/types/lookBacks";
 import { goalLine, workOf, type Task } from "@mini/types/teamGoals";
 import { api } from "../api/client";
-import { askedNews, askedRoom, closesWithPlace, entriesNow, justAsked, nameIn, withName, writeAsked, type AskedRoom } from "./askedRoom";
+import { askedNews, askedRoom, closesWithPlace, entriesNow, justAsked, nameIn, pressedOn, withName, writeAsked, type AskedRoom } from "./askedRoom";
 import { audienceContext, lockedNow } from "./audience";
 import { NotKept, whyNotKept } from "./firstStepsStore";
 import { activeTeamScope } from "./itemDiscussions";
@@ -106,22 +107,28 @@ async function keep(scope: CollabScope, ops: () => Promise<readonly CoreOp[]>): 
   try { const all = await ops(); if (all.length && (await writeAsked(scope, all)).size < all.length) throw new NotKept(MOVED); } catch (e) { throw whyNotKept(e, scope); }
 }
 
-/** Ask everybody here to look back at something. Gives its id. The same `id` again, after an answer that was lost, starts no second one. */
-export async function startLook(scope: CollabScope, about: string, name: string, until?: number, id = randomWord(12)): Promise<string> {
+/** Ask everybody here to look back at something. Gives its id. The same `id` again, after an answer that was lost, starts no second one. `via`: what started it for them. */
+export async function startLook(scope: CollabScope, about: string, name: string, until?: number, id = randomWord(12), via?: string): Promise<string> {
   const words = goalLine(about, ABOUT_MAX), me = scope.self?.id;
   if (!words || !me) throw new NotKept("Say what you want to look back on.");
   await keep(scope, async () => {
     const entries = await fresh(scope), t = Date.now(), key = lookKey(id, me), had = entries.get(key);
     if (!had && looksOf(entries.values(), t).open.length >= LOOKS_MAX) throw new NotKept(FULL);
     // What nobody reads any more goes first. It is no reason not to start.
-    await writeAsked(scope, tidyLooks(entries.values(), t)).catch(() => {});
-    return [{ op: "set", id: key, value: lookValue({ about: words, byName: name, asked: t, ...(until ? { until } : {}) }), ifSeq: had?.seq ?? 0 }];
+    await writeAsked(scope, tidyLooks(entries.values(), t, me)).catch(() => {});
+    return [{ op: "set", id: key, value: lookValue({ about: words, byName: name, asked: t, ...(until ? { until } : {}), ...(via ? { via } : {}) }), ifSeq: had?.seq ?? 0 }];
   });
   return id;
 }
 
-/** Share what was written, all of it at once. */
-export const shareNotes = (scope: CollabScope, id: string, d: Draft, name: string): Promise<void> => keep(scope, async () => {
+/** Share what was written, all of it at once. It throws when nobody can read it there, so that the words stay with who wrote them. */
+export async function shareNotes(scope: CollabScope, id: string, d: Draft, name: string): Promise<void> {
+  await sendNotes(scope, id, d, name);
+  // Taken out in that very moment. When it is put back, sharing the same words once more makes none twice.
+  const now = await entriesNow(scope);
+  if (now && !oneOf(now, id)) throw new NotKept(GONE);
+}
+const sendNotes = (scope: CollabScope, id: string, d: Draft, name: string): Promise<void> => keep(scope, async () => {
   if (PARTS.some((p) => lineTooLong(d.text[p]))) throw new NotKept(LONG);
   const { l } = await openOne(scope, id), me = scope.self?.id ?? "", t = Date.now(), lines = PARTS.flatMap((part) => linesOf(d.text[part]).map((text, i) => ({ part, text, key: noteKey(id, me, `${d.id}${part}${String(i).padStart(2, "0")}`) })));
   // The same words sent again, after an answer that was lost, are the same notes.
@@ -139,7 +146,11 @@ export const changeNote = (scope: CollabScope, id: string, note: Note, text: str
   // New words are the person's own, also where an agent wrote the old ones.
   const { via: _agent, ...kept } = is.value as Record<string, unknown>, value = { ...kept, text: words };
   if (!is.too.length) return [{ op: "set", id: is.key, value, ifSeq: is.seq }];
-  return [{ op: "set", id: noteKey(id, is.by, randomWord(10)), value, ifSeq: 0 }, { op: "del", id: is.key, ifSeq: is.seq }];
+  const key = noteKey(id, is.by, randomWord(10)), took = await writeAsked(scope, [{ op: "set", id: key, value, ifSeq: 0 }, { op: "del", id: is.key, ifSeq: is.seq }]), seq = took.get(0);
+  if (took.has(1)) return [];
+  // Changed or taken out in another window just now: what is there stays, and not both.
+  if (seq) await writeAsked(scope, [{ op: "del", id: key, ifSeq: seq }]);
+  throw new NotKept(MOVED);
 });
 async function takeOut(scope: CollabScope, key: string, seq: number, value: unknown): Promise<{ undo: () => Promise<void> }> {
   await keep(scope, async () => [{ op: "del", id: key, ifSeq: seq }]);
@@ -148,22 +159,28 @@ async function takeOut(scope: CollabScope, key: string, seq: number, value: unkn
 export const dropNote = (scope: CollabScope, n: Note): Promise<{ undo: () => Promise<void> }> => takeOut(scope, n.key, n.seq, n.value);
 
 const sending = new Map<string, Promise<string | null>>();
-/** Say "Me too" to a note, or take it back. Quick presses end as the last one. Null when done, else why not. */
+/** Another window of the person may write in the same moment. After this many times something else is wrong. */
+const TRIES = 5;
+/** Say "Me too" to a note, or take it back. Quick presses end as the last one, and what another window of the person pressed stays. Null when done, else why not. */
 export function pressToo(scope: CollabScope, id: string, ref: string): Promise<string | null> {
   const me = scope.self?.id, r = askedRoom.peek();
   if (!me || r?.scope.key !== scope.key) return Promise.resolve(AWAY);
-  const have = pressing.peek().get(id) ?? tooRefs(r.entries, id, me);
+  const key = tooKey(id, me), said = tooRefs(r.entries, id, me), have = pressing.peek().get(id) ?? said;
   setPressing(id, have.includes(ref) ? have.filter((x) => x !== ref) : [...have, ref]);
   const under = sending.get(id);
   if (under) return under;
+  let was: readonly string[] = said, now = said, seq = r.entries.get(key)?.seq ?? 0;
   const run = (async () => {
     try {
-      for (;;) {
+      for (let tries = 0; tries < TRIES;) {
         const want = pressing.peek().get(id);
         if (!want) return null;
-        if (!(await writeAsked(scope, [{ op: "set", id: tooKey(id, me), value: tooValue(want) }])).size) return AWAY;
+        const to = pressedOn(was, want, now), took = (await writeAsked(scope, [{ op: "set", id: key, value: tooValue(to), ifSeq: seq }])).get(0);
+        if (took === undefined) { const all = await fresh(scope); now = tooRefs(all, id, me); seq = all.get(key)?.seq ?? 0; tries++; continue; }
+        was = want; now = to; seq = took;
         if (pressing.peek().get(id) === want) return null;
       }
+      return MOVED;
     } catch (e) { return whyNotKept(e, scope).message; } finally { sending.delete(id); setPressing(id, null); }
   })();
   sending.set(id, run);
@@ -240,7 +257,7 @@ function tell(scope: CollabScope, entries: readonly CoreEntry[]): void {
   for (const e of entries) {
     const l = parseLook(e);
     if (!l || l.by === scope.self?.id || l.closed || !justAsked(l)) continue;
-    withName(scope, l.by, l.byName, (name) => { if (!held()) toast(`${name} asks how it went: ${l.about}`, { icon: "refresh", action: "Write", onAction: () => openLooks(scope, { at: l.id, write: true }), private: true, alsoOnPage: true }); });
+    withName(scope, l.by, l.byName, (name) => { if (!held()) toast(`${l.via === RULE_VIA ? "A team rule" : name} asks how it went: ${l.about}`, { icon: "refresh", action: "Write", onAction: () => openLooks(scope, { at: l.id, write: true }), private: true, alsoOnPage: true }); });
   }
 }
 let wired = false;

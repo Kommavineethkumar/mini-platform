@@ -20,7 +20,7 @@ const offset = (days: number) => { const d = new Date(); d.setDate(d.getDate() +
 
 const sdk = vi.hoisted(() => {
   const kv = new Map<string, unknown>();
-  const handlers = new Map<string, Set<(e: any) => void>>();
+  const handlers = new Map<string, Set<(e: unknown) => void>>();
   return {
     kv, handlers,
     mini: {
@@ -37,7 +37,7 @@ const sdk = vi.hoisted(() => {
         }),
       },
       ui: { openView: vi.fn(), toast: vi.fn(), toastError: vi.fn(), setTitle: vi.fn() },
-      on: (type: string, cb: (e: any) => void) => {
+      on: (type: string, cb: (e: unknown) => void) => {
         if (!handlers.has(type)) handlers.set(type, new Set());
         must(handlers.get(type), "handlers.get(type)").add(cb);
         return () => must(handlers.get(type), "handlers.get(type)").delete(cb);
@@ -281,7 +281,7 @@ describe("organisation board", () => {
     expect(boardCalls).toBe(reads + 1);
     expect(tasks.find(t => t.id === "completed")?.due).toBe(historical);
     expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
-    expect(sdk.mini.kv.set.mock.calls.filter(([key]) => !String(key).startsWith("teamboard.read."))).toEqual([]);
+    expect(sdk.mini.kv.set.mock.calls.filter(([key]) => !String(key).match(/^teamboard\.(read|offline)\./))).toEqual([]);
     expect(sdk.kv.get("teamboard.view.prj_1")).toEqual(preferences);
   });
 
@@ -1410,7 +1410,7 @@ describe("organisation board", () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
     const base = must(sdk.mini.portal.request.getMockImplementation(), "sdk.mini.portal.request.getMockImplement");
-    sdk.mini.portal.request.mockImplementation(async (a: string, m: string, p: string, b?: any) => { if (/\/move$/.test(p)) await gate; return base(a, m, p, b); });
+    sdk.mini.portal.request.mockImplementation(async (a: string, m: string, p: string, b?: unknown) => { if (/\/move$/.test(p)) await gate; return base(a, m, p, b); });
     const card = host.querySelector('[data-task="t2"]') as HTMLElement;
     await key("ArrowRight", card, { altKey: true });
     const during = boardCalls;

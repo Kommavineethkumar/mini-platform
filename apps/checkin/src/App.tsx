@@ -3,11 +3,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { saveMarkdown } from "@mini/bring/save";
 import { dayStamp } from "@mini/bring/text";
 import { mini } from "@mini/sdk";
-import { AutoChunkSentinel, Avatar, Button, Checkbox, Chip, ChipGroup, Disclosure, Empty, ErrorNote, Field, formatShortcut, Kbd, IconButton, inShell, LinkButton, MenuItem, Pill, Popover, Segmented, Select, TextArea, useAutoChunk, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
+import { AutoChunkSentinel, Avatar, Button, Checkbox, Chip, ChipGroup, Disclosure, Empty, ErrorNote, Field, formatShortcut, Kbd, IconButton, inShell, LinkButton, mayShareHere, mayWriteHere, MenuItem, Pill, Popover, Segmented, Select, TextArea, useAutoChunk, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
 import { bare, composeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 import { CheckPanel } from "./CheckPanel";
 import { addedLines, addLines, sameText, taskBase, unsaid, wordsOf, type Kept, type Step, type Words } from "./draftStep";
-import { EXAMPLE, HINTS, ONLY_YOU } from "./example";
+import { EXAMPLE, HINTS, ONLY_YOU, ONLY_YOU_HERE } from "./example";
 import { EditCheckin } from "./EditCheckin";
 import { EntryMore, EntryWent } from "./EntryMore";
 import { boxesOf, changeOwn } from "./ownEdit";
@@ -942,10 +942,11 @@ export function App() {
         </>}
       </div>}
       {firstCheckin && personal(ctx) && <p class="muted kept-draft">{ONLY_YOU}</p>}
+      {!personal(ctx) && !sharedFeed && !share && <p class="muted kept-draft">{ONLY_YOU_HERE}</p>}
       <div class="actions composer-foot">
       {(() => { const n = [form.done, form.next, form.blockers, ...(form.answers ?? []).map(a => a.text)].join(" ").split(/\s+/).filter(Boolean).length; return n > 0 && <span class="muted">{n} {n === 1 ? "word" : "words"}</span>; })()}
       <Select<Health> label="How is it going?" value={health} onChange={v => { draftRevision.current++; healthTouched.current = true; setHealth(v); }} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
-      {!personal(ctx) && ctx.org && <Checkbox checked={share} onChange={setShare} label="Also share with my organisation" />}
+      {!personal(ctx) && ctx.org && mayShareHere(mini) && <Checkbox checked={share} onChange={setShare} label="Also share with my organisation" />}
       <Button kind="primary" class="post-checkin" disabled={busy || !!heldCheckin} onClick={() => {
         if (posting.current || activeContext.current !== ctx || composingDraft.current.size > 0) return;
         // Like a change to one, a check-in says something: an empty one would only tell everyone "None". A health somebody chose is something.
@@ -1057,7 +1058,7 @@ export function App() {
       {days.problem && !!feed?.length && !talk.problem && !way.problem && <div class="actions"><p class="muted">{days.problem}</p><Button size="sm" kind="ghost" onClick={() => { days.retry(); if (asks.problem) asks.retry(); if (hands.problem) hands.retry(); }}>Try again</Button></div>}
       {asks.problem && !!feed?.length && !talk.problem && !way.problem && !days.problem && <div class="actions"><p class="muted">{asks.problem}</p><Button size="sm" kind="ghost" onClick={() => { asks.retry(); if (hands.problem) hands.retry(); }}>Try again</Button></div>}
       {hands.problem && !talk.problem && !way.problem && !days.problem && !asks.problem && <div class="actions"><p class="muted">{hands.problem}</p><Button size="sm" kind="ghost" onClick={hands.retry}>Try again</Button></div>}
-      {feed?.length === 0 && !feedError && <Empty icon="check" title="No check-ins yet" sub={lookOnly ? "What your team posts shows up here." : "Your check-ins show up here once you post one."} />}
+      {feed?.length === 0 && !feedError && <Empty icon="check" title="No check-ins yet" sub={lookOnly ? "What your team posts shows up here." : sharedFeed ? "What you and your team post shows up here." : "Your check-ins show up here once you post one."} />}
       {feed === null && !feedError && <p class="muted" role="status">Loading check-ins…</p>}
       {weeks.weeks && <HealthWeeks key={milestoneScope} filter={weeks} />}
       {feed && feed.length > 3 && (
@@ -1084,7 +1085,12 @@ export function App() {
         wantedRelease.current = null;
         signView.current = { mode, selected: value };
         setSignsLoaded(false); setSelected(value);
-      }} options={list.map(m => ({ value: m.id, label: m.title }))} /> : milestonesLoaded ? <Empty icon="flag" title="No active milestones" sub={personal(ctx) ? "A milestone is something to finish, like a release or an event. Add one to see what still stands in its way." : "Add one on the Board, under More, to see here what still stands in its way."} /> : null}
+      }} options={list.map(m => ({ value: m.id, label: m.title }))} /> : milestonesLoaded ? <Empty icon="flag" title="No active milestones" sub={personal(ctx) ? "A milestone is something to finish, like a release or an event. Add one to see what still stands in its way." : lookOnly ? "The ones your team adds on the Board show up here, with what still stands in their way." : "Add one on the Board to see here what still stands in its way."}
+        action={personal(ctx) || lookOnly ? undefined : <Button onClick={() => {
+          setError(null);
+          try { mini.ui.openView({ app: "dev.mini.teamboard", view: "main", params: { milestones: true } }); }
+          catch (e) { setError(`Could not open the Board. ${explain(e)}`); }
+        }}>Add a milestone on the Board</Button>} /> : null}
       {gone?.kind === "milestone" && <GateGone gone={gone} busy={busy} onUndo={undoGone} />}
       {chosen && <><h2>Readiness</h2><Pill kind={gatesLoaded && signsKnown && ready.ready ? "ok" : "warn"}>{checkingSigns ? "Checking sign-offs" : !gatesLoaded || !signsKnown ? "Readiness not confirmed" : ready.ready ? "Ready for release" : "Not ready"}</Pill>
         <ul class="checks"><li><span class="num">{ready.done} / {ready.total}</span> tasks complete</li>{ready.blocked > 0 && <li><span class="num">{ready.blocked}</span> blocked {ready.blocked === 1 ? "task" : "tasks"}</li>}{ready.overdue > 0 && <li><span class="num">{ready.overdue}</span> overdue {ready.overdue === 1 ? "task" : "tasks"}</li>}{ready.unapproved > 0 && <li><span class="num">{ready.unapproved}</span> unapproved high-risk {ready.unapproved === 1 ? "task" : "tasks"}</li>}{sharedSigns && signs.ready && counted.length > 0 && <li><span class="num">{counted.length - ready.unsigned} / {counted.length}</span> lines signed</li>}</ul>
@@ -1114,7 +1120,8 @@ export function App() {
           }} /><Button disabled={signoffOff || !newItem.trim()} onClick={addSignoff}>{sharedSigns ? "Add to the checklist" : "Add sign-off"}</Button></div>}
         {sharedSigns && ownChoice.known && <OwnChecklist titles={ownTitles} ticked={checklist.some(s => !!s.reviewedAt)} folded={ownChoice.folded} signs={signs}
           onShare={shareOwn} onKeep={() => { ownChoice.choose("own"); setNotice("Your own checklist stays on this computer."); }} onOpen={ownChoice.open} />}
-        {!personal(ctx) && ctx.org && <Button kind="primary" disabled={busy || !gatesLoaded || !signsKnown || (sharedSigns && signs.saving)} onClick={() => {
+        {/* In a project it is posted to the project too, which needs more than reading. */}
+        {!personal(ctx) && ctx.org && mayShareHere(mini) && (!ctx.project || mayWriteHere(mini)) && <Button kind="primary" disabled={busy || !gatesLoaded || !signsKnown || (sharedSigns && signs.saving)} onClick={() => {
           const signoffs = loadedSigns.current;
           if (capturingRelease.current || writingSigns.current || activeContext.current !== ctx
             || !gatesLoaded || reviewedGatesRead !== generation.current

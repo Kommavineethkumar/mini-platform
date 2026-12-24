@@ -24,8 +24,8 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
     const m = await import("./teamPages");
     m.startTeamPages();
     await until(`${name}'s list`, () => (m.teamPagesStatus.value === "ready" ? true : undefined), 20_000);
-    const g = await import("./teamGroups"), q = await import("./teamPassages"), k = await import("./teamPicks"), n = await import("./teamSites"), l = await import("./teamLinks"), h = await import("./teamTakes"), w = await import("./teamWants"), o = await import("./teamOld"), state = await import("./state");
-    return { ...m, ...g, ...q, ...k, ...n, ...l, ...h, ...w, ...o, state, mini };
+    const g = await import("./teamGroups"), q = await import("./teamPassages"), k = await import("./teamPicks"), n = await import("./teamSites"), l = await import("./teamLinks"), h = await import("./teamTakes"), w = await import("./teamWants"), o = await import("./teamOld"), y = await import("./teamReplies"), state = await import("./state");
+    return { ...m, ...g, ...q, ...k, ...n, ...l, ...h, ...w, ...o, ...y, state, mini };
   }
 
   it("carries a page, its reason and its readers from one to the other", async () => {
@@ -87,6 +87,33 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
     expect(await vic.addTeamPassage(ask.offer, "Vic was here", "")).not.toBeNull();
     expect(await asha.removeTeamPassage(got.id)).toBeNull();
     await until("one passage gone at Ben's", () => (ben.teamPassages.value[row.id]?.length === 1 ? true : undefined), 20_000);
+    for (const stop of stops) stop();
+  }, 120_000);
+
+  it("carries a reply to a passage back to the one who pointed it out, and only in the name of its writer", async () => {
+    const asha = await store("Asha"), ben = await store("Ben"), vic = await store("Vic");
+    const stops = [asha, ben, vic].flatMap((p) => [p.startTeamPassages(), p.startTeamReplies()]);
+    const offer = teamOffer({ url: "https://lock.example/times", title: "Lock times" });
+    if (typeof offer === "string") throw new Error(offer);
+    expect(await asha.addTeamPassage(offer, "The lock shuts at six", "Is this still right?")).toBeNull();
+    const passage = (p: typeof asha) => Object.values(p.teamPassages.value).flat().find((x) => x.quote === "The lock shuts at six");
+    const got = await until("the passage at Ben's", () => passage(ben), 20_000);
+    expect(await ben.sendReply(got, "Yes,\n I rang them")).toBeNull();
+    const news = await until("the reply at Asha's", () => asha.teamNews.value.replies[0], 20_000);
+    expect(news).toMatchObject({ page: { title: "Lock times" }, passage: { id: got.id }, reply: { reply: "Yes, I rang them", mine: false, by: { name: "Ben" } } });
+    // Asha answers in turn, which is for Ben because he wrote before; Vic reads both, hears of neither and writes none.
+    expect(await asha.sendReply(news.passage, "Thank you")).toBeNull();
+    await until("Asha's at Ben's", () => (ben.newReplies(news.page.id).some((r) => r.reply.reply === "Thank you") ? true : undefined), 20_000);
+    await until("both at Vic's", () => (vic.teamReplies.value[got.id]?.length === 2 ? true : undefined), 20_000);
+    expect(vic.newReplies(news.page.id)).toEqual([]);
+    expect(await vic.sendReply(got, "Vic was here")).not.toBeNull();
+    // Written in Ben's name by Asha: nobody believes it.
+    await (await asha.mini.collab.room("team-pages")).update(`y:${got.id.slice(2)}:forged`, { v: 1, reply: "Never mind", at: Date.now() + 1_000, by: news.reply.by } as never);
+    const bens = ben.teamReplies.value[got.id]?.find((r) => r.mine);
+    if (!bens) throw new Error("no reply of Ben's");
+    expect(await ben.removeReply(bens.id)).toBeNull();
+    await until("only Asha's at Vic's", () => (vic.teamReplies.value[got.id]?.map((r) => r.reply).join() === "Thank you" ? true : undefined), 20_000);
+    expect(await asha.removeTeamPage(news.page.id)).toBeNull();
     for (const stop of stops) stop();
   }, 120_000);
 

@@ -27,7 +27,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* While something is picked its actions join the bar, and the comment buttons lend them the room of their words: the bar keeps one row, so the board does not move. */
 /* Without its word, Comment shows the speech bubble: a plus alone would not say what it adds. */
 .canvas-app .bar .bar-bare { display: none; }
-@media (max-width: 1220px) { .canvas-app .bar:has(> .sel-group) .bar-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .canvas-app .bar:has(> .sel-group) .btn:has(> .bar-word) svg { color: var(--muted); } .canvas-app .bar .btn:has(> .bar-bare) > svg { display: none; } .canvas-app .bar .bar-bare { display: inline-flex; } }
+@media (max-width: 1220px) { .canvas-app .bar:has(> .sel-group) .bar-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .canvas-app .bar .btn:has(> .bar-bare) > svg { display: none; }
+.canvas-app .bar:has(> .sel-group) .btn:has(> .bar-word) svg { color: var(--muted); } .canvas-app .bar .bar-bare { display: inline-flex; } }
 @media (max-width: 680px) { .canvas-app .bar { column-gap: var(--sp-1); } .canvas-app .bar .mini-seg > button { padding-inline: var(--sp-15); } .canvas-app .bar .sel-group { padding-left: var(--sp-1); } }
 @media (max-width: 620px) { .canvas-app .bar { column-gap: var(--sp-05); padding-inline: var(--sp-15); } .canvas-app .bar .mini-seg > button { padding-inline: var(--sp-1); } }
 /* The shape menu's glyph stands in the row's empty icon place. */
@@ -97,6 +98,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .first-run-title { color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .canvas-app .first-run-step { color: var(--muted); font-size: var(--fs-sm); }
 /* The one main button, and beside it a quiet Paste while there is something to paste; on a phone it wraps under. */
+.canvas-app .first-run-more { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
 .canvas-app .first-run-go { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-1); }
 .canvas-app .first-run p.first-run-keys { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--sp-1) var(--sp-4); margin-top: var(--sp-2); color: var(--muted); font-size: var(--fs-meta); }
 /* Starter layouts (FirstRun.tsx): four cards, each a sketch in the chrome's greys and a name. */
@@ -218,15 +220,15 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .chat-msg { padding: var(--sp-15) var(--sp-3); }
 /* The next message of one person's run sits under the last, with no name and time of its own. */
 .canvas-app .chat-msg[data-run] { padding-top: 0; }
-.canvas-app .chat-msg[data-pending] .chat-body { color: var(--muted); }
 .canvas-app .chat-meta { display: flex; align-items: baseline; gap: var(--sp-2); font-size: var(--fs-meta); color: var(--muted); }
 /* Who wrote a comment, as in Board and Creative: the face, the name, and the time on the name's line. A long name is cut before the time is. */
 .canvas-app .chat-meta.fb-by { align-items: center; min-height: 22px; }
+.canvas-app .chat-who { color: var(--ink); font-weight: var(--fw-semibold); font-size: var(--fs-sm); }
 .canvas-app .fb-by > .chat-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .canvas-app .fb-by > time { flex: none; }
-.canvas-app .chat-who { color: var(--ink); font-weight: var(--fw-semibold); font-size: var(--fs-sm); }
 .canvas-app .chat-state { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .canvas-app .chat-body { margin: var(--sp-05) 0 0; font-size: var(--fs-body); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.canvas-app .chat-msg[data-pending] .chat-body { color: var(--muted); }
 .canvas-app .mention { color: var(--progress-ink); background: var(--progress-wash); border-radius: var(--r-xs); padding: 0 var(--sp-05); font-weight: var(--fw-medium); }
 .canvas-app .mention[data-me] { outline: 1px solid var(--progress); }
 .canvas-app .chat-compose { flex: none; display: flex; align-items: flex-end; gap: var(--sp-15); padding: var(--sp-2); padding-bottom: calc(var(--sp-2) + var(--safe-bottom, 0px)); border-top: 1px solid var(--hair); }
@@ -387,6 +389,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .wk-list > li:not(.wk-item) > .btn { max-width: calc(100% + var(--sp-2)); margin-inline-start: calc(-1 * var(--sp-2)); padding-block: var(--sp-1); white-space: normal; text-align: start; }
 .canvas-app .wk-section .group { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-1) var(--sp-3); }
 .canvas-app .wk-section .group > .btn.ghost:first-child { margin-inline-start: calc(-1 * var(--sp-2)); }
+.canvas-app .fb-bots-add > .chat-note { box-sizing: border-box; flex: 1 0 100%; padding: var(--sp-1); }
+.canvas-app .fb-bots > .chat-note { padding: 0 var(--sp-1) var(--sp-15); font-size: var(--fs-meta); }
 .canvas-app .wk-section .group > .chat-note { flex: 1 0 100%; padding: 0; }
 .canvas-app .wk-section > .btn:not(.flush), .canvas-app .wk-section > section > .btn, .canvas-app .wk-section > div:not([class]) > div:not([class]) > .btn { margin: var(--sp-1) 0 var(--sp-1) var(--sp-3); }
 .canvas-app .wk-section > .btn + .btn, .canvas-app .wk-section > section > .btn + .btn { margin-inline-start: var(--sp-1); }
@@ -424,8 +428,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .fb-queue li > .btn { flex: 0 1 auto; min-width: 0; height: auto; min-height: var(--row); padding-block: var(--sp-05); white-space: normal; text-align: start; }
 .canvas-app .fb-queue :is(p, ul) { margin: 0 0 var(--sp-1); padding: 0; list-style: none; }
 .canvas-app .fb-bots-add { justify-content: flex-end; }
-.canvas-app .fb-bots-add > .chat-note { box-sizing: border-box; flex: 1 0 100%; padding: var(--sp-1); }
-.canvas-app .fb-bots > .chat-note { padding: 0 var(--sp-1) var(--sp-15); font-size: var(--fs-meta); }
 .canvas-app .fb-bots-row > .btn { margin-inline-start: calc(-1 * var(--sp-1)); }
 .canvas-app .fb-bots { padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--hair); }
 .canvas-app .fb-bots-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
@@ -510,6 +512,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .size-chip:focus-visible, .canvas-app .colour-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 /* How large the words are, at the end of the row: two letters, as quiet as the row's ground. */
 .canvas-app .size-chip { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-body); cursor: pointer; }
+.canvas-app .add-text { width: 80px; white-space: nowrap; font-size: var(--fs-sm); color: var(--ink); }
 .canvas-app .size-chip:is(:hover, [aria-expanded="true"]) { background: var(--hover); color: var(--ink); }
 /* A chip answers the pointer: it grows a little on hover and settles back as it is pressed. */
 .canvas-app .colour-chip { transition: transform var(--dur-layout) var(--ease, ease-out); }
@@ -626,6 +629,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   :root:not([data-pointer="fine"]) .canvas-app .bar :is(.btn, .ib, .mini-seg > button), :root:not([data-pointer="fine"]) .canvas-app :is(.layers-head, .chat-head, .annot-head) .ib { min-width: var(--hit); min-height: var(--hit); }
   /* The glyph stands in the middle of its wider button, and the room between the controls gives way to the buttons themselves. */
   :root:not([data-pointer="fine"]) .canvas-app .bar { column-gap: var(--sp-05); }
+  /* And the buttons in the Comments and Chat sheets (Reply, Resolve, Comment), and the rows of Layers. */
+  :root:not([data-pointer="fine"]) .canvas-app .chat .btn, :root:not([data-pointer="fine"]) .canvas-app .layers button, :root:not([data-pointer="fine"]) .canvas-app .layer-edit { min-height: var(--hit); }
   :root:not([data-pointer="fine"]) .canvas-app .bar .mini-seg > button { justify-content: center; }
   /* The count after the faces is as tall as a finger: without its ring it reads as one more face, not as a big empty circle. */
   :root:not([data-pointer="fine"]) .canvas-app .bar .presence-more { margin-left: 0; border-color: transparent; background: transparent; }
@@ -633,8 +638,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   :root:not([data-pointer="fine"]) .canvas-app :is(.canvas-present-bar, .toast-wrap) :is(.btn, .ib) { min-width: var(--hit); min-height: var(--hit); }
   /* So is Chat's "New messages" button. */
   :root:not([data-pointer="fine"]) .canvas-app .chat-new { min-height: var(--hit); }
-  /* And the buttons in the Comments and Chat sheets (Reply, Resolve, Comment), and the rows of Layers. */
-  :root:not([data-pointer="fine"]) .canvas-app .chat .btn, :root:not([data-pointer="fine"]) .canvas-app .layers button, :root:not([data-pointer="fine"]) .canvas-app .layer-edit { min-height: var(--hit); }
   /* A frame's fold keeps to its place at the end of the row, as wide as a finger. */
   :root:not([data-pointer="fine"]) .canvas-app .layers .layer-fold { min-width: var(--hit); }
   /* A comment marker stays small on the board, but a finger gets a 44 px target around it (an invisible edge). */
@@ -642,6 +645,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   :root:not([data-pointer="fine"]) .canvas-app .colour-bar { height: calc(var(--hit) + 8px); }
   :root:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch) { width: var(--hit); height: var(--hit); transition: transform var(--dur-fast) var(--ease); }
   :root:not([data-pointer="fine"]) .canvas-app .size-chip { width: var(--hit); height: var(--hit); }
+  :root:not([data-pointer="fine"]) .canvas-app .add-text { width: 80px; }
   :root:not([data-pointer="fine"]) .canvas-app .review-fills { flex-wrap: wrap; }
   :root:not([data-pointer="fine"]) .canvas-app .bar .mini-seg > button { transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
   :root:not([data-pointer="fine"]) .canvas-app .bar :is(.btn, .ib):active:not(:disabled), :root:not([data-pointer="fine"]) .canvas-app .bar .mini-seg > button:active:not([aria-selected="true"]), :root:not([data-pointer="fine"]) .canvas-app :is(.colour-chip, .review-swatch):active { transform: scale(.96); transition-duration: var(--dur-fast); }
@@ -934,6 +938,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .vote-btn.vote-show { background: var(--accent-fill); color: var(--on-accent); }
 .canvas-app .vote-btn.vote-show:hover { background: color-mix(in srgb, var(--accent-fill) 88%, var(--ink)); }
 .canvas-app .vote-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.canvas-app .find-bar ~ .focus-pill, .canvas-app .find-bar ~ .vote-pill { top: calc(var(--sp-3) * 2 + var(--row) + var(--sp-2)); }
 :root[data-motion="reduced"] .canvas-app .vote-pill { animation: none; }
 /* Line up (Labs): the note after a line-up offers the other ways as one quiet track, the way in use raised on it. */
 .canvas-app .lineup-note { min-width: 0; max-width: min(560px, 100%); }
@@ -948,7 +953,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .lineup-way:focus-visible, .canvas-app .lineup-back:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 /* Find on the board (Labs, find.ts): one quiet bar at the top middle, the field first; the other top notes sit under it. */
 .canvas-app .find-bar { position: absolute; left: 50%; top: var(--sp-3); z-index: 7; display: flex; align-items: center; gap: var(--sp-1); box-sizing: border-box; width: min(520px, calc(100% - var(--sp-4))); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-xl); background: var(--pop); color: var(--ink2); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); transform: translateX(-50%); animation: canvas-float-in var(--dur-layout) var(--ease, ease-out) both; } /* style-ok: z-index 7 matches the other board notes: over the bubbles (6), under the toasts (10) */
-.canvas-app .find-bar ~ .focus-pill, .canvas-app .find-bar ~ .vote-pill { top: calc(var(--sp-3) * 2 + var(--row) + var(--sp-2)); }
 .canvas-app .find-bar ~ .focus-pill ~ .vote-pill { top: calc(var(--sp-3) * 3 + var(--row) * 2 + var(--sp-2) * 2); }
 .canvas-app .find-icon { flex: none; display: inline-flex; color: var(--muted); }
 .canvas-app .find-field { flex: 1 1 auto; min-width: 0; min-height: var(--row); padding: 0 var(--sp-1); border: 0; background: none; color: var(--ink); font: inherit; outline: none; }

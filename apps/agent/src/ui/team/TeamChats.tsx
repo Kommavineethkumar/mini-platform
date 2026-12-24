@@ -55,7 +55,7 @@ export function TeamChats({ c, door, page, onOpenChat }: TeamChatsProps) {
   return <>
     {page && (host && door.door ? <Page key={key} c={c} host={host} door={door.door} pick={pick} onPick={setPick} onOpenChat={onOpenChat} onUpdate={(id) => door.door?.share(id)} onTold={door.noted} />
       : <div class="ag-scroll"><EmptyPanel fill icon="users" title="Shared chats are for teams" body="This workspace is only yours. Switch to a team workspace or project in Mini's sidebar to see the chats shared there." /></div>)}
-    {host && door.sharing && <ShareChat key={door.sharing} host={host} chatId={door.sharing} onClose={door.closeSharing} onDone={(chat, updated, missed) => {
+    {host && door.sharing && <ShareChat key={`${door.sharing} ${door.answer ?? ""}`} host={host} chatId={door.sharing} {...(door.answer === undefined ? {} : { answer: door.answer })} onClose={door.closeSharing} onDone={(chat, updated, missed) => {
       door.closeSharing();
       setPick((now) => page ? chat.id : now);
       try { c.mini.ui.toast(updated ? `Updated “${chat.title}”` : `Shared “${chat.title}” with ${host.team}`); if (missed) c.mini.ui.toast(missed); } catch { /* outside the shell */ }
@@ -286,6 +286,15 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
     finally { if (alive.current) setTelling(false); }
   };
 
+  const watching = host.watchers(chat).some((p) => p.id === host.me?.id), [asked, setAsked] = useState(false);
+  const watch = async (on: boolean) => {
+    setError("");
+    setAsked(true);
+    try { await host.watch(chat, on); }
+    catch (e) { if (alive.current) setError(shareWords(e)); }
+    finally { if (alive.current) setAsked(false); }
+  };
+
   const top = host.top.get(chat.id);
   const keeping = useRef(false);
   const keep = async () => {
@@ -358,6 +367,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
     {!mine && doing && <p class="tc-note" role="status"><Icon name={doing.is === "working" ? "agent" : doing.is === "waiting" ? "clock" : "check"} size={14} /><span>{doing.is === "working" ? `${chat.by.name}'s agent is working on this chat now. You see what it adds once ${chat.by.name} updates this copy.`
       : doing.is === "waiting" ? `This chat waits for an answer from ${chat.by.name}.` : `${chat.by.name}'s agent finished more work on this chat ${when(doing.at, now)}. This copy is from before that.`}</span></p>}
     {may && mine && here && <SettingRow first title="Show when your agent is working" sub="Teammates see that it is working, waiting for you or finished, and none of its words." control={<Toggle on={here.tells} label="Show when your agent is working" disabled={telling || !host.tellLive} onChange={(on) => void tell(on)} />} />}
+    {may && !mine && <SettingRow first title="Tell me when this is updated" sub={`In your inbox, also while your Agent is closed. People in ${host.team} can see that you follow it.`} control={<Toggle on={watching} label="Tell me when this is updated" disabled={asked || !host.watchLive} onChange={(on) => void watch(on)} />} />}
     {after.length > 0 && <section class="tc-stood" aria-label="Continued by">
       <h3>Continued by</h3>
       <ul class="tc-tips">{after.map(({ chat: next, at }) => <li key={next.id} class="tc-tip">

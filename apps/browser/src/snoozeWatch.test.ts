@@ -15,10 +15,10 @@ let clock = START;
 
 /** The host as the worker sees it: storage with compare-and-swap, the web, the schedule and the sidebar. */
 function host(start: TabsState, site: (url: string) => Answer) {
-  const kv = new Map<string, unknown>([[KV.tabs, start]]), calls: { cap: string; op: string; args: any }[] = [], schedules = new Map<string, any>();
+  const kv = new Map<string, unknown>([[KV.tabs, start]]), calls: { cap: string; op: string; args: any }[] = [], schedules = new Map<string, unknown>();
   const same = (k: string, c: any) => JSON.stringify(kv.get(k)) === JSON.stringify(c.present ? c.value : undefined);
   const web = { site };
-  const cap = async (capability: string, op: string, args: any = {}): Promise<any> => {
+  const cap = async (capability: string, op: string, args: any = {}): Promise<unknown> => {
     calls.push({ cap: capability, op, args });
     switch (`${capability}/${op}`) {
       case "storage.kv/get": return { value: structuredClone(kv.get(args.key)) ?? null };

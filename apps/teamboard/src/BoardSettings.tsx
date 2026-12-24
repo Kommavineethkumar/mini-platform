@@ -1,7 +1,7 @@
 // The admin's board settings: fields, columns and card fields, with a live preview of a card. Saved at the level the admin picks.
 import { useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, NumberField, Pill, Popover, Select, Sheet, useListMotion } from "@mini/kit";
+import { AskLeave, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, NumberField, Pill, Popover, Select, Sheet, useListMotion } from "@mini/kit";
 import { FIELD_TYPES, NEW_ID, OPTION_COLORS, cardFieldDefs, cleanSetup, colorHue, explain, fieldTypeIcon, fieldTypeLabel, moveEntry, sampleValue, setupProblems, slugId, templateName, visibleFields } from "./core";
 import type { BoardData, Column, FieldDef, FieldOption, FieldType, SettingsLevel } from "./core";
 import type { BoardApi } from "./portal";
@@ -194,7 +194,8 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
         title="Board settings"
         sub={<>This board uses {SOURCE_WORDS[board.sources?.fields ?? "default"] ?? "its setup"}.{board.template ? ` Last template: ${templateName(board.template)}.` : ""}</>}
         footer={discard ? (
-          <><span class="grow muted" role="alert">Discard your changes?</span><Button onClick={() => { if (discardReview.current === discard) setDiscard(); }}>Keep editing</Button><Button kind="danger" onClick={() => { if (discardReview.current === discard) leave(); }}>Discard</Button></>
+          <AskLeave question="Discard your changes?" stay="Keep editing" leave="Discard"
+            onStay={() => { if (discardReview.current === discard) setDiscard(); }} onLeave={() => { if (discardReview.current === discard) leave(); }} />
         ) : (
           <>
             {can.levels?.org && <Button kind="ghost" icon="layers" onClick={() => setSaveTpl(true)} disabled={dirty}>Save as template</Button>}
@@ -216,7 +217,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
                 ? <Select<SettingsLevel | ""> ariaLabel="Save changes for" value={levelAllowed ? level : ""}
                     onChange={value => { if (value) setLevel(value); }} disabled={!choices.length}
                     options={levelAllowed ? choices : [{ value: "", label: "Choose where to save" }, ...choices]} width={250} />
-                : <span class="muted">Saves for {choices[0]?.label}</span>}
+                : null}
             </div>
             {hiddenReviewDraft && <p class="hint" role="status">{choices.some(choice => choice.value === "project")
               ? "Return to the project to review its unsaved workflow changes before saving here."
@@ -348,7 +349,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
               <MenuItem icon="up" disabled={saving || i === 0} onClick={() => { closeRowMenu(); setColumns((cs) => moveEntry(cs, i, -1)); }}>Move up</MenuItem>
               <MenuItem icon="down" disabled={saving || i === columns.length - 1} onClick={() => { closeRowMenu(); setColumns((cs) => moveEntry(cs, i, 1)); }}>Move down</MenuItem>
               <MenuSep />
-              <MenuItem icon="trash" danger disabled={saving || columns.length <= 1 || n > 0} sub={n > 0 ? `Move the ${n} tasks out first` : undefined}
+              <MenuItem icon="trash" danger disabled={saving || columns.length <= 1 || n > 0} sub={n > 0 ? n === 1 ? "Move its task out first" : `Move its ${n} tasks out first` : undefined}
                 onClick={() => { closeRowMenu(); setColumns((cs) => cs.filter((_, k) => k !== i)); focusRow("column", i); }}>Remove column</MenuItem>
             </Popover>
           );

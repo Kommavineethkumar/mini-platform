@@ -560,6 +560,7 @@ const out = await ctx.invoke("bills.add.v1", { name: "Trip", amount: "…", howO
 | `cancelDaysBefore` | integer or null | The last day to cancel, as days before a payment. null takes it away. 0 to 365. |
 | `ends` | string or null | The last day it can be paid, YYYY-MM-DD, for something that ends. null takes it away. |
 | `lastDayOfMonth` | boolean | With a next day that is the last of a short month: every payment is on the last day of its month. |
+| `dayOfMonth` | integer | With a next day that is the last of a short month: the day the other payments are on, like 30 for a bill on the 30th that starts in February. 1 to 31. |
 | `note` | string | At most 1000 characters. |
 | `intoSpending` | boolean | For a bill that pays itself: write each payment into the Spending app from today on. False turns it off. |
 | `pricePage` | string or null | The address of the public page that shows its price, for a bill that comes again with the same amount. Only one the person gave. Bills looks at it and says when the price changes. null takes it away. At most 2000 characters. |

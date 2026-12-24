@@ -158,8 +158,19 @@ async fn messages_need_the_collab_messages_grant_and_reach_the_portal_as_the_per
             assert_eq!((st, r["error"]["code"].as_str()), (400, Some("invalid_input")), "{path}: {r}");
         }
     }
+    // What an app marks as read is read in the shell's inbox too, so the shell is told to count again.
+    let mut events = host.background().events();
     let (_, v) = call("POST", u("/messages/conversations/cnv_1/read"), chat, Some(json!({"seq": 3}))).await;
     assert_eq!((v["path"].as_str(), v["body"]["seq"].as_i64()), (Some("/portal/v1/orgs/org_1/conversations/cnv_1/read"), Some(3)));
+    let told = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let ev = events.recv().await.unwrap();
+            if ev.kind == "inbox.read" {
+                break ev;
+            }
+        }
+    }).await.expect("the shell's inbox hears that a conversation was read");
+    assert_eq!(told.payload["account"], json!(account));
     let change = json!({"add": ["user:u2"], "remove": ["bot:u1/triage"]});
     let (st, v) = call("POST", u("/messages/conversations/cnv_1/members"), chat, Some(change.clone())).await;
     assert_eq!((st, v["path"].as_str(), v["body"].clone()), (200, Some("/portal/v1/orgs/org_1/conversations/cnv_1/members"), change));

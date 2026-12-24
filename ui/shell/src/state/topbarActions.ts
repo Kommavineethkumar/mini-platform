@@ -16,6 +16,7 @@ import { planPress, stripCapacity } from "./topbarActionsModel";
 import { labDeskTab, labRecdo } from "./labSignals";
 import type { ActionSeen } from "./recdo";
 import { noteTopbarAction } from "./recdoStore";
+import { runnable } from "./teamWrites";
 
 const PREFIX = "topbar.actions.";
 /** Every `topbar.actions.*` core setting, as the host stores it (flat keys). */
@@ -28,6 +29,8 @@ export function previewTopbar(p: { appId: string; appName: string; manifest: unk
 
 export interface Strip { appId: string; appName: string; model: StripModel; capacity: number; preview: boolean }
 
+/** The ones the person can use here (state/teamWrites.ts). */
+const may = (list: TopbarAction[]): TopbarAction[] => { const ids = new Set(runnable(list.map((a) => ({ id: a.action }))).map((a) => a.id)); return list.filter((a) => ids.has(a.action)); };
 /** The strip for the focused app (or the preview), or null when there is nothing to show. */
 export const strip = computed<Strip | null>(() => {
   const capacity = stripCapacity(winW.value);
@@ -40,7 +43,9 @@ export const strip = computed<Strip | null>(() => {
   if (!f || f.appId === CORE) return null;
   const app = appById.value.get(f.appId);
   if (!app?.enabled) return null;
-  const model = topbarStripModel(app.manifest, storedSettings.value[topbarSettingKey(app.id)], capacity);
+  const all = topbarStripModel(app.manifest, storedSettings.value[topbarSettingKey(app.id)], capacity);
+  // Without what the person may not do here. The customise list keeps every action: the order is theirs wherever they are.
+  const model = { ...all, visible: may(all.visible), more: may(all.more) };
   return model.all.length ? { appId: app.id, appName: app.manifest.name, model, capacity, preview: false } : null;
 });
 

@@ -12,7 +12,7 @@ const NOW = 1_800_000_000_000;
 const tab = (id: string, over: Partial<Tab> = {}): Tab => ({ id, url: `https://${id}.example.com/path?token=abc`, title: `Page ${id}`, pinned: false, private: false, agent: false, lastActive: 1, ...over });
 const state = (tabs: Tab[], activeId: string | null = null): TabsState => ({ tabs, groups: [], activeId, rev: 1 });
 const valid = (d: unknown) => expect(checkWidgetData(d)).toBeNull();
-const asRec = (d: any) => d as Record<string, any>;
+const asRec = (d: unknown) => d as Record<string, any>;
 
 describe("tabsWidget", () => {
   it("is empty with nothing stored, and says so in words", () => {
@@ -65,15 +65,15 @@ describe("tabsWidget", () => {
     expect(asRec(tabsWidget(state([tab("only")]), NOW)).glance.text).toBe("1 tab");
   });
   it("survives garbage in the stored list", () => {
-    valid(tabsWidget({ tabs: [null, 3, "x", tab("ok")] as any, activeId: null }, NOW));
-    valid(tabsWidget({ tabs: "nope" as any, activeId: null }, NOW));
+    valid(tabsWidget({ tabs: [null, 3, "x", tab("ok")] as never, activeId: null }, NOW));
+    valid(tabsWidget({ tabs: "nope" as never, activeId: null }, NOW));
   });
 });
 
 describe("recentPagesWidget", () => {
   const h = (url: string, at: number, over: Partial<HistoryEntry> = {}): HistoryEntry => ({ url, title: "", visitedAt: at, by: "you", ...over });
   it("is empty with no history", () => {
-    for (const x of [undefined, null, []]) { const d = asRec(recentPagesWidget(x as any, null, NOW)); valid(d); expect(d.kind).toBe("empty"); }
+    for (const x of [undefined, null, []]) { const d = asRec(recentPagesWidget(x as never, null, NOW)); valid(d); expect(d.kind).toBe("empty"); }
   });
   it("shows newest first, each page once, agent visits marked, and counts bookmarks", () => {
     const hist = [h("https://a.example/", 1, { title: "A" }), h("https://b.example/x", 2, { title: "B" }), h("https://www.a.example", 3, { title: "A again" }), h("https://c.example/", 4, { by: "agent", title: "C" })];
@@ -93,7 +93,7 @@ describe("recentPagesWidget", () => {
   });
   it("truncates and survives hostile entries", () => {
     const hist = Array.from({ length: 50 }, (_, i) => h(`https://s.example/p${i}`, i, { title: i === 49 ? "t".repeat(400) : `P${i}` }));
-    const d = asRec(recentPagesWidget([...hist, null as any, { url: 5 } as any, h("", 1), h("https://z.example/", Number.NaN)], null, NOW));
+    const d = asRec(recentPagesWidget([...hist, null as any, { url: 5 } as unknown, h("", 1), h("https://z.example/", Number.NaN)], null, NOW));
     valid(d);
     expect(d.items).toHaveLength(6);
     expect(d.value).toBe(51);
@@ -131,7 +131,7 @@ describe("updatesWidget", () => {
   it("keeps only the count on a locked, presented or shared screen", () => {
     const d = updatesWidget([up("a", { title: "Clinic results", what: "Your result is ready" }), up("b")], 2, NOW);
     for (const c of [{ locked: true }, { presenting: true }, { surface: "team" }] as const) {
-      const r = redactWidgetOutput(d, "private", c as any);
+      const r = redactWidgetOutput(d, "private", c as never);
       expect(r.level).not.toBe("full");
       expect(JSON.stringify(r)).not.toMatch(/Clinic|result|example|Page b/);
       expect(JSON.stringify(r)).not.toContain(UPDATES_SEEN_ACTION);

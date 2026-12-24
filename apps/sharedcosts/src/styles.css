@@ -77,12 +77,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .by { padding-top: var(--sp-2); font-size: var(--fs-sm); }
 .pays { display: grid; gap: var(--sp-1); }
 .side .pays { gap: 0; }
+.pay { display: flex; align-items: center; gap: var(--sp-3); box-sizing: border-box; min-height: var(--hit-lg); padding-block: var(--sp-1); }
+.who .pay { flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
 .side .pays > .pay { padding: var(--sp-15) var(--sp-3); }
 .side :is(.pays, .balances) > li + li { border-top: 1px solid var(--hair-0); }
-.pay { display: flex; align-items: center; gap: var(--sp-3); box-sizing: border-box; min-height: var(--hit-lg); padding-block: var(--sp-1); }
 .pay-who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* In the question to whoever got one, a narrow pane puts the buttons under the words. */
-.who .pay { flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
 .who .pay-who { flex: 1 1 12em; }
 /* A question about a cost. While it is open it reads as strongly as the title. */
 .asks { color: var(--muted); overflow-wrap: anywhere; }
@@ -140,6 +140,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .sentence { flex: 1 0 100%; min-height: calc(var(--fs-body) * var(--lh)); font-size: var(--fs-body); font-weight: var(--fw-medium); text-wrap: pretty; }
 /* Beside the buttons where only Cancel and the main one stand there: no empty line above them before anything is typed. */
 .sentence:not(:has(~ .to-start)) { flex: 1 1 180px; align-self: center; min-height: 0; }
+/* On a phone the line and both buttons do not fit side by side: the line has a row of its own, so the buttons stay together. */
+@media (max-width: 420px) { .sentence:not(:has(~ .to-start)) { flex-basis: 100%; } }
 .sentence[data-problem], .problem { color: var(--danger-ink); }
 .mini-dialog .to-start { margin-inline-end: auto; }
 .add-person { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--sp-2); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--hair-0); }

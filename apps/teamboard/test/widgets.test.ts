@@ -14,7 +14,7 @@ const task = (id: string, column: string, due: string | null, who = ME, order = 
   due, labels: [], fields: {}, createdBy: { id: ME.id, name: ME.name }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0,
 });
 const board = (tasks: Task[]): BoardData => ({
-  board: { id: "brd_x", workspace: { id: "ws_1", name: "Engineering" }, project: { id: "prj_1", name: "Mini 1.4" }, columns, fields: [], cardFields: [], template: null, onboarded: true } as any,
+  board: { id: "brd_x", workspace: { id: "ws_1", name: "Engineering" }, project: { id: "prj_1", name: "Mini 1.4" }, columns, fields: [], cardFields: [], template: null, onboarded: true } as never,
   tasks, people: [ME, PRIYA], can: { write: true, delete: false, columns: false },
 });
 
@@ -45,9 +45,9 @@ describe("Board widgets", () => {
   });
 
   it("My open tasks: not done, due first", () => {
-    const w = myOpenWidget(board([task("a", "todo", null, ME, 1), task("b", "doing", "2026-11-20"), task("c", "done", "2026-11-01")]), undefined, NOW);
+    const w = myOpenWidget(board([task("a", "todo", null, ME, 1), task("b", "doing", "2026-11-20"), task("c", "done", "2026-11-01"), task("d", "todo", "2027-11-20")]), undefined, NOW);
     expect(checkWidgetData(w)).toBeNull();
-    expect(w.items!.map((i) => [i.id, i.subtitle])).toEqual([["b", "Due 20 Nov · Doing"], ["a", undefined]]);
+    expect(w.items!.map((i) => [i.id, i.subtitle])).toEqual([["b", "Due 20 Nov · Doing"], ["d", "Due 20 Nov 2027"], ["a", undefined]]);
     expect(myOpenWidget(board([]), undefined, NOW)).toMatchObject({ kind: "empty" });
     expect(checkWidgetData(myOpenWidget(board([]), undefined, NOW))).toBeNull();
   });

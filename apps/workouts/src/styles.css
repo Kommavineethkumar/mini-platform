@@ -4,7 +4,7 @@ html, body, #app { height: 100%; margin: 0; }
 body { background: var(--ground); color: var(--ink); }
 .boot-error { padding: var(--sp-6); color: var(--muted); }
 .workouts { height: 100%; overflow: auto; font-size: var(--fs-body); line-height: var(--lh); padding: var(--sp-3) var(--sp-4) calc(var(--sp-12) + var(--bottom-inset)); scroll-padding-block: calc(var(--hit-lg) + var(--sp-6)) calc(var(--sp-12) * 2); }
-:where(.workouts, .mini-dialog) :where(h1, h2, p, ul, ol, dl, dt, dd, figure) { margin: 0; padding: 0; }
+:where(.workouts, .mini-dialog) :where(h1, h2, h3, p, ul, ol, dl, dt, dd, figure) { margin: 0; padding: 0; }
 .workouts :is(ul, ol) { list-style: none; }
 .workouts h1 { font-size: var(--fs-head); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); overflow-wrap: anywhere; }
 .workouts h2 { font-size: var(--fs-title); line-height: var(--lh-tight); font-weight: var(--fw-semibold); }
@@ -60,8 +60,8 @@ body { background: var(--ground); color: var(--ink); }
 .rows .mini-lr-title { font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .rows .day { display: block; width: calc(48px * var(--text-scale)); font-size: var(--fs-sm); color: var(--muted); }
 .rows li[data-new] .mini-lr { background: var(--info-wash); }
-.rows .mini-lr-actions { gap: var(--sp-1); }
-.plans .mini-lr .mini-lr-actions { opacity: 1; }
+/* What can be done with a workout or a plan stays in sight, as in the other apps, instead of only under the pointer. */
+.rows .mini-lr .mini-lr-actions { gap: var(--sp-1); opacity: 1; }
 
 /* ---------------------------------------------------------------- one workout, one exercise */
 /* Every set can be read here, on as many lines as it takes. */
@@ -147,6 +147,13 @@ body { background: var(--ground); color: var(--ink); }
 
 /* ---------------------------------------------------------------- dialogs */
 .fields, .kinds { display: grid; gap: var(--sp-35); }
+.copies { display: grid; gap: var(--sp-4); }
+/* Always there, so a screen reader hears what is put in it; while it is empty it takes no room. */
+.copies > [role="status"]:empty { margin-bottom: calc(-1 * var(--sp-4)); }
+.copies > section { display: grid; gap: var(--sp-1); }
+.copies > section + section { padding-top: var(--sp-4); border-top: var(--bw) solid var(--hair-0); }
+.copies h3 { font-size: var(--fs-body); font-weight: var(--fw-medium); }
+.copy-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding-top: var(--sp-1); }
 .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--sp-3); }
 .pick { display: grid; gap: var(--sp-2); }
 .pick-list { max-height: min(340px, calc(50 * var(--dvh))); overflow-y: auto; margin-inline: calc(-1 * var(--sp-2)); }

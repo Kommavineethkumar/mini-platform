@@ -174,7 +174,7 @@ describe("pinned notes as places in the sidebar", () => {
     f.ctx.cap = (async (capability: string, op: string, args: any) => {
       if (capability === "shell.sidebar") { published.push(args.entries); return { count: args.entries.length }; }
       return base(capability, op, args);
-    }) as any;
+    }) as never;
     const w = worker as any;
     const { id } = await w["notes.create.v1"]({ text: NOTE }, f.ctx);
     // The view keeps the spot (storage.kv, `spot:<id>`) before it pins.

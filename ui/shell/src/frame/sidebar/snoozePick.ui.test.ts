@@ -9,7 +9,6 @@ import { act } from "preact/test-utils";
 import { apps, focusedId, layout } from "../../state/store";
 import { chosenPile, folded, now, sidebarEntries, sidebarLayout } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
-import { pickWords } from "../../state/snoozePick";
 import { Sidebar } from "../Sidebar";
 import { sidebarCommand } from "./commands";
 import { laterMeta, SnoozeMenu } from "./rows";
@@ -70,15 +69,13 @@ describe("Pick a time…", () => {
     expect(field("Time").value).toBe("09:00");
     expect(field("Time").type).toBe("time");
     expect(document.activeElement).toBe(field("Date"));
-    // Said back in the person's own clock and zone.
-    expect(d.textContent).toContain(pickWords(new Date(2026, 11, 11, 9, 0).getTime()));
-    expect(d.textContent).toContain(`Your time zone: ${Intl.DateTimeFormat().resolvedOptions().timeZone}`);
+    // Said back once, with what the fields don't show: which day it is.
+    expect(d.textContent).toMatch(/Tomorrow at 9:00/);
 
     type(field("Date"), "2026-12-12");
     type(field("Time"), "14:30");
     const until = new Date(2026, 11, 12, 14, 30).getTime();
-    expect(d.textContent).toContain(pickWords(until));
-    expect(d.textContent).toContain("in 2 days");
+    expect(d.textContent).toMatch(/Saturday at .*, in 2 days/);
     act(() => button("Snooze").click());
     expect(sidebarCommand).toHaveBeenCalledTimes(1);
     expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "Arc help" }), "snooze", { until });
