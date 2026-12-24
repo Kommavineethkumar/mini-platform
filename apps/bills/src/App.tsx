@@ -15,7 +15,7 @@ import { BillForm, type FormValues } from "./BillForm";
 import { BillLine } from "./BillLine";
 import { BillList, type Held } from "./BillList";
 import { BillPage, type MenuAt } from "./BillPage";
-import { copyText } from "./copyText";
+import { copyText } from "@mini/kit/src/copyText";
 import type { BillInput } from "./core";
 import { CostsView } from "./CostsView";
 import { CurrencyDialog } from "./CurrencyDialog";

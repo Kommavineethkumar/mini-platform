@@ -9,7 +9,7 @@ import type { ComponentChild, RefObject } from "preact";
 import { memo } from "preact/compat";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Empty, formatShortcut, Icon, IconButton, Kbd, Spinner, arrive, personActed, useExit, useListMotion, useMakesRoom, Waiting } from "@mini/kit";
-import { copyText } from "../clipboard";
+import { copyText } from "@mini/kit/src/copyText";
 import { DiffView } from "../DiffView";
 import { fileIcon } from "../fileIcon";
 import { FileName } from "../fileName";
