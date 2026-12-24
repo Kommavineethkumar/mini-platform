@@ -11135,14 +11135,14 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.16.0",
+    "version": "0.17.0",
     "sha256": "2b83e54d7004d2912c61e20b89fa3b73288d3e59b418e206e260c9e1c4e1e6c7",
     "size": 292736,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.16.0",
+      "version": "0.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -14559,7 +14559,7 @@
         {
           "id": "bills.team.v1",
           "title": "See the team's subscriptions",
-          "description": "Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it and who uses it; and, in “askedFor”, the ones somebody asks the team to pay for. Use this when the person asks what the team pays for or is asked for, what renews soon or who uses something. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing, and Mini pays and cancels nothing. The person's own bills are in “bills.list.v1”.",
+          "description": "Lists the subscriptions the team in front shares: what each costs and how often, when it renews, whether it is to be kept or cancelled and by which day, who looks after it, how many seats it has and who uses it; and, in “askedFor”, the ones somebody asks the team to pay for. Use this when the person asks what the team pays for or is asked for, what renews soon or who uses something. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing, and Mini pays and cancels nothing. The person's own bills are in “bills.list.v1”.",
           "input": {
             "type": "object",
             "properties": {}
@@ -14657,6 +14657,10 @@
                           "until"
                         ]
                       }
+                    },
+                    "seats": {
+                      "type": "integer",
+                      "description": "How many people it is paid for; the cost is for all of them"
                     },
                     "usedBy": {
                       "type": "array",
@@ -64142,14 +64146,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.13.1",
+    "version": "0.14.0",
     "sha256": "4e27cef229f9d889a8c91a6eefb2fcf7784c1344379aee29c8da2ead4a5da6c0",
     "size": 318103,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.13.1",
+      "version": "0.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -64865,6 +64869,34 @@
                         ]
                       }
                     },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "what": {
+                            "type": "string"
+                          },
+                          "amount": {
+                            "type": "number",
+                            "description": "What it cost, in the cost's currency"
+                          },
+                          "for": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Who had it, by name"
+                          }
+                        },
+                        "required": [
+                          "what",
+                          "amount",
+                          "for"
+                        ]
+                      },
+                      "description": "The items of a bill that is split by who had what; split is amounts then"
+                    },
                     "rate": {
                       "type": "string"
                     },
@@ -65266,6 +65298,34 @@
                 },
                 "description": "Each person's share, when split is parts, amounts or percent."
               },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "what": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "for": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Who had it, by name. Without it, everyone in the group."
+                    }
+                  },
+                  "required": [
+                    "amount"
+                  ]
+                },
+                "description": "A bill by who had what: each item with what it cost and who had it. What amount comes to beyond the items, like tax or a tip, is shared by how much each had. Give it alone, without for, split or shares."
+              },
               "currency": {
                 "type": "string",
                 "description": "For a cost paid in another currency than the group's: its code, like EUR. Give rate as well; it is never looked up."
@@ -65375,6 +65435,34 @@
                         "part"
                       ]
                     }
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number",
+                          "description": "What it cost, in the cost's currency"
+                        },
+                        "for": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Who had it, by name"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount",
+                        "for"
+                      ]
+                    },
+                    "description": "The items of a bill that is split by who had what; split is amounts then"
                   },
                   "rate": {
                     "type": "string"
@@ -65697,6 +65785,34 @@
                 },
                 "description": "Each person's share, when split is parts, amounts or percent."
               },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "what": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "for": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Who had it, by name. Without it, everyone in the group."
+                    }
+                  },
+                  "required": [
+                    "amount"
+                  ]
+                },
+                "description": "A bill by who had what: each item with what it cost and who had it. What amount comes to beyond the items, like tax or a tip, is shared by how much each had. Give it alone, without for, split or shares."
+              },
               "currency": {
                 "type": "string",
                 "description": "For a cost paid in another currency than the group's: its code, like EUR. Give rate as well; it is never looked up."
@@ -65810,6 +65926,34 @@
                         "part"
                       ]
                     }
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number",
+                          "description": "What it cost, in the cost's currency"
+                        },
+                        "for": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Who had it, by name"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount",
+                        "for"
+                      ]
+                    },
+                    "description": "The items of a bill that is split by who had what; split is amounts then"
                   },
                   "rate": {
                     "type": "string"
@@ -66134,6 +66278,34 @@
                         "part"
                       ]
                     }
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number",
+                          "description": "What it cost, in the cost's currency"
+                        },
+                        "for": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Who had it, by name"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount",
+                        "for"
+                      ]
+                    },
+                    "description": "The items of a bill that is split by who had what; split is amounts then"
                   },
                   "rate": {
                     "type": "string"
@@ -66467,6 +66639,34 @@
                       ]
                     }
                   },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number",
+                          "description": "What it cost, in the cost's currency"
+                        },
+                        "for": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Who had it, by name"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount",
+                        "for"
+                      ]
+                    },
+                    "description": "The items of a bill that is split by who had what; split is amounts then"
+                  },
                   "rate": {
                     "type": "string"
                   },
@@ -66794,6 +66994,34 @@
                         "part"
                       ]
                     }
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number",
+                          "description": "What it cost, in the cost's currency"
+                        },
+                        "for": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Who had it, by name"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount",
+                        "for"
+                      ]
+                    },
+                    "description": "The items of a bill that is split by who had what; split is amounts then"
                   },
                   "rate": {
                     "type": "string"
@@ -67147,6 +67375,34 @@
                       ]
                     }
                   },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number",
+                          "description": "What it cost, in the cost's currency"
+                        },
+                        "for": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Who had it, by name"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount",
+                        "for"
+                      ]
+                    },
+                    "description": "The items of a bill that is split by who had what; split is amounts then"
+                  },
                   "rate": {
                     "type": "string"
                   },
@@ -67494,6 +67750,34 @@
                       ]
                     }
                   },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number",
+                          "description": "What it cost, in the cost's currency"
+                        },
+                        "for": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Who had it, by name"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount",
+                        "for"
+                      ]
+                    },
+                    "description": "The items of a bill that is split by who had what; split is amounts then"
+                  },
                   "rate": {
                     "type": "string"
                   },
@@ -67822,6 +68106,34 @@
                       ]
                     }
                   },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number",
+                          "description": "What it cost, in the cost's currency"
+                        },
+                        "for": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Who had it, by name"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount",
+                        "for"
+                      ]
+                    },
+                    "description": "The items of a bill that is split by who had what; split is amounts then"
+                  },
                   "rate": {
                     "type": "string"
                   },
@@ -68145,6 +68457,34 @@
                         "part"
                       ]
                     }
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number",
+                          "description": "What it cost, in the cost's currency"
+                        },
+                        "for": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Who had it, by name"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount",
+                        "for"
+                      ]
+                    },
+                    "description": "The items of a bill that is split by who had what; split is amounts then"
                   },
                   "rate": {
                     "type": "string"
@@ -68473,6 +68813,34 @@
                         "part"
                       ]
                     }
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "what": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number",
+                          "description": "What it cost, in the cost's currency"
+                        },
+                        "for": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Who had it, by name"
+                        }
+                      },
+                      "required": [
+                        "what",
+                        "amount",
+                        "for"
+                      ]
+                    },
+                    "description": "The items of a bill that is split by who had what; split is amounts then"
                   },
                   "rate": {
                     "type": "string"
