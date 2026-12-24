@@ -21,7 +21,7 @@ function BookingCard({ b, people = [], desk, onBooked, onMenu }: { b: BookingOut
     <li class="tr-booking" data-id={b.id} data-flip-key={b.id} tabIndex={-1} aria-label={b.title}>
       <header>
         <span class="tr-tile"><TypeIcon type={b.type} size={18} /></span>
-        <div class="tr-grow"><h3 class="tr-title">{b.title}</h3><p class="muted num">{dots(TYPE_NAMES[b.type], b.when)}</p></div>
+        <div class="tr-grow"><h2 class="tr-title">{b.title}</h2><p class="muted num">{dots(TYPE_NAMES[b.type], b.when)}</p></div>
         {onMenu && <IconButton icon="more" label={`More for ${b.title}`} haspopup="menu" onClick={onMenu} />}
       </header>
       {b.code && <div class="tr-copy"><span class="tr-code tr-pick">{b.code}</span><CopyButton text={b.code} what={`the code of ${b.title}`} onFail={desk.fail} /></div>}
@@ -82,7 +82,8 @@ export function BookingsTab({ data, desk, costs, show, onShown }: { data: TripOu
   });
   // As it is now: a teammate may have changed it since the menu opened.
   const at = menu ? data.bookings.find((b) => b.id === menu.id) : undefined, timed = plans && at && !at.over ? bookingEvent(at) : null;
-  const cards = (some: readonly BookingOut[]) => <ul class="tr-bookings">{some.map((b) => <BookingCard key={b.id} b={b} people={data.people} desk={desk} onBooked={fixed ? undefined : () => edit(b, true)} onMenu={fixed ? undefined : (e) => setMenu({ ...under(e, MENU), id: b.id })} />)}</ul>;
+  // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+  const cards = (some: readonly BookingOut[]) => <ul role="list" class="tr-bookings">{some.map((b) => <BookingCard key={b.id} b={b} people={data.people} desk={desk} onBooked={fixed ? undefined : () => edit(b, true)} onMenu={fixed ? undefined : (e) => setMenu({ ...under(e, MENU), id: b.id })} />)}</ul>;
   // The menu and the forms stand outside the box: it settles as a whole, and a form that is fading out must not go with it.
   return <>
     <div ref={box} class="tr-parts">

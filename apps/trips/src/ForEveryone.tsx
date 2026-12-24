@@ -17,14 +17,14 @@ function BringForm({ item, people, onSave, onClose }: { item: BringOut; people: 
   const [name, setName] = useState(item.name);
   const [amount, setAmount] = useState<number | null>(item.amount);
   const was = item.who ?? "", [who, setWho] = useState(was);
-  const { busy, error, save } = useSaving(() => onSave({ name, amount: amount ?? 1, ...(who === was ? {} : { who }) }));
+  const { busy, error, errorId, wrong, save } = useSaving(() => onSave({ name, amount: amount ?? 1, ...(who === was ? {} : { who }) }));
   return (
     <Dialog title="Edit thing for everyone" width={420} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>Save changes</BusyButton></>}>
       <div class="tr-form">
-        <Field label="What" value={name} onInput={setName} onEnter={save} autoFocus />
+        <Field label="What" {...wrong(name)} value={name} onInput={setName} onEnter={save} autoFocus />
         <div class="tr-num"><NumberField label="How many" value={amount} onInput={setAmount} min={1} max={AMOUNT_MAX} steppers width={110} /></div>
         <WhoField label="Who brings it" people={people} value={who} onChange={setWho} />
-        <ErrorNote error={error} />
+        <ErrorNote id={errorId} error={error} />
       </div>
     </Dialog>
   );
@@ -55,7 +55,7 @@ export function BringList({ data, desk, ticks }: { data: TripOut; desk: Desk; ti
 
   const row = (i: BringOut) => {
     const who = people.find((p) => p.id === i.who), packed = ticks.on(i);
-    const what = <>{i.name}{i.amount > 1 && <span class="tr-amount num"><span class="sr-only">, </span>× {i.amount}</span>}</>;
+    const what = <>{i.name}{i.amount > 1 && <span class="tr-amount num"><span class="sr-only">, {i.amount}</span><span aria-hidden="true">× {i.amount}</span></span>}</>;
     return (
       <li key={i.id} data-flip-key={i.id} data-packed={packed ? "" : undefined}>
         {who?.you ? <span data-col="tick" class="tr-grow"><Checkbox checked={packed} disabled={fixed} onChange={(v) => ticks.tick(i, v)} label={what} sub="You bring it" /></span>
@@ -74,7 +74,8 @@ export function BringList({ data, desk, ticks }: { data: TripOut; desk: Desk; ti
     <div ref={box}>
       <AddSection title="For everyone" add="Add for everyone" placeholder="First-aid kit" onAdd={fixed ? undefined : add}
         aside={items.length > 0 && <span class="tr-aside num">{free ? `${plural(free, "thing")} without anyone` : "All taken care of"}</span>}>
-        {items.length > 0 ? <ul class="tr-card tr-pack" onKeyDown={moveRows}>{items.map(row)}</ul>
+        {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+        {items.length > 0 ? <ul role="list" class="tr-card tr-pack" onKeyDown={moveRows}>{items.map(row)}</ul>
           : <p class="tr-tip">{fixed ? "Nothing here yet." : "Add what only one of you needs to bring, like a first-aid kit. Then somebody says they bring it."}</p>}
       </AddSection>
     </div>
