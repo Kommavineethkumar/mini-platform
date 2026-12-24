@@ -346,9 +346,9 @@ describe("what the team did, asked for in words", () => {
     apps.value = [...apps.value, finder] as never; talk("a", "Pricing page"); invoked.length = 0;
     await show(); await search("what did priya say about pricing");
     expect(list()).toContain("What Priya said about “pricing”");
-    expect(titles().slice(0, 2)).toEqual(["Pricing page", "Look for “pricing” in everything the team said"]);
+    expect(titles().slice(0, 2)).toEqual(["Pricing page", "Look for “pricing” in all the team said"]);
     expect(invoked.filter((i) => i.action === "platform.team.screen.v1")).toEqual([]);
-    await pick("Look for “pricing” in everything the team said"); await key("Enter"); await flush(30);
+    await pick("Look for “pricing” in all the team said"); await key("Enter"); await flush(30);
     expect(invoked.filter((i) => i.action === "platform.team.screen.v1").at(-1)?.input).toEqual({ query: "pricing" });
     expect([...root.querySelectorAll<HTMLInputElement>("input")].map((i) => i.value)).toContain("pricing");
   });
@@ -357,7 +357,7 @@ describe("what the team did, asked for in words", () => {
     await show(); await search("who said ship it");
     expect(titles()[0]).toBe("No discussion about “ship it”");
     await act(async () => { apps.value = [...apps.value, finder] as never; }); await flush();
-    expect(titles()[0]).toBe("Look for “ship it” in everything the team said");
+    expect(titles()[0]).toBe("Look for “ship it” in all the team said");
   });
 
   it("says who did it, each person once, and Return opens the item", async () => {

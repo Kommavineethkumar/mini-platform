@@ -85,7 +85,7 @@ const row = (id: string, title: string, icon: string, data: ByTeamRow, sub?: str
 function saidRow(b: ByTeam, search: PaletteItem | undefined): PaletteItem[] {
   const words = inWhatWasSaid(b), launch = launchOf(search);
   if (words === null || !launch) return [];
-  return [{ id: `${PREFIX}said`, kind: "typed", title: words ? `Look for “${words}” in everything the team said` : "Look through everything the team said", sub: "Searches the words of comments and decisions on your team’s Portal", icon: "search", data: { text: words, launch } satisfies TypedData }];
+  return [{ id: `${PREFIX}said`, kind: "typed", title: words ? `Look for “${words}” in all the team said` : "Look through all the team said", sub: "Searches the words of comments and decisions on your team’s Portal", icon: "search", data: { text: words, launch } satisfies TypedData }];
 }
 /** The row of the command that searches what the team said, while its app is on. */
 export const teamSearchRow = (rows: readonly PaletteItem[]): PaletteItem | undefined => rows.find((r) => { const l = launchOf(r); return l?.from === "app" && l.command.action === TEAM_SEARCH; });
