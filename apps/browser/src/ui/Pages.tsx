@@ -756,7 +756,7 @@ function PageTile({ kept, url, title, viewer, onOpen, onOpenAtChange, onOpenBack
 }
 
 /**
- * The new tab. `viewer` is the tab it is shown in: with Look again on (Labs), a Bookmarks or Recently visited tile whose page holds
+ * The new tab. `viewer` is the tab it is shown in: with Look again on, a Bookmarks or Recently visited tile whose page holds
  * changes not looked at yet in that tab's profile wears the count, and a plain click opens it there at the change (`onOpenAtChange`);
  * Option-click opens it as it is now. A private or Agent tab shows no counts.
  */
@@ -938,7 +938,7 @@ const LazyPageWordsKept = lazyModule(() => import("./PageWords").then((m) => m.P
 const VISITS_BESIDE_WORDS = 8;
 
 /**
- * History rows say which profile a visit was in, and open again in that profile (Prompt 33). With Look again on (Labs), a row whose
+ * History rows say which profile a visit was in, and open again in that profile (Prompt 33). With Look again on, a row whose
  * page holds changes not looked at yet wears "2 changes since Tue", and a plain click opens it at the change (`onOpenAtChange`);
  * Option-click opens it as it is now. `viewer` is the tab History is shown in: a private or Agent tab shows no counts.
  */
@@ -1393,7 +1393,7 @@ export function folderGoneText(name: string, count: number): string {
 }
 
 /**
- * The Bookmarks page. `viewer` is the tab it is shown in: with Look again on (Labs), a bookmark whose page holds changes not looked at
+ * The Bookmarks page. `viewer` is the tab it is shown in: with Look again on, a bookmark whose page holds changes not looked at
  * yet in that tab's profile wears the count, and a plain click opens it at the change in a new tab (`onOpenAtChange`); Option-click
  * opens it as it is now. A private or Agent tab shows no counts.
  */

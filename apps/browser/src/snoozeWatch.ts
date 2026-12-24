@@ -8,7 +8,7 @@ import { firstLook, nextLook, nextStep, readWait, stuckKeepsDate, type BackWhy, 
 import type { Tab } from "./core/types";
 import { readMemory, readWatches } from "./watch/store";
 import type { Watch } from "./watch/core/types";
-import { watchActions, type Ctx } from "./watch/worker";
+import { catchUp, watchActions, type Ctx } from "./watch/worker";
 
 const PREFIX = "snooze:", DAY = 86_400_000;
 export const waitKey = (tabId: string) => `browser.snooze.wait.${tabId}`;
@@ -65,7 +65,11 @@ export async function tendWaits(asked: Ctx, tabs: readonly Tab[], from = Date.no
           const look = { lines: m.lines, via: m.via, at: watch.lastOkAt };
           if (!wait) { await keep(firstLook(since, look)); break; }
           const said = nextLook(wait, look);
-          if (said.news) { done({ back: { why: "changed", at: Date.now(), ...said.news } }); break; }
+          if (said.news) {
+            await catchUp(ctx, watch).catch((e) => ctx.log?.("snooze until a change: the page's watches look later", String((e as { code?: string })?.code ?? "error")));
+            done({ back: { why: "changed", at: Date.now(), ...said.news } });
+            break;
+          }
           if (said.restless) { stuck("restless"); break; }
           await keep(said.wait);
           break;

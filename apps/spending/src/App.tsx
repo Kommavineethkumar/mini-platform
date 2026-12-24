@@ -8,9 +8,10 @@ import { asksFirstStep, askTheAgent, Button, Chip, EmptyPanel, ErrorNote, IconBu
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type EntryOut, type MonthOut, nameOf } from "./answers";
+import { ASIDE_TEXT, newlyAside } from "./aside";
 import { MONTH_MAX } from "./book";
 import { CategoriesDialog, CurrencyDialog, LimitsDialog } from "./BookDialogs";
-import { currencyOf, guessCurrency } from "./currencies";
+import { currencyOf, guessCurrency } from "@mini/types/currencies";
 import { addMonths, dayOf, isMonth, monthName, monthOf, monthTitle } from "./days";
 import { EntryForm } from "./EntryForm";
 import { EntryLine } from "./EntryLine";
@@ -23,7 +24,7 @@ import { SearchView } from "./SearchView";
 import { SoFarDialog } from "./SoFarDialog";
 import { type Desk, messageOf, minorOf, saveFile, type SetupOut, signedOf, spending, type Undo } from "./shared";
 import { starters } from "./money";
-import { moneyIn, spokenMoney } from "./viewMoney";
+import { moneyIn, spokenMoney } from "@mini/sdk/view-money";
 
 /** How long a message with a way back stays. */
 const TOAST_MS = 8000;
@@ -128,6 +129,7 @@ export function App() {
   }, []);
 
   useEffect(() => { void refresh(); }, [month, today, refresh]);
+  useEffect(() => { if (version) newlyAside((...a) => mini.cap(...a)).then((yes) => { if (yes) tell(ASIDE_TEXT); }, () => { /* asked again with the next change */ }); }, [version]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     const soon = (): void => { clearTimeout(timer); timer = setTimeout(() => void refresh(), SETTLE_MS); };

@@ -11,6 +11,7 @@ import { shareWords } from "../../core/team/jobs";
 import { cleanText } from "../../core/team/shared";
 import type { Controller } from "../controller";
 import { type AskDesk, askTitle, useTeamAsks } from "./askDesk";
+import { useRoom } from "../motion";
 import type { AskPart } from "./askHere";
 import type { Door } from "./door";
 import "./team.css";
@@ -32,11 +33,13 @@ export function AskTeam({ c, door, from, parts, left, asked, asking, fresh, onAs
   }, [shared, last?.id, title]);
   const [talk, setTalk] = useState<SharedInfo>(NO_SHARED_INFO);
   useEffect(() => shared?.onInfo?.(setTalk), [shared]);
+  // The question just put to the team comes in under the card.
+  const room = useRoom(fresh && shown.some((x) => x.ask.id === fresh) ? fresh : "", ":scope > :last-child");
   // What was just asked appears under the card, which may be below the edge of the chat.
   const end = useRef<HTMLElement>(null);
   useEffect(() => { if (last && last.id === fresh) end.current?.scrollIntoView?.({ block: "nearest" }); }, [last?.id, fresh]);
   return <>
-    {shown.map(({ ask, part }) => <section key={ask.id} ref={ask === last ? end : undefined} class="tc-asked" aria-label={`Answers from ${team}`}>
+    <div ref={room} class="ag-room">{shown.map(({ ask, part }) => <section key={ask.id} ref={ask === last ? end : undefined} class="tc-asked" aria-label={`Answers from ${team}`}>
       <p class="tc-note" role="status"><span>{parts.length > 1 && <>“{askTitle(ask)}” </>}{ask.replies.length ? `Answered in ${team}. You decide what to send.` : `Everyone in ${team} can answer this. No one has yet.`}</span></p>
       {ask.replies.length > 0 && <ul class="tc-tips">{ask.replies.map((r) => {
         // A choice alone is one press away on this card. Words, and one of several questions, are filled in.
@@ -51,7 +54,7 @@ export function AskTeam({ c, door, from, parts, left, asked, asking, fresh, onAs
         {talk.available && ask === last && <LinkButton size="sm" onClick={() => shared?.handOver?.()}>Ask one person…</LinkButton>}
         <LinkButton size="sm" onClick={() => door.see(ask.id)}>Open in Shared chats</LinkButton>
       </div>
-    </section>)}
+    </section>)}</div>
     {asking && left.length > 0 && <AskForm desk={desk} team={team} parts={left} from={from} onClose={() => onAsked()} onDone={(ask) => { onAsked(ask.id); door.noted(); }} />}
   </>;
 }

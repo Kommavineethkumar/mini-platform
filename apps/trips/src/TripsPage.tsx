@@ -9,7 +9,7 @@ import { progressText } from "./packs";
 import { whatOf } from "./plan";
 import { dots } from "./parts";
 import { goingText } from "./Together";
-import { useRowStops } from "./rowStops";
+import { useRowStops } from "@mini/kit/src/rowStops";
 import type { TripList } from "./worker";
 
 function MainTrip({ row, list, onOpen }: { row: TripRow; list: TripList; onOpen: (id: string, tab?: Tab) => void }) {

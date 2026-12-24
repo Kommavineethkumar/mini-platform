@@ -334,6 +334,10 @@
             "type": "object",
             "description": "Input values by name"
           },
+          "since": {
+            "type": "integer",
+            "description": "When the card this was pressed on was made, in unix milliseconds. If it has run since then, this press is left out."
+          },
           "alone": {
             "type": "boolean",
             "description": "Do not start the routines that wait for this one. Recipes sets it itself for a run that another recipe's step asks for."
@@ -2300,6 +2304,10 @@
         "properties": {
           "id": {
             "type": "string"
+          },
+          "since": {
+            "type": "integer",
+            "description": "When the card this was pressed on was made, in unix milliseconds. If it has run since then, this press is left out."
           },
           "alone": {
             "type": "boolean",
