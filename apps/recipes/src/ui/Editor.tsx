@@ -4,6 +4,8 @@ import { Button, Checkbox, Dialog, Field, Icon, IconButton, Segmented, Select, S
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Category, type InputType, type Mode, type OnFail, type Recipe, type RecipeInput, type RecipeStep, AGENT_APP, BOT_TRIGGER, MODE_INFO, STEP_EVENT, allowed, appInfo, setAllowedAction, validateRecipe } from "../core";
+import { UNDO } from "../recentlyDeleted";
+import { KEPT_DAYS } from "../undo";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
 import { useHeld } from "./drafts";
@@ -173,7 +175,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
     begin();
     try {
       const paused = await api.deleteRecipe(deletable, routines);
-      mini.ui.toast(paused ? `Recipe deleted. ${paused === 1 ? "1 routine is" : `${paused} routines are`} paused.` : "Recipe deleted");
+      mini.ui.toast(paused ? `Recipe deleted. ${paused === 1 ? "1 routine is" : `${paused} routines are`} paused.` : "Recipe deleted", UNDO);
       clearReview();
       onDeleted?.();
     } catch (e) {
@@ -202,7 +204,8 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
   const stepActions = picked.filter((p) => !p.endsWith(".*") && p !== BOT_TRIGGER);
   const setBot = (i: number, patch: Partial<BotDraft>) => setSteps((c) => c.map((x, j) => (j === i && x.bot ? { ...x, bot: { ...x.bot, ...patch } } : x)));
 
-  return (
+  // The questions are beside the sheet, not in it: inside, WebKit cuts them off at the sheet's edge.
+  return (<>
     <Sheet title={recipe ? `Edit “${recipe.title}”` : "New recipe"} sub={recipe?.builtin ? "Built-in recipe: your changes apply to this workspace." : "A reusable task for your agent and apps."} width={540} onClose={close} label="Recipe editor"
       footer={<><span style={{ flex: 1 }} /><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy || isComposing}>{busy ? "Saving…" : "Save"}</Button></>}>
       {idea && <IdeaIntro note={idea} />}
@@ -296,6 +299,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
 
       {error && <div class="rc-err" role="alert">{error}</div>}
       {deletable && <div><Button icon="trash" kind="danger" onClick={() => { if (!retired.current && !pending.current && !review.current) { const token = Symbol(); review.current = token; setConfirmDelete(token); } }} disabled={busy}>Delete recipe</Button></div>}
+    </Sheet>
       {asking && changed && (
         <Dialog title={recipe ? `Discard your changes to “${recipe.title}”?` : "Discard this new recipe?"} width={420} onClose={() => onKeep?.()}
           sub="What you wrote has not been saved. If you discard it, it is gone."
@@ -303,9 +307,8 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
       )}
       {confirmDelete && deletable && (
         <Dialog title="Delete this recipe?" width={420} onClose={cancelDelete}
-          sub={`"${deletable.title}" will be removed and cannot be recovered.${dependants ? ` ${dependants === 1 ? "The routine that runs it is" : `The ${dependants} routines that run it are`} paused, and keep their history.` : ""}`}
+          sub={`"${deletable.title}" goes to Recently deleted, under More, where you can put it back for ${KEPT_DAYS} days.${dependants ? ` ${dependants === 1 ? "The routine that runs it is paused and keeps its history." : `The ${dependants} routines that run it are paused and keep their history.`}` : ""}`}
           footer={<><Button onClick={cancelDelete} disabled={busy}>Cancel</Button><Button kind="danger" icon="trash" onClick={remove} disabled={busy}>Delete recipe</Button></>} />
       )}
-    </Sheet>
-  );
+  </>);
 }
