@@ -10,7 +10,7 @@
 // (the same pictures every full-window overlay uses); another room shows the one from when the desk last saw it, or a
 // labelled card (app, tab, site). Apps drawn inside Mini's own page have no picture and always show the card.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Icon, reducedMotion, useOverlayHold } from "@mini/kit";
+import { AppIcon, Icon, reducedMotion, useOverlayHold, useExit } from "@mini/kit";
 import { api } from "../api/client";
 import { CORE } from "../state/layout";
 import { labZoomOut } from "../state/labs";
@@ -65,6 +65,7 @@ function gridCols(grid: HTMLElement | null): number {
 function ZoomDesk() {
   useOverlayHold("zoom-desk");
   const root = useRef<HTMLDivElement>(null);
+  useExit(root);
   const world = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLDivElement>(null);
   const returnTo = useRef<HTMLElement | null>(typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null);

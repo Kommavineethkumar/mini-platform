@@ -112,6 +112,7 @@ const out = await ctx.invoke("files.search.v1", { query: "invoice" });
 | `byteBudget` | integer |  |
 | `includeHidden` | boolean | Also files whose name starts with a dot. |
 | `folders` | boolean | Also find folders by name. |
+| `namesOnly` | boolean | Look only at names. No file is opened. |
 | `since` | number | Only files last changed at or after this time, in milliseconds. |
 | `until` | number | Only files last changed at or before this time, in milliseconds. |
 

@@ -113,7 +113,7 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
       {status === "unavailable" && <div><p role="alert">Couldn’t load your watched pages.</p><Button size="sm" onClick={() => { heading.current?.focus({ preventScroll: true }); void loadWatched(); }}>Try again</Button></div>}
       {(all.length > WATCHED_SEARCH_FROM || search) && <div class="rl-tools"><ListFilterField value={search} onInput={setSearch} label="Search watched pages" placeholder="Search watched pages" count={words.length ? `${rows.length} found` : undefined} /></div>}
       {status === "ready" && !rows.length && (words.length
-        ? <Empty icon="search" title="No matching pages" sub="Try fewer words." action={<Button size="sm" onClick={() => setSearch("")}>Show all pages</Button>} />
+        ? <Empty icon="search" title="No matching pages" sub="Try fewer words." action={<Button size="sm" onClick={() => { setSearch(""); requestAnimationFrame(() => { if (focusFell()) (page.current?.querySelector<HTMLElement>(".rl-tools input") ?? heading.current)?.focus(); }); }}>Show all pages</Button>} />
         : <Empty icon="eye" title="No watched pages yet" sub="Tell Mini what to look for on a page. It checks for you and tells you when it happens." action={add} />)}
       {menu && !menuRow && menu.id === null && (
         <Popup x={menu.x} y={menu.y} width={ROW_MENU_WIDTH} label="Actions for all pages" onClose={closeMenu}>
@@ -121,7 +121,7 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
           {paused.length > 1 && <MenuItem icon="play" onClick={pick(() => void pauseAll(paused, false))}>{`Resume all ${paused.length}`}</MenuItem>}
           {over.length > 0 && <MenuItem icon="trash" onClick={pick(() => void removeWatches(over))}>{over.length === 1 ? "Remove the finished one" : `Remove ${over.length} finished`}</MenuItem>}
           {pageActs && <MenuSep />}
-          <MenuItem check={offers} sub="When you keep coming back to one" onClick={pick(() => void offer())}>Offer to watch pages</MenuItem>
+          <MenuItem icon="eye" check={offers} sub="When you keep coming back to one" onClick={pick(() => void offer())}>Offer to watch pages</MenuItem>
         </Popup>
       )}
       {menu && menuRow && (
@@ -149,7 +149,7 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
                 {shown.map((w) => <Row key={w.id} w={w} group={g.id} now={now} words={words} open={menu?.id === w.id} onOpen={() => onOpen(w)} onKey={(e) => rowKey(e, w)} onAct={(run) => void act(w, run)}
                   onMenu={(x, y, opener) => setMenu(menu?.id === w.id ? null : { id: w.id, x, y, opener })} />)}
               </ul>
-              {shown.length < g.rows.length && <div class="rl-more"><Button size="sm" kind="ghost" onClick={() => setAllOver(true)}>{`Show all ${g.rows.length}`}</Button></div>}
+              {shown.length < g.rows.length && <div class="rl-more"><Button size="sm" kind="ghost" onClick={() => { const at = links().length; setAllOver(true); requestAnimationFrame(() => { if (focusFell()) links()[at]?.focus(); }); }}>{`Show all ${g.rows.length}`}</Button></div>}
             </section>
           );
         })}

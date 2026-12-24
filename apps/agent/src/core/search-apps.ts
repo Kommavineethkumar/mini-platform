@@ -305,6 +305,8 @@ function sourcesFor(offered: readonly ActionInfo[]): { s: AppSource; a: ActionIn
   return [...known, ...others.values()];
 }
 /** Is there anything here to search? */
+/** The actions one search asks, of the ones on offer. */
+export const searchedBy = (offered: readonly ActionInfo[]): string[] => sourcesFor(offered).map(({ a }) => a.id);
 export const canSearchApps = (offered: readonly ActionInfo[]): boolean => sourcesFor(offered).length > 1;
 
 export interface SearchDeps { offered: readonly ActionInfo[]; installed: readonly ActionInfo[]; ask: AskApp; now: number }
