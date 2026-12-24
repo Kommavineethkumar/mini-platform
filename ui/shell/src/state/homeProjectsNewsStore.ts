@@ -81,7 +81,7 @@ effect(() => {
   front = new Set(list.length ? entries.value.filter((e) => e.selected && !e.private && !e.redacted && list.some((p) => holds(p, e))).map(thingKey) : []);
   leftFront([...was].filter((k) => !front.has(k)));
 });
-effect(() => { visit.value = seeIn(visit.value, entries.value.filter((e) => e.selected).map(thingKey)); });
+effect(() => { if (visit.value.size) visit.value = seeIn(visit.value, entries.value.filter((e) => e.selected).map(thingKey)); }); // outside a visit nothing here reads the sidebar
 if (typeof window !== "undefined") {
   const away = () => batch(() => { seenNow(inside); leftFront([...front]); });
   window.addEventListener("pagehide", away);
