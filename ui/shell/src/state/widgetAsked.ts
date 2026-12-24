@@ -1,6 +1,7 @@
 // The one widget that everyday words ask for ("bills due", "what's next", "water"), for the command bar's card beside the results
 // (frame/palette/WidgetFound.tsx). Whole words only, over what the apps' manifests say and the plain words of the Widget Gallery's
 // search (widgetsFind.ts), and only when one widget is clearly meant. Runs no app. No signals, no DOM (widgetAsked.test.ts).
+import * as MINI from "@mini/types/appIds";
 import { placementsOf, type WidgetDef, type WidgetPlacement } from "@mini/types";
 import type { ShellApp } from "../api/client";
 import { plainWordsFor } from "./widgetsFind";
@@ -14,9 +15,9 @@ const AHEAD = 2;
 
 /** What people say for a widget whose own words are shared with others. */
 const SAID: Record<string, string> = {
-  "what next": "dev.mini.schedule/next", "what is next": "dev.mini.schedule/next", "whats next": "dev.mini.schedule/next", "whats up next": "dev.mini.schedule/next", "next meeting": "dev.mini.schedule/next", "next event": "dev.mini.schedule/next",
-  stopwatch: "dev.mini.platform/timers", countdown: "dev.mini.platform/timers",
-  groceries: "dev.mini.cookbook/shopping", grocery: "dev.mini.cookbook/shopping",
+  "what next": `${MINI.schedule}/next`, "what is next": `${MINI.schedule}/next`, "whats next": `${MINI.schedule}/next`, "whats up next": `${MINI.schedule}/next`, "next meeting": `${MINI.schedule}/next`, "next event": `${MINI.schedule}/next`,
+  stopwatch: `${MINI.platform}/timers`, countdown: `${MINI.platform}/timers`,
+  groceries: `${MINI.cookbook}/shopping`, grocery: `${MINI.cookbook}/shopping`,
 };
 const FILLER = new Set(["a", "an", "the", "my", "for", "of", "to", "and", "with", "widget", "widgets", "show", "me", "what", "whats", "is", "are"]);
 const wordsOf = (s: string): string[] => s.toLowerCase().replace(/['’]/g, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);

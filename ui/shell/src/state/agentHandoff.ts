@@ -14,7 +14,9 @@
 // pane lets go of it once the frame has it, and nothing found in something saved is ever sent (what was sent is held by
 // state/toPhoneStore.ts, not by the pane).
 
-const AGENT = "dev.mini.agent";
+import * as MINI from "@mini/types/appIds";
+
+const AGENT = MINI.agent;
 /** What `parseLaunch` reads, and `skills` (opens the Skills sheet). Everything else says where the view is, and stays. */
 const ONCE: ReadonlySet<string> = new Set(["prefill", "prompt", "text", "page", "attachments", "send", "source", "mode", "recipe", "crossing", "from", "fresh", "intent", "data", "skills"]);
 
@@ -31,21 +33,21 @@ const ONCE_INTENTS: ReadonlySet<string> = new Set(["open.terminal", "show.change
  * Someone's details, or a contacts file, sent to People: its Add box and its import hold them from there. Kept with the pane, an old
  * signature would open the Add box again at every start, and the words would stay in the saved layout.
  */
-const PEOPLE = "dev.mini.people", PEOPLE_ONCE: ReadonlySet<string> = new Set(["share.text", "share.file"]);
-const REMOTE = "dev.mini.remote", REMOTE_ONCE: ReadonlySet<string> = new Set(["share.text", "share.url"]);
+const PEOPLE = MINI.people, PEOPLE_ONCE: ReadonlySet<string> = new Set(["share.text", "share.file"]);
+const REMOTE = MINI.remote, REMOTE_ONCE: ReadonlySet<string> = new Set(["share.text", "share.url"]);
 /**
  * The project a new app is for, sent to Builder with what the project is for (state/builderHook.ts `startInBuilder`). Builder holds it from
  * there. The projects stay on this device, so none of it is kept with the pane, and a start later opens the last app and not a new one.
  */
-const BUILDER = "dev.mini.builder";
+const BUILDER = MINI.builder;
 const withoutProject = (params: Record<string, unknown>): Record<string, unknown> | undefined => {
   const { forProject: _project, start: _start, ...rest } = params;
   return Object.keys(rest).length ? rest : undefined;
 };
 /** A picture sent to a board or a session is on it, or offered, from the first delivery; kept with the pane it would weigh down the saved layout. */
-const PICTURE_ONCE: ReadonlySet<string> = new Set(["dev.mini.canvas", "dev.mini.creative"]);
+const PICTURE_ONCE: ReadonlySet<string> = new Set([MINI.canvas, MINI.creative]);
 /** A session to begin, put in Creative's form from the launcher's "New" rows: once it is there, another start must not fill the form again. */
-const CREATIVE = "dev.mini.creative";
+const CREATIVE = MINI.creative;
 const withoutBegin = (params: Record<string, unknown>): Record<string, unknown> | undefined => {
   const { begin: _begin, ...rest } = params;
   return Object.keys(rest).length ? rest : undefined;

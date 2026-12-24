@@ -20,6 +20,7 @@ import {
   type RemixFrom,
   type Item,
   type SessionInfo,
+  remixedFrom,
   roomOf,
   sessionProblem,
   SESSION_ID,
@@ -176,7 +177,11 @@ export const FAMILY_DEPTH = 8;
 
 const validEntries = (entries: Iterable<Entry<SessionInfo>>): Map<string, SessionInfo> => {
   const out = new Map<string, SessionInfo>();
-  for (const e of entries) if (SESSION_ID.test(e.id) && sessionProblem(e.value) === null) out.set(e.id, e.value);
+  for (const e of entries) {
+    if (!SESSION_ID.test(e.id) || sessionProblem(e.value) !== null) continue;
+    const from = remixedFrom(e.value);
+    out.set(e.id, from && !e.value.from ? { ...e.value, from } : e.value);
+  }
   return out;
 };
 

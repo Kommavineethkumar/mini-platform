@@ -1,6 +1,7 @@
 // Intents (CONTRACT § 3.8), the shell's side: pure helpers for the chooser (frame/IntentChooser.tsx).
 // Which handlers fit the data, the remembered "Always use this" choice (core setting `intents.defaults`,
 // `{ [intent]: handlerId }`), plain-words labels and the one-line summary of what is being sent.
+import * as MINI from "@mini/types/appIds";
 import { headOf } from "./headOf";
 import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import type { IntentHandler } from "@mini/types";
@@ -412,9 +413,9 @@ export interface ReadyFacts {
 export type Offered = IntentHandler & { first?: string };
 /** Handlers that need something to be there first, and what the person would do about it. One line each. */
 const NEEDS: readonly { appId: string; intents: readonly string[]; fact: keyof ReadyFacts; first: string }[] = [
-  { appId: "dev.mini.remote", intents: ["share.url", "share.text"], fact: "phonePaired", first: "Pair a phone first" },
-  { appId: "dev.mini.builder", intents: ["make.app"], fact: "makeApp", first: "" },
-  { appId: "dev.mini.files", intents: ["share.text"], fact: "teamFiles", first: "Choose a team first" },
+  { appId: MINI.remote, intents: ["share.url", "share.text"], fact: "phonePaired", first: "Pair a phone first" },
+  { appId: MINI.builder, intents: ["make.app"], fact: "makeApp", first: "" },
+  { appId: MINI.files, intents: ["share.text"], fact: "teamFiles", first: "Choose a team first" },
 ];
 const needOf = (h: IntentHandler) => NEEDS.find((n) => n.appId === h.appId && n.intents.includes(h.intent));
 /** Whether any of `handlers` depends on a fact (or on this one), so the shell only asks when it matters. */

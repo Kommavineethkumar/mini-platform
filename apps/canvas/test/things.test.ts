@@ -39,8 +39,8 @@ describe("what is stored", () => {
       { ...EVENT, day: "28 Dec" }, { ...EVENT, day: "2026-13-40" }, { ...FILE, path: "../a" }, { ...FILE, path: "a/../b" }, { ...FILE, path: " a" }, { ...FILE, path: "x".repeat(1025) }, { ...TASK, place: "here" }, { ...TASK, place: {} }])
       expect(readThing(bad), JSON.stringify(bad)?.slice(0, 60)).toBeNull();
   });
-  it("is only ever on a rectangle; a malformed one leaves the shape standing, and a connector takes none", () => {
-    expect(thingOf(card(TASK, { kind: "sticky" }), false)).toBeNull();
+  it("is never on a frame or on text; a malformed one leaves the shape standing, and a connector takes none", () => {
+    for (const kind of ["frame", "text"] as const) expect(thingOf(card(TASK, { kind }), false)).toBeNull();
     expect(validShape("c:1", card(TASK))).toBeNull();
     expect(validShape("c:1", card({ kind: "poster" }))).toBeNull();
     expect(validShape("c:1", { ...connector(), thing: TASK })).toMatch(/no thing/);
