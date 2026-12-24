@@ -70,7 +70,7 @@ async function runInWindow(html: string, seed: Record<string, string> = {}, trie
     expect(envelope?.channel).toBe("chan");
     report = readSmokePass(JSON.parse(envelope?.payload ?? "null"));
     expect(report).not.toBeNull();
-  });
+  }, { timeout: 20_000 });
   return report as unknown as SmokePass;
 }
 

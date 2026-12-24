@@ -54,7 +54,9 @@ export const phoneChangesDigest = computed<ChangesDigest | null>(() => {
   if (!scope || !room || !all.length || lockedNow.value) return null;
   return {
     v: 1, place: idFor(scope.key), where: scope.label[scope.kind === "project" ? "project" : "workspace"] ?? "",
-    items: all.slice(0, CHANGES_MAX).map(({ of: _, ...i }) => i), more: Math.max(0, all.length - CHANGES_MAX), head: room.head,
+    items: all.slice(0, CHANGES_MAX).map(({ of: _, ...i }) => i), more: Math.max(0, all.length - CHANGES_MAX),
+    // Closing the list marks what is before `head` as looked at. News that did not fit in it was not: then the mark stays.
+    head: all.slice(CHANGES_MAX).some((i) => i.of.fresh) ? Math.min(seenIn(scope), room.head) : room.head,
     ...(room.status === "failed" || !reachable(scope) ? { old: true as const } : {}),
     last: pressed.value?.key === scope.key ? pressed.value.last : null,
   };

@@ -5,6 +5,8 @@ import { signal } from "@preact/signals";
 import { BRIEFING_SOURCES, SCHEDULE_APP } from "./core/briefing";
 import { LINE_MAX, TEAM_ROOM, dayEnd, lineOf, lineProblem, linesNow, newLine, plain, type TeamLine } from "./core/teamToday";
 import { dayOf } from "./core/days";
+import { dayText } from "./core/duties";
+import { mondayOf } from "./core/teamWeek";
 import type { Store } from "./store";
 import { codeOf, collab } from "./teamRoom";
 
@@ -34,6 +36,9 @@ export class TeamToday {
   readonly problem = signal("");
   /** What Schedule answered last, as it came: of today, and (`ahead`) of who is away in the days a duty's turns can reach. */
   readonly schedule = signal<{ out: unknown; ahead: unknown; privacy?: string } | null>(null);
+  /** The same of this week and the next one, asked only while the card shows a week. `out` is null when Schedule gave no answer. */
+  readonly week = signal<{ monday: number; out: unknown; privacy?: string } | null>(null);
+  private weekAt = -Infinity;
   private opening: Promise<Room | null> = Promise.resolve(null);
   private gen = 0;
   private saving = 0;
@@ -60,7 +65,7 @@ export class TeamToday {
     try { const s = api?.scope(); if (s && s.kind !== "personal") scope = s; } catch { /* not hosted */ }
     if (scope?.key !== this.scope.peek()?.key) { this.draft.value = null; this.problem.value = ""; }
     this.release();
-    this.scope.value = scope; this.failed.value = false; this.busy.value = false; this.schedule.value = null; this.readAt = -Infinity;
+    this.scope.value = scope; this.failed.value = false; this.busy.value = false; this.schedule.value = null; this.readAt = -Infinity; this.week.value = null; this.weekAt = -Infinity;
     if (!api || !scope) { this.opening = Promise.resolve(null); return; }
     this.opening = api.room<TeamLine, never>(TEAM_ROOM, { validate: lineProblem }).then((r) => {
       if (gen !== this.gen || r.scope.kind === "personal") { r.close(); return null; }
@@ -164,6 +169,19 @@ export class TeamToday {
     // The second one is for who is away, so it asks for as few events as it may.
     const [out, later] = await Promise.all([ask(day, 100), ahead ? ask(dayOf(new Date(t.getFullYear(), t.getMonth(), t.getDate() + AHEAD_DAYS, 12).getTime()), 1) : null]);
     if (gen === this.gen && this.readAt === now) this.schedule.value = { out, ahead: later, ...(d.privacy ? { privacy: d.privacy } : {}) };
+  }
+
+  /** Whether Schedule is here to be asked at all. */
+  hasSchedule(): boolean { return this.store.decls.value.some((w) => w.appId === SCHEDULE_APP && w.id === BRIEFING_SOURCES.meetings.widget); }
+  /** What Schedule says of this week and the next one, in one question, in place of those of today. */
+  async readWeek(): Promise<void> {
+    const store = this.store, now = this.now(), gen = this.gen, monday = mondayOf(now), kept = this.week.peek();
+    const d = store.decls.peek().find((w) => w.appId === SCHEDULE_APP && w.id === BRIEFING_SOURCES.meetings.widget);
+    if (!d) { if (kept) this.week.value = null; this.weekAt = -Infinity; return; }
+    if (store.hidden || (now - this.weekAt < READ_AGAIN_MS && now < dayEnd(this.weekAt))) return;
+    this.weekAt = now;
+    const out = await store.readOther("schedule.events.list.v1", { from: dayText(monday), to: dayText(monday + 13), limit: 100 }).catch(() => null);
+    if (gen === this.gen && this.weekAt === now) this.week.value = { monday, out, ...(d.privacy ? { privacy: d.privacy } : {}) };
   }
 
   dispose(): void { this.gen++; this.offScope?.(); this.release(); }
