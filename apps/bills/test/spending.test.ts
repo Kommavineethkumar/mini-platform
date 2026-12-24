@@ -73,6 +73,17 @@ describe("a bill paid by hand", () => {
     spending.app.on = true;
     expect((await put(id)).message).toBe("Rent is in Spending already.");
   });
+  it("writes nothing into a Spending from before it could take payments", async () => {
+    // Spending 0.1.0: it takes an entry but not the key, so the entry could be written twice and never be taken out again.
+    const { "spending.add.v1": addThere, ...linked } = spending.actions;
+    for (const a of Object.keys(linked)) delete spending.actions[a];
+    spending.actions["spending.add.v1"] = (input, ctx) => { const { key: _key, currency: _currency, ...rest } = input as Record<string, unknown>; return addThere?.(rest, ctx); };
+    const id = await rent();
+    await run("bills.paid.v1", { id });
+    await expect(put(id)).rejects.toThrow("Spending is not installed here, or it is turned off.");
+    expect((await spending.run<{ entries: unknown[] }>("spending.search.v1", { query: "rent" })).entries).toEqual([]);
+    expect([...host.kv.keys()].filter((k) => k.startsWith("spent:"))).toEqual([]);
+  });
   it("keeps the entries when the bill is deleted", async () => {
     const id = await rent();
     await run("bills.paid.v1", { id }); await put(id);
