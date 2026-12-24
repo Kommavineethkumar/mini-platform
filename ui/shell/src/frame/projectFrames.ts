@@ -38,7 +38,7 @@ export function projectFolder(folder: string | undefined, workspaceFolder: strin
   return root && f.startsWith(`${root}/`) ? f.slice(root.length + 1) : "";
 }
 /** The folder the active workspace has on this computer, when the host said it. */
-function workspaceFolder(): string | undefined {
+export function workspaceFolder(): string | undefined {
   const tree = contexts.value, ws = activeWorkspaceId.value;
   return [...(tree?.local ?? []), ...(tree?.accounts ?? []).flatMap((a) => a.orgs).flatMap((o) => o.workspaces)].find((w) => w.id === ws)?.folder;
 }
