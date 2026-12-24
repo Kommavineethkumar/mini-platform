@@ -46,6 +46,11 @@ describe("what got done", () => {
     expect(tickedOf({})).toBeNull();
   });
 
+  it("puts the time focused on a to-do beside it, not on a line of its own", () => {
+    const notes = { installed: true, out: { todos: [{ noteId: "n1", note: "Volunteers", text: "Phone Rosa" }, { noteId: "n2", text: "Call Dana" }], more: false } };
+    expect(finished(input({ notes, focus: focus(block("Phone Rosa", 27), block("Call Dana", 25, { linkedTaskId: "t" })) }))).toEqual(["Phone Rosa | to-do in Volunteers, 27 min of focus", "Call Dana | to-do", "Call Dana | 25 min of focus"]);
+  });
+
   it("copies as plain text, every line, with no mark of a title turning into a heading or a to-do", () => {
     const b = board([task("a", { columnId: "ok", title: "# Send [the] invoice" }), task("b", { columnId: "ok", title: "- [ ] Tidy up" })], "ok");
     const text = finishedText(buildWrap(input({ board: b, seenOpen: new Set(["a"]) }), NOW).finished, NOW);
