@@ -6,6 +6,7 @@ import { KEPT_ABOUT_LABEL, openKeptAbout } from "../keptAbout";
 import { tabs } from "../state";
 import { siteKey, tabGetsLayout } from "../siteLayout";
 import { editSite, revertSite, siteEditCount } from "../siteLayoutLive";
+import { mayTranslate, translateOn, translateTab } from "../translateLab";
 import { SELECTION_SHORTCUTS, offersShortcuts, runSelectionShortcut } from "../selectionLasso";
 
 /**
@@ -60,6 +61,7 @@ export function PageActions({ tabId, selection, source, at, part = "all", onDone
   const selectionRows = part === "rest" ? !!selection : selection === undefined || !!selection;
   return <>
     {part === "all" && askPage}
+    {part === "rest" && translateOn.value && mayTranslate(tabs.value.tabs.find((t) => t.id === tabId)) && <MenuItem icon="globe" onClick={() => { if (claim()) void translateTab(tabId); }}>Translate page</MenuItem>}
     <MenuItem icon="file" onClick={() => run("notePage")}>Save page to Notes</MenuItem>
     <MenuItem icon="play" onClick={() => run("recipe")}>Run a recipe on this page…</MenuItem>
     <MenuItem icon="note" onClick={() => { if (claim()) openKeptAbout(tabId); }}>{KEPT_ABOUT_LABEL}</MenuItem>

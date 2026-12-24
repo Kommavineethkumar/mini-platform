@@ -2794,6 +2794,26 @@
       "handler": "ui"
     },
     {
+      "id": "browser.page.translate.v1",
+      "title": "Translate page",
+      "description": "Translates the page in the tab in front, in place, with the AI model you connected. Needs Translate a page turned on in Labs. Private tabs and the assistant's tabs are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Translates the page in front of you with your AI model" },
+      "sideEffect": "external",
+      "handler": "ui"
+    },
+    {
       "id": "browser.tabs.reopenAll.v1",
       "title": "Reopen closed tabs",
       "description": "Reopens the tabs you closed today. Needs Closed tabs in the sidebar turned on in Labs. A private tab in front is refused. Only a person can run this, from the command bar.",
@@ -3677,7 +3697,7 @@
     },
     {
       "id": "condense",
-      "reason": "Shorten an article in Reader when you pinch it, or rewrite it for you when you ask (Labs). Only the article reaches your model, and only when you ask."
+      "reason": "Shorten an article in Reader when you pinch it, rewrite it for you when you ask, or translate a page when you press Translate (Labs). Only the article, or the page's own text, reaches your model, and only when you ask."
     },
     {
       "id": "storage.kv",
@@ -3920,6 +3940,20 @@
       "title": "Labs: This site does not allow embedding",
       "description": "When the Browser shows pages in a frame (Mini opened in a web browser, or preview mode), a site that refuses to be embedded shows a note with Open in a new tab instead of a blank page. Some browsers hide a refusal, so the note can't always appear. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsTranslate",
+      "type": "boolean",
+      "title": "Labs: Translate a page",
+      "description": "Press Translate page in the Browser's menu and the page's own words change into your language in place, the part you are looking at first. The text goes to the AI model you connected, only when you press, and never from a private tab. A passage whose numbers would change stays as it was, and one press brings the original back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "translateTo",
+      "type": "string",
+      "title": "Translate pages into",
+      "description": "For Translate a page (Labs): a language code such as en, fr or pt-BR. Empty uses this device's language. The translation bar remembers your last choice here.",
+      "default": ""
     }
   ],
   "roles": [

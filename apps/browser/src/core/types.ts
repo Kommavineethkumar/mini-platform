@@ -162,6 +162,10 @@ export interface Settings {
   labsPractice: boolean;
   /** Labs, This site does not allow embedding (frameRefused.ts, flow SET-39): when pages open in a frame, a site that refuses to be embedded gets a note with Open in a new tab instead of a blank frame. Off by default. */
   labsFrameRefused: boolean;
+  /** Labs, Translate a page (translateLab.ts, pageTranslate.ts): the page's own words change into another language in place, through the person's model, when they press Translate. Off by default. */
+  labsTranslate: boolean;
+  /** The language pages were last translated into (a code such as `fr`). Empty: this device's language. */
+  translateTo: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -194,6 +198,8 @@ export const DEFAULT_SETTINGS: Settings = {
   labsDesignPick: false,
   labsPractice: false,
   labsFrameRefused: false,
+  labsTranslate: false,
+  translateTo: "",
 };
 
 export const KV = {
@@ -256,6 +262,8 @@ export const KV = {
   siteEnginesAlways: "browser.siteEnginesAlways",
   /** BRW-06: zoom by site (host name → factor; 100% is no entry). Never from private or agent tabs (siteZoom.ts). */
   siteZoom: "browser.siteZoom",
+  /** Labs, Translate a page: languages not to offer, the last few translated into, and that the tip was shown. Never a page. */
+  translate: "browser.translate",
   /** Mute by site (host name → true). Never from private or agent tabs (siteMute.ts). */
   siteMute: "browser.siteMute",
   /** Labs, Live cards for websites (siteCards.ts): the person's cards (sites, names and places on a page, never what was read) and the ready-made ones turned off. */
