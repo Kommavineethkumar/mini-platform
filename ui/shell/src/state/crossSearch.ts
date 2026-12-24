@@ -49,6 +49,8 @@ export interface CrossHit {
   params?: Record<string, unknown>;
   /** A file hit: the line the text was found on, when the app says. */
   line?: number;
+  /** One matching line of a file or a note (state/fileLines.ts): the exact words it was found by. `line` is its number, `hay` the line. */
+  phrase?: string;
   /** Text the app matched that is not on the row (a note's body, a task's notes), so a stale answer can still be filtered. */
   hay?: string;
   /** A live session: what it came to, in its app's words (its row's `about`), shown beside the list. */
@@ -112,6 +114,8 @@ export function hitsFromConversations(out: unknown, q: string, appId: string, ma
 }
 
 const clip = (s: string, n = 120) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+/** A note's words without the signs they are written with, for one line of them ("## Plan", "- [x] Call", "**now**"). */
+export const unmarked = (s: string): string => s.replace(/^[ \t]*(?:#{1,6}|>|[-*+](?:[ \t]+\[[ xX]\])?)[ \t]+/gm, "").replace(/(\s)(?:#{2,6}|[-*+] \[[ xX]\])(?=\s)/g, "$1").replace(/\*\*/g, "").replace(/[ \t]{2,}/g, " ");
 const firstLine = (s: string) => s.split("\n").find((l) => l.trim())?.trim() ?? "";
 
 const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
@@ -120,7 +124,7 @@ const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 export function hitsFromNotes(out: unknown, q: string, appId: string, max = PER_KIND): CrossHit[] {
   return best(arr((out as { notes?: unknown })?.notes).filter((n) => str(n.id)), q, (n) => str(n.title) || firstLine(str(n.text)), max).map((n) => {
     const title = clip(str(n.title) || firstLine(str(n.text)), 80) || "Untitled note";
-    const snippet = clip(str(n.snippet) || str(n.text));
+    const snippet = clip(unmarked(str(n.snippet) || str(n.text)));
     return { id: `note:${appId}:${str(n.id)}`, kind: "note" as const, title, sub: snippet && snippet !== title ? snippet : "Note", appId, ref: str(n.id), hay: clip(str(n.text), 4000), ...(typeof n.pinned === "boolean" ? { facts: { pinned: n.pinned } } : {}) };
   });
 }
@@ -203,6 +207,13 @@ export function hitsFromBots(out: unknown, q: string, appId: string, max = PER_K
       look: botLookOf(b.look, str(b.id)), state: avatar,
     };
   });
+}
+
+/** The file or note a matching line stands in, for what is remembered or named by the whole of it. Any other hit as it is. */
+export function wholeHit(h: CrossHit): CrossHit {
+  if (!h.phrase) return h;
+  const { phrase: _phrase, line: _line, hay: _hay, ...rest } = h;
+  return { ...rest, id: `${h.kind}:${h.appId}:${h.ref ?? ""}` };
 }
 
 export interface HitTarget { appId: string; params: Record<string, unknown>; viewId?: string }

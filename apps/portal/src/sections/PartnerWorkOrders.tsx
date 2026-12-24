@@ -282,6 +282,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
   }
 
   return (
+    <div class="pt-record">
     <Section title="Partner work-order drafts" sub="Review terms with your own Portal before sharing anything. Drafts are visible only to their author.">
       {unavailable ? <Note icon="info">This Portal version does not support partner work-order drafts yet.</Note> : <>
         {notice && <p role="status">{notice}</p>}
@@ -423,6 +424,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
           onClick={() => void act(() => refreshHistory(history.next ?? undefined, !page))}>Older proposals</Button>}
       </Section>}
     </Section>
+    </div>
   );
 }
 
