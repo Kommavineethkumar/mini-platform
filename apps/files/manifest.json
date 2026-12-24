@@ -218,6 +218,13 @@
       "default": false
     },
     {
+      "key": "labsPdfPages",
+      "type": "boolean",
+      "title": "Labs: Arrange PDF pages",
+      "description": "Adds “Arrange pages…” to a PDF's More menu, and “Put into one PDF…” to picked PDFs and pictures. You see every page, drag them into order, turn them, leave some out, add another file, or split a PDF into several. Everything happens on this device. The pages are copied as they are, so nothing gets blurred and text can still be searched. It always makes a new file, your own stay as they are, and one Undo takes the new one away. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsAskFolder",
       "type": "boolean",
       "title": "Labs: Ask this folder",
