@@ -296,6 +296,9 @@
 :root[data-han="ko"] { --cjk: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", "PingFang SC", "Hiragino Sans", "Microsoft YaHei"; }
 :root[data-han="zh-Hant"] { --cjk: "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", "Hiragino Sans", "Apple SD Gothic Neo", "Malgun Gothic"; }
 :root[data-han="zh-HK"] { --cjk: "PingFang HK", "Microsoft JhengHei", "Noto Sans CJK HK", "Hiragino Sans", "Apple SD Gothic Neo", "Malgun Gothic"; }
+/* The top margin that sets a 14 or 12 px icon level with the first line of the words beside it, at every text size and on a whole pixel.
+   `1lh` is read where the token is used, so it is the line height of the icon's own row. */
+:root { --icon-top-14: round((1lh - 14px) / 2, 1px); --icon-top-12: round((1lh - 12px) / 2, 1px); }
 @supports (height: 1dvh) { :root { --dvh: 1dvh; } }
 /* A finger, not a mouse (phones, tablets, touch laptops in tablet mode): every control grows to a comfortable target.
    html[data-pointer] wins when it is set: platform.ts writes it from the same query, and a host or a test may choose. */

@@ -774,7 +774,7 @@ export const Skeleton = ({ width = "100%", height = 10, radius = 5 }: { width?: 
 export function ErrorNote({ error, id }: { error: { message?: string; code?: string } | string | null | undefined; id?: string }) {
   if (!error) return null;
   const msg = typeof error === "string" ? error : error.message ?? String(error.code);
-  return <div id={id} role="alert" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--danger-wash)", color: "var(--danger-ink)", fontSize: textPx(12.5) }}><Icon name="warn" size={14} />{msg}</div>;
+  return <div id={id} role="alert" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--danger-wash)", color: "var(--danger-ink)", fontSize: textPx(12.5) }}><span style={{ display: "flex", flex: "none", height: "1lh", alignItems: "center" }}><Icon name="warn" size={14} /></span><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{msg}</span></div>;
 }
 
 // ---------------------------------------------------------------- overlays
