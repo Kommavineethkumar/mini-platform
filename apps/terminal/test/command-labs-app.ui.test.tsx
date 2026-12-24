@@ -139,12 +139,52 @@ it("copies a command and its output, and puts one at the prompt without Enter, u
   expect(f.toast).toHaveBeenLastCalledWith("Copied 2 lines");
   await menuFor("true", "Copy output");
   expect(f.toast).toHaveBeenLastCalledWith("That command printed nothing");
+  await menuFor("npm test", "Copy command and output");
+  expect(f.copied).toHaveBeenLastCalledWith("```\n$ npm test\none\ntwo\n```");
+  expect(f.toast).toHaveBeenLastCalledWith("Copied the command and 2 lines");
+  await menuFor("true", "Copy command and output");
+  expect(f.copied).toHaveBeenLastCalledWith("```\n$ true\n```");
+  expect(f.toast).toHaveBeenLastCalledWith("Copied the command. It printed nothing");
   await menuFor("npm test", "Put at the prompt");
   expect(socket("one").typed()).toBe("npm test");
   await feed(start("sleep 9"));
   await menuFor("npm test", "Put at the prompt");
   expect(socket("one").typed()).toBe("npm test");
   expect(f.toast).toHaveBeenLastCalledWith("A program is running in this terminal. Nothing was put at the prompt");
+});
+
+it("copies the last command with its output from More and the right-click menu, not while one runs or when its text was not kept", async () => {
+  await boot({});
+  const items = () => [...document.querySelectorAll('[role="menuitem"]')].map((r) => r.textContent ?? "");
+  const more = async () => { await press(by("button", "More")); const rest = by('[role="menuitem"]', "More…"); if (rest) await press(rest); };
+  const shut = () => key(document.activeElement, "Escape");
+  const BOTH = "Copy last command and output";
+  await press(by("button", "More"));
+  expect(items().join()).not.toContain(BOTH);
+  await shut();
+  await feed(ran("npm test", "one\r\ntwo\r\n", 1));
+  await more();
+  await press(by('[role="menuitem"]', BOTH));
+  expect(f.copied).toHaveBeenLastCalledWith("```\n$ npm test\none\ntwo\n```");
+  expect(f.toast).toHaveBeenLastCalledWith("Copied the command and 2 lines");
+  expect(document.activeElement?.classList.contains("xterm-helper-textarea")).toBe(true);
+
+  f.copied.mockClear();
+  await act(async () => { root.querySelector(".pane-term:not(.hidden) .xterm")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })); });
+  expect(items()).toContain("Copy last command's output");
+  expect(items()).not.toContain(BOTH);
+  await press(by('[role="menuitem"]', "More…"));
+  await press(by('[role="menuitem"]', BOTH));
+  expect(f.copied).toHaveBeenCalledExactlyOnceWith("```\n$ npm test\none\ntwo\n```");
+
+  await feed(ran("curl --token abc123 x.test", "ok\r\n"));
+  await more();
+  expect(items()).toContain("Copy last command's output");
+  expect(items()).not.toContain(BOTH);
+  await shut();
+  await feed(start("sleep 9"));
+  await more();
+  expect(items().join()).not.toContain("Copy last command");
 });
 
 it("does not put several lines at a prompt that would run each as it arrives", async () => {

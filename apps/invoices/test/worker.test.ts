@@ -210,6 +210,26 @@ describe("sent, paid, corrected, cancelled", () => {
     await undo(done);
     expect((await numbers()).sort()).toEqual(["2026-001 partly", "2026-002 draft"]);
   });
+  it("counts the money once when a corrected copy is paid before it was marked as sent", async () => {
+    const o = await sent();
+    await run("invoices.paid.v1", { id: o.id, amount: 30 });
+    const copy = (await run("invoices.copy.v1", { id: o.id, corrected: true })).invoice, done = await run("invoices.paid.v1", { id: copy.id });
+    expect((await numbers()).sort()).toEqual(["2026-001 replaced", "2026-002 paid"]);
+    expect(done).toMatchObject({ detail: "€70, 20 Dec. 2026-001 no longer counts. Its payments moved here.", invoice: { paid: 100, left: 0 } });
+    expect((await run("invoices.list.v1", {})).waiting).toEqual([]);
+    expect((await run("invoices.year.v1", { by: "paid" })).totals).toMatchObject([{ total: 100 }]);
+    await undo(done);
+    expect((await numbers()).sort()).toEqual(["2026-001 partly", "2026-002 draft"]);
+  });
+  it("never counts what was paid in one currency as another", async () => {
+    const o = await sent("Lindgren", { currency: "JPY", lines: [{ what: "Poster", price: 50_000 }] });
+    const paid = await run("invoices.paid.v1", { id: o.id, amount: 20_000 });
+    const copy = (await run("invoices.copy.v1", { id: o.id, corrected: true })).invoice;
+    await run("invoices.update.v1", { id: copy.id, set: { currency: "USD", lines: [{ what: "Poster", price: 350 }] } });
+    expect(await refusal("invoices.sent.v1", { id: copy.id })).toBe("¥20,000 is paid on 2026-001, and 2026-002 is in another currency. Remove what was paid from 2026-001, then write it down on 2026-002 in US dollars.");
+    await run("invoices.payment.remove.v1", { id: o.id, payment: paid.invoice.payments[0]?.id ?? "" });
+    expect((await run("invoices.sent.v1", { id: copy.id })).invoice).toMatchObject({ total: 350, paid: 0, left: 350 });
+  });
   it("puts the old one back when its corrected copy is deleted", async () => {
     const o = await sent(), copy = (await run("invoices.copy.v1", { id: o.id, corrected: true })).invoice;
     await run("invoices.sent.v1", { id: copy.id });

@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Field, Icon } from "@mini/kit";
 import { cellBar, compareCells, groupName, groupRuns, groupSize } from "../core/molds";
+import { columnFoot } from "../core/columnFoot";
 import { rowsWith } from "../core/tableText";
 import { preview, typeName, type Row, type Tone, type TreeNode, type ViewSpec } from "../core/views";
 import { LIMIT, press, useLimit, useRoving } from "./lists";
@@ -101,6 +102,8 @@ export function TableView({ columns, rows: every, groupBy, groups, bars, onInspe
   const cycle = (col: number) => setSort(sort?.col !== col ? { col, dir: 1 } : sort.dir === 1 ? { col, dir: -1 } : null);
   const shown = sorted.slice(0, max ?? limit);
   const nums = useMemo(() => numberColumns({ columns, rows: every }), [columns, every]);
+  // The column it is sorted by is the one the person looks at. A search narrows what is counted.
+  const foot = useMemo(() => (sort && max === undefined ? columnFoot(columns[sort.col] ?? "", rows, sort.col) : null), [sort, max, columns, rows]);
   const line = (row: Spec<"table">["rows"][number], i: number) => (
     <tr {...roving.item(i)} class={`mo-item${toneClass(row.tone)}`} {...press(() => onInspect(row.value, row.cells[0] ?? ""))}>
       {row.cells.map((cell, k) => <td class={nums[k] ? "mo-num" : undefined}>{k === 0 && row.note && <RowNote tone={row.tone} note={row.note} />}<Cell table={{ bars }} column={columns[k] ?? ""} cell={cell} /></td>)}
@@ -140,6 +143,7 @@ export function TableView({ columns, rows: every, groupBy, groups, bars, onInspe
         </table>
       </div>
       {max === undefined && more(rows.length)}
+      {foot && <p class="mo-foot">{foot}</p>}
     </>
   );
 }
