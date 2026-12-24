@@ -6,7 +6,7 @@ import { CORE_APP } from "@mini/types/coreRoom";
 import { ID } from "@mini/types/discussionIndex";
 import { parseSharedItem } from "@mini/types/sharedItem";
 import { bounded } from "./core";
-import { TEAM_WORDS, placeOf, portal, type Place, type Untrusted } from "./team";
+import { TEAM_WORDS, linkTo, placeOf, portal, type Place, type Untrusted } from "./team";
 
 export interface TeamPerson {
   name: string;
@@ -19,7 +19,7 @@ export interface TeamPerson {
   /** The app in front of them, when they show it. */
   app?: string;
   /** The item they have open in it, when it is in this very workspace or project. */
-  item?: { app: string; key: string; title: string };
+  item?: { app: string; key: string; title: string; link?: string };
 }
 export interface TeamPeople { place: { kind: Place["kind"]; name: string }; people: TeamPerson[]; total: number; hereNow?: number; gaps: string[]; untrusted: Untrusted }
 
@@ -42,7 +42,7 @@ function windowOf(raw: Record<string, unknown>, at: Place, now: number): Window 
   // From the workspace, an item open in one of its projects would not open: only the app is said, as in Mini's window.
   const mine = at.kind === "project" || !raw.projectId;
   const item = app && mine ? parseSharedItem(live) : null;
-  return { id, name: str(raw.name) || "A teammate", ...(app ? { app } : {}), ...(app && item ? { item: { app, key: item.key, title: item.title } } : {}), since: Math.min(num(live.since), now), seenAt: num(raw.seenAt) };
+  return { id, name: str(raw.name) || "A teammate", ...(app ? { app } : {}), ...(app && item ? { item: { app, key: item.key, title: item.title, ...linkTo(at, { app, key: item.key, view: str(live.view) || undefined }) } } : {}), since: Math.min(num(live.since), now), seenAt: num(raw.seenAt) };
 }
 
 /** Each person's window they used last. */
