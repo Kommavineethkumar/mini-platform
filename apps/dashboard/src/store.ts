@@ -887,6 +887,36 @@ export class Store {
     } catch (e) { this.say(asDashError(e).message, "warn"); return false; }
   }
 
+  /**
+   * A list pasted into a widget's box: one after the other, said once with one Undo for all. Answers for each why it was not added, or
+   * null; the box says that beside the words.
+   */
+  async runMany(instId: string, list: readonly ActionRef[]): Promise<(string | null)[]> {
+    if (this.stopped(INVOKE_CAP)) return list.map(() => pressRefused());
+    const why: (string | null)[] = [], back: NonNullable<ActionRef["undo"]>[] = [];
+    for (const a of list) {
+      try {
+        const u = await this.undoOf(a.id, await this.host.invokePerson(a.id, a.input ?? {}));
+        why.push(null);
+        if (u) back.push(u);
+      } catch (e) { why.push(asDashError(e).message); }
+    }
+    const added = why.filter((w) => w === null).length;
+    if (!added) return why;
+    this.refresh(instId);
+    this.refreshBeside(instId);
+    // An Undo that left some of them would not be one.
+    this.say(`${added} added`, "check", undefined, back.length === added ? () => { void this.takeBack(instId, back); } : undefined);
+    return why;
+  }
+  private async takeBack(instId: string, back: readonly NonNullable<ActionRef["undo"]>[]): Promise<void> {
+    let left = 0;
+    for (const u of [...back].reverse()) { try { await this.host.invokePerson(u.id, u.input ?? {}); } catch { left++; } }
+    this.refresh(instId);
+    this.refreshBeside(instId);
+    if (left) this.say(left === back.length ? "They could not be taken back." : `${left} of ${back.length} could not be taken back.`, "warn");
+  }
+
   /** The way back an action answered with, when it is another action of the same app and sends nothing out of Mini. */
   private async undoOf(actionId: string, output: unknown): Promise<ActionRef["undo"]> {
     const u = undoAnswer(output);
@@ -983,6 +1013,11 @@ export class Store {
   /** The person's days with their titles, or null: then `readOther` with the list every app may read says it, busy blocks and all. */
   readDay(input: unknown): Promise<unknown> {
     return this.stopped(INVOKE_CAP) || !this.host.readDay ? Promise.resolve(null) : this.host.readDay(input).catch(() => null);
+  }
+
+  /** The hours the person works on some days, or null: Schedule is not here or cannot say, or other apps' actions were taken back. */
+  readHours(input: unknown): Promise<unknown> {
+    return this.stopped(INVOKE_CAP) || !this.host.readHours ? Promise.resolve(null) : this.host.readHours(input).catch(() => null);
   }
 
   /** Another app's action that changes something, on the person's press, unless other apps' actions were taken back. A question from Mini is waited for (`o`). */

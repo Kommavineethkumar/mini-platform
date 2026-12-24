@@ -14,6 +14,7 @@ import { focusHeldRequests, unionHeld } from "./focusDimSignals";
 import { GOALS_IN_SIGHT, goalsHere, type ApprovalRequest, type Context, type ContextsTree, type Layout, type MiniEvent, type Slot } from "@mini/types";
 import { bundledApps, loadBundledApps } from "./bundledApps";
 import { UNDO_WINDOW_MS, getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
+import { readAbout } from "@mini/types/reminderAbout";
 import { NOTICE_MS, REMINDERS_APP, REMINDER_SET, againInput, remindedOf } from "./reminderTimersModel";
 import { namesFromApps } from "./actionNames";
 import { noteWentOff } from "./reminderWent";
@@ -993,8 +994,8 @@ export function openView(req: OpenRequest): string | null {
     if (slot !== "window" && (!slot || !effectiveSlots.includes(slot))) {
       const def = view.default && effectiveSlots.includes(view.default) ? view.default : (SLOT_PREF.find((s) => effectiveSlots.includes(s)) ?? "pane");
       // A view whose default is the full page must not collapse a split the person chose: with no slot asked for,
-      // it fills a column when the window is split, when it opens beside, or when a runtime window already holds panes.
-      const inSplit = layout.value.mode > 1 || req.placement === "beside" || (isRuntimeWindow && columns(layout.value).length > 0);
+      // it fills a column when the window is split, when it opens beside (`arrive` does), or when a runtime window already holds panes.
+      const inSplit = layout.value.mode > 1 || req.placement === "beside" || !!req.arrive || (isRuntimeWindow && columns(layout.value).length > 0);
       slot = !req.slot && def === "full-page" && inSplit ? "pane" : def;
     }
     // A view an app opens with what it was sent (`unlisted`: a save sheet, never a destination of its own) opens beside
@@ -2311,8 +2312,9 @@ export function handleEvent(ev: MiniEvent) {
       const from = s(ev.appId);
       const reminded = remindedOf(from, text);
       if (reminded) {
-        const shown = toast(text, { icon: "bell", private: true, ttl: NOTICE_MS, source: { app: REMINDERS_APP }, action: "Again in 10 min", onAction: () => {
-          api.invoke({ action: REMINDER_SET, input: againInput(reminded, Date.now()) }).catch((e) => failToast(e));
+        const about = readAbout((view?.params as { about?: unknown } | undefined)?.about);
+        const shown = toast(text, { icon: "bell", ...(about ? { second: { label: "Open", run: () => { void import("./reminderOpen").then((m) => m.openAbout(about), failToast); } } } : {}), private: true, ttl: NOTICE_MS, source: { app: REMINDERS_APP }, action: "Again in 10 min", onAction: () => {
+          api.invoke({ action: REMINDER_SET, input: againInput(reminded, Date.now(), about) }).catch((e) => failToast(e));
         } });
         noteWentOff(reminded, shown, toasts);
         break;
@@ -2612,6 +2614,8 @@ export async function init() {
         newSession = false;
         void renewFrameTokens().then(() => broadcastEventsStatus(connection.peek() === "online"));
       } else broadcastEventsStatus(online);
+      // The first connection opens after the first reads: an app installed or a request made in between came in neither.
+      if (online && !again) void Promise.all([refreshApps(), refreshRequests()]).catch(() => {});
       // Reconcile the workspace too: a switch may have happened while this client was offline.
       if (online && again) { invalidateCoreSettingsCache(); void resyncAll().catch(() => {}); }
     },

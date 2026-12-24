@@ -194,6 +194,8 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sb-r .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: clip; white-space: nowrap; unicode-bidi: plaintext; font-size: var(--fs-body); font-weight: var(--fw-regular); color: color-mix(in srgb, var(--sb-label) 62%, transparent); -webkit-mask-image: linear-gradient(to right, var(--ink, black) calc(100% - var(--sp-5)), transparent); mask-image: linear-gradient(to right, var(--ink, black) calc(100% - var(--sp-5)), transparent); }
 /* A right-to-left title starts at the right edge, so its end, the part that fades, is on the left. */
 .sb-r .t:dir(rtl) { -webkit-mask-image: linear-gradient(to left, var(--ink, black) calc(100% - var(--sp-5)), transparent); mask-image: linear-gradient(to left, var(--ink, black) calc(100% - var(--sp-5)), transparent); }
+/* Out of sight (nearRows.ts): each fade is a layer of its own to draw, in sight or not. */
+.sb-item[data-far] .t { -webkit-mask-image: none; mask-image: none; }
 .sb-r .sb-sub { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sb-label2); font-size: var(--fs-meta); }
 /* Agent presence (TAB-22, state/agentRow.ts): a live line under the title with the step the run is on, and a "Needs you" ring
    while the run waits on the person. Kit tokens only; the ring's ping stops under reduced motion. */
@@ -255,11 +257,11 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sb-disc svg { transition: transform var(--dur-base) var(--ease); }
 .sb-dusk svg { margin-top: 1px; }
 .sb-fstack { display: flex; gap: 3px; flex: none; }
-.sb-empty { margin: var(--sp-2) 18px; font-size: var(--fs-meta); line-height: 1.45; color: var(--sb-label3); text-wrap: pretty; overflow-wrap: anywhere; }
+.sb-empty { margin: var(--sp-2) 18px; font-size: var(--fs-meta); line-height: var(--lh); color: var(--sb-label3); text-wrap: pretty; overflow-wrap: anywhere; }
 
 /* section headers */
 .sb-secrow { flex: none; }
-.sb-sechead { width: 100%; display: flex; align-items: center; gap: var(--sp-1); min-height: max(30px, var(--hit-sm, 24px)); padding: var(--sp-2) var(--sp-4) 0; border: 0; background: transparent; font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--sb-dim); text-align: left; }
+.sb-sechead { width: 100%; display: flex; align-items: center; gap: var(--sp-1); min-height: max(30px, var(--hit-sm, 24px)); padding: var(--sp-2) var(--sp-4) 0; border: 0; background: transparent; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--sb-dim); text-align: left; }
 /* A section can be headed by an app's name: a long one is cut, not run on over four lines or out of the sidebar. */
 .sb-sechead > .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-sechead > svg { flex: none; }
@@ -268,11 +270,12 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sb-sechead[aria-expanded="false"] > svg:last-of-type { opacity: 1; }
 .sb-sechead.static { cursor: default; }
 .sb-sechead.static > svg { opacity: 1; }
-.sb-mh { min-height: 22px; padding: 0 var(--sp-2); display: flex; align-items: center; font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--muted); gap: var(--sp-15); }
+.sb-mh { min-height: 22px; padding: 0 var(--sp-2); display: flex; align-items: center; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); gap: var(--sp-15); }
+.sb-mh.say { font-weight: var(--fw-regular); }
 
 /* Day (06) */
 .sb-dayh { padding: 0 var(--sp-15) var(--sp-25); }
-.sb-dayh .d1 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: -.02em; line-height: 1.2; }
+.sb-dayh .d1 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .sb-dayh .d2 { font-size: var(--fs-meta); color: var(--sb-label2); margin-top: 1px; }
 /* Not a grid: an hour can hold hundreds of rows, and WebKit lays out and draws all that a grid cell holds again when one row in it changes. */
 .sb-slot { display: flex; flex: none; }
@@ -285,7 +288,7 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sb-now .tm { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--danger-ink, var(--sb-red)); text-align: right; padding-right: var(--sp-15); font-variant-numeric: tabular-nums; }
 .sb-now .ln { height: 1.5px; background: var(--sb-red); position: relative; margin-right: var(--sp-25); border-radius: 1px; }
 .sb-now .ln::before { content: ""; position: absolute; left: -4px; top: -3.25px; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--sb-red); }
-.sb-dusk { margin: var(--sp-15) var(--sp-4) 0; display: flex; gap: 7px; align-items: flex-start; font-size: var(--fs-meta); line-height: 1.4; color: var(--sb-label3); }
+.sb-dusk { margin: var(--sp-15) var(--sp-4) 0; display: flex; gap: 7px; align-items: flex-start; font-size: var(--fs-meta); line-height: var(--lh); color: var(--sb-label3); }
 .l-day .sb-sechead.static { gap: 3px; }
 
 /* Stacks (07) */
@@ -482,7 +485,7 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .upd-btn[data-state="busy"] { opacity: .6; cursor: progress; }
 .upd-btn[data-state="busy"] svg { animation: upd-spin 1s linear infinite; }
 .upd-corner { position: absolute; right: -3px; top: -3px; box-shadow: 0 0 0 1.5px var(--sb-ring, var(--bg)); }
-.upd-tip { position: fixed; left: 0; top: 0; z-index: var(--z-tooltip); transform: translateX(-50%); width: max-content; max-width: min(260px, calc(100vw - 16px)); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--upd-tip, #1d1e24); color: var(--on-upd-tip, #fff); font-size: var(--fs-meta); line-height: 1.35; pointer-events: none; box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); }
+.upd-tip { position: fixed; left: 0; top: 0; z-index: var(--z-tooltip); transform: translateX(-50%); width: max-content; max-width: min(260px, calc(100vw - 16px)); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--upd-tip, #1d1e24); color: var(--on-upd-tip, #fff); font-size: var(--fs-meta); line-height: var(--lh); pointer-events: none; box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); }
 .upd-tip[data-state="error"] { background: var(--danger-ink, #7a1d16); color: var(--on-ink, #fff); }
 :root[data-motion="reduced"] .upd-btn[data-state="busy"] svg { animation: none; }
 @keyframes upd-spin { to { transform: rotate(360deg); } }
@@ -506,7 +509,7 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sb-item.sel .sb-r .t { color: var(--sb-label); font-weight: var(--fw-medium); }
 
 /* Tab Zero and Sites use the same glass, selection and typography as the other directions. */
-.sidebar .sb-inbox-title { padding: 0 var(--sp-4) var(--sp-2); letter-spacing: -.02em; }
+.sidebar .sb-inbox-title { padding: 0 var(--sp-4) var(--sp-2); letter-spacing: var(--track-head); line-height: var(--lh-tight); }
 .sidebar .sb-inbox-title span { margin-left: 7px; font-size: var(--fs-body); letter-spacing: 0; font-variant-numeric: tabular-nums; }
 .sidebar .sb-inbox-tabs { gap: 1px; padding: var(--sp-05); background: var(--sb-fill2); }
 .sidebar .sb-inbox-tabs button { min-height: var(--hit-sm, 24px); padding: 0 9px; font-size: var(--fs-meta); color: var(--sb-label); }
@@ -618,7 +621,7 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
 /* ---------------------------------------------------------------- pinned layouts (frame/sidebar/PinnedLayouts.tsx)
    Saved layouts pinned to the sidebar: a short list under the favourites (full), glyph buttons (rail). */
 .sb-lays { flex: none; padding: var(--sp-05) 0 var(--sp-15); }
-.sb-lays-h { padding: var(--sp-1) 18px var(--sp-05); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--sb-label3); letter-spacing: .02em; }
+.sb-lays-h { padding: var(--sp-1) 18px var(--sp-05); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--sb-dim); }
 .sb-lays-list { list-style: none; margin: 0; padding: 0; }
 .sb-lay { position: relative; display: flex; align-items: center; min-height: max(30px, var(--row, 28px)); margin: 0 var(--sp-2) 1px; border-radius: var(--r-md); color: var(--sb-label); transition: background-color var(--dur-fast) var(--ease); }
 .sb-lay:hover { background: var(--sb-fill); }
@@ -754,7 +757,7 @@ html.mini-inactive .sidebar :is(.sb-ib, .acct-btn, .sb-gly) { opacity: var(--ina
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .upd-btn { transition: background-color var(--dur-fast) var(--ease); } }
 /* Live cards for websites (frame/sidebar/siteCard.tsx): what the page says, under the tab's own title and site. Lines wrap: a card has no room to scroll sideways. */
 .sb-live-card { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-1); padding-top: var(--sp-2); border-top: var(--bw) solid var(--hair); }
-.sb-live-name { font-size: var(--fs-meta); font-weight: 600; color: var(--muted); }
+.sb-live-name { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .sb-live-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 20px; }
 .sb-live-out { width: 20px; height: 20px; flex: none; }
 /* Dragged from here, the card leaves for a window of its own. */

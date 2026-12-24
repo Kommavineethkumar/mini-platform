@@ -78,21 +78,24 @@ try {
   await sleep(500);
   await page.screenshot({ path: join(SHOTS, "page-sets-2-dialog-dark.png") });
   await page.emulateMedia({ colorScheme: "light" });
-  const at = minute(75);
-  await dialog.getByLabel("Time", { exact: true }).fill(hm(at));
-  await dialog.getByLabel("Repeat").selectOption({ label: "Every day" });
-  await dialog.getByLabel("Starts").fill(day(at));
   await dialog.getByRole("button", { name: "Set time" }).click();
   await until("the set is kept", async () => (await state()).sets?.length === 1, 5_000);
 
-  // ---- close the group; its pages get ready out of sight
+  // ---- close the group, then have it open in a minute, from the Browser's own menu: its pages get ready out of sight
   await groupMenu();
-  await sleep(300);
   await page.getByRole("menuitem", { name: "Close group" }).click();
-  await sleep(1500);
-  await side.getByText(/^work\.localhost/).first().click();
+  await until("the group closed", async () => (await state()).tabs.length === 1, 5_000);
+  await page.getByTestId("band-more").first().click();
+  await sleep(300);
+  await page.screenshot({ path: join(SHOTS, "page-sets-3-more.png") });
+  await page.getByRole("menuitem", { name: /^Morning/ }).click();
+  const at = minute(20);
+  await dialog.getByLabel("Time", { exact: true }).fill(hm(at));
+  await dialog.getByLabel("Repeat").selectOption({ label: "Every day" });
+  await dialog.getByLabel("Starts").fill(day(at));
+  await page.screenshot({ path: join(SHOTS, "page-sets-3-change.png") });
+  await dialog.getByRole("button", { name: "Save changes" }).click();
   await until("its tabs are ready before the time, out of sight", async () => (await state()).tabs.filter((t) => t.snoozedUntil).length === 3 && Date.now() < at, at - Date.now());
-  await page.screenshot({ path: join(SHOTS, "page-sets-3-before.png") });
   const open = await until("the set opens", async () => { const s = await state(); return s.sets[0].opened && s; }, at - Date.now() + 65_000);
   const late = open.sets[0].opened.at - at;
   check(late >= 0 && late < 3_000, "it opened on time", { late });
@@ -100,7 +103,7 @@ try {
   await page.screenshot({ path: join(SHOTS, "page-sets-4-arrived.png") });
   check(open.activeId === ids.work, "the page in front stayed in front");
   check(open.tabs.filter((t) => t.group && !t.snoozedUntil).length === 3, "all three are in one group");
-  await side.getByText(/^stats\.localhost/).first().click();
+  await page.getByRole("button", { name: "Show them" }).click();
   await sleep(1500);
   await page.screenshot({ path: join(SHOTS, "page-sets-5-opened.png") });
   check(errors.length === 0, "no errors in the page", errors);

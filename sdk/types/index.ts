@@ -62,6 +62,7 @@ export * from "./tasks";
 export * from "./untrusted";
 // What every app that shows a bot agrees on: a listed look, a bot's picture (docs/CHANGE_REQUESTS.md, the bot experience).
 export * from "./bot";
+export * from "./botIcon";
 import type { CollabRole, CollabScope, WireLocal } from "./collab";
 import type { LayoutEditFromApp, LayoutEditToApp, SiteLayoutFromBrowser, SiteLayoutToBrowser } from "./layoutEdit";
 export * from "./shellKeys"; // the shell's reserved global shortcuts, forwarded by an app frame as `shell.key`
@@ -70,6 +71,7 @@ import type { PickItem } from "./projectPick";
 import type { ChromeAct, DismissBy, GlideAct, RecentAct, RunChord, RunKey, ShellKey, LabKey } from "./shellKeys";
 import type { SwipeDir } from "./swipes";
 import type { PhonePad } from "./phonePad";
+import type { KnownWord } from "./wordMarks";
 import type { SharedAsk, SharedInfo, SharedItem, ShownItem } from "./sharedItem";
 import type { PagesInto } from "./pageDrop";
 // `view.params` hand-offs to an open view (CONTRACT § 5).
@@ -100,6 +102,12 @@ export interface ActionDef {
   view?: string;
   /** `"sealed"`: returns the person's sealed content; CLI, MCP and cross-app callers need an approval (D7). */
   reads?: "sealed";
+  /**
+   * `"every-time"`: the person is asked before every single run Mini's Agent starts, whatever a rule, a mode or an earlier yes says,
+   * and only from a chat they are in. Outside agents, other apps and runs with nobody there are refused. The worker's
+   * `describeCall` handler says what the run will do (CONTRACT § 4.2).
+   */
+  asks?: "every-time";
   /** Hints for the approval card (TRUST-SPEC.md 5.8, TRUST-HOST.md Part 2). All optional; the host states the cells. */
   card?: ActionCardHint;
   /** What the action would do, as one sentence with `{key}` placeholders from its input, drawn by the shell from what was typed
@@ -273,12 +281,21 @@ export interface WidgetAction {
  * A one-line box in the widget: what the person types is sent as `field` of the action's input, with `input` beside it.
  * It is the way to capture something without opening the app ("Add a task").
  */
-export interface WidgetAdd { id: string; label: string; field: string; placeholder?: string; input?: Record<string, unknown>; done?: string }
+export interface WidgetAdd {
+  id: string; label: string; field: string;
+  /**
+   * The field of the action's input that takes a day, `YYYY-MM-DD`. A day in the words ("Pay rent tomorrow", "Call Priya 28 Dec") is then
+   * read on this device and shown in the box; it goes to this field and the rest of the words to `field`. The person can leave it in the
+   * words with a press. An older Mini sends the words as they are.
+   */
+  day?: string;
+  placeholder?: string; input?: Record<string, unknown>; done?: string }
 /**
  * A bot's face on a row: the look `agent.bots.list.v1` gives a bot, without a picture (a row cannot carry one). `seed` is
- * 1 to 64 characters, `hue` a whole number from 0 to 359, `glyph` one character as a person sees it.
+ * 1 to 64 characters, `hue` a whole number from 0 to 359, `glyph` one character as a person sees it,
+ * `icon` the name of one of the icons Mini draws for bots.
  */
-export interface WidgetAvatar { seed: string; hue?: number; glyph?: string }
+export interface WidgetAvatar { seed: string; hue?: number; glyph?: string; icon?: string }
 export interface WidgetItem {
   id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: WidgetTint;
   /**
@@ -323,7 +340,8 @@ export interface WidgetData {
   markdown?: string;
   progress?: { value: number; max: number; label?: string };
   footer?: { text: string; open?: WidgetOpen };
-  empty?: { text: string; action?: WidgetAction };
+  /** `icon`: what stands beside the words; without it, the glance's icon. Use `check` only when all is done ("Nothing due today"), never for "Connect an account". */
+  empty?: { text: string; icon?: string; action?: WidgetAction };
   /** Buttons for the widget as a whole, any kind, at most three: "Pause", "Lock now". The first is also offered in the menu bar. */
   actions?: WidgetAction[];
   /** A box to type one line into, any kind. */
@@ -482,6 +500,8 @@ export interface InvokeRequest {
    * `outcome_unknown` or `idempotency_key_reused`). A host older than this field ignores it and runs the call.
    */
   idempotencyKey?: string;
+  /** The person is in the chat this call comes from. Counted only for Mini's own Agent calling from its open view (CONTRACT § 4.2). */
+  attended?: boolean;
 }
 /** `from`: 1 to 8 lower-case hosts the stained text came from; `to`: the site it would reach. Also on a request as `detail.stain`. */
 /**
@@ -1104,6 +1124,11 @@ export type BridgeMessage =
   // nothing); shell → app, the button that was pressed. `mini.phone`. An older shell ignores the first.
   | { mini: 1; type: "phone.show"; pad: PhonePad | null }
   | { mini: 1; type: "phone.press"; press: string }
+  // The team's own words (CONTRACT § 5, "The team's words"): app → shell, this view marks them, and one was pressed; shell → app, the
+  // explained words of the workspace the view works in (none: an empty list). `mini.words`. An older shell ignores the first two.
+  | { mini: 1; type: "words.want" }
+  | { mini: 1; type: "words.open"; word: string }
+  | { mini: 1; type: "words"; words: KnownWord[] }
   | { mini: 1; type: "rect"; x: number; y: number; w: number; h: number; re?: string }
   | { mini: 1; type: "settings"; settings: Record<string, unknown> }
   // shell → app. A frame that is hidden is `lifecycle: hidden`; `discarding` gives it about 300 ms to save.
@@ -1145,6 +1170,10 @@ export type BridgeMessage =
   // after the person pressed Allow in that chat, remembers their yes for the two. Heard only from an Agent frame with the lab on, and
   // answered with `command labs.projects.ask {re, answer}` (`@mini/types/projectNames`).
   | { mini: 1; type: "project.ask"; id: string; chat: string; project: string; workspace?: string; allow?: true }
+  // Projects (labs, core setting `labs.projects`): an app made one of its own things (`id`, as its sidebar row has it) for a project: the one
+  // named, or without it the one the window is in. The shell puts it in once it is listed, only for the sender's own app, in the workspace in
+  // front, and says nothing back.
+  | { mini: 1; type: "project.keep"; id: string; project?: string }
   // Projects (labs, core setting `labs.projects`): the person pressed "Add to project…" in an app. The app names its own things by their
   // sidebar ids; the shell takes the app from the frame, opens its own picker, and tells the app nothing of it. Offered only while the
   // shell says `command labs.projects.pick {on: true}`, which it says to the apps on its list (`@mini/types/projectPick`).
@@ -1276,7 +1305,7 @@ export type BridgeMessage =
   | { mini: 1; type: "contextMenu"; id?: string; items: { id?: string; label?: string; icon?: string; danger?: boolean; disabled?: boolean; separator?: boolean }[]; x?: number; y?: number }
   // Intents (CONTRACT § 3.8): the shell shows its chooser and answers with intent.result. `place` (Living seams, labs) is where in
   // the app the send was made, read from `mini.seam.place` (ids only, `./seam` `parseSeamPlace`), for the seam's ledger to lead back to.
-  | { mini: 1; type: "intent.send"; id: string; intent: string; data: unknown; choose?: boolean; place?: Record<string, string | number | boolean> }
+  | { mini: 1; type: "intent.send"; id: string; intent: string; data: unknown; choose?: boolean; place?: Record<string, string | number | boolean>; arrive?: "glow" }
   | { mini: 1; type: "intent.result"; re: string; ok: boolean; handler: string | null; output?: unknown; error?: MiniError; status?: string }
   // Add-ons (CONTRACT § 5 "Add-ons in an app's menu"): the rows add-ons add to one of the app's own points, and running one of them.
   | { mini: 1; type: "links.of"; id: string; ids: string[] }

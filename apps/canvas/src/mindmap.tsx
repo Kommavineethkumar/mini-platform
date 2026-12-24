@@ -22,11 +22,12 @@ import { mermaidKind } from "./graph/mermaid";
 import { TEXT_SIZE, type Measure } from "./graph/measure";
 import {
   addChildOps, addSiblingOps, arrowTarget, carried, detachOps, directionOps, dropTarget, foldOps, newMapOps, outlineOf, outlineOps,
-  removeNodeOps, reorderOps, reparentOps, textOps, type Arrow, type MindCtx, type MindEdit,
+  nodeTextSizeOps, removeNodeOps, reorderOps, reparentOps, textOps, type Arrow, type MindCtx, type MindEdit,
 } from "./mindOps";
 import { isMindNode, mindForest } from "./mindTree";
 import { frameAt, toLocal, type DocOp, type MindDir, type ParentId, type Rect, type ShapeId, type World } from "./model";
 import { copyText, isTyping } from "./navigation";
+import type { TextSize } from "./textLayout";
 import type { Pt, Viewport } from "./tools";
 
 export interface MindMapHost {
@@ -108,6 +109,8 @@ export interface MindMap {
   editKey: (e: KeyboardEvent, id: ShapeId, text: string, done: (id: ShapeId, text: string) => void) => boolean;
   /** The ops that put `text` in node `id` and make room for it; null when `id` is no node, so the app writes the text its own way. */
   text: (id: ShapeId, text: string) => DocOp[] | null;
+  /** The ops that draw the words of the nodes among `ids` at `size` (none: the usual one) and make room for them. */
+  textSize: (ids: readonly ShapeId[], size: TextSize | undefined) => DocOp[];
   /** What a drag of these shapes carries: a node takes its branch along. */
   carried: (ids: readonly ShapeId[]) => ShapeId[];
   /** The node the dragged shapes would hang from if let go at `at` (canvas coordinates). */
@@ -306,6 +309,7 @@ export function useMindMap(host: MindMapHost): MindMap {
       return true;
     },
     text: (id, text) => textOps(ctx(), id, text)?.ops ?? null,
+    textSize: (ids, size) => nodeTextSizeOps(ctx(), ids, size),
     carried: (ids) => carried(live.current.layout().doc, ids),
     over: (ids, at) => { const id = dragged(ids), h = live.current.layout(); return id ? dropTarget(h.doc, id, at, (i) => h.rectOf(i)) : null; },
     drop: (ids, at) => {

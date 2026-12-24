@@ -165,7 +165,7 @@ team writes it once, for a workspace or a project (`frame/WhoToAskDialog.tsx`).
   which opens a new message to them in Portal. The person writes it and sends it; Mini sends nothing. Without Portal here, the list
   only says who it is. Everyone in the place can read it, viewers too.
 * **Finding it.** By typing the topic in the command bar: "invoices" offers "Ask Ben about Billing". The list itself is under "Who to
-  ask…" there, in "Here now", and on the welcome card, where a face says what to ask that person about.
+  ask…" there, in "Here now" behind More, and on the welcome card, where a face says what to ask that person about.
 * **Writing it.** Up to 30 topics, each with a person and, if it helps, more words it is found by. Anybody who may change the place may
   change the list, and "Undo" puts it back. A project's list can also name somebody from the rest of its workspace. Nobody is told
   that they were named, and the dialog says so, so that they are asked first.
@@ -176,6 +176,33 @@ team writes it once, for a workspace or a project (`frame/WhoToAskDialog.tsx`).
 
 The rules are in `sdk/types/whoToAsk.ts` (pure), what is read and written in `state/whoToAskStore.ts`. The list is read when the command bar opens
 in a team's place, when somebody is welcomed, and by its dialog. Agents read it with the team's words (below).
+
+## Meet your team
+
+A new teammate sees names. This says who the people are: each person writes a few words about themselves, once for a workspace, and
+everybody in it reads them (`frame/MeetTeamDialog.tsx`).
+
+* **What somebody can say.** What they do here, the best way to reach them, their usual hours, and one thing that is good to know. All
+  of it is optional, and nothing is filled in for them: Mini does not suggest a job, and does not guess hours from when they are here.
+* **Reading it.** Whoever is here now comes first, then who wrote something, then the rest by name, each with "Write a message". Hours
+  stand in the reader's own time, with the person's own under them where the two clocks differ, and with "outside their usual hours"
+  when that is so. What the team asks somebody about (above) is shown with them.
+* **Finding somebody.** By name, or by what they do: "About Asha" in the command bar, and a find field in the list from seven people on.
+* **Finding a time.** "Find a time" beside somebody, where the workspace has Schedule (`frame/FindTimeDialog.tsx`). It offers the next times
+  when neither is busy, by Schedule's own rules, in the usual hours of both where they wrote them, with what time that is for the other
+  where the clocks differ. When the two days do not meet it says so, and offers what is early or late for the reader, never the other
+  way round without saying it. "Invite" puts an event in the workspace's Schedule after looking once more that the time is still open;
+  Undo takes it out, unless somebody changed it. The hello on a first day goes by the same hours.
+* **Where it opens.** "Meet your team…" in the command bar and in "Here now" behind More, and the welcome card, which also says what each
+  person does. "Introduce yourself" is there too, and on the first steps card, until something is written.
+* **Writing it.** Only the person, for themselves. An entry counts only when its author is the person it is about, so words that somebody
+  else puts under a name are never shown. "Undo" and "Take it away" work as for every list here. In the next workspace the form starts
+  from what they wrote in the last one, on this computer, and nothing is shared there until they press "Save".
+* **What is kept.** One entry `about-<person>` in the workspace's `about` room. Viewers can read but not write. Somebody who left is
+  not shown.
+
+What is kept is in `sdk/types/aboutPeople.ts`, how it is said in `state/aboutPeople.ts` (both pure), what is read and written in `state/aboutStore.ts`.
+Agents read it with who is on the team, and find somebody by it.
 
 ## The words you use
 
@@ -188,7 +215,10 @@ in one list (`frame/TeamWordsDialog.tsx`).
   Resting on it, with the pointer or the keyboard, shows what it means and who wrote that; pressing it opens the list there. Each word is
   marked once in a text. "NPI" and "IT" are found as they are written, "Ship room" in any case, and never inside another word, a link or a
   file's name. Only words of the same workspace are marked, because another one may mean something else. Whoever knows them all switches
-  the marks off in the list, on that computer. Apps can do the same with `markWords` of the kit (`ui/kit/src/teamWords.tsx`).
+  the marks off in the list, on that computer.
+* **In the apps.** The same marks are in Canvas chat, in the Board's comments and decisions, in check-ins with their replies and the round,
+  and in a project's check-ins in the Portal. An app draws them with `useTeamWords(mini.words)` of the kit and reads nothing itself: Mini
+  hands the list to an app that came with it, and to no other (CONTRACT § 5, "The team's words").
 * **Asking.** A word that is not there is asked with one press. Teammates who may change the workspace hear of it once, with "Explain it",
   and it waits at the top of the list until somebody has. Whoever asked is told once when it is explained.
 * **Writing.** Anybody who may change the workspace may add, change and take out words. If a teammate has changed one meanwhile, the form
@@ -208,7 +238,7 @@ comes up and kept live after that, because the command bar finds words by typing
 ## Hand over your work
 
 Somebody goes on holiday, moves to another project or leaves, and what was with them stays with them: tasks nobody does, questions nobody
-answers. "Hand over your work…" (`frame/HandWorkDialog.tsx`, in the command bar and in "Here now") gives it to one teammate in one go.
+answers. "Hand over your work…" (`frame/HandWorkDialog.tsx`, in the command bar and in "Here now" behind More) gives it to one teammate in one go.
 
 * **What it lists.** Everything that is with the person in the place in front, all of it chosen: open tasks with the due ones first,
   discussions handed to them that are still open, and what they are named for in "Who to ask". Only people who may change the place can take
@@ -234,7 +264,7 @@ The rules are in `state/handWork.ts` (pure), what moves things in `state/handWor
 ## While you are away
 
 Handing work over gives it away. Somebody who is out for a week wants it looked after and to have it when they are back. "Going away…"
-(`frame/AwayDialog.tsx`, in the command bar and in "Here now") asks for the day they are back, who covers, and what that person should know.
+(`frame/AwayDialog.tsx`, in the command bar and behind "More" in "Here now") asks for the day they are back, who covers, and what that person should know.
 
 * **What teammates see.** It is said as their status, so it stands wherever a person is looked for or chosen: "Asha says: Away, until Monday.
   Ben covers". When a discussion is handed to somebody who is away, "Choose Ben instead" is one press. It goes by itself as the day begins.

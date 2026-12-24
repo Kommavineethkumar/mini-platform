@@ -52,7 +52,7 @@ export function thinned(slots: Iterable<ActivitySlot>): CoreOp[] {
 // ---------------------------------------------------------------- the list
 
 /** Somebody's part in a change: a name, and what goes on from it. */
-export interface Doing { name: string; did: string }
+export interface Doing { name: string; did: string; /** The person themselves. */ me?: true }
 export interface ChangedItem extends SharedItem {
   /** The same for everyone's changes to this item. */
   id: string;
@@ -60,46 +60,56 @@ export interface ChangedItem extends SharedItem {
   view?: string;
   /** The newest change of all. */
   at: number;
+  /** The newest change by a teammate; absent when only the person changed it. */
+  theirsAt?: number;
   /** Newest first. */
   who: Doing[];
   /** A teammate changed it after the mark. */
   fresh: boolean;
+  /** It is new, and one the person hears about (state/itemYours.ts). */
+  yours: boolean;
 }
 
 const isNews = (e: ActivityEntry, me: string | undefined, mark: number): boolean => e.by.id !== me && e.seq > mark;
 const newestFirst = (entries: Iterable<ActivityEntry>): ActivityEntry[] => [...entries].sort((a, b) => b.seq - a.seq);
 
 /**
- * By item: what is new since the mark first, then the rest, each with the newest first. `mark`: the room's seq when the person
- * last looked. Their own changes are in the list and never make an item new.
+ * By item: what is new since the mark first, the person's own items (`yours`, by the item's id) before the others, then the rest,
+ * each with the newest first. `mark`: the room's seq when the person last looked. Their own changes are in the list and never make
+ * an item new.
  */
-export function changedItems(entries: Iterable<ActivityEntry>, me: string | undefined, mark: number): ChangedItem[] {
+export function changedItems(entries: Iterable<ActivityEntry>, me: string | undefined, mark: number, yours: (id: string) => boolean = () => false): ChangedItem[] {
   const out = new Map<string, ChangedItem>();
   for (const e of newestFirst(entries)) {
     const id = discussionEntryId(e.app, e.key), was = out.get(id);
-    const doing = { name: e.by.id === me ? "You" : e.by.name, did: e.did.join(" and ") || "changed it" };
-    if (was) { was.who.push(doing); was.fresh ||= isNews(e, me, mark); was.at = Math.max(was.at, e.at); continue; }
-    out.set(id, { id, app: e.app, ...(e.view ? { view: e.view } : {}), key: e.key, title: e.title, at: e.at, who: [doing], fresh: isNews(e, me, mark) });
+    const mine = e.by.id === me, theirsAt = Math.max(was?.theirsAt ?? 0, mine ? 0 : e.at);
+    const doing: Doing = { name: mine ? "You" : e.by.name, did: e.did.join(" and ") || "changed it", ...(mine ? { me: true } : {}) };
+    if (was) { was.who.push(doing); was.fresh ||= isNews(e, me, mark); was.at = Math.max(was.at, e.at); if (theirsAt) was.theirsAt = theirsAt; continue; }
+    out.set(id, { id, app: e.app, ...(e.view ? { view: e.view } : {}), key: e.key, title: e.title, at: e.at, ...(theirsAt ? { theirsAt } : {}), who: [doing], fresh: isNews(e, me, mark), yours: false });
   }
   const all = [...out.values()];
-  return [...all.filter((i) => i.fresh), ...all.filter((i) => !i.fresh)];
+  for (const i of all) i.yours = i.fresh && yours(i.id);
+  return [...all.filter((i) => i.yours), ...all.filter((i) => i.fresh && !i.yours), ...all.filter((i) => !i.fresh)];
 }
 
 /** People named under one item; the rest are counted. */
 export const WHO_SHOWN = 3;
+/** The kit's `ago` inside a sentence: "just now", "yesterday". A date keeps its capital. */
+export const agoWords = (said: string): string => said.replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase());
 export const moreWho = (n: number): string => (n === 1 ? "1 more person" : `${n} more people`);
 
 /**
  * The home page's one line about it, or null when teammates changed nothing since. `shown`: what the page has already, which is
- * not counted again.
+ * not counted again. An item that is `yours` is named first: "Launch plan and 4 other things".
  */
-export function newsLine(entries: Iterable<ActivityEntry>, me: string | undefined, mark: number, shown: (e: ActivityEntry) => boolean): string | null {
+export function newsLine(entries: Iterable<ActivityEntry>, me: string | undefined, mark: number, shown: (e: ActivityEntry) => boolean, yours: (id: string) => boolean = () => false): string | null {
   const news = newestFirst(entries).filter((e) => isNews(e, me, mark)), left = news.filter((e) => !shown(e));
   const [first] = left;
   if (!first) return null;
   const people = [...new Map(left.map((e) => [e.by.id, e.by])).values()];
   const items = new Set(left.map((e) => discussionEntryId(e.app, e.key))).size;
-  const what = items === 1 ? first.title : `${items} ${left.length < news.length ? "other " : ""}things`;
+  const named = items > 1 ? left.find((e) => yours(discussionEntryId(e.app, e.key))) : undefined;
+  const what = items === 1 ? first.title : named ? `${named.title} and ${items === 2 ? "1 other thing" : `${items - 1} other things`}` : `${items} ${left.length < news.length ? "other " : ""}things`;
   return `${namesOf(people)} changed ${what} since you were here`;
 }
 

@@ -8,7 +8,7 @@ vi.mock("@mini/sdk", async (orig) => {
   return { ...(await orig<typeof import("@mini/sdk")>()), mini: { call, typed: () => ({ call }), cap: async () => ({}), settings: {}, on: () => () => {} } };
 });
 import { CostForm } from "../src/CostForm";
-import { EditGroupDialog, NewGroupDialog } from "../src/GroupDialogs";
+import { DayDialog, EditGroupDialog, NewGroupDialog } from "../src/GroupDialogs";
 import { PaymentForm } from "../src/PaymentForm";
 import { AskDialog } from "../src/Questions";
 import type { Desk, EntryOut, GroupFull } from "../src/shared";
@@ -55,14 +55,18 @@ const people = ["Me", "Ana", "Ben"].map((name, i) => ({ id: `p${i}`, name, me: i
 const group = { id: "g", name: "Goa", currency: "INR", people, payments: [{ from: "Ana", to: "Me", amount: 40 }], entries: [], more: 0, lastPayer: null } as unknown as GroupFull;
 const cost = { id: "e", kind: "cost", what: "Taxi", date: "2026-12-20", amount: 90, value: 90, currency: "EUR", rate: 90, split: "amounts", paid: [{ person: "Ana", amount: 50 }, { person: "Me", amount: 40 }], shares: people.map((p) => ({ person: p.name, value: 30, amount: 30 })), note: "Late" } as unknown as EntryOut;
 
+const bill = { ...cost, items: [{ what: "Pizza", amount: 60, for: ["Me", "Ana"] }, { what: "Wine", amount: 30, for: ["Ben"] }] } as unknown as EntryOut;
+
 /** `sets`: how many boxes and choices there are to change, so that a form that was not drawn whole does not pass. */
 const FORMS: [name: string, sets: number, form: Form][] = [
-  ["Add a cost", 15, (onClose) => <CostForm desk={desk} group={group} onSave={done} onClose={onClose} />],
-  ["Edit cost", 19, (onClose) => <CostForm desk={desk} group={group} entry={cost} onSave={done} onClose={onClose} />],
+  ["Add cost", 16, (onClose) => <CostForm desk={desk} group={group} onSave={done} onClose={onClose} />],
+  ["Edit cost", 20, (onClose) => <CostForm desk={desk} group={group} entry={cost} onSave={done} onClose={onClose} />],
+  ["A bill by who had what", 27, (onClose) => <CostForm desk={desk} group={group} entry={bill} onSave={done} onClose={onClose} />],
   ["Record a payment", 5, (onClose) => <PaymentForm desk={desk} group={group} onSave={done} onClose={onClose} />],
-  ["New group", 3, (onClose) => <NewGroupDialog currency="INR" onSave={done} onClose={onClose} />],
+  ["Add group", 3, (onClose) => <NewGroupDialog currency="INR" onSave={done} onClose={onClose} />],
   ["Split what this trip costs", 4, (onClose) => <NewGroupDialog name="Tuscany" currency="EUR" trip={{ people: ["Ana"], groups: [{ id: "g", name: "Goa" }], onUse: done }} onSave={done} onClose={onClose} />],
   ["Name and currency", 2, (onClose) => <EditGroupDialog group={group} onSave={done} onClose={onClose} />],
+  ["Settle up by", 1, (onClose) => <DayDialog desk={desk} group={group} onSave={done} onClose={onClose} />],
   ["Ask about this cost", 4, (onClose) => <AskDialog desk={desk} group={group} entry={cost} onAsk={done} onClose={onClose} />],
 ];
 

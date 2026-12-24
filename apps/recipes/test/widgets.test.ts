@@ -14,7 +14,7 @@ const routine = (id: string, extra: Partial<Routine> = {}): Routine => ({
 describe("Recipes: Next routines widget", () => {
   it("is declared on a none action", () => {
     expect(checkManifest(manifest)).toEqual([]);
-    expect(manifest.widgets).toEqual([expect.objectContaining({ id: "next-routines", action: "recipes.widget.next.v1" })]);
+    expect(manifest.widgets).toEqual([expect.objectContaining({ id: "next-routines", action: "recipes.widget.next.v1" }), expect.objectContaining({ id: "run", action: "recipes.widget.run.v1" })]);
     expect(manifest.actions.find((a) => a.id === "recipes.widget.next.v1")!.sideEffect).toBe("none");
   });
 

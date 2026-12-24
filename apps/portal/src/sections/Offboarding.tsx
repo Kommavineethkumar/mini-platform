@@ -1,8 +1,9 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Card, DateTimeField, Icon, KV, Pill, Select, Sheet, Table, Who } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, confirmDialog, run, useBusy, useResource, useWidth, PageHead } from "../kitx";
+import { Async, EmptyState, Note, Page, confirmDialog, run, useBusy, useResource, PageHead } from "../kitx";
 import { ROLE_LABEL, can, type OrgRole } from "../perms";
+import { useNarrow } from "../fitTable";
 import { useSession } from "../session";
 import { bare, fmtDate, fmtTime, whenOptions } from "../util";
 import type { Member } from "../types";
@@ -21,8 +22,7 @@ export function Offboarding() {
   const eligible = (res.data ?? []).filter((m) => m.status === "active" && m.userId !== s.me.user.id);
 
   // Under 600 px the person and the button keep the row; the rest goes under the name.
-  const [box, width] = useWidth<HTMLDivElement>();
-  const narrow = width > 0 && width < 600;
+  const [box, narrow] = useNarrow();
   const role = (m: Member) => ROLE_LABEL[m.role as OrgRole] ?? m.role;
 
   return (
@@ -164,8 +164,7 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
       </section>
       {when === "custom" && (
         <div>
-          <DateTimeField label="Date and time" value={custom} onInput={custom => edit({ custom })} />
-          {custom && at < Date.now() - 60_000 && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>Pick a time in the future.</div>}
+          <DateTimeField label="Date and time" value={custom} onInput={custom => edit({ custom })} error={custom && at < Date.now() - 60_000 ? "Pick a time in the future." : undefined} />
         </div>
       )}
       {!bad && <Note icon="warn">{sooner ? `${member.name} loses access as soon as you confirm.` : `${member.name} keeps access until ${fmtTime(at)}.`}</Note>}

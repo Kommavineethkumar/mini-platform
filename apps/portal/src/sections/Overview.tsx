@@ -1,11 +1,13 @@
-import { Bars, Button, Card, ListRow, Pill, Section, SegBar, Segmented, Stat, ago } from "@mini/kit";
+import { Bars, Button, Card, LinkButton, ListRow, Pill, Section, SegBar, Segmented, Stat, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Avatar, EmptyState, LoadingRows, Note, Page, RiskPill, StatusPill, useResource, PageHead } from "../kitx";
-import { Fold, ShowMore } from "../fold";
+import { Fold, ShowMore, useFold } from "../fold";
 import { isAdminRole } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
+import { eventsPerDayLabel } from "../chartWords";
 import type { ComponentChildren } from "preact";
+import { useEffect, useState } from "preact/hooks";
 import { OrgAtAGlance, useFloorSwitch, useGlanceView, type GlanceView } from "./Floor";
 import { healthRow, waitingRow, type HealthRow } from "../overviewRows";
 import { readWaiting, waitingTotal } from "../waitingApprovals";
@@ -13,10 +15,10 @@ import { looksNew, settingUp, showsSteps, stepsDone, type FirstStep, type SetupF
 import "./admin.css";
 import { Panel } from "../moves";
 
-function StatCard({ onClick, label, children }: { onClick?: () => void; label: string; children?: ComponentChildren }) {
+function StatCard({ onClick, children }: { onClick?: () => void; children?: ComponentChildren }) {
   const card = <Card style={{ padding: "var(--sp-25) var(--sp-3)", borderRadius: "var(--r-lg)", boxShadow: "inset 0 0 0 var(--bw) var(--hair)", height: "100%", boxSizing: "border-box" }}>{children}</Card>;
   // A count that opens nothing is a figure, not a button that does nothing.
-  return onClick ? <button type="button" class="adm-stat" onClick={onClick} aria-label={label}>{card}</button> : <div class="adm-stat">{card}</div>;
+  return onClick ? <button type="button" class="adm-stat" onClick={onClick}>{card}</button> : <div class="adm-stat">{card}</div>;
 }
 
 const RAMP = ["var(--fill2)", "rgba(219,102,15,.22)", "rgba(219,102,15,.42)", "rgba(219,102,15,.66)", "rgba(219,102,15,.92)"];
@@ -34,7 +36,7 @@ function CalendarHeat({ days, now = Date.now() }: { days: number[]; now?: number
   const bucket = (v: number) => (v <= 0 ? 0 : Math.min(4, Math.ceil((v / max) * 4)));
   const dateOf = (i: number) => new Date(startMs + (i - lead) * dayMs).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   return (
-    <div role="img" aria-label="Audit events per day" style={{ display: "inline-flex", flexDirection: "column", gap: 5 }}>
+    <div role="img" aria-label={eventsPerDayLabel(days, now)} style={{ display: "inline-flex", flexDirection: "column", gap: 5 }}>
       <div style={{ display: "flex", gap: 5 }}>{WEEKDAYS.map((d) => <span key={d} class="muted" style={{ width: 34, fontSize: "var(--fs-micro)", textAlign: "center" }}>{d}</span>)}</div>
       {rows.map((r, ri) => (
         <div key={ri} style={{ display: "flex", gap: 5 }}>
@@ -55,19 +57,22 @@ export function Overview() {
   const [view, choose] = useGlanceView();
   const shown: GlanceView = floor ? view : "numbers";
   const s = useSession();
+  // Put away by hand, for this organisation: the way back is in More actions for as long as a step is left.
+  const [away, toggleAway] = useFold(`overview-steps-away.${s.account}.${bare(s.org.id)}`);
+  const [stepsLeft, setStepsLeft] = useState(false);
   return (
     <Page>
-      <PageHead title="Overview" sub={`${s.org.name}${s.portalHost ? ` · ${s.portalHost}` : ""}`}
+      <PageHead title="Overview" more={away && stepsLeft && shown === "numbers" ? [{ label: "Show first steps", icon: "check", onClick: toggleAway }] : undefined} sub={`${s.org.name}${s.portalHost ? ` · ${s.portalHost}` : ""}`}
         right={floor || isAdminRole(s.role) ? <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
           {floor && <Segmented<GlanceView> label="Show as" value={shown} onChange={choose} items={[{ value: "plan", label: "Floor plan" }, { value: "list", label: "List" }, { value: "numbers", label: "Numbers" }]} />}
           {isAdminRole(s.role) && <Button kind="primary" icon="plus" onClick={() => s.go("members", { invite: "1" })}>Invite people</Button>}
         </div> : undefined} />
-      <Panel shows={shown}>{shown === "numbers" ? <OverviewNumbers /> : <OrgAtAGlance view={shown} />}</Panel>
+      <Panel shows={shown}>{shown === "numbers" ? <OverviewNumbers stepsAway={away} onStepsAway={toggleAway} onStepsLeft={setStepsLeft} /> : <OrgAtAGlance view={shown} />}</Panel>
     </Page>
   );
 }
 /** The Overview in numbers: counts that are not zero, what waits for an admin, and (folded) recent activity. */
-function OverviewNumbers() {
+function OverviewNumbers({ stepsAway, onStepsAway, onStepsLeft }: { stepsAway: boolean; onStepsAway: () => void; onStepsLeft: (left: boolean) => void }) {
   const s = useSession();
   const org = bare(s.org.id);
   const ov = useResource(() => api.overview(org), [org]);
@@ -91,7 +96,9 @@ function OverviewNumbers() {
   const rules = useResource(() => api.policies(org), [org, setting], !setting);
   const setup = facts && { ...facts, agentPolicy: rules.data?.some((p) => p.area === "agent" && !p.isDraft) };
   const isNew = !!setup && looksNew(setup);
-  const steps = setup && showsSteps(setup, Date.now()) ? <FirstSteps facts={setup} /> : null;
+  const stepsLeft = !!setup && showsSteps(setup, Date.now());
+  useEffect(() => { onStepsLeft(stepsLeft); }, [stepsLeft]);
+  const steps = setup && stepsLeft && !stepsAway ? <FirstSteps facts={setup} onAway={onStepsAway} /> : null;
 
   /** The kinds that are decided on a page of their own: one row each, which opens that page. */
   const others = w ? [
@@ -102,7 +109,7 @@ function OverviewNumbers() {
   ].filter(Boolean) : [];
 
   if (isNew && !w) return <LoadingRows rows={3} />;
-  if (isNew && waitingNow === 0) return <>{steps}{hRow && <HealthCard row={hRow} />}</>;
+  if (isNew && steps && waitingNow === 0) return <>{steps}{hRow && <HealthCard row={hRow} />}</>;
 
   return (
     <>
@@ -111,17 +118,17 @@ function OverviewNumbers() {
         {(d) => {
           // A count of nothing says nothing: only the cards with something in them show.
           const cards = [
-            d.members > 0 && <StatCard key="members" label="Members" onClick={() => s.go("members")}><Stat size={20} n={d.members} label={`${d.members === 1 ? "member" : "members"}${d.invited > 0 ? ` · ${d.invited} invited` : ""}`} /></StatCard>,
+            d.members > 0 && <StatCard key="members" onClick={() => s.go("members")}><Stat size={20} n={d.members} label={`${d.members === 1 ? "member" : "members"}${d.invited > 0 ? ` · ${d.invited} invited` : ""}`} /></StatCard>,
             d.devices > 0 && (
-              <StatCard key="devices" label="Devices" onClick={() => s.go("devices")}>
+              <StatCard key="devices" onClick={() => s.go("devices")}>
                 <Stat size={20} n={d.devices} label={`${d.devices === 1 ? "device" : "devices"}${d.devicesWaiting > 0 ? ` · ${d.devicesWaiting} waiting` : ""}`} />
                 {d.devicesWaiting > 0 && <div style={{ marginTop: "var(--sp-25)" }}><SegBar parts={[[Math.max(0, d.devices - d.devicesWaiting), "var(--ok)"], [d.devicesWaiting, "var(--agent)"]]} height={5} /></div>}
               </StatCard>
             ),
-            week > 0 && <StatCard key="week" label="Activity this week" onClick={() => s.go("audit", { range: "7d" })}><Stat size={20} n={week} label="events this week" /></StatCard>,
-            waitingNow !== 0 && <StatCard key="approvals" label="Approvals waiting" onClick={() => s.go("approvals")}><Stat size={20} n={waitingNow} label={waitingNow === 1 ? "approval waiting" : "approvals waiting"} /></StatCard>,
+            week > 0 && <StatCard key="week" onClick={() => s.go("audit", { range: "7d" })}><Stat size={20} n={week} label="events this week" /></StatCard>,
+            waitingNow !== 0 && <StatCard key="approvals" onClick={() => s.go("approvals")}><Stat size={20} n={waitingNow} label={waitingNow === 1 ? "approval waiting" : "approvals waiting"} /></StatCard>,
             (d.listings.approved ?? 0) > 0 && (
-              <StatCard key="catalog" label="Catalog" onClick={() => s.go("catalog", { tab: "listings", status: "approved" })}>
+              <StatCard key="catalog" onClick={() => s.go("catalog", { tab: "listings", status: "approved" })}>
                 <Stat size={20} n={d.listings.approved ?? 0} label={(d.listings.approved ?? 0) === 1 ? "app in the catalog" : "apps in the catalog"} />
               </StatCard>
             ),
@@ -173,7 +180,7 @@ function OverviewNumbers() {
           </Section>
           <Section title="Events per day" sub="today highlighted">
             <Async res={ov} rows={1}>
-              {(d) => <Card style={{ padding: "var(--sp-4)" }}><Bars values={d.activity} width={560} height={72} highlight={d.activity.length - 1} /></Card>}
+              {(d) => <Card style={{ padding: "var(--sp-4)" }}><Bars label={eventsPerDayLabel(d.activity)} values={d.activity} width={560} height={72} highlight={d.activity.length - 1} /></Card>}
             </Async>
           </Section>
         </div>
@@ -204,13 +211,14 @@ function HealthCard({ row }: { row: HealthRow }) {
 }
 
 /** What a new organisation needs first, in order, each ticked once it is there. Invite people is the page's own button above, so the steps are rows and not more buttons. */
-function FirstSteps({ facts }: { facts: SetupFacts }) {
+function FirstSteps({ facts, onAway }: { facts: SetupFacts; onAway: () => void }) {
   const s = useSession();
   const done = stepsDone(facts), left = Object.values(done).filter((d) => !d).length;
   const step = (id: FirstStep, icon: string, title: string, sub: string, there: string, onClick: () => void) =>
     <ListRow key={id} icon={done[id] ? "check" : icon} wrap title={title} sub={done[id] ? there : sub} trail={done[id] ? <Pill kind="ok">Done</Pill> : undefined} onClick={onClick} />;
   return (
-    <Section title="Three first steps" sub={left < 3 ? `${3 - left} of 3 done` : `${s.org.name} is new. Counts appear here as your team starts to work.`}>
+    <Section title="Three first steps" sub={left < 3 ? `${3 - left} of 3 done` : `${s.org.name} is new. Counts appear here as your team starts to work.`}
+      right={<LinkButton tone="muted" onClick={onAway}>Hide steps</LinkButton>}>
       <div class="portal-list" data-testid="overview-first-steps">
         {step("invite", "users", "Invite your team", "They get a link by email and join from their own Mini.",
           facts.members > 1 ? `${facts.members} people are here.` : `${plural(facts.invited, "person", "people")} invited.`, () => s.go("members", done.invite ? {} : { invite: "1" }))}

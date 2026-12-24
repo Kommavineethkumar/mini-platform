@@ -5,7 +5,7 @@
 .creative-app .live-ahead-head { display: flex; align-items: center; gap: var(--sp-2); }
 .creative-app .live-ahead-head h2 { display: inline-flex; align-items: center; gap: var(--sp-1); margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .creative-app .live-ahead-head .grow { flex: 1; }
-.creative-app .live-ahead-empty { margin: 0; padding: var(--sp-3); border: 1px dashed var(--hair); border-radius: var(--r-md); font-size: var(--fs-sm); }
+.creative-app .live-ahead-empty { margin: 0; padding: var(--sp-3); background: var(--fill); border-radius: var(--r-md); font-size: var(--fs-sm); }
 
 /* A row that scrolls sideways and snaps to each ticket, so two or eight read the same. */
 .creative-app .tickets { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(17rem, 21rem); gap: var(--sp-3); margin: 0; padding: var(--sp-1) var(--sp-05) var(--sp-2); list-style: none; overflow-x: auto; scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
@@ -20,7 +20,7 @@
 .creative-app .ticket-stub::before, .creative-app .ticket-stub::after { content: ""; position: absolute; inset-inline-end: -6px; width: 11px; height: 11px; border: 1px solid var(--hair); border-radius: var(--r-round); background: var(--ground); }
 .creative-app .ticket-stub::before { top: -6px; }
 .creative-app .ticket-stub::after { bottom: -6px; }
-.creative-app .ticket-stub-day { font-size: var(--fs-micro); font-weight: var(--fw-semibold); letter-spacing: .08em; text-transform: uppercase; }
+.creative-app .ticket-stub-day { font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .creative-app .ticket-stub-date { font-size: var(--fs-title); font-weight: var(--fw-bold); line-height: var(--lh-flat, 1); font-variant-numeric: tabular-nums; }
 /* Saying you're in punches the stub. */
 .creative-app .ticket-hole { position: absolute; bottom: var(--sp-3); width: 9px; height: 9px; border-radius: var(--r-round); background: var(--ground); box-shadow: inset 0 0 0 1px var(--k); }
@@ -28,13 +28,13 @@
 .creative-app .ticket:has(.ticket-hole.punch) .ticket-stub { animation: ticket-stamp var(--dur-slow) var(--ease-pop); }
 
 .creative-app .ticket-body { display: grid; align-content: start; gap: var(--sp-1); min-width: 0; padding: var(--sp-2) var(--sp-3) var(--sp-25); }
-.creative-app .ticket-when { display: flex; align-items: center; gap: var(--sp-1); margin: 0; font-size: var(--fs-micro); color: var(--muted); font-variant-numeric: tabular-nums; }
+.creative-app .ticket-when { display: flex; align-items: center; gap: var(--sp-1); margin: 0; font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
 .creative-app .ticket-near { margin-inline-start: auto; padding: 0 var(--sp-1); border-radius: var(--r-pill); font-weight: var(--fw-semibold); color: var(--ink); white-space: nowrap; }
 .creative-app .ticket-title { margin: 0; overflow: hidden; font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: var(--lh-tight); text-overflow: ellipsis; white-space: nowrap; }
-.creative-app .ticket-host { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin: 0; font-size: var(--fs-micro); }
-.creative-app .ticket-host .kind-chip { font-size: var(--fs-micro); }
+.creative-app .ticket-host { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin: 0; font-size: var(--fs-meta); }
+.creative-app .ticket-host .kind-chip { font-size: var(--fs-meta); }
 .creative-app .ticket-repeat { padding: 0 var(--sp-1); border: 1px solid var(--hair); border-radius: var(--r-pill); }
-.creative-app .ticket-going { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-height: 1.5rem; margin: 0; font-size: var(--fs-micro); color: var(--muted); }
+.creative-app .ticket-going { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-height: 1.5rem; margin: 0; font-size: var(--fs-meta); color: var(--muted); }
 .creative-app .ticket-invited { display: inline-flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--k-wash); color: var(--k-ink); font-weight: var(--fw-semibold); }
 
 /* The pile of faces: a face that joins drops in from above and settles with a small bounce. */
@@ -49,7 +49,7 @@
 .creative-app .ticket-answer.out { color: var(--muted); }
 .creative-app .ticket-mine { display: inline-flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); animation: ticket-in var(--dur-base) var(--ease-pop) both; }
 .creative-app .ticket-mine.out { background: transparent; color: var(--muted); }
-.creative-app .ticket-problem { display: flex; align-items: center; gap: var(--sp-05); margin: 0; font-size: var(--fs-micro); color: var(--danger-ink, var(--danger)); }
+.creative-app .ticket-problem { display: flex; align-items: center; gap: var(--sp-05); margin: 0; font-size: var(--fs-meta); color: var(--danger-ink, var(--danger)); }
 /* Not going: the stub loses its colour and the title goes quiet; the words stay readable. */
 .creative-app .ticket[data-mine="out"] { --k-wash: transparent; --k-ink: var(--muted); }
 .creative-app .ticket[data-mine="out"] .ticket-title { color: var(--muted); }
@@ -94,7 +94,7 @@
 .starting-now-mark { display: grid; place-items: center; color: var(--k-ink); }
 .starting-now-words { display: grid; min-width: 0; font-size: var(--fs-sm); line-height: var(--lh-tight); }
 .starting-now-words b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.starting-now-words .muted { font-size: var(--fs-micro); }
+.starting-now-words .muted { font-size: var(--fs-meta); }
 
 /* ---------------------------------------------------------------- motion */
 

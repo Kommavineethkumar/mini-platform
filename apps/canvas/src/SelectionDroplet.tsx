@@ -17,6 +17,7 @@ import { commands, type Command, type CommandContext, type Registry } from "./co
 import { hintText } from "./CommandMenu";
 import { FILL_LABEL } from "./review";
 import { kindName } from "./kinds";
+import { isLocked } from "./layerFlags";
 import { rememberStickyColour } from "./stickyColour";
 import { useBoardMoving } from "./ColourBar";
 import { BAR_FILLS, BAR_MARGIN, colourOps, colourable, currentColour, fingerSized, placeBar, screenBounds, type BarFill, type ScreenRect } from "./recolour";
@@ -131,7 +132,8 @@ export function SelectionDroplet(p: SelectionDropletProps) {
   if (!sel) return null;
 
   const items: DropItem[] = [];
-  const tinted = p.readOnly ? [] : ids.filter((id) => colourable(p.doc.get(id)));
+  // A locked shape keeps its colour, as in the colour bar.
+  const tinted = p.readOnly ? [] : ids.filter((id) => colourable(p.doc.get(id)) && !isLocked(p.doc.get(id)));
   if (tinted.length) {
     const now = currentColour(p.doc, tinted);
     const pick = (fill: BarFill) => {

@@ -26,7 +26,7 @@ vi.mock("@mini/sdk", () => ({
       keep: async () => ({ mode: "off" as const, available: true, forcedByEnvironment: false }), setKeep: async (mode: "off" | "ask" | "on") => ({ mode }) },
     kv: { get: async () => undefined, set: async () => {}, delete: async () => {} },
     intents: { send: f.sent },
-    link: { provide: (id: string, o: unknown) => { f.provided = { id, o }; return { publish: (s: unknown) => { f.published.push(JSON.parse(JSON.stringify(s))); }, signal: () => {}, close: () => {} }; } },
+    link: { provide: (id: string, o: unknown) => { if (id === "coding.site") return { publish: () => {}, signal: () => {}, close: () => {} }; f.provided = { id, o }; return { publish: (s: unknown) => { f.published.push(JSON.parse(JSON.stringify(s))); }, signal: () => {}, close: () => {} }; } },
     actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: () => {}, toastError: () => {}, openView: f.openView },
     updateSettings: vi.fn(async () => {}),
   },

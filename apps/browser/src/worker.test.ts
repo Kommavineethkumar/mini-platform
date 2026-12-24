@@ -227,6 +227,16 @@ describe("bookmarks", () => {
     const stored = c.kv.get(KV.bookmarks) as BookmarksState;
     expect(must(stored.items[0], "first item").folder).toBe(must(stored.folders[0], "first folder").id);
   });
+  it("lists only the bookmarks with given addresses, in their order, and one made in a private tab only to the person", async () => {
+    const item = (id: string, more = {}) => ({ id, url: `https://${id}.example/`, title: id.toUpperCase(), folder: null, addedAt: 1, ...more });
+    const saved = { [KV.bookmarks]: { folders: [], items: [item("a"), item("b"), item("c", { private: true })] } };
+    const list = (urls: unknown) => worker["browser.bookmarks.list.v1"]({ urls }, ctx(saved));
+    const got = await list(["https://b.example/", "https://a.example/", "https://b.example/", "https://c.example/", "https://gone.example/"]);
+    expect(got.bookmarks.map((x) => x.id)).toEqual(["b", "a"]);
+    expect(got.text).toContain("[B](https://b.example/)");
+    expect((await list([])).count).toBe(0);
+    for (const bad of ["https://a.example/", [1], Array(201).fill("https://a.example/")]) await expect(list(bad)).rejects.toMatchObject({ code: "invalid_input" });
+  });
   it("rejects non-web URLs with invalid_input", async () => {
     await expect(worker["browser.bookmark.add.v1"]({ url: "javascript:alert(1)" }, ctx())).rejects.toMatchObject({ code: "invalid_input" });
     await expect(worker["browser.bookmark.add.v1"]({}, ctx())).rejects.toMatchObject({ code: "invalid_input" });

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { sectionEntries } from "./nav";
-import { closeness, markRange, nearSettings, ROW_IDS, SECTION_KEYWORDS, searchSettings, slips, stepIndex } from "./search";
+import { closeness, markRange, nearSettings, noSettingFor, ROW_IDS, SECTION_KEYWORDS, searchSettings, slips, stepIndex } from "./search";
 
 const SECTIONS = [
   { value: "appearance", label: "Appearance", icon: "eye" },
@@ -132,19 +132,33 @@ describe("searchSettings", () => {
   });
 });
 
+describe("words people try first", () => {
+  const all = sectionEntries({ cairn: false }).map((e) => ({ value: e.section, label: e.path, icon: e.icon }));
+  it("open the setting they mean", () => {
+    const want: [string, string, string][] = [["zoom", "appearance", "text-size"], ["cookies", "privacy", "delete-history-kinds"], ["export", "privacy", "export-data"], ["import", "general", "move-in"], ["reset", "general", "changed-settings"], ["factory reset", "general", "changed-settings"], ["sign out", "accounts", "account-leave"]];
+    for (const [q, value, row] of want) expect(searchSettings(all, q)[0], q).toMatchObject({ value, row });
+    expect(searchSettings(all, "import").slice(0, 2).map((h) => h.row)).toContain("backup-restore");
+  });
+  it("say kindly where to look when Mini has no such setting", () => {
+    expect(noSettingFor(all, "Proxy")).toEqual({ say: "Mini has no setting for this. Your computer's own settings have it.", hits: [] });
+    expect(noSettingFor(all, "download")?.say).toContain("Downloads folder");
+    expect(noSettingFor(all, "time zone")).toMatchObject({ say: expect.stringContaining("your computer's time zone"), hits: [{ value: "labs", row: "lab-secondclock" }] });
+  });
+});
+
 // Every section's rows are indexed: each literal row id in a section's files is reachable from search, and every id search names
 // exists in those files. Rows whose ids are built from data (`release-${key}`) are listed by hand.
 const FILES: Record<string, string[]> = {
-  appearance: ["Appearance", "AccessibilityPreview", "../../frame/AutoLookSettings", "AppLooks", "LiquidGlass", "ThemePacks"], general: ["General", "ChangedSettings", "Background", "PalettePins", "YourLauncher", "LinkApps", "TipsSoFar"], shortcuts: ["Shortcuts", "Gestures"], notifications: ["Notifications", "TopbarAlerts", "InboxBell", "AgentSound"], voice: ["Voice"], tabs: ["Tabs"], menubar: ["MenuBar", "../../frame/MenubarCustomize"], lasso: ["Lasso"], handoff: ["Handoff"], relay: ["../relay/index", "../relay/Pairing", "../relay/PersistentLink", "../relay/FollowHostApps", "../relay/Devices"],
+  appearance: ["Appearance", "AccessibilityPreview", "../../frame/AutoLookSettings", "AppLooks", "LiquidGlass", "ThemePacks"], general: ["General", "ChangedSettings", "Background", "PalettePins", "YourLauncher", "LinkApps", "TipsSoFar"], shortcuts: ["Shortcuts", "Gestures"], notifications: ["Notifications", "DoNotDisturb", "NotificationApps", "InboxBell", "AgentSound"], voice: ["Voice"], tabs: ["Tabs"], menubar: ["MenuBar", "../../frame/MenubarCustomize"], lasso: ["Lasso"], handoff: ["Handoff"], relay: ["../relay/index", "../relay/Pairing", "../relay/PersistentLink", "../relay/FollowHostApps", "../relay/Devices"],
   workspaces: ["Workspaces"], engine: ["engine"], diagnostics: ["Diagnostics", "DiagnosticsSummary", "SlowMomentRow", "LogActions"], running: ["Running"], about: ["About", "AboutData"], agent: ["AgentAccess", "TrustLedger"],
-  models: ["Models", "AgentHarness"], agents: ["Agents", "PlatformTools"], "mcp-servers": ["McpServers", "AgentIds"], vault: ["Vault"], accounts: ["Accounts"], developer: ["Developer"],
+  models: ["Models", "RunCosts", "AgentHarness"], agents: ["Agents", "PlatformTools"], "mcp-servers": ["McpServers", "AgentIds"], vault: ["Vault"], accounts: ["Accounts"], developer: ["Developer"],
   privacy: ["Privacy", "PrivacyLock", "PrivacyWidgets", "PrivacyBackup", "PrivacyJournal", "PrivacyReceipt", "PrivacyTape", "PrivacyGlance", "PrivacyClipboard", "PrivacyRecall", "PrivacyTeam", "PrivacyTouch"],
 };
 const BUILT: Record<string, string[]> = {
   agent: ["trust"], // Only the global TrustLedger sets this id; trustLedgerForApp.ui.test.ts checks both variants.
   models: ["routing-chat", "routing-agent", "routing-code", "routing-private"],
   privacy: ["release-cli", "release-mcp", "release-integration", "retention-transcripts", "retention-audit", "retention-history"],
-  accounts: ["account", "account-status", "account-password", "account-sessions", "org-sharing", "org-rules", "org-apps", "org-activity"],
+  accounts: ["account", "account-status", "account-password", "account-sessions", "account-leave", "org-sharing", "org-decides"],
 };
 describe("the row index matches the section files", () => {
   const read = (names: string[]) => names.map((n) => readFileSync(join(import.meta.dirname, `${n}.tsx`), "utf8")).join("\n");
@@ -242,7 +256,7 @@ describe("close matches", () => {
     expect(near.slice(0, 3)).not.toContain("labs");
   });
   it("finds everyday words for settings that go by another name", () => {
-    for (const [q, value, row] of [["dark theme", "appearance", "theme"], ["night mode", "appearance", "theme"], ["bigger text", "appearance", "text-size"], ["startup", "general", "login-start"], ["voice speed", "voice", "voice-rate"], ["log out", "accounts", "account-status"], ["cookies", "privacy", "delete-history-kinds"], ["mute notifications", "notifications", "dnd"], ["turn off notifications", "notifications", "show-notifications"]] as const) {
+    for (const [q, value, row] of [["dark theme", "appearance", "theme"], ["night mode", "appearance", "theme"], ["bigger text", "appearance", "text-size"], ["startup", "general", "login-start"], ["voice speed", "voice", "voice-rate"], ["log out", "accounts", "account-leave"], ["cookies", "privacy", "delete-history-kinds"], ["mute notifications", "notifications", "dnd"], ["turn off notifications", "notifications", "show-notifications"]] as const) {
       expect(searchSettings(all, q)[0], q).toMatchObject({ value, row });
     }
   });

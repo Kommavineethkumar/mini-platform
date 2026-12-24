@@ -1,14 +1,18 @@
 // @vitest-environment happy-dom
-// "Waiting on others" at the end of the inbox: what the reader gave a teammate, and one Ask written where it is. The words are
+// "Waiting on others" in the inbox: what the reader gave a teammate, and one Ask written where it is. The words are
 // tested in state/inboxGivenLogic.test.ts.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { HostError, api } from "../api/client";
+import type { OrgNotification } from "@mini/types";
+import { parseCoreDoc } from "@mini/types/coreRoom";
+import * as rooms from "../state/coreRooms";
 import { inboxItems, inboxOpen } from "../state/inbox";
 import { answerAt, resetAnswersForTests } from "../state/inboxAnswer";
+import { toItems } from "../state/inboxLogic";
 import { inboxGiven } from "../state/inboxGiven";
-import { contexts } from "../state/store";
+import { contexts, toasts } from "../state/store";
 import { must } from "../testSupport";
 import { FrameInbox } from "./Inbox";
 
@@ -50,6 +54,18 @@ it("reads the list when the inbox is open, and again when something came", async
   act(() => { inboxItems.value = []; });
   await settle();
   expect(reads).toBe(before + 1);
+});
+
+it("stands under what is new and above what was read", async () => {
+  const row = (id: string, readAt: number | null): OrgNotification => ({ id, sender: "Ana", kind: "task", taskId: `t_${id}`, commentId: `c_${id}`, title: `Task ${id}`, body: "It is in the folder", workspaceId: "ws_1", projectId: null, createdAt: Date.now() - HOUR, readAt });
+  await show();
+  const order = () => [...panel().querySelectorAll("h3, #inbox-given")].map((e) => e.id || e.textContent);
+  act(() => { inboxItems.value = toItems("acct_1", "org_1", "Acme", [row("n", null), row("r", Date.now())]); }); await settle();
+  expect(order()).toEqual(["New", "inbox-given", "Earlier"]);
+  await unfold();
+  act(() => { inboxItems.value = toItems("acct_1", "org_1", "Acme", [row("r", Date.now())]); }); await settle();
+  expect(order()).toEqual(["inbox-given", "Earlier"]);
+  expect(must(aside()).textContent).toContain("Given to Ben Osei"); // it stays open while the rows around it change
 });
 
 it("says that older ones are left out when the list is full", async () => {
@@ -95,4 +111,22 @@ it("is not there when nobody has anything, or the Portal does not have the list"
   act(() => { contexts.value = { ...tree, accounts: [{ ...tree.accounts[0], orgs: [...tree.accounts[0].orgs, org] }], active: { account: "acct_1", org: "org_2", workspace: null } } as never; });
   await settle();
   expect([reads, inboxGiven.value.length, aside()]).toEqual([before + 1, 0, null]);
+});
+
+it("shows a question you asked with what was picked, and closes it there", async () => {
+  let entries: Record<string, unknown> = { "pick:m1:ana": { value: { v: 1, conversation: "c1", place: 4, picks: [0] }, seq: 2, by: "ana", at: Date.now() } };
+  const at = Date.now() - 2 * HOUR, sent: { ops: { op: string; id: string; value: unknown }[] }[] = [], was = must(vi.mocked(api.portal).getMockImplementation());
+  vi.mocked(api.portal).mockImplementation((async (...a: Parameters<typeof was>) => {
+    if (a[2] === "orgs/org_1/tasks/given") return { tasks: [] };
+    if (a[2] !== "orgs/org_1/conversations/questions") return was(...a);
+    return { names: { ben: "Ben Osei" }, questions: [{ message: { id: "m1", conversation: "c1", seq: 4, from: "user:u", subject: "question", body: "@{user:ben} Blue or green?\n1. Blue\n2. Green", mentions: ["user:ben"], hops: 0, at }, title: "comments:notes:n1", workspaceId: "ws_1", projectId: null, entries }] };
+  }) as typeof api.portal);
+  vi.spyOn(rooms, "readCoreRoom").mockImplementation(async () => parseCoreDoc({ entries }));
+  vi.spyOn(rooms, "writeCoreRoom").mockImplementation((async (_s: unknown, _r: string, _k: string, ops: { op: string; id: string; value: unknown }[]) => { sent.push({ ops }); entries = { ...entries, [ops[0].id]: { value: ops[0].value, seq: 3, by: "u", at: Date.now() } }; return { applied: [{ i: 0, seq: 3 }], rejected: [] }; }) as never);
+  await show(); await unfold();
+  expect(must(aside()).textContent).toContain("Waiting on others · 1");
+  expect(must(aside()).textContent).toContain("Blue: 1\u00a0· Ben Osei has not answered yet");
+  act(() => must(button("Close")).click()); await settle();
+  expect(sent.map((s) => s.ops)).toEqual([[{ op: "set", id: "ask:m1", value: { v: 1, conversation: "c1", place: 4, closed: 1 } }]]);
+  expect([aside(), toasts.value.at(-1)?.text]).toEqual([null, "This question is closed. Blue has the most: 1 of 1 person."]);
 });

@@ -1,21 +1,26 @@
 // A cost, new or to change. While the person types, the line at the bottom says what it comes to: the form runs the same
 // function as the worker, so what it says is what will be kept.
-import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, LinkButton, Segmented, Select, TextArea, useKeepFocus } from "@mini/kit";
+import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, IconButton, LinkButton, Segmented, Select, TextArea, useKeepFocus } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type CostFields, costFrom, personIn, type Place, shareRest } from "./costs";
+import { type CostFields, costFrom, itemsTotal, personIn, type Place, shareRest } from "./costs";
 import { CURRENCIES, currencyOf } from "./currencies";
 import { type Cost, effectsOf, NOTE_MAX, type Split, worthOf } from "./group";
-import { decimalsToShow, digitsOf, example } from "./money";
+import { ITEMS_MAX } from "./items";
+import { decimalsToShow, digitsOf, example, toDecimal } from "./money";
 import { Reveal, useSaid } from "./motion";
 import { type Desk, type EntryOut, type GroupFull, messageOf, minorOf, personCalled, within } from "./shared";
 import type { CostStart } from "./trip";
-import { costSentence, questionWords } from "./words";
+import { beyondWords, costSentence, questionWords } from "./words";
 
-const SPLIT_NAMES: { value: Split; label: string }[] = [{ value: "equally", label: "Equally" }, { value: "parts", label: "Parts" }, { value: "amounts", label: "Amounts" }, { value: "percent", label: "Percent" }];
+/** "items" is kept as exact amounts, with the items beside them. */
+type Way = Split | "items";
+const SPLIT_NAMES: { value: Way; label: string }[] = [{ value: "equally", label: "Equally" }, { value: "parts", label: "Parts" }, { value: "amounts", label: "Amounts" }, { value: "percent", label: "Percent" }, { value: "items", label: "Items" }];
 const SEVERAL = "";
 export const currencyOptions = [...CURRENCIES].sort((a, b) => a.name.localeCompare(b.name)).map((c) => ({ value: c.code, label: `${c.name.charAt(0).toUpperCase()}${c.name.slice(1)} (${c.symbol === c.code ? c.code : `${c.symbol}, ${c.code}`})` }));
 const write = (amount: number, code: string): string => amount.toFixed(decimalsToShow(minorOf(amount, code), code));
 type Typed = Record<string, string>;
+/** One line of a bill as it is typed. `key` stays with it while others come and go. */
+interface TypedItem { key: number; what: string; amount: string; whose: ReadonlySet<string> }
 /** The boxes that hold something: one typed in and emptied again is as it was. */
 const filled = (t: Typed) => Object.entries(t).filter(([, v]) => v);
 
@@ -35,7 +40,7 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
   const startPayer = (): string => (entry ? (entry.paid?.length === 1 ? idOf(entry.paid[0]?.person) : SEVERAL) : called(start?.paidBy) ?? idOf(g.lastPayer ?? undefined)) ?? group.people.find((p) => p.me)?.id ?? SEVERAL;
   const [payer, setPayer] = useState(startPayer);
   const [paid, setPaid] = useState<Typed>(() => (entry?.paid && entry.paid.length > 1 ? typedOf(entry.paid) : {}));
-  const [split, setSplit] = useState<Split>(entry?.split ?? "equally");
+  const [split, setSplit] = useState<Way>(entry?.items ? "items" : entry?.split ?? "equally");
   const [among, setAmong] = useState<ReadonlySet<string>>(() => new Set(entry?.split === "equally" ? entry.shares?.map((s) => idOf(s.person) ?? "") : startAmong()));
   const startShares = (): Record<Split, Typed> => {
     const none = { equally: {}, amounts: {}, percent: {}, parts: Object.fromEntries(group.people.map((p) => [p.id, "1"])) };
@@ -43,6 +48,8 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
     return !entry?.split || entry.split === "equally" ? none : { ...none, [entry.split]: entry.split === "amounts" ? typedOf(kept.map((s) => ({ person: s.person, amount: s.value }))) : Object.fromEntries(kept.map((s) => [idOf(s.person) ?? "", String(s.value)])) };
   };
   const [shares, setShares] = useState(startShares);
+  const keys = useRef(0), newItem = (): TypedItem => ({ key: ++keys.current, what: "", amount: "", whose: new Set() });
+  const [items, setItems] = useState<TypedItem[]>(() => entry?.items?.map((i) => ({ key: ++keys.current, what: i.what, amount: write(i.amount, entry.currency), whose: new Set(i.for.map((n) => idOf(n) ?? "")) })) ?? [newItem()]);
   /** One yen in dollars is a number nobody knows: the rate is typed the other way round. */
   const upsideDown = (code: string): boolean => digitsOf(code) === 0 && digitsOf(home) > 0;
   const starts = start?.currency ?? home, [currency, setCurrency] = useState(entry?.currency ?? starts), [rate, setRate] = useState(entry?.rate ?? ""), [flipped, setFlipped] = useState(entry?.rateOtherWay ?? upsideDown(starts));
@@ -53,7 +60,9 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
     was.current = { id: g.id, home, starts };
     if (id === g.id) return;
     const code = currency === hadStarts ? starts : currency;
-    setPayer(startPayer()); setPaid({}); setSplit("equally"); setAmong(new Set(startAmong())); setShares(startShares());
+    setPayer(startPayer()); setPaid({}); setAmong(new Set(startAmong())); setShares(startShares());
+    // What is on the bill stays as well, without who had it.
+    setSplit(split === "items" ? split : "equally"); setItems(items.map((i) => ({ ...i, whose: new Set() })));
     setCurrency(code);
     if (code !== currency || home !== hadHome) { setRate(""); setFlipped(upsideDown(code)); }
     setProblem(null);
@@ -68,7 +77,7 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
   const fields: CostFields = {
     what, amount, date, note, monthly, currency, ...(currency === home ? {} : { rate, rateOtherWay: flipped }),
     ...(payer === SEVERAL ? { paid: listed(paid).map((s) => ({ person: s.person, amount: s.value })) } : { paidBy: payer }),
-    ...(split === "equally" ? { split, for: [...among] } : { split, shares: listed(shares[split]) }),
+    ...(split === "items" ? { items: items.map((i) => ({ what: i.what, amount: i.amount, for: group.people.flatMap((p) => (i.whose.has(p.id) ? [p.id] : [])) })) } : split === "equally" ? { split, for: [...among] } : { split, shares: listed(shares[split]) }),
   };
   // What the cost is called has no part in the sums, so they show before it is typed.
   const tried = costFrom({ ...fields, what: what.trim() || "Cost" }, group, desk.today, { id: "", at: 0 });
@@ -93,12 +102,18 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
     const filled = whole || by === "percent" ? shareRest(listed(t), by, whole, currency) : null;
     return filled && <Button size="sm" kind="ghost" onClick={() => change(() => put(Object.fromEntries(filled.map((s) => [s.person, s.value]))))}>Share the rest equally</Button>;
   };
+  const inItem = (key: number, now: Partial<TypedItem>): void => change(() => setItems(items.map((i) => (i.key === key ? { ...i, ...now } : i))));
+  function addItem(): void {
+    change(() => setItems([...items, newItem()]));
+    setTimeout(() => form.current?.querySelector<HTMLElement>(`[data-at="item.${items.length}"] input`)?.focus(), 0);
+  }
+  const billed = split === "items" && !amount.trim() ? itemsTotal(fields.items ?? [], currency) : null;
   const sentence = problem?.help ?? (cost ? costSentence(cost, group, desk.say) : amount.trim() && "help" in tried ? tried.help : "");
 
   const said = useSaid(problem ? "" : sentence);
 
   return (
-    <Dialog title={entry ? "Edit cost" : "Add a cost"} sub={groups ? undefined : g.name} width={480} first={groups && `[data-at="${start?.what ? "amount" : "what"}"] input`} typed={[what, amount, date, payer, filled(paid), split, [...among].sort(), Object.values(shares).map(filled), currency, rate, flipped, note, monthly]} onClose={onClose} footer={
+    <Dialog title={entry ? "Edit cost" : "Add cost"} sub={groups ? undefined : g.name} width={480} first={groups && `[data-at="${start?.what ? "amount" : "what"}"] input`} typed={[what, amount, date, payer, filled(paid), split, [...among].sort(), Object.values(shares).map(filled), items.filter((i) => i.what || i.amount || i.whose.size).map((i) => [i.what, i.amount, [...i.whose].sort()]), currency, rate, flipped, note, monthly]} onClose={onClose} footer={
       <>
         <p id="cost-says" class="sentence" data-problem={problem ? "" : undefined}>{sentence}</p>
         <p class="sr-only" role="status">{said}</p>
@@ -134,7 +149,35 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
         <fieldset class="part-field" data-at="for">
           <legend class="lbl">Split between</legend>
           <Segmented kind="choice" label="How to split" value={split} items={SPLIT_NAMES} onChange={(v) => change(() => setSplit(v))} />
-          <Reveal shows={split}>{split === "equally" ? (
+          <Reveal shows={split}>{split === "items" ? (
+            <div class="shares">
+              {items.map((item, n) => {
+                const name = item.what.trim() || `item ${n + 1}`, wrong = marks(`item.${n}`), all = item.whose.size === group.people.length;
+                return (
+                  <fieldset key={item.key} class="item" data-at={`item.${n}`}>
+                    <legend class="sr-only">{`Item ${n + 1}`}</legend>
+                    <div class="share">
+                      <div class="item-what"><Field ariaLabel={`Item ${n + 1}, what it was`} value={item.what} placeholder={n ? "Drinks" : "Pizza"} onInput={(what) => inItem(item.key, { what })} {...wrong} /></div>
+                      <Field ariaLabel={`Item ${n + 1}, price (${symbol})`} width={104} value={item.amount} placeholder="0" onInput={(v) => inItem(item.key, { amount: v })} {...wrong} />
+                      {items.length > 1 && <IconButton icon="x" label={`Remove ${name}`} onClick={() => change(() => setItems(items.filter((i) => i.key !== item.key)))} />}
+                    </div>
+                    <ChipGroup>
+                      {group.people.map((p) => <Chip key={p.id} pressed={item.whose.has(p.id)} onClick={() => inItem(item.key, { whose: new Set(group.people.map((x) => x.id).filter((id) => (id === p.id) !== item.whose.has(id))) })}>{p.name}</Chip>)}
+                      {!all && <Button size="sm" kind="ghost" onClick={() => inItem(item.key, { whose: new Set(group.people.map((p) => p.id)) })}>Everyone</Button>}
+                    </ChipGroup>
+                  </fieldset>
+                );
+              })}
+              {items.length < ITEMS_MAX && <Button size="sm" kind="ghost" icon="plus" onClick={addItem}>Add an item</Button>}
+              {billed !== null && <Button size="sm" kind="ghost" onClick={() => change(() => setAmount(toDecimal(billed, currency).toFixed(decimalsToShow(billed, currency))))}>{`Set the amount to ${desk.say(billed, currency)}`}</Button>}
+              {cost?.items && (
+                <div class="comes-to">
+                  <dl class="facts">{effects.filter((x) => x.part > 0).map((x) => <div key={x.person}><dt>{group.people.find((p) => p.id === x.person)?.name}</dt><dd class="num">{desk.say(x.part, home)}</dd></div>)}</dl>
+                  <p class="muted">{beyondWords(cost.items, cost.amount, currency, desk.say)}</p>
+                </div>
+              )}
+            </div>
+          ) : split === "equally" ? (
             <ChipGroup>
               {group.people.map((p) => (
                 <Chip key={p.id} pressed={among.has(p.id)} onClick={() => change(() => setAmong(new Set(group.people.map((x) => x.id).filter((id) => (id === p.id ? !among.has(id) : among.has(id))))))}>{p.name}</Chip>

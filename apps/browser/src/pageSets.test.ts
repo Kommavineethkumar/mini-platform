@@ -32,6 +32,7 @@ const P = await import("./pages");
 const S = await import("./state");
 const R = await import("./pageSets");
 const { unseen } = await import("./unseen");
+const { startUpdates } = await import("./startUpdates");
 import type { PageSet, Tab } from "./core/types";
 
 const tab = (id: string, url: string, o: Partial<Tab> = {}): Tab => ({ id, url, title: id, group: null, pinned: false, private: false, agent: false, lastActive: 1, openedAt: 1, ...o });
@@ -147,6 +148,25 @@ describe("yesterday's set is still open", () => {
       for (const stop of stops.splice(0)) stop();
       unseen.value = new Set();
     }
+  });
+});
+
+describe("on the new tab page", () => {
+  const came = (at: number) => { const set = { ...setOf(2), day: "2026-12-29", opened: { at, unread: 0 } }; begin([set], pagesOf(2).map((p) => tab(p.id, p.url, { group: "g1", lastActive: 1 }))); S.tabs.value = { ...S.tabs.value, groups: [{ id: "g1", name: "Morning", color: "#2f6fe4", collapsed: false }] }; };
+  it("waits as one row, also when it opened with no Browser open, until one of its pages is looked at", async () => {
+    came(PREP - 1000);
+    start();
+    expect(startUpdates.value.map((u) => [u.title, u.what])).toEqual([["Morning", "2 pages are ready"]]);
+    await startUpdates.value[0]!.open();
+    await flush();
+    expect(S.tabs.value.activeId).toBe("p0");
+    expect(startUpdates.value).toEqual([]);
+  });
+  it("can be cleared", () => {
+    came(PREP - 2000);
+    start();
+    startUpdates.value[0]!.dismiss();
+    expect(startUpdates.value).toEqual([]);
   });
 });
 

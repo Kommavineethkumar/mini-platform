@@ -27,8 +27,8 @@ export const ALT = "Alt";
 export interface KeyRow { label: string; keys: readonly string[]; hold?: boolean }
 export interface KeyGroup { title: "Tools" | "Edit" | "Selection" | "View"; rows: KeyRow[] }
 
-/** The sheet's rows. A view-only board leaves out the keys that change it; `comment` adds the Agent's comment key. */
-export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly ToolEntry[]; readOnly: boolean; comment: boolean }): KeyGroup[] {
+/** The sheet's rows. A view-only board leaves out the keys that change it; `comment` adds the Agent's comment key, `vote` a running dot vote's, `dates` those of a timeline. */
+export function shortcutGroups({ tools, readOnly, comment, vote, dates }: { tools: readonly ToolEntry[]; readOnly: boolean; comment: boolean; vote?: boolean; dates?: boolean }): KeyGroup[] {
   const groups: KeyGroup[] = [];
   if (!readOnly) {
     groups.push({ title: "Tools", rows: tools.filter((t) => t.key).map((t) => ({ label: t.label, keys: [t.key.toUpperCase()] })) });
@@ -49,6 +49,8 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
     ] });
   }
   const selection: KeyRow[] = [
+    { label: "Select the next shape", keys: ["PageDown"] },
+    { label: "Select the previous shape", keys: ["PageUp"] },
     { label: "Select all", keys: ["Mod+A"] },
     { label: "Clear the selection", keys: ["Escape"] },
   ];
@@ -69,8 +71,10 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
       { label: "Tidy up in even rows", keys: [TIDY_UP_KEY] },
       ...TIDY_ITEMS.map((it) => ({ label: it.label, keys: [it.keys] })),
     );
+    if (dates) selection.push({ label: "Move earlier or later on a timeline", keys: ["Mod+Left", "Mod+Right"] });
     if (comment) selection.push({ label: "Comment for the Agent", keys: ["C"] });
   }
+  if (vote) selection.push({ label: "In a dot vote, give the selected shape a dot or take it back", keys: ["."] });
   groups.push({ title: "Selection", rows: selection });
   const view: KeyRow[] = [
     { label: "Command menu", keys: [MENU_SHORTCUT, "/"] },

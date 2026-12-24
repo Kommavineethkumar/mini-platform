@@ -7,7 +7,9 @@ vi.mock("@mini/sdk", () => ({ mini: { app: { id: "dev.mini.bills" }, context: {}
 import { BillForm } from "../src/BillForm";
 import type { BillOut, PastPayment } from "../src/outlook";
 import { PaymentDialog } from "../src/PaymentDialog";
+import { StepBackDialog } from "../src/StepBackDialog";
 import { TeamDialog } from "../src/TeamDialog";
+import { rowsOf } from "../src/teamSubs";
 import type { Spending } from "../src/useSpending";
 
 let root: HTMLElement;
@@ -35,6 +37,7 @@ afterEach(async () => { await act(async () => { render(null, root); }); root.rem
 const today = "2026-12-24", spending = { there: false } as unknown as Spending, save = async () => {};
 const bill = { id: "b", name: "Rent", kind: "Home", amount: 900, every: 1, unit: "month", howOften: "1 month", next: "2027-01-01", payMyself: true, changesEachTime: false, lastDayOfMonth: false, freeTrial: false, note: "Flat 4" } as unknown as BillOut;
 const payment: PastPayment = { date: "2026-12-01", amount: 900, estimated: false, paid: false };
+const asha = { id: "u1", name: "Asha" }, looked = rowsOf(["Hosting", "Mailbox"].map((name, i) => ({ id: `s:${i}`, seq: i + 1, by: "u1", at: 0, value: { kind: "sub" as const, name, amount: 100, currency: "EUR", every: 1, unit: "month" as const, start: "2027-01-01", owner: asha } })), today);
 type Form = [name: string, form: () => JSX.Element, /** A field, and what is put into it. `true` presses it. */ label: string, value: string | true];
 const FORMS: Form[] = [
   ["Add bill, the name", () => <BillForm spending={spending} onSave={save} onClose={closed} />, "Name", "Music"],
@@ -44,6 +47,9 @@ const FORMS: Form[] = [
   ["A payment, what it came to", () => <PaymentDialog bill={bill} payment={payment} today={today} spending={spending} onSave={save} onClose={closed} />, "What it came to", "912"],
   ["Paid", () => <PaymentDialog paying bill={bill} payment={payment} today={today} spending={spending} onSave={save} onClose={closed} />, "What it came to", "912"],
   ["Add a subscription", () => <TeamDialog team="Team" currency="EUR" today={today} onSave={save} onClose={closed} />, "Name", "Design tool"],
+  ["Add a subscription, the seats", () => <TeamDialog team="Team" currency="EUR" today={today} onSave={save} onClose={closed} />, "Seats paid for", "10"],
+  ["Add a subscription, a free trial", () => <TeamDialog team="Team" currency="EUR" today={today} onSave={save} onClose={closed} />, "It is a free trial", true],
+  ["Find someone to look after them", () => <StepBackDialog team="Team" rows={looked} me={{ ...asha, manages: false }} onSave={save} onClose={closed} />, "Mailbox", true],
   ["Share a bill with the team", () => <TeamDialog team="Team" bill={bill} currency="EUR" today={today} onSave={save} onClose={closed} />, "Good to know", "Ask Asha to cancel"],
 ];
 

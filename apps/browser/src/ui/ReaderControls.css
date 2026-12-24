@@ -10,7 +10,7 @@
 .rd-face.mono { font-family: var(--mono); }
 .rd-size { display: flex; align-items: center; gap: var(--sp-2); }
 .rd-size > :nth-child(2) { flex: 1; min-width: 0; }
-.rd-a { flex: none; font-size: var(--fs-sm); line-height: 1; }
+.rd-a { flex: none; font-size: var(--fs-sm); line-height: var(--lh-flat); }
 .rd-a.big { font-size: calc(18px * var(--text-scale)); } /* style-ok: the big A stands for large text */
 .rd-now { flex: none; min-width: 2ch; text-align: right; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .rd-papers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-25); }

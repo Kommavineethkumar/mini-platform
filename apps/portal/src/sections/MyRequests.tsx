@@ -2,7 +2,8 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Chip, ChipGroup, KV, ListRow, Pill, Section, Segmented, Table, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, toast, useResource, useWidth, PageHead } from "../kitx";
+import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, toast, useResource, PageHead } from "../kitx";
+import { useNarrow } from "../fitTable";
 import { useSession } from "../session";
 import { toPortalError } from "../host";
 import { bare, fmtDate, plural } from "../util";
@@ -16,7 +17,7 @@ import { MyAiSpend } from "./MyAiSpend";
 import { Fold } from "../fold";
 import { AGENT_STATUS, SUBMISSION_STATUS, statusChoices, statusPicked, type StatusChoice } from "../submissionfilter";
 import type { AgentRequest, Listing } from "../types";
-import { answered, Arrive, Panel, Rows, TableRows } from "../moves";
+import { answered, Arrive, Panel, Rows, TableRows, List } from "../moves";
 
 export function MyRequests() {
   const s = useSession();
@@ -35,8 +36,7 @@ function ScopedMyRequests() {
   useEffect(() => { if (tab === "handoffs") tabs.current?.querySelector('[aria-checked="true"], [aria-pressed="true"], [aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }, [tab]);
   const offered = useWaiting().offers.waiting.length;
   // Under 600 px what was asked, its state and its button keep the row; the rest goes under the name.
-  const [box, width] = useWidth<HTMLDivElement>();
-  const narrow = width > 0 && width < 600;
+  const [box, narrow] = useNarrow();
   const [withdrawalChecks, setWithdrawalChecks] = useState<Record<string, string>>({});
   const rememberWithdrawal = (key: string, notice: string) => setWithdrawalChecks(current => ({ ...current, [key]: notice }));
   const subs = useResource(async () => (await api.orgListings(org)).filter((l) => l.requestedBy === s.me.user.id).sort((a, b) => b.requestedAt - a.requestedAt), [org]);
@@ -202,9 +202,9 @@ function AllRequests({ rows, account, org, accessReady, withdrawalChecks, rememb
   return (<>
     <StatusChips choices={choices} value={picked} total={entries.length} onChange={setStatus} />
     <Rows as="section" rows="li" view={picked} keys={[...waiting, ...closed].map((e) => e.r.key)} aria-label="My requests">
-      {waiting.length > 0 && <ul class="portal-list gap">{waiting.map(line)}</ul>}
+      {waiting.length > 0 && <List class="portal-list gap">{waiting.map(line)}</List>}
       {closed.length > 0 && <Fold id="requests-closed" title="Closed requests" sub={plural(closed.length, "request")} autoOpen={waiting.length === 0 || closed.some((e) => e.r.key === open)}>
-        <ul class="portal-list gap">{closed.map(line)}</ul>
+        <List class="portal-list gap">{closed.map(line)}</List>
       </Fold>}
     </Rows>
     {chosen && <Arrive key={chosen.key}><RequestDetail key={JSON.stringify([chosen.key, chosen.state, chosen.title, chosen.withdraw])} r={chosen} account={account} org={org} accessReady={accessReady} uncertain={withdrawalChecks[checkKey] ?? ""} setUncertain={notice => rememberWithdrawal(checkKey, notice)} onChanged={async () => { setOpen(null); await onChanged(); }} /></Arrive>}

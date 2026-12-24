@@ -63,10 +63,10 @@ it("makes the icons one Tab stop whose arrow keys choose", async () => {
 
 it("moves on from an input that is removed, and from an action that leaves the list when it is unticked", async () => {
   await editor();
-  await press(named("Remove input two"));
-  expect(focused()).toBe(named("Remove input one"));
+  await press(named("Remove the question “Two”"));
+  expect(focused()).toBe(named("Remove the question “One”"));
   await press(focused());
-  expect(focused()).toBe(named("Add input"));
+  expect(focused()).toBe(named("Add a question"));
   const pattern = need(all(".rc-checks > div").find((d) => d.title === "gone.*")?.querySelector("input"), "pattern");
   await press(pattern);
   expect(pattern.isConnected).toBe(false);

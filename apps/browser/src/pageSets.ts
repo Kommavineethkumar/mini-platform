@@ -6,19 +6,21 @@
 // early. One at a time, at most 30 seconds each, and only into places the page budget has free, so no page the person has open is put
 // to sleep for it. What does not fit, or does not answer, loads when its tab is opened. With no Browser view open at the time the
 // tabs wait unloaded, and load as soon as one is.
-import { batch, effect, untracked } from "@preact/signals";
-import { nextSaid, readyWords, setLoads, setName, setTabs, setTimeSaid, type SetLoad } from "./core/pageSets";
+import { batch, effect, signal, untracked } from "@preact/signals";
+import { BACKGROUND_LIMITS } from "./core/backgroundLimits";
+import { nextSaid, readyWords, setLoads, setName, setTabs, setTimeSaid, setsWaiting, type SetLoad } from "./core/pageSets";
 import type { PageSet } from "./core/types";
 import { createLinkNotice } from "./linkNotice";
 import { mini } from "./mini";
 import { freePageSlots, loadUnseen, mode, pages } from "./pages";
 import { waitFor } from "./sitesWait";
 import { ensureWakeSchedule } from "./snoozeRuns";
+import { putStartUpdates } from "./startUpdates";
 import { activeTab, dispatch, noteSnoozed, noteVisit, ready, tabs } from "./state";
 import { activate } from "./tabActions";
 import { markSeen, unseen } from "./unseen";
 
-export const SET_LOAD_MS = 30_000;
+export const SET_LOAD_MS = BACKGROUND_LIMITS.loadMs;
 
 const find = (id: string) => (tabs.peek().sets ?? []).find((x) => x.id === id);
 
@@ -49,6 +51,10 @@ async function loadSets(): Promise<void> {
   } finally { loading = false; }
 }
 
+/** The openings the person cleared from the new tab page. */
+const cleared = signal<ReadonlySet<string>>(new Set());
+const newsKey = (set: PageSet) => `${set.id}:${set.opened?.at}`;
+
 /** Load what is due whenever the sets or the tabs change, and note the visit once the person opens a page that loaded unseen. */
 export function startPageSets(): () => void {
   const offLoads = effect(() => {
@@ -66,7 +72,19 @@ export function startPageSets(): () => void {
   // The clock may have been let go while there was no set, or its entry lost: renewing it is one small write.
   let had = false;
   const offClock = effect(() => { const has = ready.value && !!tabs.value.sets; if (has && !had) void ensureWakeSchedule(); had = has; });
-  return () => { offLoads(); offSeen(); offClock(); tried.clear(); };
+  // On the new tab page until one of its pages is opened, so it waits there for a person who was away when the notice came.
+  const offNews = effect(() => {
+    const s = tabs.value, gone = cleared.value;
+    const rows = !ready.value ? [] : setsWaiting(s).filter((set) => !gone.has(newsKey(set))).map((set) => {
+      const n = setTabs(s, set).length;
+      return {
+        id: set.id, kind: "back" as const, url: set.pages[0]!.url, title: setName(set), what: n === 1 ? "1 page is ready" : `${n} pages are ready`, at: set.opened!.at,
+        open: () => showSet(set.id), dismiss: () => { cleared.value = new Set([...cleared.peek(), newsKey(set)]); },
+      };
+    });
+    untracked(() => putStartUpdates("pageSets", rows));
+  });
+  return () => { offLoads(); offSeen(); offClock(); offNews(); tried.clear(); };
 }
 
 // ---------------------------------------------------------------- what is said and done

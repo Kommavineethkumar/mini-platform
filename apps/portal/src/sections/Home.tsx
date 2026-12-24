@@ -9,7 +9,7 @@ import { readWaiting, waitingLines, waitingTotal } from "../waitingApprovals";
 import { bare, firstName, greeting, plural } from "../util";
 import { PackageIcon } from "../PackageIcon";
 import { ago } from "@mini/kit";
-import type { AuditRow, MeWorkspace } from "../types";
+import type { AuditRow, MeWorkspace, OrgTask } from "../types";
 import { scopeLabel } from "./common";
 import { evidenceIsCurrent } from "../projectHome";
 import { dueText, isOverdue, isoDay, myWork } from "../projects";
@@ -24,6 +24,7 @@ import { PolicyYouCanRead, usePolicyReadSwitch } from "./PolicyRead";
 import { FloorOnHome } from "./Floor";
 import { Fold } from "../fold";
 import { GaveOut } from "./GaveOut";
+import { List } from "../moves";
 import { WithYourTeams } from "./TeamItems";
 
 /** Who Home greets: the first name, or the whole name when the first word is the organisation's ("Acme Admin" in Acme), so it never reads as greeting the company. */
@@ -37,6 +38,13 @@ export function catalogLine(category: string | undefined, added: string): string
   const word = (category ?? "").trim().replace(/[-_]+/g, " ");
   const kind = word.toLowerCase() === "other" ? "" : word;
   return [kind && kind.charAt(0).toUpperCase() + kind.slice(1), added && `Added ${added}`].filter(Boolean).join(" · ");
+}
+
+/** The line under "More on Home": what is in it today, so that nobody opens it for something that is not there. Empty when nothing is. */
+export function moreLine(parts: readonly (string | false | undefined)[]): string {
+  const there = parts.filter((p): p is string => !!p);
+  const line = there.length < 2 ? there.join("") : `${there.slice(0, -1).join(", ")} and ${there.at(-1)}`;
+  return line.charAt(0).toUpperCase() + line.slice(1);
 }
 
 type News = { id: string; at: number; who?: string; title: string; body: string; kind: string; go?: () => void };
@@ -62,9 +70,9 @@ function ProjectLinks({ workspace: w, archived }: { workspace: MeWorkspace; arch
   const [open, setOpen] = useState(false);
   const old = w.projects.filter(isArchived(archived)), live = w.projects.filter((p) => !old.includes(p));
   const row = (list: typeof live, label: string) => (
-    <ul class="portal-projectlinks" aria-label={label}>
+    <List class="portal-projectlinks" aria-label={label}>
       {list.map((p) => <li key={p.id}><Button size="sm" kind="ghost" icon="folder" title={p.name} style={{ maxWidth: "100%" }} onClick={() => s.go("projects", { project: bare(p.id) })}><span class="ell">{p.name}</span></Button></li>)}
-    </ul>
+    </List>
   );
   return <>
     {live.length > 0 && row(live, `Projects in ${w.name}`)}
@@ -88,6 +96,9 @@ function useScopedApps<T>(key: string, read: () => Promise<T>, skip = false) {
     set: (items: Awaited<T>) => res.set({ key, items, error: null }),
   };
 }
+
+/** Where a task is, under its title: "Design › Website · In progress". */
+const whereOf = (t: OrgTask): string => `${t.scope ? `${t.scope.workspace.name}${t.scope.project ? ` › ${t.scope.project.name}` : ""}` : ""}${t.columnName ? ` · ${t.columnName}` : ""}`;
 
 export function Home() {
   return <CollaborationInbox layout={HomeContent} />;
@@ -192,6 +203,12 @@ function HomeContent({ needs }: InboxLayoutProps) {
   const visibleWork = checkingEmptyWork ? { ...tasks, data: undefined, loadedAt: undefined } : tasks;
   // Tasks that are overdue or due this week are rows of Needs you; Your work lists what comes after them.
   const later = useMemo(() => myWork((tasks.data ?? []).filter((t) => !isNeededTask(t, s.me.user.id, today)), s.me.user.id, today).next, [tasks.data, s.me.user.id, today]);
+  // With nothing after what Needs you holds, the section would be a heading over nothing. It goes once that is known, and stays
+  // away while it is read again, so the page does not jump; a read that failed brings it back until one succeeds.
+  const nothingLater = useRef(false);
+  if (tasks.error) nothingLater.current = false;
+  else if (!tasks.loading && tasks.data) nothingLater.current = later.length === 0;
+  const showWork = later.length > 0 || !nothingLater.current;
   const role = ROLE_LABEL[s.role as keyof typeof ROLE_LABEL] ?? s.role;
   const manages = s.role === "owner" || s.role === "admin";
   const facts = [
@@ -212,6 +229,9 @@ function HomeContent({ needs }: InboxLayoutProps) {
   // "More on Home" opens by itself when something in it failed, or a workspace was linked or chosen (its apps are inside).
   const moreNeedsYou = !!selected || !!effective.error || !!catalog.error || skillReadFailed || !!shared.error || !!notes.error;
 
+  const [outsideMail, setOutsideMail] = useState(false);
+  const inMore = moreLine([hasApps && "apps", hasShared && "shared items", (skillReadFailed || checkingSkills || !!currentSkills?.length) && "team skills", news.length > 0 && "news", hasCatalog && "the catalog", outsideMail && "outside mail"]);
+
   return (
     <Page>
       <div>
@@ -226,38 +246,35 @@ function HomeContent({ needs }: InboxLayoutProps) {
       })}
       <Elsewhere ready={!tasks.loading && !waiting.loading && !effective.loading && !catalog.loading} />
 
-      <Section title="Your work" sub={visibleWork.data && work.open > 0 ? `${work.open} open` : undefined} right={<Button size="sm" icon="kanban" onClick={() => s.go("projects")}>All projects</Button>}>
+      {showWork && <Section title="Your work" sub={visibleWork.data && work.open > 0 ? `${work.open} open` : undefined} right={<Button size="sm" icon="kanban" onClick={() => s.go("projects")}>All projects</Button>}>
         <Async res={visibleWork} rows={3}>
           {() => (
             <div aria-live="polite">
-              {work.open === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Nothing is assigned to you.</div>
-                : later.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>All of it is under Needs you.</div> : (
-                <ul class="portal-list" aria-label="Your next tasks">
+                <List class="portal-list" aria-label="Your next tasks">
                   {later.map((t) => (
                     <li key={t.id} class="portal-row">
-                      <button type="button" class="portal-rowbtn" onClick={() => openBoard(s, { workspaceId: bare(t.workspaceId), projectId: t.projectId ? bare(t.projectId) : null, task: t.id })} aria-label={`${t.title}. Open on the board`}>
+                      <button type="button" class="portal-rowbtn" onClick={() => openBoard(s, { workspaceId: bare(t.workspaceId), projectId: t.projectId ? bare(t.projectId) : null, task: t.id })} aria-label={[t.title, whereOf(t), t.due ? dueText(t.due, today) : "", "Open on the board"].filter(Boolean).join(". ")}>
                         <Tile icon="kanban" size={26} />
                         <span style={{ flex: 1, minWidth: 0 }}>
                           <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{t.title}</span>
-                          <span class="muted ell" style={{ display: "block", fontSize: "var(--pt-fs-sm)" }}>{t.scope ? `${t.scope.workspace.name}${t.scope.project ? ` › ${t.scope.project.name}` : ""}` : ""}{t.columnName ? ` · ${t.columnName}` : ""}</span>
+                          <span class="muted ell" style={{ display: "block", fontSize: "var(--pt-fs-sm)" }}>{whereOf(t)}</span>
                         </span>
                         {t.due && <span class="num" style={{ fontSize: "var(--pt-fs-sm)", flex: "none", color: isOverdue(t, today) ? "var(--danger-ink)" : "var(--muted)" }}>{dueText(t.due, today)}</span>}
                       </button>
                     </li>
                   ))}
-                </ul>
-              )}
+                </List>
             </div>
           )}
         </Async>
-      </Section>
+      </Section>}
 
       <GaveOut today={today} />
       <WithYourTeams />
 
       <Section title="Your workspaces and projects" sub={wsList.length ? `${wsList.length}` : undefined}>
         {wsList.length === 0 ? <EmptyState icon="layers" title="No workspaces yet" sub="You have not been added to a workspace. Ask an admin to add you from Members or Workspaces." /> : (
-          <ul class="portal-list gap" aria-label="Your workspaces">
+          <List class="portal-list gap" aria-label="Your workspaces">
             {wsList.map((w) => (
               <li key={w.id} class="card" style={{ padding: "var(--sp-25)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
                 <button type="button" class="portal-rowbtn" aria-pressed={bare(w.id) === wsId} onClick={() => setWsId(bare(w.id))} aria-label={`${w.name}: show its apps`}>
@@ -271,7 +288,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
                 {w.projects.length > 0 && <ProjectLinks workspace={w} archived={archived} />}
               </li>
             ))}
-          </ul>
+          </List>
         )}
       </Section>
       <FloorOnHome />
@@ -279,7 +296,8 @@ function HomeContent({ needs }: InboxLayoutProps) {
       <AccessNotices />
       {readable && <PolicyYouCanRead policies={currentPolicy?.policies} orgName={s.org.name} failed={!!policy.error} loading={policy.loading} onRetry={() => void policy.reload()} />}
 
-      <Fold id="home-more" title="More on Home" sub="Apps, shared items, team skills, news, the catalog and outside mail" autoOpen={moreNeedsYou}>
+      {/* It stays in the page while it is empty: outside mail is read inside it, and says when it is there. */}
+      <div hidden={!inMore && !moreNeedsYou}><Fold id="home-more" title="More on Home" sub={inMore} autoOpen={moreNeedsYou}>
         <div class="portal-fold-stack">
         {(hasShared || hasApps) && (
           <div class={hasShared && hasApps ? "portal-home-columns" : undefined}>
@@ -287,7 +305,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
               <Section title="Shared with you" right={<Button size="sm" kind="ghost" onClick={() => s.go("shared")}>See all</Button>}>
                 <Async res={{ ...shared, data: recent }} rows={2}>
                   {(items) => (
-                    <ul class="portal-list" aria-label="Recently shared">
+                    <List class="portal-list" aria-label="Recently shared">
                       {items.map((m) => (
                         <li key={m.id} class="portal-row">
                           <button type="button" class="portal-rowbtn" onClick={() => { if (evidenceIsCurrent(m)) s.go("shared", { tab: "snapshots", snapshot: m.id }); }}>
@@ -299,7 +317,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
                           </button>
                         </li>
                       ))}
-                    </ul>
+                    </List>
                   )}
                 </Async>
               </Section>
@@ -344,7 +362,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
                   {[...items].sort((a, b) => (b.approvedAt ?? 0) - (a.approvedAt ?? 0)).slice(0, 6).map((c) => (
                     <Card key={c.packageId} style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-3)", minWidth: 0 }}>
                       <PackageIcon id={c.packageId} name={c.name} svg={c.iconSvg} size={28} />
-                      <div title={`${c.name}, version ${c.version}`} style={{ lineHeight: 1.25, minWidth: 0 }}><div class="ell" style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{c.name}</div><div class="muted ell" style={{ fontSize: "var(--pt-fs-sm)" }}>{catalogLine(c.category, c.approvedAt ? ago(c.approvedAt) : "")}</div></div>
+                      <div title={`${c.name}, version ${c.version}`} style={{ lineHeight: "var(--lh-tight)", minWidth: 0 }}><div class="ell" style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{c.name}</div><div class="muted ell" style={{ fontSize: "var(--pt-fs-sm)" }}>{catalogLine(c.category, c.approvedAt ? ago(c.approvedAt) : "")}</div></div>
                     </Card>
                   ))}
                 </div>
@@ -353,7 +371,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
           </Section>
         )}
         {news.length > 0 && (
-          <ul class="portal-list gap" aria-label="News from your organisation">
+          <List class="portal-list gap" aria-label="News from your organisation">
             {news.map((n) => (
               <li key={n.id}>
                 <Card style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-start" }}>
@@ -367,11 +385,11 @@ function HomeContent({ needs }: InboxLayoutProps) {
                 </Card>
               </li>
             ))}
-          </ul>
+          </List>
         )}
-        <OutsideMail />
+        <OutsideMail onThere={setOutsideMail} />
         </div>
-      </Fold>
+      </Fold></div>
     </Page>
   );
 }

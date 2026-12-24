@@ -1,13 +1,14 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Card, Icon, Segmented, Table, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, MoreMenu, Note, Page, SearchBox, StatusPill, confirmDialog, run, toast, useNow, useResource, useWidth, PageHead } from "../kitx";
+import { Async, EmptyState, MoreMenu, Note, Page, SearchBox, StatusPill, confirmDialog, run, toast, useNow, useResource, PageHead } from "../kitx";
 import { can, canOpenSection } from "../perms";
+import { useNarrow } from "../fitTable";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
 import { osName } from "../adminWords";
-import { oldestFirst } from "../approvalsQueue";
 import { waitingWords } from "../sla";
+import { approvedAllWords, sameNameInUse, waitingGroups } from "../waitingDevices";
 import "./admin.css";
 import type { Device } from "../types";
 import { Rows, TableRows } from "../moves";
@@ -32,7 +33,8 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
   const latest = useRef(all);
   latest.current = all;
   // A device that waits stands once, above the list, with both answers; the list holds the ones already decided.
-  const waiting = oldestFirst(all.filter((d) => d.status === "pending"), (d) => d.createdAt);
+  const groups = waitingGroups(all);
+  const waiting = groups.flatMap((g) => g.devices);
   const decided = all.filter((d) => d.status !== "pending");
   const now = useNow(60_000);
   const [q, setQ] = useState("");
@@ -51,8 +53,7 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
   const openAudit = (d: Device) => s.go("audit", { action: "device", target: d.id, range: "all" });
   const auditLink = (d: Device) => seesAudit ? <Button size="sm" kind="ghost" label={`See the audit entry for ${d.name}`} onClick={() => openAudit(d)}>See audit</Button> : null;
   // Under 600 px seven columns scroll sideways and hide Revoke: the device, its state and its button stay, the rest goes under its name.
-  const [box, width] = useWidth<HTMLDivElement>();
-  const narrow = width > 0 && width < 600;
+  const [box, narrow] = useNarrow();
 
   const withDeviceAction = async (d: Device, action: () => Promise<unknown>) => {
     if (!canAct() || pendingDevices.current.has(d.id)) return;
@@ -72,6 +73,29 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
   const approve = (d: Device) => {
     if (d.status !== "pending") return;
     return withDeviceAction(d, () => run({ done: `${d.name} approved`, signal: scope.signal }, () => api.approveDevice(org, d.id), refresh));
+  };
+  /** Every waiting device of one person, after one question that names them. Each is its own request, so one that fails keeps waiting. */
+  const approveAll = async (devices: Device[]) => {
+    const who = owner(devices[0]);
+    if (!canAct() || !(await confirmDialog({ title: `Approve all ${devices.length} devices for ${who}?`, danger: false, signal: scope.signal, confirmLabel: "Approve all",
+      body: `${devices.map((d) => d.name).join(", ")}. ${who} can then use ${s.org.name} on each of them.` })) || !canAct()) return;
+    const same = devices.every((d) => latest.current.some((row) => row.id === d.id && row.status === d.status && row.name === d.name && row.userId === d.userId) && !pendingDevices.current.has(d.id));
+    if (!same) { toast("These devices changed. Review them before trying again.", "error"); return; }
+    for (const d of devices) pendingDevices.current.add(d.id);
+    setPending([...pendingDevices.current]);
+    let done = 0;
+    try {
+      for (const d of devices) {
+        if (!canAct()) return;
+        try { await api.approveDevice(org, d.id); done++; } catch { /* it keeps waiting, and the line below counts it */ }
+      }
+      if (scope.signal.aborted) return;
+      toast(approvedAllWords(done, devices.length), done === devices.length ? "ok" : "error");
+      await refresh();
+    } finally {
+      for (const d of devices) pendingDevices.current.delete(d.id);
+      if (!scope.signal.aborted) setPending([...pendingDevices.current]);
+    }
   };
   const revoke = async (d: Device) => {
     if (!canAct() || pendingDevices.current.has(d.id)) return;
@@ -93,21 +117,28 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
       {/* What needs a decision sits above the list, and only while something does. */}
       {!res.loading && (res.error || waiting.length > 0) && (
         <section aria-label="Waiting for approval" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
-          <h3 style={{ margin: 0, fontSize: "var(--fs-title)", fontWeight: 650 }}>Waiting for approval</h3>
+          <h3 style={{ margin: 0, fontSize: "var(--fs-title)", fontWeight: "var(--fw-semibold)" }}>Waiting for approval</h3>
             {res.error ? <div><p role="status">Mini couldn’t check waiting devices.</p>
                 <Button size="sm" onClick={() => void res.reload()}>Retry device check</Button>
               </div>
               : (
-              <Rows as="div" keys={waiting.map((d) => d.id)} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
-                {waiting.map((d) => (
-                  <Card key={d.id} style={{ padding: 0 }}><div class="adm-wait">
-                    <Icon name="laptop" size={16} color="var(--muted)" />
-                    <div class="adm-wait-words"><b>{d.name}</b><span class="muted">{[owner(d), osName(d.os), d.createdAt ? waitingWords(d.createdAt, now) : ""].filter(Boolean).join(" · ")}</span></div>
-                    {manage && <span class="adm-wait-acts">
-                      <Button size="sm" label={`Deny ${d.name}`} disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Deny</Button>
-                      <Button size="sm" label={`Approve ${d.name}`} disabled={pending.includes(d.id)} onClick={() => approve(d)}>Approve</Button>
-                    </span>}
-                  </div></Card>
+              <Rows as="div" keys={groups.map((g) => g.userId)} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+                {groups.map(({ userId, devices }) => (
+                  <Card key={userId} style={{ padding: 0 }}>
+                    {devices.length > 1 && <div class="adm-wait">
+                      <div class="adm-wait-words"><b>{owner(devices[0])}</b><span class="muted">{devices.length} devices</span></div>
+                      {manage && <span class="adm-wait-acts"><Button size="sm" label={`Approve all devices for ${owner(devices[0])}`} disabled={devices.some((d) => pending.includes(d.id))} onClick={() => void approveAll(devices)}>Approve all</Button></span>}
+                    </div>}
+                    {devices.map((d) => <div key={d.id} class="adm-wait">
+                      <Icon name="laptop" size={16} color="var(--muted)" />
+                      <div class="adm-wait-words"><b>{d.name}</b><span class="muted">{[devices.length > 1 ? "" : owner(d), osName(d.os), d.createdAt ? waitingWords(d.createdAt, now) : ""].filter(Boolean).join(" · ")}</span>
+                        {sameNameInUse(d, all) && <span class="adm-wait-same">{owner(d)} already uses a device with this name.</span>}</div>
+                      {manage && <span class="adm-wait-acts">
+                        <Button size="sm" label={`Deny ${d.name}`} disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Deny</Button>
+                        <Button size="sm" label={`Approve ${d.name}`} disabled={pending.includes(d.id)} onClick={() => approve(d)}>Approve</Button>
+                      </span>}
+                    </div>)}
+                  </Card>
                 ))}
               </Rows>
             )}
@@ -115,7 +146,7 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
       )}
       <div ref={box} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", minWidth: 0 }}>
         {visible.data && findable && <SearchBox value={q} onInput={setQ} placeholder="Find a device" page />}
-        {(statuses > 1 || f !== "all") && <Segmented label="Filter" value={f} onChange={setF} items={[{ value: "all", label: "All" }, { value: "approved", label: "Approved" }, { value: "revoked", label: "Revoked" }]} />}
+        {(statuses > 1 || f !== "all") && <Segmented kind="choice" label="Filter" value={f} onChange={setF} items={[{ value: "all", label: "All" }, { value: "approved", label: "Approved" }, { value: "revoked", label: "Revoked" }]} />}
         {/* With every device waiting, the list below would only say that it is empty. */}
         {!(visible.data && decided.length === 0 && waiting.length > 0 && !words) && <Async res={visible} isEmpty={() => rows.length === 0} empty={<EmptyState icon="laptop" title={words ? "No devices match" : f === "all" ? "No devices yet" : "No devices here"} sub={waitingMatches > 0 ? `${plural(waitingMatches, "device")} waiting above ${waitingMatches === 1 ? "matches" : "match"}.` : words ? "Try a device name, an owner or an OS." : "A device appears when someone signs in to this organisation from Mini."}
           action={words || f !== "all" ? <Button onClick={() => { setQ(""); setF("all"); }}>Show all devices</Button> : undefined} />}>
