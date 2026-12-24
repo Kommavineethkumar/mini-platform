@@ -16,7 +16,8 @@ A recipe can start because something happened, not only at a time:
 
 It reads as one sentence everywhere: "When a PDF arrives in Invoices". Every run keeps **why** it started, in words.
 
-"Run now" on a routine that uses what happened has nothing to run on: it says so, and is not a failure.
+"Run now" on a routine that uses what happened has nothing to run on: it says so, and is not a failure. Where its last run did
+not finish, "Run again" is there instead, on the same file or event.
 
 ## The routine
 
@@ -74,6 +75,41 @@ and doing it again changes nothing. If that fails, the view puts back what was t
 * `recipes.events.wanted.v1` answers which event names some routine that is on waits for. The Browser asks it first, so nothing
   about a download leaves the Browser unless the person made something that waits for one.
 
+## Try it first
+
+"Try it" in the routine's sheet (`src/whenTry.ts`, `src/ui/WhenTry.tsx`), once what starts it is chosen, saved or not. It takes
+the form's place in the same sheet, and Back, Close and Escape give the form back as it was.
+
+* **A file:** what would have started it in the last 7 days (today and the six before), from the times `files.list.v1` gives.
+  The names the host leaves out are left out, and files that came together are one start, as in `arrivals.rs`: a test holds the
+  two to the same numbers. It goes by when a file was last *changed*, which is not when it arrived, and says so.
+* **An event:** what will start it in the next 7 days, from `schedule.events.list.v1` through the worker's own `meetingsIn` and
+  `meetingSlots`, so an event that is not the person's is left out and a private one keeps the title Schedule gives it.
+* **A download, or something in an app:** nobody keeps a list to look back at. It says so and offers one made-up example. For an
+  app's event, each `{{event.…}}` the recipe asks for is filled with words that say they are an example.
+* It says plainly when Mini would have paused it (a 13th start within 10 minutes), when it is often (50 or more in the 7 days),
+  and when nothing fits, with a few of the names that are there.
+* A press on one shows what the recipe would do with it. That is the Preview (`practice.ts`) told what a routine's run is told
+  (`PracticeDeps.routine`): the event, the inputs filled by `eventValues`, the routine's own list of allowed actions, steps that
+  ask first skipped, and the agent's prompt with `[path: see event_context]` and the quoted block.
+* All of it runs in the view, as this app, on the person's press, and only reads. There is no action for it, and nothing is kept.
+
+## Run again, and why it did not start
+
+`src/whenAgain.ts`.
+
+* A run of a routine with a `when` that failed or was partly done keeps what it was for (`RunRecord.again`: the event's name, its
+  sender and its facts), at most 4 KB. What does not fit is not kept, and then nothing is offered. `recipes.routines.list.v1`
+  gives only the thing's name, so an agent that lists routines does not read somebody else's words from it.
+* `recipes.routine.again.v1 {id, runId}` runs it once more on that. Only the person (Mini, or Recipes' own view): an agent,
+  another app, a call inside a task and a recipe's own step are refused. It is a run like any an event starts (the agent part in
+  Ask, the event quoted), with "You ran it again on invoice-88.pdf" as its why. Like Run now, it runs a paused routine and does not
+  count toward pausing one. It is refused when the routine waits for something else by then. The earlier run then stops offering it.
+* Something that fits and did not start it on purpose is a line in its history (`RunRecord.missed`): it came too soon after the
+  start before (`cooldownSec`), Mini had paused the routine, or it no longer waits for this. Lines of one kind that follow each
+  other, or are less than an hour apart, are one line with a count, so they never fill the history. They are not runs: the last
+  run, the count of runs and the week leave them out. What did not match, and a pause the person made, say nothing.
+
 ## Later
 
-Page changes, a look back at what it would have done before it is turned on, and ready-made ones.
+Page changes, and ready-made ones.
