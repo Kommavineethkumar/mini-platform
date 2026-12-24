@@ -14,7 +14,7 @@
 // Like surfaces.ts this is one plain script on both sides, serialised with `toString()`: none of `recordTools`,
 // `kvRecordStore`, `bootRecords` and `recordActions` may reference anything outside its own body.
 // Pure: no DOM at module level, no Preact.
-import { IMPORT_ROWS, rowTaker } from "./bring";
+import { IMPORT_ROWS, type rowTaker } from "./bring";
 import type { PageSaving } from "./runtime";
 import type { SaveQueue } from "./saving";
 import { FILE_LIMITS, FILE_PREFIX, FILE_USE, fileKeeper, FILES_BUILD_TEXT, FILES_PLAN_TEXT, hasFiles } from "./files";
@@ -569,7 +569,7 @@ type CapHost = {
   /** Answers the app's own actions that need the page: `handler: "ui"`. */
   onCommand?(fn: (name: string, args: unknown) => Promise<unknown>): void;
   /** The store to work over when the workspace can share this app's records (runtime.ts `AppHost`). */
-  share?(own: RecordStore, tables: string[], words?: Record<string, { one: string; title: string; fields?: { name: string; type: string }[] }>): Promise<RecordStore>;
+  share?(own: RecordStore, tables: string[], words?: Record<string, { one: string; many?: string; title: string; fields?: { name: string; type: string }[] }>): Promise<RecordStore>;
 } | null;
 
 /**
@@ -976,7 +976,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       files = makeFiles ? makeFiles(host, queue) : null;
       store = own;
       // Without a way to share, or when it fails, the app keeps its records here as it always did.
-      if (host && typeof host.share === "function") store = await host.share(own, cfg.tables.map((t) => t.name), Object.fromEntries(cfg.tables.map((t) => [t.name, { one: t.one, title: t.title, fields: t.fields.map((f) => ({ name: f.name, type: f.type })) }]))).catch(() => own);
+      if (host && typeof host.share === "function") store = await host.share(own, cfg.tables.map((t) => t.name), Object.fromEntries(cfg.tables.map((t) => [t.name, { one: t.one, many: t.many, title: t.title, fields: t.fields.map((f) => ({ name: f.name, type: f.type })) }]))).catch(() => own);
       // Not waited for: the app starts without it.
       if (await read(load)) void files?.sweep(cfg.tables, (name) => rows.get(name)?.values() ?? [], Date.now()).catch(() => undefined);
       // The Agent's changes to shared records (`recordManifestActions`). Mini asked the person before this is called, and

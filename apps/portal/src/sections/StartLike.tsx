@@ -1,27 +1,51 @@
-// "Start another like this…" in a project's sheet: a name, the workspace, a date, and what to bring along. What that is, the days
-// it moves and the making of it are in ../projectLike.ts. The new project is the person's own to share: nobody is added to it.
+// A new project: a name, the workspace, a date, and what to bring along from a project there is. "New project" on the Projects page
+// opens it with none picked, "Start another like this…" in a project's sheet with that one. What comes along, the days it moves and
+// the making of it are in ../projectLike.ts. The new project is the person's own to share: nobody is added to it.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, DateField, Dialog, ErrorNote, Field, Select } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
 import { ErrorState, LoadingRows, toast, useResource } from "../kitx";
 import {
-  NotSure, begun, bringFrom, dateWords, heldWords, madeWords, makeLike, milestoneWords, nothingMade, planOf, startProblem, taskWords,
+  NOTHING, NotSure, begun, bringFrom, dateWords, heldWords, madeWords, makeLike, milestoneWords, nothingMade, planOf, projectsToLike, startProblem, taskWords,
   type Choice, type Plan, type Place, type Ports,
 } from "../projectLike";
 import type { ProjectRow } from "../projects";
 import { useSession } from "../session";
+import { bare } from "../util";
 
-/** `places` are the workspaces where the person may create a project, the one to start with first; there is at least one. */
-export function StartLike({ row, projectId, places, onClose, onChanged }: { row: ProjectRow; projectId: string; places: readonly Place[]; onClose: () => void; onChanged: () => Promise<void> }) {
+/** The page may not have read a project's date and description yet, or may have failed to: read here, so none is dropped without a word. */
+async function detailsOf(row: ProjectRow): Promise<Pick<ProjectRow, "targetDate" | "description">> {
+  try {
+    const p = (await api.projects(row.workspaceId)).find((one) => bare(one.id) === row.projectId);
+    return { targetDate: p?.targetDate === undefined ? row.targetDate : p.targetDate, description: p?.description === undefined ? row.description : p.description };
+  } catch (e) {
+    // Someone in the project alone may not list its workspace: what the page knows is all there is for them.
+    if (["forbidden", "not_found"].includes(toPortalError(e).code)) return row;
+    throw e;
+  }
+}
+
+/**
+ * `places` are the workspaces where the person may create a project, the one to start with first; there is at least one. `like` is the
+ * project it was opened from; without it, one of `projects` can be picked.
+ */
+export function StartProject({ like, projects = [], places: given, onClose, onChanged }: { like?: ProjectRow; projects?: readonly ProjectRow[]; places: readonly Place[]; onClose: () => void; onChanged: () => Promise<void> }) {
   const s = useSession();
+  // As they were when it opened: a reload behind the dialog neither moves the choices nor takes the picked one away.
+  const [places] = useState(given);
+  const [sources] = useState(() => (like ? [] : projectsToLike(projects)));
+  const [from, setFrom] = useState("");
+  const row = like ?? sources.find((p) => p.id === from)?.row, projectId = row?.projectId ?? "";
   // Read once: what comes along does not change under the person while they choose, or while it is made.
   const read = useResource(async () => {
-    const [milestones, board] = await Promise.all([api.orMissing(api.milestones(projectId)), api.projectBoard(projectId)]);
-    return bringFrom({ targetDate: row.targetDate, description: row.description, milestones: milestones ?? [], ...board });
-  }, [s.account, projectId], false, []);
-  const bring = read.data;
-  const [draft, setDraft] = useState<Choice>({ name: "", workspace: places[0]?.id ?? "", targetDate: "", milestones: true, tasks: true, columns: true, description: true });
+    if (!row) return undefined;
+    const [details, milestones, board] = await Promise.all([detailsOf(row), api.orMissing(api.milestones(projectId)), api.projectBoard(projectId)]);
+    return { of: projectId, bring: bringFrom({ ...details, milestones: milestones ?? [], ...board }) };
+  }, [s.account, projectId], !row, []);
+  // The project picked before stays in `read` until the next one is there: never brought along under the new one's name.
+  const bring = !row ? NOTHING : read.data?.of === projectId ? read.data.bring : undefined;
+  const [draft, setDraft] = useState<Choice>({ name: "", workspace: "", targetDate: "", milestones: true, tasks: true, columns: true, description: true });
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
   const [count, setCount] = useState(0);
@@ -31,6 +55,9 @@ export function StartLike({ row, projectId, places, onClose, onChanged }: { row:
 
   const stopped = !busy && begun(made.current), locked = busy || stopped;
   const edit = (part: Partial<Choice>) => { if (!running.current && !begun(made.current)) { setProblem(""); setDraft((d) => ({ ...d, ...part })); } };
+  const pick = (id: string) => { edit({}); if (!running.current && !begun(made.current)) setFrom(id); };
+  // Until they choose one, the picked project's own workspace, where the same people can see it already.
+  const place = places.find((p) => p.id === draft.workspace) ?? places.find((p) => p.id === row?.workspaceId) ?? places[0];
   const close = () => { if (!running.current) onClose(); };
 
   const start = async () => {
@@ -38,7 +65,7 @@ export function StartLike({ row, projectId, places, onClose, onChanged }: { row:
     const why = startProblem(draft);
     if (why) { setProblem(why); return; }
     // Once something is there, going on means the same plan.
-    const going = begun(made.current) && plan.current ? plan.current : planOf(bring, draft);
+    const going = begun(made.current) && plan.current ? plan.current : planOf(bring, { ...draft, workspace: place?.id ?? "" });
     plan.current = going;
     running.current = true; setBusy(true); setProblem("");
     // Another account may come to the front while this runs: nothing is made there.
@@ -69,8 +96,7 @@ export function StartLike({ row, projectId, places, onClose, onChanged }: { row:
   };
 
   const total = (plan.current?.milestones.length ?? 0) + (plan.current?.tasks.length ?? 0);
-  const place = places.find((p) => p.id === draft.workspace) ?? places[0];
-  const elsewhere = !!place && place.id !== row.workspaceId;
+  const elsewhere = !!place && !!row && place.id !== row.workspaceId;
   const held = bring ? heldWords(bring, draft) : "";
   const parts = bring ? [
     ...(bring.milestones.length ? [{ key: "milestones" as const, label: milestoneWords(bring) }] : []),
@@ -80,24 +106,26 @@ export function StartLike({ row, projectId, places, onClose, onChanged }: { row:
   ] : [];
   const brings = parts.some((p) => draft[p.key]);
   return (
-    <Dialog title={`Start another like ${row.name}`} width={460} onClose={close}
+    <Dialog title={like ? `Start another like ${like.name}` : "New project"} width={460} onClose={close}
       footer={<><Button disabled={busy} onClick={close}>{stopped ? "Close" : "Cancel"}</Button>
         <Button kind="primary" disabled={busy || !bring} busy={busy} onClick={() => void start()}>{busy ? (total ? `Making… ${count} of ${total}` : "Making…") : stopped ? "Go on" : "Start project"}</Button></>}>
       <Field label="Name" value={draft.name} onInput={(name) => edit({ name })} onEnter={() => void start()} disabled={locked} autoFocus placeholder="Autumn launch" />
       {places.length > 1
         ? <Select label="Workspace" value={place?.id ?? ""} options={places.map((p) => ({ value: p.id, label: p.name }))} onChange={(workspace) => edit({ workspace })} disabled={locked} />
         : <div><span class="lbl">Workspace</span><div style={{ overflowWrap: "anywhere" }}>{place?.name}</div></div>}
-      <DateField label="Target date (optional)" value={draft.targetDate} onInput={(targetDate) => edit({ targetDate })} disabled={locked} hint={(bring && dateWords(bring, draft, row.name)) || undefined} />
-      {!bring ? (read.error ? <ErrorState error={read.error} onRetry={() => void read.reload()} read /> : <LoadingRows rows={2} />) : <>
-        {parts.length > 0 ? <fieldset class="portal-fieldset" disabled={locked}>
-          <legend class="lbl">Bring along</legend>
+      <DateField label="Target date (optional)" value={draft.targetDate} onInput={(targetDate) => edit({ targetDate })} disabled={locked} hint={(bring && row && dateWords(bring, draft, row.name)) || undefined} />
+      {sources.length > 0 && <Select label="Start from" value={from} options={[{ value: "", label: "Nothing" }, ...sources.map((p) => ({ value: p.id, label: p.label }))]} onChange={pick} disabled={locked} />}
+      {row && (!bring ? (read.error ? <ErrorState error={read.error} onRetry={() => void read.reload()} read /> : <LoadingRows rows={2} />) : <>
+        {parts.length > 0 ? <div role="group" aria-label="Bring along">
+          {/* Not a fieldset: WebKit first draws one here a line too tall, and "Start project" moved away as it was pressed. */}
+          <span class="lbl" aria-hidden="true">Bring along</span>
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", overflowWrap: "anywhere" }}>
             {parts.map((p) => <Checkbox key={p.key} checked={draft[p.key]} disabled={locked} onChange={(on) => edit({ [p.key]: on })} label={p.label} sub={p.sub} />)}
           </div>
-        </fieldset> : <p class="muted" style={{ margin: 0 }}>{row.name} has nothing to bring along yet.</p>}
+        </div> : <p class="muted" style={{ margin: 0 }}>{row.name} has nothing to bring along yet.</p>}
         <div class="hint">People, comments and shared items stay behind.{held && ` ${held}`}</div>
         {elsewhere && brings && <p style={{ margin: 0 }}>Everyone in {place.name} can see what you bring along.</p>}
-      </>}
+      </>)}
       <ErrorNote error={problem} />
     </Dialog>
   );

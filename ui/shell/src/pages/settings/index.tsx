@@ -41,6 +41,7 @@ import { Workspaces } from "./Workspaces";
 import { RelayPanel } from "../relay";
 import { ChannelsPanel } from "../channels";
 import { markRange, nearSettings, noSettingFor, searchSettings, stepIndex, type SearchableSection, type SettingsHit } from "./search";
+import { useKeepKeyboard } from "./keepKeyboard";
 import { hitName } from "./rowNames";
 import { labRowId } from "./labsGroups";
 import { forgetRecent, readRecent, recentHits, rememberPick } from "./settingsRecent";
@@ -208,6 +209,7 @@ export function SettingsPage(props: PageProps) {
   useNavScrollCue(body);
   const sectionBox = useRef<HTMLDivElement>(null);
   useSettleSm(sectionBox, section);
+  useKeepKeyboard(sectionBox);
   /** Open a section (and a row in it). A tab press keeps the keyboard on the tab strip; any other way in, a narrow Settings moves it to "‹ Settings".
    *  `focus` (a search pick) then moves the keyboard on to the row's first control once the row is there. */
   const go = (s: string, row?: string, { fromTab = false, focus = false }: { fromTab?: boolean; focus?: boolean } = {}) => {

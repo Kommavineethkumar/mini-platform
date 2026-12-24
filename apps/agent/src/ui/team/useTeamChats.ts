@@ -6,10 +6,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { readChatWithRuns } from "../../core/recall";
 import { fetchCopy, OFFLINE, ShareProblem } from "../../core/team/copy";
 import { type Device, type DeviceKv, deviceFor, type Mine } from "../../core/team/device";
-import { clearTips, type Desk, dropTip, follow, hush, type ListRoom, markUsed, type Parcel, shareChat, stopSharing, suggest, sweep, sweepDoing, sweepNext, sweepTips, tell, unfollow, updateChat } from "../../core/team/jobs";
+import { clearParts, clearTips, type Desk, dropTip, finishPart, follow, givePart, hush, type ListRoom, markUsed, type Parcel, shareChat, stopSharing, suggest, sweep, sweepDoing, sweepNext, sweepParts, sweepTips, takePart, tell, unfollow, updateChat } from "../../core/team/jobs";
 import { checkNext, NEXT_ROOM, startedFrom, trailOf } from "../../core/team/next";
 import { checkDoing, type DoingState, doingOf, NOW_ROOM } from "../../core/team/now";
+import { checkPart, type Part, partId, PARTS_ROOM, partsOf } from "../../core/team/parts";
 import { chatRows, checkChat, CHATS_ROOM, type Choices, choicesOf, copyRoom, mayStop, parseCopy, type Person, type SharedChat, type SharedCopy } from "../../core/team/shared";
+import { newFrom, readTo } from "../../core/team/since";
 import { checkTip, NO_TIPS, type Tip, type Tips, TIPS_ROOM, tipsOf } from "../../core/team/tips";
 import type { Controller } from "../controller";
 import { opener, teamName, useRoom } from "./rooms";
@@ -28,6 +30,8 @@ export interface TeamHost {
   mark: (chat: SharedChat) => "New" | "Updated" | undefined;
   mayStop: (chat: SharedChat) => boolean;
   read: (chat: SharedChat, signal: AbortSignal) => Promise<SharedCopy>;
+  /** In a copy that was read here: the place of the first message that came since the person read it last. */
+  since: (chat: SharedChat) => number | undefined;
   /** The same words for a search, which is no reading: the chat keeps its mark. */
   peek: (chat: SharedChat, signal: AbortSignal) => Promise<SharedCopy>;
   /** Undefined for a chat someone else shares, or one this device knows nothing about. */
@@ -51,6 +55,14 @@ export interface TeamHost {
   /** Suggestions can be sent and answered now. */
   tipsLive: boolean;
   suggest: (chat: SharedChat, text: string) => Promise<void>;
+  /** Who does a line of a chat's checklist, by its words. */
+  part: (chat: SharedChat, text: string) => Part | undefined;
+  /** Parts can be taken and given back now. */
+  partsLive: boolean;
+  take: (chat: SharedChat, text: string) => Promise<void>;
+  give: (part: Part) => Promise<void>;
+  /** Tells the owner too, as a suggestion for their message box. */
+  finish: (part: Part, text: string, note: string) => Promise<void>;
   used: (tip: Tip) => Promise<void>;
   drop: (tip: Tip) => Promise<void>;
   send: (parcel: Parcel, replaces: SharedChat | undefined, signal: AbortSignal) => Promise<SharedChat | undefined>;
@@ -71,6 +83,9 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
   const nextRoom = useRoom(mini, scope && following ? NEXT_ROOM : null, scopeKey, checkNext).room;
   const nextLive = useCollabRoom(nextRoom);
   const trail = useMemo(() => trailOf(nextLive.entries, rows), [nextLive.entries, rows]);
+  const partRoom = useRoom(mini, scope && showing ? PARTS_ROOM : null, scopeKey, checkPart).room;
+  const partLive = useCollabRoom(partRoom);
+  const parts = useMemo(() => partsOf(partLive.entries, rows), [partLive.entries, rows]);
   // A word that is not said again goes stale by itself, so it is looked at again now and then.
   const [look, setLook] = useState(0);
   const doing = useMemo(() => doingOf(nowLive.entries, rows), [nowLive.entries, rows, look]);
@@ -97,6 +112,8 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     void sweep(desk(visit.current.signal)).catch(() => {});
   }, [room, device, state === "live", readOnly]);
 
+  useEffect(() => { void device?.forgetOld().catch(() => {}); }, [device]);
+
   const tipsReady = !!tipRoom && tipLive.status === "live" && state === "live" && !readOnly, tipDesk = () => {
     if (!tipRoom) throw new ShareProblem(OFFLINE);
     return tipRoom as unknown as ListRoom;
@@ -118,6 +135,15 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     void sweepNext(desk(visit.current.signal), nextRoom as unknown as ListRoom).catch(() => {});
   }, [nextRoom, device, nextReady]);
 
+  const partsReady = !!partRoom && partLive.status === "live" && state === "live" && !readOnly, partDesk = () => {
+    if (!partRoom) throw new ShareProblem(OFFLINE);
+    return partRoom as unknown as ListRoom;
+  };
+  useEffect(() => {
+    if (!partsReady || !device) return;
+    void sweepParts(desk(visit.current.signal), partDesk()).catch(() => {});
+  }, [partRoom, device, partsReady]);
+
   // A mark stays until the chat is read or the visit ends, while the device already knows these were seen.
   const [marks, setMarks] = useState<{ of: string | undefined; seen: Record<string, number> }>();
   useEffect(() => {
@@ -130,10 +156,12 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
   useEffect(() => {
     if (!showing || !settled || !device || marks?.of !== scopeKey) return;
     void device.change("seen", (seen) => { for (const id of Object.keys(seen)) delete seen[id]; for (const r of rows) seen[r.id] = r.version; }).catch(() => {});
+    void device.change("read", (to) => { for (const id of Object.keys(to)) if (!rows.some((r) => r.id === id)) delete to[id]; }).catch(() => {});
   }, [showing, settled, device, ids, marks?.of]);
 
   const copies = useRef(new Map<string, SharedCopy>());
-  useEffect(() => { copies.current.clear(); }, [scopeKey, showing]);
+  const news = useRef(new Map<string, number | undefined>());
+  useEffect(() => { copies.current.clear(); news.current.clear(); }, [scopeKey, showing]);
   const peek = useCallback(async (chat: SharedChat, signal: AbortSignal) => {
     const held = copies.current.get(chat.copy);
     if (held) return held;
@@ -147,9 +175,14 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
   }, [open, scopeKey, device]);
   const read = useCallback(async (chat: SharedChat, signal: AbortSignal) => {
     const copy = await peek(chat, signal);
+    // Worked out once for each copy, so what is new stays marked for the visit.
+    if (!signal.aborted && device && chat.by.id !== me?.id && !news.current.has(chat.copy)) await device.change("read", (to) => {
+      news.current.set(chat.copy, newFrom(copy.turns, to[chat.id]));
+      to[chat.id] = readTo(copy.turns);
+    }).catch(() => {});
     if (!signal.aborted) setMarks((now) => now?.of === scopeKey && now?.seen[chat.id] !== chat.version ? { of: scopeKey, seen: { ...now?.seen, [chat.id]: chat.version } } : now);
     return copy;
-  }, [peek, scopeKey]);
+  }, [peek, scopeKey, device, me?.id]);
 
   if (!scope || scopeKey === undefined) return undefined;
   const place = { workspaceId: scope.workspaceId, projectId: scope.projectId };
@@ -158,7 +191,7 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     return found && { title: found.conv.title, choices: choicesOf(found.conv, found.runs, found.children, place), after: startedFrom(found.conv.items) };
   };
   return {
-    team: teamName(scope), scopeKey, me, rows, state, retry, readOnly, read, peek,
+    team: teamName(scope), scopeKey, me, rows, state, retry, readOnly, read, peek, since: (chat) => news.current.get(chat.copy),
     mark: (chat) => {
       if (marks?.of !== scopeKey || chat.by.id === me?.id) return undefined;
       const seen = marks.seen[chat.id];
@@ -181,13 +214,19 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     },
     tips: (chat) => tips.get(chat.id) ?? NO_TIPS,
     tipsLive: tipsReady,
-    suggest: async (chat, text) => suggest(desk(visit.current.signal), tipDesk(), chat.id, text),
+    suggest: async (chat, text) => { await suggest(desk(visit.current.signal), tipDesk(), chat.id, text); },
+    part: (chat, text) => parts.get(partId(chat.id, text)),
+    partsLive: partsReady,
+    take: async (chat, text) => takePart(desk(visit.current.signal), partDesk(), chat.id, text),
+    give: async (part) => givePart(desk(visit.current.signal), partDesk(), part),
+    finish: async (part, text, note) => finishPart(desk(visit.current.signal), partDesk(), tipDesk(), part, text, note),
     used: async (tip) => markUsed(desk(visit.current.signal), tipDesk(), tip),
     drop: async (tip) => dropTip(desk(visit.current.signal), tipDesk(), tip),
     stop: async (chat) => {
       await stopSharing(desk(visit.current.signal), chat);
       if (tipsReady) await clearTips(tipDesk(), chat.id);
       if (nowReady) await hush(nowRoom as unknown as ListRoom, [chat.id]).catch(() => {});
+      if (partsReady) await clearParts(partDesk(), chat.id);
       if (nextReady) await unfollow(nextRoom as unknown as ListRoom, [chat.id]).catch(() => {});
     },
     prepare: async (chatId) => {

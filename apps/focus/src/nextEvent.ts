@@ -35,7 +35,7 @@ export function lineOf(v: unknown): string {
 }
 
 /** `YYYY-MM-DDTHH:mm`, local time, in ms; null for anything else. */
-function localTime(v: unknown): number | null {
+export function localTime(v: unknown): number | null {
   const m = typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(v) : null;
   if (!m) return null;
   const [y = 0, mo = 0, d = 0, h = 0, mi = 0] = m.slice(1).map(Number);
@@ -66,14 +66,14 @@ export function eventsOf(answer: unknown, shared: boolean): DayEvent[] {
   }).sort((a, b) => a.start - b.start || Number(a.team) - Number(b.team) || Number(!a.title) - Number(!b.title));
 }
 
-/** The first event that runs at some point between `from` and `to`: the person's own before one that may be someone else's. */
-export function clashOf(answer: unknown, shared: boolean, from: number, to: number): DayEvent | undefined {
+/** The first event that runs at some point between `from` and `to`: the person's own before one that may be someone else's. `but` is no such event: the plan itself, kept free. */
+export function clashOf(answer: unknown, shared: boolean, from: number, to: number, but?: { title: string; start: number }): DayEvent | undefined {
   const list = rec(answer)?.events;
   const during = (Array.isArray(list) ? list : []).filter((x) => {
     const start = localTime(rec(x)?.start), end = localTime(rec(x)?.end);
     return start !== null && start < to && Math.max(end ?? start, start + MIN) > from;
   });
-  const found = eventsOf({ events: during }, shared);
+  const found = eventsOf({ events: during }, shared).filter((e) => !(but && !e.team && e.start === but.start && e.title === lineOf(but.title)));
   return found.find((e) => !e.team) ?? found[0];
 }
 

@@ -1,7 +1,7 @@
 import { createContext, type ComponentChildren, type JSX, type Ref } from "preact";
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
-import { Button, Icon, IconButton, MenuItem, MenuSep, Popover, reducedMotion, textPx } from "@mini/kit";
+import { Button, Icon, IconButton, MenuItem, MenuSep, Popover, reducedMotion } from "@mini/kit";
 import "./settingsUi.css";
 
 /**
@@ -19,7 +19,7 @@ export function SectionHead({ title, sub, right }: { title: string; sub?: string
     <div class={titled ? "set-lead" : undefined} style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-3)" }}>
       <div style={{ flex: 1, minWidth: 0 }}>
         {!titled && <h1 class="t-head" style={{ margin: 0 }}>{title}</h1>}
-        {sub && <div class="muted" style={{ fontSize: textPx(12.5), marginTop: titled ? 0 : "var(--sp-05)" }}>{sub}</div>}
+        {sub && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: titled ? 0 : "var(--sp-05)" }}>{sub}</div>}
       </div>
       {right}
     </div>
@@ -329,6 +329,15 @@ export type FocusSettingOptions = {
 /** The first control a person would use in a setting's row or card: the "?" tip and roving radios off the Tab order are skipped. A row's
  *  button that is off it only because its long list is one stop (common/rowStops.ts) is not. */
 const CONTROL = 'button[data-row-off]:not(:disabled):not(.set-help-btn), button:not(:disabled):not(.set-help-btn):not([tabindex="-1"]), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
+
+/** Can take the keyboard now: not disabled, by itself or by a locked setting around it, and not folded away. */
+export const canUse = (el: HTMLElement): boolean => {
+  if (el.matches(":disabled") || el.closest("fieldset[disabled], [hidden], [inert]")) return false;
+  const fold = (el.tagName === "SUMMARY" ? el.parentElement?.parentElement : el)?.closest("details:not([open])");
+  return !fold;
+};
+/** Every control inside `root` that Tab stops at, in order. */
+export const controlsIn = (root: HTMLElement): HTMLElement[] => [...root.querySelectorAll<HTMLElement>(`${CONTROL}, summary, .set-help-btn`)].filter(canUse);
 
 /** The control the keyboard goes to: a row's own switch when it can be used, before a button its words carry; else the first one. */
 export const controlOf = (el: HTMLElement): HTMLElement | null =>

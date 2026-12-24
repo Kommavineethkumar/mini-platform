@@ -5,6 +5,7 @@ import { signal } from "@preact/signals";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { RuntimeSwitcher, closeRuntimeSwitcher, openRuntimeSwitcher, runtimeSwitcherOpen, toggleRuntimeSwitcher } from "./RuntimeSwitcher";
+import { runCommand } from "./commands";
 import { resetRuntimeBus, type RuntimeBus, type RuntimePeer } from "../state/runtimeBus";
 import type { ViewItem } from "../state/layout";
 import { apps, focusedId, layout, peerWindows, winW } from "../state/store";
@@ -56,10 +57,10 @@ it("draws every window as a card with a thumbnail of its panes", async () => {
   expect(r.map((x) => x.dataset.window)).toEqual(["main", "win_2", "win_3"]);
   expect(r[0]!.textContent).toContain("Main");
   expect(r[0]!.textContent).toContain("2 panes");
-  expect(r[0]!.textContent).toContain("here");
+  expect(r[0]!.textContent).toContain("This window");
   expect(r[0]!.querySelectorAll(".rsw-thumb > span")).toHaveLength(2);
   expect(r[1]!.textContent).toContain("Agent");
-  expect(r[1]!.textContent).toContain("rt_abcde…");
+  expect(r[1]!.textContent).not.toContain("rt_"); // ids stay out of sight
   expect([...r[1]!.querySelectorAll<HTMLElement>(".rsw-thumb > span")].map((s) => s.dataset.app)).toEqual(["g", "b"]);
   expect(r[2]!.querySelector(".rsw-thumb")!.classList.contains("empty")).toBe(true);
   expect(r[2]!.textContent).toContain("0 panes");
@@ -67,9 +68,9 @@ it("draws every window as a card with a thumbnail of its panes", async () => {
   expect(r[0]!.getAttribute("aria-selected")).toBe("true");
 });
 
-it("Focus brings a window forward and says what to do when the system refuses", async () => {
+it("Go to it brings a window forward and says what to do when the system refuses", async () => {
   await open();
-  act(() => button("Focus", rows()[1]!)!.click());
+  act(() => button("Go to it", rows()[1]!)!.click());
   expect(focus).toHaveBeenCalledWith("win_2");
   expect(document.querySelector('.rsw-note[role="status"]')!.textContent).toContain("Agent");
   expect(dialog()).not.toBeNull();
@@ -84,34 +85,34 @@ it("shows a hidden main window instead of focusing it", async () => {
   expect(opened[0]![1]).toBe("mini-main");
 });
 
-it("Attach here pulls a window's views into this one and closes", async () => {
+it("Bring it here pulls a window's views into this one and closes", async () => {
   await open();
-  expect(button("Attach here", rows()[2]!)!.disabled).toBe(true);
-  act(() => button("Attach here", rows()[1]!)!.click());
+  expect(button("Bring it here", rows()[2]!)!.disabled).toBe(true);
+  act(() => button("Bring it here", rows()[1]!)!.click());
   expect(pull).toHaveBeenCalledWith("win_2", "auto");
   expect(dialog()).toBeNull();
 });
 
-it("Merge all pulls every window that shows something", async () => {
+it("Bring all windows here pulls every window that shows something", async () => {
   await open();
-  act(() => button("Merge all into this window")!.click());
+  act(() => button("Bring all windows here")!.click());
   expect(pull.mock.calls.map((c) => c[0])).toEqual(["win_2"]);
   expect(dialog()).toBeNull();
 });
 
-it("Detach focused pane tears it off into its own window", async () => {
+it("Open this pane in a new window tears it off into its own window", async () => {
   await open();
-  act(() => button("Detach focused pane")!.click());
+  act(() => button("Open this pane in a new window")!.click());
   expect(String(opened[0]![0])).toContain("pop=a%2Fmain");
   expect(layout.value.items.map((i) => i.id)).toEqual(["b1"]);
   expect(dialog()).toBeNull();
 });
 
-it("opens the Layout & Runtime Lab", async () => {
+it("keeps the layout practice page out of the dialog; its command still opens it", async () => {
   await open();
-  act(() => button("Open Layout & Runtime Lab")!.click());
+  expect(dialog()!.textContent).not.toContain("Lab");
+  act(() => { runCommand("layoutLab"); });
   expect(layout.value.items.some((i) => i.appId === "core" && i.viewId === "layout-lab")).toBe(true);
-  expect(dialog()).toBeNull();
 });
 
 it("works from the keyboard: arrows move, Enter focuses, A attaches", async () => {
@@ -170,7 +171,7 @@ it("says how to start when there is no other window", async () => {
   await open();
   expect(rows()).toHaveLength(1);
   expect(document.querySelector(".rsw-note")!.textContent).toContain("No other windows yet");
-  expect(button("Merge all into this window")!.disabled).toBe(true);
+  expect(button("Bring all windows here")!.disabled).toBe(true);
 });
 
 it("returns from a row action to list navigation before Enter", async () => {
@@ -191,7 +192,7 @@ it("returns from a row action to list navigation before Enter", async () => {
 it("moves from the exact button's window, not the previously selected row", async () => {
   await open();
   const list = document.querySelector<HTMLElement>(".rsw-list");
-  const action = button("Focus", rows()[2]);
+  const action = button("Go to it", rows()[2]);
   if (!list || !action) throw new Error("Expected window list and peer control");
   action.focus();
   expect(rows()[0]?.getAttribute("aria-selected")).toBe("true");

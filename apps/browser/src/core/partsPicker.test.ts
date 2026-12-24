@@ -1,13 +1,14 @@
 // Picking several parts at once: what a click, a key and a right-click take, what is refused, and that nothing stays on the page.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PICKER_IDLE_MS, PICKER_SAY, PICKER_STOP, PICKER_WIDEN, parsePicker, partsPickerScript, pickerDropScript } from "./partsPicker";
+import { treeOfAnswer } from "./pagePartTree";
+import { PICKER_IDLE_MS, PICKER_OUTLINE, PICKER_SAY, PICKER_STOP, PICKER_WIDEN, parsePicker, partsPickerScript, pickerDropScript } from "./partsPicker";
 
 const run = (script: string): unknown => (0, eval)(script);
 const say = (max = 4) => parsePicker(run(PICKER_SAY), max);
 const at = (sel: string) => { document.elementFromPoint = () => document.querySelector(sel); };
 const click = (sel: string) => { at(sel); window.dispatchEvent(new MouseEvent("mousemove", { clientX: 5, clientY: 5 })); const e = new MouseEvent("click", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }); document.querySelector(sel)!.dispatchEvent(e); return e; };
 const key = (k: string) => window.dispatchEvent(new KeyboardEvent("keydown", { key: k, cancelable: true }));
-const start = (o: { max?: number; at?: { x: number; y: number } } = {}) => run(partsPickerScript({ max: o.max ?? 4, tip: "tip", ...(o.at ? { at: o.at } : {}) }));
+const start = (o: { max?: number; at?: { x: number; y: number }; one?: boolean; deep?: boolean } = {}) => run(partsPickerScript({ max: 4, tip: "tip", ...o }));
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -53,6 +54,22 @@ describe("picking parts", () => {
     start(); key("Enter"); expect(say()?.end).toBeUndefined();
     click("#p"); key("Enter"); expect(say()).toMatchObject({ end: "done", parts: [{ path: "#p" }] });
     start(); key("Escape"); expect(say()?.end).toBe("stopped");
+  });
+  it("with room for one, takes the next part in place of the last, and a smaller one inside it", () => {
+    start({ max: 1, one: true }); click("#p"); click("#s");
+    expect(say()?.parts.map((p) => p.path)).toEqual(["#s"]);
+    click("#score"); expect(say()?.parts.map((p) => p.path)).toEqual(["#score"]);
+    click("#score"); expect(say()?.parts).toEqual([]);
+  });
+  // Walking with the arrows, components and frames are held in a real browser (partsPicker.browser.mjs).
+  it("marks the picked part in the page it hands over, and names a deep part for here alone", () => {
+    start({ max: 1, one: true, deep: true }); click("#score");
+    const path = say()?.parts[0]?.path ?? "";
+    expect(path).toMatch(/^#mini-part-/);
+    const tree = treeOfAnswer(run(PICKER_OUTLINE));
+    expect(tree && tree.picked !== null && tree.els[tree.picked]?.at.id).toBe("score");
+    run(pickerDropScript(path)); expect(say()?.parts).toEqual([]);
+    run(PICKER_STOP); expect(run(PICKER_OUTLINE)).toBeNull();
   });
   it("leaves the page as it was when it stops, also when nobody asks any more", () => {
     const before = document.documentElement.children.length;

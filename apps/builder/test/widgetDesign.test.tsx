@@ -64,7 +64,7 @@ describe("Widget tab", () => {
   async function openWidget(id: string) {
     const host: Host = { store: new Store(null), fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {} };
     await act(async () => { render(h(App, { initial: draftOf(id), host }), root); });
-    const b = [...root.querySelectorAll(".bd-side button")].find((x) => x.textContent?.trim().startsWith("Widget")) as HTMLElement;
+    const b = [...root.querySelectorAll(".bd-side button")].find((x) => x.textContent?.trim().startsWith("Home widget")) as HTMLElement;
     await act(async () => { b.click(); });
     await vi.waitFor(() => expect(root.querySelector("[data-widget-sim]")).toBeTruthy());
   }

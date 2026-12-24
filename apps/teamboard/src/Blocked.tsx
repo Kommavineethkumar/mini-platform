@@ -119,7 +119,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
     try {
       const t = await api.addDependency(task.id, other.id);
       if (t?.id !== task.id || !Array.isArray(t.blockedBy) || !t.blockedBy.some(blocker => blocker?.id === other.id)) {
-        setError("Team Board could not confirm this blocker. Check the task before trying again.");
+        setError("Board could not confirm this blocker. Check the task before trying again.");
         return;
       }
       const current = latestTask.current;
@@ -145,7 +145,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
       if (t?.id !== task.id || t.boardId !== task.boardId || !Array.isArray(t.blockedBy) ||
           !t.blockedBy.every(blocker => typeof blocker?.id === "string" && blocker.id.trim() &&
             blocker.id !== b.id && typeof blocker.title === "string")) {
-        setError("Team Board could not confirm removing this blocker. Check the task before trying again.");
+        setError("Board could not confirm removing this blocker. Check the task before trying again.");
         return;
       }
       const current = latestTask.current;

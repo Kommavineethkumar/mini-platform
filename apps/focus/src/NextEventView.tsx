@@ -56,7 +56,7 @@ export function useDayEvents(turn: string | undefined): DayEvent[] {
 }
 
 /** The event the person has between `start` and `end`, in the place in front. Asked once for each day `start` is moved to; undefined while that is not known. */
-export function useClash(start: number | undefined, end: number): DayEvent | undefined {
+export function useClash(start: number | undefined, end: number, but?: { title: string; start: number }): DayEvent | undefined {
   const [read, setRead] = useState<{ place: TaskPlace; day: string; answer: unknown }>();
   const day = start === undefined ? undefined : askFor(start).from;
   useEffect(() => {
@@ -68,7 +68,7 @@ export function useClash(start: number | undefined, end: number): DayEvent | und
     return () => { live = false; };
   }, [day]);
   if (start === undefined || !read || read.day !== day || !samePlace(read.place, here())) return undefined;
-  return clashOf(read.answer, !personalPlace(read.place), start, end);
+  return clashOf(read.answer, !personalPlace(read.place), start, end, but);
 }
 
 /** Before a block, and after one: what is on now, else the next event. `minutes` is the length Start would use. `soon` says when the event starts whatever that is. */

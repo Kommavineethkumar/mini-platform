@@ -19,6 +19,13 @@ describe("what an app is told of the project", () => {
     expect(JSON.stringify(projectWord(p, N))).not.toMatch(/Tram|Packing|t1|c1/);
     expect(projectWord(p, B)).toMatchObject({ ids: ["t1"], pages: [{ id: "t1", title: "Tram", url: "https://a.test/" }] });
   });
+  it("tells the Browser the project's folder only with a page of its own in it", () => {
+    const env = { kind: "other" as const, folder: "marketing", vars: [], setup: [] };
+    expect(projectWord({ ...p, env }, B, "/w").folder).toBe("marketing");
+    expect(projectWord({ ...p, env: { ...env, folder: "/elsewhere/x" } }, B, "/w")).not.toHaveProperty("folder");
+    expect(projectWord({ ...p, env }, N, "/w")).not.toHaveProperty("folder");
+    expect(projectWord({ ...p, env, items: [] }, B, "/w")).toEqual({});
+  });
   it("is which project it is for the Browser alone, the same before and after a team's project is the person's too", () => {
     expect(projectWord(p, B)).toMatchObject({ key: "pj_1" });
     expect(projectWord(p, N)).not.toHaveProperty("key");

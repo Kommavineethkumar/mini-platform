@@ -7,8 +7,10 @@ import type { DiscussionEntry } from "@mini/types/discussionIndex";
 import { parseEntry } from "@mini/types/discussionIndex";
 import { itemLink } from "@mini/types/itemLink";
 import { bounded, coded } from "./core";
-import { BOARD, TEAM_WORDS, askedPerson, kept, linkTo, named, orgPath, personNamed, placeOf, portal, readRoom, whereabouts, words, type Place, type Untrusted } from "./team";
+import { BOARD, TEAM_WORDS, askedPerson, kept, linkTo, named, orgPath, peopleNamed, personNamed, placeOf, portal, readRoom, whereabouts, words, type Place, type Untrusted } from "./team";
+import { coverFor } from "./teamCover";
 import { openQuestions, type AskedQuestion } from "./teamQuestion";
+import { statuses, type Says } from "./teamStatus";
 import { COMMENT_MAX, flat, saidBy } from "./teamWrite";
 
 /** Where something that was given stands, by what the two of them said since. */
@@ -17,12 +19,19 @@ interface Talk { stands: Stands; /** When that was. */ at?: string; /** What was
 export interface GivenOut extends Talk { task: string; title: string; to: string; since?: string; due?: string; late?: true; where?: string; link?: string }
 export interface MyTask { task: string; title: string; addedBy: string; since: string; column?: string; due?: string; late?: true; where?: string; link?: string }
 export interface GivenItem extends Talk { app: string; key: string; title: string; to?: string; from?: string; since: string; link?: string }
+export interface Covering { for: string; /** Their words for being away. */ says: string; until?: string; /** What they want the person to know. */ note?: string; /** Their tasks that are due before they are back: they stay theirs. */ tasks: { task: string; title: string; due?: string; late?: true; where?: string; link?: string }[] }
 export interface Waiting {
   place: { kind: Place["kind"]; name: string };
+  /** Those asked about with `people`, and what they say of themselves now. */
+  people?: { name: string; status?: Says }[];
+  /** Names of `people` that nobody in this organization has, like a guest in a meeting. */
+  notHere?: string[];
   /** What the person gave or asked, and still waits for. */
   onOthers: { tasks: GivenOut[]; items: GivenItem[]; questions: AskedQuestion[] };
   /** What is with the person, or asked of them. */
   onYou: { tasks: MyTask[]; items: GivenItem[]; questions: AskedQuestion[] };
+  /** Teammates who are away and whose work the person looks after until they are back. */
+  covering?: Covering[];
   /** How many more there are than are listed. */
   more?: Record<string, number>;
   gaps: string[];
@@ -89,32 +98,40 @@ function itemRow(at: Place, e: DiscussionEntry): GivenItem {
 
 // ---------------------------------------------------------------- all of it
 
-export async function teamWaiting(ctx: WorkerCtx, input: { person?: unknown; limit?: unknown }): Promise<Waiting> {
-  const limit = bounded(input.limit, 10, 1, 30), at = await placeOf(ctx), me = at.me.id, now = Date.now(), one = await askedPerson(ctx, at, input.person);
+export async function teamWaiting(ctx: WorkerCtx, input: { person?: unknown; people?: unknown; limit?: unknown }): Promise<Waiting> {
+  if (input.person !== undefined && input.people !== undefined) throw coded("invalid_input", "Give person or people, not both.");
+  const limit = bounded(input.limit, 10, 1, 30), at = await placeOf(ctx), me = at.me.id, now = Date.now(), one = await askedPerson(ctx, at, input.person), several = input.people === undefined ? null : await peopleNamed(ctx, at, input.people);
   if (one?.id === me) throw coded("invalid_input", "Say a teammate, or leave person out for everything between the person and their team.");
-  const gaps: string[] = [], failures: unknown[] = [], more: Record<string, number> = {};
+  /** Null for everyone. */
+  const them = several ? new Set(several.people.map((p) => p.id)) : one ? new Set([one.id]) : null, about = (id: unknown): boolean => !them || them.has(String(id));
+  const gaps: string[] = [...(several?.unsure ?? [])], failures: unknown[] = [], more: Record<string, number> = {};
   const part = async <T>(what: string, read: Promise<T>): Promise<T | null> => { try { return await read; } catch (e) { failures.push(e); gaps.push(`${what} could not be read: ${(e as Error).message}`); return null; } };
-  const [tree, given, mine, items, asked, asks] = await Promise.all([
+  const [tree, given, mine, items, asked, asks, says, cover] = await Promise.all([
     whereabouts(ctx).catch(() => null), part("Tasks given to others", givenTasks(ctx, at)), part("The person's own tasks", portal<{ tasks?: unknown }>(ctx, "GET", orgPath(at, "tasks?assignee=me"))),
     part("Items handed over", readRoom(ctx, at, "items").then((d) => kept(d, parseEntry).filter((e) => e.with && !e.resolved))),
-    part("Questions the person asked", openQuestions(ctx, at, "asked", limit, one?.id)), part("Questions for the person", openQuestions(ctx, at, "waiting", limit, one?.id)),
+    part("Questions the person asked", openQuestions(ctx, at, "asked", limit, them)), part("Questions for the person", openQuestions(ctx, at, "waiting", limit, them)),
+    several?.people.length ? statuses(ctx, at, now).catch(() => { gaps.push("What people say of themselves could not be read just now."); return null; }) : null,
+    coverFor(ctx, at, now).catch((e: Error) => { gaps.push(`Whose work the person looks after could not be read: ${e.message}`); return null; }),
   ]);
   if (failures.length === 5) throw failures[0];
   const top = <T>(name: string, rows: T[]): T[] => { if (rows.length > limit) more[name] = rows.length - limit; return rows.slice(0, limit); };
-  const out = (given ?? []).filter((t) => !one || t.holder.id === one.id).map((t): GivenOut => ({ task: t.id, title: t.title, to: t.holder.name, ...(t.at ? { since: iso(t.at) } : {}), ...dated(t.raw.due, now), ...talkOn(t, me), ...boardOf(tree, at, t.raw) }));
+  const out = (given ?? []).filter((t) => about(t.holder.id)).map((t): GivenOut => ({ task: t.id, title: t.title, to: t.holder.name, ...(t.at ? { since: iso(t.at) } : {}), ...dated(t.raw.due, now), ...talkOn(t, me), ...boardOf(tree, at, t.raw) }));
   const own = list(mine?.tasks).filter((t) => t.done !== true && str(t.id)).flatMap((t): MyTask[] => {
     const by = isObj(t.createdBy) ? t.createdBy : {};
-    return one && by.id !== one.id ? [] : [{ task: str(t.id), title: str(t.title) || "A task", addedBy: by.id === me ? "You" : str(by.name) || "A teammate", since: iso(Number(t.createdAt) || 0), ...(str(t.columnName) ? { column: str(t.columnName) } : {}), ...dated(t.due, now), ...boardOf(tree, at, t) }];
+    return !about(by.id) ? [] : [{ task: str(t.id), title: str(t.title) || "A task", addedBy: by.id === me ? "You" : str(by.name) || "A teammate", since: iso(Number(t.createdAt) || 0), ...(str(t.columnName) ? { column: str(t.columnName) } : {}), ...dated(t.due, now), ...boardOf(tree, at, t) }];
   });
-  const outItems = (items ?? []).filter((e) => e.with?.by.id === me && e.with.to.id !== me && (!one || e.with.to.id === one.id)).map((e) => itemRow(at, e));
-  const inItems = (items ?? []).filter((e) => e.with?.to.id === me && (!one || e.with.by.id === one.id)).map((e) => itemRow(at, e));
+  const outItems = (items ?? []).filter((e) => e.with?.by.id === me && e.with.to.id !== me && about(e.with.to.id)).map((e) => itemRow(at, e));
+  const inItems = (items ?? []).filter((e) => e.with?.to.id === me && about(e.with.by.id)).map((e) => itemRow(at, e));
   if (asked?.more) more["onOthers.questions"] = asked.more;
   if (asks?.more) more["onYou.questions"] = asks.more;
   gaps.push(...(asks?.gaps ?? []));
+  const covering = (cover ?? []).filter((c) => about(c.id)).map((c): Covering => ({ for: c.name, says: c.says, ...(c.until ? { until: c.until } : {}), ...(c.note ? { note: c.note } : {}), tasks: top(`covering.${c.name}`, c.due.filter((t) => str(t.id)).map((t) => ({ task: str(t.id), title: str(t.title) || "A task", ...dated(t.due, now), ...boardOf(tree, at, t) }))) }));
   return {
     place: { kind: at.kind, name: at.name },
+    ...(several ? { people: several.people.map((p) => { const s = says?.get(p.id); return { name: p.name, ...(s ? { status: s } : {}) }; }) } : {}), ...(several?.notHere.length ? { notHere: several.notHere } : {}),
     onOthers: { tasks: top("onOthers.tasks", out.sort(byWait)), items: top("onOthers.items", outItems.sort(byWait)), questions: asked?.questions ?? [] },
     onYou: { tasks: top("onYou.tasks", own.sort(byWait)), items: top("onYou.items", inItems.sort(byWait)), questions: asks?.questions ?? [] },
+    ...(covering.length ? { covering } : {}),
     ...(Object.keys(more).length ? { more } : {}), gaps, untrusted: TEAM_WORDS,
   };
 }
