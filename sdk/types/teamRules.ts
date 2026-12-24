@@ -27,10 +27,8 @@ export const LABEL_MAX = 24;
 /** What rules did is kept this long, and this many at most. */
 export const RUNS_MAX = 100;
 export const RUNS_MS = 30 * 864e5;
-/** What somebody did while their Mini was away from the Portal is still seen to for this long. */
-export const LATE_MS = 864e5;
-/** The runs of a day stay, up to this many: a computer that wakes up looks here for what another one has seen to. */
-const RUNS_DAY = 500;
+/** Of the last day more are kept, for the room to know what was done already. The room holds 2,000. */
+const RUNS_DAY_MAX = 1000;
 /** A task that became late longer ago than this is left alone: whoever comes back from a holiday does not set off a week of rules at once. */
 export const LATE_DAYS = 7;
 
@@ -295,14 +293,17 @@ export function parseRun(e: CoreEntry): Run | null {
     const said = isObj(s) ? ruleLine(s.words, 400) : "", back = isObj(s) ? parseBack(s.back) : undefined;
     return said ? [{ words: said, ok: isObj(s) && s.ok === true, ...(back ? { back } : {}) }] : [];
   });
-  return { id: e.id, rule: v.rule, words, item: { app, key, title }, steps, state: v.state === "undone" ? "undone" : v.state === "done" ? "done" : "doing", ...(v.late === true ? { late: true as const } : {}), who, at: e.at, seq: e.seq };
+  const state = v.state === "undone" ? "undone" : v.state === "done" ? "done" : "doing";
+  // Taking it back writes it again: it ran when it ran.
+  return { id: e.id, rule: v.rule, words, item: { app, key, title }, steps, state, ...(v.late === true ? { late: true as const } : {}), who, at: state === "undone" && typeof v.at === "number" && v.at <= e.at && v.at > e.at - RUNS_MS ? v.at : e.at, seq: e.seq };
 }
 /** Newest first. */
 export const runsOf = (entries: readonly CoreEntry[]): Run[] => entries.flatMap((e) => parseRun(e) ?? []).sort((a, b) => b.at - a.at || b.seq - a.seq);
 /** What to take out with the next write, so that the room stays small. What is no run goes too. */
 export function oldRuns(entries: readonly CoreEntry[], now: number): CoreEntry[] {
-  // What was done about a late task stays until the task is too late for rules, or it would be done again.
-  const known = new Set(runsOf(entries).filter((r, i) => (r.late && now - r.at < (LATE_DAYS + 1) * 864e5) || i < (now - r.at < LATE_MS ? RUNS_DAY : now - r.at < RUNS_MS ? RUNS_MAX - 10 : 0)).map((r) => r.id));
+  // What was done about a late task stays until the task is too late for rules, or it would be done again. So does what was done in the
+  // last day, where a lot happens: a Mini that was away still sees to a day (teamRulesRun.ts).
+  const known = new Set(runsOf(entries).filter((r, i) => (r.late && now - r.at < (LATE_DAYS + 1) * 864e5) || (i < RUNS_MAX - 10 && now - r.at < RUNS_MS) || (i < RUNS_DAY_MAX && now - r.at < 25 * 3600_000)).map((r) => r.id));
   return entries.filter((e) => !known.has(e.id)).sort((a, b) => a.at - b.at).slice(0, 40);
 }
 
