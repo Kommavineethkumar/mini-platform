@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api, HostError } from "../../api/client";
 import { LABS, PORTAL_APP, SYSMON_APP, TERMINAL_APP, resetLabsForTest, type LabId } from "../../state/labs";
+import { labShort } from "../../state/labShort";
 import { apps, boot } from "../../state/store";
 import { recentUpdates, refreshUpdates, startUpdate, updateOffers } from "../../state/updates";
 import { Labs, labRowId, openLabGroups } from "./Labs";
@@ -174,6 +175,8 @@ describe("Settings › Labs", () => {
       expect(r.querySelector(".su")?.textContent, lab.id).toContain(`Where: ${lab.where}.`);
       expect(toggle(lab.id).getAttribute("aria-label"), lab.id).toBe(lab.name);
     }
+    // What it does is on the row in one plain line; the whole sentence waits behind the "?".
+    for (const lab of LABS) expect(row(lab.id).querySelector(".wh")?.textContent, lab.id).toBe(labShort(lab));
     const pond = labOf("pond");
     expect(root.textContent).not.toContain(pond.sentence);
     const about = row("pond").querySelector<HTMLButtonElement>(`[aria-label="About ${pond.name}"]`) as HTMLButtonElement;
