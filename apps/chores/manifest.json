@@ -1929,9 +1929,39 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "chores.launcher.find.v1",
+      "title": "Find a chore in the launcher",
+      "description": "The chores as a screen of Mini's launcher, opened first and marked done second. To read them, use chores.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "What the person typed."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "launcher": {
+    "search": {
+      "action": "chores.launcher.find.v1"
+    },
     "commands": [
       {
         "id": "done",
