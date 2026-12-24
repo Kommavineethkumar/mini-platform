@@ -69,7 +69,7 @@ describe("one side", () => {
     expect(side).toMatchObject({ status: "done", text: "Saved it.", problems: [], simulated: 1 });
     expect(p.requests[1]).toMatchObject({ model: "m2", provider: "p", thinking: "hard" });
     // The model saw the chat as it stood; only the read reached the host.
-    expect(JSON.stringify(p.requests[1]!.messages)).toContain("Hello.");
+    expect(JSON.stringify(p.requests[1]?.messages)).toContain("Hello.");
     expect(p.invocations.slice(invoked).map((x) => x.action)).toEqual(["notes.list.v1"]);
     expect(JSON.stringify([...((p.store as unknown as { data?: Map<string, unknown> }).data ?? new Map())])).toBe(keys);
   });

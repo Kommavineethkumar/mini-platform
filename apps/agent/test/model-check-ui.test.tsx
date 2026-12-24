@@ -32,9 +32,9 @@ describe("the steps", () => {
   it("then offers a try with its cost, and a switch without one", async () => {
     const t = await draw({ next: { model: "p::new", effort: "medium" }, cost: { usd: 0.12, estimated: false } });
     expect(t.words()).toContain("Runs your last 3 messages on both, for about $0.12. Nothing is sent, saved or changed");
-    await act(() => { t.button("Try it")!.click(); });
+    await act(() => { t.button("Try it")?.click(); });
     expect(t.actions.check).toHaveBeenCalled();
-    await act(() => { t.button("Switch to New")!.click(); });
+    await act(() => { t.button("Switch to New")?.click(); });
     expect(t.actions.apply).toHaveBeenCalled();
   });
 
@@ -50,7 +50,7 @@ describe("the steps", () => {
     expect(t.words()).toContain("More problems");
     expect(t.words()).toContain("Hello");
     expect(t.words()).toContain("Hey");
-    expect(document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(false);
+    expect(document.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(false);
   });
 
   it("counts what was not really done", () => {

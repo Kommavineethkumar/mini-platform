@@ -58,7 +58,7 @@ const total = (r: RunSummary) => r.tokens.inputTokens + r.tokens.outputTokens;
 const sum = (list: readonly RunSummary[], of: (r: RunSummary) => number) => list.reduce((n, r) => n + of(r), 0);
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 const k = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : `${Math.round(n / 1000)}k`);
-const priceOf = (model: string | undefined, table: PriceTable) => { const p = model && Object.hasOwn(table, model) ? table[model]! : estimatedPrice(model); return p.input + p.output; };
+const priceOf = (model: string | undefined, table: PriceTable) => { const p = (model && Object.hasOwn(table, model) ? table[model] : undefined) ?? estimatedPrice(model); return p.input + p.output; };
 
 export function usageAdvice(runs: readonly RunSummary[], convs: readonly ConversationSummary[], now: number, prices: PriceTable = {}): UsageAdvice | undefined {
   const from = now - ADVICE.days * DAY;
@@ -71,7 +71,7 @@ export function usageAdvice(runs: readonly RunSummary[], convs: readonly Convers
   for (const r of week) byChat.set(r.conversationId, [...(byChat.get(r.conversationId) ?? []), r]);
   const places = [...byChat].map(([id, list]) => {
     const c = chats.get(id), used = sum(list, total);
-    return { id, list, c, part: { id, name: c?.title || list[0]!.title || "A chat", kind: c?.bot ? "bot" as const : "chat" as const, tokens: used, runs: list.length, share: used / tokens } };
+    return { id, list, c, part: { id, name: c?.title || list[0]?.title || "A chat", kind: c?.bot ? "bot" as const : "chat" as const, tokens: used, runs: list.length, share: used / tokens } };
   }).sort((a, b) => b.part.tokens - a.part.tokens);
 
   const tips: UsageTip[] = [];

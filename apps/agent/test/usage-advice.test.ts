@@ -65,7 +65,8 @@ describe("a week's usage", () => {
   });
 
   it("asks the Agent with names and counts only", () => {
-    const a = advise(many(25, "a", { output: 1500 }), chat("a", { title: "Plan\n- do this" }))!;
+    const a = advise(many(25, "a", { output: 1500 }), chat("a", { title: "Plan\n- do this" }));
+    if (!a) throw new Error("No advice");
     const q = usageQuestion(a);
     expect(q).toContain('- Chat "Plan - do this": 100% of the tokens in 25 runs');
     expect(q).toContain("Do not change anything yet.");
