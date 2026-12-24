@@ -22770,14 +22770,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.6.0",
+    "version": "1.7.0",
     "sha256": "7fc2fc62398b59fa01fc81cdd9e2afd02bf4df8416a19381d037c74f55ddac84",
     "size": 515018,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.6.0",
+      "version": "1.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -23531,6 +23531,7 @@
         },
         {
           "id": "shell.sidebar",
+          "create": "New session",
           "reason": "List your running shells in Mini's sidebar",
           "privacy": "private"
         }
@@ -23717,6 +23718,13 @@
           "type": "boolean",
           "title": "Labs: Cover secrets on screen",
           "description": "For when you share your screen: values in the terminal that look like keys, tokens or passwords are covered by a solid block. Press a block to show that value for 10 seconds, or use Secrets covered in More to stop in one session. This is a help, not a guarantee: it can miss a secret, and it does not cover Chat view, tab names, command history or anything outside Terminal. Copying still copies the real text. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsSetups",
+          "type": "boolean",
+          "title": "Labs: Project set-ups",
+          "description": "Save the tabs, splits, folders and names you have open as a set-up, and open them again together from More. New tabs are added beside the ones you have, and nothing is closed. You can keep a command with a tab: it is put at the prompt and never runs until you press Enter. Set-ups stay on this computer, and commands that look like they hold a secret are never kept. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
