@@ -235,10 +235,13 @@ describe("Baton in Notes", () => {
   });
 
   it("with the lab off, shows nothing and does not listen", async () => {
+    const listening = () => sdk.listeners.get("storage.changed")?.size ?? 0, on = listening();
     await act(async () => { batonLab.set(false); });
     await tick();
     expect(host.querySelector("[data-testid=baton-strip]")).toBeNull();
-    expect(sdk.listeners.get("storage.changed")?.size ?? 0).toBe(0);
+    // The list of notes keeps its own one (App.tsx `offStored`).
+    expect(on).toBe(2);
+    expect(listening()).toBe(1);
     await agentWrites("Plan\nmilk\nfree-range eggs\ntea");
     expect(host.querySelector("[data-testid=baton-marker]")).toBeNull();
   });

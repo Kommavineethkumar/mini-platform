@@ -45,7 +45,8 @@ A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps l
 
 | App | Rows | The plus on its row |
 | --- | --- | --- |
-| Browser, Agent, Terminal, Notes and the others that did before | As before | none |
+| Notes | The pinned notes, the nine newest others, the open one wherever it stands, and All notes | New note |
+| Browser, Agent and the others that did before | As before | none |
 | Builder | Every kept app, with a spinner while it is being built and a dot when it needs an answer or was finished out of sight | New app |
 | Canvas | The shared board, pinned boards, and boards of the person's own | New board |
 | Editor | The open files, beside the pinned ones | none |
