@@ -68,7 +68,7 @@ export function MoveDialog({ file, team, groups, now, online, move, onClose }: {
   return <Small title="Move to a group" sub={file} action="Move" doing="Moving…" ready={!stays && !unnamed(choice)} online={online} run={() => move(placeOf(choice, groups))} onClose={onClose}>{(busy, go) => <>
     {first ? <NameField label="Name of the group" name={choice.name} groups={groups} disabled={busy} onName={(name) => setChoice({ to: NEW, name })} onEnter={go} />
       : <GroupPick label="Group" groups={groups} value={choice} disabled={busy} onChange={setChoice} onEnter={go} />}
-    <p class="shelf-says">Everyone in {team} sees the file there.</p>
+    <p class="shelf-says" data-tells>Everyone in {team} sees the file there.</p>
   </>}</Small>;
 }
 
@@ -76,6 +76,6 @@ export function RenameDialog({ group, groups, team, online, rename, onClose }: {
   const [name, setName] = useState(group.name), clean = cleanGroup(name);
   return <Small title="Rename group" sub={group.name} action="Rename" doing="Renaming…" ready={!!clean && clean !== group.name} online={online} run={() => rename(clean)} onClose={onClose}>{(busy, go) => <>
     <NameField label="Name of the group" name={name} groups={groups} but={group} disabled={busy} onName={setName} onEnter={go} />
-    <p class="shelf-says">Everyone in {team} sees the new name.</p>
+    <p class="shelf-says" data-tells>Everyone in {team} sees the new name.</p>
   </>}</Small>;
 }

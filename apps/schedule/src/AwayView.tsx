@@ -312,12 +312,12 @@ export function AwayDialog({ away, me, known, place, change, days, now, onShared
             <Field label="Who covers for you (optional)" value={form.draft.cover} disabled={working} placeholder="A name" error={wrong("cover")}
               hint={coverOut ? <bdi>{coverOut.person.name} is away {spanSaid(coverOut, now)}.</bdi> : form.of?.coverLeft && !form.draft.cover ? <><bdi>{form.of.coverLeft}</bdi> is no longer here.</> : "Ask them yourself: Schedule does not tell them."} onInput={(v) => patch({ cover: v })} />
             <Field label="A few words (optional)" value={form.draft.words} disabled={working} placeholder="Back on Monday" error={wrong("words")} onInput={(words) => patch({ words })} />
-            <p class="which-say">{away.readOnly ? "Your role can no longer share anything here." : away.offline ? "You are offline. You can share this when you are back online." : `Everyone in ${place} sees your name and all of this, on the schedule, until you delete it. Nobody is notified.`}</p>
+            <p class="which-say" data-tells>{away.readOnly ? "Your role can no longer share anything here." : away.offline ? "You are offline. You can share this when you are back online." : `Everyone in ${place} sees your name and all of this, on the schedule, until you delete it. Nobody is notified.`}</p>
             {/* Enter in a field shares, as the button does. */}
             <button type="submit" hidden disabled={away.offline || away.readOnly} />
           </form>
         ) : <>
-          <p class="which-say">Everyone in {place} can see these.</p>
+          <p class="which-say" data-tells>Everyone in {place} can see these.</p>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
           {away.mine.length > 0 ? <ul role="list" class="team-list away-own">
             {away.mine.map((a, i) => {
