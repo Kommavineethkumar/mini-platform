@@ -1,0 +1,13 @@
+/* See how code is nested (Labs, guides/). The lines are drawn behind each line of text (guidesField.ts). */
+.ed .cm-editor { --guide: var(--hair); --guide-on: color-mix(in srgb, var(--faint) 55%, transparent); }
+.ed .cm-around { position: absolute; left: 0; right: 0; z-index: 3 /* style-ok: over the text and its cursor layers, under the panels */; display: flex; align-items: center; gap: var(--sp-1); min-height: calc(24px * var(--text-scale)); box-sizing: border-box; padding-right: var(--sp-3); overflow: hidden; background: var(--ed-surface, var(--ground-solid)); border-bottom: 1px solid var(--hair); font-family: var(--mono); font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; }
+.ed .cm-around[hidden] { display: none; }
+.ed .cm-around button { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0 var(--sp-05); border: 0; border-radius: var(--r-xs); background: none; color: inherit; font: inherit; cursor: pointer; }
+.ed .cm-around button:last-child { flex-shrink: 0; max-width: 100%; color: var(--ink); }
+.ed .cm-around button:hover { color: var(--ink); text-decoration: underline; }
+.ed .cm-around button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.ed .cm-around-sep { flex: none; color: var(--faint); }
+/* A dot for each space, a stroke for a tab or for spaces that should have been one. */
+.ed .cm-stray-end { background: radial-gradient(circle, var(--warn) 1.1px, transparent 1.6px) 0 0 / 1ch 100% repeat-x; }
+.ed .cm-stray-mixed { background: linear-gradient(var(--warn), var(--warn)) center / calc(100% - 4px) 1px no-repeat; }
+@media (forced-colors: active) { .ed .cm-editor { --guide: GrayText; --guide-on: CanvasText; } }
