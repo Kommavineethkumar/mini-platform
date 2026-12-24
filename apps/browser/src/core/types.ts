@@ -196,6 +196,8 @@ export interface Settings {
   labsPageOffers: boolean;
   /** Labs, Moments of a video (momentsOpen.ts, moments.ts): keep the time a video or recording is at, with your words, and go back to it from any app. Off by default. */
   labsMoments: boolean;
+  /** Labs, A link goes to the page you already have open (sameTab.ts, core/sameTab.ts): a link from another app shows the tab already on that page. Off by default. */
+  labsSameTab: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -243,6 +245,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsPageLinks: false,
   labsPageOffers: false,
   labsMoments: false,
+  labsSameTab: false,
 };
 
 export const KV = {

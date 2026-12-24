@@ -1,4 +1,4 @@
-import { watchContactPick, watchOpenLinks } from "@mini/kit";
+import { watchContactPick, watchOpenLinks, watchMakeApp } from "@mini/kit";
 import { render } from "preact";
 import { mini } from "@mini/sdk";
 import { App } from "./App";
@@ -20,6 +20,8 @@ const root = document.getElementById("app")!;
 watchGravity();
 // Open links together (labs): the same, for the links in an event's notes (openTogether.ts).
 watchOpenLinks(mini);
+// Whether to offer "Make an app from this…" on an event (useMakeAppThis.ts), heard before the first render for the same reason.
+watchMakeApp(mini);
 // Your events from other workspaces (labs): the switch and what the shell found, heard as early (useOtherPlaces.ts).
 watchOthers();
 // "Choose from People" beside a box for names: whether Mini offers it, heard as early.

@@ -81,6 +81,7 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.labsPageLinks === "boolean") s.labsPageLinks = raw.labsPageLinks;
   if (typeof raw.labsPageOffers === "boolean") s.labsPageOffers = raw.labsPageOffers;
   if (typeof raw.labsMoments === "boolean") s.labsMoments = raw.labsMoments;
+  if (typeof raw.labsSameTab === "boolean") s.labsSameTab = raw.labsSameTab;
   return s;
 }
 

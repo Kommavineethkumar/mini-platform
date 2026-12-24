@@ -1,5 +1,6 @@
 // Copy an app to another workspace, for real (docs/design/builder-carry.md): Asha makes an app in Personal, copies it to the team's
-// workspace, opens it there, changes the first one and brings the copy up to it.
+// workspace, opens it there, changes the first one and brings the copy up to it. Then the copy is changed there and goes back to
+// Personal, both are changed and put together, and the copy gets that version from its own window.
 //   CHROME=/path/to/chromium node tools/e2e/builder-carry.e2e.mjs [--binary target/debug/mini] [--builder FILE.minipkg] [--out DIR]
 // `--builder` puts in a Builder that was packed after the program was built. With MINI_DEV_UI the shell comes from a folder.
 // Not exercised: a model writing the app (a stand-in on this computer answers with fixed pages).
@@ -60,5 +61,51 @@ await run(async () => {
     await asha.picture("5-there");
     await builder().getByRole("button", { name: "Undo", exact: true }).click();
     await until("the version before", async () => (await header()).includes("Version 1"));
+  });
+
+  // Builder keeps a change after a short pause.
+  const go = async (id, where = {}) => { await sleep(1000); await asha.call("PUT", "/contexts/active", { ...where, workspace: id }); await asha.view.reload(); await until("the shell", async () => (await asha.call("GET", "/contexts")).active.workspace === id); await asha.view.getByRole("button", { name: "Builder", exact: true }).first().waitFor(); };
+  const openOrders = async (version) => {
+    await asha.view.getByText("Orders", { exact: true }).first().click();
+    await until(`version ${version} of the app`, async () => builder() && await builder().locator("header").count() && (await header()).includes(`Version ${version}`));
+  };
+  // One page with two places far enough apart to change by themselves.
+  const page = (name, top, end) => answer(name, top).replace("</body>", `<p>1</p>\n<p>2</p>\n<p>3</p>\n<footer>${end}</footer>\n</body>`);
+  const shows = async (words) => until(`the app to say "${words}"`, async () => (await Promise.all(asha.view.frames().map((f) => f.locator("body").textContent().catch(() => "")))).some((t) => t.includes(words)));
+  await check("a copy that was changed goes back to the app it was copied from, as its next version", async () => {
+    await builder().getByRole("button", { name: "Redo", exact: true }).click();
+    await until("the version after", async () => (await header()).includes("Version 2"));
+    await asha.build("Call it Team list", [page("Orders", "Team list", "End")], 3);
+    await carry();
+    must((await text()).includes(`${personal.name} has the app this was copied from.`), await text());
+    await asha.picture("6-back");
+    await asha.press("Bring it to this version");
+    await asha.view.getByText(`Orders in ${personal.name} has version 3 now.`).first().waitFor();
+  });
+  await check("changes on both sides are put together in one version there", async () => {
+    await asha.build("Call it Garden list", [page("Orders", "Garden list", "End")], 4);
+    await go(personal.id); await openOrders(3);
+    await asha.build("Put a line at the end", [page("Orders", "Team list", "Thank you")], 4);
+    await go(sales.id, { account: tree.accounts[0].id, org: tree.accounts[0].orgs[0].id }); await openOrders(4);
+    await carry();
+    must((await text()).includes("Try it there before you use it"), await text());
+    await asha.picture("7-both");
+    await asha.view.emulateMedia({ colorScheme: "dark" }); await asha.view.setViewportSize({ width: 420, height: 760 });
+    await asha.picture("8-both-dark-narrow");
+    await asha.view.emulateMedia({ colorScheme: "light" }); await asha.view.setViewportSize({ width: 1280, height: 820 });
+    await asha.press("Put both together");
+    await asha.view.getByText(`Orders in ${personal.name} has version 5 now.`).first().waitFor();
+  });
+  await check("the copy gets that version from its own window, and Builder shows it at once", async () => {
+    await carry();
+    must((await text()).includes(`The app this was copied from was changed in ${personal.name}, and nothing is new here.`), await text());
+    await asha.picture("9-fetch");
+    await asha.press("Bring this app to version 5");
+    await until("the new version in the open Builder", async () => (await header()).includes("Version 5"));
+    await shows("Garden list"); await shows("Thank you");
+    await asha.picture("10-fetched");
+    await carry();
+    must((await text()).includes(`${personal.name} has this version already`), await text());
+    await asha.view.keyboard.press("Escape");
   });
 });

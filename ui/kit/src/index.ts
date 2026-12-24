@@ -100,6 +100,7 @@ export * from "./parts/wentTo";
 export * from "./gravityPlace";
 export * from "./labSwitch";
 export * from "./openLinksLab";
+export * from "./makeApp";
 export * from "./projectHere";
 export * from "./projectPick";
 export * from "./contactPick";
