@@ -87,7 +87,7 @@ button.brief-fact:focus-visible { outline: 2px solid var(--focus-ring); outline-
 .brief-points button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .brief-when { flex: none; min-width: calc(var(--sp-10) * 2); font-weight: var(--fw-medium); }
 .brief-point { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.brief-by { flex: none; font-size: var(--fs-meta); color: var(--muted); }
+.brief-by { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); color: var(--muted); }
 @keyframes brief-in { from { opacity: 0; transform: translateY(-3px); } }
 
 /* ---------------------------------------------------------------- the messages */
@@ -130,7 +130,9 @@ button.brief-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .brief-line[data-quoted] { color: var(--muted); }
 .brief-line[data-lit], .brief-came[data-lit], .brief-said[data-lit], .brief-letter[data-lit] { animation: brief-lit var(--dur-loop-slow) var(--ease-exit); }
 @keyframes brief-lit { 0%, 45% { background-color: var(--progress-wash); } }
-.brief-ask { display: inline-flex; align-items: center; min-height: calc(var(--fs-body) * 1.6); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-medium); vertical-align: 1px; white-space: nowrap; cursor: pointer; user-select: none; }
+/* One pill never outgrows its message: "Let Quarterly Research Assistant look it up" wraps inside it in a narrow pane. */
+.brief-ask { display: inline-flex; align-items: center; min-height: calc(var(--fs-body) * 1.6); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-medium); vertical-align: 1px; max-width: 100%; white-space: normal; text-align: start; overflow-wrap: anywhere; cursor: pointer; user-select: none; }
+.brief-ask > :is(svg, .brief-bot-face) { flex: none; }
 .brief-ask:hover { box-shadow: var(--hover-shadow); }
 .brief-ask:active { background: color-mix(in srgb, var(--raised), var(--ink) 8%); }
 .brief-ask:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
@@ -201,7 +203,7 @@ button.brief-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .brief-reply-row { display: flex; gap: var(--sp-2); }
 .brief-reply-row > div { flex: 1; min-width: 0; }
 .brief-reply-row p { line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.brief-note-who { font-weight: var(--fw-semibold); }
+.brief-note-who { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .brief-note-who > * { font-weight: var(--fw-regular, 400); font-size: var(--fs-meta); }
 .brief-more { align-self: flex-start; padding: var(--sp-05) var(--sp-15); margin-left: calc(-1 * var(--sp-15)); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-weight: var(--fw-medium); cursor: pointer; }
 .brief-more:hover { background: var(--hover); color: var(--ink); }
@@ -226,7 +228,9 @@ button.brief-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 .brief-keep p { margin: 0; font-size: var(--fs-sm); line-height: 1.45; }
 .brief-keep-who { color: var(--muted); }
 .brief-keep-error { color: var(--danger-ink); }
-.brief-box-acts { display: flex; justify-content: flex-end; gap: var(--sp-15); }
+.brief-box-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-15); }
+/* "Give to" a bot with a long name wraps in its button, which stays inside the form. */
+.brief-box-acts > .btn { max-width: 100%; padding-block: var(--sp-05); white-space: normal; overflow-wrap: anywhere; }
 
 /* ---------------------------------------------------------------- the days along the foot */
 .brief-days { flex: none; border-top: 1px solid var(--hair); background: var(--ground); }
