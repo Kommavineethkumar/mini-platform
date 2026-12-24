@@ -5,7 +5,7 @@
 //
 // The rule it keeps: a price is given only when one thing says so and nothing else says otherwise. Two numbers that could both be the
 // price are given as choices, and the person points at theirs once (`pickOf`); later checks find that one again (`readPicked`).
-import { plain, type PageWords } from "../../core/compareValues";
+import { isCurrency, plain, type PageWords } from "../../core/compareValues";
 import { amounts, pricesIn, type Money, type PriceKind } from "./money";
 import { mainThing, shopData, thingsIn, type Offered, type ShopData } from "./offers";
 import { aboutStock, buyable, dataStock, isSize, seenStock, settleStock, type Stock, type StockState } from "./stock";
@@ -83,6 +83,18 @@ export function localMoney(url: string, lang?: string): string | undefined {
     const byHost = (last !== "co" && last !== "is" ? MONEY_OF[last] : undefined) ?? (hosts.length > 2 && first !== "is" && first !== "no" && first !== "co" ? MONEY_OF[first] : undefined);
     return byPath ?? byHost ?? MONEY_OF[/^[a-z]{2,3}[-_]([a-z]{2})\b/i.exec(lang ?? "")?.[1]?.toLowerCase() ?? ""];
   } catch { return undefined; }
+}
+
+const DOLLAR_OF: Record<string, string> = { us: "USD", "u.s.": "USD", american: "USD", canadian: "CAD", australian: "AUD", "new zealand": "NZD", singapore: "SGD", "hong kong": "HKD" };
+const SAID = /\b(?:[Pp]rices?|[Pp]ricing|[Aa]mounts?|[Ff]ees?)\b[^.!?]{0,40}?(?:\bin\s+|\(|:\s*)(?:(?<code>[A-Z]{3})\b|(?<whose>[Uu]\.?[Ss]\.?|American|Canadian|Australian|New Zealand|Singapore|Hong Kong) [Dd]ollars?)/u;
+/** "Pricing shown in USD", "Prices (US Dollar)": the page says whose dollar it is. Nothing when it names two. */
+export function saidMoney(lines: readonly string[]): string | undefined {
+  const said = new Set<string>();
+  for (const l of lines.slice(0, 3000)) {
+    const g = l.length <= 200 ? SAID.exec(l)?.groups : undefined, code = g?.code && isCurrency(g.code) ? g.code : g?.whose ? DOLLAR_OF[g.whose.toLowerCase().replace(/^u\.?s\.?$/, "us")] : undefined;
+    if (code) said.add(code);
+  }
+  return said.size === 1 ? [...said][0] : undefined;
 }
 
 // ------------------------------------------------------------------ the part of the page that is about the thing
@@ -253,7 +265,7 @@ export function shopParts(page: ShopPage, whole = false): ShopParts {
   const site = (() => { try { return new URL(page.url).hostname.replace(/^www\./, ""); } catch { return ""; } })();
   const thing = mainThing(thingsIn(page.data ?? []), page.url, `${page.heading ?? ""} ${page.title ?? ""}`), data = thing ? shopData(thing) : null;
   const stated = data?.offers.find((o) => o.u)?.u ?? data?.range?.u ?? (/^[A-Z]{3}$/.test(page.meta?.currency ?? "") ? page.meta?.currency : undefined);
-  const currency = stated ?? localMoney(page.url, page.lang), words: PageWords = { site, ...(page.lang ? { lang: page.lang } : {}), ...(currency ? { currency } : {}) };
+  const currency = stated ?? saidMoney(page.lines) ?? localMoney(page.url, page.lang), words: PageWords = { site, ...(page.lang ? { lang: page.lang } : {}), ...(currency ? { currency } : {}) };
   const name = data?.name || page.heading || (page.title ?? "").split(/\s[|–—]\s/)[0] || site, zone = whole ? { from: 0, to: page.lines.length, found: true } : zoneOf(page, data?.name ?? "");
   return { page, words, data, name: cut(name), zone, ...pricesOn(page, words, zone.from, zone.to, data?.offers.flatMap((o) => (o.n !== undefined ? [o.n] : []))) };
 }

@@ -446,6 +446,11 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
   color: var(--muted);
 }
 .file-row.selected .file-sub { color: var(--ink2); }
+/* A long place gives way, so the words that were found stay in sight. */
+.sub-found { display: flex; min-width: 0; }
+.sub-found > span { overflow: hidden; text-overflow: ellipsis; white-space: pre; min-width: 0; }
+.sub-found > span:first-child { flex: 0 1 auto; max-width: 40%; }
+.sub-found > span:last-child { flex: 1; }
 .file-sub mark { background: none; color: var(--ink); font-weight: var(--fw-semibold); }
 
 /* A quiet count and size of what the list shows, under the list. */

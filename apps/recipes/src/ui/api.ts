@@ -32,6 +32,7 @@ import type { Answer } from "../asking";
 import { tellWaiting } from "../waitingRuns";
 import { isCalendarKind } from "../calendar";
 import { onceMissedWords, onceOver } from "../once";
+import { ended } from "../skip";
 import { chainProblem, mayOf } from "../chain";
 import { FINISHED, RECORD, knownEvent } from "../events";
 import { nameMade } from "../made";
@@ -203,6 +204,7 @@ export const api = {
       // Rows carry their history and host entry for display; only the routine itself is stored.
       const { history: _h, host: _s, held: _p, ...r } = row as Routine & { history?: unknown; host?: unknown; held?: unknown };
       if (r.enabled) { delete r.pausedReason; delete r.ranOnce; }
+      if (r.enabled && ended(r, Date.now())) { delete r.endsAt; delete r.cover; }
       // A deleted one-time routine put back after its day has nothing to run for: it comes back off, and says so.
       if (r.enabled && onceOver(r, Date.now())) { r.enabled = false; r.pausedReason = onceMissedWords(r, Date.now()); }
       // Checked against what is there now, whatever the sheet knew: another window may have made the other half of a circle.

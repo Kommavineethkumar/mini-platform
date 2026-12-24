@@ -12,7 +12,7 @@ import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import type { Mode } from "../../../src/core/types";
 import { MemoryDisk } from "./disk";
-import { refuse } from "./refuse";
+import { passOn, refuse } from "./refuse";
 import { VIEWS } from "./views";
 import { APPS, installedActions, World, type Home, type Person } from "./world";
 
@@ -123,7 +123,9 @@ export class WholeMini extends World {
       if (actor.kind !== "agent") return this.run({ kind: "app", appId: manifest.id }, next, (args ?? {}) as Obj);
       return this.nested(next, (args ?? {}) as Obj);
     };
-    return copy(await fn.call(worker, copy(input), { ...ctx, invoke: invoke as WorkerCtx["invoke"] }));
+    try {
+      return copy(await fn.call(worker, copy(input), { ...ctx, invoke: invoke as WorkerCtx["invoke"] }));
+    } catch (e) { return passOn(e); }
   }
 
   private hostOf(manifest: Manifest): TestHost {

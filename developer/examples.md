@@ -314,7 +314,8 @@ The view maps host error codes to sentences. Nothing the person sees is a code.
     "result": {
       "view": "main",
       "params": {
-        "noteId": "$.id"
+        "noteId": "$.id",
+        "made": "app"
       }
     }
   }

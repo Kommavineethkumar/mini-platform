@@ -165,6 +165,7 @@ It takes nothing.
 | `dishes[].ingredients` | list of strings | What goes in, without amounts. |
 | `dishes[].wouldLikeIt` | list of strings | Who would like it soon. |
 | `dishes[].planned` | string | The next day it is planned for, in words. |
+| `dishes[].lastPlanned` | string | The day it was last planned for, in words, when it is not planned again. |
 | `toBuy` | list of objects |  |
 | `toBuy[].name` | string |  |
 | `toBuy[].amount` | string | Like “2” or “200 g”. |

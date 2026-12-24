@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.spending",
   "name": "Spending",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1573,6 +1573,26 @@
       "output": {
         "type": "object",
         "properties": {
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          },
           "limit": {
             "type": [
               "number",

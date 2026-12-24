@@ -176,6 +176,7 @@ describe("in the floating palette", () => {
     const sent = must(vi.mocked(dispatchPalettePayload).mock.calls[0]?.[0]);
     expect(sent).toMatchObject({ kind: "action", actionId: "schedule.event.create.v1", quick: { kind: "event", appId: "dev.mini.schedule" } });
     answer = () => ({ created: true, id: "e1" });
+    act(() => render(null, root)); // the main window has no floating launcher in it
     await act(async () => { handlePaletteDispatch(sent); }); await flush();
     expect(calls).toHaveLength(1);
     expect(toasts.value.at(-1)).toMatchObject({ text: "Added “Lunch with Sam” to your calendar: tomorrow, Fri Dec 25, 1:00 PM.", action: "Open" });

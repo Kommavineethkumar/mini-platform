@@ -205,7 +205,7 @@ export function WhenChoice({ f, told }: { f: RoutineForm; told: string }) {
 }
 
 /** What it is given at each run, the question about events only the person sees, what a run by itself leaves out, and when it runs next. */
-export function WhenGiven({ f, title, actions = [] }: { f: RoutineForm; title: string; actions?: readonly ActionInfo[] }) {
+export function WhenGiven({ f, title, actions = [], timed }: { f: RoutineForm; title: string; actions?: readonly ActionInfo[]; /** When it runs next is said elsewhere. */ timed?: boolean }) {
   const { recipe } = f;
   const composition = (name: string, on: boolean) => { if (on) f.composing.current.add(name); else f.composing.current.delete(name); };
   const waits = f.onEvent ? yesSteps(recipe, (id) => actions.find((a) => a.id === id)?.sideEffect) : [];
@@ -222,7 +222,7 @@ export function WhenGiven({ f, title, actions = [] }: { f: RoutineForm; title: s
       {!f.onEvent && asks.length > 0 && <div class="rc-sub">Run by itself, it leaves out {asks.join(" and ")}, because {asks.length === 1 ? "that asks" : "those ask"} you first.</div>}
       {recipe.steps.some(isQuestion) && !waits.length && <div class="rc-sub">This recipe asks you a question. A run stops there and waits up to a day for your answer; other runs are skipped until then.</div>}
       <PausedNote />
-      {f.onEvent || (f.paused && !f.preview.length && !f.formError) ? null : f.formError ? <div class="rc-err">{f.formError}</div> : isCalendarKind(f.form.kind) ? null : (
+      {f.onEvent || timed || (f.paused && !f.preview.length && !f.formError) ? null : f.formError ? <div class="rc-err">{f.formError}</div> : isCalendarKind(f.form.kind) ? null : (
         <div class="rc-sub">{f.preview.length ? `Next runs: ${f.preview.map((p) => formatWhen(p, f.tz, Date.now(), f.form.timeZone)).join(", ")}` : f.routine?.host?.nextAt ? `Next run: ${formatWhen(f.routine.host.nextAt, f.tz, Date.now(), f.form.timeZone)}` : "Mini works out the next run when you save."}</div>
       )}
     </>

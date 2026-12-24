@@ -10,6 +10,10 @@ export const keyIs = (chord: string, e: KeyboardEvent): boolean => shortcutMatch
 /** An input method is choosing text with this press. WebKit ends one with a Return that only `keyCode` 229 gives away. */
 export const composing = (e: KeyboardEvent): boolean => e.isComposing || e.keyCode === 229;
 
+/** A Return still held down, or the key that opened the launcher: the press is done, and must not answer the question it led to nor
+ *  open a menu. In a box of several lines a held Return goes on breaking lines. */
+export const heldOn = (e: KeyboardEvent): boolean => e.repeat && (keyIs("Mod+K", e) || (e.key === "Enter" && (e.metaKey || e.ctrlKey || (e.target as Element | null)?.tagName !== "TEXTAREA")));
+
 /** What Escape closes first: the last layer that opened (the Actions menu, a form, a place) before the launcher itself. */
 export type Layers = (() => void)[];
 export const LayersContext = createContext<{ current: Layers }>({ current: [] });
