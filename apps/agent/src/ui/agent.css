@@ -1447,6 +1447,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .skill-name { font-weight: var(--fw-semibold); }
 .skill-says { margin-top: var(--sp-05); font-size: var(--fs-sm); line-height: var(--lh); }
 .skill-from { margin-top: var(--sp-05); font-size: var(--fs-meta); }
+.req-what { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; font-size: var(--fs-meta); }
 .skill-steps { display: block; width: 100%; box-sizing: border-box; min-height: 96px; max-height: 240px; resize: vertical; font-family: var(--mono); font-size: var(--fs-meta); overflow-wrap: anywhere; } /* style-ok: the box limits are px literals like .req-preview */
 .skill-steps[hidden] { display: none; }
 

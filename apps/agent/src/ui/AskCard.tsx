@@ -72,7 +72,7 @@ export function RiskPill({ risk }: { risk?: RiskClass }) {
   return <Pill kind={r.kind} icon={r.kind === "danger" || r.kind === "warn" ? "warn" : undefined}>{r.label}</Pill>;
 }
 
-const previewBox: JSX.CSSProperties = { margin: 0, padding: "var(--sp-15) var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--raised)", boxShadow: "inset 0 0 0 1px var(--hair)", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", lineHeight: "var(--lh)", whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 132, overflow: "auto" };
+const previewBox: JSX.CSSProperties = { margin: 0, padding: "var(--sp-15) var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--raised)", boxShadow: "inset 0 0 0 1px var(--hair)", fontFamily: "inherit", fontSize: "var(--fs-meta)", lineHeight: "var(--lh)", whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 132, overflow: "auto" };
 
 /**
  * What the call would send, a line for each field, under the card. Round two hundred and eighteen: a field that is a card or
@@ -81,21 +81,88 @@ const previewBox: JSX.CSSProperties = { margin: 0, padding: "var(--sp-15) var(--
  */
 export function inputPreview(input: unknown): string {
   if (input === undefined || input === null) return "";
-  if (typeof input === "string") return numbersMasked(input).slice(0, 600);
+  if (typeof input === "string") return cutSaying(numbersMasked(input));
   if (typeof input !== "object") return numbersMasked(String(input));
   const rows = Object.entries(input as Record<string, unknown>).filter(([, v]) => v !== undefined && v !== null && v !== "");
   if (!rows.length) return "";
-  return rows.slice(0, 8).map(([k, v]) => {
-    let s: string;
-    try {
-      s = typeof v === "string" ? v : JSON.stringify(v) ?? String(v);
-    } catch {
-      s = String(v);
-    }
-    s = numbersMasked(s.replace(/\s+/g, " ").trim());
-    return `${k}: ${s.length > 160 ? s.slice(0, 159) + "…" : s}`;
-  }).join("\n") + (rows.length > 8 ? `\n… ${rows.length - 8} more` : "");
+  // Who gets it comes first, whatever order the model wrote the call in.
+  const first = (k: string) => (RECIPIENTS.has(k.toLowerCase()) ? 0 : 1);
+  const said = rows.sort(([a], [b]) => first(a) - first(b)).slice(0, PREVIEW_ROWS).map(([k, v]) => {
+    const raw = valueWords(v), line = raw.replace(/\s+/g, " ");
+    // A number broken over two lines is found only with the lines joined: then the joined words are shown, masked.
+    const kept = numbersMasked(raw), joined = numbersMasked(line);
+    const s = cutSaying(kept.replace(/\s+/g, " ") === joined ? kept : joined);
+    // Words of several lines start on a line of their own, so a note or a mail reads as it will be.
+    return `${fieldWord(k)}:${s.includes("\n") ? "\n" : " "}${s}`;
+  });
+  return said.join("\n") + (rows.length > PREVIEW_ROWS ? `\n… ${rows.length - PREVIEW_ROWS} more` : "");
 }
+
+const PREVIEW_ROWS = 20;
+/** The most of one field the card shows. The box scrolls, so a whole mail fits; past this it says how much is left out. */
+const PREVIEW_TEXT = 4000;
+const cutSaying = (s: string): string => (s.length > PREVIEW_TEXT ? `${s.slice(0, PREVIEW_TEXT)}…\n(${(s.length - PREVIEW_TEXT).toLocaleString("en-US")} more characters are not shown here)` : s);
+const RECIPIENTS: ReadonlySet<string> = new Set(["to", "cc", "bcc", "recipient", "recipients"]);
+/** A field of the call as a person names it; any other is its own name in words ("sourceTitle" reads "Source title"). */
+const FIELD_WORDS: Readonly<Record<string, string>> = {
+  cc: "Copy to (Cc)", bcc: "Hidden copy to (Bcc)", body: "Text", markdown: "Text", content: "Text", url: "Web address", path: "File", cmd: "Command", cwd: "In folder", id: "ID",
+  permanent: "Delete for good",
+};
+function fieldWord(key: string): string {
+  const known = Object.hasOwn(FIELD_WORDS, key) ? FIELD_WORDS[key] : undefined;
+  if (known) return known;
+  const words = key.replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().toLowerCase();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : key;
+}
+/** A field's value as words: text as it is written, a list of texts parted by commas, yes and no; anything else as data. */
+function valueWords(v: unknown): string {
+  if (typeof v === "string") return v.replace(/\r\n?/g, "\n").trim();
+  if (typeof v === "boolean") return v ? "yes" : "no";
+  if (Array.isArray(v) && v.length && v.every((x) => typeof x === "string")) return v.join(", ");
+  try {
+    return JSON.stringify(v) ?? String(v);
+  } catch {
+    return String(v);
+  }
+}
+
+/** The title or name an app gave the item with this id, in one result: the first record found, a few levels down. */
+function nameIn(output: unknown, id: string): string | undefined {
+  const queue: [unknown, number][] = [[output, 0]];
+  for (let seen = 0; queue.length && seen < 2000; seen++) {
+    const [v, depth] = queue.shift() ?? [];
+    if (!v || typeof v !== "object" || depth === undefined) continue;
+    const o = v as Record<string, unknown>;
+    if (!Array.isArray(v) && o.id === id) {
+      const name = [o.title, o.name].find((x): x is string => typeof x === "string" && !!x.trim());
+      if (name) return name.replace(/\s+/g, " ").trim();
+    }
+    if (depth < 5) for (const x of Object.values(o)) queue.push([x, depth + 1]);
+  }
+  return undefined;
+}
+
+/**
+ * Which item a waiting call is about, when the call itself holds only an id: the name the same app gave that id in what this
+ * chat's runs read before (newest first). Only that app's own results count, so another tool cannot name it. Undefined when
+ * none did: the card then says that it cannot tell, and never guesses.
+ */
+export function askedItem(step: Pick<Step, "action" | "input">, runs: readonly Run[]): string | undefined {
+  const id = step.input && typeof step.input === "object" ? (step.input as { id?: unknown }).id : undefined;
+  const app = step.action?.split(".")[0];
+  // An MCP server's tools all begin with "mcp", whoever wrote them.
+  if (typeof id !== "string" || !id || !app || app === "mcp") return undefined;
+  for (const run of [...runs].sort((a, b) => b.startedAt - a.startedAt)) {
+    for (const s of [...run.steps].reverse()) {
+      if (s.kind !== "tool" || s.status !== "ok" || s.simulated || s.action?.split(".")[0] !== app) continue;
+      const name = nameIn(s.output, id);
+      if (name) return name;
+    }
+  }
+  return undefined;
+}
+/** The What line of a call that names its item by an id nobody can read, when it changes or deletes something. */
+export const ITEM_UNKNOWN = "Not named here. Ask the agent which one if you are not sure";
 
 /**
  * The host's card for a waiting request, read once per request (`threadCard.ts`) and again each time the host rewrote the
@@ -155,6 +222,8 @@ export function requestSource(c: Pick<Controller, "state"> | undefined, source?:
 export const heldByMini = (run: Pick<Run, "mode" | "guard"> | undefined, risk: RiskClass | undefined): boolean =>
   run?.mode === "full" && !run.guard?.downgradedFrom && risk === "write_local";
 
+/** Over the fields a waiting call carries. */
+export const PREVIEW_LABEL = "What it would use";
 /** The line under a request card: where else it is waiting. */
 export const REQUEST_NOTE = "This is also in Requests.";
 /** The card's one primary button. This pane never decides: the button says that the answer is given in the review it opens. */
@@ -289,7 +358,17 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   // is left out when all the input holds is an id (the review shows the item itself).
   const asked = swaps ? swapped : step.input;
   const words = hint && typeof asked === "object" ? inputHint({ ...asked, id: undefined }) : "";
-  const whatCell: ApprovalCell = card ? card.what.text : sameAsTitle(stepTitle, title) ? words || stepTitle : hint ? { text: stepTitle, sub: hint } : stepTitle;
+  // Which item, when the call holds only its id, and the words it carries, when the host's What only repeats the title.
+  const here = (runId ? c.state?.runs?.[runId]?.conversationId : undefined) ?? c.state?.conv?.id;
+  const item = askedItem({ action: step.action, input: asked }, Object.values(c.state?.runs ?? {}).filter((r): r is Run => !!r && r.conversationId === here));
+  const onlyId = !!asked && typeof asked === "object" && "id" in asked && !words;
+  const named = item ? numbersMasked(item) : "";
+  const about = named ? `“${named}”${words && !words.includes(named) ? `, ${words}` : ""}` : words || (onlyId && riskClass && riskClass !== "read" ? ITEM_UNKNOWN : "");
+  const whatCell: ApprovalCell = card
+    ? (sameAsTitle(card.what.text, title) ? about || card.what.text : named && !card.what.text.includes(named) ? `${card.what.text}: “${named}”` : card.what.text)
+    : sameAsTitle(stepTitle, title) ? about || stepTitle : hint ? { text: stepTitle, sub: hint } : stepTitle;
+  // The box under the card: every field the call carries, unless the What line already shows the only one whole.
+  const whole = !preview.includes("\n") && (onlyId || (!!words && !words.endsWith("…”") && whatCell === about));
   return (
     // biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset
     <div ref={root} class="req-thread req-card" role="group" aria-label={`${requestSource(c, source)} asks to: ${title}${app && !title.includes(app) ? `, in ${app}` : ""}`} tabIndex={-1} data-waits={step.id}>
@@ -332,7 +411,12 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
           </span>}
         </div>
       )}
-      {preview && preview.includes("\n") && <pre class="req-preview" aria-label="What it would send" style={previewBox}>{preview}</pre>}
+      {preview && !whole && <div class="req-what">
+        <div class="muted">{PREVIEW_LABEL}</div>
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the box scrolls, and the keyboard must reach what is past its edge */}
+        {/* biome-ignore lint/a11y/useSemanticElements: a named box to scroll, not a section of the page */}
+        <pre class="req-preview" role="region" tabIndex={0} aria-label={PREVIEW_LABEL} style={previewBox}>{preview}</pre>
+      </div>}
       {steering && !said && (
         <form class="ask-text" onSubmit={(e) => { e.preventDefault(); void steer(e.currentTarget); }}>
           <input class="inp" aria-label="What the agent should do instead" placeholder="Instead, do…" value={text} maxLength={ANSWER_TEXT_MAX}

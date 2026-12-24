@@ -80,11 +80,13 @@ describe("masking what the card shows (round two hundred and eighteen)", () => {
     expect(inputHint({ text: "Card 4242.4242.4242.4242 exp 12/28" })).toBe("“Card •••• 4242 exp 12/28”");
     expect(inputHint({ id: "4242424242424242" })).toBe("“•••• 4242”");
     expect(inputPreview(input).split("\n")).toEqual([
-      `text: Pay ${"x".repeat(80)} •••• 4242`, "card: •••• 4242", "routing: •••••• 021", "note: Card •••• 4242, exp 12/28",
-      'cards: ["•••• 4444"]', "amount: EUR 4242.42", "date: 10.12.2026",
+      `Text: Pay ${"x".repeat(80)} •••• 4242`, "Card: •••• 4242", "Routing: •••••• 021", "Note: Card •••• 4242, exp 12/28",
+      "Cards: •••• 4444", "Amount: EUR 4242.42", "Date: 10.12.2026",
     ]);
     expect(inputPreview("Card 4242/4242/4242/4242")).toBe("Card •••• 4242");
     expect(input).toEqual(before);
+    // a number broken over two lines is still masked
+    expect(inputPreview({ body: "Card 4242 4242\n4242 4242\nthanks" })).toBe("Text: Card •••• 4242 thanks");
     // a long line holding a card number past its cut is masked, not cut in the middle of the number
     const long = inputPreview({ body: `${"y".repeat(150)} 4242 4242 4242 4242` });
     expect(long).not.toMatch(/\d{4}[ .]\d{4}/);
@@ -176,7 +178,7 @@ describe("the request card's own preview of the call (round two hundred and eigh
       const s = step();
       const c = await shown(s, on);
       const preview = must(root.querySelector("pre.req-preview"), "preview").textContent;
-      expect(preview, String(on)).toBe("text: Card •••• 4242 exp 12/28\ncard: •••• 4242\nnote: or •••• 4242\nrouting: •••••• 021\ndate: 10.12.2026");
+      expect(preview, String(on)).toBe("Text: Card •••• 4242 exp 12/28\nCard: •••• 4242\nNote: or •••• 4242\nRouting: •••••• 021\nDate: 10.12.2026");
       const all = everything();
       expect(all).toContain("Pay •••• 4242");
       for (const full of ["4242 4242", "4242.4242", "4242/4242", "4242 - 4242", "021_000", "4242424242424242"]) expect(all, `${on} ${full}`).not.toContain(full);
