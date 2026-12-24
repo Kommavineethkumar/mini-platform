@@ -24,6 +24,8 @@ export const NOTICE_ITEM = "notices";
 export const DETAILS_ITEM = "details";
 /** The same, and the details themselves, from the menu. */
 export const DETAILS_ROW = "menu:details";
+/** The `toolbar.item` id of the count of things in Mini that link to this page (Labs, pageLinks.ts): a press opens the list. */
+export const PAGE_LINKS_ITEM = "pageLinks";
 /** The `toolbar.item` id of Kept About This Page in the band's menu: opens Notes' panel about the tab in front (keptAbout.ts). */
 export const KEPT_ABOUT_ITEM = "menu:keptAbout";
 /** The `toolbar.item` id of the row the Articles app brings (src/articles.ts): follow this page's site. */
@@ -147,6 +149,8 @@ export interface ToolbarInput {
   loginSave?: { host: string; update: boolean };
   /** Labs, Say no to cookie notices: Mini said no on this page (src/noticesLab.ts). */
   saidNo?: boolean;
+  /** Labs, What links to this page (core/pageLinks.ts): the count's short words and its whole sentence. Absent: nothing links here. */
+  pageLinks?: { label: string; sentence: string };
   /** The tab's identity (core/identity.ts `labelOf`): non-personal profiles stay visible by default. Absent = not drawn. */
   identity?: { label: string; detail: string; kind: string };
   /** Gravity (Labs) is on and this tab offers a place step (core/pagePlace.ts `toolbarPlaceStep`): the pin button's words, and
@@ -286,6 +290,9 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
     // The band's text holds 16 characters (sdk/types/toolbar.ts), so the update reads shorter here than on the pane's chip.
     const text = i.loginSave.update ? "Update login" : "Save login";
     list.push({ id: LOGIN_SAVE_ITEM, name: i.loginSave.update ? "Update saved login" : "Save login", title: `${i.loginSave.update ? "Update the saved login for" : "Save this login for"} ${i.loginSave.host}`.slice(0, 120), icon: "key", default: "band", text });
+  }
+  if (i.pageLinks) {
+    list.push({ id: PAGE_LINKS_ITEM, name: "Links to this page", title: i.pageLinks.sentence.slice(0, 120), icon: "link", default: "band", text: i.pageLinks.label });
   }
   if (i.extHole) {
     const ext: ToolbarItem = { id: EXT_HOLE_ITEM, name: "Extension hole", title: i.extHole.label.slice(0, 120), icon: "puzzle", default: "band", text: (i.extHole.filled ?? "Extension").slice(0, 16) };

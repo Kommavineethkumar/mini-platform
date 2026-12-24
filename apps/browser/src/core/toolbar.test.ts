@@ -5,7 +5,7 @@ import { parseToolbarState } from "@mini/types/toolbar";
 import { addressSuggestions, enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
-import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PAGE_LINKS_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
 import { LOOK_AGAIN_LABEL } from "./lookAgain";
 
 // The keys a tooltip names, as this platform calls them.
@@ -129,6 +129,13 @@ describe("toolbarItems", () => {
     expect(byId(withOffer)[LOGIN_OFFER_ITEM]).toMatchObject({ icon: "key", default: "band", text: "Use saved login" });
     expect(byId(withOffer)[LOGIN_OFFER_ITEM]?.title).toContain("northwind.example");
     const s = toolbarState(withOffer);
+    expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
+  });
+  it("counts what links to this page in the band only when something does, with the whole sentence as its name", () => {
+    expect(byId(base)[PAGE_LINKS_ITEM]).toBeUndefined();
+    const linked = { ...base, pageLinks: { label: "2 in Notes", sentence: "2 things in Notes link to this page" } };
+    expect(byId(linked)[PAGE_LINKS_ITEM]).toEqual({ id: "pageLinks", name: "Links to this page", title: "2 things in Notes link to this page", icon: "link", default: "band", text: "2 in Notes" });
+    const s = toolbarState(linked);
     expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
   });
   it("offers to save a login in the band only after a sign-in form was sent, in words the band can hold", () => {

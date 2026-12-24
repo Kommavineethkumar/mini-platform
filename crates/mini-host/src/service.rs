@@ -97,6 +97,10 @@ struct Svc {
     kill: Mutex<Option<oneshot::Sender<bool>>>,
     done: watch::Receiver<bool>,
     stopping: std::sync::atomic::AtomicBool,
+    /// The data of an app's own server has reached its limit ([`Room`]): it may be read and deleted, not added to.
+    full: std::sync::atomic::AtomicBool,
+    /// Why Mini ended it, when it took more than its share.
+    over: Mutex<Option<String>>,
     /// `Some` for `transport: "stdio"`: the helper's stdin and stdout, reached by the owning app over
     /// one WebSocket at a time (CR IDE1).
     stdio: Option<StdioPipes>,
@@ -157,6 +161,23 @@ fn tail_chars(s: &str, n: usize) -> String {
     s.chars().skip(count - n).collect()
 }
 
+/// What an app's own server may take of the computer, for one workspace. The system holds each process to the memory and each file
+/// to the disk space ([`mini_caps::confine::hold_down`]); [`keep_to_room`] looks at the whole of it.
+#[derive(Debug, Clone, Copy)]
+pub struct Room {
+    pub memory: u64,
+    pub disk: u64,
+    pub programs: u32,
+    /// The time between two looks while nothing is near a limit.
+    pub look: Duration,
+}
+
+impl Default for Room {
+    fn default() -> Self {
+        Self { memory: 2 << 30, disk: 10 << 30, programs: 64, look: Duration::from_secs(5) }
+    }
+}
+
 /// All helpers of one host. Shared by the capability, the proxy routes and the lifecycle watcher.
 pub struct Services {
     profile: PathBuf,
@@ -166,6 +187,7 @@ pub struct Services {
     held: Mutex<std::collections::HashSet<String>>,
     /// One start of the same helper at a time: a second would replace the first in `map`, and nothing could stop that one.
     starting: Mutex<HashMap<(String, String), Turn>>,
+    room: Mutex<Room>,
     /// The last process-table sample (see `stats_for`). A tokio mutex: held across the blocking sample so callers that arrive
     /// meanwhile wait for it instead of starting their own.
     stats: tokio::sync::Mutex<Option<StatsSample>>,
@@ -206,6 +228,7 @@ impl Services {
             state: OnceLock::new(),
             held: Default::default(),
             starting: Default::default(),
+            room: Default::default(),
             stats: tokio::sync::Mutex::new(None),
             #[cfg(test)]
             samples: Default::default(),
@@ -238,6 +261,11 @@ impl Services {
 
     pub fn bind(&self, state: &S) {
         let _ = self.state.set(Arc::downgrade(state));
+    }
+
+    /// For servers that start from now on.
+    pub fn set_room(&self, room: Room) {
+        *self.room.lock().unwrap() = room;
     }
 
     pub fn profile(&self) -> &Path {
@@ -686,6 +714,7 @@ async fn request(svcs: &Arc<Services>, app_id: &str, key: &str, args: &Value) ->
     if !matches!(method, "GET" | "POST" | "PUT" | "DELETE") {
         return Err(MiniError::invalid("`method` must be GET, POST, PUT or DELETE."));
     }
+    has_room(&svc, method)?;
     let body = match args.get("body") {
         None | Some(Value::Null) => Vec::new(),
         Some(v) => serde_json::to_vec(v).map_err(|e| MiniError::invalid(e.to_string()))?,
@@ -721,6 +750,59 @@ fn app_dir(svcs: &Services, app_id: &str, ctx: &mini_contract::Context) -> MiniR
         None => crate::apps::find_app_arc(&state, app_id)?.ok_or_else(|| MiniError::forbidden("This app is not installed."))?,
     };
     std::fs::canonicalize(&app.dir).map_err(|e| MiniError::internal(format!("the app's folder: {e}")))
+}
+
+fn gigabytes(bytes: u64) -> String {
+    if bytes >= 1 << 30 { format!("{} GB", bytes >> 30) } else { format!("{} MB", bytes >> 20) }
+}
+
+/// Looks now and then at all an app's own server has started and saved, and ends it when that is more than its [`Room`].
+async fn keep_to_room(svcs: Weak<Services>, svc: Arc<Svc>, room: Room, data: PathBuf) {
+    let mut done = svc.done.clone();
+    let (mut wait, mut looks) = (room.look, 0u32);
+    loop {
+        // The disk at once and then every sixth time: that look goes through every file.
+        if looks % 6 == 0 {
+            let dir = data.clone();
+            let used = tokio::task::spawn_blocking(move || crate::service_data::size(&dir)).await.unwrap_or(0);
+            svc.full.store(used >= room.disk, std::sync::atomic::Ordering::Relaxed);
+            // What it goes on writing of its own accord ends it.
+            if used >= room.disk + room.disk / 4 {
+                return over(&svc, format!("It saved more than its {} on this computer.", gigabytes(room.disk))).await;
+            }
+        }
+        looks += 1;
+        tokio::select! {
+            _ = done.wait_for(|d| *d) => return,
+            _ = tokio::time::sleep(wait) => {}
+        }
+        let Some(all) = svcs.upgrade() else { return };
+        let now = all.stats_for(std::slice::from_ref(&svc)).await;
+        drop(all);
+        let Some(g) = svc.pid.and_then(|p| now.get(&p)) else { continue };
+        if g.memory_bytes > room.memory {
+            return over(&svc, format!("It used more than its {} of memory.", gigabytes(room.memory))).await;
+        }
+        if g.processes > room.programs {
+            return over(&svc, format!("It started more than its {} programs.", room.programs)).await;
+        }
+        let near = g.memory_bytes > room.memory / 2 || g.processes > room.programs / 8;
+        wait = if near { room.look / 5 } else { room.look };
+    }
+}
+
+async fn over(svc: &Arc<Svc>, why: String) {
+    log_bytes(svc, format!("Mini stopped this server. {why}\n").as_bytes());
+    *svc.over.lock().unwrap() = Some(why);
+    stop_svc(svc, true).await;
+}
+
+/// Nothing more goes in once the data is at its limit. Reading and deleting still work, so the person can make room.
+fn has_room(svc: &Svc, method: &str) -> MiniResult<()> {
+    if svc.full.load(std::sync::atomic::Ordering::Relaxed) && matches!(method, "POST" | "PUT") {
+        return Err(MiniError::new(ErrorCode::Conflict, "This app's space on this computer is full. Delete something in it first.").with_detail(json!({ "reason": "full" })));
+    }
+    Ok(())
 }
 
 async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context, constraints: &Value, args: &Value) -> MiniResult<Value> {
@@ -831,10 +913,13 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
 
     // macOS does not start a held program inside another one, and in a trial everything is held already.
     let held_already = cfg!(target_os = "macos") && std::env::var_os(mini_caps::confine::TRIAL_PORTS).is_some();
+    let room = *svcs.room.lock().unwrap();
     let mut cmd = if confined && !held_already {
         let data = std::fs::canonicalize(&data_dir).map_err(|e| MiniError::internal(e.to_string()))?;
         let limits = mini_caps::confine::Confine { read: own_dir.clone().into_iter().chain(mini_caps::runtimes::root()).collect(), write: vec![data], ports: port.into_iter().collect(), network: false, alone: true };
-        mini_caps::confine::command(&path, &limits)?
+        let mut held = mini_caps::confine::command(&path, &limits)?;
+        mini_caps::confine::hold_down(&mut held, room.memory, room.disk);
+        held
     } else {
         tokio::process::Command::new(&path)
     };
@@ -900,6 +985,8 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
             kill: Mutex::new(Some(kill_tx)),
             done: done_rx,
             stopping: std::sync::atomic::AtomicBool::new(false),
+            full: std::sync::atomic::AtomicBool::new(false),
+            over: Mutex::new(None),
             stdio: pipes,
         });
         if let Some(out) = child.stdout.take() {
@@ -942,14 +1029,15 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
                 // Whatever the helper left behind in its group goes too.
                 group.kill();
                 let (code, signal) = exit_parts(status);
-                *svc.exit.lock().unwrap() = Some(json!({ "code": code, "signal": signal, "at": now_ms() }));
+                let over = svc.over.lock().unwrap().clone();
+                *svc.exit.lock().unwrap() = Some(json!({ "code": code, "signal": signal, "at": now_ms(), "over": over }));
                 let _ = done_tx.send(true);
-                let expected = svc.stopping.load(std::sync::atomic::Ordering::Relaxed);
+                let expected = over.is_none() && svc.stopping.load(std::sync::atomic::Ordering::Relaxed);
                 if let Some(st) = state.and_then(|w| w.upgrade()) {
                     st.emit(
                         Event::new(
                             "service.exited",
-                            json!({ "appId": svc.app_id, "id": svc.id, "proxy": svc.proxy(), "code": code, "signal": signal, "expected": expected }),
+                            json!({ "appId": svc.app_id, "id": svc.id, "proxy": svc.proxy(), "code": code, "signal": signal, "expected": expected, "over": over }),
                         )
                         .for_app(&svc.app_id),
                     );
@@ -961,6 +1049,9 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
         drop(gate);
         svc
     };
+    if confined {
+        tokio::spawn(keep_to_room(Arc::downgrade(svcs), svc.clone(), room, data_dir.clone()));
+    }
     if let Some(st) = svcs.state.get().and_then(|w| w.upgrade()) {
         crate::background::announce_changed(&st, "service");
     }
@@ -1338,6 +1429,7 @@ async fn proxy(s: S, svcs: Arc<Services>, app: String, id: String, path: String,
     if !matches!(method.as_str(), "GET" | "HEAD" | "PUT" | "POST" | "DELETE") {
         return Err(err(ErrorCode::InvalidInput, "Only GET, HEAD, PUT, POST and DELETE are proxied."));
     }
+    has_room(&svc, &method).map_err(ApiError::from)?;
     let content_type = parts.headers.get(axum::http::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(String::from);
     let body = axum::body::to_bytes(body, MAX_PROXY_BODY).await.map_err(|_| err(ErrorCode::InvalidInput, "Request body too large."))?;
     let (status, ctype, bytes) = tokio::time::timeout(PROXY_TIMEOUT, http_forward(port, &method, &target, content_type.as_deref(), &body))

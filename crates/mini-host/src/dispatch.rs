@@ -3,7 +3,7 @@
 use crate::acp_turn::{Permission, PermissionAsk};
 use crate::apps;
 use crate::state::{ActionSlot, HostState, PendingUi, S};
-use crate::{trust, trust_model};
+use crate::{app_words, trust, trust_model};
 use mini_contract::{
     new_id, now_ms, ActionDef, ActionKind, Actor, ApprovalRequest, Context, Decision, ErrorCode, Event, Grant, Handler,
     InstalledApp, InvokeRequest, InvokeResponse, MiniError, MiniResult, RequestKind, RequestStatus, Risk, Rule,
@@ -585,7 +585,8 @@ pub fn create_request_bound(state: &HostState, mut req: ApprovalRequest, input_h
         && !mcp_consent
         && req.detail.get("card").is_none()
     {
-        crate::card::attach(&mut req, &crate::card::CardInputs::default());
+        let asker = app_words::asker(state, &req.actor);
+        crate::card::attach(&mut req, &crate::card::CardInputs { asker: Some(&asker), ..Default::default() });
     }
     state.store.request_insert_bound(&req, input_hash)?;
     state.emit(Event::new("request.created", json!({ "request": req })));
@@ -1776,10 +1777,6 @@ fn check_required(schema: &Value, obj: &serde_json::Map<String, Value>, id: &str
     Ok(())
 }
 
-fn summarize(app: &InstalledApp, def: &ActionDef, actor: &Actor) -> String {
-    format!("{} wants to {} ({})", actor.name(), def.title.to_lowercase(), app.manifest.name)
-}
-
 pub async fn invoke(state: &S, actor: Actor, req: InvokeRequest) -> MiniResult<InvokeResponse> {
     invoke_with_mode(state, actor, req, None).await
 }
@@ -1845,7 +1842,7 @@ fn replayed(state: &HostState, actor: &Actor, app: &InstalledApp, def: &ActionDe
         Some(&app.id),
         "action.denied",
         Some(&def.id),
-        format!("Not run again: {}", summarize(app, def, actor)),
+        format!("Not run again: {}", app_words::wants(state, app, def, actor)),
         "denied",
         json!({ "invocation": original, "replayed": true, "reason": reason }),
         task,
@@ -2089,7 +2086,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 Some(&app.id),
                 "action.denied",
                 Some(&def.id),
-                format!("Blocked: {}", summarize(&app, &def, &actor)),
+                format!("Blocked: {}", app_words::wants(state, &app, &def, &actor)),
                 "denied",
                 json!({ "invocation": invocation, "error": error, "sideEffect": side_effect_str(def.side_effect) }),
                 task,
@@ -2154,7 +2151,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 if let (Some(r), Some(level)) = (&asking, leash_level) {
                     detail["leash"] = json!({ "line": format!("rule:{}", r.id), "level": level });
                 }
-                let mut nr = new_request(RequestKind::Action, &actor, Some(&app.id), Some(&def.id), None, summarize(&app, &def, &actor), detail, risk_for(def.side_effect), task);
+                let mut nr = new_request(RequestKind::Action, &actor, Some(&app.id), Some(&def.id), None, app_words::wants(state, &app, &def, &actor), detail, risk_for(def.side_effect), task);
                 if let Some(v) = via {
                     crate::release::mark_request(&mut nr, v, crate::release::reads_sealed(&def));
                 }
@@ -2166,10 +2163,11 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 }
                 // The card (spec step 2): Mini states the cells from the action, the input and its own stores.
                 let own = crate::card::own_of(state, &ctx);
+                let asker = app_words::asker(state, &actor);
                 // Agent IDs (Labs): an MCP tool call to a `wag` server names the identity it will sign in with. Information
                 // only: the card's offers are worked out without it.
                 let agent_id = if app.id == crate::mcp_client::APP_ID { state.mcp.agent_id_for(state, &def.id, &actor, Some(&ctx)) } else { None };
-                crate::card::attach(&mut nr, &crate::card::CardInputs { app: Some(&app), def: Some(&def), stain: stain.as_ref(), own: Some(&own), agent_id });
+                crate::card::attach(&mut nr, &crate::card::CardInputs { app: Some(&app), def: Some(&def), asker: Some(&asker), stain: stain.as_ref(), own: Some(&own), agent_id });
                 if leash_level == Some(2) {
                     crate::leash::narrow_to_task(&mut nr);
                 }
@@ -2285,6 +2283,12 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             // every few seconds). `channel` is a `via` only the host's own bridge passes: no token and no request body
             // can name it. What the bridge does that acts (the ask, a stop) has a side effect, and is logged.
             let channel_quiet_read = def.side_effect == SideEffect::None && actor == Actor::User && via == Some("channel");
+            // Nor is what Mini's own sheet asks to list the choices of a widget (`widgets[].options[].from`): it is asked when
+            // the sheet opens and again after each change, as a widget's own data is, and the person pressed none of it.
+            let choices_quiet_read = def.side_effect == SideEffect::None
+                && actor == Actor::User
+                && req.task.is_none()
+                && app.manifest.widgets.iter().filter_map(|w| w.ext.options.as_ref()).any(|o| mini_contract::widget_options::asks_for_choices(o, &def.id));
             // Another app's read of this app's action, outside any task, is logged once per window for the same caller,
             // action and place (CR KI3): one row still says that the caller read this app's data, without a row for every
             // page Notes' "Kept about this" panel asks about. A failure, a write and a read inside a task are always logged.
@@ -2300,7 +2304,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                         .unwrap_or(true),
                     _ => false,
                 };
-            if !own_quiet_read && !channel_quiet_read && !repeated_cross_read {
+            if !own_quiet_read && !channel_quiet_read && !choices_quiet_read && !repeated_cross_read {
                 let summary = format!("{}: {}", actor.label(), def.title);
                 log_invoke(state, InvokeLog { actor, app_id: app.id, action: def.id, summary, result: "ok", detail, task: req.task, context: ctx, trust_use, leash_use }).await;
             }
