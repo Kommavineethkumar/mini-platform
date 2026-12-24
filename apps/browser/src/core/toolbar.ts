@@ -35,6 +35,8 @@ export interface ToolbarInput {
   url: string;
   title: string;
   color?: string;
+  /** No page answers at this address (yet, or at all), so nobody knows what its connection is. */
+  noConnection?: boolean;
   isPrivate: boolean;
   agentHeld: boolean;
   agentDriving: boolean;
@@ -310,7 +312,7 @@ export function toolbarState(i: ToolbarInput): ToolbarState {
     v: 1,
     url: i.url,
     text: blank ? "" : fieldText(i.url),
-    security: i.url ? securityOf(i.url) : "none",
+    security: i.url && !i.noConnection ? securityOf(i.url) : "none",
     web: i.web,
     private: i.isPrivate,
     agent: i.agentDriving,

@@ -10,6 +10,7 @@ import { Suggested, cards } from "./Suggested";
 import { WrittenForYou } from "./WrittenForYou";
 import { SendChecks } from "./SendChecks";
 import { ConfirmTile } from "./ActionTile";
+import { PinAsk } from "./PinAsk";
 import { PulseStrip, SetupChecklist, useSetupAndPulse } from "./Setup";
 import { useLazy } from "./lazy";
 import { audience } from "./Redacted";
@@ -246,6 +247,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
         <div class="sr" aria-live="polite" role="status">{store.announce.value}</div>
         {store.toastText.value && <ToastLine key={store.toastN.value} store={store} />}
         <ConfirmTile />
+        <PinAsk />
         {lookOn && lookMod && <lookMod.LookDialog store={store} id={m.id} />}
         {m?.t === "gallery" && galleryMod && <galleryMod.Gallery />}
         {m?.t === "builder" && builderMod && <builderMod.Builder edit={m.edit} seedAction={m.seed?.decl?.action} />}
