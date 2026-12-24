@@ -166,7 +166,8 @@ export class Session {
           return spec;
         };
         const r = build(v);
-        return r instanceof Promise ? r.then(shape) : shape(r);
+        // `await`, not `then`: a script can put a `then` of its own on the promise and answer for `shape`.
+        return r instanceof Promise ? (async () => shape(await r))() : shape(r);
       },
     };
     this.views.add(def);
