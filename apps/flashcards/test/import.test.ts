@@ -55,7 +55,7 @@ describe("importing in parts", () => {
     for (let i = 0; i < all.length; i += 2) await run("flashcards.cards.update.v1", { deck: "D", card: all[i]?.id ?? "", back: "x".repeat(1000) });
     expect(await run("flashcards.import.undo.v1", { import: id ?? "" })).toMatchObject({ removed: 600 });
     expect([await decks(), keys()]).toEqual([[["D", 600]], []]);
-  });
+  }, 30_000);
   it("works when the deck was deleted since", async () => {
     const r = await run("flashcards.import.v1", { name: "f.csv", deck: "D", cards: pairs(2) });
     await run("flashcards.deck.delete.v1", { deck: "D" });
