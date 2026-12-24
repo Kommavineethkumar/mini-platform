@@ -114,20 +114,68 @@ The first action is what Return does. All of them are in the row's Actions menu 
 | `insert` | Types `text` where the person was; copies it when there is no such place |
 | `link` | Opens an `https://`, `http://` or `mailto:` address. Unless your app came with Mini, the launcher first shows the whole address and asks |
 
-An action may also have an `icon`, a `key`, `tone: "danger"` and a `section` it is listed under. Mod+K, Mod+Enter and Mod+1 to 9 are Mini's.
+An action may also have an `icon`, a `key`, `tone: "danger"` and a `section` it is listed under. Mod+K, Mod+Enter and Mod+1 to 9 are Mini's, and Mod+P on a list with a filter.
 
 ### List or grid
 
 - **`items`**, or **`sections`** of `{title?, items}`. Up to 200 items in one answer.
-- An item has an `id` and a `title`, and may have a `subtitle`, an `icon` (or a `mark`, such as an emoji, or a `color`, `#rrggbb`), up to three `tags`, `keywords` and a `detail` that shows beside the list.
+- An item has an `id` and a `title`, and may have a `subtitle`, an `icon` (or a `mark`, such as an emoji, a `color`, `#rrggbb`, or an [`image`](#pictures)), up to three `tags`, `keywords` and a `detail` that shows beside the list.
 - **`layout: "grid"`** draws tiles instead of rows, for things people know by sight.
 - **Searching.** Mini filters what you sent. With `search: "app"` you do it: your action is asked again with `query`, shortly after the person stops typing. Use it when you hold more than you can send.
-- **More.** Give `next` (any string) when there is more. Your action is asked again with it as `cursor` when the person reaches the end.
-- **`empty`** `{title, text?}` is what shows when there is nothing.
+- **More.** Give `next` (any string) when there is more. Your action is asked again with it as `cursor` when the person reaches the end. That answer only adds rows; the title, the filter and the rest stay as the first one said.
+- **`empty`** `{title, text?, icon?, action?}` is what shows when you have nothing to list. The one `action` is a button, and what Return does:
+
+```ts
+empty: { title: "No books yet", text: "Books you add show here.", icon: "book",
+  action: { do: "form", title: "Add your first book", action: "books.add.v1", after: "refresh" } }
+```
+
+### A filter
+
+One choice beside the field, such as which shelf. The person opens it with a press or Mod+P. Your action is asked again with the chosen `value` as `filter`, beside `query` and `cursor`, and it stays while they type and after a refresh. So add `filter` (a string) to the action's `input` schema, and say in `value` which one is in use:
+
+```ts
+const shelves = [{ value: "all", title: "All shelves" }, { value: "read", title: "Read" }];
+return {
+  screen: "list", search: "app",
+  filter: { title: "Shelf", options: shelves, value: shelves.some((s) => s.value === filter) ? filter : "all" },
+  items: find(query, filter).map(bookItem),
+};
+```
+
+Up to 20 options. A later answer without a `filter` keeps the last one.
 
 ### Detail
 
-`{screen: "detail", heading?, text?, facts?, actions?}`: text to read and a short table of facts. Text is text. Line breaks are kept, nothing is markup.
+`{screen: "detail", heading?, image?, alt?, text?, markdown?, facts?, actions?}`: something to read and a short table of facts. A row's `detail` takes the same `image`, `alt`, `text`, `markdown` and `facts`.
+
+- **`text`** is text. Line breaks are kept, nothing is markup.
+- **`markdown`** is text with headings, lists, to-dos, quotes, code, tables, bold and italic, up to 20,000 characters like `text`. It is words only: HTML shows as it is written, a picture shows as its description, and a link shows its words and its address but cannot be pressed. To open one, add a `link` action.
+
+```ts
+detail: { markdown: `## ${book.title}\n\n- [x] Bought\n- [ ] Read\n\n> ${book.quote}`, facts: [{ label: "Pages", value: "412" }] }
+```
+
+### Pictures
+
+`image` on an item stands in for its icon, on a row and on a tile. On a detail it stands over the words and needs `alt`: what it shows, for a person who cannot see it. A picture is sent in the answer itself, never as an address to fetch: `data:image/png;base64,…`, or `jpeg`, `webp` or `gif`.
+
+```ts
+{ id: book.id, title: book.title, image: book.thumb,
+  detail: { image: book.cover, alt: `The cover of ${book.title}`, markdown: book.summary } }
+```
+
+Each is at most 100 KB and 1024 pixels a side, and all of them count toward the 512 KB of the answer. So send thumbnails of a few KB on rows, and use `next` for more.
+
+### Stay current
+
+`refreshEvery` on a list or a detail asks your action again every so many seconds, from 5 to 300, while the person is looking at it. The pages, the selected row and the scroll stay where they were. It stops when the launcher closes, the window is hidden, Mini locks or another step is on top, and a refresh that fails changes nothing.
+
+```ts
+return { screen: "detail", heading: `${left} min left`, refreshEvery: 30, actions };
+```
+
+Pick the longest time that is still right: each asking runs your action, and shows in Activity.
 
 ### Rules
 
@@ -146,7 +194,7 @@ import { checkLauncherScreen } from "@mini/sdk";
 expect(checkLauncherScreen(await worker["books.find.v1"]({}, ctx))).toBeNull();
 ```
 
-Notes is a complete example: `launcher` in `apps/notes/manifest.json`, `apps/notes/src/launcherScreen.ts` and `apps/notes/test/launcher.test.ts`.
+Notes is a complete example: `launcher` in `apps/notes/manifest.json`, `apps/notes/src/launcherScreen.ts` and `apps/notes/test/launcher.test.ts`. Board has a filter, and Schedule and Focus stay current, in the same places.
 
 ## What the person changed, and the agent
 
