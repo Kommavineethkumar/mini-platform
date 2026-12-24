@@ -1,0 +1,64 @@
+// "Put in Terminal": a command from an answer's code block, or one of a run's that failed, put at a new terminal tab's prompt in
+// the chat's folder. The person presses Enter there; this never runs anything.
+import { createLabSwitch, IconSwapButton } from "@mini/kit";
+import { tidyPath } from "@mini/kit/src/nativePath";
+import { TERMINAL_APP } from "../core/customs-terminal";
+import { toastError } from "./common";
+import type { Controller } from "./controller";
+import { copyCallOn, isCallLine, useCopyCall } from "./copyCall";
+import { chatShown } from "./openPlace";
+import { terminalLine } from "./terminalLine";
+
+export const PUT_TIP = "Put in Terminal. It waits at the prompt; nothing runs until you press Enter there.";
+
+type Host = Pick<Controller, "mini" | "state" | "subscribe">;
+
+/** Whether the Terminal is there to take a command: known from the actions the host lists, so nothing more is asked. */
+const here = createLabSwitch("terminal.here");
+let host: { c: Host; runId?: string } | undefined;
+
+/** Follow whether the Terminal is installed and on, and send the lines from this view. Returns the function that stops. */
+export function installToTerminal(c: Host, runId?: string): () => void {
+  let seen: unknown;
+  const look = () => {
+    const actions = c.state.actions;
+    if (actions === seen) return;
+    seen = actions;
+    here.set(!!actions?.some((a) => a.appId === TERMINAL_APP));
+  };
+  host = { c, ...(runId ? { runId } : {}) };
+  look();
+  const off = c.subscribe(look);
+  return () => { off(); host = undefined; here.set(false); };
+}
+
+/** Hand `line` to the Terminal. False when it did not take it; the shell has then said why, unless it could not be asked. */
+export async function putInTerminal(line: string): Promise<boolean> {
+  if (!host) return false;
+  const { c, runId } = host;
+  const cwd = chatShown(c, runId)?.worktree?.path;
+  try {
+    return (await c.mini.intents.send({ intent: "open.terminal", data: { command: line, ...(cwd ? { cwd: tidyPath(cwd) } : {}) } })).ok;
+  } catch {
+    toastError(c, "Could not open the Terminal.");
+    return false;
+  }
+}
+
+/** The button beside Copy on a shell code block that holds one line. */
+export function CodeToTerminal({ code, lang }: { code: string; lang: string }) {
+  const on = here.use();
+  useCopyCall();
+  const line = on ? terminalLine(code, lang) : undefined;
+  // A `mini call` line has its own button in this place while Copy as call is on.
+  if (!line || (copyCallOn() && isCallLine(code))) return null;
+  return <IconSwapButton class="md-copy" icon="term" activeIcon="check" size={13} label={PUT_TIP} activeLabel="Put in Terminal" onClick={() => putInTerminal(line)} />;
+}
+
+/** The same for a command a run already ran, in words. Nothing when it is not one line, or there is no Terminal. */
+export function CommandToTerminal({ command }: { command: string }) {
+  const on = here.use();
+  const line = on ? terminalLine(command, "sh") : undefined;
+  if (!line) return null;
+  return <IconSwapButton class="sm ag-to-term" kind="ghost" icon="term" activeIcon="check" size={13} label={PUT_TIP} activeLabel="Put in Terminal" onClick={() => putInTerminal(line)}>Put in Terminal</IconSwapButton>;
+}
