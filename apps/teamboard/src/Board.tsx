@@ -23,11 +23,10 @@ import { AssigneeMark, BlockedPill, BotRun, MilestoneBadge, NoMatches, ProgressM
 import { CardField, FieldControl } from "./fields";
 import { onSidebarActivate, syncSidebar } from "./sidebar";
 import { openTasks, shownTask, type OpenTasks, type RowKind } from "./openTasks";
-import { PERSONAL_ME, VIEW_RUN_BUDGET_MS, declinePersonalWork, drivePersonalWork, noSwap, personalBoard, personalKey, postPersonalHeld, startPersonalWork, type PersonalHeld } from "./personal";
+import { PERSONAL_ME, VIEW_RUN_BUDGET_MS, declinePersonalWork, drivePersonalWork, personalBoard, personalKey, postPersonalHeld, startPersonalWork, type PersonalHeld } from "./personal";
 import { useBoardSurface } from "./BoardSurface";
 import { SURFACE_WRITER } from "./surface";
 import { runPersonalTask, stopPersonalTask } from "./bots";
-import type { KvStore } from "./personal";
 import { agentHandoff, runBlockedReason, sharedHandoffReason } from "./handoff";
 import type { HandoffContext } from "./handoff";
 import { adjustProgress, agentGate, applyMilestone, blockedGate, canApproveRuns, isDay, leavesFirstColumnBlocked, milestoneOption, milestoneProgress, orderMilestones, shortDay } from "./plan";

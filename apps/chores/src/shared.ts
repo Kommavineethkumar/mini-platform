@@ -115,7 +115,7 @@ export function entryProblem(id: string, value: unknown): string | null {
   if (key.kind === "d") return value.note !== undefined && !(typeof value.note === "string" && value.note.length <= 300) ? "note" : value.with === undefined || (Array.isArray(value.with) && value.with.length <= PARTS_MAX && value.with.every(isPerson)) ? null : "with";
   if (key.kind === "p") return typeof value.round === "string" && areParts(value.parts) ? null : "parts";
   if (key.kind === "h") return null;
-  if (key.kind === "n") return isDay(value.day) && typeof value.note === "string" && !!value.note.trim() && value.note.length <= 300 ? null : "note";
+  if (key.kind === "n") return isDay(value.day) && typeof value.note === "string" && value.note.trim() && value.note.length <= 300 ? null : "note";
   if (key.kind === "o") return isDay(value.day) && typeof value.round === "string" ? null : "day";
   if (key.kind === "a") return Array.isArray(value.times) && value.times.length <= TIMES_KEPT && value.times.every(isAway) ? null : "times";
   if (key.kind === "y") return typeof value.for === "string" && typeof value.round === "string" ? null : "for";
