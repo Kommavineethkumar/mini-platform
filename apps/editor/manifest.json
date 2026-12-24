@@ -464,6 +464,11 @@
       "view": "main"
     },
     {
+      "intent": "commit.message",
+      "title": "Use as commit message",
+      "view": "main"
+    },
+    {
       "intent": "share.text",
       "title": "Edit as a draft",
       "view": "main"

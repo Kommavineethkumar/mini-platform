@@ -23,6 +23,8 @@ import { type PlacesLook, usePlacesIn } from "../pasted/usePlacesIn";
 import { UNDO_TTL_MS } from "../undo";
 import type { CommitHost, CommitState, PutBack, Said } from "./job";
 import { branchWord, buttonWord, type Change, commitsWord, type FileDiff, filesWord, firstChange, forgetTicks, heldBy, KIND_WORD, lineAt, locked, MOST_FILES, noteOf, setTicks, tickable, ticked } from "./model";
+import { AgentMessage } from "./AgentMessage";
+import { onOffer } from "./messageBack";
 import { StoppedBox } from "./StoppedBox";
 import { suggestMessage } from "./suggest";
 import { plainTrouble, type Trouble } from "./trouble";
@@ -114,6 +116,7 @@ function Maker({ host, s, chosen, unsaved, box, go: press, broke, onDone }: { /*
       <textarea ref={box} class="inp gc-msg" rows={3} aria-label="Commit message" aria-describedby={hint ? id : broke} aria-invalid={(ask && !text.trim()) || broke ? true : undefined} placeholder={idea ? `What changed, and why. For example: ${idea}` : "What changed, and why"} value={text} readOnly={s.busy === "saving" || s.busy === "committing"}
         onInput={(e) => { const v = e.currentTarget.value; setText(v); setAsk(false); host.setMessage(v); }}
         onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing && !e.repeat) { e.preventDefault(); e.stopPropagation(); go(); } }} />
+      <AgentMessage host={host} s={s} chosen={chosen} unsaved={late} text={text} onText={setText} box={box} />
       {hint && <p id={id} class={`gc-hint${ask && !text.trim() ? " need" : ""}`} role="status">{hint}</p>}
       <div class="gc-go">
         <Button kind="primary" disabled={!!s.busy || !!held || nothing} onClick={go}>
@@ -193,6 +196,7 @@ export function ChangesView({ git, host, memory, unsaved, taken, places, onOpen,
   useEffect(() => { if (!wide && reading) body.current?.focus({ preventScroll: true }); }, [reading, wide]);
   useEffect(() => { if (!changes.length) setReading(false); }, [changes.length]);
   useEffect(() => { if (!confirm && root.current && (document.activeElement === document.body || !document.activeElement)) (list.current ?? root.current).focus({ preventScroll: true }); });
+  useEffect(() => onOffer(host, () => setReading(false)), [host]); // the box is in the list's half
   const back = () => { setReading(false); requestAnimationFrame(() => list.current?.focus({ preventScroll: true })); };
 
   // The change of the file at hand, read when it is looked at and again when git was asked again. The old one stays meanwhile.
