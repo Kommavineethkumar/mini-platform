@@ -169,7 +169,8 @@ it("joins with the intention the person wrote, and not at all once too little is
   await press(join());
   expect(host.callsTo("focus.session.start.v1")).toEqual([]);
   expect(join()).toBeUndefined();
-  expect(document.activeElement).toBe(toggle());
+  // The next stop on the same line.
+  expect(document.activeElement).toBe(named("Leave a note"));
   await someone("b", "Bo", 40);
   await press(join());
   expect(host.store(WS).get("focus.session")).toMatchObject({ title: "Budget", durationMin: 40 });
@@ -255,6 +256,34 @@ it("says so when the choice could not be saved, and stays off", async () => {
   expect(root.querySelector(".in-focus [role=alert]")?.textContent).toBe("Your choice could not be saved. Try again.");
   expect(toggle()?.getAttribute("aria-checked")).toBe("false");
   expect(team.entries()).toEqual([]);
+});
+
+it("folds to one quiet line while a block of one's own runs, and opens again after it", async () => {
+  await mount();
+  await press(toggle());
+  await someone("a", "Asha", 30);
+  await someone("c", "Cara", 90);
+  await press(named("Start"));
+  // Other people coming and going change that one line, and add none.
+  expect(lines()).toEqual([]);
+  expect(root.querySelector(".in-focus-now")?.textContent).toBe("In focus nowYou, Asha and CaraShow");
+  await someone("d", "Dov", 45);
+  expect(root.querySelector(".in-focus-now")?.textContent).toBe("In focus nowYou, Asha and 2 othersShow");
+  expect(named("Join")).toBeUndefined();
+  expect(named("Leave a note")).toBeUndefined();
+  // The switch stands as it was, and works.
+  expect(toggle()?.getAttribute("aria-checked")).toBe("true");
+  await press(named("Show"));
+  expect(lines()).toEqual([`You ${until(25)}`, `Asha ${until(30)}`, `Dov ${until(45)}`, `Cara ${until(90)}`]);
+  expect(named("Show less")?.getAttribute("aria-expanded")).toBe("true");
+  expect(named("Leave a note")).toBeUndefined();
+  await press(toggle());
+  expect(team.entries().map((e) => e.id)).not.toContain("me1");
+  await press(named("Cancel"));
+  expect(lines()).toHaveLength(3);
+  expect(buttons().filter((b) => b.textContent === "Leave a note")).toHaveLength(3);
+  await press(named("Start"));
+  expect(lines()).toEqual([]);
 });
 
 it("long lists and long names stay in bounds, each name kept apart from the text round it", async () => {

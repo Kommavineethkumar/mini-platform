@@ -212,7 +212,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       </details>
       {error && <div class="rc-err" role="alert">{error}</div>}
       {runNote && <p role="status">{runNote}</p>}
-      {ran && <RunResult run={ran} />}
+      {ran && <RunResult run={ran} actions={actions} />}
     </Sheet>
   );
 }

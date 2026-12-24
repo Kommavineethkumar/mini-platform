@@ -57,6 +57,13 @@ describe("the list action in the worker", () => {
     expect(JSON.stringify(out)).not.toMatch(/Therapy|Other workspace|Personal schedule/);
   });
 
+  it("gives the person their own Only me events, marked, and never an agent or a task of theirs", async () => {
+    const kv = { [`${ONLY_ME}/e/m1`]: saved({ title: "Therapy" }) };
+    const as = (more: Record<string, unknown>) => { const h = harness({ kv }); Object.assign(h.ctx as object, more); return run(h); };
+    expect((await as({ actor: { kind: "user" } })).events[0]).toMatchObject({ title: "Therapy", private: true });
+    for (const more of [{ actor: { kind: "agent" } }, { actor: { kind: "app", id: "x" } }, { actor: { kind: "user" }, task: { id: "t" } }]) expect(JSON.stringify(await as(more))).not.toContain("Therapy");
+  });
+
   it("says which team events are the person's from who the reminders remember them to be", async () => {
     const kv = { [`${teamPrefix()}/e/t1`]: saved(), [`${teamPrefix()}/e/t2`]: saved({ start: at(5, 12), end: at(5, 13), host: { id: "u2", name: "Sam" } }) };
     expect((await run(harness({ context: teamContext, kv }))).events.map((e) => e.yours)).toEqual([undefined, undefined]);

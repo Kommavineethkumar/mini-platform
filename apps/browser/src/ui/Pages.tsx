@@ -324,16 +324,15 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
   };
   const changed = (pick: Pick) => finishPick(pick, "The bookmarks workspace changed. Choose the bookmark file again.");
   // The button is disabled while the file is read and the window is up, and a disabled button loses focus, so the window cannot
-  // remember it as the place to return to. When the window closes and focus has landed on the page body, put it back on the button.
+  // return to it: when it closes, focus lands on the page body or on whatever control stands nearest. Put it back on the button.
   const root = useRef<HTMLSpanElement>(null);
   const windowOpen = !!preview || !!tabPreview;
   const wasOpen = useRef(false);
   useLayoutEffect(() => {
     const closed = wasOpen.current && !windowOpen;
     wasOpen.current = windowOpen;
-    const at = document.activeElement;
     const opener = root.current?.querySelector<HTMLButtonElement>(":scope > button");
-    if (closed && (!at || at === document.body) && opener && !opener.disabled) opener.focus({ preventScroll: true });
+    if (closed && opener && !opener.disabled) opener.focus({ preventScroll: true });
   }, [windowOpen]);
   useLayoutEffect(() => {
     const off = mini.on("context", () => {
