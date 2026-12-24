@@ -60,6 +60,12 @@ Choose `Snooze this tab`. The page goes away and comes back when you said:
 - **On repeat:** in `Pick a time or repeat…`, set `Repeat` to every day, every weekday, every week, every month or days you pick. Close the page when you're done and it comes back next time. `Stop repeating` ends it.
 - **Until it changes:** `When it changes`. The page is back when something on it changes, after a month at the latest. For another day, or none, open `Pick a time or repeat…`, choose `When it changes` and set `Come back by a date, even if nothing changes`. With none it is back after a year at the latest.
 
+## Open pages you read every day at a time you choose
+
+In a tab group's menu choose `Open at a set time…`, or `Open pages at a set time…` in the Browser's menu. Pick the time and the pages. They load quietly a few minutes before and wait as one tab group, with one notice. The page you are on stays in front.
+
+`Skip this time`, `Open now` and `Stop opening these` are in the same window. Private tabs can't be in a set.
+
 ## Give Mini a job on the web
 
 Type what you want in the address bar, at the top of the window, and pick `Let Mini do it`, or press ⇧⌘↵ (Ctrl+Shift+Enter). The search field on the new tab page doesn't offer it. Go on browsing. The answer comes back on a small card with the pages it came from, and stays in `Answers`, in the menu.

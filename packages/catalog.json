@@ -235,7 +235,7 @@
               "fallbackModel": {
                 "type": "string",
                 "maxLength": 200,
-                "description": "Model id to switch to when the bot's own model keeps failing."
+                "description": "Backup model: goes on when the bot's own model is busy or down."
               },
               "thinking": {
                 "type": "string",
@@ -740,7 +740,7 @@
               },
               "fallbackModel": {
                 "type": "string",
-                "description": "Model id to switch to when the run's model keeps failing. Defaults to the app setting."
+                "description": "Backup model for when the run's model is busy or down. Used only when it is from the same AI service or is the backup chosen in Settings; else that one."
               },
               "handoffDepth": {
                 "type": "integer",
@@ -4700,6 +4700,306 @@
           "handler": "worker"
         },
         {
+          "id": "agent.report.write.v1",
+          "title": "Write a report from facts in several apps",
+          "description": "Writes a trip report, a monthly review, a status update or another summary as a note. Put every figure, date and name from an app in the text as {{name}} and say in facts where it is read. Mini reads it, copies or works it out, and puts its source under the text. Never type or add up such a figure yourself: it is refused. Look at each action's answer first, for its field names, and take a total the app gives over adding up rows. A list or table fact stands on a line of its own.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "description": "What the document is called"
+              },
+              "text": {
+                "type": "string",
+                "description": "Markdown with headings and your own words, and {{name}} where each fact goes"
+              },
+              "facts": {
+                "type": "array",
+                "maxItems": 40,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "Short, like spent. The text says {{spent}}"
+                    },
+                    "action": {
+                      "type": "string",
+                      "description": "Id of an action that only reads, like spending.month.v1"
+                    },
+                    "input": {
+                      "type": "object",
+                      "description": "Its input. Name the month, the trip or the ids, so that it means the same when it is read again"
+                    },
+                    "value": {
+                      "type": "string",
+                      "description": "Path of one value in the answer, like trip.dates"
+                    },
+                    "quote": {
+                      "type": "string",
+                      "description": "Instead of value: exact words of a page, file or note, copied from it"
+                    },
+                    "rows": {
+                      "type": "string",
+                      "description": "Instead of value: path of a list, like entries"
+                    },
+                    "where": {
+                      "type": "array",
+                      "description": "Only rows that pass every test",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "is": {},
+                          "not": {},
+                          "has": {
+                            "type": "string"
+                          },
+                          "from": {},
+                          "to": {}
+                        },
+                        "required": [
+                          "field"
+                        ]
+                      }
+                    },
+                    "calc": {
+                      "type": "string",
+                      "enum": [
+                        "sum",
+                        "count",
+                        "average",
+                        "min",
+                        "max",
+                        "list",
+                        "table",
+                        "difference",
+                        "share",
+                        "change"
+                      ],
+                      "description": "With rows: sum, count, average, min, max, list or table. With of: sum, difference (first minus the rest), average, share (first in % of second), change (% from first to second)"
+                    },
+                    "field": {
+                      "type": "string",
+                      "description": "The number in each row, for sum, average, min and max"
+                    },
+                    "show": {
+                      "type": "array",
+                      "description": "The fields a list or table draws: a name, or {field, title, as}",
+                      "items": {}
+                    },
+                    "sort": {
+                      "type": "string",
+                      "description": "Field to sort by. -field for the highest first"
+                    },
+                    "most": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100,
+                      "description": "At most this many rows"
+                    },
+                    "of": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Instead of action: names of facts above that it is worked out from"
+                    },
+                    "as": {
+                      "type": "string",
+                      "enum": [
+                        "text",
+                        "number",
+                        "money",
+                        "date",
+                        "time",
+                        "duration",
+                        "percent"
+                      ],
+                      "description": "How it is written. money finds the currency in the answer; duration is minutes"
+                    },
+                    "currency": {
+                      "type": "string",
+                      "description": "Path of the currency, or a code, when the answer has no currency field"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ]
+                }
+              },
+              "id": {
+                "type": "string",
+                "description": "A note to add this to, instead of a new one"
+              },
+              "heading": {
+                "type": "string",
+                "description": "With id: the heading to add it under"
+              }
+            },
+            "required": [
+              "text",
+              "facts"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The note's id"
+              },
+              "said": {
+                "type": "string",
+                "description": "What was written, with each fact's value"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 120000
+        },
+        {
+          "id": "agent.report.refresh.v1",
+          "title": "Update the facts of a report",
+          "description": "Reads the facts of a report made with agent.report.write.v1 again and puts the new values in its note. What the person wrote or changed stays, and the answer names it. Says what changed.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The note's id"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "changed": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "from": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "kept": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Facts the person wrote over"
+              },
+              "notRead": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "why": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "said": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "timeoutMs": 120000
+        },
+        {
+          "id": "agent.report.facts.v1",
+          "title": "Facts of the open note",
+          "description": "For Notes: whether the open note is a document with facts, and its text with them read again. Answers only Notes, for the person.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string",
+                "description": "The note's text now. Left out, only says whether it has facts"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "known": {
+                "type": "boolean"
+              },
+              "at": {
+                "type": "number",
+                "description": "ms time they were last read"
+              },
+              "count": {
+                "type": "integer"
+              },
+              "text": {
+                "type": "string"
+              },
+              "changed": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "kept": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "notRead": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            },
+            "required": [
+              "known"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker",
+          "timeoutMs": 120000
+        },
+        {
           "id": "agent.receipt.review.v1",
           "title": "Review a receipt",
           "description": "Turns a receipt, invoice or order mail (a photo or text the person gave) into suggested entries: the cost for Spending, what was bought to keep for Belongings with its warranty, and a bill that comes again for Bills. Use this in place of adding each one. It saves nothing: the person gets one card in the chat, changes what is wrong and saves. It notices a receipt that is in already. Give only what the receipt says, one call for each receipt, and name in unsure every value that is hard to read or that you worked out. Never a card number, not even its last digits.",
@@ -5868,8 +6168,8 @@
         {
           "key": "fallbackModel",
           "type": "string",
-          "title": "Fallback model",
-          "description": "A model id from Settings › Models to switch to when the chosen model keeps failing. Empty: no fallback.",
+          "title": "Backup model",
+          "description": "Goes on by itself when your model is busy, over its limit or down. Your chat is then sent to that model. Empty: Mini waits, and asks you.",
           "default": ""
         },
         {
@@ -8572,8 +8872,8 @@
   {
     "packageId": "dev.mini.belongings",
     "version": "0.22.0",
-    "sha256": "ef11832430d47b7ee5b0ad3545529d49219c8917e53133abee6043b24c5e2f82",
-    "size": 358582,
+    "sha256": "0b8f839a1d50095c3ec6baaf2a52dc8dff85db08ffaea7e1393dd4561f616dbd",
+    "size": 360272,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
@@ -12026,8 +12326,8 @@
   {
     "packageId": "dev.mini.bills",
     "version": "0.28.0",
-    "sha256": "3fbb4430e4e3c95e0b14c7802f4c72b3a073501c9dc0b3dc34fcc80d1cbb740b",
-    "size": 376057,
+    "sha256": "d62e11691bcf7c3f8c4ab256a6afb1e2972f625b78ec37480e1c605b8d29f680",
+    "size": 377721,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
@@ -25794,14 +26094,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.17.0",
+    "version": "1.18.0",
     "sha256": "4bb5988e7f3bcb5307a0a5e27c5e01a4a3f263c5dc9cc086a8c369ddaaedf603",
     "size": 1376431,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.17.0",
+      "version": "1.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -31404,8 +31704,8 @@
   {
     "packageId": "dev.mini.chores",
     "version": "0.25.0",
-    "sha256": "23fa062fa4a1a5dd40aac6872ed2410b441d2d45d9d4dabecdf1fe35a87fc5e0",
-    "size": 333109,
+    "sha256": "9217d085d1b2a25900bca37256594453de7a684bbc1ffad26b6de451ee1503d5",
+    "size": 334798,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
@@ -34385,8 +34685,8 @@
   {
     "packageId": "dev.mini.cookbook",
     "version": "0.30.0",
-    "sha256": "2747152f3f18fe81fd60b1beac671e4c206412a909f667c07bb7012c7fc35c55",
-    "size": 400318,
+    "sha256": "2f3cdb568fa934d48acf4384a944fd0c5a9a08e340cf2d324cb0cd0247345123",
+    "size": 401957,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
@@ -38398,6 +38698,854 @@
               "done": "On the shopping list"
             }
           }
+        }
+      ],
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
+    "packageId": "dev.mini.countdowns",
+    "version": "0.1.0",
+    "sha256": "93752584d6e0dc285bdc7671e321a44cd4a9a7ce8d2ed925fd6c35c8500fa577",
+    "size": 268450,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.countdowns",
+      "name": "Countdowns",
+      "version": "0.1.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "How long until a day comes, and how long it has been since another: an exam, a wedding, the day you stopped smoking.",
+      "audience": "person",
+      "icon": "icon.svg",
+      "category": "productivity",
+      "kind": "app",
+      "entry": {
+        "ui": "ui/index.html",
+        "worker": "worker.js"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Countdowns",
+          "slots": [
+            "pane",
+            "full-page",
+            "sidebar-panel"
+          ],
+          "default": "pane"
+        }
+      ],
+      "actions": [
+        {
+          "id": "countdowns.list.v1",
+          "title": "See all countdowns",
+          "description": "Lists every countdown with how long until it or since it today: those to come first, then those counting up, then those that passed. Use this when they ask how long until something, or how long it has been since something.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "today": {
+                "type": "string",
+                "description": "YYYY-MM-DD"
+              },
+              "countdowns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string",
+                      "description": "The day as it was given, YYYY-MM-DD"
+                    },
+                    "time": {
+                      "type": "string",
+                      "description": "HH:MM"
+                    },
+                    "yearly": {
+                      "type": "boolean"
+                    },
+                    "weekdays": {
+                      "type": "boolean"
+                    },
+                    "up": {
+                      "type": "boolean"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "tone": {
+                      "type": "string",
+                      "enum": [
+                        "pink",
+                        "violet",
+                        "blue",
+                        "green",
+                        "orange"
+                      ]
+                    },
+                    "group": {
+                      "type": "string",
+                      "enum": [
+                        "coming",
+                        "since",
+                        "passed"
+                      ],
+                      "description": "Still to come, counting up from its day, or passed"
+                    },
+                    "day": {
+                      "type": "string",
+                      "description": "The day it counts to: the next one of a yearly date"
+                    },
+                    "days": {
+                      "type": "integer",
+                      "description": "Calendar days from today; below 0 the day has been"
+                    },
+                    "count": {
+                      "type": "string",
+                      "description": "The number shown, or “Today”"
+                    },
+                    "unit": {
+                      "type": "string",
+                      "description": "What the number counts, like “days” or “working days”. Empty with “Today”"
+                    },
+                    "when": {
+                      "type": "string",
+                      "description": "The date in words, and how long in years, months and days"
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "All of it in a line, like “Exam: in 80 days, Sunday 14 March 2027”"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "date",
+                    "group",
+                    "day",
+                    "days",
+                    "count",
+                    "unit",
+                    "when",
+                    "text"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "today",
+              "countdowns"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "countdowns.add.v1",
+          "title": "Count to or from a day",
+          "description": "Adds a countdown to a day, or a count up from a day that has been. Give a line in plain words as text, like “Wedding 6 June 2027 5 pm”, or the name and date; a field given counts more than the text. It reminds nobody: use Schedule when they want to be told on the day.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "description": "The name and the day in one line, like “Exam 14 March”",
+                "maxLength": 400
+              },
+              "name": {
+                "type": "string",
+                "description": "What it is, like “Exam”",
+                "maxLength": 240
+              },
+              "date": {
+                "type": "string",
+                "description": "The day, YYYY-MM-DD"
+              },
+              "time": {
+                "type": "string",
+                "description": "The time on a 24-hour clock, HH:MM. Empty for none"
+              },
+              "yearly": {
+                "type": "boolean",
+                "description": "It comes round every year"
+              },
+              "weekdays": {
+                "type": "boolean",
+                "description": "Count Monday to Friday only"
+              },
+              "up": {
+                "type": "boolean",
+                "description": "Count up from the day once it has come. Without it, the countdown moves to Passed"
+              },
+              "note": {
+                "type": "string",
+                "description": "A short note",
+                "maxLength": 1000
+              },
+              "tone": {
+                "type": "string",
+                "enum": [
+                  "",
+                  "pink",
+                  "violet",
+                  "blue",
+                  "green",
+                  "orange"
+                ],
+                "description": "The colour of its number. Empty for none"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "countdown": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "date": {
+                    "type": "string",
+                    "description": "The day as it was given, YYYY-MM-DD"
+                  },
+                  "time": {
+                    "type": "string",
+                    "description": "HH:MM"
+                  },
+                  "yearly": {
+                    "type": "boolean"
+                  },
+                  "weekdays": {
+                    "type": "boolean"
+                  },
+                  "up": {
+                    "type": "boolean"
+                  },
+                  "note": {
+                    "type": "string"
+                  },
+                  "tone": {
+                    "type": "string",
+                    "enum": [
+                      "pink",
+                      "violet",
+                      "blue",
+                      "green",
+                      "orange"
+                    ]
+                  },
+                  "group": {
+                    "type": "string",
+                    "enum": [
+                      "coming",
+                      "since",
+                      "passed"
+                    ],
+                    "description": "Still to come, counting up from its day, or passed"
+                  },
+                  "day": {
+                    "type": "string",
+                    "description": "The day it counts to: the next one of a yearly date"
+                  },
+                  "days": {
+                    "type": "integer",
+                    "description": "Calendar days from today; below 0 the day has been"
+                  },
+                  "count": {
+                    "type": "string",
+                    "description": "The number shown, or “Today”"
+                  },
+                  "unit": {
+                    "type": "string",
+                    "description": "What the number counts, like “days” or “working days”. Empty with “Today”"
+                  },
+                  "when": {
+                    "type": "string",
+                    "description": "The date in words, and how long in years, months and days"
+                  },
+                  "text": {
+                    "type": "string",
+                    "description": "All of it in a line, like “Exam: in 80 days, Sunday 14 March 2027”"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "date",
+                  "group",
+                  "day",
+                  "days",
+                  "count",
+                  "unit",
+                  "when",
+                  "text"
+                ]
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ]
+              }
+            },
+            "required": [
+              "countdown",
+              "undo"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Adds a countdown: {text} {name} {date}"
+          }
+        },
+        {
+          "id": "countdowns.update.v1",
+          "title": "Change a countdown",
+          "description": "Changes the fields you give and leaves the others as they are. Use countdowns.list.v1 first to get its id.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The countdown's id"
+              },
+              "name": {
+                "type": "string",
+                "description": "What it is, like “Exam”",
+                "maxLength": 240
+              },
+              "date": {
+                "type": "string",
+                "description": "The day, YYYY-MM-DD"
+              },
+              "time": {
+                "type": "string",
+                "description": "The time on a 24-hour clock, HH:MM. Empty for none"
+              },
+              "yearly": {
+                "type": "boolean",
+                "description": "It comes round every year"
+              },
+              "weekdays": {
+                "type": "boolean",
+                "description": "Count Monday to Friday only"
+              },
+              "up": {
+                "type": "boolean",
+                "description": "Count up from the day once it has come. Without it, the countdown moves to Passed"
+              },
+              "note": {
+                "type": "string",
+                "description": "A short note",
+                "maxLength": 1000
+              },
+              "tone": {
+                "type": "string",
+                "enum": [
+                  "",
+                  "pink",
+                  "violet",
+                  "blue",
+                  "green",
+                  "orange"
+                ],
+                "description": "The colour of its number. Empty for none"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "countdown": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "date": {
+                    "type": "string",
+                    "description": "The day as it was given, YYYY-MM-DD"
+                  },
+                  "time": {
+                    "type": "string",
+                    "description": "HH:MM"
+                  },
+                  "yearly": {
+                    "type": "boolean"
+                  },
+                  "weekdays": {
+                    "type": "boolean"
+                  },
+                  "up": {
+                    "type": "boolean"
+                  },
+                  "note": {
+                    "type": "string"
+                  },
+                  "tone": {
+                    "type": "string",
+                    "enum": [
+                      "pink",
+                      "violet",
+                      "blue",
+                      "green",
+                      "orange"
+                    ]
+                  },
+                  "group": {
+                    "type": "string",
+                    "enum": [
+                      "coming",
+                      "since",
+                      "passed"
+                    ],
+                    "description": "Still to come, counting up from its day, or passed"
+                  },
+                  "day": {
+                    "type": "string",
+                    "description": "The day it counts to: the next one of a yearly date"
+                  },
+                  "days": {
+                    "type": "integer",
+                    "description": "Calendar days from today; below 0 the day has been"
+                  },
+                  "count": {
+                    "type": "string",
+                    "description": "The number shown, or “Today”"
+                  },
+                  "unit": {
+                    "type": "string",
+                    "description": "What the number counts, like “days” or “working days”. Empty with “Today”"
+                  },
+                  "when": {
+                    "type": "string",
+                    "description": "The date in words, and how long in years, months and days"
+                  },
+                  "text": {
+                    "type": "string",
+                    "description": "All of it in a line, like “Exam: in 80 days, Sunday 14 March 2027”"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "date",
+                  "group",
+                  "day",
+                  "days",
+                  "count",
+                  "unit",
+                  "when",
+                  "text"
+                ]
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ]
+              }
+            },
+            "required": [
+              "countdown",
+              "undo"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Changes a countdown: {name} {date} {time}"
+          }
+        },
+        {
+          "id": "countdowns.delete.v1",
+          "title": "Delete a countdown",
+          "description": "Deletes one countdown. It can be brought back for 30 days.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The countdown's id, when you have it from another answer"
+              },
+              "name": {
+                "type": "string",
+                "description": "Its name, or enough words of it to fit only one"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "deleted": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ]
+              }
+            },
+            "required": [
+              "deleted",
+              "undo"
+            ]
+          },
+          "sideEffect": "destructive",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Deletes the countdown “{name}”; it can be brought back for 30 days"
+          }
+        },
+        {
+          "id": "countdowns.restore.v1",
+          "title": "Bring back a deleted countdown",
+          "description": "Brings back a countdown deleted in the last 30 days, as it was.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The countdown's id, when you have it from another answer"
+              },
+              "name": {
+                "type": "string",
+                "description": "Its name, or enough words of it to fit only one"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "countdown": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "date": {
+                    "type": "string",
+                    "description": "The day as it was given, YYYY-MM-DD"
+                  },
+                  "time": {
+                    "type": "string",
+                    "description": "HH:MM"
+                  },
+                  "yearly": {
+                    "type": "boolean"
+                  },
+                  "weekdays": {
+                    "type": "boolean"
+                  },
+                  "up": {
+                    "type": "boolean"
+                  },
+                  "note": {
+                    "type": "string"
+                  },
+                  "tone": {
+                    "type": "string",
+                    "enum": [
+                      "pink",
+                      "violet",
+                      "blue",
+                      "green",
+                      "orange"
+                    ]
+                  },
+                  "group": {
+                    "type": "string",
+                    "enum": [
+                      "coming",
+                      "since",
+                      "passed"
+                    ],
+                    "description": "Still to come, counting up from its day, or passed"
+                  },
+                  "day": {
+                    "type": "string",
+                    "description": "The day it counts to: the next one of a yearly date"
+                  },
+                  "days": {
+                    "type": "integer",
+                    "description": "Calendar days from today; below 0 the day has been"
+                  },
+                  "count": {
+                    "type": "string",
+                    "description": "The number shown, or “Today”"
+                  },
+                  "unit": {
+                    "type": "string",
+                    "description": "What the number counts, like “days” or “working days”. Empty with “Today”"
+                  },
+                  "when": {
+                    "type": "string",
+                    "description": "The date in words, and how long in years, months and days"
+                  },
+                  "text": {
+                    "type": "string",
+                    "description": "All of it in a line, like “Exam: in 80 days, Sunday 14 March 2027”"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "date",
+                  "group",
+                  "day",
+                  "days",
+                  "count",
+                  "unit",
+                  "when",
+                  "text"
+                ]
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ]
+              }
+            },
+            "required": [
+              "countdown",
+              "undo"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Brings back the countdown “{name}”"
+          }
+        },
+        {
+          "id": "countdowns.widget.next.v1",
+          "title": "Countdowns widget",
+          "description": "What the Countdowns widget shows. To read the countdowns, use countdowns.list.v1.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "countdowns.launcher.find.v1",
+          "title": "Find a countdown in the launcher",
+          "description": "Countdowns as a screen of Mini's launcher. To read them, use countdowns.list.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        }
+      ],
+      "launcher": {
+        "search": {
+          "action": "countdowns.launcher.find.v1"
+        },
+        "commands": [
+          {
+            "id": "add",
+            "title": "Add a countdown",
+            "subtitle": "Like “Exam 14 March”",
+            "icon": "plus",
+            "keywords": [
+              "countdown",
+              "days until",
+              "days since",
+              "date",
+              "how long"
+            ],
+            "mode": "run",
+            "action": "countdowns.add.v1",
+            "arguments": [
+              {
+                "name": "text",
+                "title": "What, and which day",
+                "required": true
+              }
+            ]
+          },
+          {
+            "id": "find",
+            "title": "Find a countdown",
+            "subtitle": "How long until, or how long since",
+            "icon": "clock",
+            "keywords": [
+              "countdown",
+              "days until",
+              "days since",
+              "how long"
+            ],
+            "mode": "screen",
+            "action": "countdowns.launcher.find.v1"
+          }
+        ]
+      },
+      "widgets": [
+        {
+          "id": "next",
+          "title": "Next countdowns",
+          "description": "The next days you count to, up to three",
+          "action": "countdowns.widget.next.v1",
+          "sizes": [
+            "s",
+            "m"
+          ],
+          "defaultSize": "s",
+          "refreshSec": 900,
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "detail": {
+            "view": "main"
+          },
+          "privacy": "private",
+          "preview": {
+            "kind": "list",
+            "title": "Countdowns",
+            "unit": "coming up",
+            "subtitle": "coming up",
+            "items": [
+              {
+                "title": "Exam",
+                "subtitle": "12 days · Friday 14 March",
+                "icon": "cal"
+              },
+              {
+                "title": "Lisbon",
+                "subtitle": "40 days · Friday 11 April",
+                "icon": "cal"
+              },
+              {
+                "title": "Wedding",
+                "subtitle": "96 days · Friday 6 June, 5 pm",
+                "icon": "cal"
+              }
+            ]
+          }
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "storage.kv",
+          "reason": "Keep your countdowns on this device"
         }
       ],
       "roles": [
@@ -45683,8 +46831,8 @@
   {
     "packageId": "dev.mini.flashcards",
     "version": "0.22.1",
-    "sha256": "b39849df7f7c7bdf0e2ad5b4be37fbf8b7d04a4634af1ff59b348bead3991c01",
-    "size": 352543,
+    "sha256": "55285e1ac7dc6968f723d933785f4f621536b30f922d548c11f700a278dd87ca",
+    "size": 355889,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
@@ -51585,8 +52733,8 @@
   {
     "packageId": "dev.mini.habits",
     "version": "0.17.0",
-    "sha256": "b17dcb0af9c03fa2c0a85e3a02255e7e152a268b5b56c17c961c11d1e738fcf6",
-    "size": 318296,
+    "sha256": "ed12d3ee9d77215671a98f50408de28cda1042c605998286553c19a331417189",
+    "size": 320206,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
@@ -55521,8 +56669,8 @@
   {
     "packageId": "dev.mini.invoices",
     "version": "0.1.0",
-    "sha256": "c9aa1c6747b06cba4523837203d696209852b08f465f312ca222a073c0b54bea",
-    "size": 303134,
+    "sha256": "db656d1faa3b646f1f2a01046d2027ebb92161f64bd60b07fa6859c6beed3e34",
+    "size": 305312,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.invoices",
@@ -59685,8 +60833,8 @@
   {
     "packageId": "dev.mini.keepintouch",
     "version": "0.10.0",
-    "sha256": "bb6a811e87b87a80bf02d59e046ed08ccb98662eea129b1a474637ae7f0afaf9",
-    "size": 307350,
+    "sha256": "d3836cb9c257d9d77bd706b99320217c92c431d6a2fc5c0725c409944ff8213a",
+    "size": 309166,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
@@ -64007,14 +65155,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.65.2",
+    "version": "1.66.0",
     "sha256": "6fa1891150bea720ffe3f1630c641949b3914963b4e0e7757ade5e9493caf567",
     "size": 1125877,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.65.2",
+      "version": "1.66.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -65471,6 +66619,10 @@
                     },
                     "text": {
                       "type": "string"
+                    },
+                    "said": {
+                      "type": "string",
+                      "description": "The same, with a date at its end in words: Pay the deposit, due 25 Dec"
                     },
                     "line": {
                       "type": "number",
@@ -68259,12 +69411,13 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Ask Reader for the authors and year of the PDFs a note quotes, when you open its reference list. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to Board from a note, and add its to-dos and decisions there only when you press Add or Make this a task. Ask Board which of its tasks the note you have open is on, to show them under the note and beside its to-dos, and move a task you ticked in the note to the board's last column, or back, only when you press for it. Ask Canvas which of your boards the note is on, to show that under the note too. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note. Ask Terminal whether it can open a note's commands as steps, to offer it in the note's menu",
+          "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Ask Reader for the authors and year of the PDFs a note quotes, when you open its reference list. Ask the Agent whether the note you have open is a report it wrote, and for its facts as they are now, only when you press Update facts. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to Board from a note, and add its to-dos and decisions there only when you press Add or Make this a task. Ask Board which of its tasks the note you have open is on, to show them under the note and beside its to-dos, and move a task you ticked in the note to the board's last column, or back, only when you press for it. Ask Canvas which of your boards the note is on, to show that under the note too. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note. Ask Terminal whether it can open a note's commands as steps, to offer it in the note's menu",
           "actions": [
             "*.kept.list.v1",
             "*.kept.about.v1",
             "*.kept.item.v1",
             "reader.cite.details.v1",
+            "agent.report.facts.v1",
             "recipes.note.run.v1",
             "recipes.note.stop.v1",
             "recipes.note.runs.v1",
@@ -79421,6 +80574,668 @@
     }
   },
   {
+    "packageId": "dev.mini.qrcodes",
+    "version": "0.1.0",
+    "sha256": "f2dc8f81e336789af1a99f730728c6579c974f17e259f460b6584965aeeaec73",
+    "size": 268566,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.qrcodes",
+      "name": "QR codes",
+      "version": "0.1.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "Makes a QR code from a link, some text, your Wi-Fi, a contact or a UPI payment. Save it as a picture, or keep it to show again.",
+      "audience": "person",
+      "icon": "icon.svg",
+      "category": "productivity",
+      "kind": "app",
+      "entry": {
+        "ui": "ui/index.html",
+        "worker": "worker.js"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "QR codes",
+          "slots": [
+            "pane",
+            "full-page",
+            "sidebar-panel"
+          ],
+          "default": "pane"
+        }
+      ],
+      "actions": [
+        {
+          "id": "qrcodes.make.v1",
+          "title": "Draw a QR code",
+          "description": "Makes a QR code and returns the text in it and its picture as SVG. Use this when the person wants a QR code for a link, some text, Wi-Fi, a contact, a phone number, an email, a text message or a UPI payment. With the id or name of a saved code alone, it draws that one; a saved Wi-Fi code then answers with its password. Nothing is saved.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "description": "What the code is for; a link or text when left out",
+                "enum": [
+                  "text",
+                  "wifi",
+                  "contact",
+                  "phone",
+                  "email",
+                  "sms",
+                  "upi"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "description": "For text: the link or text itself. A link starts with https://"
+              },
+              "network": {
+                "type": "string",
+                "description": "For wifi: the network's name"
+              },
+              "password": {
+                "type": "string",
+                "description": "For wifi: its password, exactly as it is"
+              },
+              "security": {
+                "type": "string",
+                "description": "For wifi: “wpa” for nearly every network (when left out), “none” for one without a password",
+                "enum": [
+                  "wpa",
+                  "wep",
+                  "none"
+                ]
+              },
+              "person": {
+                "type": "string",
+                "description": "For contact: the person's name"
+              },
+              "company": {
+                "type": "string",
+                "description": "For contact: where they work"
+              },
+              "website": {
+                "type": "string",
+                "description": "For contact: their website"
+              },
+              "phone": {
+                "type": "string",
+                "description": "For contact, phone and sms: the number, best with its country code"
+              },
+              "email": {
+                "type": "string",
+                "description": "For contact and email: the address"
+              },
+              "subject": {
+                "type": "string",
+                "description": "For email: the subject"
+              },
+              "message": {
+                "type": "string",
+                "description": "For email and sms: the message to begin with"
+              },
+              "upi": {
+                "type": "string",
+                "description": "For upi: the UPI ID that gets the money, like asha@okbank"
+              },
+              "payee": {
+                "type": "string",
+                "description": "For upi: the name of who gets the money"
+              },
+              "amount": {
+                "type": "string",
+                "description": "For upi: rupees, like 250 or 99.50. The payer chooses when it is left out"
+              },
+              "note": {
+                "type": "string",
+                "description": "For upi: what the payment is for"
+              },
+              "id": {
+                "type": "string",
+                "description": "Draw this saved code instead"
+              },
+              "name": {
+                "type": "string",
+                "description": "Draw the saved code with this name instead",
+                "maxLength": 200
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "description": "Exactly what a phone reads from the code"
+              },
+              "svg": {
+                "type": "string",
+                "description": "The picture, as an SVG document"
+              },
+              "name": {
+                "type": "string",
+                "description": "The saved code's name"
+              }
+            },
+            "required": [
+              "text",
+              "svg"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "qrcodes.save.v1",
+          "title": "Save a QR code",
+          "description": "Keeps a QR code under a name on this computer, so it can be shown again. Use this only when the person asks to save or keep it: a Wi-Fi password is kept with the code.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "What to call it; a fitting name is chosen when left out",
+                "maxLength": 80
+              },
+              "kind": {
+                "type": "string",
+                "description": "What the code is for; a link or text when left out",
+                "enum": [
+                  "text",
+                  "wifi",
+                  "contact",
+                  "phone",
+                  "email",
+                  "sms",
+                  "upi"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "description": "For text: the link or text itself. A link starts with https://"
+              },
+              "network": {
+                "type": "string",
+                "description": "For wifi: the network's name"
+              },
+              "password": {
+                "type": "string",
+                "description": "For wifi: its password, exactly as it is"
+              },
+              "security": {
+                "type": "string",
+                "description": "For wifi: “wpa” for nearly every network (when left out), “none” for one without a password",
+                "enum": [
+                  "wpa",
+                  "wep",
+                  "none"
+                ]
+              },
+              "person": {
+                "type": "string",
+                "description": "For contact: the person's name"
+              },
+              "company": {
+                "type": "string",
+                "description": "For contact: where they work"
+              },
+              "website": {
+                "type": "string",
+                "description": "For contact: their website"
+              },
+              "phone": {
+                "type": "string",
+                "description": "For contact, phone and sms: the number, best with its country code"
+              },
+              "email": {
+                "type": "string",
+                "description": "For contact and email: the address"
+              },
+              "subject": {
+                "type": "string",
+                "description": "For email: the subject"
+              },
+              "message": {
+                "type": "string",
+                "description": "For email and sms: the message to begin with"
+              },
+              "upi": {
+                "type": "string",
+                "description": "For upi: the UPI ID that gets the money, like asha@okbank"
+              },
+              "payee": {
+                "type": "string",
+                "description": "For upi: the name of who gets the money"
+              },
+              "amount": {
+                "type": "string",
+                "description": "For upi: rupees, like 250 or 99.50. The payer chooses when it is left out"
+              },
+              "note": {
+                "type": "string",
+                "description": "For upi: what the payment is for"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "text",
+                      "wifi",
+                      "contact",
+                      "phone",
+                      "email",
+                      "sms",
+                      "upi"
+                    ]
+                  },
+                  "detail": {
+                    "type": "string",
+                    "description": "Like “Wi-Fi · Home”. A Wi-Fi password is never in it"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "kind",
+                  "detail"
+                ]
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of this app's own actions and its input, with what it does in words",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ]
+              }
+            },
+            "required": [
+              "code",
+              "undo"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Saves a QR code called “{name}”"
+          }
+        },
+        {
+          "id": "qrcodes.list.v1",
+          "title": "List saved QR codes",
+          "description": "Lists the QR codes the person saved, newest first. Use this when they ask which codes they have, or to find the id of one.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string",
+                "description": "Words from the name or what it is for"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "summary": {
+                "type": "string",
+                "description": "Like “3 saved codes”"
+              },
+              "codes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "text",
+                        "wifi",
+                        "contact",
+                        "phone",
+                        "email",
+                        "sms",
+                        "upi"
+                      ]
+                    },
+                    "detail": {
+                      "type": "string",
+                      "description": "Like “Wi-Fi · Home”. A Wi-Fi password is never in it"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "kind",
+                    "detail"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "summary",
+              "codes"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "qrcodes.delete.v1",
+          "title": "Delete a saved QR code",
+          "description": "Deletes a saved QR code. It can be brought back for a day. A code already printed or sent keeps working.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The code's id, when you have it from another answer"
+              },
+              "name": {
+                "type": "string",
+                "description": "Its name, or enough of it to fit only one",
+                "maxLength": 200
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of this app's own actions and its input, with what it does in words",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "undo"
+            ]
+          },
+          "sideEffect": "destructive",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Deletes the saved QR code “{name}”; it can be brought back for a day"
+          }
+        },
+        {
+          "id": "qrcodes.restore.v1",
+          "title": "Bring back a deleted QR code",
+          "description": "Brings back a QR code deleted within the last day.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Its id, from the answer of the delete"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "text",
+                      "wifi",
+                      "contact",
+                      "phone",
+                      "email",
+                      "sms",
+                      "upi"
+                    ]
+                  },
+                  "detail": {
+                    "type": "string",
+                    "description": "Like “Wi-Fi · Home”. A Wi-Fi password is never in it"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "kind",
+                  "detail"
+                ]
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Brings back the deleted QR code"
+          }
+        },
+        {
+          "id": "qrcodes.widget.saved.v1",
+          "title": "Saved codes widget",
+          "description": "What the “Saved codes” widget shows.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "qrcodes.launcher.find.v1",
+          "title": "Find a QR code in the launcher",
+          "description": "The list the launcher searches in.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "screen": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "screen"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        }
+      ],
+      "launcher": {
+        "search": {
+          "action": "qrcodes.launcher.find.v1"
+        },
+        "commands": [
+          {
+            "id": "make",
+            "title": "Make a QR code",
+            "subtitle": "From a link, text, Wi-Fi, a contact or a UPI payment",
+            "icon": "qr",
+            "keywords": [
+              "qr",
+              "qrcode",
+              "barcode",
+              "scan",
+              "wifi",
+              "share link",
+              "upi"
+            ],
+            "mode": "open",
+            "view": "main",
+            "arguments": [
+              {
+                "name": "text",
+                "title": "Link or text"
+              }
+            ],
+            "input": {
+              "new": true
+            }
+          },
+          {
+            "id": "find",
+            "title": "Show a saved QR code",
+            "subtitle": "Open one large, to be scanned",
+            "icon": "search",
+            "keywords": [
+              "qr",
+              "qrcode",
+              "scan",
+              "wifi",
+              "guest"
+            ],
+            "mode": "screen",
+            "action": "qrcodes.launcher.find.v1"
+          }
+        ]
+      },
+      "widgets": [
+        {
+          "id": "saved",
+          "title": "Saved codes",
+          "description": "The QR codes you saved, one press away from being scanned",
+          "action": "qrcodes.widget.saved.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 3600,
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "detail": {
+            "view": "main"
+          },
+          "privacy": "private",
+          "preview": {
+            "kind": "list",
+            "title": "QR codes",
+            "subtitle": "saved codes",
+            "glance": {
+              "icon": "qr",
+              "text": "3 saved codes"
+            },
+            "items": [
+              {
+                "title": "Guest Wi-Fi",
+                "subtitle": "Wi-Fi · Maple House Guest",
+                "icon": "globe"
+              },
+              {
+                "title": "My card",
+                "subtitle": "Contact · +44 20 7946 0958",
+                "icon": "user"
+              },
+              {
+                "title": "Menu",
+                "subtitle": "Link · example.com/menu",
+                "icon": "link"
+              }
+            ]
+          }
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "storage.kv",
+          "reason": "Keep the codes you save on this computer"
+        }
+      ],
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
     "packageId": "dev.mini.reader",
     "version": "1.22.1",
     "sha256": "98d2c33239009ca2cd5d3df670d7b016cf1abd8cf6f4bcc4d400aa103bca1ac1",
@@ -88292,8 +90107,8 @@
   {
     "packageId": "dev.mini.sharedcosts",
     "version": "0.21.0",
-    "sha256": "06ed70f432d22f288994bafe22a41bff38e362d43fb26b4ad7dd0e32da00584a",
-    "size": 391972,
+    "sha256": "ae43d8f15c8893d7cd862c2ece0b8695ef556a976a6a6756b3257a2b4b8f03b4",
+    "size": 395036,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
@@ -95578,8 +97393,8 @@
   {
     "packageId": "dev.mini.spending",
     "version": "0.7.0",
-    "sha256": "a86a059bc4dfba2458ed6f6f25e010ea25e8a6518cbc3da6f39b47b12c22eb68",
-    "size": 310371,
+    "sha256": "10ac6ca8c36098e2c0469f27aa8885c864db908763dbf1d8df894fe8da1b3819",
+    "size": 311734,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
@@ -104047,6 +105862,534 @@
     }
   },
   {
+    "packageId": "dev.mini.texttools",
+    "version": "0.1.0",
+    "sha256": "ceb5c6cc36b03bb6deb321aa0fff70f33f92fbe4a3257ac0d15ea929b57fb82b",
+    "size": 268987,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.texttools",
+      "name": "Text tools",
+      "version": "0.1.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "Tidy, sort, count, compare and change a longer text, and see the result at once. Your text stays on this computer.",
+      "audience": "person",
+      "icon": "icon.svg",
+      "category": "productivity",
+      "kind": "app",
+      "entry": {
+        "ui": "ui/index.html",
+        "worker": "worker.js"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Text tools",
+          "slots": [
+            "pane",
+            "full-page",
+            "sidebar-panel"
+          ],
+          "default": "pane"
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "storage.kv",
+          "reason": "Keep your text here between visits, only if you turn that on"
+        }
+      ],
+      "actions": [
+        {
+          "id": "texttools.change.v1",
+          "title": "Change a text in steps",
+          "description": "Changes a text exactly, by fixed rules, and returns the result: tidy spaces, join broken lines, change quote marks, sort, number or filter lines, turn lines into a comma list and back, change capital letters, find and replace. Steps run in the order given, each on what the one before it made. Use this when a text must change by a rule and no word may be reworded, above all a long one. Nothing is saved.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "description": "The text to change.",
+                "maxLength": 200000
+              },
+              "steps": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "do": {
+                      "type": "string",
+                      "description": "spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. unique: removes repeated lines. number: numbers the lines. unmark: takes numbers and bullets off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. sentence, title, upper, lower: capital letters. replace: every find becomes with.",
+                      "enum": [
+                        "spaces",
+                        "blank",
+                        "join",
+                        "straight",
+                        "curly",
+                        "sort",
+                        "unique",
+                        "number",
+                        "unmark",
+                        "comma",
+                        "split",
+                        "keep",
+                        "sentence",
+                        "title",
+                        "upper",
+                        "lower",
+                        "replace"
+                      ]
+                    },
+                    "find": {
+                      "type": "string",
+                      "description": "For keep and replace: the plain words to look for. Capitals do not count.",
+                      "maxLength": 500
+                    },
+                    "with": {
+                      "type": "string",
+                      "description": "For replace: what comes in their place. Empty takes them away.",
+                      "maxLength": 500
+                    },
+                    "wholeWords": {
+                      "type": "boolean",
+                      "description": "For keep and replace: only where it is a whole word, so that “art” does not match “start”."
+                    }
+                  },
+                  "required": [
+                    "do"
+                  ]
+                },
+                "description": "What to do, in order."
+              }
+            },
+            "required": [
+              "text",
+              "steps"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "description": "The changed text."
+              },
+              "changed": {
+                "type": "boolean",
+                "description": "False when the steps left the text as it was."
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The steps in words."
+              }
+            },
+            "required": [
+              "text",
+              "changed",
+              "steps"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "texttools.count.v1",
+          "title": "Count the words in a text",
+          "description": "Counts words, characters, sentences and lines, says how long the text takes to read, and names its longest words. Use this whenever an exact count is needed, in any language. Nothing is saved.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "description": "The text to count.",
+                "maxLength": 200000
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "words": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "characters": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "As a person sees them: an emoji or a letter with its marks is one."
+              },
+              "sentences": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "lines": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "minutes": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Whole minutes to read it at 230 words a minute. 0 is under a minute."
+              },
+              "longest": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Up to five, the longest first."
+              },
+              "summary": {
+                "type": "string",
+                "description": "The count as one line."
+              }
+            },
+            "required": [
+              "words",
+              "characters",
+              "sentences",
+              "lines",
+              "minutes",
+              "longest",
+              "summary"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "texttools.compare.v1",
+          "title": "Compare two texts",
+          "description": "Says which words were added and which were taken away between two texts. Use this when the person asks what changed between two versions. Nothing is saved.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "before": {
+                "type": "string",
+                "description": "The earlier text.",
+                "maxLength": 200000
+              },
+              "after": {
+                "type": "string",
+                "description": "The later text.",
+                "maxLength": 200000
+              }
+            },
+            "required": [
+              "before",
+              "after"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "summary": {
+                "type": "string",
+                "description": "The difference in one line."
+              },
+              "same": {
+                "type": "boolean"
+              },
+              "added": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Words added."
+              },
+              "removed": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Words taken away."
+              },
+              "changes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "added",
+                        "removed"
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "text"
+                  ]
+                },
+                "description": "The first 200 changes, in the order of the text."
+              },
+              "more": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Changes left out of the list."
+              }
+            },
+            "required": [
+              "summary",
+              "same",
+              "added",
+              "removed",
+              "changes",
+              "more"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "texttools.kept.get.v1",
+          "title": "Open the kept text",
+          "description": "For the app's own screen: the text the person chose to keep in Text tools. Other apps and agents are refused.",
+          "input": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "keep": {
+                "type": "boolean"
+              },
+              "text": {
+                "type": "string"
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "do": {
+                      "type": "string",
+                      "description": "spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. unique: removes repeated lines. number: numbers the lines. unmark: takes numbers and bullets off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. sentence, title, upper, lower: capital letters. replace: every find becomes with.",
+                      "enum": [
+                        "spaces",
+                        "blank",
+                        "join",
+                        "straight",
+                        "curly",
+                        "sort",
+                        "unique",
+                        "number",
+                        "unmark",
+                        "comma",
+                        "split",
+                        "keep",
+                        "sentence",
+                        "title",
+                        "upper",
+                        "lower",
+                        "replace"
+                      ]
+                    },
+                    "find": {
+                      "type": "string",
+                      "description": "For keep and replace: the plain words to look for. Capitals do not count.",
+                      "maxLength": 500
+                    },
+                    "with": {
+                      "type": "string",
+                      "description": "For replace: what comes in their place. Empty takes them away.",
+                      "maxLength": 500
+                    },
+                    "wholeWords": {
+                      "type": "boolean",
+                      "description": "For keep and replace: only where it is a whole word, so that “art” does not match “start”."
+                    }
+                  },
+                  "required": [
+                    "do"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "keep",
+              "text",
+              "steps"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "texttools.kept.set.v1",
+          "title": "Keep the text on this screen",
+          "description": "For the app's own screen: keeps the text there, or stops keeping it and deletes what was kept. Other apps and agents are refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "keep": {
+                "type": "boolean",
+                "description": "False deletes what was kept."
+              },
+              "text": {
+                "type": "string",
+                "description": "The text.",
+                "maxLength": 200000
+              },
+              "steps": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "do": {
+                      "type": "string",
+                      "description": "spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. unique: removes repeated lines. number: numbers the lines. unmark: takes numbers and bullets off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. sentence, title, upper, lower: capital letters. replace: every find becomes with.",
+                      "enum": [
+                        "spaces",
+                        "blank",
+                        "join",
+                        "straight",
+                        "curly",
+                        "sort",
+                        "unique",
+                        "number",
+                        "unmark",
+                        "comma",
+                        "split",
+                        "keep",
+                        "sentence",
+                        "title",
+                        "upper",
+                        "lower",
+                        "replace"
+                      ]
+                    },
+                    "find": {
+                      "type": "string",
+                      "description": "For keep and replace: the plain words to look for. Capitals do not count.",
+                      "maxLength": 500
+                    },
+                    "with": {
+                      "type": "string",
+                      "description": "For replace: what comes in their place. Empty takes them away.",
+                      "maxLength": 500
+                    },
+                    "wholeWords": {
+                      "type": "boolean",
+                      "description": "For keep and replace: only where it is a whole word, so that “art” does not match “start”."
+                    }
+                  },
+                  "required": [
+                    "do"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "keep"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "keep": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "keep"
+            ]
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Changes whether Text tools keeps the text on its screen"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "texttools.launcher.count.v1",
+          "title": "Show the count of a text",
+          "description": "For the launcher: the words, characters, sentences and reading time of a text.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "description": "The text to count.",
+                "maxLength": 200000
+              },
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": []
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        }
+      ],
+      "launcher": {
+        "commands": [
+          {
+            "id": "open",
+            "title": "Open text tools",
+            "subtitle": "Tidy, sort, compare or change a longer text",
+            "icon": "edit",
+            "keywords": [
+              "text",
+              "tidy text",
+              "clean text",
+              "find and replace",
+              "compare texts",
+              "sort lines",
+              "case"
+            ],
+            "mode": "open",
+            "view": "main"
+          },
+          {
+            "id": "count",
+            "title": "Count words",
+            "subtitle": "Words, characters, sentences and reading time",
+            "icon": "doc",
+            "keywords": [
+              "word count",
+              "characters",
+              "reading time",
+              "how long"
+            ],
+            "mode": "screen",
+            "action": "texttools.launcher.count.v1",
+            "arguments": [
+              {
+                "name": "text",
+                "title": "Text",
+                "required": true
+              }
+            ]
+          }
+        ]
+      },
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
     "packageId": "dev.mini.theme-dusk",
     "version": "0.2.0",
     "sha256": "d243f9ddebcf31b18373c5a5b796faad33e9dc9751a8655b907f9b5ebdfb78e3",
@@ -104136,8 +106479,8 @@
   {
     "packageId": "dev.mini.trips",
     "version": "0.27.0",
-    "sha256": "4776796bc12e0fabd6c06c6c3fad3a497036d278b2320c894ffdad22e0ae1fd2",
-    "size": 428105,
+    "sha256": "eae59b62e975ea1c93a0d804b11102a8d2b680a2d0e5b86c4b9ce04dbca2d218",
+    "size": 429819,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
@@ -109541,6 +111884,1000 @@
     }
   },
   {
+    "packageId": "dev.mini.vehicles",
+    "version": "0.1.0",
+    "sha256": "e5a8a681078ea22092eb0310752cd5e6a819cf5ba2c716a7c597e345e5cac2ea",
+    "size": 279648,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.vehicles",
+      "name": "Car and bike",
+      "version": "0.1.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "For the car, scooter or bike at home: fill-ups and how far a litre goes, work done and what it cost, and which papers run out next.",
+      "audience": "person",
+      "icon": "icon.svg",
+      "category": "productivity",
+      "kind": "app",
+      "entry": {
+        "ui": "ui/index.html",
+        "worker": "worker.js"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "Car and bike",
+          "slots": [
+            "pane",
+            "full-page",
+            "sidebar-panel"
+          ],
+          "default": "pane"
+        }
+      ],
+      "actions": [
+        {
+          "id": "vehicles.fill.v1",
+          "title": "Add a fill-up",
+          "description": "Writes down fuel or a charge for a vehicle: what the odometer shows, how much went in and what it cost. Use this when the person says they filled up. With an id it changes that fill-up, and what is left out stays.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Only to change a fill-up: its id"
+              },
+              "vehicle": {
+                "type": "string",
+                "description": "Its name or id. Not needed when there is only one",
+                "maxLength": 200
+              },
+              "odometer": {
+                "type": "number",
+                "description": "What the odometer shows, in the vehicle's own unit",
+                "minimum": 0
+              },
+              "amount": {
+                "type": "number",
+                "description": "How much went in, in the vehicle's own unit (litres, gallons, kg or kWh)",
+                "minimum": 0
+              },
+              "cost": {
+                "type": "number",
+                "description": "What it cost in all, in the vehicle's currency",
+                "minimum": 0
+              },
+              "full": {
+                "type": "boolean",
+                "description": "Whether the tank is full now. True when left out"
+              },
+              "missed": {
+                "type": "boolean",
+                "description": "True when fill-ups before this one were not written down"
+              },
+              "day": {
+                "type": "string",
+                "description": "YYYY-MM-DD, “today” or “yesterday”. Today when left out"
+              },
+              "without": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "cost",
+                    "missed"
+                  ]
+                },
+                "description": "With “id”: details to take away"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "vehicle": {
+                "type": "string",
+                "description": "The vehicle's id"
+              },
+              "text": {
+                "type": "string",
+                "description": "What is written down now, in words"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of this app's own actions and its input",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "vehicle",
+              "text",
+              "undo"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Writes down {amount} in the tank at {odometer} on the odometer"
+          }
+        },
+        {
+          "id": "vehicles.work.v1",
+          "title": "Add work done",
+          "description": "Writes down work on a vehicle: a service, tyres, a battery, a repair. Use this when the person says what was done to it. With an id it changes that entry, and what is left out stays.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Only to change an entry: its id"
+              },
+              "vehicle": {
+                "type": "string",
+                "description": "Its name or id. Not needed when there is only one",
+                "maxLength": 200
+              },
+              "what": {
+                "type": "string",
+                "description": "Like Service, Tyres or Battery",
+                "maxLength": 80
+              },
+              "day": {
+                "type": "string",
+                "description": "YYYY-MM-DD, “today” or “yesterday”. Today when left out"
+              },
+              "odometer": {
+                "type": "number",
+                "description": "What the odometer showed",
+                "minimum": 0
+              },
+              "cost": {
+                "type": "number",
+                "description": "In the vehicle's currency",
+                "minimum": 0
+              },
+              "note": {
+                "type": "string",
+                "description": "Anything worth knowing, like the garage",
+                "maxLength": 1000
+              },
+              "without": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "odometer",
+                    "cost",
+                    "note"
+                  ]
+                },
+                "description": "With “id”: details to take away"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "vehicle": {
+                "type": "string",
+                "description": "The vehicle's id"
+              },
+              "text": {
+                "type": "string",
+                "description": "What is written down now, in words"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of this app's own actions and its input",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "vehicle",
+              "text",
+              "undo"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Writes down “{what}” as done"
+          }
+        },
+        {
+          "id": "vehicles.paper.v1",
+          "title": "Add something that runs out",
+          "description": "Keeps the last day of a paper, like insurance, a pollution check, road tax or a licence, or when the next service is due by date or by odometer. Use this when the person says until when something is valid, or renewed it. With an id it changes that one, and what is left out stays.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Only to change one: its id"
+              },
+              "vehicle": {
+                "type": "string",
+                "description": "Its name or id. Not needed when there is only one",
+                "maxLength": 200
+              },
+              "what": {
+                "type": "string",
+                "description": "Like Insurance or Next service",
+                "maxLength": 80
+              },
+              "until": {
+                "type": "string",
+                "description": "The last day, YYYY-MM-DD"
+              },
+              "atOdometer": {
+                "type": "number",
+                "description": "Due when the odometer shows this",
+                "minimum": 0
+              },
+              "without": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "until",
+                    "atOdometer"
+                  ]
+                },
+                "description": "With “id”: details to take away"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "vehicle": {
+                "type": "string",
+                "description": "The vehicle's id"
+              },
+              "text": {
+                "type": "string",
+                "description": "What is written down now, in words"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of this app's own actions and its input",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "vehicle",
+              "text",
+              "undo"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Keeps when “{what}” runs out"
+          }
+        },
+        {
+          "id": "vehicles.list.v1",
+          "title": "List vehicles and what runs out",
+          "description": "Gives the vehicles of the household and everything that runs out for them, next first. Use this when the person asks what is due for the car, or whether the insurance is still valid.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "today": {
+                "type": "string"
+              },
+              "vehicles": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "car",
+                        "scooter",
+                        "bike"
+                      ]
+                    },
+                    "distance": {
+                      "type": "string",
+                      "description": "Distances are in km or mi",
+                      "enum": [
+                        "km",
+                        "mi"
+                      ]
+                    },
+                    "fuel": {
+                      "type": "string",
+                      "description": "What goes in: l, gal, kg or kwh",
+                      "enum": [
+                        "l",
+                        "gal",
+                        "kg",
+                        "kwh"
+                      ]
+                    },
+                    "currency": {
+                      "type": "string",
+                      "description": "Like INR"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "kind",
+                    "distance",
+                    "fuel",
+                    "currency"
+                  ]
+                }
+              },
+              "coming": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "vehicle": {
+                      "type": "string",
+                      "description": "The vehicle's id"
+                    },
+                    "what": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "“over” when the day or the number has passed, “soon” within 30 days or 1,000 km or miles",
+                      "enum": [
+                        "over",
+                        "soon",
+                        "later"
+                      ]
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "Like “12 days left · 5 Jan”"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "vehicle",
+                    "what",
+                    "state",
+                    "text"
+                  ]
+                },
+                "description": "Next first"
+              }
+            },
+            "required": [
+              "today",
+              "vehicles",
+              "coming"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "vehicles.get.v1",
+          "title": "Look up a vehicle",
+          "description": "Gives everything written down about one vehicle: its fill-ups, work done and papers, with the distance for each litre and the fuel cost for each km or mile where they can be known. Use this when the person asks how far it goes on a litre, when the tyres were changed, or what a service cost.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "vehicle": {
+                "type": "string",
+                "description": "Its name or id. Not needed when there is only one",
+                "maxLength": 200
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "today": {
+                "type": "string"
+              },
+              "vehicle": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "car",
+                      "scooter",
+                      "bike"
+                    ]
+                  },
+                  "distance": {
+                    "type": "string",
+                    "description": "Distances are in km or mi",
+                    "enum": [
+                      "km",
+                      "mi"
+                    ]
+                  },
+                  "fuel": {
+                    "type": "string",
+                    "description": "What goes in: l, gal, kg or kwh",
+                    "enum": [
+                      "l",
+                      "gal",
+                      "kg",
+                      "kwh"
+                    ]
+                  },
+                  "currency": {
+                    "type": "string",
+                    "description": "Like INR"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "kind",
+                  "distance",
+                  "fuel",
+                  "currency"
+                ]
+              },
+              "summary": {
+                "type": "string",
+                "description": "The figures in one sentence"
+              },
+              "odometer": {
+                "type": "number",
+                "description": "The highest number written down"
+              },
+              "economy": {
+                "type": "number",
+                "description": "Distance for each unit of fuel, only from full tank to full tank. Left out when it is not known"
+              },
+              "costPerDistance": {
+                "type": "number",
+                "description": "Fuel cost for each km or mile. Left out when it is not known"
+              },
+              "fills": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "day": {
+                      "type": "string"
+                    },
+                    "odometer": {
+                      "type": "number"
+                    },
+                    "amount": {
+                      "type": "number"
+                    },
+                    "cost": {
+                      "type": "number"
+                    },
+                    "full": {
+                      "type": "boolean"
+                    },
+                    "missed": {
+                      "type": "boolean",
+                      "description": "Fill-ups before this one were not written down"
+                    },
+                    "economy": {
+                      "type": "number",
+                      "description": "Distance for each unit of fuel since the full tank before"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "day",
+                    "odometer",
+                    "amount",
+                    "full",
+                    "missed",
+                    "text"
+                  ]
+                },
+                "description": "Newest first"
+              },
+              "works": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "what": {
+                      "type": "string"
+                    },
+                    "day": {
+                      "type": "string"
+                    },
+                    "odometer": {
+                      "type": "number"
+                    },
+                    "cost": {
+                      "type": "number"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "what",
+                    "day",
+                    "text"
+                  ]
+                },
+                "description": "Newest first"
+              },
+              "papers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "what": {
+                      "type": "string"
+                    },
+                    "until": {
+                      "type": "string",
+                      "description": "The last day"
+                    },
+                    "atOdometer": {
+                      "type": "number"
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "“over” when the day or the number has passed, “soon” within 30 days or 1,000 km or miles",
+                      "enum": [
+                        "over",
+                        "soon",
+                        "later"
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "what",
+                    "state",
+                    "text"
+                  ]
+                },
+                "description": "Next first"
+              }
+            },
+            "required": [
+              "today",
+              "vehicle",
+              "summary",
+              "fills",
+              "works",
+              "papers"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "vehicles.vehicle.v1",
+          "title": "Add or change a vehicle",
+          "description": "Adds a car, scooter or bike, or changes one when an id is given. Numbers already written down are never converted to another unit.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Only to change a vehicle: its id"
+              },
+              "name": {
+                "type": "string",
+                "description": "Like Swift or Activa. Needed for a new one",
+                "maxLength": 80
+              },
+              "kind": {
+                "type": "string",
+                "description": "car when left out",
+                "enum": [
+                  "car",
+                  "scooter",
+                  "bike"
+                ]
+              },
+              "distance": {
+                "type": "string",
+                "description": "km when left out",
+                "enum": [
+                  "km",
+                  "mi"
+                ]
+              },
+              "fuel": {
+                "type": "string",
+                "description": "l (litres) when left out; kwh for electric",
+                "enum": [
+                  "l",
+                  "gal",
+                  "kg",
+                  "kwh"
+                ]
+              },
+              "currency": {
+                "type": "string",
+                "description": "Three letters, like INR"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "vehicle": {
+                "type": "string",
+                "description": "The vehicle's id"
+              },
+              "text": {
+                "type": "string",
+                "description": "What is written down now, in words"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of this app's own actions and its input",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "vehicle",
+              "text",
+              "undo"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Keeps the vehicle “{name}”"
+          }
+        },
+        {
+          "id": "vehicles.delete.v1",
+          "title": "Delete a vehicle or an entry",
+          "description": "Deletes a fill-up, work done, a paper, or a whole vehicle with all of them, by its id. It can be brought back for 30 days with the “undo” of the answer.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The id from another answer"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "vehicle": {
+                "type": "string",
+                "description": "The vehicle's id"
+              },
+              "text": {
+                "type": "string",
+                "description": "What is written down now, in words"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of this app's own actions and its input",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "vehicle",
+              "text",
+              "undo"
+            ]
+          },
+          "sideEffect": "destructive",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Deletes it; it can be brought back for 30 days"
+          }
+        },
+        {
+          "id": "vehicles.restore.v1",
+          "title": "Take back a change",
+          "description": "Brings back what was deleted, or how something was before a change. Use the input that the “undo” of an earlier answer gives.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "From the “undo” of an answer"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Takes the change back"
+          }
+        },
+        {
+          "id": "vehicles.widget.next.v1",
+          "title": "Runs out next widget",
+          "description": "What the “Runs out next” widget shows.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        }
+      ],
+      "launcher": {
+        "commands": [
+          {
+            "id": "fill",
+            "title": "Write down a fill-up",
+            "subtitle": "What the odometer shows, how much went in and what it cost",
+            "icon": "plus",
+            "keywords": [
+              "fuel",
+              "petrol",
+              "diesel",
+              "gas",
+              "charge",
+              "refuel",
+              "mileage",
+              "car",
+              "scooter",
+              "bike"
+            ],
+            "mode": "run",
+            "action": "vehicles.fill.v1",
+            "arguments": [
+              {
+                "name": "odometer",
+                "title": "Odometer",
+                "required": true
+              },
+              {
+                "name": "amount",
+                "title": "How much",
+                "required": true
+              },
+              {
+                "name": "cost",
+                "title": "Cost"
+              }
+            ]
+          }
+        ]
+      },
+      "widgets": [
+        {
+          "id": "next",
+          "title": "Runs out next",
+          "description": "Insurance, pollution check, road tax and service, next first",
+          "action": "vehicles.widget.next.v1",
+          "sizes": [
+            "s",
+            "m",
+            "l"
+          ],
+          "defaultSize": "m",
+          "refreshSec": 3600,
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "detail": {
+            "view": "main"
+          },
+          "privacy": "private",
+          "preview": {
+            "kind": "list",
+            "title": "Runs out next",
+            "subtitle": "coming up",
+            "glance": {
+              "icon": "cal",
+              "text": "1 due or soon"
+            },
+            "items": [
+              {
+                "title": "Pollution check",
+                "subtitle": "12 days left · 5 Jan",
+                "icon": "warn"
+              },
+              {
+                "title": "Insurance",
+                "subtitle": "84 days left · 18 Mar",
+                "icon": "cal"
+              },
+              {
+                "title": "Next service",
+                "subtitle": "2,140 km left · at 30,000 km",
+                "icon": "cal"
+              }
+            ]
+          }
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "storage.kv",
+          "reason": "Keep what you write down about your vehicles on this device"
+        }
+      ],
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
     "packageId": "dev.mini.voice",
     "version": "2.21.0",
     "sha256": "ce5b95befcd7e1226f8df6644ed28fd1773941bb1feb5c3facc3cc4841adfa11",
@@ -110334,8 +113671,8 @@
   {
     "packageId": "dev.mini.watchread",
     "version": "0.1.0",
-    "sha256": "f6b7b43ff1b5b08ed1a596a373932a1aa9141262faf3e81ff43c2e7589be699a",
-    "size": 292622,
+    "sha256": "988624c5da1ea94baf938872d1d278fcb8e16fcac56f50b9ee0cc4b44e29553d",
+    "size": 294614,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.watchread",
@@ -112415,8 +115752,8 @@
   {
     "packageId": "dev.mini.workouts",
     "version": "0.1.0",
-    "sha256": "066007c026f79da54daa75a7873da92b5d4cc9bd6858ec55fcba3482b5f4d643",
-    "size": 303932,
+    "sha256": "37b52919e73403b5367925b329050fc9e4935dfb838d6992fbb5e5bd32541688",
+    "size": 305925,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.workouts",
