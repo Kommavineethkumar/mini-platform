@@ -167,6 +167,19 @@ describe("asking", () => {
     expect(stored()[0]).toMatchObject({ left: 1 });
     expect(text(pane())).toContain("1 other changed part not shared");
   });
+  it("keeps that part out of the next version too", async () => {
+    await mount(); await open("plan.txt"); await change(5, "line five"); await change(25, "api_key = abcdef1234567"); await ask();
+    await press(tick("Line 25"));
+    await pressOn("Share", dialog() ?? undefined); await until(() => expect(pane()).not.toBeNull());
+    await pressOn("Back", pane() ?? undefined); await pressOn("Edit", root); await settle(20); await change(15, "line fifteen");
+    await comments(); await press(items()[0]); await pressOn("Share version 2…", pane() ?? undefined);
+    await until(() => expect(tick("Line 15")).toBeTruthy());
+    expect([tick("Line 5")?.checked, tick("Line 15")?.checked, tick("Line 25")?.checked]).toEqual([true, true, false]);
+    expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
+    await pressOn("Share", dialog() ?? undefined);
+    await until(() => expect(stored()[0]).toMatchObject({ n: 2, left: 1 }));
+    expect(JSON.stringify(looks().sent)).not.toContain("abcdef");
+  });
   it("keeps a part out when the file is read again, and never adds one that nobody has seen", async () => {
     checkpoints(PLAN); disk["plan.txt"] = PLAN.replace("line 5\n", "line five\n").replace("line 25\n", "not for others\n");
     await mount(); await open("plan.txt"); await ask();

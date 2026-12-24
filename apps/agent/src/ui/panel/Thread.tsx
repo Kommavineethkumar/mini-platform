@@ -10,6 +10,7 @@ import { withoutBlock } from "../../core/compare";
 import type { Conversation, Run, Step } from "../../core/types";
 import { runFailureWords } from "../runFailure";
 import { AfterChanges } from "../afterChanges";
+import { AppsUsed } from "../AppsUsed";
 import { PageAfter } from "../pageafter/PageAfter";
 import { UseAnswer } from "../answerBack";
 import { AgentFaceStack } from "../agents/AgentFace";
@@ -607,6 +608,7 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
       </div>
       {current.runIds.map((id) => <PageAfter key={id} run={id} />)}
       <AfterChanges c={c} s={s} runIds={current.runIds} />
+      {run && runEnded(run) && current.runIds.includes(run.id) && <div class="run-foot"><AppsUsed c={c} run={run} /></div>}
       <UseAnswer c={c} s={s} runIds={current.runIds} />
       {!inTurn && handoff}
       {run && <AllowedLine c={c} run={run} request={waiting?.request ?? child?.step.request ?? leftOpen} />}
