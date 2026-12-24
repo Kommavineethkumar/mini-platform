@@ -16,6 +16,8 @@ import type { TeamBotOffer } from "../core/team-bot-offer";
 import { withSkill } from "../core/paletteSkills";
 import { SKILL_INPUT_CHARS } from "../core/skillSteps";
 import { bringable } from "../core/chatBring";
+import { pickedRefId } from "../core/picked";
+import { REF_ICON } from "../core/sources";
 import { dayLabel } from "../core/stream/days";
 import { pastMessages, recallStep, type Recalled } from "./pastMessages";
 import { BUILTIN_TEMPLATES, UI_SLASH_COMMANDS, mentionAt, savedWords, type AtMention, type MentionKind } from "../core/templates";
@@ -24,8 +26,9 @@ import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, typ
 import { slashPrompts, type TeamPrompt } from "../core/team/prompts";
 import { readSettings } from "../core/settings";
 import { modelKey } from "../platform/common";
+import { type AppPick, attachPick, canPick, isAppMention, MAX_SHARED, sharePicks, suggestPicks, useAppMentions } from "./appMentions";
 import { notesAction, suggestNotes, useNoteMentions, type NotePick } from "./noteMentions";
-import { TodoList, attIcon, kTokens, openModelSettings, openView, toast, toastError } from "./common";
+import { TodoList, chipIcon, kTokens, openModelSettings, openView, toast, toastError } from "./common";
 import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, PAGE_SUMMARY_PROMPT, SLASH_FILTERS, VIDEO_SUMMARY_PROMPT, attachedLine, fileSearchQuery, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, suggestPages, type FileMatch, type OpenTab, type PagePick, type SlashFilter } from "./composerAdd";
 import { TOKEN_NOTE } from "./contextSummary";
 import { besideRows, type BesideRow } from "./besideChips";
@@ -683,11 +686,18 @@ function SkillPreview({ c, o, draft, onCancel }: { c: Controller; o: SkillOfferU
 /** The room the lists that open upward from the box may use: as much as there is above the box, between a floor and `max`. */
 const LIST_MARGIN = 14;
 const LIST_FLOOR = 120;
+/** Where what scrolls around the box begins: above it (the chat's own bar) nothing of a list shows. */
+function clippedAt(box: HTMLElement | null | undefined): number {
+  for (let el = box?.parentElement; el && el !== document.body; el = el.parentElement) {
+    if (!/^(visible)?$/.test(getComputedStyle(el).overflowY)) return Math.max(0, el.getBoundingClientRect().top);
+  }
+  return 0;
+}
 function useRoomAbove(ref: { current: HTMLElement | null }, max: number): number {
   const [room, setRoom] = useState(max);
   const measure = () => {
-    const top = ref.current?.parentElement?.getBoundingClientRect().top;
-    if (top === undefined || !Number.isFinite(top)) return;
+    const box = ref.current?.parentElement, top = (box?.getBoundingClientRect().top ?? Number.NaN) - clippedAt(box);
+    if (!Number.isFinite(top)) return;
     setRoom(Math.max(LIST_FLOOR, Math.min(max, Math.floor(top - LIST_MARGIN))));
   };
   // Measured after every render (the box grows as the person types, which moves its top), and again when the window resizes.
@@ -763,7 +773,9 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
 // ---------------------------------------------------------------- @ mentions
 
 /** A row of the "@" list. A tab group's row is a `tab` row that carries the group's not-yet-attached tabs in `tabs`. */
-export interface MentionItem { kind: MentionKind; id: string; label: string; sub?: string; icon: string; tabs?: OpenTab[]; /** A visited or bookmarked page: what a pick attaches. */ page?: PagePick; /** `@cart.ts:12`: the line that goes along with the file. */ line?: number }
+export interface MentionItem { kind: MentionKind; id: string; label: string; sub?: string; icon: string; tabs?: OpenTab[]; /** A visited or bookmarked page: what a pick attaches. */ page?: PagePick; /** `@cart.ts:12`: the line that goes along with the file. */ line?: number; /** A task, an event or an app: what a pick reads into its chip. */ pick?: AppPick }
+
+const rowOf = (it: MentionItem): string => `${it.kind}:${it.id}`;
 
 /** The person's tab groups with at least two open tabs not attached yet, named, in the order the Browser lists them. */
 function tabGroupItems(tabs: readonly OpenTab[], attached: ReadonlySet<string | undefined>, q: string): MentionItem[] {
@@ -789,9 +801,11 @@ function tabGroupItems(tabs: readonly OpenTab[], attached: ReadonlySet<string | 
  * from two typed letters or `@history:`) comes between the tabs and the chats, two of the rows left over, or all of them for
  * `@history:`. A note (`notes`, from two typed letters of its title or `@note:`) sits with them, two of the rows left over, or
  * all of them for `@note:`; the list never holds more than eight rows. Workspace files (`files`, found by their name) follow the bots
- * and skills, at most three; they come first, up to six, when what is typed can only be a file (`@cart.ts`, `@file:cart`).
+ * and skills, at most three; they come first, up to six, when what is typed can only be a file (`@cart.ts`, `@file:cart`). Board
+ * tasks, Schedule events and Builder's apps (`apps`, from two typed letters or `@task:`, `@event:`, `@app:`) follow the notes, at
+ * most three together, and leave half of the rows left over to pages and chats when there are any.
  */
-export function mentionItems(s: UiState, text: string, m: AtMention, sources: AttachSource[] = [], tabs: OpenTab[] = [], pages: readonly PagePick[] = [], notes: readonly NotePick[] = [], files: readonly FileHit[] = []): MentionItem[] {
+export function mentionItems(s: UiState, text: string, m: AtMention, sources: AttachSource[] = [], tabs: OpenTab[] = [], pages: readonly PagePick[] = [], notes: readonly NotePick[] = [], files: readonly FileHit[] = [], apps: readonly AppPick[] = []): MentionItem[] {
   const explicit = text.slice(m.start + 1).toLowerCase().startsWith(`${m.kind}:`);
   const q = m.query.toLowerCase();
   const out: MentionItem[] = [];
@@ -809,7 +823,7 @@ export function mentionItems(s: UiState, text: string, m: AtMention, sources: At
   }
   const { path, line } = placeQuery(m.query), onlyFile = m.kind === "file" || (!explicit && line !== undefined && pathLike(path));
   const canFile = sources.some((x) => x.needsPath), at = line ? { line } : {};
-  const named: MentionItem[] = canFile && want("file") ? files.slice(0, onlyFile ? 6 : 3).map((f) => ({ kind: "file", id: f.path, label: `${f.name}${line ? `:${line}` : ""}`, sub: f.sub, icon: "file", ...at })) : [];
+  const named: MentionItem[] = canFile && want("file") ? files.slice(0, onlyFile ? 6 : 3).map((f) => ({ kind: "file", id: f.path, label: `${f.name}${line ? `:${line}` : ""}`, sub: `File · ${f.sub}`, icon: "file", ...at })) : [];
   if (onlyFile && path && canFile && !named.length) out.push({ kind: "file", id: path, label: m.query, sub: "Attach this file", icon: "file", ...at });
   const attached = new Set((s.attachments ?? []).filter((a) => a.kind === "page" && a.refId).map((a) => a.refId));
   const open: MentionItem[] = want("tab")
@@ -834,16 +848,21 @@ export function mentionItems(s: UiState, text: string, m: AtMention, sources: At
   const noted: MentionItem[] = want("note") && (explicit || q.length >= 2) ? suggestNotes(notes, q, held, explicit).map((n) => ({ kind: "note", id: n.id, label: n.title, sub: "Note", icon: "note" })) : [];
   const free = Math.max(0, 8 - others.length - shown.length);
   const picked = noted.slice(0, explicit ? free : Math.min(2, free));
-  const left = free - picked.length;
+  const before = free - picked.length, usual = explicit ? 0 : Math.min(2, visited.length) + Math.min(3, chats.length);
+  const offered = suggestPicks(apps.filter((p) => want(p.from.kind)), q, held, explicit), share = Math.min(MAX_SHARED, Math.max(before - usual, Math.ceil(before / 2)));
+  const inApps = (explicit ? offered.slice(0, before) : q.length >= 2 ? sharePicks(offered, share) : [])
+    .map((p): MentionItem => ({ kind: p.from.kind, id: pickedRefId(p.from), label: p.title, sub: p.sub, icon: REF_ICON[p.from.kind], pick: p }));
+  const left = before - inApps.length;
   const places = visited.slice(0, explicit ? left : Math.min(2, left));
   const room = explicit ? left - places.length : Math.min(3, left - places.length);
-  return [...others, ...shown, ...picked, ...places, ...chats.slice(0, Math.max(0, room))];
+  return [...others, ...shown, ...picked, ...inApps, ...places, ...chats.slice(0, Math.max(0, room))];
 }
 
 /** What the "@" list says when it has nothing to offer: pages the person has not visited yet, or words nothing matches. */
 export function noMentionsNote(at: AtMention): string {
   const q = at.query.trim();
   if (at.kind === "history") return q ? `No visited or bookmarked pages match \u201C${q}\u201D.` : "No visited or bookmarked pages yet. Pages you visit in Browser show up here.";
+  if (at.kind === "file") return "Type two letters of a file's name.";
   if (at.kind === "note") return q ? `No notes match \u201C${q}\u201D.` : "No notes with a title here yet.";
   return `Nothing matches \u201C${q}\u201D.`;
 }
@@ -851,6 +870,7 @@ export function noMentionsNote(at: AtMention): string {
 export function MentionMenu({ s, items, active, onPick, empty }: { s: UiState; items: MentionItem[]; active: number; onPick: (it: MentionItem) => void; empty?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const room = useRoomAbove(ref, 300);
+  useEffect(() => { ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }); }, [active, items.length]);
   // A list with nothing to pick says why as a plain note: a listbox may only hold options.
   const note = !items.length && !!empty;
   return (
@@ -975,6 +995,9 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
                   <>
                     {row("agent", "Mention a bot or skill", "Type @ to hand the message to a bot, or attach a skill or memory", () => { close(); onInsert("@"); })}
                     {!!notesAction(s.actions ?? [], "search") && row("note", "A note…", "Find one of your notes by its title", () => { close(); onInsert("@note:"); })}
+                    {canPick(c, "task") && row("kanban", "A task…", "Find one on your board by its title", () => { close(); onInsert("@task:"); })}
+                    {canPick(c, "event") && row("cal", "An event…", "Find one of the next 30 days by its title", () => { close(); onInsert("@event:"); })}
+                    {canPick(c, "app") && row("box", "An app in Builder…", "Find one you are making by its name", () => { close(); onInsert("@app:"); })}
                     {row("layers", "Commands and templates", "Type / for commands, prompt templates and skills", () => { close(); onInsert("/"); })}
                   </>
                 )}
@@ -1004,7 +1027,7 @@ function AttachmentChips({ c, s }: { c: Controller; s: UiState }) {
         return src ? (
           <Chip key={keyOf(a)} class="img-chip" lead={<img src={src} alt={a.label} />} title={`${a.label} · image, sent with your next message`} onRemove={() => c.detach(i)}>{shortName(a.label, 32)}</Chip>
         ) : (
-          <Chip key={keyOf(a)} icon={attIcon(a.kind)} title={`${name} · ${a.text.length.toLocaleString()} characters, sent with your next message`} onRemove={() => c.detach(i)}>{name}</Chip>
+          <Chip key={keyOf(a)} icon={chipIcon(a)} title={`${name} · ${a.text.length.toLocaleString()} characters, sent with your next message`} onRemove={() => c.detach(i)}>{name}</Chip>
         );
       })}
     </>
@@ -1301,6 +1324,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   textNow.current = text;
   const [caret, setCaret] = useState(0);
   const [sel, setSel] = useState(0);
+  const [selRow, setSelRow] = useState<string>();
   const [slashFilter, setSlashFilter] = useState<SlashFilter>("all");
   const [mentionOff, setMentionOff] = useState(-1);
   /** The person's open tabs the "@" list offers, asked for once each time the list opens. */
@@ -1754,6 +1778,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   }, [wantPages, queryTerm, visited, c, convId]);
   const found = useNoteMentions(c, mentionOpen >= 0 && (at?.kind === "note" || !text.slice(mentionOpen + 1).startsWith(`${at?.kind}:`)) ? `${convId ?? ""}:${mentionOpen}` : undefined, queryTerm, at?.kind === "note");
   const inWork = useFileMentions(c, mentionOpen >= 0 && sources.some((x) => x.needsPath) && (at?.kind === "file" || !text.slice(mentionOpen + 1).startsWith(`${at?.kind}:`)) ? `${convId ?? ""}:${mentionOpen}` : undefined, at);
+  const appKind = isAppMention(at?.kind) ? at.kind : undefined;
+  const inApps = useAppMentions(c, mentionOpen >= 0 && (appKind || !text.slice(mentionOpen + 1).startsWith(`${at?.kind}:`)) ? `${convId ?? ""}:${mentionOpen}` : undefined, queryTerm, appKind);
   const tabReading = tabRead && s.attaching === "page";
   useEffect(() => {
     setTabSlow(false);
@@ -1761,15 +1787,17 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     const t = setTimeout(() => setTabSlow(true), 3000);
     return () => clearTimeout(t);
   }, [tabReading]);
-  const mentions = at && at.start !== mentionOff ? mentionItems(s, text, at, sources, openTabs, pages, found.notes, inWork.files) : [];
+  const mentions = at && at.start !== mentionOff ? mentionItems(s, text, at, sources, openTabs, pages, found.notes, inWork.files, inApps.picks) : [];
   // An empty list is explained once the visited-page answer is in, so "still looking" is never shown as "nothing".
-  const mentionNote = at && at.start === mentionOpen && !mentions.length && found.is !== "waiting" && !inWork.waiting && (at.kind === "note" || (wantPages && pagesFor === queryTerm && (at.kind === "history" || at.kind === "bot"))) ? (at.kind === "note" && found.is !== "in" ? "Notes could not be searched right now." : noMentionsNote(at)) : undefined;
+  const mentionNote = at && at.start === mentionOpen && !mentions.length && found.is !== "waiting" && !inWork.waiting && !inApps.waiting && (at.kind === "note" || appKind || (at.kind === "file" && !queryTerm && sources.some((x) => x.needsPath)) || (wantPages && pagesFor === queryTerm && (at.kind === "history" || at.kind === "bot"))) ? (appKind ? inApps.note : at.kind === "note" && found.is !== "in" ? "Notes could not be searched right now." : noMentionsNote(at)) : undefined;
   const menuLen = slashOpen ? slash.length + (lastRun ? 1 : 0) : mentions.length;
   const unknown = slashOpen ? undefined : unknownSlash(text, s.skills ?? [], s.templates ?? []);
   // A lone skill name is still an ordinary message; this only offers the `/name` form on a button.
   const plainSkill = !running && !foreign && !draftLocked && !noModels && !s.failedSend && !s.recoveredDraftModel ? skillByPlainName(text, s.skills ?? [], s.templates ?? []) : undefined;
-  const active = Math.min(sel, Math.max(0, menuLen - 1));
-  useEffect(() => setSel(0), [text, slashFilter]);
+  // Rows come in as each app answers: the one the person moved to stays the chosen one, wherever it then is.
+  const movedTo = slashOpen || !selRow ? -1 : mentions.findIndex((it) => rowOf(it) === selRow);
+  const active = movedTo >= 0 ? movedTo : Math.min(sel, Math.max(0, menuLen - 1));
+  useEffect(() => { setSel(0); setSelRow(undefined); }, [text, slashFilter]);
   useEffect(() => { if (!text.startsWith("/")) setSlashFilter("all"); }, [text]);
   const pickMention = (it: MentionItem) => {
     if (!at || !draftWritable()) return;
@@ -1810,6 +1838,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     // A visited or bookmarked page joins as a link: its title and address, with nothing read from the page.
     else if (it.kind === "history") { if (it.page) c.attachLink(it.page); }
     else if (it.kind === "note") void c.attachNote(it.id, it.label);
+    else if (it.pick) void attachPick(c, it.pick);
     // A skill is invoked by its name at the start of the message.
     else if (it.kind === "skill") next = `/${it.id} ${next.replace(/^\/\S+\s*/, "")}`;
     next = it.kind === "skill" ? next.replace(/\s+$/, " ") : next;
@@ -2228,7 +2257,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
                 e.preventDefault();
               } else if (menuLen > 1 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
                 e.preventDefault();
-                setSel((active + (e.key === "ArrowDown" ? 1 : -1) + menuLen) % menuLen);
+                const next = (active + (e.key === "ArrowDown" ? 1 : -1) + menuLen) % menuLen, it = slashOpen ? undefined : mentions[next];
+                setSel(next);
+                setSelRow(it && rowOf(it));
               } else if (askOpen && e.key === "Escape") {
                 // Back in the box with the choice still up: Escape takes the choice down and leaves the words.
                 e.preventDefault();

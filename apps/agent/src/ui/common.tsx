@@ -3,7 +3,8 @@
 import { Icon, Pill } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ChangeSet } from "../core/change-set";
-import type { Conversation, Step, TodoItem, TodoStatus } from "../core/types";
+import { REF_ICON } from "../core/sources";
+import type { ContextAttachment, Conversation, Step, TodoItem, TodoStatus } from "../core/types";
 import { newlyDone } from "./motion";
 import type { Controller, UiState } from "./controller";
 import { tookWords } from "./agents/family";
@@ -231,6 +232,8 @@ export function kTokens(n: number): string {
 }
 
 export const attIcon = (kind: string) => (kind === "page" ? "doc" : kind === "terminal" ? "term" : kind === "skill" ? "wand" : kind === "image" ? "eye" : "file");
+/** The same for a chip: a picked task, event or app shows as its own app does. */
+export const chipIcon = (a: Pick<ContextAttachment, "from"> & { kind: string }): string => (a.from?.kind === "task" || a.from?.kind === "event" || a.from?.kind === "app" ? REF_ICON[a.from.kind] : attIcon(a.kind));
 
 // ---------------------------------------------------------------- the checklist
 

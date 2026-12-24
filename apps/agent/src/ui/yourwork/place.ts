@@ -1,5 +1,6 @@
 // A file with a place in it, as one chip: the file in front in the Editor with the line or the selection, or `@cart.ts:12`. The text
 // is what is on disk now; edits in the Editor that are not saved are said, not guessed at.
+import { parseSource } from "@mini/sdk";
 import type { ContextAttachment } from "../../core/types";
 import type { Controller } from "../controller";
 import { fileNameOf } from "../composerAdd";
@@ -59,6 +60,7 @@ export async function readPlace(c: Pick<Controller, "mini" | "state">, p: Place)
   if (res?.status !== "ok") throw no("it is not there any more, or it is not a text file.");
   const out = res.output as { content?: unknown; text?: unknown } | null, body = typeof out?.content === "string" ? out.content : out?.text;
   if (typeof body !== "string") throw no("it is not a text file.");
-  return { kind: "file", refId: p.from === "editor" ? FRONT_CHIP : `place:${p.path}:${p.line}`, label: `${name}, ${linesWords(p.line, p.to ?? p.line)}`, text: placeText(p, body) };
+  const source = parseSource({ kind: "file", path: p.path, line: p.line });
+  return { kind: "file", refId: p.from === "editor" ? FRONT_CHIP : `place:${p.path}:${p.line}`, label: `${name}, ${linesWords(p.line, p.to ?? p.line)}`, text: placeText(p, body), ...(source ? { from: source } : {}) };
 }
 export const FRONT_CHIP = "work:front";

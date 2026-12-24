@@ -28,7 +28,7 @@ const taskGraphs = () => import("../core/task-graph");
 // UI-side state for the Agent app: conversations, runs, the session (with its follow-up queue), composer options.
 // The state's types live in uiState.ts; the bot actions (Bot Studio, responsibilities, Save as recipe) in
 // controllerBots.ts; images, rewinding a turn and bot schedules have pure helpers of their own.
-import { indexedSearchKeys, isMiniError, type BesideView, type InitInfo, type Mini, type SourceRef } from "@mini/sdk";
+import { indexedSearchKeys, isMiniError, parseSource, type BesideView, type InitInfo, type Mini, type SourceRef } from "@mini/sdk";
 import { besideChipId, besideRows, noteChip } from "./besideChips";
 import { findNotes, noteChipId } from "./noteMentions";
 import { clearSelection, readSelection, writeSelection } from "./restore";
@@ -1947,7 +1947,9 @@ export class Controller {
           ? fileNameOf(path) || path
           : src.label;
       const a: ContextAttachment = { kind: src.kind, label, text: text.slice(0, ATTACH_MAX_CHARS) };
-      const from = src.kind === "page" ? await this.listedPageFrom(res.output) : undefined;
+      // A file opens again in the Editor, by the name the app that read it gave.
+      const from = src.kind === "page" ? await this.listedPageFrom(res.output)
+        : src.kind === "file" && path ? parseSource({ kind: "file", path: typeof out === "object" && typeof out?.path === "string" ? out.path : path }) ?? undefined : undefined;
       if (!read.current()) return;
       if (from) a.from = from;
       if (text.length > ATTACH_MAX_CHARS) this.cutAttachments.set(a, text.length);
