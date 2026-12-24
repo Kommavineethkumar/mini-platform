@@ -109,6 +109,7 @@ function swapped(e: Entry, s: Shows, t: ScreenTable): string | null {
   const parts = entriesOf(e.value, 0)?.entries;
   if (!parts) return null;
   const timed = t.fields.find((f) => f.id === s.date)?.type === "datetime";
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the app's own script, whose template runs there
   const now: Record<string, string> = s.kind === "board" ? { by: JSON.stringify(s.by) } : { date: JSON.stringify(s.date), day: `(date) => ({ ${s.date}: ${timed ? "`${date}T09:00`" : "date"} })` };
   // How long one lasts was measured from the other date.
   return `{\n${parts.filter((p) => !(s.kind === "month" && p.key === "end")).map((p) => `    ${ended(now[p.key] ? `${p.key}: ${now[p.key]}` : p.text)},\n`).join("")}  }`;

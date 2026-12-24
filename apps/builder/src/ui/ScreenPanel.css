@@ -23,7 +23,7 @@
 .bd-screens-kind > .bd-screens-pic { width: 100%; margin-bottom: var(--sp-15); }
 .bd-screens-kind:hover:not([data-off]) { background: var(--hover); }
 .bd-screens-kind:has(:checked) { background: var(--sel); font-weight: var(--fw-medium); }
-.bd-screens-kind:has(:checked) > .bd-screens-pic { box-shadow: inset 0 0 0 2px var(--accent); }
+.bd-screens-kind:has(:checked) > .bd-screens-pic { outline: 2px solid var(--accent); outline-offset: -2px; }
 .bd-screens-kind:has(:focus-visible) { outline: 2px solid var(--focus-ring); }
 .bd-screens-kind[data-off] { cursor: default; }
 .bd-screens-kind[data-off] > .bd-screens-pic { opacity: .45; }

@@ -1,3 +1,4 @@
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: pieces of an app's own script, and words that look like them
 // Screens by hand (core/screensRead.ts, core/screensEdit.ts): what a page has, one added, changed, moved, renamed and taken away, and
 // the pages and words that are refused.
 import { describe, expect, it } from "vitest";
