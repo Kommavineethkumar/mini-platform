@@ -7,7 +7,7 @@ import { alphabets, entropy, filterItems, noMatchTitle, siteUrl, typedSite, gene
 import { WAIT_HINT_MS, refusalMessage, refusalOf } from "./approval";
 import { SORTS, changedAgo, changedAt, isOldLogin, sortItems, type Sort } from "./age";
 import { changeFromParams, changedSince, isKept, keptFor, saveTarget, savedId, type ChangeParams } from "./changeCore";
-import { Change, type ChangeHost } from "./changeFlow";
+import { AWAY_MS, Change, type ChangeHost } from "./changeFlow";
 import { ChangePassword, KeptNote, generatedStore as newGeneratedStore, type GeneratedStore } from "./ChangePassword";
 import { CheckPassphrase } from "./CheckPassphrase";
 import { clearCopied, copyText } from "./clipboard";
@@ -364,6 +364,8 @@ export function App() {
   // The login whose password is being changed, in place of its details (ChangePassword.tsx).
   const [changing, paintChanging] = useState<Change | null>(null);
   const changeNow = useRef<Change | null>(null);
+  /** The item that was open when Vault was hidden: its id and when, nothing of what it holds. It opens again on return. */
+  const openAway = useRef<{ id: string; at: number }>();
   /** The change that was open when Vault was hidden (changeFlow.ts). In memory only; it opens again on return. */
   const changeAway = useRef<Change | null>(null);
   const setChanging = (change: Change | null) => { changeNow.current = change; paintChanging(change); };
@@ -437,9 +439,15 @@ export function App() {
       const change = changeNow.current;
       setChanging(null);
       if (change?.away()) changeAway.current = change;
+      openAway.current = selectedDetail.current ? { id: selectedDetail.current.id, at: Date.now() } : undefined;
       request.current++; setDetail(null); setSaid(""); setVault({ status: "connecting", items: [] }); setHideSignal(n => n + 1);
     };
-    const back = () => { onScreen.current = true; void refresh(); };
+    const back = () => {
+      onScreen.current = true;
+      const was = openAway.current;
+      openAway.current = undefined;
+      void refresh(was && Date.now() - was.at < AWAY_MS ? was.id : undefined);
+    };
     const syncVisibility = () => {
       const next = bridgeVisible && docVisible;
       if (next === wasVisible) return;
@@ -1002,7 +1010,7 @@ export function App() {
             </p>}
             {ownedByMini(detail) ? <p class="changed-note">Mini made this to stay signed in to an organisation, and looks after it. There is nothing to change or delete here.</p> : <div class="detail-actions">
               {detail.kind === "login" && <Button size="sm" icon="key" class="change-open" onClick={() => startChange(detail, false)}>Change password</Button>}
-              <Button size="sm" kind="ghost" icon="edit" title="Opens Settings, Vault, where items are shown and edited" onClick={openVaultSettings}>{detail.kind === "note" ? "Read or edit in Settings" : "Edit in Settings"}</Button>
+              <Button size="sm" kind="ghost" icon="edit" title="Opens Settings, Vault, where items are shown and edited" onClick={openVaultSettings}>{detail.kind === "note" ? "Read or edit in Settings" : "Show or edit in Settings"}</Button>
             </div>}
             </>}
             {detail.kind === "login" && detail.hasTotp && <TotpCard key={detail.id} itemId={detail.id} waitingOn={waitingOn} onCopy={copyAndReport} onMessage={setMessage} />}
