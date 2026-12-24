@@ -4,7 +4,7 @@ import type { CollabScope } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { HabitView } from "./core";
 import { dateText, mondayOf, parseDate } from "./days";
-import { type Away, awayId, type Cheer, cheerId, cleanPerson, countFor, type End, endId, entryProblem, type Goal, goalId, type Group, groups, isAwayOn, linked, LINKS, type Link, type Member, type Op, type Person, newsOf, ROOM, type SharedHabit, type Sum, unlinked, wanted, type Words, wordsId } from "./together";
+import { type Away, awayId, type Cheer, cheerId, cleanPerson, countFor, type End, endId, entryProblem, type Goal, goalId, type Group, groups, isAwayOn, linked, LINKS, type Link, type Member, type Op, type Person, newsOf, ROOM, type Row, type SharedHabit, type Sum, unlinked, wanted, type Words, wordsId } from "./together";
 import { type In, inId, type Meet, meetId, type Suggested } from "./meet";
 import { newTag, useKept, useTeam, useTeamRoom } from "./teamRoom";
 import { mini } from "@mini/sdk";
@@ -13,7 +13,7 @@ import type { Actions } from "./worker";
 
 const actions = mini.typed<Actions>();
 
-type Value = SharedHabit | Member | Cheer | Goal | End | Words | Away | Suggested | In;
+type Value = SharedHabit | Member | Cheer | Goal | End | Words | Away | Suggested | In | Row;
 /** A write that was refused is tried again when the room is next live, or the page next shown; never in a circle. */
 const nothing = "[]";
 

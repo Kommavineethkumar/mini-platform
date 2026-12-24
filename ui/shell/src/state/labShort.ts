@@ -44,6 +44,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   player: "Pause, move and mute what plays in another tab, from the top bar of any app.",
   comparepages: "See what several open pages say side by side, like price or weight.",
   pagelinks: "See which of your notes, tasks and events link to the page you are on.",
+  sametab: "A link in another app shows the tab you already have on that page, not one more.",
   cookienotices: "Presses a site's own \"Reject all\" for you, and never says yes.",
   darkpages: "While Mini is dark, websites with no dark look are shown dark too.",
   filldetails: "Fill in a form with your name, address, phone and email in one press.",
@@ -82,6 +83,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   tidyup: "Arrange a loose selection into a neat grid.",
   boardfind: "Search the notes on a board and move between the matches.",
   listnotes: "Paste a list and each line becomes a sticky note.",
+  outandback: "Keep a board as a note, a table, a picture or slides, and bring both up to date later.",
   speakernotes: "Write notes for each slide and read them while you present.",
   boardthings: "Tasks, notes, events and files on a board, as they are now.",
   boardtime: "Plan time, team events and timelines on a board, and open one for a meeting.",
@@ -193,6 +195,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   closedtabs: "Lists tabs you closed today in the sidebar. A paired device can read the list too.",
   sitecards: "Rest on a website's tab to see what matters on its page. You choose what it shows.",
   projects: "Group pages, notes and chats into projects, and see one at a time in the sidebar.",
+  pagesacross: "Move tabs to another workspace, and find a page in your other ones.",
   tabcards: "Rest the pointer on a tab to see a small card about it.",
   winpicture: "Add a picture of your screen to a message from Mini's tray icon. Only on Windows.",
   tabletrooms: "Rooms work by touch on a tablet.",
@@ -357,6 +360,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   keepdates: "Circle a day in a PDF, and hear of it before it passes.",
   cutout: "Cut a chart or a picture out of a PDF page and keep it with its source.",
   fillsign: "Fill in a PDF form, sign it, and save a copy.",
+  coverpdf: "Cover names and numbers in a PDF, gone from the copy.",
   pagebeside: "Keep one page of a PDF in view while you read on.",
   copytable: "Copy a table from a PDF into a spreadsheet as real cells.",
   pdfchanges: "Compare two versions of a PDF and go to each change.",
@@ -394,6 +398,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   notecards: "Browse your notes as a wall of cards, grouped by day, tag or kind.",
   notecomments: "Comment on words in a shared note, or suggest other words to your team.",
   notereads: "Ask teammates to read a shared note, and see who has.",
+  todowho: "Type @ in a shared note's to-do to say who does it, and tell them.",
   // Files
   comparefiles: "See which of two files is newer and what differs between them.",
   foldernote: "Shows a folder's README beside its files, or offers to start one.",
@@ -414,6 +419,9 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   cleanpapers: "Makes one clean PDF from photos of papers, on this device.",
   lookphotos: "Look at a folder of photos in rows, and pick the good ones with one key each.",
   pdfpages: "Join PDFs, or take out, turn and move their pages, on this device.",
+  filestory: "See where a file came from and what still uses it, before you move or delete it.",
+  filestable: "Turns a folder of invoices, letters or orders into a table, and shows where each cell came from.",
+  smallpdf: "Make a small copy of a heavy PDF, under the size a form allows.",
   // Editor
   twofiles: "Keep one file open to read beside the one you are writing.",
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",
@@ -430,6 +438,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   findnames: "Press a name in code to go to where it is defined, or see everywhere it is used.",
   // Widgets
   widgetglance: "One key shows all your widgets over what you are doing, with their buttons working.",
+  // Home page
+  acrossday: "The home page shows today in all your workspaces, and says when two events clash.",
   keepwidget: "Keeps one widget, like a shopping list, in sight over the app you are in.",
   // Every app
   makeapp: "Turns a note, table, task, event, file or page into an app that remembers where it came from.",
@@ -448,12 +458,14 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   nextSteps: "What you said you would do, over all of your meetings, in one list to tick off.",
   during: "Says which point your meeting is at, and takes a line on what came of it.",
   afterwards: "Plans a follow-up with what was left, or sends what came of a meeting to another app.",
+  eventtasks: "Puts a meeting on a Board task, which then says when it is next.",
   earliertimes: "Shows what earlier dates of a repeating meeting decided and left to do, one press from today’s list.",
   getready: "Says who is coming, what to talk about and what last time left, shortly before a meeting.",
   // Tests
   testrows: "Run a set of tests once for each row of a table, and see what the failing rows share.",
   testcompare: "Send the same requests to two servers and read what differs in their answers.",
   testwatch: "Runs a set of tests every so often, and tells you only when it starts failing or works again.",
+  testagent: "Mini's Agent can run a set of your tests when you ask, and Mini checks with you before every run.",
   bring: "Keeps notes, files and pages on an event, for you alone, and opens them all with one press.",
   // Articles
   newsshort: "Reads your new posts as one line each, and tells a story once when several sites have it.",

@@ -29,6 +29,7 @@ import { crewOn } from "../core/crew";
 import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview, isAttachmentRejection } from "../core/resilience";
 import { Sources } from "./AnswerSources";
 import { RecipeOffers } from "./RecipeOffer";
+import { TestRuns } from "./TestRuns";
 import { CrewCard, leadRunOf } from "./CrewCard";
 import { AgentFace } from "./agents/AgentFace";
 import { AGENT_STATE_WORD, agentName, agentStateWord, failReason, fanoutChildId, fanoutLine, plainLine, roleName, withoutEngineIds } from "./agents/family";
@@ -1387,6 +1388,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
         ),
       )}
       <RecipeOffers run={run} c={c} />
+      <TestRuns run={run} c={c} />
       {!compact && run.plan && <RunPlan run={run} c={c} live={live} actions={planActions} />}
       {!compact && run.review && <ReviewCard review={run.review} busy={live} onApplyFix={onApplyFix && ((prompt) => onApplyFix(run, prompt))} />}
       {heldElse.map((r) => <ChildAskCard key={`${r.run.id}:${r.step.id}`} req={r} c={c} />)}

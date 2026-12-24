@@ -321,3 +321,41 @@ async fn an_agent_gets_none_of_it() {
     }
     assert!(seen.lock().unwrap().is_empty() && env.sends_asked.lock().unwrap().is_empty() && env.local_asked.lock().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn only_to_stops_a_request_and_a_redirect_to_another_server() {
+    let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = hits.clone();
+    let (other, _) = serve(move |_| {
+        counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        http("200 OK", &[], b"other")
+    });
+    let (port, _) = serve(move |req| match req.split(' ').nth(1).unwrap_or("") {
+        "/away" => http("302 Found", &[("Location", &format!("http://127.0.0.1:{other}/landed"))], b""),
+        "/near" => http("302 Found", &[("Location", "/")], b""),
+        _ => http("200 OK", &[], b"here"),
+    });
+    let env = FakeEnv::temp();
+    let here = format!("http://127.0.0.1:{port}");
+    let get = |url: String, only: Value| json!({ "url": url, "onlyTo": only });
+
+    let r = call(&env, local(), get(format!("{here}/near"), json!([here]))).await.unwrap();
+    assert_eq!(r["body"], "here", "a redirect on the same server is followed");
+
+    // Another port, another scheme and another name of the same machine are other servers.
+    for (url, only) in [
+        (format!("{here}/away"), json!([here])),
+        (format!("http://127.0.0.1:{other}/"), json!([here])),
+        (here.clone(), json!([format!("https://127.0.0.1:{port}")])),
+        (format!("http://localhost:{port}/"), json!([here])),
+        (here.clone(), json!([])),
+    ] {
+        let e = call(&env, local(), get(url.clone(), only)).await.unwrap_err();
+        assert_eq!((e.code, reason(&e)), (ErrorCode::Forbidden, "other_server"), "{url}");
+    }
+    assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0, "the other server heard nothing");
+
+    for bad in [json!("x"), json!([1]), json!(["not an address"]), json!({})] {
+        assert_eq!(call(&env, local(), get(here.clone(), bad.clone())).await.unwrap_err().code, ErrorCode::InvalidInput, "{bad}");
+    }
+}

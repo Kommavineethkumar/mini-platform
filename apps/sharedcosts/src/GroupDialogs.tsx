@@ -2,7 +2,7 @@
 import { addName, BusyButton, Button, DateField, Dialog, ErrorNote, Field, PickContact, Select, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { currencyOptions } from "./CostForm";
-import { addDays, isDay } from "./days";
+import { addDays, dayInWords, isDay } from "./days";
 import { andWords, NAME_MAX, splitNames } from "./group";
 import { costs, type Desk, type GroupFull, messageOf } from "./shared";
 import { countWord } from "./words";
@@ -61,12 +61,18 @@ export function EditGroupDialog({ group: g, onSave, onClose }: { group: GroupFul
 
 /** The day everyone settles up by. Whoever still owes then reads it in the group and in their Schedule. */
 export function DayDialog({ desk, group: g, onSave, onClose }: { desk: Desk; group: GroupFull; /** "" for no day. */ onSave: (day: string) => Promise<void>; onClose: () => void }) {
-  const [day, setDay] = useState(g.settleBy && g.settleBy >= desk.today ? g.settleBy : addDays(desk.today, 7)), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const had = useRef(g.settleBy), [day, setDay] = useState(g.settleBy && g.settleBy >= desk.today ? g.settleBy : addDays(desk.today, 7)), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
   async function save(to: string): Promise<void> {
     if (!isDay(to) || to < desk.today) { setError("Pick today or a day after it."); return; }
     await keep(to);
   }
   async function keep(to: string): Promise<void> {
+    // The day a teammate just set goes only when the person has seen it.
+    if (g.settleBy !== had.current) {
+      had.current = g.settleBy;
+      setError(`${g.settleBy ? `Someone else just set another day: ${dayInWords(g.settleBy, desk.today)}.` : "There is no day any more: someone else took it away, or everyone is even."} Press again to go ahead with yours.`);
+      return;
+    }
     setBusy(true);
     try { await onSave(to); } catch (e) { setError(messageOf(e)); setBusy(false); }
   }
