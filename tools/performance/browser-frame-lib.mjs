@@ -43,10 +43,6 @@ x.fillStyle='#fff';x.font='28px monospace';x.fillText('${name} #'+n,12,40);reque
   return { port, state, url: (p) => `http://localhost:${port}${p}`, close: () => srv.close() };
 }
 
-<<<<<<< HEAD
-/** Start the real release host with the headless-shell Chromium as the engine pack, Browser + engine installed. `engine: false`: without it, so pages are frames. */
-export async function startHost({ ui, engine = true } = {}) {
-=======
 /** The engine pack as a copy dated today. The host refuses a pack that is some weeks behind Chrome's security updates (ER1); here the
  *  engine is the Chrome in CHROME, it opens only pages these scripts serve, and the profile is thrown away (as tools/e2e/labs-pagecheck.e2e.mjs). */
 function packDatedToday(dir) {
@@ -60,9 +56,8 @@ function packDatedToday(dir) {
 }
 
 /** Start the real release host with the headless-shell Chromium as the engine pack, Browser + engine installed.
- *  `desktop` starts the real window instead (it needs a display, such as xvfb-run) and leaves its built-in engine chosen. */
-export async function startHost({ ui, desktop = false } = {}) {
->>>>>>> origin/main
+ *  `desktop` starts the real window instead (it needs a display, such as xvfb-run) and leaves its built-in engine chosen. `engine: false` installs no engine, so pages are frames. */
+export async function startHost({ ui, desktop = false, engine = !desktop } = {}) {
   const hash = (p) => createHash("sha256").update(readFileSync(p)).digest("hex");
   const build = { binarySha256: hash(BIN), catalogSha256: hash(join(PKGS, "catalog.json")), shellIndexSha256: hash(join(resolve(ui ?? process.env.MINI_DEV_UI ?? join(REPO, "ui/shell/dist")), "index.html")) };
   const tmp = mkdtempSync(join(tmpdir(), "mini-two-views-"));
@@ -99,13 +94,8 @@ export async function startHost({ ui, desktop = false } = {}) {
       let json = null; try { json = text ? JSON.parse(text) : null; } catch { json = text; }
       return { status: r.status, body: json, ms: now() - t0 };
     };
-<<<<<<< HEAD
-    for (const id of [...(engine ? [ENGINE] : []), "dev.mini.browser", "dev.mini.notes"]) {
-      let r = await api("POST", "/api/v1/apps/install", { source: { kind: "file", path: join(PKGS, `${id}.minipkg`) }, scope: { kind: "user" } });
-=======
-    for (const id of desktop ? ["dev.mini.browser"] : [ENGINE, "dev.mini.browser", "dev.mini.notes"]) {
+    for (const id of [...(engine ? [ENGINE] : []), "dev.mini.browser", ...(desktop ? [] : ["dev.mini.notes"])]) {
       let r = await api("POST", "/api/v1/apps/install", { source: { kind: "file", path: id === ENGINE ? packDatedToday(tmp) : join(PKGS, `${id}.minipkg`) }, scope: { kind: "user" } });
->>>>>>> origin/main
       if (r.body?.status === "review") {
         const rev = r.body.review;
         const caps = (rev.capabilities ?? rev.requested ?? []).map((c) => c.id ?? c.capability).filter(Boolean);
@@ -113,11 +103,7 @@ export async function startHost({ ui, desktop = false } = {}) {
       }
       if (r.body?.status !== "installed") throw new Error(`install ${id}: ${JSON.stringify(r.body).slice(0, 400)}`);
     }
-<<<<<<< HEAD
     const set = engine ? await api("PUT", "/api/v1/settings", { "browser.engine": ENGINE }) : { status: 200 };
-=======
-    const set = desktop ? { status: 200 } : await api("PUT", "/api/v1/settings", { "browser.engine": ENGINE });
->>>>>>> origin/main
     if (set.status !== 200) throw new Error("set engine: " + JSON.stringify(set.body));
     return { H, port, shell, api, host, stop, tmp, build, stderr: () => stderr };
   } catch (e) { await stop(); throw e; }
