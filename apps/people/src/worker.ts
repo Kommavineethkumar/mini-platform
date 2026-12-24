@@ -27,7 +27,7 @@ import { cleanAsked, cleanFields, lookUp } from "./core/lookup";
 import { nameOf, oneLine } from "./core/named";
 import { pairKey } from "./core/same";
 import { idsToRead, keepGlance } from "./glance";
-import { findScreen } from "./launcherScreen";
+import { findScreen, namesFor, reachOf } from "./launcherScreen";
 import { freePhotos, holdPhotos, keepPhotos, looseIds, photosOff, readPhotos, withPhotos } from "./photoStore";
 import { BEFORE, erase, keysOf, pool, read, readMany, write } from "./store";
 import { LIMITS, type Change, type Contact, type Draft, type Link, type Mine, type PeopleActions, type Related } from "./types";
@@ -659,6 +659,15 @@ const actions: WorkerActions<Actions> = {
     const query = typeof input?.query === "string" ? input.query.trim().slice(0, 200) : "";
     const all = await everyone(ctx);
     return { ...findScreen(findPeople(all, query), all.length > 0) };
+  },
+
+  async "people.launcher.names.v1"(input, ctx) {
+    const [all, me] = await Promise.all([everyone(ctx), mineOf(ctx)]);
+    return namesFor(all, typeof input?.query === "string" ? input.query.slice(0, 200) : "", Array.isArray(input?.emails) ? input.emails : [], me?.id);
+  },
+
+  async "people.launcher.reach.v1"(input, ctx) {
+    return { value: reachOf(await contactOf(ctx, input?.id), input?.what) };
   },
 
   async "people.add.v1"(input, ctx) {

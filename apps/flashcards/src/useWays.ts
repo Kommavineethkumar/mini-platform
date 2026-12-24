@@ -1,12 +1,14 @@
-// What people left on the cards of the shared deck on screen, and what they ask about them (ways.ts, checks.ts), followed while it is.
+// What people left on the cards of the shared deck on screen, what they ask about them, and the cards that wait for an answer (ways.ts, checks.ts, wanted.ts), followed while it is.
 import { type Check, checkEntry, checkOf, leftProblem } from "./checks";
 import { dayOf } from "./days";
-import type { Pair } from "./decks";
+import { type Pair, tidy } from "./decks";
 import { saying } from "./team";
-import { useTeamRoom } from "./teamRoom";
+import { newTag, useTeamRoom } from "./teamRoom";
 import type { TeamDecks } from "./useTeamDecks";
+import { sameFront, type Wanted, WANTED_MAX, wantedEntry, wantedOf, type WantedValue } from "./wanted";
 import { tidyWay, type Way, wayEntry, waysOf, waysRoom, type WayValue } from "./ways";
 
+type Left = WayValue | Check | WantedValue;
 /** A card with its id in the shared deck. */
 export type SharedCard = Pair & { id: string };
 export interface Ways {
@@ -20,15 +22,23 @@ export interface Ways {
   check: (card: SharedCard) => Check | undefined;
   /** Asks about it, says that it is right, or with null takes that back. Answers with the way back. */
   setCheck: (card: SharedCard, to: { ask: string } | "right" | null) => Promise<() => Promise<void>>;
+  /** Cards that wait for an answer. `fronts`: what the deck asks already. */
+  wanted: (fronts: readonly string[]) => Wanted[];
+  /** Asks for the answer to one more. Answers with the way back. */
+  want: (front: string, fronts: readonly string[]) => Promise<() => Promise<void>>;
+  /** It has its answer, or nobody asks for it any more. Answers with the way back. */
+  unwant: (card: Wanted) => Promise<() => Promise<void>>;
 }
 
 /** `shared`: the deck in its workspace. Undefined for one that is not shared where the person is, and until its room has answered. */
 export function useWays(team: TeamDecks | undefined, shared: { id: string; place: string } | undefined): Ways | undefined {
   const link = team && shared?.place === team.key ? shared : undefined;
-  const { room, rs } = useTeamRoom<WayValue | Check>(waysRoom(link?.id ?? ""), link?.place, leftProblem);
+  const { room, rs } = useTeamRoom<Left>(waysRoom(link?.id ?? ""), link?.place, leftProblem);
   if (!team || !link || !room || room.scope.key !== link.place || rs.status === "access-removed") return undefined;
   const { me, who, place } = team;
   const away = () => new Error(`${place} cannot be reached right now. Try again in a moment.`);
+  /** Answers with the number of the change, 0 for nothing there. */
+  const put = async (id: string, v: Left | undefined) => { try { if (v) return (await room.update(id, v)).seq; if (room.get(id)) await room.remove(id); return 0; } catch { throw away(); } };
   return {
     place, me, mayWrite: !!me && !rs.readOnly && rs.status === "live",
     of: (card) => waysOf(rs.entries, card),
@@ -42,9 +52,28 @@ export function useWays(team: TeamDecks | undefined, shared: { id: string; place
     check: (card) => checkOf(rs.entries, card.id, card),
     setCheck: async (card, to) => {
       const id = checkEntry(card.id), was = room.get(id)?.value, as = saying(card);
-      const put = async (v: WayValue | Check | undefined) => { try { if (v) await room.update(id, v); else if (room.get(id)) await room.remove(id); } catch { throw away(); } };
-      await put(to === null ? undefined : to === "right" ? { right: dayOf(Date.now()), from: me, who, as } : { ask: tidyWay(to.ask), from: me, who, as });
-      return () => put(was);
+      const now = await put(id, to === null ? undefined : to === "right" ? { right: dayOf(Date.now()), from: me, who, as } : { ask: tidyWay(to.ask), from: me, who, as });
+      return async () => {
+        // Somebody asked or answered since: theirs stands.
+        if ((room.get(id)?.seq ?? 0) !== now) throw new Error("Somebody else asked or answered about this card since. Their words stand.");
+        await put(id, was);
+      };
+    },
+    wanted: (fronts) => wantedOf(rs.entries, me, fronts),
+    want: async (text, fronts) => {
+      const front = tidy(text), all = room.entries().filter((e) => e.id.startsWith("n:")), there = wantedOf(all, me, fronts), twin = there.find((w) => sameFront(w.front, front));
+      if (fronts.some((f) => sameFront(f, front))) throw new Error("The deck already has a card with this front.");
+      if (twin) throw new Error(twin.from === me ? "You ask for this one already." : `${twin.who} asks for this one already.`);
+      if (there.length >= WANTED_MAX) throw new Error(`${WANTED_MAX} cards of this deck wait for an answer already. Answer some of them first.`);
+      // Those that the deck got in another way are swept up here, since nobody sees them any more.
+      for (const e of all) if (!there.some((w) => wantedEntry(w.id) === e.id)) await put(e.id, undefined);
+      const id = wantedEntry(newTag());
+      await put(id, { front, from: me, who });
+      return async () => { await put(id, undefined); };
+    },
+    unwant: async ({ id, front, from, who: name }) => {
+      await put(wantedEntry(id), undefined);
+      return async () => { await put(wantedEntry(id), { front, from, who: name }); };
     },
   };
 }

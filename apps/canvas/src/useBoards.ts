@@ -57,6 +57,8 @@ export interface BoardsApi {
   /** Can boards be made here: not in an older Mini, or outside it. */
   can: boolean;
   create(): Promise<void>;
+  /** Show one of the person's own boards, as a press on its row in the sidebar does. One that is not on the list is left alone. */
+  open(board: string): void;
   /** Ask for a new team board's name; absent where there is no team, or the person may only look. */
   createForTeam?: () => void;
   /** Ask to share this board of the person's own with the team; absent where it cannot be. */
@@ -246,6 +248,7 @@ export function useBoards(host: BoardsHost): BoardsApi {
       };
     },
     title, naming: naming !== null && naming === copyBoard, named: () => setNaming(null), can: !!real() && !!host.kvApi(),
+    open: (board) => { if (isOwnBoard(board)) quietly(answer("activate", { id: board })); },
     canRename: !isTeamBoard(copyBoard) || (!!theirs && !theirs.gone && team.canWrite),
     ...(real() && team.team && team.canWrite ? { createForTeam: () => askNew(true) } : {}),
     ...(real() && team.team && team.canWrite && title && isOwnBoard(copyBoard) && !isChatBoard(copyBoard) ? { share: () => setAsking({ kind: "share", team: true, title, given: title, where: h.current.team.where }) } : {}),

@@ -1,0 +1,24 @@
+/* Lists you keep (labs). The line at the foot is that of the Connections page (connections.css). */
+.notes .rail-all { color: var(--muted); }
+
+/* Over the notes: the list that is on. */
+.notes .kept-head { flex: none; padding: 0 var(--sp-15) var(--sp-1) var(--sp-35); }
+.notes .kept-line { display: flex; align-items: center; gap: var(--sp-15); min-height: var(--hit); }
+.notes .kept-line > svg { flex: none; color: var(--muted); }
+.notes .kept-line h2 { flex: 0 1 auto; min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes .kept-more { flex: 1 0 auto; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-1); min-width: 0; }
+.notes .kept-more .kept-n { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.notes .kept-more .ib { flex: none; margin-left: auto; width: var(--hit); height: var(--hit); }
+.notes .shelf-picker .kept-more .kept-n { align-self: center; }
+.notes .kept-line .kept-name { flex: 1; min-width: 0; height: var(--hit); font-size: var(--fs-body); }
+.notes .kept-changed { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-1) var(--sp-15) 0; }
+.notes .kept-changed > span { flex: 1 0 100%; font-size: var(--fs-sm); line-height: 1.4; color: var(--muted); }
+
+/* Under the filters: quieter than the chips, as it acts on them. */
+.notes .look-acts { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-05); padding: 0 var(--sp-15) var(--sp-15); }
+.notes .look-acts .btn { padding-inline: var(--sp-1); color: var(--muted); font-weight: var(--fw-regular); }
+.notes .look-acts .btn:hover, .notes .look-acts .btn[aria-expanded="true"] { color: var(--ink); }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .notes .kept-head { animation: mini-fade var(--dur-base) var(--ease); }
+}

@@ -23,7 +23,7 @@ const PICK = 60;
 
 export function ChangeDialog({ ask, rows, library, read, running, stop, run, onClose, onDone }: {
   ask: Ask; rows: readonly TagRow[]; library: Library; read: (ids: readonly string[]) => Promise<Note[]>;
-  running: Running | null; stop: () => void; run: (writes: readonly Write[], words: string) => Promise<Outcome | null>;
+  running: Running | null; stop: () => void; run: (writes: readonly Write[], words: string, change: Change) => Promise<Outcome | null>;
   onClose: () => void;
   /** It was written: the tag that is there now (null when it came off), and the one that was changed. */
   onDone: (to: string | null, from: string) => void;
@@ -89,7 +89,7 @@ export function ChangeDialog({ ask, rows, library, read, running, stop, run, onC
     busy.current = true;
     const words = ask.kind === "remove" ? `#${tag.name} was taken off` : `${ask.kind === "same" ? `Every one is now #${to}` : `#${tag.name} is now ${joins ? "part of " : ""}#${to}`} in`;
     // The note changed longest ago is written first, so the list keeps its order.
-    const end = await run([...chosen].sort((a, b) => a.updatedAt - b.updatedAt).map(({ id, title, before, after }) => ({ id, title, before, after })), words);
+    const end = await run([...chosen].sort((a, b) => a.updatedAt - b.updatedAt).map(({ id, title, before, after }) => ({ id, title, before, after })), words, change);
     busy.current = false;
     if (end) onDone(end.written.length ? to?.toLowerCase() ?? null : tag.tag, tag.tag);
   };
