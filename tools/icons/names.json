@@ -114,5 +114,8 @@
   "share": "share-2",
   "grip": "grip-vertical",
   "print": "printer",
-  "fit": "maximize"
+  "fit": "maximize",
+  "text": "type",
+  "sign": "signature",
+  "bag": "shopping-bag"
 }

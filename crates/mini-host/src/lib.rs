@@ -22,6 +22,7 @@ pub mod app_update_install; // "Install and restart": the held download checked 
 pub mod app_update_stage; // a newer Mini fetched, checked against the release key and held ready
 pub mod app_update_swap; // the swap on disk: install kinds, safe unpacking, the kept old copy, roll back
 pub mod apps;
+mod app_words; // an app by name in the sentences a person reads, never by its id
 mod assets;
 pub mod bundled;
 pub use assets::{LICENSE_TEXT, NOTICE_TEXT, THIRD_PARTY_JSON}; // for `mini --licenses`
@@ -62,6 +63,7 @@ pub mod own_apps; // Labs "Fledge": a Mini app opened as an app of its own, with
 pub mod os; // the operating system as a value, so product code branches at run time instead of with `#[cfg]`
 mod acp_registration;
 mod agent_failure; // why a local agent failed, read from what it says
+mod agent_project; // what an external agent is told when it works in a project folder
 mod agent_autoreg; // detected agents and env keys become providers by themselves
 pub mod agent_detect; // coding-agent CLIs installed here and whether they look signed in
 mod acp_registry;
@@ -864,6 +866,11 @@ impl RunningHost {
         self.state.store.kv_set(ns, stain_origins::AGENT_APP, &stored)?;
         stain_origins::settings_changed(&self.state, stain_origins::AGENT_APP);
         Ok(())
+    }
+    /// For tests: what an app's own server may take, smaller than the real limits.
+    #[doc(hidden)]
+    pub fn set_service_room(&self, room: service::Room) {
+        self.state.services.set_room(room);
     }
     /// For tests: everything Labs Stain's origin index keeps, as `(run key, token, site)` (stain_origins.rs).
     #[doc(hidden)]

@@ -106,7 +106,7 @@ export function ThemePackSetting() {
       )}
       {note && <div role="status" style={{ padding: "0 var(--sp-4) var(--sp-3)", fontSize: "var(--fs-sm)" }}>{note}</div>}
       {errors.length > 0 && (
-        <div role="alert" style={{ padding: "0 var(--sp-4) var(--sp-3)", fontSize: "var(--fs-sm)", color: "var(--danger)" }}>
+        <div role="alert" style={{ padding: "0 var(--sp-4) var(--sp-3)", fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>
           The theme file was not added:
           <ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18 }}>{errors.map((e) => <li key={e}>{e}</li>)}</ul>
         </div>

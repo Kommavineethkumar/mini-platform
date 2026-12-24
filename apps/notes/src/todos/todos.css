@@ -17,7 +17,7 @@
 .notes .todo-scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-4) max(var(--sp-5), calc((100% - 720px) / 2)) var(--sp-10); } /* style-ok: centres a 720px reading column, as the note text does */
 .notes.compact .todo-scroll { padding: var(--sp-2) var(--sp-2) var(--sp-6); }
 .notes .todo-group { margin-bottom: var(--sp-5); }
-.notes .todo-when { margin: 0; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: -0.01em; color: var(--ink); }
+.notes .todo-when { margin: 0; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); color: var(--ink); }
 .notes .todo-from { margin: 0; padding: var(--sp-2) var(--sp-2) var(--sp-05); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notes .todo-part ul { list-style: none; margin: 0; padding: 0; }
 .notes .todo-row { display: flex; align-items: flex-start; gap: var(--sp-05); min-height: 30px; padding: 0 var(--sp-1) 0 var(--sp-2); border-radius: var(--c-row-r, var(--r-sm)); transition: opacity var(--dur-slow) var(--ease-exit); }
@@ -26,8 +26,8 @@
 .notes .todo-row:hover { background: var(--c-row-hov-c, var(--hover)); }
 .notes .todo-row.leaving { opacity: 0; }
 /* The box is centred on the first line of words at any text size: half that line and its 5px, less half the box and its 1px. */
-.notes .todo-row > .mini-check { --fs-body: calc(13.5px * var(--text-scale)); flex: none; line-height: 1.45; padding: round(calc(.5lh - var(--sp-1)), 1px) 0; } /* style-ok: the size of the words beside it (.todo-open) */
-.notes .todo-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: 5px var(--sp-1); border: 0; border-radius: var(--r-xs); background: transparent; font: inherit; font-size: calc(13.5px * var(--text-scale)); line-height: 1.45; text-align: start; color: var(--ink); cursor: pointer; } /* style-ok: the preview's reading size between body and title; 5px centres one line on the box */
+.notes .todo-row > .mini-check { flex: none; line-height: var(--lh); padding: round(calc(.5lh - var(--sp-1)), 1px) 0; }
+.notes .todo-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: 5px var(--sp-1); border: 0; border-radius: var(--r-xs); background: transparent; font: inherit; font-size: var(--fs-body); line-height: var(--lh); text-align: start; color: var(--ink); cursor: pointer; } /* style-ok: 5px centres one line on the box */
 .notes .todo-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 .notes .todo-words { overflow-wrap: anywhere; }
 .notes .todo-row.done .todo-words { color: var(--muted); text-decoration: line-through; }

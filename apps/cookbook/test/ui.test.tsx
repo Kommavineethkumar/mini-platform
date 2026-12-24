@@ -77,11 +77,21 @@ describe("dishes", () => {
     await press("Undo");
     expect(h1()).toBe("No dishes yet");
   });
+  it("keeps tags, notes and the link under More details, open when one of them has a value", async () => {
+    await open(); await press("Add dish");
+    const more = () => find(/^More details/);
+    expect(more().getAttribute("aria-expanded")).toBe("false");
+    await press(/^More details/); await write("Tags", "quick"); await write("Name", "Dal"); await press("Add dish");
+    await press("More"); await press("Edit dish");
+    expect(more().getAttribute("aria-expanded")).toBe("true");
+    expect((find("Tags") as HTMLInputElement).value).toBe("quick");
+  });
+
   it("writes one down, says what is missing beside its field, and shows it", async () => {
     await open();
-    await press("Add a dish");
+    await press("Add dish");
     expect(focused()).toBe("Name");
-    await press("Save dish");
+    await press("Add dish");
     expect(text()).toContain("Give the dish a name.");
     expect(focused()).toBe("Name");
     await write("Name", "Palak paneer");
@@ -89,7 +99,7 @@ describe("dishes", () => {
     expect(text()).toContain("2 ingredients. 1 line could not be read and is kept as written.");
     await write("Steps, one on each line", "1. Fry.\n2. Eat.");
     await write("Tags", "quick, green");
-    await press("Save dish");
+    await press("Add dish");
     expect(h1()).toBe("Palak paneer");
     expect([...document.querySelectorAll(".ingredients li")].map((e) => e.textContent)).toEqual(["200 g paneer, cubed", "1 egg + 1 yolk"]);
     expect([...document.querySelectorAll(".steps li")].map((e) => e.textContent)).toEqual(["Fry.", "Eat."]);
@@ -114,7 +124,7 @@ describe("dishes", () => {
   });
   it("asks before it loses what was typed", async () => {
     await open();
-    await press("Add a dish");
+    await press("Add dish");
     await write("Name", "Dal");
     await key("Escape");
     expect(text()).toContain("Leave without saving?");
@@ -351,7 +361,7 @@ describe("handed over by another app", () => {
     expect([value("Name"), value("Ingredients, one on each line"), value("Link")]).toEqual(["Dal", "1 cup dal\n2 tomatoes", "https://example.com/dal"]);
   });
   it("does not take the place of a dish that is being written before asking", async () => {
-    await open(); await press("Add a dish"); await write("Name", "Soup");
+    await open(); await press("Add dish"); await write("Name", "Soup");
     await emit("params", PAGE);
     expect(value("Name")).toBe("Soup"); expect(text()).toContain("Open the new dish?");
     await press("Keep writing");

@@ -1,7 +1,7 @@
 // "Linked work" on a task: what was added to it from other apps, with a way to open each and take it off. What the team shares and
-// what only this person has (privateWork.ts) are one list, oldest first. "Link something…" (LinkFind.tsx) adds one from here.
+// what only this person has (privateWork.ts) are one list, oldest first. "Link something…" (LinkFind.tsx) adds one, from under the task's notes.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Button, ErrorNote, Icon, IconButton } from "@mini/kit";
+import { AppIcon, ErrorNote, Icon, IconButton } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { countWords } from "./linkedWork";
 import { faceOf, isPrivate } from "./privateWork";
@@ -24,7 +24,7 @@ export function LinkedCount({ count }: { count: number }) {
 const stillThere = (f: WorkFace): string => (f.site ? "The page itself has not changed." : `It is still in ${f.name}.`);
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-export function LinkedWork({ links, canWrite, personal = false, names, fresh, onLink, onOpen, onRemove, onPutBack }: {
+export function LinkedWork({ links, canWrite, personal = false, names, fresh, onOpen, onRemove, onPutBack }: {
   links: readonly AnyLink[];
   /** Whether this person may change what the board shares. Their own private links are always theirs to take off. */
   canWrite: boolean;
@@ -32,8 +32,6 @@ export function LinkedWork({ links, canWrite, personal = false, names, fresh, on
   personal?: boolean; names: AppNames;
   /** The key of the link that was just added: it is brought into sight. */
   fresh?: string | undefined;
-  /** Asks what to link. Without it nothing can be added here. */
-  onLink?: (() => void) | undefined;
   /** Opens it in its own app. Answers why not, in words, or null. */
   onOpen: (link: AnyLink) => Promise<string | null>;
   onRemove: (link: AnyLink) => Promise<void>; onPutBack: (link: AnyLink) => Promise<void>;
@@ -55,8 +53,7 @@ export function LinkedWork({ links, canWrite, personal = false, names, fresh, on
   // Someone else may have put it back meanwhile.
   const mayChange = (l: AnyLink) => canWrite || isPrivate(l);
   const undo = removed && mayChange(removed) && !links.some((l) => l.key === removed.key) ? removed : null;
-  const link = onLink && <Button size="sm" kind="ghost" icon="link" class="work-link" onClick={onLink}>Link something…</Button>;
-  if (!links.length && !undo && !error && !link) return null;
+  if (!links.length && !undo && !error) return null;
 
   const run = async (step: () => Promise<void>) => {
     if (busy.current) return;
@@ -70,7 +67,7 @@ export function LinkedWork({ links, canWrite, personal = false, names, fresh, on
   const open = (link: AnyLink) => run(async () => { const no = await onOpen(link); if (no) setError(no); });
   return (
     <section ref={box} class="work" aria-label="Linked work">
-      {(links.length > 0 || undo || error) && <h3 class="lbl">Linked work</h3>}
+      <h3 class="lbl">Linked work</h3>
       {links.length > 0 && (
         // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
         <ul class="work-list" role="list">{links.map((l) => {
@@ -91,7 +88,6 @@ export function LinkedWork({ links, canWrite, personal = false, names, fresh, on
         <button type="button" class="btn sm" data-work="undo" onClick={() => void putBack(undo)}>Undo</button>
       </>}</div>
       <ErrorNote error={error} />
-      {link}
     </section>
   );
 }

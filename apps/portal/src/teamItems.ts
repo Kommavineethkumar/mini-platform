@@ -116,6 +116,17 @@ export async function inTurn<T, R>(list: readonly T[], atOnce: number, each: (on
   return [...out].sort(([a], [b]) => a - b).map(([, r]) => r);
 }
 
+// ---------------------------------------------------------------- finding
+
+/** What an item is found by: its title and the line on the shelf about it. */
+export const itemText = (i: TeamItem): string => `${i.title} ${i.kept?.note ?? ""}`;
+
+/** The rows that hold every word typed, in the order they had. Nothing typed leaves them all. */
+export function findRows<T>(rows: readonly T[], q: string, text: (row: T) => string): T[] {
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return rows.filter((r) => { const hay = text(r).toLowerCase(); return words.every((w) => hay.includes(w)); });
+}
+
 // ---------------------------------------------------------------- the chips
 
 export interface AppChip { apps: readonly string[]; name: string; count: number }
@@ -128,4 +139,10 @@ export function appChips(rows: readonly { app: string; name: string }[]): AppChi
   if (chips.length <= CHIPS_MAX) return chips;
   const rest = chips.slice(CHIPS_MAX - 1);
   return [...chips.slice(0, CHIPS_MAX - 1), { apps: rest.flatMap((c) => c.apps), name: "Other apps", count: rest.reduce((n, c) => n + c.count, 0) }];
+}
+
+/** The chips of a list with a search over it: the same apps in the same order while one types, counting what was found. An app with nothing in it goes, unless it is the one picked. */
+export function foundChips(all: readonly { app: string; name: string }[], found: readonly { app: string }[], pick: string): AppChip[] {
+  const chips = appChips(all).map((c) => ({ ...c, count: found.filter((r) => c.apps.includes(r.app)).length })).filter((c) => c.count > 0 || c.apps[0] === pick);
+  return chips.length > 1 || chips.some((c) => c.apps[0] === pick) ? chips : [];
 }

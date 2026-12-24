@@ -8,7 +8,7 @@ import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { memo } from "preact/compat";
 import type { ActionInfo, ActivityEvent } from "@mini/types";
-import { Button, Empty, ErrorCard, ErrorNote, Field, HeatGrid, Icon, KV, PageHead, Pill, SegBar, Select, Sheet, Stat, Table, formatShortcut, textPx } from "@mini/kit";
+import { Button, Empty, ErrorCard, ErrorNote, Field, HeatGrid, Icon, KV, PageHead, Pill, SegBar, Select, Sheet, Stat, Table, formatShortcut } from "@mini/kit";
 import { api } from "../../api/client";
 import { appWords } from "../../state/askWords";
 import { actorGroup, actorIcon, actorLabel, actorSub } from "../common/actors";
@@ -32,7 +32,7 @@ import "../common/techDetails.css";
 import "./activity.css";
 import { useOlderMatches } from "./older";
 import { whyFailed } from "./whyFailed";
-import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, busiestWeekday, callLineShown, eventDetailShown, exportPayload, externalAgents, gapFilled, headGapFrom, heatDays, heatTitles, isLookUp, isNewer, kindLabel, mergeEvents, mostActive, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey, eventLine } from "./logic";
+import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, busiestWeekday, callLineShown, eventDetailShown, exportPayload, externalAgents, foldRepeats, gapFilled, headGapFrom, heatDays, heatTitles, isLookUp, isNewer, kindLabel, mergeEvents, mostActive, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey, eventLine } from "./logic";
 
 const ACTIVITY_CHUNK_SIZE = 60;
 /** Rows that fill the list on a tall window, and how many older chunks are read to get there past folded look-ups. */
@@ -172,15 +172,16 @@ export function ActivityPage(props: PageProps) {
   const folding = !lookUps && !q.trim();
   const rows = useMemo(() => (folding ? matching.filter((e) => !isLookUp(e)) : matching), [matching, folding]);
   const folded = matching.length - rows.length;
+  const { rows: listed, repeats } = useMemo(() => foldRepeats(rows, lineOf), [rows]);
   // A chunk of the log can be look-ups alone, which adds no row to scroll to: read on until the list has a screenful, a few
   // chunks at most for each press or filter.
   const readOn = useRef(0);
   useEffect(() => { readOn.current = 0; }, [folding, actor, app, range]);
   useEffect(() => {
-    if (!folding || !folded || rows.length >= LIST_SCREENFUL || !moreRows || readOn.current >= READ_ON_MAX || loadingOlder.current || older.looking) return;
+    if (!folding || !folded || listed.length >= LIST_SCREENFUL || !moreRows || readOn.current >= READ_ON_MAX || loadingOlder.current || older.looking) return;
     readOn.current++;
     void readMore();
-  }, [folding, folded, rows.length, moreRows, older.looking, all]);
+  }, [folding, folded, listed.length, moreRows, older.looking, all]);
   const sum = useMemo(() => summarize(stats.data, all), [stats.data, all]);
   const top = useMemo(() => mostActive(lookUps ? all : all.filter((e) => !isLookUp(e)), range), [all, range, lookUps]);
   const grid = useMemo(() => heatDays(stats.data?.days ?? []), [stats.data?.days]);
@@ -234,14 +235,14 @@ export function ActivityPage(props: PageProps) {
         {/* The summary shows once there is something to sum: an empty or loading log shows the list's own state alone. */}
         {all.length > 0 && <div class="act-sum"><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: "var(--sp-3)" }}>
           <div class="card" style={{ padding: "var(--sp-4)" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}><span>Actions</span><span class="muted" style={{ fontWeight: "var(--fw-regular)", fontSize: "var(--fs-sm)" }}>Last 20 weeks</span></div>
+            <div class="act-h"><span>Actions</span><span class="muted">Last 20 weeks</span></div>
             <div style={{ marginTop: "var(--sp-2)" }}><Stat n={sum.actions.toLocaleString()} unit={sum.actions === 1 ? "action" : "actions"} label={busy ? `Busiest weekday: ${busy}` : "No busy weekday yet"} /></div>
             {/* Newest weeks last: where the card is narrower than the grid, the oldest weeks are the ones cut, never this week. */}
             <div style={{ marginTop: "var(--sp-3)", overflow: "hidden", ...(grid.length ? { display: "flex", justifyContent: "flex-end" } : {}) }}>{grid.length ? <HeatGrid days={grid} titles={gridTitles} /> : stats.loading ? <Loading rows={1} /> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing to show yet.</span>}</div>
           </div>
           {/* Counted from the events loaded below, in the time range picked there; a press narrows the list to that app, another lets go. */}
           <div class="card" style={{ padding: "var(--sp-4)" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}><span>Most active apps</span><span class="muted" style={{ fontWeight: "var(--fw-regular)", fontSize: "var(--fs-sm)" }}>In the list below</span></div>
+            <div class="act-h"><span>Most active apps</span><span class="muted">In the list below</span></div>
             {top.length ? <ul class="act-top" aria-label="Most active apps">
               {top.map((t) => <li key={t.appId}>
                 <button type="button" aria-pressed={app === t.appId} aria-label={`${names[t.appId] ?? appWords(t.appId)}, ${plural(t.count, "event")}`} title={app === t.appId ? "Show every app again" : "Show only this app below"} onClick={() => setApp(app === t.appId ? "" : t.appId)}>
@@ -255,12 +256,12 @@ export function ActivityPage(props: PageProps) {
           </div>
           <div class="card act-pair" style={{ padding: "var(--sp-4)" }}>
             <div>
-              <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Your decisions</div>
+              <div class="act-h">Your decisions</div>
               <div style={{ marginTop: "var(--sp-2)" }}><Stat n={total} label={total ? `${sum.allowed} allowed · ${sum.denied} not allowed` : "Requests you answer are counted here"} /></div>
               {total > 0 && <div style={{ marginTop: "var(--sp-25)" }}><SegBar parts={[[sum.allowed, "var(--ink)"], [sum.denied, "var(--hair2)"]]} /></div>}
             </div>
             <div>
-              <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Agent runs</div>
+              <div class="act-h">Agent runs</div>
               <div style={{ marginTop: "var(--sp-2)" }}><Stat n={sum.runs} label="In the list below" /></div>
             </div>
           </div>
@@ -292,7 +293,7 @@ export function ActivityPage(props: PageProps) {
           : events.loading && !events.data ? <Loading rows={6} />
           : filtering && !rows.length && older.looking ? <div><p class="muted" role="status" style={{ margin: "0 0 var(--sp-3)" }}>Looking through older activity…</p><Loading rows={6} /></div>
           : filtering && !rows.length && older.failed ? <Empty icon="history" title="No match in the newest events" sub="Mini could not read the older ones." action={<Button icon="refresh" onClick={() => void older.next()}>Try again</Button>} />
-          : <div ref={table} style={{ minWidth: 0 }}><Table<ActivityEvent> label="Events" rows={rows} rowKey={(e) => e.id} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)} hasMore={moreRows} onEndReached={readMore} resetKey={filterKey}
+          : <div ref={table} style={{ minWidth: 0 }}><Table<ActivityEvent> label="Events" rows={listed} rowKey={(e) => e.id} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)} hasMore={moreRows} onEndReached={readMore} resetKey={filterKey}
               empty={<Empty icon="history" title={folded ? "Nothing but look-ups" : all.length ? "No events match" : "No activity yet"} sub={folded ? "Mini only read things in this time. Show the look-ups to see each one." : all.length ? "Try a wider time range or clear the search." : "Everything agents and apps do is recorded here."} action={all.length ? <Button onClick={() => { setQ(""); setActor("all"); setApp(""); setRange("90d"); }}>Clear filters</Button> : undefined} />}
               columns={[
                 { key: "t", title: "Time", width: 110, render: (e) => <Kept e={e} deps={timeDeps} draw={(e) => <span class="num muted" title={fullTime(e.at)}>{dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span>} /> },
@@ -302,12 +303,13 @@ export function ActivityPage(props: PageProps) {
                   const name = actorLabel(e.actor, names);
                   return <span title={name} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", minWidth: 0 }}><span style={{ flex: "none", color: actorGroup(e.actor) === "agent" ? "var(--agent)" : "var(--muted)", display: "flex" }}>{e.actor.kind === "app" ? <AppIcon appId={e.actor.appId} name={actorLabel(e.actor, names)} size={16} /> : <span style={{ display: "inline-flex", justifyContent: "center", width: 16 }}><Icon name={actorIcon(e.actor)} size={14} /></span>}</span><span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>{tag && <span class="muted" data-call-origin={origin?.kind} style={{ fontSize: "var(--fs-meta)" }}>{tag}</span>}</span>;
                 }} /> },
-                { key: "what", title: "What", render: (e) => <Kept e={e} deps={whatDeps} draw={(e) => {
-                  const call = callsShown ? callOf(e) : null;
-                  if (!call) return <span title={lineOf(e)}>{lineOf(e)}</span>;
+                { key: "what", title: "What", render: (e) => <Kept e={e} deps={[...whatDeps, repeats.get(e.id)?.times]} draw={(e) => {
+                  const call = callsShown ? callOf(e) : null, again = repeats.get(e.id);
+                  const line = again ? <span class="act-line"><span title={lineOf(e)}>{lineOf(e)}</span><span class="act-times num" title={`${again.times} times since ${clock(again.since)}`}>{again.times} times</span></span> : <span title={lineOf(e)}>{lineOf(e)}</span>;
+                  if (!call) return line;
                   return (
                     <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-                      <span title={lineOf(e)}>{lineOf(e)}</span>
+                      {line}
                       <code class="mono" data-testid="activity-call-line" style={{ fontSize: "var(--fs-meta)", color: "var(--ink)", wordBreak: "break-all", whiteSpace: "normal" }}>{callLineShown(call.line)}</code>
                     </span>
                   );
@@ -329,17 +331,18 @@ export function ActivityPage(props: PageProps) {
           </>}>
           <KV keyWidth={110} rows={[
             ["When", fullTime(selected.at)],
+            ...(repeats.get(selected.id) ? [["Times", `${repeats.get(selected.id)!.times}, since ${clock(repeats.get(selected.id)!.since)}`] as [string, any]] : []),
             ["Who", `${actorLabel(selected.actor, names)}${actorSub(selected.actor, names) ? ` · ${actorSub(selected.actor, names)}` : ""}`],
             ...(selected.appId ? [["App", names[selected.appId] ?? appWords(selected.appId)] as [string, any]] : []),
             ["Result", why?.pill ?? resultView(selected).text],
-            ...(workspaceName(tree.data ?? undefined, selected.context?.workspace) ? [["Workspace", workspaceName(tree.data ?? undefined, selected.context?.workspace)] as [string, any]] : []),
+            ...((repeats.get(selected.id)?.workspaces.length ?? 0) > 1 ? [["Workspaces", String(repeats.get(selected.id)!.workspaces.length)] as [string, any]] : workspaceName(tree.data ?? undefined, selected.context?.workspace) ? [["Workspace", workspaceName(tree.data ?? undefined, selected.context?.workspace)] as [string, any]] : []),
             ...(selOrigin ? [["Called from", <span data-call-origin={selOrigin.kind}>{selOrigin.words}</span>] as [string, ComponentChildren]] : []),
           ]} />
           {selCall && (
             <div data-testid="activity-call">
               <h3 class="cap" style={{ margin: "0 0 var(--sp-15)" }}>Run it from a terminal</h3>
               <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
-                <code id="activity-call-line" class="mono" style={{ flex: 1, minWidth: 0, fontSize: textPx(11.5), wordBreak: "break-all", userSelect: "text" }}>{callLineShown(selCall.line)}</code>
+                <code id="activity-call-line" class="mono" style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-sm)", wordBreak: "break-all", userSelect: "text" }}>{callLineShown(selCall.line)}</code>
                 <Button size="sm" icon="copy" label={`Copy the call line for ${selCall.title}`} describedBy="activity-call-line" onClick={() => copyCallLine(selCall.line)}>Copy</Button>
               </div>
               <div class="muted" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-1)" }}>Values are placeholders, so the line holds nothing this call was given.</div>
@@ -365,7 +368,7 @@ export function ActivityPage(props: PageProps) {
               ...(selected.context?.workspace ? [["Workspace", <span class="mono" style={{ overflowWrap: "anywhere" }}>{selected.context.workspace}</span>] as [string, any]] : []),
             ]} />
             <h3 class="cap" style={{ margin: "0 0 var(--sp-15)" }}>Detail</h3>
-            <pre class="mono" style={{ margin: 0, fontSize: textPx(11.5), whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--field)", borderRadius: "var(--r-md)", boxShadow: "var(--pill-shadow)", padding: "var(--sp-25)" }}>{eventDetailShown(selected)}</pre>
+            <pre class="mono" style={{ margin: 0, fontSize: "var(--fs-sm)", whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--field)", borderRadius: "var(--r-md)", boxShadow: "var(--pill-shadow)", padding: "var(--sp-25)" }}>{eventDetailShown(selected)}</pre>
           </details>
         </Sheet>
       )}
