@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useMemo, useRef } from "preact/hooks";
-import { Button, Field, IconButton, useListMotion } from "@mini/kit";
+import { Button, Field, Icon, IconButton, useListMotion } from "@mini/kit";
 import { searchPages, type Page } from "../core/notebook";
 import { useDebounced } from "./hooks";
 import { press, useLimit, useRoving } from "./lists";
@@ -22,7 +22,7 @@ interface Props { pages: Page[]; selectedId?: string; query: string; onQuery(q: 
 
 const rowsFor = (pages: Page[], hits: ReturnType<typeof searchPages> | null, about?: (id: string) => string | undefined) => (hits
   ? hits.map((h) => ({ key: `${h.page.id}/${h.snippetId ?? ""}`, page: h.page, sub: h.snippetId ? h.excerpt : undefined }))
-  : pages.map((page) => ({ key: page.id, page, sub: about?.(page.id) })));
+  : [...pages.filter((p) => p.pinned), ...pages.filter((p) => !p.pinned)].map((page) => ({ key: page.id, page, sub: about?.(page.id) })));
 
 function Rows({ label, rows, view, selectedId, onSelect }: { label: string; rows: ReturnType<typeof rowsFor>; view: string; selectedId?: string; onSelect(id: string): void }) {
   const { limit, more } = useLimit();
@@ -34,7 +34,7 @@ function Rows({ label, rows, view, selectedId, onSelect }: { label: string; rows
       <div ref={list} role="listbox" aria-label={label} onKeyDown={roving.onKeyDown}>
         {rows.slice(0, limit).map((r, i) => (
           <div key={r.key} data-flip-key={r.key} role="option" class="sf-opt" aria-selected={r.page.id === selectedId} {...roving.item(i)} {...press(() => onSelect(r.page.id))}>
-            <span class="sf-opt-title">{r.page.title || "Untitled"}</span>
+            <span class="sf-opt-title">{r.page.pinned && <span class="sf-opt-pin"><Icon name="pin" size={12} /><span class="sr-only">Pinned: </span></span>}{r.page.title || "Untitled"}</span>
             {r.sub && <span class="sf-opt-sub">{r.sub}</span>}
           </div>
         ))}

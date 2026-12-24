@@ -30,6 +30,8 @@ interface Props {
     /** A page made from this one or from markdown: added to the notebook and opened. */
     onAdd(page: Page): void;
     onDelete(): void;
+    /** Keeps the page at the top of the list, or no longer. */
+    onPin(): void;
     /** Only in a team, for a person who may add to it. */
     onShare?(): void;
   };
@@ -135,6 +137,7 @@ export function NotebookPage({ page, pages, services, inspect, edits, onOpenTitl
         <MenuButton icon="more" label="More" iconOnly>
           {(close) => (
             <>
+              {own && <MenuItem icon="pin" onClick={() => { close(); own.onPin(); }}>{page.pinned ? "Unpin page" : "Pin to the top"}</MenuItem>}
               {own?.onShare && <MenuItem icon="users" onClick={() => { close(); own.onShare?.(); }}>Share a copy…</MenuItem>}
               {own && <MenuItem icon="layers" onClick={() => { close(); own.onAdd(copyPage(page, copyTitle(pages, page.title))); }}>Duplicate page</MenuItem>}
               {shared && <MenuItem icon="usercopy" onClick={() => { close(); shared.onKeep(); }}>Keep my own copy</MenuItem>}

@@ -181,7 +181,7 @@ export function Notebook(p: SurfaceProps) {
         {page && (
           <NotebookPage key={page.id} page={page} pages={pages} services={p.services} inspect={p.inspect} edits={ownEdits(page, change)}
             onOpenTitle={openTitle} onOpenPage={(id) => { select(id); focusAfter(titleField); }}
-            own={{ markdown, onMarkdown: setMarkdown, onAdd: add, onDelete: () => remove(page), onShare: canShare ? () => setSharing(page) : undefined }} />
+            own={{ markdown, onMarkdown: setMarkdown, onAdd: add, onDelete: () => remove(page), onPin: () => change({ ...page, pinned: !page.pinned }), onShare: canShare ? () => setSharing(page) : undefined }} />
         )}
         {shared && team && teamBook && (
           <NotebookPage key={shared.id} page={shared} pages={sharedPages} services={p.services} inspect={p.inspect} edits={teamEdits(teamBook, shared.id)}

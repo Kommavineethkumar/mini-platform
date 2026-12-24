@@ -109,6 +109,23 @@ describe("a notebook in a team", () => {
     expect((await listPages(t.store)).map((p) => p.title)).toEqual(["Diary"]);
   });
 
+  it("keeps a pin to the person's own list", async () => {
+    await open();
+    await more();
+    await click(menuItem("Pin to the top"));
+    expect(rows("Page list")).toEqual(["Pinned: Diary"]);
+    expect(net.entries.size).toBe(0);
+    await more();
+    await click(menuItem("Share a copy"));
+    await click(button("Share the copy"));
+    await settle();
+    expect(net.live()[`p/${kim.pages[0].id}`]).toEqual({ v: 1, title: "Diary", by: "Sam" });
+    expect(rows("Shared with Design")).toEqual(["Diary"]);
+    await more();
+    expect(menuItem("Pin to the top")).toBeUndefined();
+    expect(menuItem("Unpin page")).toBeUndefined();
+  });
+
   it("gives a second copy a name of its own, and says when a copy could not go", async () => {
     await kim.share({ title: "Diary", snippets: [] });
     await open();

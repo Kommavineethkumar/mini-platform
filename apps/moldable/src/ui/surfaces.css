@@ -26,6 +26,7 @@
 .sf-opt:hover, .sf-spot-opt:hover { background: var(--c-row-hov-c, var(--hover)); }
 .sf-opt[aria-selected="true"], .sf-spot-opt[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .sf-opt-title { font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf-opt-pin { margin-right: var(--sp-1); color: var(--muted); vertical-align: -1px; }
 .sf-opt-sub { font-size: var(--fs-meta); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* notebook */
