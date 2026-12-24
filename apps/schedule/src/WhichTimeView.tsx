@@ -3,7 +3,7 @@
 // personal workspace has none of this.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, isCollabPermissionError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
-import { Button, Dialog, Disclosure, ErrorNote, Field, Icon, IconButton, Pill, useCollabRoom } from "@mini/kit";
+import { addName, Button, Dialog, Disclosure, ErrorNote, Field, Icon, IconButton, PickContact, Pill, useCollabRoom } from "@mini/kit";
 import type { SharedBusy } from "./busy";
 import { LOOK_DAYS, clashSaid, slotLabel, timesThatSuit, type Clash } from "./findTime";
 import type { WorkHours } from "./workHours";
@@ -501,7 +501,8 @@ export function AskTimesDialog({ draft, chosen, me, known, audience, stored, sha
       <form class="event-form which-form" onSubmit={(e) => { e.preventDefault(); void ask(); }}>
         <Field label="Title" value={title} onInput={(v) => { setTitle(v); setFailure(null); }} placeholder="What is it?" error={tried ? titleProblem : undefined} disabled={asking} />
         <Field label="People" value={names} onInput={(v) => { setNames(v); setFailure(null); }} placeholder="Names, separated by commas"
-          hint={invited.length ? "They can answer in Schedule" : "Leave this empty to ask everyone here"} disabled={asking} />
+          hint={invited.length ? "They can answer in Schedule" : "Leave this empty to ask everyone here"} disabled={asking}
+          trailing={<PickContact disabled={asking} onPick={(name) => { setNames((v) => addName(v, name)); setFailure(null); }} />} />
         <div class="which-offer">
           <h3 class="lbl" id="which-offer">Times to offer</h3>
           <p class="which-say">Each lasts {shortLength(length)}. Suggested from what looks open on this schedule. Change any of them.</p>

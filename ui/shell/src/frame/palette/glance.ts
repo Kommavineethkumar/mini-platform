@@ -29,6 +29,7 @@ export type GlanceData =
   | { glance: "sum"; agenda: Agenda; /** Where Return goes. */ open: { appId: string; name: string; day: number | null } | null; join: CrossHit | null }
   | { glance: "gap"; open: { appId: string; name: string; day: number } }
   | { glance: "join"; join: CrossHit }
+  | { glance: "date"; open: { appId: string; name: string; params: Record<string, unknown> } }
   /** What is done with it: reminders.ts. */
   | { glance: "reminder"; reminder: Reminder };
 export const glanceOf = (it: PaletteItem | undefined): GlanceData | null => (it?.kind === "view" && it.id.startsWith(PREFIX) ? (it.data as GlanceData) : null);
@@ -74,6 +75,7 @@ function whenSaid(t: Thing, now: number): string {
 
 /** The second line of a thing's row. `day`: more than one day is listed, so each says its own. */
 function lineOf(t: Thing, now: number, day: boolean): string {
+  if (t.kind === "date") return [[day ? capital(dayName(t.day, now, true)) : "", t.at !== null && t.end !== null ? rangeSaid(t.at, t.end) : ""].filter(Boolean).join(", "), t.where].filter(Boolean).join(" · ");
   const time = t.kind === "event"
     ? onNow(t, now) ? `Now, until ${clockSaid(t.end ?? now)}` : t.at !== null && t.end !== null ? rangeSaid(t.at, t.end) : t.end !== null && t.end < addDays(t.day, 1) ? `Until ${clockSaid(t.end)}` : "All day"
     : t.kind === "reminder" ? `Reminder at ${clockSaid(t.at ?? now)}` : t.kind === "routine" ? `Runs at ${clockSaid(t.at ?? now)}`
@@ -85,7 +87,7 @@ function lineOf(t: Thing, now: number, day: boolean): string {
 // ---------------------------------------------------------------- the agenda beside the list
 
 function agendaLine(t: Thing, now: number): AgendaLine {
-  const more = [t.kind === "todo" ? t.where : "", t.kind === "event" ? t.who && `With ${t.who}` : t.who && `For ${t.who}`, t.kind === "reminder" ? "Reminder" : t.kind === "routine" ? "Routine" : ""].filter(Boolean).join(" · ");
+  const more = [t.kind === "todo" || t.kind === "date" ? t.where : "", t.kind === "event" ? t.who && `With ${t.who}` : t.who && `For ${t.who}`, t.kind === "reminder" ? "Reminder" : t.kind === "routine" ? "Routine" : ""].filter(Boolean).join(" · ");
   const base = { what: t.title, ...(more ? { more } : {}) };
   if (t.late) return { when: shortDate(t.day), ...base, is: "late" };
   if (t.at === null) return { when: isDue(t) ? "Due" : "All day", ...base, ...(t.over ? { is: "over" as const } : {}) };
@@ -108,7 +110,7 @@ function agendaOf(g: Glance, look: Look, now: number): Agenda["parts"] {
 // ---------------------------------------------------------------- the line that sums it up
 
 interface Sum { title: string; sub?: string }
-const COUNTS: readonly [ThingKind, string, string][] = [["event", "event", "events"], ["task", "task due", "tasks due"], ["todo", "to-do", "to-dos"], ["reminder", "reminder", "reminders"], ["routine", "routine", "routines"]];
+const COUNTS: readonly [ThingKind, string, string][] = [["event", "event", "events"], ["date", "from your apps", "from your apps"], ["task", "task due", "tasks due"], ["todo", "to-do", "to-dos"], ["reminder", "reminder", "reminders"], ["routine", "routine", "routines"]];
 
 function daysSum(g: Extract<Glance, { ask: "day" | "week" }>, look: Look, unsure: boolean, calendar: boolean, now: number): Sum {
   const left = look.things.filter((t) => !t.over), over = left.length < look.things.length;
@@ -165,14 +167,14 @@ function freeSum(g: Extract<Glance, { ask: "free" }>, look: Look, unsure: boolea
 
 // ---------------------------------------------------------------- the rows
 
-const KIND: Record<ThingKind, PaletteKind> = { event: "event", task: "task", todo: "note", reminder: "view", routine: "routine" };
-const ICON: Record<ThingKind, string> = { event: "cal", task: "kanban", todo: "note", reminder: "bell", routine: "clock" };
+const KIND: Record<ThingKind, PaletteKind> = { event: "event", date: "view", task: "task", todo: "note", reminder: "view", routine: "routine" };
+const ICON: Record<ThingKind, string> = { event: "cal", date: "cal", task: "kanban", todo: "note", reminder: "bell", routine: "clock" };
 const TITLE: Record<Glance["ask"], string> = { day: "Your day", week: "Your week", next: "What's next", due: "Due", free: "Free time" };
 export const glanceTitle = (g: Glance): string => TITLE[g.ask];
 
 const thingRow = (t: Thing, now: number, day: boolean): PaletteItem => ({
-  id: `${PREFIX}${t.kind}:${t.appId}:${t.ref}:${t.day}`, kind: KIND[t.kind], title: t.title, sub: lineOf(t, now, day), icon: ICON[t.kind],
-  data: t.hit ?? { glance: "reminder", reminder: readReminders({ reminders: [t.row] })[0] ?? { id: t.ref, text: t.title, repeat: null, at: t.at } } satisfies GlanceData,
+  id: `${PREFIX}${t.kind}:${t.appId}:${t.ref}:${t.day}`, kind: KIND[t.kind], title: t.title, sub: lineOf(t, now, day), icon: t.date?.icon ?? ICON[t.kind],
+  data: t.date ? { glance: "date", open: { appId: t.appId, name: t.date.appName, params: t.date.params } } satisfies GlanceData : t.hit ?? { glance: "reminder", reminder: readReminders({ reminders: [t.row] })[0] ?? { id: t.ref, text: t.title, repeat: null, at: t.at } } satisfies GlanceData,
 });
 
 const canJoin = (t: Thing | undefined, now: number): CrossHit | null => { const c = t?.hit?.facts?.call; return t?.hit && c && now >= c.from && now < c.until ? t.hit : null; };

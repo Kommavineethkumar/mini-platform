@@ -189,9 +189,9 @@ export function parseRequests(json: unknown): PendingRequest[] {
   return out;
 }
 
-/** Reads another app makes only to draw the Dashboard's own widgets somewhere else (the Browser's new tab page). The host logs each
- *  one; they are not something the person did, and shown as activity they would push out what was. */
-const PLUMBING_ACTIONS: ReadonlySet<unknown> = new Set(["dashboard.widgets.read.v1"]);
+/** Reads another app makes only to draw the Dashboard's own widgets somewhere else (the Browser's new tab page), and Focus looking at
+ *  its own timer. The host logs each one; they are not something the person did, and shown as activity they would push out what was. */
+const PLUMBING_ACTIONS: ReadonlySet<unknown> = new Set(["dashboard.widgets.read.v1", "focus.session.status.v1"]);
 /** One app reading what it shows from another ("List recent PDFs for Notes"): nothing changed, and nobody did anything. */
 const onlyRead = (r: Record<string, unknown>, by: unknown): boolean => by === "app" && r.result === "ok" && isObj(r.detail) && r.detail.sideEffect === "none";
 

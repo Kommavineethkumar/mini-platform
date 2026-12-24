@@ -250,7 +250,7 @@ describe("toolbarMenu", () => {
 
   it("offers a practice copy only with its Labs switch on, on a web page, in the main window", () => {
     expect(ids(base)).not.toContain("menu:practice");
-    expect(toolbarMenu({ ...base, practice: true }).find((m) => m.id === "menu:practice")).toEqual({ id: "menu:practice", label: "Practice copy of this page…", icon: "wand" });
+    expect(toolbarMenu({ ...base, practice: true }).find((m) => m.id === "menu:practice")).toEqual({ id: "menu:practice", label: "Practice copy of this page…", icon: "copy" });
     expect(ids({ ...base, practice: true, web: false })).not.toContain("menu:practice");
     expect(ids({ ...base, practice: true, standalone: true })).not.toContain("menu:practice");
   });
@@ -384,7 +384,7 @@ describe("toolbarMenu, its headings", () => {
     return at < 0 ? [] : rest.slice(0, rest.findIndex((e) => e.kind === "sep")).map((e) => e.id);
   };
   it("says which rows are about the page and which need words selected on it", () => {
-    expect(under("This page")).toEqual(expect.arrayContaining(["menu:openSystem", "page:askPage", "page:notePage"]));
+    expect(under("This page")).toEqual(expect.arrayContaining(["menu:openSystem", "page:askPage", "page:notePage", "menu:readAloud"]));
     expect(under("This page")).not.toContain("menu:findInTabs");
     expect(under("Text you selected")).toEqual(["page:askSelection", "page:noteSelection", "page:sendSelection", "page:editor", "page:speak"]);
   });

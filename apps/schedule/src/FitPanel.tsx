@@ -62,7 +62,7 @@ function TaskRow({ fit, task, now, hour12, last }: Common & { task: PlanTask; la
       <div class="fit-row">
         <Checkbox checked={fit.ticked(task.id)} disabled={fit.writing} onChange={(v) => fit.tick(task.id, v)}
           label={<span class="fit-title" title={task.title}>{task.title}</span>}
-          sub={<span class="fit-sub">{due && <span class="fit-due"><span class={due.startsWith("Was") ? "fit-late" : undefined}>{due}</span>{task.note?.title ? <span title={task.note.title}> · {task.note.title}</span> : null}</span>}{shared && <span class="fit-aside"><Icon name="clock" size={11} />One of {shared.title}</span>}{aside.length > 0 && <span class="fit-aside"><Icon name="clock" size={11} />Set aside {timesSaid(aside, now, hour12)}</span>}</span>} />
+          sub={<span class="fit-sub">{due && <span class="fit-due"><span class={due.startsWith("Was") ? "fit-late" : undefined}>{due}</span>{task.note?.title ? <span title={task.note.title}> · {task.note.title}</span> : null}</span>}{shared && <span class="fit-aside"><Icon name="clock" size={12} />One of {shared.title}</span>}{aside.length > 0 && <span class="fit-aside"><Icon name="clock" size={12} />Set aside {timesSaid(aside, now, hour12)}</span>}</span>} />
         <Select ariaLabel={`Length of ${task.title}`} width={104} value={String(minutes)} options={options} disabled={fit.writing} onChange={(v) => fit.setLength(task.id, Number(v))} />
       </div>
       {mine.length > 0 && <div class="fit-times">
@@ -156,11 +156,11 @@ function Body({ fit, now, hour12, goesBy, onHours, thisWeek }: Common & { goesBy
 /** One quiet line for an app that did not say what it has. What the other one has is listed all the same. */
 function Unread({ board = "ok", notes = "ok", retry }: { board?: BoardState | undefined; notes?: BoardState | undefined; retry: () => void }) {
   const said = [
-    board === "missing" ? "Board is not installed here, so there are no tasks to fit."
+    board === "missing" ? "Board is not installed or is turned off, so there are no tasks to fit."
       : board === "denied" ? "Schedule isn’t allowed to read Board tasks."
       : board === "failed" ? "The Board did not answer, so its tasks cannot be listed right now." : "",
     // One permission covers both apps, and one missing beside the other needs no second sentence.
-    notes === "missing" && board === "ok" ? "Notes is not installed here, so only Board tasks are listed."
+    notes === "missing" && board === "ok" ? "Notes is not installed or is turned off, so only Board tasks are listed."
       : notes === "denied" && board !== "denied" ? "Schedule isn’t allowed to read to-dos in Notes."
       : notes === "failed" ? "Notes did not answer, so its to-dos are not listed." : "",
   ].filter(Boolean);
@@ -235,7 +235,7 @@ export function fitLineSays(fit: Fit, now: number, week: Span): FitLineSays | nu
 export function FitLine({ fit, says }: { fit: Fit; says: FitLineSays }) {
   return (
     <section class="hold-line fit-line" aria-label="Fit my tasks">
-      <Icon name="kanban" size={13} />
+      <Icon name="kanban" size={14} />
       <span class="hold-said" role="status">{says.said}</span>
       <Button size="sm" disabled={fit.writing} haspopup="dialog" onClick={() => fit.setOpen(true)}>{says.press}</Button>
       {says.clear && <Button size="sm" kind="ghost" disabled={fit.writing} onClick={fit.clear}>Clear</Button>}
@@ -253,7 +253,7 @@ export function TaskBlockMore({ value, tasks, focusHere, now }: { value: Schedul
   if (id === null || !task) return null;
   return (
     <div class="task-row">
-      <span class="task-row-said">{task.done && <Icon name="check" size={13} />}{task.done ? "The task is done." : value.end <= now ? "The task is still open." : `${dueSaid(task, now)}.`}</span>
+      <span class="task-row-said">{task.done && <Icon name="check" size={14} />}{task.done ? "The task is done." : value.end <= now ? "The task is still open." : `${dueSaid(task, now)}.`}</span>
       {focusHere && !task.done && <StartFocus value={value} taskId={id} />}
     </div>
   );

@@ -106,7 +106,7 @@ export function HoldFocusLine({ stored, day, oneDay, weekStart, me, allMine, oth
   if (!held && !note && weekEnd <= today) return null;
   return (
     <section ref={line} class="hold-line" aria-label={FOCUS_TITLE} tabIndex={-1}>
-      <Icon name={held ? "lock" : "clock"} size={13} />
+      <Icon name={held ? "lock" : "clock"} size={14} />
       <span class="hold-said">
         <span role="status">{held ? `Held ${held.when} as “${FOCUS_TITLE}”, only on this device.${othersSeeBusy ? " Others here see that you are busy then." : ""}` : note}</span>
         {!held && weekEnd > today && <span> {stretchesSaid(all.length, week.includes(today) ? "this" : "shown")}</span>}

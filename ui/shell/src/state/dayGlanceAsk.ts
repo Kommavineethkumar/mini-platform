@@ -4,13 +4,15 @@ import { WORKING_HOURS, readWorkingDays } from "@mini/kit";
 import type { ActionInfo, Context, InvokeRequest, InvokeResponse } from "@mini/types";
 import { SEARCH_SOURCE_TIMEOUT_MS } from "./crossSearch";
 import { EVENTS_LIST, ROUTINES_LIST } from "./crossSources";
-import { TODO_BACK_DAYS, dayKey, readDays, readEvents, readReminders, readRoutines, readTasks, readTodos, sharedBoard, together, wantedKinds, type Glance, type Known, type ThingKind } from "./dayGlance";
+import { TODO_BACK_DAYS, dayKey, readDates, readDays, readEvents, readReminders, readRoutines, readTasks, readTodos, sharedBoard, together, wantedKinds, type Glance, type Known, type ThingKind } from "./dayGlance";
 import { addDays, startOfDay } from "./quickAdd";
 
 export const TASKS_LIST = "teamboard.tasks.list.v1";
 export const TODOS_LIST = "notes.todos.dated.v1";
 export const REMINDERS_LIST = "platform.reminder.list.v1";
-const SOURCE: Record<ThingKind, string> = { event: EVENTS_LIST, task: TASKS_LIST, todo: TODOS_LIST, reminder: REMINDERS_LIST, routine: ROUTINES_LIST };
+/** The dates of the apps picked under "Dates from your apps" in Schedule (Labs); none while that is off. */
+export const DATES_DAY = "schedule.dates.day.v1";
+const SOURCE: Record<ThingKind, string> = { event: EVENTS_LIST, date: DATES_DAY, task: TASKS_LIST, todo: TODOS_LIST, reminder: REMINDERS_LIST, routine: ROUTINES_LIST };
 const EVENTS_MAX = 100, TASKS_MAX = 500;
 
 /** The read-only action that answers for each kind this question needs, of the apps that are here. */
@@ -40,6 +42,12 @@ export async function askGlance(g: Glance, actions: readonly ActionInfo[], invok
   };
   const read: Record<ThingKind, (a: ActionInfo) => Promise<Known>> = {
     event: async (a) => readEvents(await ask(a, { from: dayKey(from), to: dayKey(to), limit: EVENTS_MAX }), a.appId, from, now),
+    // An extra: without an answer the day stands as it is, and only an app that was picked and kept silent is named.
+    date: async (a) => {
+      const out = await ask(a, { from: dayKey(from), to: dayKey(to) }).catch(() => null), silent = (out as { silent?: unknown } | null)?.silent;
+      for (const name of Array.isArray(silent) ? silent : []) if (typeof name === "string" && name && !failed.includes(name)) failed.push(name.slice(0, 40));
+      return readDates(out, from, now);
+    },
     task: async (a) => {
       const all = await ask(a, { limit: TASKS_MAX });
       // On a board others share, whose a task is has to be asked. Without that answer every task shows, with its name on it.
