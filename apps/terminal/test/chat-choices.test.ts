@@ -98,8 +98,8 @@ describe("parseChoices", () => {
 
   it("caps a long label and never throws", () => {
     const out = parseChoices(` Q\n 1. ${"word ".repeat(60)}\n 2. No\n`);
-    expect(out[0]!.label).toHaveLength(120);
-    expect(out[0]!.label.endsWith("…")).toBe(true);
+    expect(out[0].label).toHaveLength(120);
+    expect(out[0].label.endsWith("…")).toBe(true);
     expect(parseChoices("")).toEqual([]);
     expect(parseChoices(undefined as unknown as string)).toEqual([]);
     expect(choiceQuestion(undefined as unknown as string)).toBeNull();

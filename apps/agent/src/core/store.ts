@@ -559,7 +559,7 @@ const jsonBytes = (v: unknown): number => encoder.encode(JSON.stringify(v)).byte
 /** Where the latest turn starts in the history: the person's last message (the run's tool results and steering follow it). */
 function latestTurnStart(history: readonly ModelMessage[]): number {
   for (let i = history.length - 1; i >= 0; i--) {
-    const m = history[i]!;
+    const m = history[i];
     if (m.role === "user" && (typeof m.content === "string" || m.content.some((b) => b.type !== "tool_result"))) return i;
   }
   return history.length;
@@ -607,7 +607,7 @@ export function storableRun(r: Run): Run {
   for (const end of [steps.length - RUN_WHOLE_STEPS, steps.length]) {
     for (const pass of passes) {
       for (let i = 0; i < end && size > MAX_CONVERSATION_BYTES; i++) {
-        const was = steps[i]!;
+        const was = steps[i];
         const next = pass(was);
         if (next === was) continue;
         size -= jsonBytes(was) - jsonBytes(next);
@@ -633,11 +633,11 @@ export function storableConversation(c: Conversation): Conversation {
   // Each step changes copies only (of the item or message it touches) and counts exactly what it saved.
   const dropThumbnails = (from: number, to: number, limit: number) => {
     for (let i = from; i < to && size > limit; i++) {
-      const it = items[i]!;
+      const it = items[i];
       if (it.kind !== "user" || !it.attachments) continue;
       const attachments = it.attachments.slice();
       for (let j = 0; j < attachments.length && size > limit; j++) {
-        const a = attachments[j]!;
+        const a = attachments[j];
         if (a.kind !== "image" || a.data === undefined) continue;
         const { data: _data, mediaType: _mediaType, ...label } = a;
         size -= jsonBytes(a) - jsonBytes(label);
@@ -648,11 +648,11 @@ export function storableConversation(c: Conversation): Conversation {
   };
   const dropImages = (from: number, to: number, limit: number) => {
     for (let i = from; i < to && size > limit; i++) {
-      const m = history[i]!;
+      const m = history[i];
       if (typeof m.content === "string") continue;
       const content = m.content.slice();
       for (let j = 0; j < content.length && size > limit; j++) {
-        const b = content[j]!;
+        const b = content[j];
         if (b.type === "image") {
           size -= jsonBytes(b) - jsonBytes(PRUNED_BLOCK);
           content[j] = { ...PRUNED_BLOCK };
@@ -660,7 +660,7 @@ export function storableConversation(c: Conversation): Conversation {
         } else if (b.type === "tool_result" && Array.isArray(b.content)) {
           const inner = b.content.slice();
           for (let k = 0; k < inner.length && size > limit; k++) {
-            const x = inner[k]!;
+            const x = inner[k];
             if (x.type !== "image") continue;
             size -= jsonBytes(x) - jsonBytes(PRUNED_BLOCK);
             inner[k] = { ...PRUNED_BLOCK };
@@ -677,7 +677,7 @@ export function storableConversation(c: Conversation): Conversation {
     if (!c.checkpoints?.length) return;
     checkpoints ??= c.checkpoints.slice();
     for (let i = 0; i < checkpoints.length && size > limit; i++) {
-      const cp = checkpoints[i]!;
+      const cp = checkpoints[i];
       if (!cp.files.some((f) => f.beforeContent !== undefined || f.afterContent !== undefined)) continue;
       const files = cp.files.map(({ beforeContent: _b, afterContent: _a, ...meta }) => meta);
       const next = { ...cp, files };
@@ -701,7 +701,7 @@ export function storableConversation(c: Conversation): Conversation {
     }
   };
   let lastUser = -1;
-  for (let i = items.length - 1; i >= 0 && lastUser < 0; i--) if (items[i]!.kind === "user") lastUser = i;
+  for (let i = items.length - 1; i >= 0 && lastUser < 0; i--) if (items[i].kind === "user") lastUser = i;
   const turn = latestTurnStart(history);
   dropThumbnails(0, Math.max(0, lastUser), MAX_CONVERSATION_BYTES);
   dropImages(0, turn, MAX_CONVERSATION_BYTES);
@@ -712,7 +712,7 @@ export function storableConversation(c: Conversation): Conversation {
   dropImages(turn, history.length, MAX_LATEST_TURN_BYTES);
   // A very long job: what its first steps returned, then what they were given, is cut short in the stored copy.
   for (let i = 0; i < history.length && size > MAX_LATEST_TURN_BYTES; i++) {
-    const m = history[i]!;
+    const m = history[i];
     if (typeof m.content === "string") continue;
     const content = m.content.map((b) => (b.type === "tool_result" && typeof b.content === "string" ? { ...b, content: cutText(b.content) } : b.type === "tool_use" ? { ...b, input: cutInput(b.input) } : b));
     size -= jsonBytes(m.content) - jsonBytes(content);
@@ -2905,7 +2905,7 @@ export class AgentStore {
       const batch = list.slice(at, at + 8);
       const records = (await this.readMany(batch.map((s) => K.conv(s.id)))).map((v) => bareRecord(v));
       for (const [i, s] of batch.entries()) {
-        const texts = records[i] ? conversationTexts(records[i]!) : [];
+        const texts = records[i] ? conversationTexts(records[i]) : [];
         const said = texts.join("\n").toLowerCase();
         const title = words.filter((w) => inTitle(s, w)), body = words.filter((w) => !title.includes(w) && holdsWord(said, w));
         // Only what a hit is made of is kept: the chats may be many and long.
@@ -3050,7 +3050,7 @@ export class AgentStore {
           const tomb = tKey ? batch[cursor++] : undefined;
           const indexRaw = needIndex ? batch[cursor++] : undefined;
           if (tomb !== undefined && tomb !== null) {
-            await this.refuseRunOfDeleted(r, owner!);
+            await this.refuseRunOfDeleted(r, owner);
           }
           if (isRunTombstone(cur)) throw new ConversationDeletedError(owner ?? r.conversationId);
           const held = cur && typeof cur === "object" ? (cur as Run).resume : undefined;
@@ -3247,7 +3247,7 @@ const ENDING = /^\p{L}?(?:e|es|s|ed|er|ers|ing|ings|en)?(?![\p{L}\p{N}])/u;
 /** Does a (lower-case) text hold this word, with any ending? */
 function holdsWord(text: string, word: string): boolean {
   for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
-    if ((at === 0 || !/[\p{L}\p{N}]/u.test(text[at - 1]!)) && (word.length > 4 || ENDING.test(text.slice(at + word.length, at + word.length + 8)))) return true;
+    if ((at === 0 || !/[\p{L}\p{N}]/u.test(text[at - 1])) && (word.length > 4 || ENDING.test(text.slice(at + word.length, at + word.length + 8)))) return true;
     // Languages written without spaces have no word starts to go by.
     if (/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(word)) return true;
   }

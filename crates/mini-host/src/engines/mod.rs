@@ -27,6 +27,7 @@ pub mod cookies;
 pub mod devmode;
 pub mod discover;
 pub mod er1;
+pub mod guarded_way;
 pub mod kept_downloads;
 pub mod launchcheck;
 pub mod sites;
@@ -133,7 +134,7 @@ fn conditions(sample: cef::ResourceSample, power: Option<crate::power::Power>, p
 /// routing table (an address set aside for documentation stands for "anywhere"); connecting a datagram socket sends nothing. A proxy on
 /// the own network may lead out without a route, so with one the answer is that nobody knows.
 fn cut_off() -> bool {
-    let proxied = ["ALL_PROXY", "HTTPS_PROXY", "HTTP_PROXY"].iter().any(|name| [name.to_string(), name.to_lowercase()].iter().any(|n| std::env::var_os(n).is_some_and(|v| !v.is_empty())));
+    let proxied = guarded_way::proxy_in_env();
     let way = |own: &str, any: &str| std::net::UdpSocket::bind(own).is_ok_and(|s| s.connect(any).is_ok());
     !proxied && !way("0.0.0.0:0", "192.0.2.1:9") && !way("[::]:0", "[2001:db8::1]:9")
 }

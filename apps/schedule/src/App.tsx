@@ -71,6 +71,7 @@ import { CatchUpDialog } from "./CatchUpDialog";
 import { findSaid } from "./saidFound";
 import { SaidFound } from "./SaidLines";
 import { eventsWord, weekWords, type Goes } from "./repeatWeek";
+import { homeDates } from "@mini/types/region";
 import { StartLine, readsEnglish } from "./StartLine";
 import { WeekBlocksPanel } from "./WeekBlocksPanel";
 import { blockEvents, firstChoice, ghostsOf, namesSaid, type BlocksChoice } from "./weekBlocks";
@@ -126,7 +127,7 @@ import { draftOf, eventOf, newDraft, type Draft, type Visibility } from "./form"
 import { APPS_PATH, joinInMini } from "./live";
 import { occurrenceAt, readEventAt, type EventAt } from "./openAt";
 import { occurrenceNext, projectKey, readEventNext, type EventNext } from "./projectEvents";
-import { ORIGINS_KEY, appName, appsHere, opensWith, readOrigin, readOrigins, bareId, sharedOrigin, withOrigin, type AppHere, type Origin, type Origins } from "./origin";
+import { ORIGINS_KEY, appName, appsHere, opensWith, readOrigin, readOrigins, keptShared, originHere, sharedOrigin, withOrigin, type AppHere, type Origin, type Origins } from "./origin";
 import { FOCUS_APP, SELF, blockFor, blockHint, startedSaid, focusData, followUpOf, followsFrom, isOwnTime, nextOn, notStarted, shortDay, standsSaid } from "./doing";
 import { eventBack, eventText, eventToTask, onDay, whenWords } from "./sendOut";
 import { SeveralEvents } from "./SeveralEvents";
@@ -186,6 +187,7 @@ import { bindCreator, bindUndoer, createAsked, NOT_YOURS, undoAsked, type Create
 import { beforeStore, bindChanger, changeAsked, putBackAsked, removeAsked, type Changer } from "./askedChange";
 import { aboutSaid, aboutThing, TERMINAL_APP, boardTaskOf, dayAsked, iconFor, kindSaid, planAsked, planDraft, taskPlace, todosOf, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
+import { useLastLive } from "./lastLive";
 import { localeHour12, localeWeekStart } from "./locale";
 
 type Room = CollabRoom<ScheduleEvent, never>;
@@ -251,9 +253,7 @@ const toast = (text: string, failed = false): void => { try { if (failed) mini.u
  *  unless that is a shape on this place's own board, which everyone there can open. */
 const keptIn = (target: Room, value: ScheduleEvent): ScheduleEvent => {
   if (target.scope.kind === "personal") return value;
-  const { from, ...rest } = withoutAbout(value), { workspaceId, projectId } = target.scope;
-  const shown = sharedOrigin(from, { workspace: bareId(workspaceId), project: projectId });
-  return shown ? { ...rest, from: shown } : rest;
+  return keptShared(withoutAbout(value), { workspace: target.scope.workspaceId, project: target.scope.projectId });
 };
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
@@ -269,7 +269,7 @@ function dayWord(ts: number, now: number): string {
 
 /** The days on screen, in words. One day of this year goes without the year: with it the line is too long for the bar beside it. */
 function rangeTitle(days: number[], now: number): string {
-  const [first, last] = [days[0]!, days[days.length - 1]!];
+  const [first, last] = [days[0], days[days.length - 1]];
   if (first === last) return new Date(first).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric",
     ...(new Date(first).getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) });
   const format = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -727,6 +727,7 @@ export function App() {
       })
       .catch(() => { /* not remembered: every event here then counts as taking their time */ });
   }, [selfId, scopeKey, rs.readOnly]);
+  useLastLive(room && room.scope.kind !== "personal" ? room.scope.key : null, rs.status === "live");
 
   // "Now" moves: the line, what is live, and what is next are read from it. Paused while hidden.
   useEffect(() => mini.activeInterval(() => setNow(Date.now()), 30_000, { resume: "always" }), []);
@@ -890,7 +891,7 @@ export function App() {
     ? { weekStart: portfolioWeekStart, days: days.map(dayKey) } : null, [room, portfolioWeekStart, portfolioRoomContext, room?.scope.self?.id]);
   const portfolio = usePortfolioWeek(portfolioScope, () => ownsOverlayRoom() &&
     room?.status !== "closed" && room?.status !== "access-removed");
-  const occurrences = useMemo(() => expandEvents(stored, { start: firstDay, end: addDays(days[days.length - 1]!, 1) }), [stored, days]);
+  const occurrences = useMemo(() => expandEvents(stored, { start: firstDay, end: addDays(days[days.length - 1], 1) }), [stored, days]);
   // Events in projects (Labs, ProjectLine.tsx): while only the project's events are drawn, nothing else is.
   const project = useProjectOnly(), only = project.only;
   const projectHas = project.has;
@@ -1279,6 +1280,8 @@ export function App() {
   // The shell's list of things to start: `{ startWith: "week" }` opens "Block out my week" once the events are read.
   const [weekAsked, setWeekAsked] = useState(false);
   useEffect(() => { try { return mini.onViewParams((p) => { if ((p as { startWith?: unknown } | null)?.startWith === "week") setWeekAsked(true); }); } catch { return undefined; } }, []);
+  // `{ day: "2027-05-03" }`: at that day, in the view that is open.
+  useEffect(() => { try { return mini.onViewParams((p, h) => { const day = (p as { day?: unknown } | null)?.day, at = typeof day === "string" && !h.resume ? dayFromKey(day) : null; if (at !== null) { portfolio.close(); setAnchor(at); } }); } catch { return undefined; } }, []);
   const openBlocks = useRef<(() => void) | null>(null);
   openBlocks.current = null;
   useEffect(() => { if (weekAsked && openBlocks.current) { setWeekAsked(false); openBlocks.current(); } });
@@ -1612,7 +1615,7 @@ export function App() {
 
   /** The event with where it was made from: on it when nobody else can write there or when everyone can go there, else what this device kept. */
   const withFrom = (s: Stored): ScheduleEvent => {
-    const own = s.private || scope.kind === "personal", told = own ? null : sharedOrigin(s.value.from, { workspace: scope.workspaceId, project: scope.projectId });
+    const own = s.private || scope.kind === "personal", told = own ? null : originHere(s.value, { workspace: scope.workspaceId, project: scope.projectId });
     const from = own ? s.value.from : told ? { ...told, title: s.value.title } : originOf(s.id), { from: _said, ...value } = s.value;
     return from ? { ...value, from } : own ? s.value : value;
   };
@@ -2292,7 +2295,7 @@ export function App() {
   };
   freer.current = () => (planWhere && (planWhere === "private" ? ps : rs).status === "loading" ? null
     : { room: planWhere ? roomFor(planWhere === "private") : null, place: scope.key });
-  const riverDay = days[0]!;
+  const riverDay = days[0];
   const currentRiverDay = useRef(riverDay);
   currentRiverDay.current = riverDay;
   const visiblePlan = planned?.day === riverDay ? planned : null;
@@ -2893,8 +2896,8 @@ export function App() {
       onChange={setBlocks} onAdd={() => void addBlocks()} onClose={() => setBlocks(null)} />
   ) : stored.length === 0 && eventsRead && !canCreate ? <p class="hint">Nothing is planned here yet.</p>
     : stored.length === 0 && eventsRead && !q && !fitSays ? (
-      <StartLine onBlocks={openBlocks.current ?? undefined} onImport={importTo !== null ? () => setMoving("import") : undefined} onPaste={canCreate && readsEnglish(navigator.language) ? () => setOpen({ mode: "paste" }) : undefined}
-        typed={readsEnglish(navigator.language) ? { base: plainDraft, names: otherNames, now, weekStart, hour12,
+      <StartLine onBlocks={openBlocks.current ?? undefined} onImport={importTo !== null ? () => setMoving("import") : undefined} onPaste={canCreate && readsEnglish(homeDates()) ? () => setOpen({ mode: "paste" }) : undefined}
+        typed={readsEnglish(homeDates()) ? { base: plainDraft, names: otherNames, now, weekStart, hour12,
           onOpen: (draft, exact) => openNew(draft, exact) } : undefined} />
     ) : null;
 
@@ -2910,7 +2913,7 @@ export function App() {
         </div>
         <GoToDate title={view === "month" ? new Date(anchor).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : rangeTitle(days, now)} day={showsToday ? todayStart : startOfDay(anchor)}
           open={dating} setOpen={setDating} onGo={(day) => { portfolio.close(); setAnchor(day); }} />
-        {view === "week" && days.length > 3 && <Pill>Week {isoWeek(days[3]!)}</Pill>}
+        {view === "week" && days.length > 3 && <Pill>Week {isoWeek(days[3])}</Pill>}
         <span class="grow" />
         {/* River needs the full timeline to show actual free time, so typing a search there shows the results in Agenda. */}
         {/* biome-ignore lint/a11y/noStaticElementInteractions: hears the search box's own Escape; the button in the box does the same */}
@@ -3392,5 +3395,5 @@ const commonSaid = (hour12: boolean): string => reachSaid(usualOf(COMMON), hour1
 /** "Tue, Feb 6" for a `YYYY-MM-DD`: what "this one" means in the delete question. */
 function dayFromKeyLabel(key: string): string {
   const [y, m, d] = key.split("-").map(Number);
-  return new Date(y!, m! - 1, d!).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 }

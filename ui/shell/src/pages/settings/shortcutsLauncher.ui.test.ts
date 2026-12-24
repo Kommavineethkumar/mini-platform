@@ -46,8 +46,8 @@ describe("the launcher's rows in Shortcuts", () => {
     launcherSettings.value = { ...NO_LAUNCHER_SETTINGS, aliases: { [FIND]: "b" }, pins: ["command:openInbox"], commands: [{ id: "plan", title: "Plan my day", do: "ask", prompt: "x" }] };
     await mount();
     expect(rows().map((r) => r.dataset.cmd)).toEqual(["row:own:plan", `row:${FIND}`]);
-    expect(rows()[1]!.textContent).toContain("Search my shelf");
-    expect(rows()[1]!.textContent).toContain("Your word: b");
+    expect(rows()[1].textContent).toContain("Search my shelf");
+    expect(rows()[1].textContent).toContain("Your word: b");
   });
 
   it("records a key for the row its Actions menu named", async () => {
@@ -58,7 +58,7 @@ describe("the launcher's rows in Shortcuts", () => {
     expect(rows().map((r) => r.dataset.cmd)).toEqual([`row:${FIND}`]);
     act(() => { recBox()!.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyJ", key: "J", shiftKey: true, bubbles: true, cancelable: true, ...mod })); }); await flush();
     expect(shortcutPrefs.value.overrides).toEqual({ [`row:${FIND}`]: { key: "Mod+Shift+J" } });
-    expect(rows()[0]!.dataset.cmd).toBe(`row:${FIND}`);
+    expect(rows()[0].dataset.cmd).toBe(`row:${FIND}`);
   });
 
   it("records on the key a command or an app already has in the list", async () => {

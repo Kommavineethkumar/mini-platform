@@ -64,8 +64,8 @@ describe("what is kept", () => {
     const list = [msg({ state: "left" }), msg({ state: "answered", reply: "Green." }), msg({ state: "answered" }), msg({ state: "left", heard: true }), msg()];
     expect(list.map(unheard)).toEqual([true, true, false, false, false]);
     expect(unheardCount(list)).toBe(2);
-    expect(spokenOf(list[0]!)).toBe("Check the build");
-    expect(spokenOf(list[1]!)).toBe("Green.");
+    expect(spokenOf(list[0])).toBe("Check the build");
+    expect(spokenOf(list[1])).toBe("Green.");
     expect(messageLine(msg({ tries: 1 }))).toBe("Busy now. This is next.");
   });
 
@@ -105,11 +105,11 @@ describe("handing messages over", () => {
     await flush();
     expect(r.store.list()[0]).toMatchObject({ state: "waiting", tries: 1 });
     expect(r.live().map((t) => t.ms)).toEqual([RETRY_MS[0]]);
-    await r.wait(RETRY_MS[0]!);
+    await r.wait(RETRY_MS[0]);
     expect(r.store.list()[0]).toMatchObject({ state: "waiting", tries: 2 });
     expect(r.live().map((t) => t.ms)).toEqual([RETRY_MS[1]]);
     free = true;
-    await r.wait(RETRY_MS[1]!);
+    await r.wait(RETRY_MS[1]);
     expect(r.store.list()[0]).toMatchObject({ state: "answered", reply: "Done." });
     expect(r.notes).toEqual(["Scout answered your voice message."]);
   });
@@ -131,7 +131,7 @@ describe("handing messages over", () => {
     await r.m.run(); await flush();
     expect(r.asked.map((a) => a[0])).toEqual(["a1", "b2", "b3"]);
     expect(r.asked).toHaveLength(AT_ONCE);
-    answers[0]!(); await flush();
+    answers[0](); await flush();
     expect(r.asked.map((a) => a[0])).toEqual(["a1", "b2", "b3", "a2"]);
   });
 

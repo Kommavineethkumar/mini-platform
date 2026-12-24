@@ -66,7 +66,7 @@ export function parseMatches(text: string): Match[] {
   const out: Match[] = [];
   for (const row of text.split("\n")) {
     const m = /^(\d+): ([\s\S]*)$/.exec(row);
-    if (m) out.push({ line: Number(m[1]), text: m[2]! });
+    if (m) out.push({ line: Number(m[1]), text: m[2] });
   }
   return out;
 }

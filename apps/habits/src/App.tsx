@@ -3,6 +3,7 @@ import { useBrought, windowOpen } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { crossing, tellFirstDone } from "@mini/sdk/firstDone";
 import { onStartWith } from "@mini/sdk/startWith";
 import { Button, EmptyPanel, ErrorNote, IconButton, type StackToast, ToastStack, useKeepFocus, useListMotion, UNDO_WINDOW_MS } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -85,6 +86,9 @@ export function App() {
 
   useEffect(() => { if (lists) mini.ui.setTitle("Habits", lists.habits.length ? state : undefined); }, [state, !lists, lists?.habits.length]);
   useEffect(() => { if (lists && !lists.habits.length) setStarting(true); }, [lists?.habits.length]);
+  // The first habit, made since Habits was opened: Mini may offer to tick it from the sidebar.
+  const begun = useRef(crossing()).current(mini.context?.workspace, !!lists, all.length > 0);
+  useEffect(() => tellFirstDone(begun ? { what: "habit.made" } : null), [begun]);
   // "Start something" elsewhere in Mini: the first habits to tick are ready for the keyboard. With habits here there is nothing to start.
   const [startAsked, setStartAsked] = useState(false);
   useEffect(() => onStartWith(mini, "first", () => setStartAsked(true)), []);

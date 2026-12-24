@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { appendFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { check, done, setup, snap } from "./lib.mjs";
+import { browserMenuRow, check, done, setup, snap } from "./lib.mjs";
 
 const t = await setup();
 const COLUMNS = ["Time", "Value", "Page"], PAGE = "https://fx.example/usd-inr";
@@ -100,8 +100,7 @@ try {
     await run("browser.watch.create.v1", { url: PAGE, title: "Dollar to rupee", check: false });
     // In Mini's own window the page's menu is in the band at the top, not in the Browser's view.
     await page.getByRole("button", { name: "More", exact: true }).first().click();
-    await page.getByRole("menuitem", { name: /^More…?/ }).last().click();
-    await page.getByRole("menuitem", { name: "Watched pages" }).click();
+    await (await browserMenuRow(page, "Watched pages")).click();
     await frame.locator(".wp-row").getByRole("button", { name: /^More for/ }).click();
     await frame.getByRole("menuitem", { name: "Keep a log…" }).click();
     const dialog = frame.getByRole("dialog", { name: "Dollar to rupee" });

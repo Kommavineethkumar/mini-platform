@@ -39,7 +39,7 @@ describe("a cost from what was typed", () => {
     expect(Object.values(parts(c)).sort()).toEqual([3333, 3333, 3334]);
   });
   it.each<[CostFields, string]>([
-    [{ amount: "" }, "amount: Type the amount as a number, like 12.50."],
+    [{ amount: "" }, "amount: Type the amount as a number, like 600."],
     [{ amount: undefined }, "amount: Type the amount."],
     [{ amount: 0 }, "amount: Type an amount above 0."],
     [{ what: "  " }, "what: Write what it was for, like dinner."],
@@ -269,6 +269,8 @@ describe("names", () => {
   it("are read from one line", () => {
     expect(splitNames(" Ana,  Ben and Carla;Dan & ana,, ")).toEqual(["Ana", "Ben", "Carla", "Dan"]);
     expect(splitNames("Sandy, Andrew")).toEqual(["Sandy", "Andrew"]);
+    expect(splitNames("ana & émile, van der Berg, ana")).toEqual(["Ana", "Émile", "van der Berg"]);
+    expect(splitNames("dj4, ben@example.com, अना")).toEqual(["dj4", "ben@example.com", "अना"]);
   });
   it("cannot be empty, too long, mine or taken", () => {
     expect(nameProblem("", [])).toBe("Type a name.");

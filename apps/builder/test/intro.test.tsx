@@ -51,7 +51,7 @@ describe("the checks", () => {
       ["intro.view", "intro.notes[2].view"],
     ]);
     expect(intro.every((i) => i.severity === "error")).toBe(true);
-    expect(intro[4]!.message).toContain("“nope”");
+    expect(intro[4].message).toContain("“nope”");
     expect(issues.some((i) => i.code.startsWith("manifest.intro"))).toBe(false);
   });
 

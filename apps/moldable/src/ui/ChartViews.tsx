@@ -133,7 +133,7 @@ function TreemapChart({ items, onInspect }: Spec<"treemap"> & { onInspect: Inspe
   return (
     <svg class="mo-chart" role="img" style={{ maxWidth: W * 1.2 }} aria-label={`Treemap, ${items.length} items, total size ${total}.`} viewBox={`0 0 ${W} ${H}`}>
       {items.map((it, i) => {
-        const r = rects[i]!;
+        const r = rects[i];
         if (r.w < 1 || r.h < 1) return null;
         return (
           <g onClick={() => onInspect(it.value, it.label)}>

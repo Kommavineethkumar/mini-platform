@@ -34,7 +34,7 @@ function unbox(line: string): string {
 
 function screenLines(screen: string): string[] {
   const lines = screen.replace(/\r\n?/g, "\n").replace(/\u00a0/g, " ").split("\n").map(unbox);
-  while (lines.length && lines[lines.length - 1]!.trim() === "") lines.pop(); // empty rows under the question do not count
+  while (lines.length && lines[lines.length - 1].trim() === "") lines.pop(); // empty rows under the question do not count
   return lines;
 }
 
@@ -56,19 +56,19 @@ function lastRun(lines: string[]): Run | null {
   };
 
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
+    const line = lines[i];
     const m = OPTION.exec(line);
     if (m) {
-      const option: Choice = { key: m[2]!, label: m[3]!, selected: m[1] !== undefined };
+      const option: Choice = { key: m[2], label: m[3], selected: m[1] !== undefined };
       if (run && Number(m[2]) === run.options.length + 1) {
-        if (held !== null) run.options[run.options.length - 1]!.label += " " + held;
+        if (held !== null) run.options[run.options.length - 1].label += " " + held;
         run.options.push(option);
         run.to = i;
       } else {
         close();
         if (m[2] === "1") run = { from: i, to: i, options: [option] };
       }
-      labelCol = line.length - m[3]!.length;
+      labelCol = line.length - m[3].length;
       blanks = 0;
       wrapped = false;
       held = null;
@@ -81,7 +81,7 @@ function lastRun(lines: string[]): Run | null {
       wrapped = true;
       // under the last option no next option proves it belongs: take it at once only when it lines up with the label
       if (blanks === 0 && line.length - line.trimStart().length >= labelCol) {
-        run.options[run.options.length - 1]!.label += " " + line.trim();
+        run.options[run.options.length - 1].label += " " + line.trim();
         run.to = i;
       } else held = line.trim();
     } else close();
@@ -116,7 +116,7 @@ export function choiceQuestion(screen: string): string | null {
     const found = find(screen);
     if (!found) return null;
     for (let i = found.run.from - 1; i >= 0; i--) {
-      const line = found.lines[i]!;
+      const line = found.lines[i];
       if (line.trim() === "" || BORDER_ONLY.test(line)) continue;
       return cap(line.replace(/\s+/g, " ").trim(), QUESTION_MAX);
     }
