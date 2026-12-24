@@ -275,7 +275,8 @@ form.top-form > button { align-self: end; }
 }
 .cw-n:hover:not(:disabled) { background: none; box-shadow: none; text-decoration-style: solid; }
 .cw-why { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); color: var(--muted); }
-.cw-why summary { cursor: pointer; width: fit-content; }
+.cw-why > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); cursor: pointer; width: fit-content; }
+.cw-why > summary:hover { color: var(--ink); }
 .cw-why p { margin: var(--sp-1) 0; }
 .cw-table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .cw-table th, .cw-table td { padding: var(--sp-05) var(--sp-3) var(--sp-05) 0; text-align: left; font-weight: var(--fw-medium); }
@@ -295,10 +296,10 @@ form.top-form > button { align-self: end; }
 /* A narrow pane: the sentences lead and the numbers fold under "Show the numbers". */
 .cw-fold { margin-top: var(--sp-2); }
 .cw-fold > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); cursor: pointer; width: fit-content; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--link); }
-/* Both folds draw a small chevron in place of the browser's triangle, as Reader's "More options" does. */
-:is(.cw-fold, .set-disc) > summary::-webkit-details-marker { display: none; }
-:is(.cw-fold, .set-disc) > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); }
-:is(.cw-fold, .set-disc)[open] > summary::before { transform: rotate(45deg); }
+/* The folds draw a small chevron in place of the browser's triangle, as Reader's "More options" does. */
+:is(.cw-fold, .cw-why, .set-disc) > summary::-webkit-details-marker { display: none; }
+:is(.cw-fold, .cw-why, .set-disc) > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); }
+:is(.cw-fold, .cw-why, .set-disc)[open] > summary::before { transform: rotate(45deg); }
 .cw-narrow .cw-line { flex-wrap: wrap; }
 
 /* "More options": a form's rarer fields, folded (MoreOptions.tsx), drawn like the "Show the numbers" fold above. Closed, it is
