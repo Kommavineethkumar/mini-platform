@@ -259,6 +259,46 @@ On a phone held in one hand the top of the screen is the hardest to reach, and t
 
 The dock rises in once, the lane's name slides in from the side the lane came from, and the dock steps down out of the way while you write or edit a card or carry one, coming back when you are done. Every target is at least 44 px. Under reduced motion nothing moves; in forced colours the dock and its dots are outlined. In a right-to-left language the arrows turn round.
 
+### Labs: Rewind a session
+
+Off by default. Turn it on in Settings › Labs (`Rewind a session`) or in Creative's own settings. Anyone in a session with at least two cards can open More › `Rewind the session`. A line of fine ticks appears under the header, one for each slice of the session from its first card to now, each as tall as the writing in that slice, so a burst of ideas and a quiet stretch can be seen before any card is read. The tick under the thumb stands tallest.
+
+Moving along the line puts your board back as it was then: cards written later leave, and votes, reactions and stacks count only as far as that moment. The line says where you are (`12 min in`, `Now`) and how full the board was (`9 cards from 3 people`). The session's moments sit above the ticks as small marks (`The writing round started`, `The writing round ended`, `The first vote`), and the line names one when you reach it. `Play` walks the whole session from its first card to now in about six seconds; under reduced motion it moves a tick at a time. The arrow keys, Home and End move the line too, and screen readers hear where you are in words. `Back to now` or Escape returns to the live session.
+
+Looking back is read only and for you alone: nobody else's board moves, and you cannot write, vote or move cards until you are back to now. What is shown is when each card was written; a card edited or moved later shows its words and lane as they are now. A writing round's face-down cards stay face down.
+
+The idea comes from vibrant.design's [Earth Deep-Time Scroll Timeline](https://vibrant.design/feed/36imvo0-earth-deep-time-scroll-timeline) by manu, a scroll-driven scrubber of fine ticks that walks a long history back to today; nothing is copied. Mini makes the ticks the session's own rhythm, marks its moments, and lets the board itself go back in time.
+
+### Labs: Parking lot
+
+Off by default. Turn it on in Settings › Labs (`Parking lot`) or in Creative's own settings. Anyone who can write in a session can choose `Park for later` from a card's menu (`Park the stack for later` on a stack's top card). The card leaves the board and waits under the lanes as a numbered ticket (`No. 03`) that keeps its lane, who wrote it and who parked it. The session hears it once: `Parked: Weekly demo. 3 cards parked.`
+
+The lot shows only while something is parked. Its button says how many (`3 cards parked`) and opens the tickets. `Bring back` returns a ticket to its lane, and `Surprise me` brings one back at random, for when the room needs a nudge. A parked card keeps its votes, reactions and place in a stack: they count again once it is back, and a parked stack stands again once all its cards are back. While a card is parked its votes do not count against anyone's limit.
+
+In a session with an end time, the lot opens once in the last five minutes and says what is still parked (`The session ends soon. 2 cards are still parked.`), since the end is when a parking lot is meant to be gone through. Copy summary and Save as file list parked cards under `Parked for later`, without their votes. Looking back with Rewind shows a card on the board for as long as it was there. Parked is a place, not a lock: with the lab off, every card shows on the board as before.
+
+The idea comes from vibrant.design's [Sardine Tin Mini-Projects](https://vibrant.design/feed/ee7afuq-sardine-tin-mini-projects) by Anni Wang, small projects as numbered tickets spilling from an open tin with a Surprise me die; nothing is copied. Mini turns it into a facilitator's parking lot, so a room can move on without anyone's idea being thrown away.
+
+### Labs: Agree together
+
+Off by default. Turn it on in Settings › Labs (`Agree together`) or in Creative's own settings. Whoever runs the session can choose `Put on the table` from a card's menu. The card shows above the board (`On the table · put there by Ana`), one card at a time; putting another card there starts again with nobody agreeing.
+
+Everyone who can write holds `Hold to agree`. The button is cut into one segment per person here, and each person's segment fills when they agree, so the room sees how near it is and who is still to say; with more than 12 people a segment stands for a few. A pointer holds the button until its segment fills (under a second); letting go early agrees to nothing and says `Hold the button until it fills to agree.` A keyboard or a screen reader presses it once, which agrees at once. The line under it says where the room is (`2 of 5 here agree`, `All 5 here agree`), and someone who agreed and then left still counts. `Take it back` withdraws an agreement until the card is decided.
+
+`Decide` (or `Decide now`, before everyone here agrees) decides the card with the names of those who agreed. In a brainstorm it moves to `Decided`; in other kinds it stays in its lane. The card keeps a mark (`Agreed by Ana, Ben and 2 more`, every name on hover and for a screen reader), and Copy summary and Save as file list it under `Agreed together` with the names. `Take it off the table` clears the card and its agreements. Looking back with Rewind shows a mark only from when the card was decided. With the lab off, the bar and the marks are not shown, and decided cards stay where they are.
+
+The idea comes from vibrant.design's [Hold to Delete Confirmation](https://vibrant.design/feed/g830j8v-hold-to-delete-confirmation) by aadi, a delete dialog whose wide button is cut into segments that fill while it is held; nothing is copied. Mini turns the deliberate hold from "are you sure" into "I agree", with one segment per person, so a group decision is visible and nobody is counted who did not take part.
+
+### Labs: Several votes on a card
+
+Off by default. Turn it on in Settings › Labs (`Several votes on a card`) or in Creative's own settings. It works in a session with a vote limit (`3 votes each`), where a vote given to one card is one fewer for another. Once you vote for a card, a round `+` beside its vote puts another of your votes on it, up to 3 on one card. Pressing the vote itself then takes one back at a time, and the last press takes your vote off the card as before. The session hears where you are once each lands (`2 of your votes are on Weekly demo`).
+
+Your votes on a card show as a small stack of coins in its vote, the newest dropping in last, and the card's count includes them. The vote line shows the votes you have left as full coins and the ones you have spent as empty rings, so you can see at a glance how many you still hold. With none left, the `+` says why, as a vote does. Without a vote limit there is nothing to spend, so the `+` does not show.
+
+A person's votes on a card stay one stored vote with a count, so the board counts them the same with the lab on or off, and older sessions read as one vote each. Hidden votes stay hidden: you see only your own coins until whoever runs the session shows the votes. Catch-up counts each vote that was added while you were away, and Rewind shows a card's votes from when the first one was given.
+
+The idea comes from vibrant.design's [Skeuomorphic Swipe Action Buttons](https://vibrant.design/feed/icycq8f-skeuomorphic-swipe-action-buttons) by Adi., where a coin slides into a slot to pay; nothing is copied. Mini turns the coin into a vote you spend, so a room's limited votes feel like something worth placing, and putting more than one on a card shows how strongly people feel, not only how many.
+
 ### Messages
 
 The session shows one message at a time at the top, the most pressing first: a room that could not open, then `Undo`, then a failed change, then being offline (`You are offline. Changes are kept on this device and sent when you are back online.`), then a quiet confirmation. While the link is down, a `Reconnecting` pill shows over the board, then `Back online` for 2 seconds. A board that takes more than 250 ms to load shows three placeholder lanes.
@@ -374,5 +414,9 @@ Creative's tests hold most of these; keep them when changing it.
 | Live sessions from the Schedule (Labs) | `apps/creative/src/liveAhead.ts` (reading Schedule's answer, warmth, answers, nudges), `LiveTickets.tsx`, `liveAhead.css`, `App.tsx`, `Home.tsx`; Schedule's side: `apps/schedule/src/liveAhead.ts` (action `schedule.live.upcoming.v1`), `planLive.ts` |
 | Life on the lane tabs (Labs) | `apps/creative/src/laneLife.ts` (who is in each lane, what is new, words), `LaneLifeWatch.tsx` (follows the board and the live session), `laneLife.css`, `LaneSwitch.tsx` (draws it in each tab), `Session.tsx` |
 | Within thumb reach (Labs) | `apps/creative/src/thumbReach.ts` (what the dock offers, dots, slide side), `ThumbDock.tsx` (draws it, Raise hand), `thumbDock.css`, `Session.tsx` |
+| Rewind a session (Labs) | `apps/creative/src/rewind.ts` (the span, the board as it was, ticks, moments and words), `RewindBar.tsx`, `Session.tsx`, `styles.css` |
+| Parking lot (Labs) | `apps/creative/src/park.ts` (tickets, numbering, words and the summary part), `ParkLot.tsx`, `model.ts` (the stored parking), `Session.tsx`, `styles.css` |
+| Agree together (Labs) | `apps/creative/src/agree.ts` (the call, agreements, segments, words and the summary part), `AgreeBar.tsx`, `model.ts` (the stored call, agreements and decided cards), `Session.tsx`, `styles.css` |
+| Several votes on a card (Labs) | `apps/creative/src/coins.ts` (the setting, what the buttons do and say), `CoinStack.tsx`, `model.ts` (a vote's count, up to 3), `catchUp.ts`, `Session.tsx`, `styles.css` |
 | Styles | `apps/creative/src/styles.css` |
 | Tests | `apps/creative/test/` |

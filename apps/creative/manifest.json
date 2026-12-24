@@ -196,6 +196,34 @@
       "default": false
     },
     {
+      "key": "labsRewind",
+      "type": "boolean",
+      "title": "Labs: Rewind a session",
+      "description": "Rewind in a Creative session: from the session's More menu, a line of ticks, each as tall as the writing in its slice of time, puts your board back as it was at any moment. Cards written later leave, votes and reactions count only as far as then, and the session's moments (a writing round, the first vote) are marked. Play walks the whole session again in a few seconds. It is read only and for you alone; Back to now returns. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCoins",
+      "type": "boolean",
+      "title": "Labs: Several votes on a card",
+      "description": "Several votes on a card in a Creative session with a vote limit: once you vote for a card, a round + beside the vote puts another of your votes on it, up to 3, and pressing the vote takes one back. Your votes show as a small stack of coins on the card, and the vote line shows the ones you have left as coins. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsAgree",
+      "type": "boolean",
+      "title": "Labs: Agree together",
+      "description": "Agree together in a Creative session: a card's menu has Put on the table, for whoever runs the session. Everyone here holds a button cut into one segment per person to say they agree, and their segment fills. Decide moves the card to Decided, where the kind of session has that lane, with a mark that says who agreed, and the summary lists what was agreed together. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPark",
+      "type": "boolean",
+      "title": "Labs: Parking lot",
+      "description": "Parking lot in a Creative session: a card's menu has Park for later, which takes the card off the board into a tray of numbered tickets under the lanes, with its votes and stack kept. Bring back returns a ticket to its lane, Surprise me brings one back at random, and in a session's last five minutes the lot points out what is still parked. The summary lists parked cards under their own heading. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsTrail",
       "type": "boolean",
       "title": "Labs: Where work has been",
