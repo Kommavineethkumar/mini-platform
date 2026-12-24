@@ -93,6 +93,8 @@ the same decision. With nothing watched there is no entry.
 * **News that is worthless in the morning**, like a new gate for a flight at six, may come at any hour, only where the person said so for
   that one thing, in words that name the hours ("Tell me at any hour in the last 4 hours before it leaves"). The app raises it as a
   `notify/activity` with priority `urgent`, the one kind of notice that Do Not Disturb lets through. Off until they choose it.
+* A log of a watched page that cannot be written ([page-watch.md](page-watch.md#a-log)) is not in the summary. It has one notice of its own,
+  after quiet hours and Do Not Disturb.
 * Pages that cannot be checked are not in the summary. "Say clearly when a watched page can't be checked" owns what is said of them.
 
 **Tell me** on a page that says "sold out" waits for one moment, so it is told right away; the

@@ -123,6 +123,19 @@ describe("whoever shares", () => {
   });
 });
 
+describe("a cost in a shared group", () => {
+  it("can be split like the last one with its name, also when the person has a part in it under their own name", async () => {
+    await run(asha.host, "cost.add", { group: flat, what: "Power", amount: 100, paidBy: "me", split: "percent", shares: [{ person: "me", value: 40 }, { person: "Ben", value: 60 }] });
+    await ashaShares();
+    await open(team.person("u1", "Asha"), asha.host, { group: flat });
+    await says("Shared with Mini HQ by you");
+    await press("Add cost");
+    await fill("What for", "power");
+    await press("Split it like “Power” from today");
+    expect([...document.querySelectorAll<HTMLInputElement>(".mini-dialog input")].map((i) => i.value).filter((v) => v === "40" || v === "60")).toEqual(["40", "60"]);
+  });
+});
+
 describe("a teammate", () => {
   it("writes their own shares into Spending, once they said who they are, and nobody else hears of it", async () => {
     await ashaShares();

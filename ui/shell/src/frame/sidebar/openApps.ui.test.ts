@@ -137,6 +137,15 @@ describe("in the Browser layout", () => {
       expect(isOpen("canvas")).toBe(false);
     });
 
+    it("hears a press while the app, just started, has no rows for a moment", () => {
+      const all = sidebarEntries.value;
+      press(main("canvas"));
+      act(() => { sidebarEntries.value = all.filter((e) => e.appId !== "canvas"); });
+      press(main("canvas"));
+      act(() => { sidebarEntries.value = all; });
+      expect(isOpen("canvas")).toBe(false);
+    });
+
     it("still opens beside with Alt, and an app with no list only comes to the front", () => {
       act(() => { main("notes").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, altKey: true })); });
       expect(isOpen("notes")).toBe(true);

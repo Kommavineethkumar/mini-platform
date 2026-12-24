@@ -235,7 +235,7 @@ scenarios: try {
   startPhase("focus");
   await check("Focus: start, pause, resume, cancel", async () => {
     await openApp(A.page, "Focus"); const f = await appFrame(A.page, "dev.mini.focus");
-    await f.getByLabel("Intention (optional)").fill("Relay E2E");
+    await f.getByLabel("What will you work on? (optional)").fill("Relay E2E");
     const start = f.getByRole("button", { name: /^Start \d+m focus$|Deep block/ });
     await start.click();
     await f.getByRole("region", { name: "Focus timer" }).waitFor();

@@ -142,8 +142,8 @@ it("puts up to three of the focused app's quick actions beside the lens, shown o
   expect(line()?.querySelector('[role="radiogroup"]')).not.toBeNull();
   expect(acts().map((b) => b.getAttribute("aria-label"))).toEqual(["New tab", "New window", "Reopen tab"]);
   expect(acts().every((b) => b.getAttribute("data-rest") === "hover")).toBe(true);
-  // Only the chosen lens word shows at rest; the others wait for hover or focus inside the lens line.
-  expect(radios().map((r) => r.getAttribute("data-rest"))).toEqual(radios().map((r) => (r.getAttribute("aria-checked") === "true" ? null : "hover")));
+  // The three words always show, so the switch reads as one; only its dot waits for hover or focus.
+  expect(radios().map((r) => r.getAttribute("data-rest"))).toEqual(radios().map(() => null));
   // A core page has no app actions; nothing focused yet, the same. The lens control stays.
   act(() => { layout.value = { mode: 1, items: [{ id: "settings", appId: "core", viewId: "settings", slot: "pane" }] }; focusedId.value = "settings"; });
   expect(acts()).toHaveLength(0);
