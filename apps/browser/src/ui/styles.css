@@ -26,12 +26,11 @@ body { overflow: hidden; background: var(--ground); }
 .br:has(> .br-tabs-row) { padding-top: var(--strip-height); }
 .br-tabs-row { box-sizing: border-box; height: var(--strip-height, 32px); flex: none; display: flex; align-items: center; padding-right: var(--sp-15); background: var(--side); border-bottom: 1px solid var(--hair); }
 .br > .br-tabs-row { margin-top: calc(-1 * var(--strip-height)); }
-.br-strip { height: 100%; min-width: 0; display: flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-15); overflow-x: auto; scrollbar-width: none; scroll-padding-inline: var(--sp-6); }
+.br-strip { --strip-fade: var(--sp-6); height: 100%; min-width: 0; display: flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-15); overflow-x: auto; scrollbar-width: none; scroll-padding-inline: var(--sp-6); }
 .br-strip::-webkit-scrollbar { display: none; }
 /* Off a Mac the kit gives every box a thin scrollbar with a stronger rule, and it was drawn across the bottom of the tabs. */
 :root:not([data-platform="mac"]) .br-tabs-row > .br-strip { scrollbar-width: none; }
 /* Tabs past an edge: the last one in sight fades out. black is mask alpha, not a colour. */
-.br-strip { --strip-fade: var(--sp-6); }
 .br-strip[data-more-x="end"]:not(:has(> .br-strip-edge)) { -webkit-mask-image: linear-gradient(to right, black calc(100% - var(--strip-fade)), transparent); mask-image: linear-gradient(to right, black calc(100% - var(--strip-fade)), transparent); }
 .br-strip[data-more-x="start"]:not(:has(> .br-strip-edge)) { -webkit-mask-image: linear-gradient(to left, black calc(100% - var(--strip-fade)), transparent); mask-image: linear-gradient(to left, black calc(100% - var(--strip-fade)), transparent); }
 .br-strip[data-more-x="both"]:not(:has(> .br-strip-edge)) { -webkit-mask-image: linear-gradient(to right, transparent, black var(--strip-fade), black calc(100% - var(--strip-fade)), transparent); mask-image: linear-gradient(to right, transparent, black var(--strip-fade), black calc(100% - var(--strip-fade)), transparent); }
@@ -54,6 +53,9 @@ body { overflow: hidden; background: var(--ground); }
 .br-chip .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .br-chip .x { opacity: 0; width: 24px; height: 24px; flex: none; border-radius: var(--r-xs); border: 0; background: transparent; display: inline-flex; align-items: center; justify-content: center; padding: 0; color: var(--muted); }
 .br-chip:hover .x, .br-chip[aria-selected="true"] .x, .br-chip:focus-within .x { opacity: 1; }
+.br-chip-sound, .br-chip-muted { position: relative; display: inline-flex; }
+/* Muted: the speaker struck through, the same stroke as a permission that is off (.ask-mark-p.no). */
+.br-chip-muted::after { content: ""; position: absolute; left: -1px; right: -1px; top: 50%; height: 1.5px; background: currentColor; transform: rotate(-45deg); }
 .br-chip .x:hover { background: var(--fill2); color: var(--ink); }
 
 /* Omnibox */
@@ -975,7 +977,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 /* A solid pill in the opposite tone, so the one instruction is not lost against the page. */
 .region-tip { position: absolute; z-index: 1; /* style-ok: above the dimmed page */ top: var(--sp-3); left: 50%; transform: translateX(-50%); pointer-events: none; height: auto; padding: var(--sp-15) var(--sp-3); background: var(--ink-fill); color: var(--on-ink); box-shadow: var(--pop-shadow); white-space: nowrap; }
 /* The part being chosen stays clear and everything around it dims (the layer clips the spread at the page's edge). */
-.region-rect { position: absolute; border: 2px dashed var(--accent); background: transparent; box-shadow: 0 0 0 100vmax var(--scrim-dark); border-radius: var(--r-xs); pointer-events: none; }
+.region-rect { position: absolute; border: 2px dashed var(--accent); background: transparent; box-shadow: 0 0 0 100vmax var(--scrim-dark); /* style-ok: the spread is the dim around the part, not a shadow */ border-radius: var(--r-xs); pointer-events: none; }
 .region-rect.picked { border-style: solid; }
 .region-card { position: absolute; width: 292px; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--ground); box-shadow: var(--pop-shadow); border: 1px solid var(--hair); cursor: default; }
 .region-title { margin: 0 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
@@ -996,7 +998,6 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 /* Site information: the whole site name, however long (the start of a cut name can pass for another site), and what the connection is. */
 .site-host { font-weight: var(--fw-semibold); overflow-wrap: anywhere; line-height: var(--lh-tight, 1.25); }
 .site-state { display: flex; align-items: center; gap: var(--sp-1); margin-top: var(--sp-05); font-size: var(--fs-sm); }
-.site-state svg { flex: none; }
 /* Forget this site starts on the same line as the rows around it: its words, not the button's edge. */
 .forget-site-ask { align-self: flex-start; margin-left: calc(var(--sp-2) * -1); }
 /* A packet's button rows wrap as one even group; what each button did is said on its own line under them. */

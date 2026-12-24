@@ -146,7 +146,8 @@ export const TabStrip = memo(function TabStrip() {
   const [focusRequest, setFocusRequest] = useState<{ id: string; from: HTMLElement } | null>(null);
   // Only the explored chip and its actions are sequential stops. Re-enter on the selected chip (or first visible).
   const curIndex = useMemo(() => (cur ? findTabIndex(shown, cur) : -1), [shown, cur]);
-  const curName = curIndex >= 0 ? titleOf(shown[curIndex]!) : "";
+  const front = shown[curIndex];
+  const curName = front ? titleOf(front) : "";
   const entryId = visibleFocusId ?? (curIndex >= 0 ? shown[curIndex] : shown[0])?.id;
   useLayoutEffect(() => {
     if (focusedId === null || visibleFocusId) return;
@@ -366,8 +367,10 @@ export const TabStrip = memo(function TabStrip() {
 const tabTip = (t: Tab) => {
   if (t.private) return "Private tab";
   const name = titleOf(t);
-  const where = t.sleeping ? `${t.url} · ${SLEEP_MARK.toLowerCase()}` : t.url;
-  return isWebUrl(t.url) && name && name !== t.url ? `${name}\n${where}` : where;
+  const asleep = t.sleeping ? ` · ${SLEEP_MARK.toLowerCase()}` : "";
+  // One of Mini's own pages (a new tab, History) has no address worth reading: its name is enough.
+  if (!isWebUrl(t.url)) return (name || t.url) + asleep;
+  return name && name !== t.url ? `${name}\n${t.url}${asleep}` : t.url + asleep;
 };
 
 const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, asking, onMenu, onMoveFocus, onRename }: { tab: Tab; selected: boolean; inTabOrder: boolean; group?: Group; asking?: string | null; onMenu(m: StripMenu): void; onRename(id: string, opener?: HTMLElement): void; onMoveFocus(from: HTMLElement, key: StripFocusKey): boolean }) {
@@ -485,7 +488,7 @@ const MuteButton = memo(function MuteButton({ tab: t, tabIndex }: { tab: Tab; ta
   return (
     <button ref={soundRef} type="button" tabIndex={tabIndex} class={`x${pending ? " mute-pending" : ""}`} style={{ opacity: pending ? 0.55 : 1, width: 22 }} aria-label={t.muted ? "Unmute Tab" : "Mute Tab"} aria-pressed={!!t.muted} aria-busy={pending}
       title={pending ? (status.muted ? "Muting…" : "Unmuting…") : undefined} onClick={(e) => { e.stopPropagation(); runSoundAction(e.currentTarget, false); }}>
-      <Icon name="speaker" size={12} />{t.muted && <span aria-hidden="true">×</span>}
+      <span class={t.muted ? "br-chip-muted" : "br-chip-sound"}><Icon name="speaker" size={12} /></span>
     </button>
   );
 });
