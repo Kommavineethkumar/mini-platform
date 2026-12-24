@@ -16,6 +16,9 @@ export const THREE = 3;
 export const ROUND_MS = 2 * 60 * 60_000;
 const FRONT_MAX = 600, BACK_MAX = 160;
 
+/** What Mini calls a round while somebody has it open, so they can ask a teammate in: that teammate's Flashcards gets it back. */
+export const roundKey = (deck: string): string => `round-${deck}`;
+export const deckOfRound = (key: string): string | undefined => (key.startsWith("round-") ? key.slice(6) : undefined);
 export const roundRoom = (deck: string): string => `round-${deck}`;
 export const ROUND = "round";
 export const questionEntry = (n: number): string => `q:${n}`;

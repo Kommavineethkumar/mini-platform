@@ -28,6 +28,8 @@ export interface Term {
   /** The day of the month that is meant, when `start` falls in a month too short for it. */
   day?: number;
   every: number; unit: Unit;
+  /** There is one payment, at its start. */
+  once?: true;
   /** In the smallest parts of the currency. For a bill that changes each time: the estimate it began with. */
   amount: number;
   /** Nothing is paid while it holds: the bill was cancelled. */
@@ -74,7 +76,7 @@ const text = (v: unknown): string | undefined => (typeof v === "string" && v.tri
 function readTerm(v: unknown, grow: number): Term[] {
   if (!isObj(v) || !isDay(v.from) || !isDay(v.start) || !isUnit(v.unit) || !goodEvery(v.every, v.unit) || !isAmount(v.amount)) return [];
   const day = Number.isInteger(v.day) && (v.day as number) >= 1 && (v.day as number) <= 31 ? { day: v.day as number } : {};
-  return [{ from: v.from, start: v.start, ...day, every: v.every, unit: v.unit, amount: v.amount * grow, ...(v.off === true ? { off: true as const } : {}) }];
+  return [{ from: v.from, start: v.start, ...day, every: v.every, unit: v.unit, ...(v.once === true ? { once: true as const } : {}), amount: v.amount * grow, ...(v.off === true ? { off: true as const } : {}) }];
 }
 
 /** A stored value as a bill with its amounts in `cash`, or null when it is not one. Anything odd in it is left out. */
@@ -128,7 +130,7 @@ function walk(b: Bill, day: string, see: (p: Payment) => boolean): void {
   for (const [i, t] of b.terms.entries()) {
     const until = b.terms[i + 1]?.from;
     if (t.off || (until !== undefined && until <= day)) continue;
-    for (let k = firstFrom(t, day > t.from ? day : t.from), n = 0; n < WALK_MAX; k++, n++) {
+    for (let k = firstFrom(t, day > t.from ? day : t.from), n = 0; n < WALK_MAX && !(t.once && k > 0); k++, n++) {
       const date = nth(t, k);
       if (until !== undefined && date >= until) break;
       if (b.ends !== undefined && date > b.ends) return;
@@ -182,7 +184,7 @@ export function cancelBy(b: Bill, today: string): { by: string; payment: Payment
 }
 
 const TIMES: Record<Unit, number> = { day: 365, week: 52, month: 12, year: 1 };
-export const perYear = (t: Pick<Term, "every" | "unit">, amount: number): number => Math.round((amount * TIMES[t.unit]) / t.every);
+export const perYear = (t: Pick<Term, "every" | "unit" | "once">, amount: number): number => t.once ? amount : Math.round((amount * TIMES[t.unit]) / t.every);
 
 /** The prices it has had, oldest first, each with its first day. None for a bill that changes each time. */
 export function prices(b: Bill): { from: string; amount: number }[] {
@@ -250,13 +252,14 @@ const RHYTHM_WORDS: Record<string, [number, Unit]> = {
   daily: [1, "day"], weekly: [1, "week"], fortnightly: [2, "week"], fortnight: [2, "week"], monthly: [1, "month"], quarterly: [3, "month"], quarter: [3, "month"],
   "half-yearly": [6, "month"], "half yearly": [6, "month"], yearly: [1, "year"], annually: [1, "year"], annual: [1, "year"],
 };
-/** “1 month”, “every 2 weeks”, “quarterly”. */
-export function parseRhythm(v: unknown): { every: number; unit: Unit } {
+/** “1 month”, “every 2 weeks”, “quarterly”, “once”. */
+export function parseRhythm(v: unknown): Pick<Term, "every" | "unit" | "once"> {
   const words = (typeof v === "string" ? v : "").trim().toLowerCase().replace(/^every\s+/, "");
+  if (/^(just |only )?once$|^one[ -]time$/.test(words)) return { every: 1, unit: "year", once: true };
   const known = Object.hasOwn(RHYTHM_WORDS, words) ? RHYTHM_WORDS[words] : undefined;
   if (known) return { every: known[0], unit: known[1] };
   const m = /^(?:(\d{1,4})\s+)?(day|week|month|year)s?$/.exec(words);
-  if (!m) throw problem("Say how often it is paid, like “1 month”, “3 months” or “1 year”.");
+  if (!m) throw problem("Say how often it is paid, like “1 month”, “3 months”, “1 year” or “once”.");
   const every = Number(m[1] ?? 1), unit = m[2] as Unit;
   if (!goodEvery(every, unit)) throw problem(`How often can be from 1 to ${EVERY_MAX[unit]} ${unit}s.`);
   return { every, unit };
@@ -299,7 +302,7 @@ function withWords(b: Bill, i: BillInput): Bill {
 
 // ---------------------------------------------------------------- changes
 
-const sameTerm = (a: Term, b: Term): boolean => a.start === b.start && a.day === b.day && a.every === b.every && a.unit === b.unit && a.amount === b.amount && !a.off === !b.off;
+const sameTerm = (a: Term, b: Term): boolean => a.start === b.start && a.day === b.day && a.every === b.every && a.unit === b.unit && !a.once === !b.once && a.amount === b.amount && !a.off === !b.off;
 /** Terms in order, without empty ones and without two in a row that say the same. */
 function tidy(terms: readonly Term[]): Term[] {
   return terms.filter((t, i) => { const next = terms[i + 1]; return !next || next.from > t.from; }).filter((t, i, all) => { const before = all[i - 1]; return !before || !sameTerm(before, t); });
@@ -331,14 +334,14 @@ function corrected(b: Bill, amount: number, today: string): Bill {
 /** What a rhythm and a date make of the bill from the payment it stands at on. What was paid before stays as it was. */
 function scheduled(b: Bill, i: BillInput, today: string): Bill {
   const at = standsAt(b, today), date = at?.date ?? today, term = termNow(b, date);
-  const { every, unit } = i.howOften === undefined ? term : parseRhythm(i.howOften);
+  const { every, unit, once } = i.howOften === undefined ? term : parseRhythm(i.howOften);
   const start = i.next === undefined ? date : givenDay(i.next, "The next date");
   const monthly = unit === "month" || unit === "year";
   const meant = start === date && i.lastDayOfMonth === undefined ? term.day ?? dayOfMonth(term.start) : i.lastDayOfMonth && start === lastDayOf(monthOf(start)) ? 31 : dayOfMonth(start);
   const day = monthly && meant > dayOfMonth(start) ? meant : undefined;
-  if (start === date && every === term.every && unit === term.unit && (!monthly || meant === (term.day ?? dayOfMonth(term.start)))) return b;
+  if (start === date && every === term.every && unit === term.unit && !once === !term.once && (!monthly || meant === (term.day ?? dayOfMonth(term.start)))) return b;
   const from = [start, date].sort()[0] ?? date;
-  const fresh: Term = { from, start, ...(day === undefined ? {} : { day }), every, unit, amount: at?.amount ?? term.amount };
+  const fresh: Term = { from, start, ...(day === undefined ? {} : { day }), every, unit, ...(once ? { once } : {}), amount: at?.amount ?? term.amount };
   // A price that is already known to change later still does.
   const later = prices(b).filter((p) => p.from > date);
   const next = { ...b, terms: tidy([...b.terms.filter((t) => t.from < from), fresh]), ...(b.manual !== undefined && start < b.manual ? { manual: start } : {}) };
@@ -348,11 +351,12 @@ function scheduled(b: Bill, i: BillInput, today: string): Bill {
 /** A first payment that is long past means the bill has run since. One paid by hand waits for its latest payment only. */
 export function newBill(id: string, i: BillInput, cash: Cash, today: string): Bill {
   const amount = parseAmount(i.amount ?? "", cash);
-  const { every, unit } = parseRhythm(i.howOften);
+  const { every, unit, once } = parseRhythm(i.howOften);
+  if (once && !i.next) throw problem("Say on which day it is due.");
   const start = i.next ? givenDay(i.next, "The next date") : nth({ from: today, start: today, every, unit, amount }, 1);
   const meant = i.lastDayOfMonth === true && start === lastDayOf(monthOf(start)) ? 31 : i.next ? 0 : dayOfMonth(today);
   const day = (unit === "month" || unit === "year") && meant > dayOfMonth(start) ? { day: meant } : {};
-  const term: Term = { from: start < today ? start : today, start, ...day, every, unit, amount };
+  const term: Term = { from: start < today ? start : today, start, ...day, every, unit, ...(once ? { once } : {}), amount };
   const plain: Bill = { v: 1, id, name: "", kind: "Other", scale: cash.scale, terms: [term], log: {}, rev: 1 };
   let bill = withWords(plain, { ...i, name: i.name ?? "" });
   if (i.kind === undefined) bill.kind = guessKind(bill.name);

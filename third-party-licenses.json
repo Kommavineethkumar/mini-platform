@@ -9656,6 +9656,7 @@
       ],
       "usedBy": [
         "apps/agent",
+        "apps/articles",
         "apps/belongings",
         "apps/bills",
         "apps/browser",
@@ -9677,6 +9678,7 @@
         "apps/keepintouch",
         "apps/moldable",
         "apps/notes",
+        "apps/people",
         "apps/portal",
         "apps/reader",
         "apps/recipes",
@@ -9722,6 +9724,7 @@
       ],
       "usedBy": [
         "apps/agent",
+        "apps/articles",
         "apps/belongings",
         "apps/bills",
         "apps/browser",
@@ -9743,6 +9746,7 @@
         "apps/keepintouch",
         "apps/moldable",
         "apps/notes",
+        "apps/people",
         "apps/portal",
         "apps/reader",
         "apps/recipes",
@@ -10019,6 +10023,7 @@
       ],
       "usedBy": [
         "apps/agent",
+        "apps/articles",
         "apps/belongings",
         "apps/bills",
         "apps/browser",
@@ -10040,6 +10045,7 @@
         "apps/keepintouch",
         "apps/moldable",
         "apps/notes",
+        "apps/people",
         "apps/portal",
         "apps/reader",
         "apps/recipes",
