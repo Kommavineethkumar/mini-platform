@@ -55,6 +55,8 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
       { label: "Put in a new frame", keys: ["Mod+G"] },
       { label: "Bring to front", keys: ["]"] },
       { label: "Send to back", keys: ["["] },
+      { label: "Bring forward", keys: ["Shift+]"] },
+      { label: "Send backward", keys: ["Shift+["] },
       ...TIDY_ITEMS.map((it) => ({ label: it.label, keys: [it.keys] })),
     );
     if (comment) selection.push({ label: "Comment for the Agent", keys: ["C"] });

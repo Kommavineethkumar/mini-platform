@@ -87,7 +87,7 @@ Click a shape to select it, or click empty ground to clear the selection. `Shift
 
 ### The right-click menu
 
-A right-click on a shape opens a menu for the selection; a shape that was not selected is picked first. It holds `Edit text` (`Edit label` for a line, `Name this frame` for a frame), `Cut`, `Copy`, `Paste here`, `Duplicate`, `Bring to front`, `Send to back`, `Copy link to selection` and `Delete`, and behind `More…` the ones needed now and then: `Change shape…`, `Put in a new frame`, `Remove frame, keep shapes` (for a frame), `Select all sticky notes` (or the kind it is), `Select all in this colour` and `Zoom to selection`. On a view-only board only the rows that change nothing are left.
+A right-click on a shape opens a menu for the selection; a shape that was not selected is picked first. It holds `Edit text` (`Edit label` for a line, `Name this frame` for a frame), `Cut`, `Copy`, `Paste here`, `Duplicate`, `Bring to front`, `Send to back`, `Copy link to selection` and `Delete`, and behind `More…` the ones needed now and then: `Bring forward`, `Send backward`, `Change shape…`, `Put in a new frame`, `Remove frame, keep shapes` (for a frame), `Select all sticky notes` (or the kind it is), `Select all in this colour` and `Zoom to selection`. On a view-only board only the rows that change nothing are left.
 
 A right-click on empty ground lets go of the selection and opens a menu for that very point: `Add a sticky note` and `Add text` put one there, open for typing, and `Paste here` pastes there. `Select all`, `Zoom to fit`, `Start from a layout…` and `Command menu` follow. `Shift+F10`, or the menu key, opens the same menus from the keyboard. Every row is also a key, a button or a command.
 
@@ -107,7 +107,7 @@ There is no rotate handle. A shape is rotated by typing an angle into the `Rotat
 
 `Delete` (the toolbar button, the `Delete` key or `Backspace`) removes the selection. Deleting a frame deletes everything inside it. Connectors attached to a deleted shape are deleted with it. All of that is a single undo step, and undoing brings the shapes and their connectors back together.
 
-New shapes go in front. `Bring to front` (`]`) and `Send to back` (`[`) move the selection to the front or the back among the shapes in the same place: inside a frame, that frame's contents; otherwise the whole board. Selected shapes keep their order relative to each other.
+New shapes go in front. `Bring to front` (`]`) and `Send to back` (`[`) move the selection to the front or the back among the shapes in the same place: inside a frame, that frame's contents; otherwise the whole board. `Bring forward` (`Shift+]`) and `Send backward` (`Shift+[`) go one step: past the next shape the selection lies over, or one place in Layers when it lies over none. They are behind `More…` in the right-click menu and in the command menu. Selected shapes keep their order relative to each other.
 
 ### Copying and pasting shapes
 
@@ -336,7 +336,7 @@ There are no section headings. The menu is one list. When the search box is empt
 | --- | --- |
 | `Select tool`, `Rectangle tool`, `Ellipse tool`, `Text tool`, `Frame tool`, `Diamond tool`, `Pill tool`, `Hexagon tool`, `Cylinder tool`, `Sticky note tool`, `Connector tool` (shown with the keys `V`, `R`, `O`, `T`, `F`, `D`, `P`, `H`, `Y`, `S`, `L`) | You can edit the board. |
 | `Undo` (`Mod+Z`), `Redo` (`Mod+Shift+Z`) | You can edit, and there is something to undo or redo. |
-| `Delete selection` (`Delete`), `Duplicate selection`, `Bring to front` (`]`), `Send to back` (`[`) | You can edit and something is selected. |
+| `Delete selection` (`Delete`), `Duplicate selection`, `Bring to front` (`]`), `Send to back` (`[`), `Bring forward` (`Shift+]`), `Send backward` (`Shift+[`) | You can edit and something is selected. |
 | `Select all of the same kind`, `Select all in the same colour` | Something is selected and there is more like it. |
 | `Copy selection` (`Mod+C`) | Something is selected. |
 | `Cut selection` (`Mod+X`) | You can edit and something is selected. |
@@ -1354,6 +1354,8 @@ Board keys act when the focus is on the canvas, on the page background, or in th
 | `Delete` or `Backspace` | Delete the selection. |
 | `]` | Bring the selection to the front. |
 | `[` | Send the selection to the back. |
+| `Shift+]` | Bring the selection forward one step. |
+| `Shift+[` | Send the selection backward one step. |
 | `Alt+A`, `Alt+H`, `Alt+D`, `Alt+W`, `Alt+V`, `Alt+S` | Align left, horizontal centres, right, top, vertical centres, bottom (two or more shapes selected). |
 | `Alt+Shift+H`, `Alt+Shift+V` | Distribute horizontally, vertically (three or more shapes selected). |
 | `Escape` | Cancel the drag, resize or drawing in progress and put things back. With nothing in progress, clear the selection. |

@@ -10,6 +10,7 @@ import { hintText } from "./CommandMenu";
 import { KIND_NAME } from "./kinds";
 import { isBox, isConnector, isKnown, type Doc, type ShapeId } from "./model";
 import { kindOf, RESHAPE_KINDS, reshapable, type ReshapeKind } from "./reshape";
+import type { OrderSide } from "./stacking";
 import { ToolIcon } from "./toolIcons";
 
 /** One row: its words, the key that does the same, and what it does. */
@@ -29,7 +30,7 @@ export interface ContextActs {
   /** Paste with its middle where the menu was opened. */
   paste(): void;
   duplicate(): void;
-  order(side: "front" | "back"): void;
+  order(side: OrderSide): void;
   copyLink(): void;
   remove(): void;
   zoomToSelection(): void;
@@ -74,7 +75,11 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
     label: "Change shape…", run: () => {},
     choices: RESHAPE_KINDS.map((k) => ({ label: KIND_NAME[k], shape: k, now: k === kind, run: () => a.reshape(k) })),
   }] : [];
-  return { more: [...change, ...around, ...off, ...same, zoom], groups: [
+  const steps: ContextRow[] = [
+    { label: "Bring forward", keys: "Shift+]", run: () => a.order("forward") },
+    { label: "Send backward", keys: "Shift+[", run: () => a.order("backward") },
+  ];
+  return { more: [...steps, ...change, ...around, ...off, ...same, zoom], groups: [
     only !== undefined && isKnown(o.doc.get(only)) ? [{ label: editLabel(o.doc, only), icon: "edit", run: () => a.edit(only) }] : [],
     [
       { label: "Cut", keys: "Mod+X", run: a.cut },

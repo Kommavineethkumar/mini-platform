@@ -14,7 +14,7 @@ import { collabScopeKey, type CollabScope } from "@mini/types";
 import { useBoardBots, useTagBotsSwitch } from "./useBoardBots";
 import { frameBoard } from "./boardBots";
 import { frameOf, layerName, pinTally, shapeName, } from "./review";
-import { deletedWords, movedWords, orderWords, travelWords } from "./boardSay";
+import { deletedWords, movedWords, orderedOut, orderWords, travelWords } from "./boardSay";
 import { COMMENT_GLIDE_MS, viewToShow } from "./commentMotion";
 import { useReviewRoundSwitch } from "./useReview";
 import { byFrame, compareProposal, compareVersion, frameLabel, lineage, roundComments, roundOf, versionBrief, type Version } from "./nextVersion";
@@ -26,7 +26,7 @@ import { useRun } from "./useRun";
 import { useLiveboard } from "./useLiveboard";
 import { CANVAS_ROOM, capacity, coordsOf, fullMessage, isAbsolute, readRoom, type CanvasRoom, type Coords } from "./collab";
 import {
-  DEFAULT_FILL, MAX_TEXT, center, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isKnown, moveOps, newClientId, removeOps, reorder, toLocal,
+  DEFAULT_FILL, MAX_TEXT, center, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isKnown, moveOps, newClientId, removeOps, toLocal,
   textOf, topLevel, validShape, type BoxKind, type BoxShape, type Rect, type Shape, type ShapeId, type ParentId,
 } from "./model";
 import { DEFAULT_SIZE, KIND_NAME, TOOL_ENTRIES, } from "./kinds";
@@ -37,6 +37,7 @@ import { connectorBetween, duplicateOps, quickAddOps, reattachOps, type Dir } fr
 import { readPalette } from "./palette";
 import { selectionBounds, type Palette } from "./render";
 import { Layout } from "./spatial";
+import { orderOps, type OrderSide } from "./stacking";
 import { useBoardRoom } from "./useBoardRoom";
 import { movedOnly } from "./glideSignal";
 import { useDrawLoop } from "./useDrawLoop";
@@ -1029,7 +1030,11 @@ export function App() {
     setDeleted({ n: ids.length, at: Date.now() });
   };
   const undoDelete = () => { setDeleted(null); travel("undo"); };
-  const reorderSelection = (side: "front" | "back") => { const { doc, tree } = store.current; const ids = topLevel(tree, selRef.current); if (commit(reorder(doc, tree, ids, side))) sayEdit(orderWords(namesNow(ids), side)); };
+  const reorderSelection = (side: OrderSide) => {
+    const layout = store.current, ops = orderOps(layout, selRef.current, side), names = namesNow(topLevel(layout.tree, selRef.current));
+    if (!readOnly && names.length && !ops.length && (side === "forward" || side === "backward")) sayEdit(orderedOut(names, side));
+    else if (commit(ops)) sayEdit(orderWords(names, side));
+  };
   // A nudge moves and nothing else: only letting go of a drag puts a shape in the frame under it or takes it out.
   // Where it came to rest is told once the arrow keys stop, not on every press.
   const nudgeRest = useRef<ReturnType<typeof setTimeout>>();

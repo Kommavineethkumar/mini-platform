@@ -41,6 +41,7 @@ import { TOOL_ENTRIES } from "./kinds";
 import { readPalette } from "./palette";
 import { TEXT_SIZE, type Palette } from "./render";
 import type { Layout } from "./spatial";
+import type { OrderSide } from "./stacking";
 import { placeBoard, } from "./usePins";
 import type { Tool } from "./tools";
 import { tidyTargets } from "./align";
@@ -216,7 +217,7 @@ export interface BoardViewProps {
   putInNotes: () => void;
   readOnly: boolean;
   removeSelection: () => void;
-  reorderSelection: (side: "front" | "back") => void;
+  reorderSelection: (side: OrderSide) => void;
   request: PortalRequest | undefined;
   confirmInspectGeometry: (ops: DocOp[]) => Promise<EditConfirmation>;
   pinnedCommentCurrent(shape: ShapeId, frame: ShapeId): boolean;

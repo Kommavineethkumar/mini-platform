@@ -285,6 +285,11 @@ describe("the board's keys", () => {
     expect(did()).toEqual(['reorderSelection("front")', 'reorderSelection("back")']);
   });
 
+  it("Shift with ] and [ is one step, whichever letter the layout types for it", () => {
+    for (const k of ["}", "]", "{", "["]) press({ key: k, shift: true });
+    expect(did()).toEqual(['reorderSelection("forward")', 'reorderSelection("forward")', 'reorderSelection("backward")', 'reorderSelection("backward")']);
+  });
+
   it("C opens a comment for the Agent on the one selected shape, and does nothing otherwise", () => {
     host.selRef.current = [A];
     press({ key: "c" });
