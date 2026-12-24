@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.35.0",
+    "version": "1.36.0",
     "sha256": "69f77ebc5e5196741ae010c3b3087d4445f3d12ee02c8419a9e4c1041ce39ea7",
     "size": 2591531,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.35.0",
+      "version": "1.36.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5743,6 +5743,21 @@
           "features": [
             "calls"
           ]
+        },
+        {
+          "id": "coding.lastrun",
+          "range": "^1.1.0",
+          "optional": true
+        },
+        {
+          "id": "coding.checks",
+          "range": "^1.0.0",
+          "optional": true
+        },
+        {
+          "id": "editor.front",
+          "range": "^1.0.0",
+          "optional": true
         }
       ],
       "provides": [
@@ -27383,14 +27398,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.12.0",
+    "version": "1.13.0",
     "sha256": "d81646268a762dae747a578b98d28aeb0604209d874afdf9df2dbfb1c65feffb",
     "size": 1605167,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.12.0",
+      "version": "1.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27898,6 +27913,11 @@
           "view": "main"
         },
         {
+          "intent": "open.places",
+          "title": "Open the places in a text",
+          "view": "main"
+        },
+        {
           "intent": "share.text",
           "title": "Edit as a draft",
           "view": "main"
@@ -28351,7 +28371,7 @@
           "key": "labsCommit",
           "type": "boolean",
           "title": "Labs: Review and commit",
-          "description": "In a folder that is a git repository, the status bar says the branch and how many files changed. Press it, or Shift+Alt+C, to see each change since the last commit, tick what goes in, write a message and commit. A file can be put back as it was, with Undo, and commits are sent to GitHub only when you press Send. Off by default; also in Settings › Labs.",
+          "description": "In a folder that is a git repository, the status bar says the branch and how many files changed. Press it, or Shift+Alt+C, to see each change since the last commit, tick what goes in, write a message and commit. A file can be put back as it was, with Undo, and commits are sent to GitHub only when you press Send. With Changes since your last commit on too, both share this one list, and it says what you looked at. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -28377,6 +28397,16 @@
           "ui": {
             "slot": "context-menu"
           }
+        }
+      ],
+      "provides": [
+        {
+          "id": "editor.saved",
+          "version": "1.0.0"
+        },
+        {
+          "id": "editor.front",
+          "version": "1.0.0"
         }
       ],
       "consumes": [
@@ -57710,19 +57740,19 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.19.0",
+    "version": "1.21.0",
     "sha256": "ecc31cae8e485e777fb6d3477be9e2f94909e224d85c9f64750ca3750f5a9cd3",
     "size": 898042,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.19.0",
+      "version": "1.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat. In a team workspace, share a command and what it printed for others to read; nothing goes before you see it and press Share.",
+      "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat. In a team workspace, share a command and what it printed, or one of your snippets for everyone to use; nothing goes before you see it and press Share, and nothing a teammate shared runs by itself.",
       "icon": "icon.svg",
       "category": "developer",
       "entry": {
@@ -58095,6 +58125,33 @@
           "preview": {
             "kind": "text",
             "template": "Opens the Agent with the last command and its output; you send it"
+          }
+        },
+        {
+          "id": "terminal.last.repeat.v1",
+          "title": "Run the last command again when files are saved",
+          "description": "Runs the last command of the terminal session in front again each time a file is saved (repeat, watch), until it is stopped. While it repeats, this stops it. Only the person can do this, and only with the experiment “Run again when you save” on; an agent uses terminal.run.v1.",
+          "input": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "repeats": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "repeats"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "ui",
+          "preview": {
+            "kind": "text",
+            "template": "Runs the last command of the session in front again after each save, until you stop it. If it repeats now, it stops"
           }
         },
         {
@@ -59188,6 +59245,13 @@
           "default": false
         },
         {
+          "key": "labsRepeat",
+          "type": "boolean",
+          "title": "Labs: Run again when you save",
+          "description": "After a command ends, More or a right-click in the terminal offers Run this again when files are saved. Terminal then runs that command, in that session and folder only, each time you save in the Editor or a file changes in that folder, once it waits at an empty prompt. The bar shows that it repeats, with the latest result and Stop. It also stops when you type or run something there, change folder, close the session or quit Mini, and after 8 hours. Commands that delete, publish or reach other computers are not offered, nor are coding agents and full-screen programs. Works for folders in your workspace. Needs shell integration. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsSessionNote",
           "type": "boolean",
           "title": "Labs: Save a session as a note",
@@ -59226,7 +59290,18 @@
       "provides": [
         {
           "id": "coding.lastrun",
+          "version": "1.1.0"
+        },
+        {
+          "id": "coding.checks",
           "version": "1.0.0"
+        }
+      ],
+      "consumes": [
+        {
+          "id": "editor.saved",
+          "range": "^1.0.0",
+          "optional": true
         }
       ],
       "roles": [
