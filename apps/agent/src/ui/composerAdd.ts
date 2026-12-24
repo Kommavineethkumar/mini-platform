@@ -6,7 +6,7 @@
  * - `slashSkillFilter`, `hasTeamSkills`, `skillSource`: the All / Mine / Team chips over the "/" list and each skill's
  *   source label. Mine is every skill that is not a team skill (your skills folder and your installed apps).
  * - `savableLastRun`: the open chat's last run when it has finished and has a message to keep, for the list's
- *   "Save last run as skill…" row, which does what the run view's "Save as recipe" does (`saveRunMessage`).
+ *   "Save as a skill…" row; where skills cannot be saved it does what the run view's "Save as recipe" does (`saveRunMessage`).
  */
 import { attachmentTokens } from "../core/context-review";
 import { FILES_APP } from "../core/customs-files";
