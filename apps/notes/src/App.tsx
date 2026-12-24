@@ -60,7 +60,7 @@ import { useTeamToday } from "./today/useTeamToday";
 import { useToday } from "./today/useToday";
 import { usePickNotes } from "./picknotes/usePickNotes";
 import { useOwnNotes } from "./ui/useOwnNotes";
-import { useSharedNote } from "./ui/useSharedNote";
+import { noteDid, useSharedNote } from "./ui/useSharedNote";
 import type { DeleteReview, LinkReview, Mode, NoteJump, NotesRefs, PurgeChoice, SaveState, Sel } from "./ui/types";
 import type { KeptItem } from "@mini/sdk/kept";
 import { focusMore } from "./ui/EditorMenus";
@@ -521,7 +521,7 @@ export function App() {
             }
           }
           upsert(saved);
-          if (roomRef.current) sync.sent(s.id, text);
+          if (roomRef.current) { sync.sent(s.id, text); noteDid(s.id, "edited the text"); }
           batonSaved(s.id, text);
         }
         else if (s.kind === "new") {
@@ -531,7 +531,7 @@ export function App() {
           batonSaved(r.id, text);
           const next: Sel = { kind: "note", id: r.id };
           selRef.current = next; setSel(next);
-          if (roomRef.current) { sync.sending(r.id, text); sync.sent(r.id, text); }
+          if (roomRef.current) { sync.sending(r.id, text); sync.sent(r.id, text); noteDid(r.id, "started the note"); }
         }
         if (workspace.current !== mini.context?.workspace) { setSave("error"); setSaveErr(WS_CHANGED); return false; }
         setSave("saved"); setSaveErr(null); return true;

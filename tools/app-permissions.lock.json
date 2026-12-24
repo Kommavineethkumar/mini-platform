@@ -176,7 +176,7 @@
     }
   },
   "dev.mini.creative": {
-    "version": "0.21.0",
+    "version": "0.22.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -321,7 +321,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.36.0",
+    "version": "1.36.1",
     "permissions": {
       "actions.invoke": {
         "actions": [

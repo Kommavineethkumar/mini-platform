@@ -22,6 +22,26 @@ export const SHARED_NOTE_WORDS = {
 /** `mini.shared`, when this Mini has it (a headless test and a mock may not). */
 const sharedApi = (): MiniShared | undefined => (mini as { shared?: MiniShared }).shared;
 
+/** The note Mini was told of, and a change to one it has yet to hear of: a note just started is named once the team has it. */
+const SOON_MS = 5000;
+let shown: string | null = null, soon: { id: string; words: string; at: number } | null = null;
+function name(item: SharedItem | null): void {
+  shown = item?.key ?? null;
+  const api = sharedApi();
+  api?.show(item);
+  if (shown === null || !soon) return;
+  if (soon.id === shown && Date.now() - soon.at < SOON_MS) api?.did?.(soon.words);
+  soon = null;
+}
+/**
+ * This person changed the team's note `id` by hand and it is saved: a line in the team's "What changed" list, after their name.
+ * Only what was done, never the words of the note. A note that is no shared item is not told of.
+ */
+export function noteDid(id: string, words: string): void {
+  if (id === shown) sharedApi()?.did?.(words);
+  else soon = { id, words, at: Date.now() };
+}
+
 /** The note to name for `id`, or null. `taken`: the last note the room was seen to hold, so an edit on its way changes nothing. */
 export function sharedNoteOf(room: NotesRoom | null, id: string | null, taken: Ref<string | null>): SharedItem | null {
   const row = room && id ? room.get(id) : undefined;
@@ -53,7 +73,7 @@ export function useSharedNote(
   const sameScope = !!room && collabApi()?.scope().key === room.scope.key && mini.context?.workspace === room.scope.workspaceId;
   const item = !blocked && !own && sameScope && !copyRef.current && room === teamRoom.current ? sharedNoteOf(room, id, taken) : null;
   const key = item?.key, title = item?.title;
-  useEffect(() => { sharedApi()?.show(key && title ? { key, title } : null); }, [key, title]);
+  useEffect(() => { name(key && title ? { key, title } : null); }, [key, title]);
 
   // A teammate's key, kept until this scope's notes are read.
   const wanted = useRef<string | null>(null);
