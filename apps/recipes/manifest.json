@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.recipes",
   "name": "Recipes",
-  "version": "1.26.0",
+  "version": "1.27.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -251,7 +251,7 @@
             "type": "string",
             "description": "Start when this happens, one of the recipe's events from recipes.find.v1"
           },
-          "eventInputs": {
+          "watch": {"type": "object", "description": "With triggerOnEvent browser.page.changed: only this page of the ones the person watches. Left out, any page they set up to watch themselves.", "properties": {"id": {"type": "string", "description": "The watch's id in the Browser"}, "title": {"type": "string", "description": "Its name, for the sentence that says what the routine waits for"}}, "required": ["id"]}, "eventInputs": {
             "type": "object",
             "description": "Inputs to fill from what happened, by input name. What fits is filled when left out",
             "additionalProperties": {
@@ -1306,7 +1306,7 @@
           },
           "triggerOnEvent": {
             "type": "string",
-            "description": "Run when this happens, with or without a schedule: browser.bookmarked, focus.session.ended, schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after."
+            "description": "Run when this happens, with or without a schedule: browser.bookmarked, focus.session.ended, browser.page.changed (a page the person watches has the news they asked for; with watch for one page), schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after."
           },
           "after": {
             "type": "object",
@@ -1324,15 +1324,15 @@
               }
             }
           },
-          "eventInputs": {
+          "watch": {"type": "object", "description": "With triggerOnEvent browser.page.changed: only this page of the ones the person watches. Left out, any page they set up to watch themselves.", "properties": {"id": {"type": "string", "description": "The watch's id in the Browser"}, "title": {"type": "string", "description": "Its name, for the sentence that says what the routine waits for"}}, "required": ["id"]}, "eventInputs": {
             "type": "object",
-            "description": "Recipe inputs to fill from what happened, by input name: url or title (browser.bookmarked), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved), and folder, file, note, page or text (recipes.recipe.finished: what the first one worked on, and its result).",
+            "description": "Recipe inputs to fill from what happened, by input name: url or title (browser.bookmarked and browser.page.changed), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved), and folder, file, note, page or text (recipes.recipe.finished: what the first one worked on, and its result).",
             "additionalProperties": {
               "type": "string"
             }
           },
           "cooldownSec": {
-            "description": "Seconds to leave between two runs the event starts. Left out, 10 to 60 depending on the event.",
+            "description": "Seconds to leave between two runs the event starts. Left out, 10 to 600 depending on the event. For browser.page.changed it counts for each page.",
             "type": "number",
             "minimum": 0
           },

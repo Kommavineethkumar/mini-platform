@@ -90,7 +90,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.61.0",
+    "version": "1.62.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -536,7 +536,7 @@
     }
   },
   "dev.mini.recipes": {
-    "version": "1.26.0",
+    "version": "1.27.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
