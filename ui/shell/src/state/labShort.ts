@@ -84,7 +84,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   listnotes: "Paste a list and each line becomes a sticky note.",
   speakernotes: "Write notes for each slide and read them while you present.",
   boardthings: "Tasks, notes, events and files on a board, as they are now.",
-  boardtime: "Plan time or a team event from a sticky note, and open a board for a meeting.",
+  boardtime: "Plan time, team events and timelines on a board, and open one for a meeting.",
   pour: "An Add button at the top of the board keeps the shapes you use most.",
   doorway: "See people arrive on a board and leave it.",
   typeset: "Sets an article like a book page, with notes in the margin.",
@@ -374,7 +374,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   // Notes
   findnote: "Find a word in the open note, see every match, and change one or all.",
   relatednotes: "Shows other notes that share this one's unusual words, ready to link.",
-  noteconnections: "See which notes link to each other and why, and fix links that lead nowhere.",
+  noteconnections: "See which notes link to each other, read a linked note in a small card, and fix broken links.",
   followup: "Turns meeting notes into a message with what was decided and who does what.",
   notetables: "Add rows and columns to a table in a note, and move between cells with Tab.",
   tableask: "Sort a table in a note, see what it adds up to, and ask it something.",
@@ -390,6 +390,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   livemarks: "See headings, bold and to-dos as you write, with the marks faded.",
   bringback: "Have a note come to the top of the list on the day you need it.",
   movewords: "Send chosen lines to another note, under the heading you want.",
+  gothrough: "Do a checklist one step at a time, and keep what went wrong for next time.",
   notecards: "Browse your notes as a wall of cards, grouped by day, tag or kind.",
   notecomments: "Comment on words in a shared note, or suggest other words to your team.",
   notereads: "Ask teammates to read a shared note, and see who has.",
@@ -430,6 +431,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   // Widgets
   widgetglance: "One key shows all your widgets over what you are doing, with their buttons working.",
   keepwidget: "Keeps one widget, like a shopping list, in sight over the app you are in.",
+  // Every app
+  makeapp: "Turns a note, table, task, event, file or page into an app that remembers where it came from.",
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
   fittasks: "Finds time in your week for the Board tasks and dated to-dos you tick, before they are due.",
@@ -445,6 +448,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   nextSteps: "What you said you would do, over all of your meetings, in one list to tick off.",
   during: "Says which point your meeting is at, and takes a line on what came of it.",
   afterwards: "Plans a follow-up with what was left, or sends what came of a meeting to another app.",
+  eventtasks: "Puts a meeting on a Board task, which then says when it is next.",
   earliertimes: "Shows what earlier dates of a repeating meeting decided and left to do, one press from today’s list.",
   getready: "Says who is coming, what to talk about and what last time left, shortly before a meeting.",
   // Tests
