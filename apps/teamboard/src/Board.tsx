@@ -56,7 +56,7 @@ import type { Several } from "./SelectBar";
 import { confirms, patchOf } from "./severalTasks";
 import type { Change } from "./severalTasks";
 import { TodayLine, useToday } from "./useToday";
-import { picksOn, planParam, todayKey, todayTasks } from "./planToday";
+import { picksOn, planParam, todayKey, todayTasks } from "./todayPicks";
 
 type LazyComponent<P extends object> = ComponentType<P> & { preload(): void };
 function lazyPanel<P extends object>(load: () => Promise<ComponentType<P>>): LazyComponent<P> {
@@ -1753,7 +1753,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         <PlanToday tasks={tasks} columns={columns} doneColumn={doneColumn} people={people} meId={meId} personal={personal} where={personal ? "Personal board" : subtitle} stale={!!boardReadError} canWrite={can.write} today={planned}
           dates={{ read: () => api.board().catch(() => null), save: changeOne, found: (t, saved) => { since.own(t, saved); replaceTask(saved, { keepNewer: true }); } }}
           onDatesEnd={(changed, failed) => { if (changed) void sync(true); if (failed) void load(true); else flush(); }}
-          onMove={(t, column) => void applyMove(t.id, column, undefined)} onOpen={(t) => setOpenId(t.id)} onClose={closeLab} />
+          onMove={(t, column) => void applyMove(t.id, column, undefined)} onUndo={undo ? undoMove : undefined} covered={labCovered} onOpen={(t) => setOpenId(t.id)} onClose={closeLab} />
       )}
       {data && !personal && labs.view === "room" && (
         <WhoHasRoom tasks={tasks} columns={columns} doneColumn={doneColumn} people={people} meId={meId} today={today} where={subtitle} filtering={filtering}

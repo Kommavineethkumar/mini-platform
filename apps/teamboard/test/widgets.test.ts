@@ -22,7 +22,7 @@ describe("Board widgets", () => {
     expect(checkManifest(manifest)).toEqual([]);
     const se = Object.fromEntries(manifest.actions.map((a) => [a.id, a.sideEffect]));
     for (const w of manifest.widgets) expect(se[w.action]).toBe("none");
-    expect(manifest.widgets.map((w) => w.id)).toEqual(["due-soon", "my-open"]);
+    expect(manifest.widgets.map((w) => w.id)).toEqual(["due-soon", "my-open", "today"]);
     expect(manifest.intents.map((i) => [i.intent, i.action])).toEqual([["create.task", "teamboard.task.create.v1"], ["share.url", "teamboard.task.create.v1"]]);
   });
 

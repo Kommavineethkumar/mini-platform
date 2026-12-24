@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { BoardData, Task } from "../src/core";
-import { DAY_ENDS, MAX_PICKS, addPicks, boardLine, busyOn, clockWords, dropPicks, fitParam, fitWords, freeMinutes, leftOver, leftOverWords, lengthWords, listToday, movedWords, parseKept, picksOn, placePick, placedOn, planGroups, planParam, quickDays, setLength, settleDay, todayKey, todayTasks, whenDue } from "../src/planToday";
-import type { Kept } from "../src/planToday";
+import { DAY_ENDS, MAX_PICKS, addPicks, boardLine, busyOn, clockWords, dropPicks, fitParam, fitWords, freeMinutes, leftOver, leftOverWords, lengthWords, listToday, movedWords, parseKept, picksOn, placePick, placedOn, planGroups, planParam, quickDays, setLength, settleDay, todayKey, todayTasks, whenDue } from "../src/todayPicks";
+import type { Kept } from "../src/todayPicks";
 import { moveDates, putBack } from "../src/planDates";
 
 const DAY = "2026-12-24"; // a Thursday

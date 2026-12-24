@@ -2,8 +2,8 @@
 // project). Pure: the worker fetches the board and hands it here. No imports beyond core: it is bundled into worker.js.
 import { assigneeKind, assigneeName, boardDoneColumn, dayString, dueInfo } from "./core";
 import type { BoardData, Task } from "./core";
-import { lengthWords } from "./planToday";
-import type { ListedToday } from "./planToday";
+import { lengthWords } from "./todayPicks";
+import type { ListedToday } from "./todayPicks";
 
 export const APP_ID = "dev.mini.teamboard";
 

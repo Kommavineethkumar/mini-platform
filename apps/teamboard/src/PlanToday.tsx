@@ -8,11 +8,12 @@ import { Button, Disclosure, EmptyPanel, Field, Icon, IconButton, MenuItem, Menu
 import { namesById } from "./boardPeople";
 import { assignedUserId, assigneeKind, assigneeName, explain, indexFromY } from "./core";
 import type { Column, Person, Task } from "./core";
+import { isTyping } from "./keys";
 import { dayLabel, isDay } from "./plan";
 import { moveDates, putBack } from "./planDates";
 import type { DateBoard } from "./planDates";
-import { DEFAULT_LENGTH, LENGTHS, addPicks, busyOn, clockWords, dropPicks, fitParam, fitWords, freeMinutes, isMine, leftOver, leftOverWords, lengthWords, movedWords, picksOn, placePick, placedOn, planGroups, quickDays, setLength, settleDay, todayTasks, whenDue } from "./planToday";
-import type { Free, Kept, Span, TodayTask } from "./planToday";
+import { DEFAULT_LENGTH, LENGTHS, addPicks, busyOn, clockWords, dropPicks, fitParam, fitWords, freeMinutes, isMine, leftOver, leftOverWords, lengthWords, movedWords, picksOn, placePick, placedOn, planGroups, quickDays, setLength, settleDay, todayTasks, whenDue } from "./todayPicks";
+import type { Free, Kept, Span, TodayTask } from "./todayPicks";
 import type { Changed } from "./severalTasks";
 import { isBlocked, openBlockers } from "./triage";
 import type { TodayState } from "./useToday";
@@ -35,6 +36,10 @@ export interface PlanTodayProps {
   onDatesEnd: (changed: number, failed: boolean) => void;
   /** Moves a task to another column, by the board's own rules (a review, a blocker, its undo). */
   onMove: (t: Task, column: string) => void;
+  /** The board's own undo of the last move (marking one done), while there is one. */
+  onUndo: (() => void) | undefined;
+  /** A task sheet or a dialog is above this view, and has the keyboard. */
+  covered: boolean;
   onOpen: (t: Task) => void;
   onClose: () => void;
 }
@@ -139,7 +144,7 @@ export function PlanToday(p: PlanTodayProps) {
   const add = (t: Task) => {
     toNextAdd(t.id);
     const minutes = over?.picks.find((x) => x.id === t.id)?.minutes ?? DEFAULT_LENGTH;
-    setSaid(null);
+    setSaid(null); setBatch(null);
     change((k) => addPicks(k, day, [{ id: t.id, minutes }]));
     say(`${t.title} added to Today. ${fitWords([...list, { task: t, minutes, done: false }], { kind: "none" })}`);
   };
@@ -212,7 +217,7 @@ export function PlanToday(p: PlanTodayProps) {
     setMenu(null);
     const seen = ids.flatMap((id) => byId.get(id) ?? []), alone = ids.length === 1;
     if (!seen.length) return;
-    setBatch(null);
+    setBatch(null); setSaid(null);
     inLine(ids, () => moveDates(seen, to, p.dates), (r) => {
       setMoved((m) => new Map([...m, ...r.changed.map((c): [string, Moved] => [c.id, { due: c.due, to, changed: c, alone }])]));
       const title = seen[0]?.title ?? "";
@@ -230,11 +235,28 @@ export function PlanToday(p: PlanTodayProps) {
     setBatch(null);
     inLine(ids, () => putBack(back, to, p.dates), (r) => {
       const undone = r.changed.length;
-      setMoved((m) => { const n = new Map(m); for (const c of back) n.delete(c.id); return n; });
+      // One that could not be put back stays where it is, with why, and can be tried again.
+      setMoved((m) => { const n = new Map(m); for (const c of back) { const cur = n.get(c.id); if (r.notes.has(c.id) && cur) n.set(c.id, { ...cur, alone: true }); else n.delete(c.id); } return n; });
       say(undone ? `${tasksWord(undone)} put back` : [...r.notes.values()][0] ?? "");
       if (ids[0]) toRow(ids[0]);
     });
   };
+
+  // Z takes back what was done last, as on the board: a move there first, since its bar is up.
+  const lastAlone = [...moved].filter(([id, m]) => m.alone && !saving.has(id)).at(-1);
+  const back = p.onUndo ?? (said ? undoSaid : batch?.ids.length ? () => undoMove(batch.ids, batch.to) : lastAlone ? () => undoMove([lastAlone[0]], lastAlone[1].to) : undefined);
+  const keys = useRef({ back, covered: true });
+  keys.current = { back, covered: p.covered || !!menu || !!rowMenu };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const k = keys.current;
+      if (e.key !== "z" || !k.back || k.covered || e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || isTyping(e.target as HTMLElement | null)) return;
+      e.preventDefault();
+      k.back();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // ---- the other apps
   const inPlan = open.flatMap((x) => around.placed.get(x.task.id) ?? []);
@@ -294,7 +316,7 @@ export function PlanToday(p: PlanTodayProps) {
               {late && p.canWrite && <Button size="sm" kind="ghost" haspopup="menu" label={`Move the date of ${t.title}`} onClick={(e) => openMenu(e, [t.id], true)}>Move date</Button>}
               <button type="button" class="btn sm" data-pt-add={t.id} aria-label={`Add ${t.title} to Today`} onClick={() => add(t)}><Icon name="plus" size={12} />Add</button>
             </span>}
-        {note && !m && !busy && <p class="pt-note" role="status">{note}</p>}
+        {note && !busy && <p class="pt-note" role="status">{note}</p>}
       </li>
     );
   };
@@ -351,18 +373,18 @@ export function PlanToday(p: PlanTodayProps) {
 
         <section class="pt-today" aria-label="Today">
           <h3 class="pt-today-h" tabIndex={-1}>Today</h3>
-          <p class="pt-fit num" role="status">{kept ? fitWords(list, free) : ""}</p>
+          <p class="pt-fit num">{kept ? fitWords(list, free) : ""}</p>
           {kept && list.length === 0 && !said && <EmptyPanel size="compact" icon="sun" title="Nothing picked yet" body="Add the few tasks you mean to do today. They stay on this device." />}
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back. */}
           <ol ref={listRef} class="pt-picks" role="list" aria-label="Picked for today, in order"
             onDragOver={(e) => { if (!dragging.current) return; e.preventDefault(); const at = indexAt(e.clientY); setDrop((d) => (d === at ? d : at)); }}
             onDrop={(e) => { const id = dragging.current; if (!id) return; e.preventDefault(); const before = others()[indexAt(e.clientY)]?.task.id ?? null; dragging.current = null; setDrop(null); place(id, before); }}>
-            {list.map((x, i) => {
+            {list.flatMap((x, i) => {
               const { task: t } = x, at = around.placed.get(t.id);
-              const facts = [x.done ? "Done" : x === next ? "Next" : "", at && !x.done ? `In your schedule at ${clockWords(at.from)}` : "", x.done ? "" : column(t), x.done ? "" : whenDue(t.due, day), x.done ? "" : held(t), withWhom(t)].filter(Boolean);
+              const facts = [x.done ? "Done" : x === next ? "Next" : "", at && !x.done ? `In your schedule at ${clockWords(at.from)}` : "", x.done ? "" : whenDue(t.due, day), x.done ? "" : column(t), x.done ? "" : held(t), withWhom(t)].filter(Boolean);
               const here = drop !== null && others()[drop]?.task.id === t.id, last = drop !== null && i === list.length - 1 && drop >= others().length;
               return [
-                said?.at === i && <li key="said"><SaidLine text={said.text} onUndo={undoSaid} /></li>,
+                ...(said?.at === i ? [<li key="said"><SaidLine text={said.text} onUndo={undoSaid} /></li>] : []),
                 <li key={t.id} data-flip-key={t.id} data-pt-pick={t.id} class="pt-pick" data-done={x.done ? "" : undefined} data-drop={here ? "before" : last ? "after" : undefined} draggable
                   onDragStart={(e) => { dragging.current = t.id; e.dataTransfer?.setData("text/plain", t.title); if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"; }}
                   onDragEnd={() => { dragging.current = null; setDrop(null); }}

@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { KvStore } from "./personal";
-import { boardLine, parseKept } from "./planToday";
-import type { Kept, TodayTask } from "./planToday";
+import { boardLine, parseKept } from "./todayPicks";
+import type { Kept, TodayTask } from "./todayPicks";
 import "./planToday.css";
 
 export interface TodayState {
