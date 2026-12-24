@@ -132,9 +132,9 @@ describe("the top bar at rest", () => {
   it("has Panes and Edit layout rows at the top of the Layout picker", () => {
     mount();
     act(() => must(band().querySelector<HTMLButtonElement>(".lp-btn"), "Layout picker").click());
-    const picker = must(document.querySelector<HTMLElement>('[role="menu"][aria-label="Arrange and saved layouts"]'), "picker");
+    const picker = must(document.querySelector<HTMLElement>('[role="dialog"][aria-label="Arrange and saved layouts"]'), "picker");
     expect(picker.querySelectorAll(".lp-panes .ib")).toHaveLength(3);
-    const rows = [...picker.querySelectorAll<HTMLElement>('[role="menuitem"].mi')];
+    const rows = [...picker.querySelectorAll<HTMLElement>('button.mi')];
     expect(rows[0]?.textContent).toContain("Edit layout");
   });
 });
@@ -144,10 +144,10 @@ describe("saved layouts in the Layout picker", () => {
   const openPicker = () => {
     mount();
     act(() => must(band().querySelector<HTMLButtonElement>(".lp-btn"), "Layout picker").click());
-    return must(document.querySelector<HTMLElement>('[role="menu"][aria-label="Arrange and saved layouts"]'), "picker");
+    return must(document.querySelector<HTMLElement>('[role="dialog"][aria-label="Arrange and saved layouts"]'), "picker");
   };
   const names = (p: HTMLElement) => [...p.querySelectorAll(".lp-saved .lp-name")].map((e) => e.textContent);
-  const more = (p: HTMLElement) => [...p.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("More…"));
+  const more = (p: HTMLElement) => [...p.querySelectorAll<HTMLButtonElement>("button.mi")].find((b) => b.textContent?.includes("More…"));
 
   it("shows the first five, and More… shows the rest (recipes too) in place", () => {
     savedLayouts.value = [1, 2, 3, 4, 5, 6, 7].map(saved);
