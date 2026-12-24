@@ -9,6 +9,7 @@ import { formatBytes, isImage } from "../core";
 import { useLabSwitch } from "../labSwitch";
 import { lazyPanel } from "../lazyPanel";
 import type { MoreRow } from "../MoreMenu";
+import { wrote } from "../newhere/own";
 import { parentPath, pathSafety, WORKSPACE } from "../policy";
 
 export const PICTURE_EDIT_KEY = "labsPictureEdit";
@@ -41,7 +42,7 @@ export function usePictureEdit(needs: PictureEditNeeds): { rows: (path: string) 
     let why: string | undefined = "Nothing was saved. Try again.";
     await now.current.run(async (current) => {
       const { added: [added], failed: [failed] } = await addFiles([{ name, size: copy.size, bytes: () => copy.arrayBuffer() }], parentPath(path), {
-        names: namesIn, create: async (to, content) => { await mini.cap("host.fs", "create", { path: `${WORKSPACE}/${to}`, content, encoding: "base64" }); }, words: explain,
+        names: namesIn, create: async (to, content) => { await mini.cap("host.fs", "create", { path: `${WORKSPACE}/${to}`, content, encoding: "base64" }); wrote(to); }, words: explain,
       }, current, () => {});
       if (!added) { why = failed ? `Nothing was saved. ${failed.why}` : why; return; }
       why = undefined;
