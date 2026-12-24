@@ -42,6 +42,8 @@ export type NeedsExtra = {
   today?: string | undefined;
   /** Approvals waiting; leave undefined for someone who may not open Approvals. */
   approvals?: number | undefined;
+  /** The same approvals in words, who and what, the longest waiting first. */
+  approvalLines?: readonly string[] | undefined;
   onApprovals?: (() => void) | undefined;
 };
 export type InboxLayoutProps = { inbox: Resource<OrgNotification[]>; needs: (extra?: NeedsExtra) => ComponentChildren };
@@ -297,7 +299,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
       </p>}
       {visible.length > 0 && (
         <Rows keys={visible.map((it) => it.key)} view={filter} class="portal-list" aria-label="Items that need you">
-          {visible.map((it) => it.type === "approvals" ? <ApprovalsRow key={it.key} count={it.count} onOpen={extra?.onApprovals} />
+          {visible.map((it) => it.type === "approvals" ? <ApprovalsRow key={it.key} count={it.count} lines={extra?.approvalLines} onOpen={extra?.onApprovals} />
             : it.type === "unread" ? <UnreadRow key={it.key} unread={it.unread} onOpen={() => s.go("messages", it.unread.conversation ? { conversation: it.unread.conversation } : {})} />
             : it.type === "task" ? <TaskRow key={it.key} item={it} onOpen={() => openTask(it.task)} />
             : it.type === "talk" ? <TalkLine key={it.key} item={it} onOpen={() => s.go("messages", { conversation: it.talk.id })} />

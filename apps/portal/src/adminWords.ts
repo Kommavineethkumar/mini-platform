@@ -136,6 +136,18 @@ export function auditBeyond(r: AuditRow, appName?: (id: string) => string, known
   return auditAbout(r, appName, (kind, id) => (kind === "user" && isSelf(r, id) ? "" : known(kind, id)));
 }
 
+/** The person an activity row was done to, and what else the row names ("Kofi", "Design"), or undefined when it was not
+ *  about someone else this page can name. */
+export function auditPerson(r: AuditRow, known: AuditNames): { id: string; name: string; also: string } | undefined {
+  const id = r.targetKind === "user" ? r.targetId : r.targetKind === "workspace" || r.targetKind === "project" ? r.detail?.userId : undefined;
+  if (typeof id !== "string" || !id || isSelf(r, id)) return undefined;
+  const name = known("user", id);
+  // A row with a label of its own ("Kofi, now an admin") keeps it whole.
+  const about = auditAbout(r, undefined, known);
+  if (!name || (about !== name && !about.startsWith(`${name} · `))) return undefined;
+  return { id, name, also: about.slice(name.length + 3) };
+}
+
 /** One row of the log, or several the same in a row by one person, which the page shows as one line. */
 export interface AuditRun { key: string; /** The newest of `rows`. */ first: AuditRow; rows: AuditRow[] }
 /** Two of the same are still read at a glance; from three on they push everything else off the page. */

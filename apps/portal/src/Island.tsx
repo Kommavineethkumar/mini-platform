@@ -4,7 +4,8 @@ import type { Context } from "@mini/sdk";
 import * as api from "./portal";
 import { mini } from "./host";
 import { seesAdminGroup } from "./perms";
-import { approvalsText, pendingCount } from "./session";
+import { approvalsText } from "./session";
+import { readWaiting, waitingTotal } from "./waitingApprovals";
 import { bare, isLocalContext } from "./util";
 import { createCoalescer, scopesOf, type HostPortalEvent } from "./live";
 
@@ -30,8 +31,7 @@ export function IslandView() {
         if (!org || !live) return;
         orgKey = bare(org.id);
         if (!seesAdminGroup(String(org.role))) { setText(org.name); setN(0); return; }
-        const c = await pendingCount(bare(org.id));
-        const total = c.agent + c.listings;
+        const total = waitingTotal(await readWaiting(bare(org.id), ctx.account ?? "", String(org.role)));
         if (!live) return;
         setN(total);
         setText(total > 0 ? approvalsText(total) : `${org.name} portal`);

@@ -140,6 +140,14 @@ it("how many members there are is not something waiting: no count in the nav, an
   expect(root.querySelector(".pt-count")).toBeNull();
 });
 
+it("the Admin row says what waits once: Approvals already counts the devices and catalog requests", async () => {
+  width.px = 900;
+  await mount(session(vi.fn(), "home", { badges: { approvals: 5, catalog: 1, devices: 1, members: 0, invited: 0 } } as Partial<Session>));
+  const admin = need([...root.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.startsWith("Admin")), "Admin row");
+  await act(() => admin.click());
+  expect(admin.querySelector(".pt-count")?.textContent).toBe("5 waiting");
+});
+
 it("a nav item with one section has no tab strip", async () => {
   await mount(session(vi.fn(), "approvals"));
   expect(root.querySelector(".portal-navtabs")).toBeNull();

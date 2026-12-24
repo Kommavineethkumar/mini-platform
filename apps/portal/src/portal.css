@@ -118,6 +118,8 @@
 .portal-sentence { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); min-width: 0; margin: 0; padding: 0; border: 0; font-size: var(--pt-fs-body); color: var(--muted); }
 .portal-sentence > span { display: inline-flex; align-items: center; gap: var(--sp-05); min-width: 0; }
 .portal-sentence > button { margin-left: var(--sp-1); }
+/* The sentence, and beside it how many it leaves. */
+.portal-sentence-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-3); min-width: 0; }
 .portal-quiet { position: relative; display: inline-flex; align-items: center; gap: var(--sp-05); max-width: 100%; min-height: var(--hit-sm); box-sizing: border-box; padding: 0 var(--sp-1); border-radius: var(--r-sm); color: var(--ink2); vertical-align: middle; transition: background-color var(--dur-fast) var(--ease); }
 .portal-quiet > [aria-hidden]:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .portal-quiet > svg { flex: none; color: var(--muted); }
@@ -139,7 +141,7 @@
 .portal-parts { font-size: var(--fs-meta); max-width: 100%; overflow-wrap: anywhere; }
 .portal-parts > span { display: inline-block; white-space: pre-wrap; }
 /* A row you must decide on keeps Approve and Deny in view; the kit shows row actions only on hover. */
-.pt-queue-list .decide-row .mini-lr-actions, .portal-list .decide-row .mini-lr-actions { opacity: 1; }
+.portal-list .decide-row .mini-lr-actions { opacity: 1; }
 
 /* A card that is a button: one real <button>, no nested controls. */
 .portal-cardbtn {
@@ -774,6 +776,14 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 .pt-queue-list > li:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .pt-queue-detail { padding: var(--pt-page-y) var(--pt-page-x); display: flex; flex-direction: column; gap: var(--sp-4); }
 .pt-queue-split { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+/* Policies: a high-risk rule is a sentence with its two buttons at the end. */
+.portal-rules { margin-top: var(--sp-2); }
+.portal-rule-words { flex: 1; min-width: 0; font-size: var(--fs-body); overflow-wrap: anywhere; }
+.portal-rule-pair { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.portal-rule-pair > * { flex: 1 1 10rem; min-width: 0; }
+.portal-rule-says { margin: 0; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--wash); font-size: var(--fs-body); overflow-wrap: anywhere; }
+.pt-queue-answers { display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-body); }
+.pt-queue-answers > p { margin: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .pt-queue-acts { display: flex; gap: var(--sp-2); justify-content: flex-end; align-items: center; }
 .pt-queue-keys { display: flex; flex-wrap: wrap; gap: var(--sp-05) var(--sp-3); margin: var(--sp-15) 0 0; font-size: var(--fs-sm); }
 .pt-queue-key { display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }

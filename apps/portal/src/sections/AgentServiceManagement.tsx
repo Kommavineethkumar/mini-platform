@@ -279,7 +279,7 @@ export function AgentServiceManagement({ account, person, workspace, rows, teams
     </p>}
     {eligible && (eligible.review ? <section aria-label="Review original ownership decision">
       <p>{eligible.pending.action === "accept" ? "Accept" : "Decline"} the original ownership offer for {
-        rows.find(row => row.id === eligible.pending.service)?.name ?? "this listing"} at revision {eligible.pending.revision}.
+        rows.find(row => row.id === eligible.pending.service)?.name ?? "this listing"} at version {eligible.pending.revision}.
         This will not change any existing work orders.</p>
       <Button size="sm" disabled={busy} onClick={() => void retryDecision()}>
         {eligible.pending.action === "accept" ? "Confirm original acceptance" : "Confirm original decline"}
@@ -292,7 +292,7 @@ export function AgentServiceManagement({ account, person, workspace, rows, teams
       {rows.length === 0 && <p>No listings published by this team.</p>}
       {rows.map(row => <article key={row.id} style={{ borderTop: "1px solid var(--hair)", marginTop: "var(--sp-3)", paddingTop: "var(--sp-2)" }}>
         <h4>{row.name}</h4>
-        <p>{row.owner.name} · revision {row.revision} {row.retired && <Pill kind="neutral">Retired</Pill>}</p>
+        <p>{row.owner.name} · version {row.revision} {row.retired && <Pill kind="neutral">Retired</Pill>}</p>
         {!row.retired && <>
           {row.canRevise && <Button size="sm" disabled={busy || needsReload} onClick={() => edit(row)}>Edit {row.name}</Button>}
           {row.canRevise && <Button size="sm" disabled={busy || needsReload} onClick={() => setPrepare({ id: row.id, revision: row.revision })}>
@@ -309,7 +309,7 @@ export function AgentServiceManagement({ account, person, workspace, rows, teams
           onClose={() => setPrepare(undefined)} />
       : <p>The listing changed. <Button onClick={() => setPrepare(undefined)}>Back to listings</Button></p>)}
     {editor && <form onSubmit={e => { e.preventDefault(); void publish(); }} style={{ display: "grid", gap: "var(--sp-25)" }}>
-      <h4>{editor === "new" ? "New listing" : `Edit revision ${editor.revision}`}</h4>
+      <h4>{editor === "new" ? "New listing" : `Edit version ${editor.revision}`}</h4>
       <Field label="Service name" value={draft.name} disabled={busy || needsReload} onInput={v => set("name", v)} />
       <TextArea label="Required inputs" rows={2} value={draft.requiredInputs} disabled={busy || needsReload} onInput={v => set("requiredInputs", v)} />
       <TextArea label="Expected output" rows={2} value={draft.output} disabled={busy || needsReload} onInput={v => set("output", v)} />
@@ -332,16 +332,16 @@ export function AgentServiceManagement({ account, person, workspace, rows, teams
       <p>Only selected teams see this listing. Publishing does not submit a request or start an Agent.</p>
       <div style={{ display: "flex", gap: "var(--sp-2)" }}>
         <Button disabled={busy} onClick={() => setEditor(false)}>Cancel</Button>
-        <Button kind="primary" type="submit" disabled={busy || needsReload || !valid}>{editor === "new" ? "Publish listing" : "Publish new revision"}</Button>
+        <Button kind="primary" type="submit" disabled={busy || needsReload || !valid}>{editor === "new" ? "Publish listing" : "Publish new version"}</Button>
       </div>
     </form>}
     {steward && <section aria-label="Listing ownership">
-      <h4>{steward.row.name} · revision {steward.row.revision}</h4>
+      <h4>{steward.row.name} · version {steward.row.revision}</h4>
       <p>Only the listing owner changes. Existing work orders, runs, approvals and permissions stay as they are.</p>
       <p>Linked work orders: {steward.view.impact.awaitingDecision} awaiting a decision, {steward.view.impact.accepted} accepted.</p>
       <LinkedWorkReview view={steward.view} />
       {steward.view.transfer?.state === "offered" ? <>
-        <p>{steward.view.stale ? "This offer is for an older revision. It cannot be accepted." :
+        <p>{steward.view.stale ? "This offer is for an older version. It cannot be accepted." :
           steward.view.transfer.toUserId === person ? "This ownership offer is for you." : "Waiting for the nominated teammate to accept."}</p>
         {steward.view.canAccept && steward.view.transfer.toUserId === person &&
           <Button kind="primary" disabled={busy || needsReload || !decisionReady || !!pending} onClick={() => void settle("accept")}>Accept listing ownership</Button>}
