@@ -301,6 +301,16 @@ describe("answering the sidebar", () => {
       expect(tab("b")).toBeUndefined();
     });
 
+    it("reads the place in the page it was at, and nothing of a private one", async () => {
+      await open("a"); await open("b"); await open("c", { private: true });
+      P.pages.value = { ...P.pages.value, b: { wvId: "wv_b", loading: false }, c: { wvId: "wv_c", loading: false } };
+      wv.eval.mockClear();
+      const read = () => (wv.eval.mock.calls as unknown[][]).map((c) => c[0]);
+      await cmd("sidebar.snooze", { id: "b", until: until() });
+      expect(read()).toContain("wv_b");
+      await cmd("sidebar.snooze", { id: "c", until: until() });
+      expect(read()).not.toContain("wv_c");
+    });
     it("Undo takes the last snooze back: open and in front again, or away until the time before", async () => {
       await open("a"); await open("b"); // b is in front
       await cmd("sidebar.snooze", { id: "b", until: until(), repeat: EVERY_DAY });
