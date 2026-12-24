@@ -16,6 +16,8 @@ const SEVERAL = "";
 export const currencyOptions = [...CURRENCIES].sort((a, b) => a.name.localeCompare(b.name)).map((c) => ({ value: c.code, label: `${c.name.charAt(0).toUpperCase()}${c.name.slice(1)} (${c.symbol === c.code ? c.code : `${c.symbol}, ${c.code}`})` }));
 const write = (amount: number, code: string): string => amount.toFixed(decimalsToShow(minorOf(amount, code), code));
 type Typed = Record<string, string>;
+/** The boxes that hold something: one typed in and emptied again is as it was. */
+const filled = (t: Typed) => Object.entries(t).filter(([, v]) => v);
 
 export function CostForm({ desk, group: g, entry, start, onSave, onDelete, onClose }: {
   desk: Desk; group: GroupFull; entry?: EntryOut; /** What another app filled in for a new one. */ start?: CostStart;
@@ -75,7 +77,7 @@ export function CostForm({ desk, group: g, entry, start, onSave, onDelete, onClo
   const sentence = problem?.help ?? (cost ? costSentence(cost, group, desk.say) : amount.trim() && "help" in tried ? tried.help : "");
 
   return (
-    <Dialog title={entry ? "Edit cost" : "Add a cost"} sub={g.name} width={480} onClose={onClose} footer={
+    <Dialog title={entry ? "Edit cost" : "Add a cost"} sub={g.name} width={480} typed={[what, amount, date, payer, filled(paid), split, [...among].sort(), Object.values(shares).map(filled), currency, rate, flipped, note]} onClose={onClose} footer={
       <>
         <p id="cost-says" class="sentence" data-problem={problem ? "" : undefined} role={problem ? "alert" : "status"}>{sentence}</p>
         {onDelete && <Button kind="ghost" class="to-start" icon="trash" onClick={onDelete}>Delete</Button>}

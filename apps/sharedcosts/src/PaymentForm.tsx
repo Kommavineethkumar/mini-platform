@@ -32,7 +32,7 @@ export function PaymentForm({ desk, group: g, entry, onSave, onDelete, onClose }
   const marks = (at: Place) => (problem?.at === at ? { invalid: true, describedBy: "payment-says" } : {});
   const people = g.people.map((p) => ({ value: p.name, label: p.me ? ME : p.name }));
   return (
-    <Dialog title={entry ? "Edit payment" : "Record a payment"} sub="Write down money one of you gave another. Mini moves no money." width={440} onClose={onClose} footer={
+    <Dialog title={entry ? "Edit payment" : "Record a payment"} sub="Write down money one of you gave another. Mini moves no money." width={440} typed={[from, to, amount, date, note]} onClose={onClose} footer={
       <>
         <p id="payment-says" class="sentence" data-problem={problem ? "" : undefined} role={problem ? "alert" : "status"}>{problem?.help ?? ("ok" in read ? `${capital(`after this ${left(from, 1)}`)}; ${left(to, -1)}.` : "")}</p>
         {onDelete && <Button kind="ghost" class="to-start" icon="trash" onClick={onDelete}>Delete</Button>}

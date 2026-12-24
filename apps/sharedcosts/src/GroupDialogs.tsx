@@ -20,7 +20,7 @@ export function NewGroupDialog({ name: given = "", currency: usual, trip, onSave
     try { await (use ? trip?.onUse(use) : onSave({ name, people, currency })); } catch (e) { setError(messageOf(e)); setBusy(false); }
   }
   return (
-    <Dialog title={trip ? "Split what this trip costs" : "New group"} sub={trip ? "Its costs are kept in one group, which says who owes whom." : undefined} width={420} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{use ? "Use this group" : "Make group"}</BusyButton></>}>
+    <Dialog title={trip ? "Split what this trip costs" : "New group"} sub={trip ? "Its costs are kept in one group, which says who owes whom." : undefined} width={420} typed={[name, typed, currency, use]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{use ? "Use this group" : "Make group"}</BusyButton></>}>
       <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <ErrorNote error={error} />
         {!!trip?.groups.length && <Select label="Keep them in" value={use} options={[{ value: FRESH, label: "A new group" }, ...trip.groups.map((g) => ({ value: g.id, label: g.name }))]} onChange={(v) => { setError(null); setUse(v); }} hint={use ? "The costs in it already stay there, with the same people." : undefined} />}
@@ -44,7 +44,7 @@ export function EditGroupDialog({ group: g, onSave, onClose }: { group: GroupFul
     try { await onSave({ name, currency }); } catch (e) { setError(messageOf(e)); setBusy(false); }
   }
   return (
-    <Dialog title="Name and currency" width={400} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
+    <Dialog title="Name and currency" width={400} typed={[name, currency]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
       <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <ErrorNote error={error} />
         <Field label="Name" value={name} onInput={(v) => { setError(null); setName(v); }} />
