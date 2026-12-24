@@ -57,6 +57,17 @@ What you haven't looked at also waits in Mini's sidebar, under `New for you` on 
 
 Notices reach you outside Mini's window only when notifications are on. `Watched pages` says so when they are off.
 
+## On your phone
+
+Open Mini on a phone you paired with it, and `Page updates` at the top of `Controls` lists what changed. Tap a page to open it on the phone. What you open or tick off there is seen on your computer and your other phones too.
+
+- **While it is open there:** a page you marked `Tell me right away` is announced with its name and a short buzz. Quiet hours and Do Not Disturb hold that back.
+- **Lock screen:** Mini puts nothing on it, so there is nothing there for others to read.
+- **`opens on your computer`:** an address that could sign somebody in stays on your computer, so that page opens there.
+- **Without a connection:** the list stays on the screen, and what you tick off reaches your computer when the phone is back.
+
+To keep page updates off your phones, turn off `On your paired phone`, in `Page updates`, under `When Mini tells you`. A phone paired to read only shows the list without ticks, and one paired for approvals or for chosen apps doesn't get it.
+
 ## Ask Mini's Agent to watch a page
 
 In a chat with the Agent, write something like `let me know when tickets open for` and the page's address. A card shows what Mini will look for, how often and for how long. Nothing is set up until you press `Allow once`.
@@ -121,6 +132,7 @@ Mini has to be open on the computer of someone who is told, or nobody looks. A t
 - **Pages behind a sign-in, with the tab closed:** Mini looks as a visitor who isn't signed in. It reads a page of your account only [in your own open tab](#pages-you-sign-in-to). `When it changes` looks as a visitor too. Private tabs are never watched.
 - **Checks for people:** Mini doesn't get past "prove you are human".
 - **Between two looks:** something that comes and goes in between is missed. Mini looks every 15 minutes at the most.
+- **Notices on a locked phone:** the phone shows page updates only while Mini is open on it.
 - **While Mini is closed or the computer sleeps:** nothing is checked. Mini looks again when it is back.
 - **It only looks and tells.** A watch never buys, books or fills in anything.
 - **Language:** sentences are read in English. In another language, put the page's words in quotes, or leave the field empty.

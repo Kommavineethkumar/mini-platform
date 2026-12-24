@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  MAX_ASKS, NOTES_MAX, STARTS, answerProblems, askedWith, answersText, blankForm, choicesOf, draftOf, draftProblems, formOf, formProblem, formWords, newAsk, newFormId, readForms, requestKey, requestOf, requestProblem,
-  requestTask, requestsByTask, seenBy, tooLong, untouched, type FormAsk, type FormDraft, type FormEntry, type RequestForm,
+  MAX_ASKS, NOTES_MAX, STARTS, answerProblems, askedProblem, askedWith, answersText, blankForm, choicesOf, draftOf, draftProblems, formOf, formProblem, formWords, newAsk, newFormId, readForms, requestKey, requestOf, requestProblem,
+  refusalOf, refusalsByTask, refusedOf, refusedWords, requestTask, requestsByTask, seenBy, tooLong, untouched, type FormAsk, type FormDraft, type FormEntry, type Refusal, type Refusals, type RequestForm,
 } from "../src/forms";
 
 const BY = { id: "ana", name: "Ana" }, COLUMNS = [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }], PEOPLE = [{ id: "ana", name: "Ana" }, { id: "priya", name: "Priya" }];
@@ -39,6 +39,23 @@ describe("what the room holds", () => {
     expect([...read.keys()]).toEqual(["t1"]);
     // A teammate's word about somebody else's task is not said in that person's name.
     expect([askedWith(read, { id: "t1", createdBy: { id: "acct/ana" } }), askedWith(read, { id: "t1", createdBy: { id: "priya" } }), askedWith(read, { id: "t2", createdBy: { id: "ana" } })]).toEqual(["Design request", undefined, undefined]);
+  });
+});
+
+describe("a request that is turned down", () => {
+  const NOW = 90 * 86_400_000, asked = requestsByTask([{ id: "r:t1", value: requestOf("t1", "ana", { id: ID, name: "Design request" }, 5), by: "ana" }]);
+  const no = (o: Partial<Refusal> = {}, by = "priya") => refusalsByTask([{ id: "no:t1", value: { ...refusalOf({ id: "t1", title: "A logo" }, "No  budget.\n", { id: "priya", name: "Priya" }, NOW - 1), ...o }, by }]);
+  const rows = (r: Refusals, me = "ana", there = false, now = NOW) => refusedOf(asked, r, me, () => there, now);
+  it("is read by whoever asked, with the reason, for a month and while the task is gone", () => {
+    expect(rows(no())).toMatchObject([{ task: "t1", title: "A logo", form: "Design request", at: 5, no: { why: "No budget." } }]);
+    expect(rows(no()).map((r) => refusedWords(r.no))).toEqual(["Priya: “No budget.”"]);
+    expect([rows(no(), "ben"), rows(no(), "ana", true), rows(no(), "ana", false, NOW + 31 * 86_400_000)]).toEqual([[], [], []]);
+  });
+  it("counts only in the hand of the person it names, and is no request of its own", () => {
+    expect([no({}, "ben").size, no({ why: "x".repeat(501) }).size, no({ task: "t2" }).size]).toEqual([0, 0, 0]);
+    expect(requestsByTask([{ id: "no:t1", value: no().get("t1"), by: "priya" }]).size).toBe(0);
+    expect([askedProblem("no:t1", no().get("t1")), askedProblem("r:t1", asked.get("t1")), askedProblem("r:t1", no().get("t1"))]).toEqual([null, null, expect.any(String)]);
+    expect(refusalOf({ id: "t1", title: "A" }, "  ", { id: "p", name: "" }, 1)).toEqual({ t: "no", v: 1, task: "t1", title: "A", by: { id: "p", name: "" }, at: 1 });
   });
 });
 

@@ -9,10 +9,11 @@ import type { BoardData, Ctx, FieldDef, FieldValues, Person, Task } from "./core
 import { FieldControl } from "./fields";
 import {
   ABOUT_MAX, ASK_KINDS, CHOICE_MAX, LABEL_MAX, LONG_MAX, MAX_ASKS, MAX_CHOICES, NAME_MAX, STARTS, TAG_MAX, TITLE_MAX, YES,
-  FORM_MOVED_ON, FORM_NOT_SENT, addedAsk, answerProblems, blankForm, draftOf, draftProblems, formWords, requestTask, seenBy, tooLong, untouched,
+  FORM_MOVED_ON, FORM_NOT_SENT, addedAsk, answerProblems, blankForm, draftOf, draftProblems, formWords, refusedOf, requestTask, seenBy, tooLong, untouched,
   type Answers, type AskDraft, type AskKind, type FormAsk, type FormDraft, type Named, type RequestForm,
 } from "./forms";
 import { OtherTeams } from "./OtherTeams";
+import { RefusedRow } from "./RefusedRow";
 import { factsOf, fitsStill, lookAgain, openThere, sendToOther, whereWords, type OtherBoard } from "./otherForms";
 import { shortDay } from "./plan";
 import { onlyHere } from "./offlineBoard";
@@ -105,7 +106,7 @@ function useMyRequests(p: RequestFormsProps): { task: Task; form: string; at: nu
 }
 
 function FormList({ p, place, onOthers, onFill, onEdit }: { p: RequestFormsProps; place: FormPlace; onOthers: () => void; onFill: (id: string) => void; onEdit: (id: string | null) => void }) {
-  const { store } = p, { list, mayWrite } = store, mine = useMyRequests(p);
+  const { store } = p, { list, mayWrite } = store, mine = useMyRequests(p), turned = useMemo(() => { const there = new Set(p.tasks.map((t) => t.id)); return refusedOf(store.requests, store.refusals, p.meId, (id) => there.has(id), Date.now()); }, [p.tasks, store.requests, store.refusals, p.meId]);
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null), picked = menu && list.find((f) => f.id === menu.id);
   const open = useMemo(() => {
     const n = new Map<string, number>();
@@ -135,9 +136,9 @@ function FormList({ p, place, onOthers, onFill, onEdit }: { p: RequestFormsProps
             );
           })}</ul>
         )}
-        {mine.length > 0 && <section class="rf-mine" aria-labelledby="rf-mine-t">
+        {mine.length + turned.length > 0 && <section class="rf-mine" aria-labelledby="rf-mine-t">
           <h3 id="rf-mine-t" class="cap">Your requests</h3>
-          <ul class="rf-list">{mine.map(({ task, form, at, done }) => (
+          <ul class="rf-list">{turned.map((r) => <RefusedRow key={r.task} title={r.title} sub={`${r.form} · ${ago(r.at)}`} no={r.no} />)}{mine.map(({ task, form, at, done }) => (
             <li key={task.id}><ListRow icon={done ? "check" : "kanban"} title={task.title} sub={`${form} · ${ago(at)}`} trail={<Badge kind={done ? "ok" : "neutral"}>{p.columns.find((c) => c.id === task.column)?.name ?? "On the board"}</Badge>} onClick={() => p.onOpen(task.id)} /></li>
           ))}</ul>
         </section>}
@@ -178,8 +179,12 @@ function AskControl({ ask, value, error, today, disabled, onInput }: { ask: Form
 
 /** The keyboard goes to the first thing that still needs something. */
 const toFirstWrong = (box: HTMLElement | null) => requestAnimationFrame(() => {
-  const el = box?.querySelector<HTMLElement>('[aria-invalid="true"], [data-wrong] input, [data-wrong] textarea, [data-wrong] select, [data-wrong] button');
+  // Within a question it is the part that is marked, such as its choices, and the first one only when none is.
+  const first = box?.querySelector<HTMLElement>('[aria-invalid="true"], [data-wrong]');
+  const el = first?.matches("[data-wrong]") ? first.querySelector<HTMLElement>('[aria-invalid="true"]') ?? first.querySelector<HTMLElement>("input, textarea, select, button") : first;
   (el?.matches(".rf-pick") ? el.querySelector<HTMLElement>("input") : el)?.focus();
+  // The words that say what is wrong stand under it.
+  (el?.closest<HTMLElement>("[data-wrong]") ?? el)?.scrollIntoView?.({ block: "nearest" });
 });
 
 function FillForm({ p, form: now, elsewhere, onBack, onSent }: { p: RequestFormsProps; /** It is on another board than the one behind it. */ elsewhere?: boolean; form: RequestForm | undefined; onBack: () => void; onSent: (task: Task, form: RequestForm) => void }) {

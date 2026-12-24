@@ -2,14 +2,13 @@
 // changes nothing in the other. A column is the one of the same name here, a person has to be here, and a rule that names what is not here
 // says so and is not taken. Only places this person can open are looked in, by their own read of each.
 import type { CollabScope } from "@mini/types";
-import { RULES_MAX, cleanRule, ruleId, ruleValue, rulesOf, stepPerson, whenPerson, type Actor, type Column, type Rule, type RuleWords, type Step, type When } from "@mini/types/teamRules";
+import { RULES_MAX, cleanRule, ruleId, ruleValue, rulesOf, stepPerson, whenMilestone, whenPerson, type Actor, type Column, type Milestone, type Rule, type RuleWords, type Step, type When } from "@mini/types/teamRules";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { NotKept, whyNotKept } from "./firstStepsStore";
 import { teamOfRow } from "./itemDiscussions";
 import type { Place } from "./ruleDraft";
-import { randomWord } from "./starterValues";
 import { contexts, toast } from "./store";
-import { forgetRules, rulesSession, sameRule } from "./teamRulesStore";
+import { forgetRules, freeId, rulesSession, sameRule } from "./teamRulesStore";
 
 /** A rule as it would be here, or why it cannot be. */
 export type Here = { words: RuleWords; why?: undefined } | { why: string; words?: undefined };
@@ -24,7 +23,8 @@ export function fitHere(r: RuleWords, here: Place, have: readonly RuleWords[], w
     return it ?? c;
   };
   const who = (a: Actor): Actor => { const it = here.people.find((p) => p.id === a.id); if (!it) no(`${a.name} is not in this ${word}.`); return it ?? a; };
-  const to = whenPerson(r.when), when = (r.when.on === "moved" ? { ...r.when, column: col(r.when.column, false) } : to ? { ...r.when, to: who(to) } : r.when) as When;
+  const mark = (m: Milestone): Milestone => { const it = here.milestones?.find((x) => x.id === m.id || x.name.toLowerCase() === m.name.toLowerCase()); if (!it) no(`There is no milestone ${m.name} here.`); return it ?? m; }, m = whenMilestone(r.when);
+  const to = whenPerson(r.when), when = (m ? { on: "all", milestone: mark(m) } : r.when.on === "moved" ? { ...r.when, column: col(r.when.column, false) } : to ? { ...r.when, to: who(to) } : r.when) as When;
   const does = r.does.map((s): Step => { const p = stepPerson(s); return s.do === "move" ? { ...s, column: col(s.column, true) } : p ? ({ ...s, to: who(p) } as Step) : s; });
   const words = cleanRule({ when, does });
   if (words && have.some((x) => sameRule(x, words))) no("It is here already.");
@@ -54,17 +54,18 @@ export async function rulesNear(scope: CollabScope): Promise<Near[]> {
   return found;
 }
 
+const HAVE_THESE = "Your team has these rules already.";
 /** Add several at once, switched on. Gives back what takes them out again. */
 export async function takeRules(scope: CollabScope, all: readonly RuleWords[]): Promise<{ n: number; undo: () => Promise<void> }> {
   try {
     // Teammates may have added some since this was opened.
-    const rules = rulesOf((await readCoreRoom(scope, "rules"))?.entries ?? []), add = all.filter((w) => !rules.some((r) => sameRule(r, w)));
-    if (!add.length) throw new NotKept("Your team has these rules already.");
+    const entries = (await readCoreRoom(scope, "rules"))?.entries ?? [], rules = rulesOf(entries), add = all.filter((w) => !rules.some((r) => sameRule(r, w)));
+    if (!add.length) throw new NotKept(HAVE_THESE);
     if (rules.length + add.length > RULES_MAX) throw new NotKept(`${RULES_MAX} rules are the most in one place, and there are ${rules.length} here. Choose fewer.`);
-    const by = { id: scope.self?.id ?? "", name: scope.self?.name || "A teammate" }, pos = Math.max(0, ...rules.map((r) => r.pos)), ids = add.map(() => ruleId(randomWord(12)));
+    const by = { id: scope.self?.id ?? "", name: scope.self?.name || "A teammate" }, pos = Math.max(0, ...rules.map((r) => r.pos)), ids = add.map((w) => ruleId(freeId(entries, w)));
     const r = await writeCoreRoom(scope, "rules", rulesSession, add.map((w, i) => ({ op: "set" as const, id: ids[i] ?? "", value: ruleValue({ ...w, on: true, by, pos: pos + i + 1 }), ifSeq: 0 })));
     const made = (r?.applied ?? []).flatMap((a) => { const id = ids[a.i]; return id ? [{ id, seq: a.seq }] : []; });
-    if (!made.length) throw new NotKept("That was not kept. Try again.");
+    if (!made.length) throw new NotKept(r ? HAVE_THESE : "That was not kept. Try again.");
     return { n: made.length, undo: () => putOut(scope, made) };
   } catch (e) { throw whyNotKept(e, scope); } finally { forgetRules(scope.key); }
 }

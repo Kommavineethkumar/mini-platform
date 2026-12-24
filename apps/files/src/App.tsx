@@ -68,6 +68,7 @@ import { handleOpener, isHandleAsked } from "./handle/openHandle";
 import { wayBack } from "./handle/wayBack";
 import { labSwitchOn, useLabSwitch } from "./labSwitch";
 import { useMake } from "./make/useMake";
+import { tickLine } from "./previews/markdown";
 import { PageView } from "./previews/PageView";
 import { PicturesGrid } from "./previews/PicturesGrid";
 import { PictureView } from "./previews/PictureView";
@@ -210,6 +211,13 @@ export function App() {
   const folderSeen = useRef(false);
   const seenLookup = useRef<{ workspace: string | undefined; seen: boolean }>();
   const noFolderLookup = useRef(0);
+  /** Without a folder there is nothing to find or keep, so Mini's bar and its shortcuts go to the one step that helps. */
+  const setUpFolder = useCallback((): boolean => {
+    const workspace = mini.context?.workspace;
+    if (!noFolderRef.current?.canChoose || !workspace) return false;
+    mini.ui.openView(chooseFolderTarget(workspace));
+    return true;
+  }, []);
   // What it can touch (Labs): what the person took back from Files on Mini's map, as the shell told it (accessTaken.ts).
   const [taken, paintTaken] = useState<string[]>([]);
   const takenRef = useRef<string[]>([]);
@@ -791,7 +799,7 @@ export function App() {
       setIsNarrowWidth((prev) => (prev === next ? prev : next));
     });
     if (rootRef.current) ro.observe(rootRef.current);
-    const offNewCheckpoint = mini.handle("files.checkpoint.create.open.v1", async () => { await checkpointAction.current(); return { started: true }; });
+    const offNewCheckpoint = mini.handle("files.checkpoint.create.open.v1", async () => { if (setUpFolder()) return { started: false }; await checkpointAction.current(); return { started: true }; });
     const goTo = (next: { path?: unknown; folder?: unknown; checkpoints?: boolean; show?: boolean } | undefined) => {
       const tidying = tidyAsked(next);
       if (tidying) {
@@ -969,7 +977,7 @@ export function App() {
     setShowPreview(false);
   }, [showPreview]);
   const findFile = useCallback(async () => {
-    if (!canFind()) return { focused: false };
+    if (setUpFolder() || !canFind()) return { focused: false };
     if ([ask.leave(), finder.leave(), flags.leave(), fresh.leave()].includes(true)) await new Promise((done) => setTimeout(done, 0));
     const focused = narrow && showPreview
       ? await new Promise<boolean>(resolve => backToFiles("filter", resolve))
@@ -1106,6 +1114,14 @@ export function App() {
     dirtyRef.current = false;
   };
   const startEdit = () => { setAutoFile(null); changed.file(); editPressed.current = true; setEdit(true); };
+  /** A file just made is there to be written in: it opens with the keyboard in its text. */
+  const writeIn = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!preview || !writeIn.current) return;
+    const mine = writeIn.current === selection && !preview.size && rawText(preview) !== undefined;
+    writeIn.current = null;
+    if (mine) startEdit();
+  }, [preview]);
   /** The same words again, now under the workspace folder instead of the one that is open. */
   const searchEverywhere = () => guard(() => {
     const words = query;
@@ -1519,6 +1535,7 @@ export function App() {
         const refreshRequest = folderRequest.current;
         await refresh;
         if (refreshRequest === folderRequest.current && samePreview() && !dirtyRef.current && !fileTextComposing()) {
+          writeIn.current = created.path;
           void openFile(created.path, true);
         }
       } else if (nameDialog.mode === "folder") {
@@ -1770,6 +1787,26 @@ export function App() {
     }
     finally { writingFile.current = undefined; setSavingFile(false); }
   };
+  /** A task's box pressed on the page: the file with that one line changed, by the same guarded write as Save. Pressing again puts it back, so no checkpoint is kept. */
+  const tickTask = async (line: number, done: boolean) => {
+    const was = rawText(preview), workspace = openedWorkspace.current, view = previewRequest.current;
+    if (!selection || edit || was === undefined || !openedRevision || workspace !== mini.context?.workspace || writingFile.current || renamingFile.current || currentPendingNav.current) return;
+    const text = tickLine(was, line, done);
+    if (text === null) return;
+    const sameView = () => mounted.current && view === previewRequest.current && workspace === mini.context?.workspace;
+    setAutoFile(null);
+    writingFile.current = { preview: view, workspace, text };
+    try {
+      const saved = await api.write(selection, text, openedRevision, false);
+      if (!sameView()) return;
+      if (saved?.path !== selection || saved.revision !== contentHash(text)) { setError("Files could not confirm that tick. Open the file again to see what it holds."); return; }
+      setOpenedRevision(saved.revision);
+      setPreview((old) => old ? { ...previewOf(selection, text, saved.bytes), hint: old.hint } : old);
+      setDraft(text);
+      setError("");
+    } catch (e) { if (sameView()) setError(explain(e)); }
+    finally { writingFile.current = undefined; }
+  };
   const compareWithDisk = async () => {
     const opened = rawText(preview);
     if (!selection || opened === undefined || !mounted.current || renderedEditEpoch !== editActionEpoch.current) return;
@@ -1880,6 +1917,7 @@ export function App() {
   };
   const openCheckpoints = useCallback(() => { setCheckpointOpen(true); void loadCheckpointList(selection ?? undefined); }, [loadCheckpointList, selection]);
   useLayoutEffect(() => mini.handle("files.checkpoint.open.v1", async () => {
+    if (setUpFolder()) return { opened: false };
     openCheckpoints();
     return { opened: true };
   }), [openCheckpoints]);
@@ -2142,7 +2180,9 @@ export function App() {
     if (other) return other;
     if (edit || !preview || !selection) return null;
     if (preview.kind === "image") return <PictureView key={previewRequest.current} path={selection} size={preview.size} edit={pictureEdit.edit(selection)} />;
-    if (preview.kind === "markdown") return <PageView key={previewRequest.current} path={selection} text={preview.content ?? ""} size={preview.size}
+    // An empty one has no page to lay out: it says so, with the way to write in it, like any other empty file.
+    if (preview.kind === "markdown" && (preview.size || preview.content)) return <PageView key={previewRequest.current} path={selection} text={preview.content ?? ""} size={preview.size}
+      onTick={/^[0-9a-f]{16}$/.test(openedRevision ?? "") && preview.content === rawText(preview) ? (line, done) => void tickTask(line, done) : undefined}
       openFile={(file) => { if (openedWorkspace.current === mini.context?.workspace) void openFile(file); }} />;
     return null;
   };
