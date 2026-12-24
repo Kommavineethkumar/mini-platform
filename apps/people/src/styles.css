@@ -291,7 +291,7 @@ button.pp-line[aria-current] { background: var(--sel); }
 .pp-import-said { font-size: var(--fs-lg); letter-spacing: var(--track-title); line-height: var(--lh); text-wrap: pretty; }
 .pp-faces { display: flex; align-items: center; padding: var(--sp-2) 0 var(--sp-1); }
 .pp-faces > span { display: flex; border-radius: var(--r-round); box-shadow: 0 0 0 var(--bw-strong) var(--ground-solid); }
-.pp-faces > span + span { margin-inline-start: calc(-1 * var(--sp-1)); }
+.pp-faces > span + span { margin-inline-start: calc(-1 * var(--sp-05)); }
 .pp-faces > .pp-faces-more { min-width: 40px; height: 40px; box-sizing: border-box; padding: 0 var(--sp-2); align-items: center; justify-content: center; border-radius: var(--r-pill); background: var(--ground-solid); background-image: linear-gradient(var(--fill2), var(--fill2)); color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
 .pp-import-rows { display: grid; gap: var(--sp-25); max-height: 46vh; overflow: auto; padding: var(--sp-15) var(--sp-05) var(--sp-3); }
 .pp-import-rows bdi { overflow-wrap: anywhere; }
