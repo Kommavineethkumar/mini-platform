@@ -14,14 +14,38 @@ const ANSWER_WAIT: Duration = Duration::from_secs(2);
 
 /// Ask the Mini running on `profile` to show a window. `true` when it said yes (this launch should end).
 pub fn ask_running_to_open(profile: &Path) -> bool {
-    ask(profile, "POST", OPEN, "")
+    ask(profile, "POST", OPEN, &body(None, activation_token(|k| std::env::var(k).ok()).as_deref()))
+}
+
+/// The token the desktop gave this launch for the click that made it (Linux). The running Mini needs it to come to the
+/// front: on Wayland its window otherwise stays behind.
+fn activation_token(get: impl Fn(&str) -> Option<String>) -> Option<String> {
+    if !mini_host::os::Os::current().is_linux() {
+        return None;
+    }
+    mini_host::linux_desktop::ACTIVATION_VARS.iter().filter_map(|k| get(k)).find(|t| mini_host::linux_desktop::activation_ok(t))
+}
+
+/// What is sent along: the clicked link, the token, or nothing at all.
+fn body(link: Option<&str>, token: Option<&str>) -> String {
+    let mut v = serde_json::Map::new();
+    if let Some(link) = link {
+        v.insert("url".into(), link.into());
+    }
+    if let Some(token) = token {
+        v.insert("activationToken".into(), token.into());
+    }
+    if v.is_empty() {
+        return String::new();
+    }
+    serde_json::Value::Object(v).to_string()
 }
 
 /// Give the Mini running on `profile` a clicked link (which also shows its window). `true` when it took it. A
 /// running Mini that refuses the link (it is not a `mini:` address it carries) is still asked to show its window, so
 /// the click does not start a second Mini that then fails on the profile lock.
 pub fn ask_running_to_open_link(profile: &Path, link: &str) -> bool {
-    let body = serde_json::json!({ "url": link }).to_string();
+    let body = body(Some(link), activation_token(|k| std::env::var(k).ok()).as_deref());
     ask(profile, "POST", LINK, &body) || ask_running_to_open(profile)
 }
 
@@ -107,6 +131,21 @@ mod tests {
         assert!(r.contains("\r\nContent-Length: 0\r\n"));
         assert!(!r.contains("Content-Type"));
         assert!(r.ends_with("\r\n\r\n"));
+    }
+
+    #[test]
+    fn the_token_of_the_click_travels_with_the_request() {
+        assert_eq!(body(None, None), "");
+        assert_eq!(body(None, Some("t1")), r#"{"activationToken":"t1"}"#);
+        let both: serde_json::Value = serde_json::from_str(&body(Some("mini://open"), Some("t1"))).unwrap();
+        assert_eq!(both, serde_json::json!({ "url": "mini://open", "activationToken": "t1" }));
+        #[cfg(target_os = "linux")]
+        {
+            let env = |pairs: &'static [(&'static str, &'static str)]| move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string());
+            assert_eq!(activation_token(env(&[("DESKTOP_STARTUP_ID", "x11_TIME1"), ("XDG_ACTIVATION_TOKEN", "w1")])).as_deref(), Some("w1"));
+            assert_eq!(activation_token(env(&[("DESKTOP_STARTUP_ID", "x11_TIME1")])).as_deref(), Some("x11_TIME1"));
+            assert_eq!(activation_token(env(&[("XDG_ACTIVATION_TOKEN", "a b")])), None);
+        }
     }
 
     #[test]
