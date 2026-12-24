@@ -94,11 +94,11 @@ it("does not offer it where nothing can speak, and the key says so", async () =>
   await start(); await listen();
   expect(document.body.textContent).toContain("This device has no voice that reads aloud.");
   await press("More for this article");
-  expect(all('[role="menuitem"]').some((m) => m.textContent?.startsWith("Listen"))).toBe(false);
+  expect(all('[role="menuitem"]').some((m) => m.textContent?.startsWith("Read aloud"))).toBe(false);
 });
 it("is in the menu, and stops at a voice that fails, with a way to go on", async () => {
   await start(); await press(row("post:smallrepairs:chair"));
-  await press("More for this article"); await press(must(all('[role="menuitem"]').find((m) => m.textContent?.startsWith("Listen"))));
+  await press("More for this article"); await press(must(all('[role="menuitem"]').find((m) => m.textContent?.startsWith("Read aloud"))));
   await act(async () => { v.engine.fail(); }); await settle();
   expect(where()).toBe("The voice did not speak. Press Play to try again.");
   await press("Play");

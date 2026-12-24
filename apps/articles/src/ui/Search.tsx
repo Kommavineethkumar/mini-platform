@@ -2,6 +2,7 @@
 import { Button, ErrorNote, Field, IconButton, Spinner, useDelayed } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { marksIn } from "../core/match";
+import { KIND } from "../core/plays";
 import type { Found } from "../core/types";
 import { Sun } from "./marks";
 import { keyOf, type Reading } from "./params";
@@ -92,7 +93,8 @@ export function SearchResults({ store, state, run, reading, onOpen }: { store: S
                 <p class="row-facts">
                   <span dir="auto"><Marked text={(page ? page.site : state.sites.find((s) => s.id === f.siteId)?.title) ?? ""} words={now.of} /></span>
                   {f.by && <span dir="auto"><Marked text={f.by} words={now.of} /></span>}
-                  {page && <span>Saved page</span>}
+                  {f.plays && <span>{KIND[f.plays]}</span>}
+                  {page && <span>{f.plays ? "Saved" : "Saved page"}</span>}
                   {f.short && <span>First lines only</span>}
                 </p>
               </Row>

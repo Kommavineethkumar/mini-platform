@@ -222,7 +222,7 @@ export async function search(ctx: Ctx, input: { query: string; more?: SearchMore
 
   const posts = new Map<string, StoredPost[]>();
   const listOf = async (siteId: string) => { const l = posts.get(siteId) ?? (await postsOf(ctx, siteId)); posts.set(siteId, l); return l; };
-  const see = (doc: Doc, it: Pick<Found, "kind" | "id" | "siteId" | "title" | "at" | "short">, url: string): void => {
+  const see = (doc: Doc, it: Pick<Found, "kind" | "id" | "siteId" | "title" | "at" | "short" | "plays">, url: string): void => {
     const r = judge(doc, asked, now);
     if (!r) return;
     more.shown++;
@@ -246,16 +246,16 @@ export async function search(ctx: Ctx, input: { query: string; more?: SearchMore
     const got = keys.length ? await values<unknown>(ctx, keys) : {};
     for (const { siteId, post, key } of wanted) {
       const short = post.partial || post.bare;
-      see({ title: post.title, site: sites.get(siteId)?.title ?? "", author: post.author, text: postText(post, key ? (got[key] as PostBody | undefined) : undefined), at: post.at }, { kind: "post", id: post.id, siteId, title: post.title, at: post.at, ...(short ? { short: true } : {}) }, post.url);
+      see({ title: post.title, site: sites.get(siteId)?.title ?? "", author: post.author, text: postText(post, key ? (got[key] as PostBody | undefined) : undefined), at: post.at }, { kind: "post", id: post.id, siteId, title: post.title, at: post.at, ...(short ? { short: true } : {}), ...(post.plays ? { plays: post.plays.kind } : {}) }, post.url);
     }
     for (const id of pages) {
       const page = got[KEYS.saved(id)] as StoredPage | undefined;
       if (!page) continue;
       const doc = { title: page.title, site: page.site, author: page.byline, text: pageText(got[KEYS.savedBody(id)] as SavedBody | undefined), at: page.savedAt };
-      if (!page.auto) { see(doc, { kind: "page", id, title: page.title, at: page.savedAt }, page.url); continue; }
+      if (!page.auto) { see(doc, { kind: "page", id, title: page.title, at: page.savedAt, ...(page.plays ? { plays: page.plays.kind } : {}) }, page.url); continue; }
       // A copy that Articles made by itself is not among the pages a person saved: it is the text of its post.
       const post = page.from && sites.has(page.from.siteId) ? (await listOf(page.from.siteId)).find((p) => p.id === page.from?.id) : undefined;
-      if (post) see({ ...doc, at: post.at }, { kind: "post", id: post.id, siteId: post.siteId, title: post.title, at: post.at }, page.url);
+      if (post) see({ ...doc, at: post.at }, { kind: "post", id: post.id, siteId: post.siteId, title: post.title, at: post.at, ...(post.plays ? { plays: post.plays.kind } : {}) }, page.url);
     }
   };
   const readBest = async () => { while (more.read.length && more.shown < enough && goOn()) await readTexts(more.read.splice(0, AT_ONCE).map(([n]) => n)); };

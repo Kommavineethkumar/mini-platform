@@ -6,6 +6,7 @@ import { finds, formsOf, watchedFirst } from "../core/chosen";
 import type { MarkedArticle } from "../core/highlights";
 import type { Block, Post, SavedPage, Site, Word, WordSeen } from "../core/types";
 import { needleOf } from "../core/wordMatch";
+import { keptOf } from "./article";
 import { finishPending, offlineKeeper, savePage } from "../view/savePage";
 import type { WordsPlace } from "./WordsPage";
 import { plural } from "./words";
@@ -176,7 +177,8 @@ export class Store {
     const step = (now: { pictures: number; of: number } | null) => this.set({ saving: { ...this.state.saving, [url]: now } });
     step(null);
     try {
-      const page = await savePage({ url, ...(input.title ? { title: input.title } : {}), ...(input.blocks ? { blocks: input.blocks } : {}), ...(post ? { fromPost: { siteId: post.siteId, id: post.id } } : {}) }, step);
+      const blocks = post?.plays ? await keptOf(post, input.blocks) : input.blocks;
+      const page = await savePage({ url, ...(input.title ? { title: input.title } : {}), ...(blocks ? { blocks } : {}), ...(post ? { fromPost: { siteId: post.siteId, id: post.id } } : {}) }, step);
       this.keepPage(page);
       if (post) this.change(new Set([post.id]), (p) => ({ ...p, savedId: page.id }));
       this.say(`Saved ${page.title}`);

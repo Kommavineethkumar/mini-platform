@@ -5,7 +5,7 @@ import { Sun } from "./marks";
 import { inOrder } from "./NewTab";
 import type { Tab } from "./params";
 import type { State } from "./store";
-import { editionOf, mine, plural, savedGroup, savedTime } from "./words";
+import { editionOf, mine, plural, savedGroup, savedTime, timeWords } from "./words";
 
 export function Cover({ state, tab, onPost, onPage }: { state: State; tab: Tab; onPost: (p: Post) => void; onPage: (p: SavedPage) => void }) {
   const today = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
@@ -17,9 +17,9 @@ export function Cover({ state, tab, onPost, onPage }: { state: State; tab: Tab; 
       {tab === "new" && first ? <>
         <Sun done={1 - e.left / e.total} size={72} />
         <p class="cover-day">{today}</p>
-        <p class="cover-line">{e.left === e.total ? `${plural(e.total, "new post")} to read` : `${e.left} of ${e.total} left to read`}</p>
-        <p class="cover-sub">{`From ${plural(e.sites, "site")}, about ${plural(e.minutes, "minute")}.`}</p>
-        <div class="cover-go"><Button size="lg" onClick={() => onPost(first)}>{e.left === e.total ? "Start reading" : "Go on reading"}</Button></div>
+        <p class="cover-line">{e.left === e.total ? `${plural(e.total, "new post")}${e.mixed ? "" : " to read"}` : `${e.left} of ${e.total} left${e.mixed ? "" : " to read"}`}</p>
+        <p class="cover-sub">{`From ${plural(e.sites, "site")}, ${timeWords(e)}.`}</p>
+        <div class="cover-go"><Button size="lg" onClick={() => onPost(first)}>{first.plays ? (e.left === e.total ? "Open the first" : "Open the next") : e.left === e.total ? "Start reading" : "Go on reading"}</Button></div>
       </> : tab !== "sites" && stopped ? <>
         <Sun done={0.5} size={72} />
         <p class="cover-line" dir="auto">{stopped.title}</p>

@@ -7,7 +7,7 @@ import { fetchPicture } from "./fetchPage";
 import { hash } from "./hash";
 import { fail, type Ctx } from "./net";
 import { willChange } from "./search";
-import { all, change, del, deletePictures, get, KEPT_DAYS, keptPageKey, PREFIX, set, type Kept, type StoredPage, type StoredPost } from "./store";
+import { all, change, del, deletePictures, get, KEPT_DAYS, keptPageKey, postsOf, PREFIX, set, type Kept, type StoredPage, type StoredPost } from "./store";
 import { cutAtWord, fold } from "./text";
 import { KEYS, LIMITS, type Block, type SavedBody } from "./types";
 import { absolute, addressKey, siteOf, withoutTracking } from "./url";
@@ -40,12 +40,14 @@ export async function putPage(ctx: Ctx, input: PutInput): Promise<{ page: Stored
   if (!old && (await pageList(ctx)).length >= LIMITS.savedPages) throw fail("conflict", `You have ${LIMITS.savedPages} saved pages, which is the most Articles can keep. Remove one first.`);
   const text = blocksText(blocks), want = pictureNumbers(blocks), found = input.picturesFound, body: SavedBody = { blocks };
   const from = typeof input.fromPost?.siteId === "string" && typeof input.fromPost.id === "string" ? { siteId: input.fromPost.siteId, id: input.fromPost.id } : undefined;
+  // What plays is for the post to say, not for whoever saves.
+  const plays = from ? (await postsOf(ctx, from.siteId)).find((p) => p.id === from.id && addressKey(p.url) === addressKey(url))?.plays : undefined;
   const byline = line(input.byline, 200).replace(/^by\s+(?=\p{Lu})/iu, ""), prose = blocks.flatMap((b) => (b.t === "p" ? [b.spans.map((s) => s.text).join("")] : [])).join(" ");
   const made: StoredPage = {
     id, url, title: line(input.title, LIMITS.title) || siteOf(url), site: line(input.site, 120) || siteOf(url), ...(byline ? { byline } : {}),
     excerpt: line(prose || text, LIMITS.summary), savedAt: Date.now(), words: countWords(text), bytes: jsonBytes(body), pictures: 0,
     picturesFound: Math.max(want.length, typeof found === "number" && Number.isInteger(found) && found >= 0 ? Math.min(found, 10_000) : 0),
-    ...(want.length ? { pending: true, want } : {}), ...(from ? { from } : {}), ...(input.auto === true ? { auto: true } : {}),
+    ...(want.length ? { pending: true, want } : {}), ...(from ? { from } : {}), ...(plays ? { plays } : {}), ...(input.auto === true ? { auto: true } : {}),
   };
   await willChange(ctx, `p:${id}`);
   // The old copy goes, and so does one removed earlier: its pictures belong to other blocks.
@@ -56,7 +58,7 @@ export async function putPage(ctx: Ctx, input: PutInput): Promise<{ page: Stored
   const page = await change<StoredPage>(ctx, KEYS.saved(id), (cur) => {
     replaced = !!cur;
     // How far a person has read is theirs, whatever the page has become.
-    const keep = cur ? { ...(cur.progress !== undefined ? { progress: cur.progress } : {}), ...(cur.openedAt !== undefined ? { openedAt: cur.openedAt } : {}), ...(cur.finishedAt !== undefined ? { finishedAt: cur.finishedAt } : {}), ...(cur.from && !from ? { from: cur.from } : {}) } : {};
+    const keep = cur ? { ...(cur.progress !== undefined ? { progress: cur.progress } : {}), ...(cur.openedAt !== undefined ? { openedAt: cur.openedAt } : {}), ...(cur.finishedAt !== undefined ? { finishedAt: cur.finishedAt } : {}), ...(cur.from && !from ? { from: cur.from } : {}), ...(cur.plays && !plays ? { plays: cur.plays } : {}) } : {};
     // A page the person saved stays theirs when Articles gets a newer copy of it by itself.
     const { auto, ...rest } = made;
     return { ...rest, ...keep, ...(auto && (!cur || cur.auto) ? { auto } : {}) };

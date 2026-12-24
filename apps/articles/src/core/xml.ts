@@ -22,6 +22,7 @@ const NAMESPACES: Record<string, string> = {
   "http://channel.netscape.com/rdf/simple/0.9": "",
   "http://www.w3.org/1999/02/22-rdf-syntax-ns": "rdf",
   "http://purl.org/rss/1.0/modules/content": "content",
+  "http://www.youtube.com/xml/schemas/2015": "yt",
   "http://purl.org/dc/elements/1.1": "dc",
   "http://purl.org/dc/terms": "dc",
   "http://search.yahoo.com/mrss": "media",

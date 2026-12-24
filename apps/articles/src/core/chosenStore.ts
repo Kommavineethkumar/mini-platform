@@ -58,7 +58,7 @@ export async function wordsSeen(ctx: Ctx, now = Date.now()): Promise<WordSeen[]>
 
 const textIn = (html: string): string => plainText(html.slice(0, LOOKED * 4)).slice(0, LOOKED);
 /** The keys of the words a new or edited post mentions. */
-export const hitsIn = (c: Chosen, p: Pick<Post, "title" | "summary"> & { topics?: string[] }, html: string): string[] => (c.words.length ? hitsOf(formsOf(p, textIn(html)), c.needles.values()) : []);
+export const hitsIn = (c: Chosen, p: Pick<Post, "title" | "summary" | "plays"> & { topics?: string[] }, html: string): string[] => (c.words.length ? hitsOf(formsOf(p, textIn(html)), c.needles.values()) : []);
 
 /** Looks for one word in the posts of these sites, writes down which mention it, and counts them. */
 async function lookFor(ctx: Ctx, word: Word, needle: Needle, siteIds: readonly string[], now: number): Promise<void> {

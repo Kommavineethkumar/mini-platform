@@ -68,9 +68,11 @@ export function firstSentence(text: string): string {
   return cutAtWord(text, LINE_MAX);
 }
 
-/** The post's own first sentence, from the first lines that are kept of it; its title when it has none. */
-export function ownLine(p: Pick<Post, "title" | "summary">): string {
-  const title = fold(p.title), text = withoutAddresses(fold(p.summary));
+/** The post's own first sentence, from the first lines that are kept of it; its title when it has none, or is something to watch or to hear. */
+export function ownLine(p: Pick<Post, "title" | "summary" | "plays">): string {
+  const title = fold(p.title);
+  if (p.plays) return title;
+  const text = withoutAddresses(fold(p.summary));
   // Some sites repeat the title as the first words of the text.
   const rest = title && text.toLowerCase().startsWith(title.toLowerCase()) ? text.slice(title.length).replace(/^[\s:.\u2013\u2014|-]+/, "") : text;
   return (/\p{L}/u.test(rest) ? firstSentence(rest) : "") || title;
