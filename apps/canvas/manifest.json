@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.canvas",
   "name": "Canvas",
-  "version": "0.17.0",
+  "version": "0.17.1",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a personal workspace it stays on this device.",
   "icon": "icon.svg",
@@ -488,14 +488,14 @@
     {
       "key": "labsDoorway",
       "type": "boolean",
-      "title": "Labs: Show people arriving and leaving",
+      "title": "Labs: People arriving and leaving",
       "description": "Teammates who join or leave the board step in and out with a ring in their colour, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs. Was called Doorway.",
       "default": false
     },
     {
       "key": "labsPour",
       "type": "boolean",
-      "title": "Labs: Pour in from the top",
+      "title": "Labs: Quick Add on a board",
       "description": "A small Add pill rests at the top of the board and wakes as you near it (or press Alt+A). It opens a sheet of shapes to add, and the new shape pours out of the pill into the middle of the view. Drag shapes onto the pill to keep a copy in its pocket, and pour the copy back out later. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -649,7 +649,7 @@
     {
       "key": "labsSprout",
       "type": "boolean",
-      "title": "Labs: Sprout",
+      "title": "Labs: Add the next shape",
       "description": "With one shape selected, a small round + sits just outside each of its sides. Point at one to see, faintly, the shape that would grow there; click it to add that shape, joined by an arrow, and selected so you can type into it or click again. It is the same as quick-add with Alt and an arrow key. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -670,21 +670,21 @@
     {
       "key": "labsLoops",
       "type": "boolean",
-      "title": "Labs: Loops",
+      "title": "Labs: Lines that go back",
       "description": "In a diagram, the line that goes back to an earlier step (a retry, a review that sends work back, a feedback loop) is drawn dashed, a little quieter, with soft corners and a small turning arrow, so the forward path reads first and every way back is easy to find. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsPorts",
       "type": "boolean",
-      "title": "Labs: Side dots",
+      "title": "Labs: Attach a line to a side",
       "description": "While you draw a line, or drag one of its ends, the shapes near your pointer show a small dot on each side. Aim at a dot and the line lands on that side and stays there; a dot also catches the line from just outside its shape. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsLantern",
       "type": "boolean",
-      "title": "Labs: Lit grid",
+      "title": "Labs: See where everyone points",
       "description": "The board's dots brighten softly around your pointer, and in each collaborator's colour around where they are pointing or what they have selected, so you can see where everyone is working. Off by default; also in Settings › Labs.",
       "default": false
     },
