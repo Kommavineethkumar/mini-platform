@@ -70,7 +70,8 @@ fieldset.bd-team-how { margin: 0; padding: 0; border: 0; min-width: 0; }
 button.bd-say-part { cursor: pointer; }
 button.bd-say-part:hover { background: var(--hover); color: var(--ink); }
 button.bd-say-part:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
-.bd-say-replies { align-self: stretch; display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-1) 0 0; padding: 0 0 0 var(--sp-25); border-inline-start: 1px solid var(--hair); list-style: none; }
+/* Said with its own list, or Builder's rule for every list takes the room and the line away. */
+.bd-says .bd-say-replies { align-self: stretch; display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-2) 0 0; padding: 0 0 0 var(--sp-25); border-inline-start: 1px solid var(--hair); list-style: none; }
 .bd-say-reply { align-self: stretch; margin-top: var(--sp-1); scroll-margin-block: var(--sp-4); }
 .bd-say-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-05); }
 /* A quiet button standing first starts where the words over it do. */
@@ -83,6 +84,8 @@ button.bd-say-part:focus-visible { outline: 2px solid var(--focus-ring); outline
   .bd-team { overflow: auto; }
   .bd-team-back { display: none; }
   .bd-team-head { flex-wrap: wrap; }
+  /* The name keeps its room: the buttons go under it when both do not fit. */
+  .bd-team-id { flex-basis: 220px; }
   .bd-team-id > .ell { white-space: normal; }
   .bd-team-work { display: flex; flex-direction: column; flex: none; }
   .bd-team-frame { flex: none; height: 60vh; }

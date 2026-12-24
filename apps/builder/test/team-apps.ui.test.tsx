@@ -501,6 +501,10 @@ describe("showing an app to the team", () => {
     const radio = (words: string) => [...ben.root.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"], label, button')].find((b) => b.textContent?.trim() === words);
     await until("both versions", () => radio("Version 1"));
     expect(ben.root.querySelector(".bd-team-side")?.textContent).toContain("Asha asks Which do you prefer, version 2 or version 1?");
+    // A question of her own and the choice are one thing that Asha asks, not two.
+    await act(async () => { const hers = await openTeamApps(team.person("ua", "Asha")) as TeamApps, sent = (label: string) => ({ header, html: page(label) }); await hers.show({ projectId: draft.projectId ?? "", name: "Habits", about: "", number: 2, question: "Is it clear?", page: sent("Two"), other: { number: 1, page: sent("One") } }); hers.close(); });
+    await until("both questions", () => ben.root.querySelector(".bd-team-question")?.textContent === "Asha asks Is it clear?Which do you prefer, version 2 or version 1?");
+    expect(ben.root.querySelectorAll(".bd-team-question")).toHaveLength(1);
     expect(ben.button("Looks good")).toBeUndefined();
     expect(ben.root.querySelector("iframe")?.getAttribute("srcdoc")).toContain("<h1>Two</h1>");
     await press(radio("Version 1"));
