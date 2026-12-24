@@ -95,5 +95,5 @@ it("a remembered app's notice has both Open and Change", async () => {
   answer = { ok: true, status: "ok", open: { appId: "dev.mini.teamboard", view: "main", params: { task: "t1" } } };
   await onIntentSend(ctx, { id: "r1", intent: "create.task", choose: false, data: { title: "Call" } });
   const t = toasts.value.at(-1);
-  expect([t?.text, t?.action, t?.second?.label]).toEqual(["Sent to Board. You chose it for new tasks.", "Open", "Change"]);
+  expect([t?.text, t?.action, t?.second?.label]).toEqual(["Sent to Board. You chose it for adding a task.", "Open", "Change"]);
 });
