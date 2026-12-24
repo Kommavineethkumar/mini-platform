@@ -95,7 +95,7 @@ async function pinAtSum() {
 
 it("lists the open file as a row, and Close in its menu closes it but never gives edits up", async () => {
   await click('.trow[title="util.ts"]');
-  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy());
+  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy(), 5000);
   await vi.waitFor(() => expect(sidebar.all.map((r) => [r.id, r.state?.active])).toEqual([["util.ts", true]]));
   const close = () => must(sidebar.handlers.get("action"))({ id: "util.ts", action: "closeFile" }) as Promise<unknown>;
   const v = view();

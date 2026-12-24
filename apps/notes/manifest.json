@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.63.1",
+  "version": "1.65.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1174,13 +1174,17 @@
     {
       "id": "notes.meeting.team.v1",
       "title": "Find a team's shared notes of a meeting",
-      "description": "Says whether the workspace or project in front is a team's, whose members can share one note for an event on their calendar, and the id of that note once somebody has started it. Answers from what this device has of the team's notes, so one a teammate has just started may be missing. Never a note's words. The note opens with the view's params, like any other.",
+      "description": "Says whether the workspace or project in front is a team's, whose members can share one note for an event on their calendar, and the id of that note once somebody has started it. Answers from what this device has of the team's notes, so one a teammate has just started may be missing. No word of the note but its open to-dos, and those only when asked for. The note opens with the view's params, like any other.",
       "input": {
         "type": "object",
         "properties": {
           "key": {
             "type": "string",
             "description": "The event's id, with @YYYY-MM-DD after it for one time of a repeating event"
+          },
+          "todos": {
+            "type": "boolean",
+            "description": "Also answer with the note's open to-dos, for the event's next steps"
           }
         },
         "required": [
@@ -1196,6 +1200,25 @@
           "noteId": {
             "type": "string",
             "description": "The shared note. Left out when there is none yet"
+          },
+          "todos": {
+            "type": "array",
+            "description": "Only when asked for: the first 20 open to-dos of that note, in the order written",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "due": {
+                  "type": "string",
+                  "description": "The day the words name, as YYYY-MM-DD"
+                }
+              },
+              "required": [
+                "text"
+              ]
+            }
           }
         },
         "required": [
@@ -2753,6 +2776,76 @@
           },
           "more": {
             "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.linked.items.v1",
+      "title": "Name notes for a link",
+      "description": "For links between items of different apps: what the notes with these keys are called, or which notes a few words of a title find. Only titles, never the text; notes in Trash are left out. Only Mini's own linking asks this. To find out more, use notes.get.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "In place of keys: words of the item's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "With query: the most to answer. 8 when left out."
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "title",
+                "kind"
+              ]
+            }
           }
         },
         "required": [
@@ -4354,6 +4447,10 @@
       "id": "page.links",
       "version": "1.0.0",
       "features": []
+    },
+    {
+      "id": "linked.items",
+      "version": "1.0.0"
     }
   ],
   "consumes": [

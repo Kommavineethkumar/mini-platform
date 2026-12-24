@@ -10,7 +10,7 @@ const FEW = 5;
 export function PeopleHere(p: { people: Reader[]; connection: Connection; revision: number; pages: number; follow: FollowPerson; go(page: number): void }) {
   const [all, setAll] = useState(false);
   if (p.connection === "off") return null;
-  if (p.connection === "offline") return <p class="note-status" role="status">Not connected right now. New comments will show once the connection is back.</p>;
+  if (p.connection === "offline") return <p class="note-status" role="status">You are offline. New comments show when you are back online.</p>;
   const { people } = p;
   if (!people.length) return <p class="note-status">Nobody else is reading this right now. Teammates who open it see your name and page.</p>;
   const shown = all ? people : people.slice(0, FEW);
