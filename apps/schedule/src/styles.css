@@ -127,7 +127,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .row.past .row-open { color: var(--ink2); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .schedule-app .row-open { flex: 1; display: flex; align-items: center; gap: var(--sp-3); min-width: 0; padding: 7px var(--sp-2); border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--c-row-r, var(--r-sm)); }
-.schedule-app .row-open:hover { background: var(--row, var(--sel)); }
+.schedule-app .row-open:hover { background: var(--sel); }
 .schedule-app .row-time { flex: none; width: 150px; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .schedule-app .row-title { flex: 1; }
 /* How long the event lasts: a quiet note beside its title. */
