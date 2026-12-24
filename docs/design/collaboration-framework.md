@@ -138,7 +138,7 @@ What Mini does with a shared item's comments (`ui/shell/src/state/itemDiscussion
 
 - **Where they live.** One open channel per item, in the item's workspace or project, titled `comments:<app id>:<key>`. A title that would pass the Portal's 200 characters, or a key that itself starts with `~`, becomes `comments:<app id>:~<hash of the key>`. `sdk/types/itemDiscussion.ts` is the one place that writes and reads these titles, and gives the words people see instead of them ("Discussion in Canvas").
 - **Looking makes nothing.** The channel is made by the first message. Someone who may not write reads a discussion once a mention brings them in.
-- **The index.** Room `items` under app id `core`, one entry per discussed item: `{ v: 1, app, view?, key, title, conversation, count, lastSeq, lastAt, lastBy, lastByName, resolved?: { by, byName, at, via? }, with?: { to, toName, by, byName, at, via? } }`. Whoever sends a message updates it (`ifSeq`; a conflict puts the change on top of the newer entry), and a renamed item takes its new title there ("Names follow the item", below). It gives the counts, the list and `shared.info` without reading any conversation.
+- **The index.** Room `items` under app id `core`, one entry per discussed item: `{ v: 1, app, view?, key, title, conversation, count, lastSeq, lastAt, lastBy, lastByName, resolved?: { by, byName, at, via? }, with?: { to, toName, by, byName, at, via? }, decided?: [{ id, seq, text, by, byName, at }] }`. Whoever sends a message updates it (`ifSeq`; a conflict puts the change on top of the newer entry), and a renamed item takes its new title there ("Names follow the item", below). It gives the counts, the list and `shared.info` without reading any conversation.
 - **The index is a hint.** Any teammate's Mini can write it, so every field is checked, an entry counts only under its own item's id (a hash of app and key), and the channel is always found by its title, never by the `conversation` an entry names. Opening a discussion corrects an entry that disagrees with the Portal.
 - **Unread** is what came after the person's own mark: kept on this computer, sent to the Portal, and learned from it once per workspace.
 - **Handing over** is a message in the discussion (`subject: "handover"`) that mentions the person, so the Portal's own notification tells them, and `with` in the index, so everyone sees "With Priya, from Sara". Done clears it and posts nothing. A resolved item opens again when it is handed over.
@@ -171,6 +171,7 @@ While no Mini window is in front, what arrives is only counted on the bell. When
 
 - **The row says what was said.** An unread mention, or something handed over, shows its words under the title: two lines, and all of them while it is answered. Ids are never shown: the reader is "@you", anyone else "@teammate".
 - **Reply** (or R on the row) opens a box under the row. The line under the box says who is told and who can read the answer, from the conversation or the task as it is now. A reply alone tells nobody on the Portal, so the answer mentions whoever wrote; a direct message needs no mention, and a bot gets none.
+- **What was said around it** is above the box while a reply is written: up to three lines before the words answered and two after, or a task's last three comments. It is what was read to say who hears the answer, so nothing more is asked of the Portal. Lines from the Portal itself are left out.
 - **I have this** shows for a task given to the reader and for a task or an item handed over to them. It says so in the task's comments or the item's discussion, to whoever gave it. The task is read first: one that has moved on to somebody else says who has it, and nothing is sent.
 - **Nothing is sent twice.** A message keeps one `clientId` for the same words. A task's comment has none, so after a lost answer the task is read for it before it is sent again.
 - **Closing the box keeps the words** while the window is open. Escape closes the box and then the inbox. When something newer about the same work arrives, the row stays on what is being answered, and the newer one is still unread afterwards.
@@ -180,10 +181,20 @@ While no Mini window is in front, what arrives is only counted on the bell. When
 
 `frame/InboxMuted.tsx` draws it, `state/inboxMutes.ts` keeps the list, `state/inboxMuteLogic.ts` holds the rules.
 
-- **What can be muted.** From a row: the task, conversation or item it is about, or everything in its project (or its workspace, outside a project). A direct message has no place, so its button mutes it at once. An app's notice says one thing once and cannot be muted by itself.
+- **What can be muted.** From **More** on a row: the task, conversation or item it is about, or everything in its project (or its workspace, outside a project). A direct message has no place, so only the conversation can be muted. An app's notice says one thing once and cannot be muted by itself.
 - **One rule.** A mute keeps back unread mentions and news. What is given to the person always comes through: a task, a hand-over, a review, a plan, a teammate asking to share an app.
 - **Kept back means quiet, not read.** What is held is not on the bell's count, not read out, not on Home ("With your team") and not in a focus block's dot. It stays unread on the Portal, waits under **Muted** at the end of the list, where it can be opened, and is back in the list when the mute ends. An item's own discussion count is not changed.
 - **Where it is kept.** The core setting `inbox.mutes`, at most 200, on this computer: the Portal and the person's other devices do not know of it. Every window follows it.
+
+### Snoozing a row
+
+Added 2026-12-24. For something that matters, but not now (`ui/shell/src/state/inboxSnoozes.ts`, `inboxSnoozeLogic.ts`, `frame/InboxMore.tsx`, `InboxSnoozed.tsx`).
+
+- **More** on a row (or S) offers, in the row, when to have it back and what to mute. The times are in an hour and the four the sidebar snoozes a tab to: tonight, tomorrow, the weekend, next week. The notice has Undo.
+- **Away** means the whole piece of work: it is not in the list, not in the bell's count and not on the home page. "Snoozed" at the end of the inbox says what is away and until when, opens it, and has "Bring back".
+- **Back** at its time, or at once when something new arrives about the same work. It is an unread row, also when it had been read, and says "back from snooze" until it is opened or marked read. A mute does not keep it back.
+- **Said once.** At its time one notice, "Launch plan is back", in the window in front. Someone who was away gets it with the catch-up. Not during a focus block.
+- **Where it is kept.** The core setting `inbox.snoozes`, at most 100, on this computer, with the notification but not its text: by the time it is due it may be older than the 100 the Portal answers with. One the Portal no longer has because the person cannot see it does not come back.
 
 ### Team shelf
 
@@ -196,6 +207,18 @@ Added 2026-12-24. The few items a workspace or project is working from, on one s
 - **Who may.** Whoever may write in the workspace or project. A viewer or guest sees the shelf without the controls.
 - **Offline** the last shelf seen is shown, with a line that says so. It is kept in local storage for the last 12 workspaces and projects, and goes when the account leaves this computer.
 - **Where.** The home page shows the first three things under "With your team" ([home.md](home.md)). "Team shelf" in the workspace menu, in a team's workspace or project, opens the sheet. The menu has it where a personal workspace has Rename and Remove, so it is no longer than there, and the sidebar gets no new row. View options ("Keep for the team", "Take off the team shelf") and the command bar (the same two, "Team shelf", and each item by name) have it as before. Another page shows it from `shelfRows`: rows in order, each with `open()`, empty in a personal workspace. Until the Portal was asked they are what this computer saw last, so a page drawn at the start has them from its first paint.
+
+### What comes of a discussion
+
+Added 2026-12-24. Each comment has one quiet menu (on a pointer over it, with the keyboard, always on a touch screen). It can mark the comment as decided, or make a task of it (`ui/shell/src/frame/ItemOutcomes.tsx`, `state/itemThread.ts`, `state/itemTask.ts`). Someone who may not write has no menu.
+
+- **Decisions** stand at the top of the item's discussion: "Decided: ship on Friday. Priya, 24 Dec", two in view and the rest a press away. Pressing one goes to the comment. "Not decided any more", in the same menu, takes it off with Undo. Resolving, handing over and new comments leave them as they are.
+- **Where they live.** `decided` in the item's index entry: the message's id and seq, one line of it (120 characters), who marked it and when. At most 5 for one item; a sixth is refused with words, never put in place of another. Two people who mark the same comment make one decision, under the name of whoever was first. Changes carry `ifSeq` like every other.
+- **The message is what is true.** The sheet shows the comment's own words, not the line in the entry. A comment older than the page on screen is read by its seq. When the discussion has no such message, the decision is not shown, and the next person with write access who opens it takes it out of the entry. Where the comment cannot be read (no connection, or a viewer nobody has mentioned yet), the line in the entry is shown and says it is a note.
+- **Who sees them.** Everyone who can see the workspace or project, a viewer too, also of a discussion they are not in yet. The menu says so before the press.
+- **All of them.** The list "Discussions" has a third choice, "Decisions", once there is one: by item, the newest decision first, resolved items too. A row opens the item with its discussion. Its lines are the ones in the index: no conversation is read for a list.
+- **A task** is made by a small form in the composer's place: the comment as its title, and "No one yet" or somebody the board can give work to. Nothing is written before "Make task". It goes on the Portal's board of the item's workspace or project by the route Team Board uses (`POST /workspaces|projects/{id}/tasks`), as the person who pressed. Its description says which item it came from, has the whole comment when the title is not all of it, and ends with the link to the item. It is offered only where Team Board is on.
+- **Known limits.** "Task made" under a comment, with "Open", is remembered by the window that made the task and no longer; nobody else sees it. Team Board shows the link in a description as text, to be pasted in Mini's search. An answer that is lost on the way back is said as that, because the Portal cannot tell a second try from a second task. A Mini from before this drops `decided` when it writes the entry. `by` proves nothing, as in the rest of the entry.
 
 ### Names follow the item
 
