@@ -2073,7 +2073,7 @@ export function App() {
   }
   if (hoursKept && labs.workHours) {
     const back = hoursKept.before;
-    banners.push({ key: "hours", role: "status", body: hoursWords ? `Your working hours are ${hoursWords}.` : "Your working hours are Monday to Friday, " + commonSaid(hour12) + ", as before.",
+    banners.push({ key: "hours", role: "status", body: hoursWords ? `Your working hours are ${hoursWords}.` : `Your working hours are Monday to Friday, ${commonSaid(hour12)}, as before.`,
       action: <Button size="sm" onClick={() => { keepHours(back).then(() => setHoursKept(null), () => setNotice("Your hours could not be put back. Open My working hours to change them.")); }}>Undo</Button>,
       dismiss: () => setHoursKept(null) });
   }

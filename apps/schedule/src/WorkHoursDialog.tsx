@@ -94,7 +94,7 @@ export function WorkHoursDialog({ hours, hour12, weekStart, onSave, onClose }: W
     >
       <div class="work-hours" ref={body}>
         {/* The week as it will be: each day is its own button, and its block is the time worked. */}
-        <div class="wh-week" role="group" aria-label="Working days">
+        <fieldset class="wh-week" aria-label="Working days">
           {order.map((d) => {
             const day = now.days[d] ?? null, parts = reachesOn(now, d);
             const first = parts[0], last = parts[parts.length - 1];
@@ -112,7 +112,7 @@ export function WorkHoursDialog({ hours, hour12, weekStart, onSave, onClose }: W
               </button>
             );
           })}
-        </div>
+        </fieldset>
         {problem ? <p class="wh-said wrong" role="alert">{problem}</p>
           : <p class="wh-said" role="status">{hoursSaid(now, { hour12, weekStart, lunch: !lunchIdle(draft) }).replace(/ (?=[AP]M\b)/g, "\u00a0")}</p>}
 
