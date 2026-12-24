@@ -1,6 +1,6 @@
 // Line up changes (Labs, Builder setting `labsLineUp`, off by default; design: docs/design/builder-lineup.md).
 //
-// While Builder makes one change, the box under the chat says "Type your next change while this one finishes", but a send
+// While Builder makes one change, the box under the chat says "Type your next change", but a send
 // had to wait for the turn to end. With this lab, Enter (or Line up) puts the words in a short line of changes under the one
 // being made. When that change is done and kept, the first one in line starts by itself; each becomes its own turn, so each
 // has its own Undo step. A change that fails, a Stop or a Not now holds the line: nothing starts on an app that is not what

@@ -172,7 +172,7 @@ function PlanView({ plan }: { plan?: string }) {
   if (parts.length === 0) return null;
   return (
     <details class="bd-turn-plan">
-      <summary>See the plan</summary>
+      <summary><Icon name="right" size={12} />See the plan</summary>
       <div class="bd-turn-plan-body">
         {parts.map((part) => (
           <section key={part.label}>
@@ -512,7 +512,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             <PointedLine names={splitPointed(running.ask).pointed} />
             {/* The kit's shimmer says "still working" without a spinner; under reduced motion it is plain muted text. The clock
                 beside it says the change is alive when one step takes long (affectUI's Thinking State keeps the same count). */}
-            {running.progress && <div class="bd-turn-run"><p class="bd-turn-progress mini-shimmer">{runLine(running)}</p><RunClock /></div>}
+            {running.progress && <div class="bd-turn-run"><span class="bd-turn-mark agent" aria-hidden="true"><Icon name="agent" size={14} /></span><p class="bd-turn-progress mini-shimmer">{runLine(running)}</p><RunClock /></div>}
             <PlanView plan={running.plan} />
             {running.uses && (
               <div class="bd-turn-cap">
@@ -610,7 +610,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
         )}
         <TextArea ariaLabel={planQuestion && !running ? "Your answer" : "Ask for a change"} placeholder={running ? (lineUp ? (lineFull ? "Five changes are lined up; wait for one to start" : "Type the next change to line up") : "Type your next change while this one finishes") : planQuestion ? "Type your answer" : pinned.length > 0 ? (pinned.length === 1 ? "What should change about it?" : "What should change about them?") : unsent && turns.length === 0 ? "Say it another way" : "Ask for a change"}
           rows={2} value={text} onInput={setText} />
-        <div class="bd-thread-send">
+        <div class="bd-thread-send" data-running={running ? "" : undefined}>
           {text.trim() && (
             <Button kind="ghost" size="sm" class="bd-ask-btn" title="Clear what you typed"
               onClick={() => { setText(""); boxRef.current?.querySelector("textarea")?.focus(); }}>Clear</Button>

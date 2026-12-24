@@ -45,7 +45,7 @@
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
 
 /* ---- side nav: one tool at a time, at every width. Under 720px it lies down as a row along the top. */
-.bd-side { width: var(--nav-w); flex: none; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-25) var(--sp-2); border-right: 1px solid var(--hair); background: var(--raised); }
+.bd-side { width: var(--nav-w); flex: none; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-25) var(--sp-2); border-right: 1px solid var(--hair); background: var(--raised); position: sticky; top: 0; height: 100vh; overflow-y: auto; }
 .bd-org { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05) var(--sp-15) var(--sp-25); min-width: 0; font-size: var(--fs-sm); }
 .bd-av { width: var(--nav-avatar); height: var(--nav-avatar); flex: none; border-radius: var(--r-tile); background: var(--ink-fill); color: var(--on-ink); display: inline-flex; align-items: center; justify-content: center; font-weight: var(--fw-semibold); }
 .bd-me { margin-top: auto; padding: var(--sp-2) var(--sp-15) var(--sp-05); border-top: 1px solid var(--hair); font-size: var(--fs-sm); min-width: 0; }
@@ -109,6 +109,8 @@
 .bd-apps-search-in { flex: 1; min-width: 0; height: var(--sp-8); border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); outline: none; }
 .bd-apps-search-in::-webkit-search-cancel-button { display: none; }
 .bd-apps-search-key { margin-right: var(--sp-1); }
+/* A narrow pane: the heading keeps its line and the search takes one of its own. */
+@media (max-width: 520px) { .bd-apps-search { width: 100%; max-width: none; } }
 .bd-apps-empty { font-size: var(--fs-body); }
 .bd-apps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: var(--sp-2); }
 .bd-app { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-panel); background: var(--field); }
@@ -160,6 +162,9 @@
 @media (hover: none) { .bd-turn-reuse { opacity: 1; } }
 .bd-turn-when { white-space: nowrap; }
 .bd-turn-foot { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.bd-turn > .bd-turn-foot { margin-top: var(--sp-05); padding-left: calc(var(--sp-35) + var(--sp-15)); }
+/* A plain button on its own has no edge to line up, so its word does. */
+.bd-turn > .bd-turn-foot > .btn.ghost:first-child { margin-left: calc(-1 * var(--sp-25)); }
 .bd-turn-next { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 /* Plan first: the plan a turn was made from, closed until asked for. One quiet line; it opens in place. */
 /* What follows the question lines up with its words, not with the mark. */
@@ -170,7 +175,8 @@
 .bd-turn-plan > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: var(--sp-05); }
 .bd-turn-plan-body { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-15); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-in); color: var(--ink); }
 .bd-turn-plan-body p, .bd-turn-plan-body ul { margin: 0; }
-.bd-turn-plan-body ul { padding-left: var(--sp-4); }
+.bd-turn-plan-body ul { padding-left: var(--sp-4); list-style: disc; }
+.bd-turn-plan-body li::marker { color: var(--muted); }
 .bd-turn-plan-h { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 /* Ideas from your app (Labs): why the idea in the box was offered, until its words are changed. */
 .bd-idea-why { display: flex; align-items: flex-start; gap: var(--sp-15); margin: 0; padding: var(--sp-15) var(--sp-3) 0; color: var(--muted); font-size: var(--fs-meta); }
@@ -445,10 +451,11 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 @media (max-width: 1039px) { .bd-split { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 720px) {
   .bd { flex-direction: column; }
-  .bd-side { width: auto; flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--hair); padding: var(--sp-1) var(--sp-2); }
+  .bd-side { z-index: 1; width: auto; height: auto; flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--hair); padding: var(--sp-1) var(--sp-2); }
   .bd-side .bd-n { flex: none; width: auto; }
   /* The tool row scrolls sideways here; an end that hides more tools fades, so the row reads as scrollable. */
   .bd-side { scrollbar-width: none; }
+  .bd-side::-webkit-scrollbar { display: none; }
   .bd-side[data-more-end] { -webkit-mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-6)); mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-6)); }
   .bd-side[data-more-start] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-6)); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-6)); }
   .bd-side[data-more-start][data-more-end] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-6), var(--ink) calc(100% - var(--sp-6)), transparent); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-6), var(--ink) calc(100% - var(--sp-6)), transparent); }
@@ -457,8 +464,16 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 .badge-n { margin-left: var(--sp-15); min-width: 16px; height: 16px; padding: 0 var(--sp-1); box-sizing: border-box; border-radius: var(--c-badge-r, var(--r-xs)); background: var(--danger); color: var(--on-accent); font-size: var(--fs-meta); line-height: 16px; display: inline-block; text-align: center; font-variant-numeric: tabular-nums; }
 .strip { padding: var(--sp-15) var(--sp-25); border-radius: var(--r-in); background: var(--warn-wash); border: 1px solid var(--hair); color: var(--ink); font-size: var(--fs-sm); }
 
+/* Every fold opens with the same small chevron, not the browser's black triangle. It points at what it opens. */
+:is(.calls, .more, .bd-last, .sa-try, .ws-list details, .stage details) > summary { display: flex; align-items: center; gap: var(--sp-2); list-style: none; }
+:is(.calls, .more, .bd-last, .sa-try, .ws-list details, .stage details) > summary::-webkit-details-marker { display: none; }
+:is(.calls, .more, .bd-last, .sa-try, .ws-list details, .stage details) > summary::before { content: ""; flex: none; box-sizing: border-box; width: var(--sp-15); height: var(--sp-15); margin: 0 var(--sp-05); border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+:is(.calls, .more, .bd-last, .sa-try, .ws-list details, .stage details)[open] > summary::before { transform: rotate(45deg); }
+
 /* ---- panels */
 .panel { background: var(--c-card-c, var(--raised)); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-panel)); padding: var(--pad); display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
+/* Fields and lists in a panel start where its title does. */
+.panel > .cap-t + .stack { padding: 0 var(--sp-2) var(--sp-2); }
 .panel > .cap-t, .ph .cap-t { padding: var(--sp-1) var(--sp-25) 0; }
 .ph { display: flex; align-items: center; gap: var(--sp-2); }
 .ph > .mini-seg { margin-right: var(--sp-05); }
@@ -475,7 +490,7 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 .bp-text .muted { font-size: var(--fs-sm); }
 /* A blueprint's one-line pitch is what the person chooses by, so it gets two lines before it shortens. */
 .bp-text .bp-tag { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
-.hl { display: grid; gap: var(--sp-1); padding: 0 var(--sp-25) var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
+.bd .hl { display: grid; gap: var(--sp-1); padding: 0 var(--sp-25) var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
 .hl li { display: flex; align-items: center; gap: var(--sp-15); }
 .hl svg { color: var(--ok); flex: none; }
 
@@ -595,6 +610,9 @@ select.inp { padding-right: var(--sp-2); }
 .budget { display: grid; gap: var(--sp-1); padding: 0 var(--sp-25); font-variant-numeric: tabular-nums; }
 .budget progress { width: 100%; height: 6px; }
 .ship > .muted { padding: 0 var(--sp-25); }
+.ship > .stack > :not(.srow) { padding-inline: var(--sp-25); }
+.ship > .files { margin-inline: var(--sp-25); }
+.ship > .stack:last-child { padding-bottom: var(--sp-2); }
 
 /* ---- readiness */
 .rd-ready { display: grid; gap: var(--sp-2); }
@@ -658,7 +676,7 @@ select.inp { padding-right: var(--sp-2); }
 .st-ed.col { flex-direction: column; align-items: stretch; }
 .st-sw { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-15); }
 .st-live { display: grid; gap: var(--sp-1); padding-top: var(--sp-15); border-top: 1px solid var(--hair); }
-@media (max-width: 1039px) { .st { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1039px) { .st-talk { grid-template-columns: minmax(0, 1fr); } }
 /* From sentence to app (Labs, `labsSentenceApp`): the sentence and what Builder heard on the left, the app it made on the right.
    A phrase and the parts it made light together. Parts arrive one after another; with Reduce Motion --t-stagger is 0, so at once. */
 .sa { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--sp-25); background: var(--ground); border-radius: var(--c-card-r, var(--r-panel)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--pad); }
@@ -718,13 +736,13 @@ select.inp { padding-right: var(--sp-2); }
   -webkit-appearance: none;
   border: 0;
   border-radius: var(--r-xs);
-  background: var(--hair2);
+  background: var(--fill2);
   overflow: hidden;
 }
 .rd-bar::-webkit-progress-bar,
 .tile progress::-webkit-progress-bar,
 .budget progress::-webkit-progress-bar {
-  background: var(--hair2);
+  background: transparent;
 }
 .rd-bar::-webkit-progress-value,
 .tile progress::-webkit-progress-value,
