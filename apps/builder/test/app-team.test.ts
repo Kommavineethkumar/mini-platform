@@ -43,7 +43,7 @@ describe("which apps can share", () => {
 /** One Portal room per name, and each person's own Mini: storage, a shell that sends the handshake, and the way to the Portal. */
 function office(d: Draft) {
   const rooms = new Map<string, { head: number; entries: Record<string, { value?: unknown; tomb?: true; seq: number; at: number; by: string }> }>();
-  const people: ReturnType<typeof person>[] = [];
+  const people: { send(data: Record<string, unknown>): void }[] = [];
   const portal: string[] = [];
   function person(id: string, role = "member", o: { team?: boolean } = {}) {
     const win = new Window({ url: "http://127.0.0.1:7561/apps/x/ui/index.html" });

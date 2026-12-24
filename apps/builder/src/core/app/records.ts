@@ -182,6 +182,24 @@ export const tablesOf = (html: string): TableSpec[] => readTables(html).tables;
 /** `mini.table` as a call or a test, never `somemini.table`. */
 export const TABLE_USE = /(?<![\w$.])mini\s*\.\s*table(?![\w$])/;
 
+/** The planner's line about tables (platform.ts `BUILT_IN`). */
+export const RECORDS_PLAN_TEXT = `everything the person keeps several of (tasks, leads, claims, contacts, notes) goes in a table: name it, give each field a type, say which field names a record, and link tables where one thing belongs to another. Types: ${FIELD_TYPES.join(", ")}; a choice lists its words in order, first one the default. Mini then lets the Agent and other apps find, add, change and remove those records with their fields, also while the app is closed, and the open app shows the change at once, so plan nothing for that. Totals are worked out from the records, never kept. At most ${RECORD_LIMITS.tables} tables. Settings and single values stay in localStorage.`;
+
+/** How the builder writes tables (prompt.ts, the system prompt). */
+export const RECORDS_BUILD_TEXT = `RECORDS (everything the person keeps several of)
+Declare the tables once, before the app's script. A type is one of ${FIELD_TYPES.join(", ")}; "!" means it must be given:
+<script type="application/json" ${TABLES_ATTR}>
+{"contacts":{"one":"contact","title":"name","fields":{"name":"text!","email":"email"}},
+ "leads":{"one":"lead","title":"company","fields":{"company":"text!","stage":"choice: New | Talking | Won","value":"number","followUp":"date","contact":"link: contacts","notes":"long"}}}
+</script>
+Then, in the script (nothing here is asynchronous, and Mini saves it):
+- const leads = mini.table("leads"); leads.all() -> copies of the records, oldest first: { id, createdAt, updatedAt } and all the fields. Empty text is "", an empty number, date or link is null, a list is []. date is "YYYY-MM-DD", datetime "YYYY-MM-DDTHH:MM", yesno true or false, a link the other record's id (contacts.get(lead.contact) may be null).
+- leads.get(id); leads.add({ company: "Acme" }) -> the new record, with its id; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record, and leads.restore(record) puts it back (Undo).
+- add and update throw an Error with a plain sentence when a value does not fit: catch it and show err.message by the form.
+- leads.onChange(render): called after every change, by the person here or by Mini's Agent. Draw from all() in it, and do not call render() after a change yourself. A form being typed in must survive a redraw.
+- leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own; they carry demo: true, are never saved and need no demo() or real(). Give examples of a linked table first, with ids to link to.
+- Work out every total and count from the records each time; never store one. Keep settings with save(), not in a table. Do not keep a second copy of the records in localStorage.`;
+
 /** What is wrong with an app's tables: the declaration itself, and uses in the script that it does not cover. */
 export function tableProblems(html: string, script: string): string[] {
   const read = readTables(html);

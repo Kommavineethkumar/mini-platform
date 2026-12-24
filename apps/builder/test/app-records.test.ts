@@ -115,7 +115,8 @@ function worker(mini: ReturnType<typeof fakeMini>, d = draft()) {
   return (name: string, input: unknown = {}) => {
     const run = table[`com.acme.pipeline.${name}.v1`];
     if (!run) throw new Error(`no action ${name}`);
-    return run(input, { cap: mini.host.cap });
+    // Two calls are never in the same millisecond in Mini, where each starts the worker.
+    return new Promise((r) => setTimeout(r, 2)).then(() => run(input, { cap: mini.host.cap }));
   };
 }
 const settle = () => new Promise((r) => setTimeout(r, 90));
@@ -338,6 +339,12 @@ describe("the actions the Agent and other apps call", () => {
 });
 
 describe("trying the app", () => {
+  it("is a UTF-8 page even when the model did not say so", () => {
+    const html = unzipStored(installPackage(draft()))["ui/index.html"] ?? "";
+    expect(html.indexOf('<meta charset="utf-8">')).toBeGreaterThan(html.indexOf("<head>"));
+    expect(html.indexOf('<meta charset="utf-8">')).toBeLessThan(html.indexOf("<title>"));
+  });
+
   it("takes the first records of each table as sample data", () => {
     const saved: Record<string, string> = { "app:seeded": "1" };
     for (let i = 0; i < 5; i++) saved[`tb:leads:${i}`] = "{}";

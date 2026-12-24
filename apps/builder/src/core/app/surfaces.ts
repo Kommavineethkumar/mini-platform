@@ -389,9 +389,10 @@ function bootSurfaces(win: Window & { __mb?: unknown }, cfg: SurfaceBootConfig, 
 // ---- the manifest ------------------------------------------------------------------------------------
 
 /** The ids of the actions a draft's worker answers. Action ids are global in Mini, so they start with the app's own id. */
+const namespaceOf = (appId: string) => appId.trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, "-") || "app";
 export function surfaceActionIds(appId: string) {
-  const ns = appId.trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, "-") || "app";
-  return { ns, widget: `${ns}.widget.v1`, add: `${ns}.add.v1`, reminders: `${ns}.reminders.v1` };
+  const ns = namespaceOf(appId);
+  return { widget: `${ns}.widget.v1`, add: `${ns}.add.v1`, reminders: `${ns}.reminders.v1` };
 }
 
 export interface SurfaceManifest {
@@ -455,7 +456,7 @@ export function surfaceManifest(d: Pick<Draft, "id" | "name">, app: Pick<AppDraf
       handler: "worker",
     });
   }
-  if (uses.tables) out.actions.push(...recordManifestActions(ids.ns, name, uses.tables));
+  if (uses.tables) out.actions.push(...recordManifestActions(namespaceOf(d.id), name, uses.tables));
   if (uses.reminders) {
     out.actions.push({
       id: ids.reminders,
@@ -528,7 +529,7 @@ export function appWorkerSource(d: Pick<Draft, "id" | "name">, app: Pick<AppDraf
           staleMs: SURFACE_LIMITS.reminderStaleMs,
         }
       : null,
-    ...(uses.tables ? { tables: recordWorkerConfig(ids.ns, uses.tables) } : {}),
+    ...(uses.tables ? { tables: recordWorkerConfig(namespaceOf(d.id), uses.tables) } : {}),
   };
   const records = uses.tables ? `,(${recordActions.toString()}),(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}),(${kvRecordStore.toString()})` : "";
   // The config is data inside a script: `<` is escaped only so the text reads the same wherever it is shown.
