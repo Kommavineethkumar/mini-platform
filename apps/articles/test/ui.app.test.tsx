@@ -104,7 +104,7 @@ it("closes a menu or a dialog with Escape before the article under it", async ()
 it("keeps Open page within reach on a very narrow screen", async () => {
   await start({ width: 300 });
   await press(row(LIMPET));
-  expect(all(".pane .bar button").map((b) => b.textContent || b.getAttribute("aria-label"))).toEqual(["Back", "Save", "More for this article"]);
+  expect(all(".pane .top button").map((b) => b.textContent || b.getAttribute("aria-label"))).toEqual(["Back", "Save", "More for this article"]);
   await press("More for this article");
   await press(must(all('[role="menuitem"]')[0]));
   expect(host.now.opened).toEqual(["https://tidepoolnotes.example/limpet"]);

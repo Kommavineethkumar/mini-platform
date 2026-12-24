@@ -169,7 +169,7 @@ export function App() {
     <main class="articles" ref={root} data-size={size} data-layout={bare ? "bare" : wide ? "beside" : "over"}>
       <div class="side" data-under={under ? "" : undefined} inert={under}>
         {!bare && (
-          <header class="bar">
+          <header class="top">
             <Tabs label="Articles" items={TABS} value={tab} onChange={pick} />
             <span class="grow" />
             <MoreMenu>{(close) => <>

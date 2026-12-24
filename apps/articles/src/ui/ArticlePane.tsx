@@ -133,9 +133,9 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
 
   return (
     <section class="pane" aria-label="Article" data-text={textStep}>
-      <div class="bar" data-scrolled={scrolled ? "" : undefined}>
+      <div class="top" data-scrolled={scrolled ? "" : undefined}>
         {!beside && <Button kind="ghost" icon="left" onClick={onBack}>Back</Button>}
-        <span class="bar-title ell" aria-hidden="true">{name}</span>
+        <span class="top-title ell" aria-hidden="true">{name}</span>
         <Button kind="ghost" icon={isSaved && !isSaving ? "check" : "bookmark"} pressed={isSaved && !isSaving} disabled={isSaving || !url} onClick={save} title={isSaved ? "Remove from Saved" : "Keep this on your device"}>
           {isSaving ? (saving?.of ? `Saving ${saving.pictures} of ${saving.of}` : "Saving…") : isSaved ? "Saved" : "Save"}
         </Button>
