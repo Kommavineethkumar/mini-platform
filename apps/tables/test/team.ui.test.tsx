@@ -202,6 +202,43 @@ describe("one table, several people", () => {
     expect([row("rice").c0, host.toasts.at(-1)?.text]).toEqual(["Wild rice", "It was changed again since, so it was left as it is."]);
   });
 
+  it("keeps rows that anybody removed, and brings them back for everyone", async () => {
+    lunch(); await mount(); await open();
+    await act(async () => { document.querySelector(".tb-row .tb-cell")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); }); await wait();
+    await press("Remove row"); await wait(40);
+    // A teammate removed two more, some time ago; and one entry names somebody who did not write it.
+    const theirs = (of: string, by: string, rows: unknown[]) => ({ v: 1, kind: "gone", of, by: { id: by, name: "Asha" }, at: Date.now() - 60_000, value: rows });
+    await act(async () => {
+      team.put("table-lunch-past", "asha", "g.aaaaaaaa", theirs("two0", "asha", [{ id: "pie0", row: { o: "d", c0: "Plum pie", c1: "Asha" } }, { id: "tea0", row: { o: "e", c0: "Tea" } }]));
+      team.put("table-lunch-past", "vic", "g.bbbbbbbb", theirs("bad0", "asha", [{ id: "jam0", row: { o: "f", c0: "Jam" } }]));
+    });
+    await press("More"); await press("Recently deleted…"); await wait(40);
+    expect(dialog()).toContain("Everyone in Flat 4 sees these.");
+    expect(all("[role=dialog] li").map((l) => l.textContent)).toEqual([expect.stringMatching(/^Plum pie, AshaDeleted by Asha, .* · with 1 more row/), expect.stringMatching(/^Dal, AshaDeleted by you, /)]);
+    await press("Bring back Dal, Asha"); await wait(40);
+    expect([rows(), host.did.at(-1)?.words]).toEqual([["Dal Asha", "Rice ", "Cake Vic"], "brought back 1 row"]);
+    await press("Bring back Plum pie, Asha"); await wait(40);
+    expect(rows()).toEqual(["Dal Asha", "Rice ", "Cake Vic", "Plum pie Asha", "Tea "]);
+    expect([dialog().includes("Nothing was deleted in the last 30 days."), team.all("table-lunch-past").map((e) => e.id)]).toEqual([true, ["g.bbbbbbbb"]]);
+    // What was removed is nothing teammates are told in words.
+    expect(JSON.stringify(host.did)).not.toMatch(/Dal|Plum/);
+  });
+
+  it("takes a removed row out of the list again with Undo, and lets it be deleted for good", async () => {
+    lunch(); await mount(); await open();
+    const removeFirst = async () => { await act(async () => { document.querySelector(".tb-row .tb-cell")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); }); await wait(); await press("Remove row"); await wait(40); };
+    await removeFirst();
+    expect(team.all("table-lunch-past")).toHaveLength(1);
+    await act(async () => host.press()); await wait(40);
+    expect([rows().length, team.all("table-lunch-past")]).toEqual([3, []]);
+    await removeFirst();
+    await press("More"); await press("Recently deleted…"); await wait(40);
+    await press("Delete Dal, Asha for good");
+    expect(dialog()).toContain("Delete it for good? Nobody can bring it back then.");
+    await press("Delete for good"); await wait(40);
+    expect([rows().length, team.all("table-lunch-past")]).toEqual([2, []]);
+  });
+
   it("finds rows, and keeps them still while others type", async () => {
     lunch(); await mount(); await open();
     await key("f", grid(), { ctrlKey: true });
@@ -232,6 +269,7 @@ describe("one table, several people", () => {
 
   it("is taken off by who shared it or who runs the place, after a question, and comes back with Undo", async () => {
     lunch(); await mount(); await open(); await press("More");
+    team.put("table-lunch-past", "asha", "g.aaaaaaaa", { v: 1, kind: "gone", of: "pie0", by: { id: "asha", name: "Asha" }, at: Date.now(), value: [{ id: "pie0", row: { o: "d", c0: "Pie" } }] });
     expect(all("[role=menuitem]").map(name)).not.toContain("Take it off…");
     await key("Escape", document.body); await press("All tables");
     await act(async () => team.put("tables", "me1", "t:lunch", { ...LUNCH, by: { id: "me1", name: "Ben" } })); await wait();
@@ -239,6 +277,7 @@ describe("one table, several people", () => {
     expect(dialog()).toContain("It goes away for everyone in Flat 4.");
     await press("Take it off"); await wait(40);
     expect([team.all("tables"), team.all("table-lunch"), host.toasts.at(-1)]).toEqual([[], [], { text: "Took Lunch off", action: "Undo" }]);
+    expect(team.all("table-lunch-past")).toEqual([]);
     await act(async () => host.press()); await wait(40);
     expect([team.all("tables").length, team.all("table-lunch").length]).toEqual([1, 3]);
   });
