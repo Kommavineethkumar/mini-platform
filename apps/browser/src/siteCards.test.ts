@@ -157,3 +157,12 @@ describe("a card with the page's own look", () => {
     expect(evalIn).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("a sleeping tab on a site the person allowed", () => {
+  it("is kept with the cards, one site at a time, and only as a plain host", async () => {
+    await m.setAwakeSite("shop.example", true);
+    expect(store["browser.siteCards"]).toMatchObject({ awake: ["shop.example"] });
+    await m.setAwakeSite("shop.example", false);
+    expect(store["browser.siteCards"]).not.toHaveProperty("awake");
+  });
+});

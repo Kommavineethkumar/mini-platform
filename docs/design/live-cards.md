@@ -76,7 +76,7 @@ The Browser also reads a tab once as the person leaves it, so a tab that falls a
 - Run code, press anything, follow a link or change the page.
 - Read what someone types: form fields and editors are skipped, also inside a picked part.
 - Read a private tab, an agent's tab, or a page that is not on the web.
-- Open, wake, load or fetch a page.
+- Open a page of its own. Only a tab the person has can be opened in the background, and only on a site they allowed (below).
 - Show while Mini is locked, while presenting, or while the screen is shared.
 - Store what it read, or send it anywhere. Only the card itself is kept, in the Browser's storage for that workspace.
 
@@ -93,6 +93,21 @@ The action saves nothing: only the person's Save does. It works only while the s
 "Follow its card in the top bar" in a tab's menu keeps one card in sight as an activity in the top band, read again every 15 seconds (`ui/shell/src/frame/sidebar/followCard.ts`). It stops from the same menu or from the band, when its tab closes or turns private, when the page has no card any more, when the switch goes off, and after eight hours.
 
 An app's activities go through the host, to a paired device and to the menu bar. This one doesn't: the shell makes it in its own window (`shellActivities` in `state/islandActivities.ts`), so what the page says stays there. It is not drawn while Mini is locked, presenting or its window is shared.
+
+## While a tab is asleep
+
+A card for a sleeping tab shows what its page said last. "Refresh while the tab is asleep" in the card's dialog changes that for one site, after asking: "Let cards open shop.example in the background?" Then a look at the card that lasts two and a half seconds opens the tab's own page, without sound, and the card fills from it as from any open page, in the page's own look. Half a minute after the last look the page goes back to sleep (`apps/browser/src/cardRefresh.ts`).
+
+- It is the tab the person already has, at the address it already has, with the sign-in it already has. No other address is opened and nothing is fetched beside it, so the Browser gains no permission.
+- The site sees a visit. That is why it is asked, for each site, and why the list of allowed sites is in the dialog, to take back.
+- One page at a time, the same one at most every five minutes, never a private, an agent's or a snoozed tab, and nothing for a pointer that passes by.
+- A card in a file can't bring the setting, and the agent can't turn it on.
+
+The first design fetched the page without the sign-in instead. It needed a permission for every website, and could show neither a signed-in page nor one that its own scripts draw, which is most of what people want on a card.
+
+## Share a card as a file
+
+"Save as a file" in the dialog writes the card's data and nothing it read. "Add from a file" reads such a file as strictly as Mini's own storage does and shows, before anything is added, the site it is for, each part it would read, and how it looks on the page if that page is open. Add keeps it; only then does it read anything by itself. It can do no more than a card made here, and it can't bring the setting for a sleeping tab with it (`apps/browser/src/core/siteCardFile.ts`).
 
 ## A card in a window of its own
 
@@ -119,5 +134,4 @@ What this does not do: put a live part of a website inside an app that Builder m
 
 ## Next, each behind the same switch
 
-1. Share a card as a file. Opening one shows the site, the parts and the preview before it is added.
-2. Cards for sites that aren't open, from a feed or the site itself, after asking once for each site. This one is a new permission.
+1. Cards made by an app of Mini's, and live parts of a website inside an app. Both need a permission of their own.
