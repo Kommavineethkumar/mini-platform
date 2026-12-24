@@ -30,7 +30,7 @@ async function sheet(routine?: RoutineRow) {
   const close = async () => { await act(() => render(null, root)); root.remove(); };
   return { dialog, more, close };
 }
-const segments = (dialog: HTMLElement) => [...dialog.querySelectorAll('[aria-label="How often"] [role="tab"], [aria-label="How often"] button')].map((b) => b.textContent?.trim());
+const segments = (dialog: HTMLElement) => [...dialog.querySelectorAll('[aria-label="How often"] [role="radio"], [aria-label="How often"] button')].map((b) => b.textContent?.trim());
 const click = async (el: Element | null | undefined) => { if (!(el instanceof HTMLElement)) throw new Error("Nothing to click"); await act(async () => { el.click(); await new Promise((r) => setTimeout(r, 0)); }); };
 
 it("folds everything but the schedule under a closed More options for a new routine", async () => {
@@ -74,7 +74,7 @@ it("shows Custom only for a custom schedule, and the link inside More options sw
   const custom = await sheet(row({ schedule: { kind: "cron", cron: "0 9 * * 1-5" } }));
   try {
     expect(segments(custom.dialog)).toEqual(["Weekdays", "Daily", "On days", "Every…", "Custom"]);
-    expect(custom.dialog.querySelector('[aria-label="How often"] [aria-selected="true"]')?.textContent).toBe("Custom");
+    expect(custom.dialog.querySelector('[aria-label="How often"] [aria-checked="true"]')?.textContent).toBe("Custom");
     expect(custom.dialog.textContent).toContain("Cron format: minute hour day month weekday");
     expect(custom.dialog.textContent).not.toContain("Cron (");
   } finally { await custom.close(); }

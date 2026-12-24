@@ -4,4 +4,4 @@
 .note-bar > svg { flex: none; }
 .note-bar > strong { flex: none; max-width: 50%; overflow: hidden; color: var(--ink); font-weight: var(--fw-medium); text-overflow: ellipsis; white-space: nowrap; }
 .note-of { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.note-plain { flex: 1; min-height: 0; max-width: 46rem; padding: var(--sp-4) var(--sp-6); overflow: auto; font-size: var(--fs-body); line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; }
+.note-plain { flex: 1; min-height: 0; max-width: 46rem; padding: var(--sp-4) var(--sp-6); overflow: auto; font-size: var(--fs-body); line-height: var(--lh-loose); overflow-wrap: anywhere; white-space: pre-wrap; }

@@ -44,7 +44,7 @@
 .term :is(.say-got, .say-ask, .say-failed) { display: flex; flex-direction: column; gap: var(--sp-2); }
 .term .say-ask { padding: var(--sp-3); border-radius: var(--r-md); background: var(--fill2); }
 .term .say-cmd { display: flex; flex-direction: column; gap: var(--sp-15); }
-.term .say-cmd > code { display: block; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); background: var(--fill2); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.term .say-cmd > code { display: block; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); background: var(--fill2); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; }
 .term .say-cmd[data-main] > code { padding: var(--sp-2) var(--sp-25); font-size: var(--fs-body); }
 .term .say-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
 .term .say-warn { display: flex; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); background: var(--warn-wash); color: var(--warn-ink); }
@@ -58,7 +58,7 @@
 .term .say-more { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
 .term .say-what { width: 100%; }
 .term .say-what > summary { width: fit-content; color: var(--muted); cursor: pointer; }
-.term .say-sent { max-height: calc(var(--sp-12) * 3); margin: 0; padding: var(--sp-2); overflow: auto; border-radius: var(--r-sm); background: var(--term-bg); color: var(--term-ink); font-size: var(--fs-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.term .say-sent { max-height: calc(var(--sp-12) * 3); margin: 0; padding: var(--sp-2); overflow: auto; border-radius: var(--r-sm); background: var(--term-bg); color: var(--term-ink); font-size: var(--fs-sm); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; }
 .term .say-what > .say-sent { margin-top: var(--sp-15); background: var(--fill2); color: var(--ink); }
 .term .say-answer { padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
 .term .say-answer > div > h3:not(:first-child) { margin-top: var(--sp-2); }

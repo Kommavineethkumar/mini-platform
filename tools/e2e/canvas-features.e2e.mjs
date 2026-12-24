@@ -73,7 +73,7 @@ try {
 
   const { page, frame } = await t.open(APP, { w: 1300, h: 800, shell: "Canvas" });
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  const canvasOf = (f) => f.getByRole("img", { name: /^Canvas with/ });
+  const canvasOf = (f) => f.getByRole("application", { name: /^Canvas with/ });
   const canvas = canvasOf(frame);
   const label = async (f = frame) => (await canvasOf(f).getAttribute("aria-label")) ?? "";
   const waitLabel = async (re, f = frame) => {

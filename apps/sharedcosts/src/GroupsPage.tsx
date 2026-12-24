@@ -1,5 +1,5 @@
 // The first screen: the groups in use, each with its state in words, and the archived ones folded away.
-import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButton, LinkButton, ListRow, MenuItem, Popover, useListMotion } from "@mini/kit";
+import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButton, LinkButton, ListRow, listStep, MenuItem, Popover, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { minorOf, type GroupRow, type Lists, sharedBy } from "./shared";
 import { moneyIn } from "./viewMoney";
@@ -16,10 +16,19 @@ function rowWords(g: GroupRow, today: string): string {
 function Rows({ groups, today, onOpen }: { groups: GroupRow[]; today: string; onOpen: (id: string) => void }) {
   const list = useRef<HTMLUListElement>(null);
   useListMotion(list, groups.map((g) => g.id));
+  // One stop for Tab: the group the keyboard was on last, else the first. The arrow keys go from group to group.
+  const [at, setAt] = useState<string | null>(null), stop = groups.some((g) => g.id === at) ? at : groups[0]?.id;
+  function onKeyDown(e: KeyboardEvent): void {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const rows = [...(list.current?.querySelectorAll<HTMLElement>("li button") ?? [])], to = listStep(e.key, rows.indexOf(e.target as HTMLElement), rows.length);
+    if (to === null) return;
+    e.preventDefault();
+    rows[to]?.focus();
+  }
   return (
   // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
-  <ul ref={list} class="card-list" role="list">
-    {groups.map((g) => <li key={g.id} data-group={g.id} data-flip-key={g.id}><ListRow wrap title={g.name} sub={rowWords(g, today)} trail={<Icon name="right" size={14} />} onClick={() => onOpen(g.id)} /></li>)}
+  <ul ref={list} class="card-list" role="list" onKeyDown={onKeyDown}>
+    {groups.map((g) => <li key={g.id} data-group={g.id} data-flip-key={g.id}><ListRow wrap tabIndex={g.id === stop ? 0 : -1} onFocus={() => setAt(g.id)} title={g.name} sub={rowWords(g, today)} trail={<Icon name="right" size={14} />} onClick={() => onOpen(g.id)} /></li>)}
   </ul>
   );
 }

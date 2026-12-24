@@ -33,7 +33,7 @@ const identity = (channel: Channel, account: ChannelAccount) =>
 /** What the channel keeps in the keystore, as a sentence names it: its one field ("bot token"), or "credentials". */
 const secret = (channel: Channel) => (channel.credentials.length === 1 ? (channel.credentials[0]?.label ?? "credential").toLowerCase() : "credentials");
 const helpText = { whiteSpace: "pre-line" } as const;
-const stepList = { margin: 0, paddingLeft: "var(--sp-4)", lineHeight: 1.5 } as const;
+const stepList = { margin: 0, paddingLeft: "var(--sp-4)", lineHeight: "var(--lh)" } as const;
 const stacked = { flexDirection: "column", alignItems: "stretch", gap: "var(--sp-2)" } as const;
 const side = { display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" } as const;
 
