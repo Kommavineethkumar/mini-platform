@@ -112,6 +112,13 @@ describe("the list", () => {
     // In front of the person, so no notice is needed any more.
     expect((await state())?.pack?.seen).toBe(true);
   });
+  it("says of a page below that its site no longer has it, once Mini found that out", async () => {
+    await put([...LIST, item("e", 60, { copyAt: undefined }), item("f", 61, { copyAt: undefined })], plan({ pack: PACK, cannot: { e: { why: "gone", until: NOW + DAY } } }));
+    await show();
+    const about = [...root.querySelectorAll(".rl-row .ho")].map((x) => x.textContent);
+    expect(about.at(-2)).toContain("No longer on its site");
+    expect(about.at(-1)).toContain("Online only");
+  });
   it("opens the saved words", async () => {
     await put(LIST, plan({ pack: PACK }));
     await show();

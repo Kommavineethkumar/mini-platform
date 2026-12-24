@@ -232,7 +232,7 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
           {shown.map((x) => {
             const name = shownName(x), ways = waysFor(x), read = !isWaiting(x);
             const left = read ? undefined : minutesLeftOf(x);
-            const about = [placeOf(x.url, name), left ? `${left} min left` : minutesWords(x.minutes), read ? `Read ${midSentence(savedWords(x.readAt ?? now, now))}` : `Saved ${midSentence(savedWords(x.addedAt, now))}`, !read && copies > 0 && !x.copyAt && "Online only"].filter(Boolean).join(" · ");
+            const about = [placeOf(x.url, name), left ? `${left} min left` : minutesWords(x.minutes), read ? `Read ${midSentence(savedWords(x.readAt ?? now, now))}` : `Saved ${midSentence(savedWords(x.addedAt, now))}`, !read && !x.copyAt && (laterReady.value?.cannot[x.id]?.why === "gone" ? "No longer on its site" : copies > 0 && "Online only")].filter(Boolean).join(" · ");
             return (
               <li class={`hist-row rl-row${read ? " read" : ""}`} key={x.id} data-flip-key={x.id}>
                 <SiteTile url={x.url} title={name} />

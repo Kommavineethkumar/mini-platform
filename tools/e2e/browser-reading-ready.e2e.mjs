@@ -148,7 +148,7 @@ try {
   const back = shown = await open();
   await back.locator("aside.sidebar").getByRole("button", { name: /^New tab/ }).first().click();
   await sleep(1200); await back.keyboard.press("Escape");
-  const frame = () => back.frames().find((f) => /dev\.mini\.browser/.test(f.url())), news = frame().getByRole("button", { name: /Your reading is ready/ });
+  const frame = () => back.frames().find((f) => /dev\.mini\.browser/.test(f.url())), news = frame().locator(".start-new-row", { hasText: "Your reading is ready" });
   await news.waitFor({ timeout: 5_000 }).then(() => check(true, "it waits on the new tab page"), () => check(false, "it waits on the new tab page"));
   await sleep(400); await back.screenshot({ path: join(SHOTS, "reading-ready-6-new-tab.png") });
   await news.click();
