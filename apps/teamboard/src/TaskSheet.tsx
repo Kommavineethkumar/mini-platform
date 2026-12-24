@@ -285,7 +285,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, linkedWork = nul
   const deletionHere = deletion?.scope === deleteScope ? deletion : undefined;
   const currentDeletion = (generation: number) => sheet.open && deleteRequest.current === generation && deleteScopeRef.current === deleteScope &&
     mini.context?.account === account && mini.context?.workspace === workspace && mini.context?.project === deleteContextProject;
-  useEffect(() => {
+  // As it is drawn, not a frame later: a late reset would close the question for a Delete pressed as soon as the sheet shows.
+  useLayoutEffect(() => {
     setDeletion(undefined);
     return () => { deleteRequest.current++; sendingDelete.current = false; };
   }, [deleteScope, api]);
