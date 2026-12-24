@@ -25,7 +25,7 @@ import type { Navigation } from "./navigation";
 import type { Picture, Target } from "./annotate";
 import type { Placed } from "./spatial";
 import { mini, type Kv, } from "@mini/sdk";
-import { AutoChunkSentinel, Badge, Button, CollabStatusPill, EmptyState, Field, frameHidden, DoorCursor, DoorwayStack, ErrorNote, Icon, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Toast, reducedMotion, useAutoChunk, type useCollabRoom, type useDoorway } from "@mini/kit";
+import { AutoChunkSentinel, Badge, Button, CollabStatusPill, EmptyState, Field, frameHidden, DoorCursor, DoorwayStack, ErrorNote, Icon, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Toast, VersionsPrompt, reducedMotion, useAutoChunk, type useCollabRoom, type useDoorway } from "@mini/kit";
 import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import type { Note } from "./feedback";
@@ -55,7 +55,7 @@ import { KeyboardHelpSheet, shortcutGroups, useKeyboardHelp } from "./KeyboardHe
 import { AnnotateLayer } from "./AnnotateLayer";
 import { EXPORT_NOTICE_MS, ExportMenu } from "./ExportMenu";
 import { COLLAB_LIMITS } from "@mini/types";
-import { alsoOnLine, surfaceTargets } from "@mini/types/oneSurface";
+import { VERSIONS_LINE, VERSIONS_PRESS, VERSIONS_SUB, alsoOnLine, longLine, surfaceTargets, surfaceVersions } from "@mini/types/oneSurface";
 import { CANVAS_APP, NOTES_APP, openLabel } from "./surface";
 import { revealLayerRow } from "./deleteNotice";
 import { NOTICE_EXIT_MS, PANE_EXIT_MS, leavingProps, useLeaving, useLeavingValue } from "./useLeaving";
@@ -226,6 +226,7 @@ export interface BoardViewProps {
   selection: ShapeId[];
   sendCursor: (cursor: { x: number; y: number; } | null) => void;
   separateSticky: () => void;
+  keepVersion: (pick: number) => void;
   setChatOpen: (on: boolean) => void;
   setCommenting: Dispatch<StateUpdater<boolean>>;
   setComposeFor: Dispatch<StateUpdater<ShapeId | null>>;
@@ -331,7 +332,7 @@ export function editorStyle(kind: string, text: string, box: Rect, h: number, vp
 export function BoardView(p: BoardViewProps): JSX.Element {
   const { incomplete, setIncomplete, textConflicts, pour, cursorSay, peerSays, cheer, peek, timer, focusNote, voteNote, laser, edges, follow, spotlight, roll, hop } = p;
   const {
-    annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, door, doorwayOn, draft, dropletOn, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
+    annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, door, doorwayOn, draft, dropletOn, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, reviewQueueCurrent, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, keepVersion, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, showFrame, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopCloseRequest, workshopMod, workshopOpen, ws, zoomBy,
   } = p;
   // Comments name a frame by its title, as Present does, and fall back to its number ("Frame 2"). Two frames with one
   // title keep their numbers too, so a thread's frame is never in doubt.
@@ -647,9 +648,16 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {cap.state === "full" ? fullMessage(cap.max) : `This board holds ${count} of ${cap.max} shapes and connectors. Start another board for more.`}
     </p>
   ) });
-  if (surf.on && selectedLink && (selectedLink.elsewhere.length > 0 || selectedLink.pending)) notes.push({ key: "also-on", node: (
+  if (surf.on && selectedLink?.others?.length && !readOnly) notes.push({ key: "versions", node: (
+    <fieldset class="surface-strip" aria-label="Where else this sticky lives" data-mini-region="surface" data-mini-region-label="Also on">
+      <VersionsPrompt line={VERSIONS_LINE} press={VERSIONS_PRESS} title="Which version should this sticky keep?" sub={VERSIONS_SUB}
+        versions={surfaceVersions(selectedLink)} onKeep={keepVersion} />
+    </fieldset>
+  ) });
+  else if (surf.on && selectedLink && (selectedLink.elsewhere.length > 0 || selectedLink.pending)) notes.push({ key: "also-on", node: (
     <fieldset class="surface-strip" aria-label="Where else this sticky lives" data-mini-region="surface" data-mini-region-label="Also on">
       {selectedLink.elsewhere.length > 0 && <span>{alsoOnLine(selectedLink)}</span>}
+      {longLine(selectedLink) && <span role="status">{longLine(selectedLink)}</span>}
       {selectedLink.pending && <span role="status">On its way to {selectedLink.pending.appName}…</span>}
       {selectedLink.elsewhere.map((e) => <Button key={e.app} size="sm" kind="ghost" onClick={() => surfaceApi()?.open(selectedLink.id, e.app)}>{openLabel(e)}</Button>)}
       {!readOnly && !selectedLink.pending && canPutHere() && surfaceTargets(CANVAS_APP, selectedLink, [NOTES_APP]).filter((t) => !t.where && !t.pending).map((t) => (

@@ -2,7 +2,7 @@
 // says about linked objects, following their text into the board and back, and putting a sticky in Notes.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { afterSteps, surfaceOf, surfaceSteps, type SurfaceState, type SurfaceView } from "@mini/types/oneSurface";
+import { SURFACE_MISSING_MS, afterSteps, surfaceHeard, surfaceMissing, surfaceOf, surfaceSteps, type SurfaceState, type SurfaceView } from "@mini/types/oneSurface";
 import { capacity, type CanvasRoom } from "./collab";
 import { COPY_PREFIX } from "./duplicate";
 import { isBox, type ShapeId } from "./model";
@@ -43,6 +43,8 @@ export interface SurfaceApi {
   canPutHere(): boolean;
   putInNotes(): void;
   separateSticky(): void;
+  /** The person keeps one of the versions kept from two places (0 the one shown now). */
+  keepVersion(pick: number): void;
 }
 
 export function useSurface(host: SurfaceHost): SurfaceApi {
@@ -57,6 +59,7 @@ export function useSurface(host: SurfaceHost): SurfaceApi {
   // its own edits back. With the lab off the shell sends nothing (or `{ on: false }`) and none of this shows.
   const surfaceApi = (): typeof mini.surface | undefined => { try { return (mini as { surface?: typeof mini.surface }).surface; } catch { return undefined; } };
   const [surf, setSurf] = useState<SurfaceState>({ on: false, objects: [] });
+  const surfRef = useRef(surf); surfRef.current = surf;
   /** Per object, the text last agreed on; per sticky, text being written into it now; stickies seen on this board (to tell a delete). */
   const surfSync = useRef({ base: new Map<string, string>(), applying: new Map<string, string>(), present: new Set<string>(), board: "", undoable: new Map<string, string>() });
   /** A sticky a view param asked to show before the board had it. */
@@ -95,7 +98,7 @@ export function useSurface(host: SurfaceHost): SurfaceApi {
   useEffect(() => {
     const sf = surfaceApi();
     if (!sf) return;
-    const offState = sf.onState((st) => setSurf(st));
+    const offState = sf.onState((st) => setSurf((cur) => surfaceHeard(cur, st)));
     const offTake = sf.onTake(async ({ text }) => {
       // A board that is still opening gets a moment; anything else that stands in the way is said, never worked around.
       for (let i = 0; i < 20 && (roomRef.current?.status ?? "loading") === "loading"; i++) await new Promise((res) => setTimeout(res, 250));
@@ -161,6 +164,21 @@ export function useSurface(host: SurfaceHost): SurfaceApi {
     }
     setSurf((cur) => afterSteps(cur, steps));
   }, [surf, rs.entries, room, editing]);
+  // A linked sticky that was already gone when this board opened (deleted while no view of it was open): its link ends too. The
+  // wait lets a sticky another window has just made arrive first.
+  useEffect(() => {
+    const r = roomRef.current;
+    if (!surf.on || !r || copyBoard || r.scope.kind !== "personal" || r.status === "loading" || r.status === "closed") return;
+    const key = r.scope.key, missing = () => surfaceMissing(surfRef.current.objects, key, (id) => textOfShape(store.current.doc, id) !== undefined);
+    if (!missing().length) return;
+    const timer = setTimeout(() => {
+      if (roomRef.current !== r || r.status === "loading" || r.status === "closed") return;
+      const gone = missing();
+      for (const o of gone) surfaceApi()?.unlink(o.id, "deleted");
+      if (gone.length) setSurf((cur) => ({ ...cur, objects: cur.objects.filter((o) => !gone.some((g) => g.id === o.id)) }));
+    }, SURFACE_MISSING_MS);
+    return () => clearTimeout(timer);
+  }, [surf, rs.entries, room]);
   // The sticky the person is typing in has the last word: once they are done, the entries change and the effect above sends it.
   useEffect(() => { const a = surfSync.current.applying; for (const [id, t] of a) if (textOfShape(store.current.doc, id) === t) a.delete(id); }, [rs.entries]);
   const selectedLink = room && selection.length === 1 && selection[0] ? surfaceOf(surf, room.scope.key, selection[0]) : undefined;
@@ -187,5 +205,8 @@ export function useSurface(host: SurfaceHost): SurfaceApi {
     setSurf((cur) => ({ ...cur, objects: cur.objects.filter((o) => o.id !== link.id) }));
     setToast(words); say(words);
   };
-  return { surfaceApi, surf, selectedLink, selectedSticky, canPutHere, putInNotes, separateSticky };
+  const keepVersion = (pick: number) => {
+    if (selectedLink && surfaceApi()?.choose(selectedLink.id, selectedLink.rev, pick)) say("Kept. The other places show it too.");
+  };
+  return { keepVersion, surfaceApi, surf, selectedLink, selectedSticky, canPutHere, putInNotes, separateSticky };
 }

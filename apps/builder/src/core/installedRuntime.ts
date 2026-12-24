@@ -23,7 +23,7 @@ export interface InstalledHost {
   origin(): Promise<string | null>;
   /**
    * What shared records need (sdk/js/src/teamRecordsPage.ts), once the handshake has arrived; null outside Mini. Team room
-   * paths of this app's workspace only, and only the messages about them: the token stays here.
+   * paths of a workspace only, and only the messages about them: the token stays here, and the Portal checks the person.
    */
   bridge(): Promise<PageBridge | null>;
   /** Answers what Mini asks this view to do for the app's own `-shared` actions. Asked before `fn` is there, it waits. */
@@ -38,6 +38,7 @@ export interface InstalledHost {
 export function installedHost(): InstalledHost {
   const send = fetch.bind(globalThis);
   const Socket = globalThis.WebSocket;
+  const encode = globalThis.encodeURIComponent;
   let init: { hostUrl: string; token: string; context: unknown; app: unknown; collab: unknown } | null = null;
   let resolveAnswerer: (fn: (name: string, args: unknown) => Promise<unknown>) => void = () => {};
   const answerer = new Promise<(name: string, args: unknown) => Promise<unknown>>((resolve) => {
@@ -245,7 +246,7 @@ export function installedHost(): InstalledHost {
       let missed = false;
       const open = () => {
         if (!init || typeof Socket !== "function") return;
-        const socket = new Socket(`${init.hostUrl.replace(/^http/, "ws")}/api/v1/events?token=${encodeURIComponent(init.token)}`);
+        const socket = new Socket(`${init.hostUrl.replace(/^http/, "ws")}/api/v1/events?token=${encode(init.token)}`);
         socket.onopen = () => {
           wait = 1000;
           socket.send(JSON.stringify({ type: "events.sub", types: ["storage.changed"] }));

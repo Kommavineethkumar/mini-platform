@@ -6,7 +6,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
-import { Banner, Button, Kbd, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, PresenceStack, Segmented, Spinner, useCollabRoom } from "@mini/kit";
+import { Banner, Button, Kbd, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, Spinner, useCollabRoom, useListMotion, useSettle } from "@mini/kit";
 import { EventDialog, type EventDialogProps, type QueuedEditCheck, type SavedTiming } from "./EventDialog";
 import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
@@ -26,6 +26,7 @@ import { MonthGrid } from "./MonthGrid";
 import { downloadText, eventsSaid } from "./calendarFile";
 import { ICS_LIMITS, ICS_MIME, parseIcs, planImport, toIcs, type IcsRead, type ImportPlan } from "./ics";
 import { WeekGrid, type WeekGridProps } from "./WeekGrid";
+import { countedKeys, placeSig } from "./gridMotion";
 import { usePortfolioWeek, type PortfolioWeekScope } from "./portfolioWeek";
 import { draftOf, newDraft, type Draft, type Visibility } from "./form";
 import { APPS_PATH, joinInMini } from "./live";
@@ -568,6 +569,15 @@ export function App() {
     () => (view === "river" && shownSources.board ? riverTasks(gathered?.items ?? [], firstDay) : []),
     [view, shownSources.board, gathered, days],
   );
+  // Motion (docs/design/design-system/motion.md): another view settles in the place of the last one. The grids settle another week
+  // or month by themselves, under heads and hours that stay; the river does it here. In the Agenda an event goes where its new
+  // time puts it, and a day that got its first event, or lost its last, comes and goes with it.
+  const viewRoot = useRef<HTMLDivElement & HTMLElement>(null), agendaRoot = useRef<HTMLElement>(null);
+  const surface = view === "week" || view === "day" ? "grid" : view === "river" ? `river/${firstDay}/${riverLayout}` : view;
+  useSettle(viewRoot, surface, SETTLE_SM);
+  useSettle(agendaRoot, surface, SETTLE_SM);
+  useListMotion(agendaRoot, view === "agenda" ? [...shown, ...overlays].map((x) => x.id) : [],
+    { view: `${surface}/${firstDay}/${q}`, layout: placeSig(shown) });
   const known = useMemo(() => {
     const people = new Map<string, Person>();
     for (const p of rs.peers) people.set(p.id, { id: p.id, name: p.name });
@@ -1028,6 +1038,8 @@ export function App() {
     ? "Shared events can’t be confirmed while offline."
     : q ? `Nothing this week matches “${query.trim()}”.` : "Nothing is planned this week.";
 
+  const agendaKey = countedKeys();
+
   const chooseView = (next: View) => {
     if (next !== view) portfolio.close();
     setView(next);
@@ -1232,6 +1244,7 @@ export function App() {
 
       {view === "river" ? (
         <River
+          rootRef={viewRoot}
           day={riverDay}
           entries={occurrences}
           today={todayOccurrences}
@@ -1252,15 +1265,15 @@ export function App() {
           onDismissPlanned={() => setPlanned(null)}
         />
       ) : view === "agenda" ? (
-        <section class="agenda" aria-label="Agenda">
+        <section class="agenda" aria-label="Agenda" ref={agendaRoot}>
           {agenda.length === 0 && <EmptyPanel size="compact" icon={null} title={agendaEmptyTitle} body={canCreate && !q && agendaEmptyTitle === "Nothing is planned this week." ? "Choose New event to add one." : undefined} />}
           {agenda.map((g) => (
             <div key={g.day} class="agenda-day">
-              <h2>{dayWord(g.day, now)}{todayStart === g.day || addDays(todayStart, 1) === g.day ? ` · ${new Date(g.day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : ""}</h2>
-              {g.day === todayStart && todayFree > 0 && <p class="agenda-free">{shortLength(todayFree)} free until {clock(workDay(todayStart).to, hour12)}</p>}
+              <h2 data-flip-key={`day/${g.day}`}>{dayWord(g.day, now)}{todayStart === g.day || addDays(todayStart, 1) === g.day ? ` · ${new Date(g.day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : ""}</h2>
+              {g.day === todayStart && todayFree > 0 && <p class="agenda-free" data-flip-key="free">{shortLength(todayFree)} free until {clock(workDay(todayStart).to, hour12)}</p>}
               <ul>
                 {g.allDay.map((it) => (
-                  <li key={it.id} class={`row ov ${it.source}`}>
+                  <li key={it.id} data-flip-key={agendaKey(it.id)} class={`row ov ${it.source}`}>
                     <button type="button" class="row-open" title={`Open in ${OVERLAY_APP[it.source]}`} onClick={() => openItem(it)}>
                       <span class="row-time">All day</span>
                       <span class="row-title"><Icon name={OVERLAY_ICON[it.source]} size={13} /><span class="t">{it.title}</span></span>
@@ -1272,7 +1285,7 @@ export function App() {
                   if ("it" in x) {
                     const it = x.it;
                     return (
-                      <li key={it.id} class={`row ov ${it.source}`}>
+                      <li key={it.id} data-flip-key={agendaKey(it.id)} class={`row ov ${it.source}`}>
                         <button type="button" class="row-open" title={`Open in ${OVERLAY_APP[it.source]}`} onClick={() => openItem(it)}>
                           <span class="row-time">{rangeLabel(it.start, it.end, hour12)}</span>
                           <span class="row-title"><Icon name={OVERLAY_ICON[it.source]} size={13} /><span class="t">{it.title}</span></span>
@@ -1285,7 +1298,7 @@ export function App() {
                   const v = o.value;
                   const status = statusOf(v, now);
                   return (
-                    <li key={o.id} class={`row ${v.kind} ${status}`}>
+                    <li key={o.id} data-flip-key={agendaKey(o.id)} class={`row ${v.kind} ${status}`}>
                       <button type="button" class="row-open" onClick={() => openOccurrence(o)}>
                         <span class="row-time">{agendaTime(v, g.day, hour12)}</span>
                         <span class="row-title"><Icon name={KIND_ICON[v.kind]} size={13} /><span class="t">{v.title}</span><Marks occ={o} /></span>
@@ -1307,6 +1320,8 @@ export function App() {
           {stored.length === 0 && <p class="hint">{!canCreate ? "Nothing is planned here yet." : "Nothing is planned here yet. Choose New event to add the first one."}</p>}
           {stored.length > 0 && q && shown.length === 0 && overlays.length === 0 && <p class="hint">No event this month matches “{query.trim()}”.</p>}
           <MonthGrid
+            rootRef={viewRoot}
+            search={q}
             weeks={weeks}
             month={anchor}
             entries={shown}
@@ -1328,6 +1343,8 @@ export function App() {
               now={now} hour12={hour12} roomNow={() => (ownsOverlayRoom() ? roomFor(planWhere === "private") : null)} />
           )}
           <WeekGrid
+            rootRef={viewRoot}
+            search={q}
             days={days}
             entries={shown}
             overlays={overlays}
