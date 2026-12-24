@@ -5,7 +5,7 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const tok = { ground: "#fff", raised: "#fff", field: "#eee", wash: "#f5f5f5", hair: "#ddd", ink: "#111", muted: "#555", faint: "#999", accent: "#c2410c", "on-accent": "#fff" };
-const theme = { name: "Warm paper", radius: 8, light: tok, dark: tok };
+const theme = { name: "Warm paper", radius: 2, light: tok, dark: tok };
 vi.mock("../src/core/themeMake", () => ({
   makeTheme: vi.fn(async () => ({ ok: true, theme })),
   toPackFile: (t: unknown) => ({ kind: "pack", theme: t }),
@@ -34,6 +34,11 @@ describe("ThemeMaker", () => {
     expect(root.querySelector("[data-testid=theme-preview]")?.textContent).toContain("Warm paper");
     await act(async () => { btn("Apply to Mini")!.click(); });
     expect(root.textContent).toContain("Open Builder inside Mini to apply it.");
+  });
+
+  it("draws the preview with the theme's roundness, which is a scale and not pixels", async () => {
+    await made();
+    expect(root.querySelector(".tm-main > .tm-card")?.getAttribute("style")).toContain("calc(var(--r-lg) * 2)");
   });
 
   it("posts the pack to the shell and shows the plain result", async () => {
