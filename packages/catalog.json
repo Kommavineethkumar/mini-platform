@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.38.0",
+    "version": "1.39.0",
     "sha256": "f95c23ffdeecb6f51583bfd0e826daf39065b0bdbfce7a48c222b3d8e0f37aed",
     "size": 1964575,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.38.0",
+      "version": "1.39.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -13700,14 +13700,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.33.0",
+    "version": "1.35.0",
     "sha256": "d5dde32c3c757ecd493e036bd93a304b17d2688991ac68adb18829b1995ae46b",
     "size": 1092089,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.33.0",
+      "version": "1.35.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -17914,7 +17914,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Ask the Agent about the page you are reading, put highlights or a tab group on a board in Canvas, and open your Dashboard or what a widget on the new tab page shows."
+          "reason": "Ask the Agent about the page you are reading, put highlights or a tab group on a board in Canvas, open your Dashboard or what a widget on the new tab page shows, and open Recipes with a page to run one on it or to save your open tabs in a note every week."
         },
         {
           "id": "condense",
@@ -28014,14 +28014,14 @@
   },
   {
     "packageId": "dev.mini.editor",
-    "version": "1.13.0",
+    "version": "1.14.0",
     "sha256": "8e86a660ff466274bd290ad2072bfde25d221af19d86012928c6b35af145c317",
     "size": 1067072,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
       "name": "Editor",
-      "version": "1.13.0",
+      "version": "1.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -28635,7 +28635,7 @@
               }
             ],
             "footer": {
-              "text": "182 files",
+              "text": "Open the Editor",
               "open": {
                 "app": "dev.mini.editor",
                 "view": "main"
@@ -28671,7 +28671,7 @@
             "kind": "list",
             "title": "Recent files",
             "value": 3,
-            "subtitle": "recent files",
+            "subtitle": "files",
             "items": [
               {
                 "id": "src/App.tsx",
@@ -28977,6 +28977,13 @@
           "default": false
         },
         {
+          "key": "labsTogether",
+          "type": "boolean",
+          "title": "Labs: Edit together",
+          "description": "In a team workspace or project, choose Edit together in More to let teammates open the text you have in front and type in it with you, with everyone's place shown in their colour and by name. They get the file's name and all of its text until you stop, and nobody starts it but you. Only you save the file; the others can save a copy. Files meant for keys, such as .env, are left out, and you are warned about a line that looks like a password. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsGuides",
           "type": "boolean",
           "title": "Labs: See how code is nested",
@@ -29134,14 +29141,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.14.0",
+    "version": "1.15.0",
     "sha256": "1587fb87896c626a7cfa83b81dc938471183354c3a41dc8b273a1d904849f031",
     "size": 540817,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.14.0",
+      "version": "1.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -31138,7 +31145,7 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Keep your recent files, edits you have not saved yet, bounded file checkpoints, where a tidy moved files from and which files Files wrote together, on this device"
+          "reason": "Keep your recent files, edits you have not saved yet, bounded file checkpoints, where a tidy moved files from, which files Files wrote together and that it has offered to tidy every week, on this device"
         },
         {
           "id": "actions.invoke",
@@ -48114,14 +48121,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.9.0",
+    "version": "1.10.0",
     "sha256": "158c1795954afdb3c5139d86491ce6b8cb078efd97df1f11a3831dc7a4d4f3c3",
     "size": 939917,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.9.0",
+      "version": "1.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -48974,7 +48981,7 @@
           "key": "labsReviewMarks",
           "type": "boolean",
           "title": "Labs: Review notes on the page",
-          "description": "While a review is open, each passage with a comment is underlined, with a numbered marker in the margin, in the pages and in the reading view. Choose a marker to open its comment, or a comment to see its mark. Comments on the same passage share one. A comment on a whole page, or on words that are not found exactly, has its marker at the top of the page. Off by default; also in Settings › Labs.",
+          "description": "While a review is open, each passage with a comment is underlined, with a numbered marker in the margin, in the pages and in the reading view. Choose a marker to open its comment, or a comment to see its mark. Comments on the same passage share one. A comment on a whole page, or on words that are not found exactly, has its marker at the top of the page. In a team, whoever shared a review can also ask teammates to look at it: each person says whether a revision looks good or needs changes, and everyone in the project sees who has looked. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -61131,19 +61138,19 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.21.0",
+    "version": "1.23.0",
     "sha256": "3df3e5c7297b863033eaf85339eed32907329f6d645257db8ef98b35f80b7998",
     "size": 579042,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.21.0",
+      "version": "1.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat. In a team workspace, share a command and what it printed, or one of your snippets for everyone to use; nothing goes before you see it and press Share, and nothing a teammate shared runs by itself.",
+      "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat. In a team workspace, share a command and what it printed, one of your snippets, or a runbook: the steps of a task, which the team ticks off as they are done. Nothing goes before you see it and press Share, and nothing a teammate shared runs by itself.",
       "icon": "icon.svg",
       "category": "developer",
       "entry": {
