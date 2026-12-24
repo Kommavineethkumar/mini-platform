@@ -3,7 +3,7 @@
 .notes .note-outline { position: relative; flex: none; width: var(--outline-w, 188px); min-height: 0; overflow-y: auto; padding: var(--sp-5) var(--sp-3) var(--sp-5) 0; }
 .notes .note-outline ul { list-style: none; margin: 0; padding: 0; border-left: 1px solid var(--hair); }
 .notes .outline-cap { padding: 0 var(--sp-3) var(--sp-2); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
-.notes .outline-row { position: relative; display: flex; align-items: baseline; gap: var(--sp-2); width: 100%; min-height: var(--hit-sm); padding: var(--sp-05) var(--sp-15) var(--sp-05) calc(var(--sp-3) + var(--depth, 0) * var(--sp-3)); border: 0; border-radius: 0 var(--r-sm) var(--r-sm) 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); line-height: 1.5; text-align: left; cursor: pointer; }
+.notes .outline-row { position: relative; display: flex; align-items: baseline; gap: var(--sp-2); width: 100%; min-height: var(--hit-sm); padding: var(--sp-05) var(--sp-15) var(--sp-05) calc(var(--sp-3) + var(--depth, 0) * var(--sp-3)); border: 0; border-radius: 0 var(--r-sm) var(--r-sm) 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); line-height: var(--lh); text-align: left; cursor: pointer; }
 .notes .outline-row:hover { background: var(--hover); color: var(--ink); }
 .notes .outline-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .notes .outline-row[aria-current] { color: var(--ink); }

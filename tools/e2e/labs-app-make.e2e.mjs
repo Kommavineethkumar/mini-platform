@@ -109,7 +109,7 @@ try {
 
   // ── Canvas ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   let canvas = await appFrame("Canvas", "dev.mini.canvas");
-  const board = () => canvas.getByRole("img", { name: /^Canvas with/ });
+  const board = () => canvas.getByRole("application", { name: /^Canvas with/ });
   const at = async (x, y) => { const b = await board().boundingBox(); return [b.x + x, b.y + y]; };
   const drag = async (x1, y1, x2, y2) => { await page.mouse.move(...(await at(x1, y1))); await page.mouse.down(); await page.mouse.move(...(await at(x2, y2)), { steps: 4 }); await page.mouse.up(); };
   const click = async (x, y) => page.mouse.click(...(await at(x, y)));
@@ -195,8 +195,8 @@ try {
 
   // ── Builder ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
   let builder = await appFrame("Builder", "dev.mini.builder");
-  // The two ways to start sit on Compose; Ship is where the First look editor is.
-  const reopenBuilder = async () => { builder = await appFrame("Builder", "dev.mini.builder"); await builder.getByRole("button", { name: "Compose", exact: true }).first().click(); };
+  // The two ways to start sit on "Set up your app"; "Export a copy" is where the First look editor is.
+  const reopenBuilder = async () => { builder = await appFrame("Builder", "dev.mini.builder"); await builder.getByRole("button", { name: "Set up your app", exact: true }).first().click(); };
   const TALK = "section[aria-label='Set up by talking']";
   const SENTENCE = "section[aria-label='From sentence to app']";
   const NOTE = "section[aria-label='First look']";
@@ -204,7 +204,7 @@ try {
   await check("Builder with every lab off: no talking, no sentence, no First look editor", async () => {
     assert.equal(await builder.getByRole("button", { name: "Set up by talking" }).count(), 0);
     assert.equal(await builder.getByRole("button", { name: "From a sentence" }).count(), 0);
-    await builder.getByRole("button", { name: "Ship", exact: true }).click();
+    await builder.getByRole("button", { name: "Export a copy", exact: true }).click();
     await page.waitForTimeout(1200);
     assert.equal(await builder.locator(NOTE).count(), 0);
   });
@@ -265,13 +265,13 @@ try {
     assert.equal(await card.count(), 0, "seen notes do not come back after a reload");
 
     await reopenBuilder();
-    await builder.getByRole("button", { name: "Ship", exact: true }).click();
+    await builder.getByRole("button", { name: "Export a copy", exact: true }).click();
     await builder.locator(NOTE).getByRole("button", { name: /Add a First look note/ }).click();
     await builder.locator(NOTE).getByText("0 of 60").waitFor();
     await snap(page, "labs-app-make-firstlook-editor");
     await setLab("firstlook", false);
     await reopenBuilder();
-    await builder.getByRole("button", { name: "Ship", exact: true }).click();
+    await builder.getByRole("button", { name: "Export a copy", exact: true }).click();
     await page.waitForTimeout(1200);
     assert.equal(await builder.locator(NOTE).count(), 0, "the editor goes with the switch");
   });

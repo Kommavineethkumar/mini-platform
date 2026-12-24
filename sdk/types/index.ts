@@ -71,6 +71,7 @@ import type { PickItem } from "./projectPick";
 import type { ChromeAct, DismissBy, GlideAct, RecentAct, RunChord, RunKey, ShellKey, LabKey } from "./shellKeys";
 import type { SwipeDir } from "./swipes";
 import type { PhonePad } from "./phonePad";
+import type { KnownWord } from "./wordMarks";
 import type { SharedAsk, SharedInfo, SharedItem, ShownItem } from "./sharedItem";
 import type { PickedItem } from "./sharedPick";
 import type { PagesInto } from "./pageDrop";
@@ -1111,6 +1112,11 @@ export type BridgeMessage =
   // nothing); shell → app, the button that was pressed. `mini.phone`. An older shell ignores the first.
   | { mini: 1; type: "phone.show"; pad: PhonePad | null }
   | { mini: 1; type: "phone.press"; press: string }
+  // The team's own words (CONTRACT § 5, "The team's words"): app → shell, this view marks them, and one was pressed; shell → app, the
+  // explained words of the workspace the view works in (none: an empty list). `mini.words`. An older shell ignores the first two.
+  | { mini: 1; type: "words.want" }
+  | { mini: 1; type: "words.open"; word: string }
+  | { mini: 1; type: "words"; words: KnownWord[] }
   | { mini: 1; type: "rect"; x: number; y: number; w: number; h: number; re?: string }
   | { mini: 1; type: "settings"; settings: Record<string, unknown> }
   // shell → app. A frame that is hidden is `lifecycle: hidden`; `discarding` gives it about 300 ms to save.
@@ -1152,6 +1158,10 @@ export type BridgeMessage =
   // after the person pressed Allow in that chat, remembers their yes for the two. Heard only from an Agent frame with the lab on, and
   // answered with `command labs.projects.ask {re, answer}` (`@mini/types/projectNames`).
   | { mini: 1; type: "project.ask"; id: string; chat: string; project: string; workspace?: string; allow?: true }
+  // Projects (labs, core setting `labs.projects`): an app made one of its own things (`id`, as its sidebar row has it) for a project: the one
+  // named, or without it the one the window is in. The shell puts it in once it is listed, only for the sender's own app, in the workspace in
+  // front, and says nothing back.
+  | { mini: 1; type: "project.keep"; id: string; project?: string }
   // Projects (labs, core setting `labs.projects`): the person pressed "Add to project…" in an app. The app names its own things by their
   // sidebar ids; the shell takes the app from the frame, opens its own picker, and tells the app nothing of it. Offered only while the
   // shell says `command labs.projects.pick {on: true}`, which it says to the apps on its list (`@mini/types/projectPick`).

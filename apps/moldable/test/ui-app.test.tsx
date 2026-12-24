@@ -285,10 +285,14 @@ describe("Coach", () => {
 
   it("ticks its steps as the person runs, adds a view, and runs again", async () => {
     const { services } = await open();
-    expect(current!.q(".mo-coach")).not.toBeNull();
+    expect(current!.q(".mo-coach")?.textContent).toContain("For people who write a little JavaScript.");
     expect(ticks()).toBe(0);
+    // One step at a time: the later ones wait for theirs.
+    const steps = () => [...document.querySelectorAll<HTMLElement>(".mo-coach li")].map((li) => !li.hidden);
+    expect(steps()).toEqual([true, false, false]);
     await run("Run and inspect");
     expect(ticks()).toBe(1);
+    expect(steps()).toEqual([true, true, false]);
 
     click(current!.byText(".mo-coach button", "Add a view"));
     await settle();

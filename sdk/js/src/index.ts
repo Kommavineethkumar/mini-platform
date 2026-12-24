@@ -35,6 +35,7 @@ export { makeBar, type BarFillAnswer, type BarFillHandler, type BarFillRequest, 
 export type { MiniPages, PagesAnswer, PagesInto, PagesTaken, TakenPage } from "./pages";
 export { SHARED_KEY_MAX, SHARED_PARAM, SHARED_TITLE_MAX, type MiniShared, type PickedItem, type SharedInfo, type SharedItem, type ShownItem } from "./shared";
 export { PAD_BUTTONS_MAX, PAD_NOTES_MAX, type MiniPhone, type PhonePad, type PhonePadButton } from "./phone";
+export type { KnownWord, MiniWords } from "./words";
 export { PLACES_HIDE } from "./places";
 export type { LookAnswer, MiniPlaces, OtherPlace, PlacesAnswer, TakeAnswer, TakeAsk, TakeWhat } from "./places";
 export { guardDuplicate, makeDuplicate, VIEW_DUPLICATE, VIEW_DUPLICATE_DISCARD, type MiniDuplicate, type DuplicateAnswer, type DuplicateRequest, type DiscardAnswer } from "./viewDuplicate";
@@ -54,6 +55,7 @@ export * from "./activities";
 export * from "./link";
 export * from "./kept";
 export * from "./dates";
+export * from "./pageLinks";
 export * from "./source";
 export * from "./cite";
 export * from "./sessionCards";

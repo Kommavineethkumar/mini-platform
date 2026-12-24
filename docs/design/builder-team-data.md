@@ -22,6 +22,9 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
   changed something since the person was last here, **3 new changes**. That opens a list of up to eight, newest first: "Asha added
   Acme", "Ben changed Print the flyers", with the time, and under a change what is different now ("Status: Done, Due date: 4 Jan
   2027", two fields at most). A press on one opens that record in the app. **Got it** clears the list.
+- A change that put the person's own name in a field ("Owner: you") stands first, and the line says so before it is opened: **3 new
+  changes, 1 with your name**. The name is the one `mini.people()` gives the app, compared as it is written. The field that names
+  the record does not count, so a contact called Kim is not work for Kim.
 - When someone removed a record, the list says so ("Ben removed Acme") with **Put it back** beside it. That brings it back for
   everyone, as it was, and the others read who did. A guest or viewer sees what was removed and has no button.
 

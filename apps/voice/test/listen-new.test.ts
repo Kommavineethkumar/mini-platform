@@ -43,13 +43,13 @@ describe("a handoff, told", () => {
   it("leaves out what is answered and taken, and says so when nothing is left", () => {
     const value = { questions: [{ id: "q1", text: "Who?" }, { id: "q2", text: "When?" }], tasks: [{ id: "t1", text: "Write it", for: "Priya" }, { id: "t2", text: "Send it" }] };
     const answered = entry("a~kim~k1~q1~lee", { v: 1, by: "Lee", text: "Me" }, "lee", 2), taken = entry("c~kim~k1~t2", { v: 1, by: "Lee" }, "lee", 3);
-    const h = handoffToHear(handoff(value, answered, taken), "Sam");
+    const h = handoffToHear(handoff(value, answered, taken));
     expect([h.lead, ...says(h)]).toEqual(["Kim shared a handoff: ", "Friday notes.", "One question is still open.", "When?", "Nobody has taken this task yet.", "For Priya: Write it."]);
     expect(h.parts).toEqual(["title", "", "question~q2", "", "task~t1"]); expect(h.cut).toBe(false);
-    expect(says(handoffToHear(handoff({ questions: [{ id: "q1", text: "Who?" }] }, answered), "Sam")).at(-1)).toBe("Everything in it is answered and done.");
+    expect(says(handoffToHear(handoff({ questions: [{ id: "q1", text: "Who?" }] }, answered))).at(-1)).toBe("Everything in it is answered and done.");
   });
   it("is bounded, says that there is more, and still reaches the questions", () => {
-    const h = handoffToHear(handoff({ summary: Array.from({ length: 60 }, () => "word ".repeat(200)), questions: [{ id: "q1", text: "Who owns it?" }] }), "Sam"), all = says(h);
+    const h = handoffToHear(handoff({ summary: Array.from({ length: 60 }, () => "word ".repeat(200)), questions: [{ id: "q1", text: "Who owns it?" }] })), all = says(h);
     expect(h.cut).toBe(true); expect(all.at(-1)).toBe("There is more in it on the screen."); expect(all).toContain("Who owns it?");
     expect(all.join(" ").length).toBeLessThan(PART_SAID + LINE_SAID);
   });

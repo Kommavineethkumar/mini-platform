@@ -10,7 +10,7 @@
 //
 // Days and times are the device's own: days are local midnights stepped by date and never by 24 hours, so a clock change moves
 // nothing. English words only, for now; anything else is simply not read.
-import { WEEKDAYS, WEEKEND, readDays } from "@mini/types/reminderDays";
+import { type Repeats, WEEKDAYS, WEEKEND, readDays } from "@mini/types/reminderDays";
 
 export type DateOrder = "dmy" | "mdy";
 export interface Reading {
@@ -32,7 +32,8 @@ export interface QuickEvent {
   notes: string[];
 }
 /** `days`: only on these days of the week, 0 is Sunday. */
-export type QuickRepeat = { every: string } | { daily: string; days?: number[] };
+/** `repeats`: from its moment on, every month or year, on that `day` of the month (the 31st is the last day of each). */
+export type QuickRepeat = { every: string } | { daily: string; days?: number[] } | { repeats: Repeats; day: number };
 /** `minutes`: a timer, which is that long from the moment it is started, to the second. */
 export interface QuickReminder { kind: "reminder"; title: string; at: number; needsTime: boolean; repeat: QuickRepeat | null; notes: string[]; minutes?: number }
 /** `due`: the start of that day. */
@@ -152,6 +153,9 @@ interface When {
   /** "in 20 minutes": that moment. */
   soon: number | null;
   repeat: QuickRepeat | "other" | null;
+  /** "Every week", "every month on the 5th": what it is counted from is read with the days. */
+  cycle: "week" | Repeats | null;
+  monthDay: number | null;
   /** A weekday said beside a date, to compare with it. */
   weekday: number | null;
 }
@@ -161,7 +165,7 @@ interface Rules { explicit: boolean; length: boolean; clock: boolean; relative: 
 
 function readWhen(line: string, { now, order }: Reading, rules: Rules): When {
   const today = startOfDay(now);
-  const out: When = { text: line, kept: [], day: null, dayLead: "", clocks: [], length: null, ends: false, part: null, tonight: false, soon: null, repeat: null, weekday: null };
+  const out: When = { text: line, kept: [], day: null, dayLead: "", clocks: [], length: null, ends: false, part: null, tonight: false, soon: null, repeat: null, cycle: null, monthDay: null, weekday: null };
   /** Cuts out the first match `use` accepts; `use` answers what goes in its place, or null to look further. */
   const cut = (pattern: string, use: (g: Groups, m: RegExpExecArray) => string | null): boolean => {
     const re = new RegExp(pattern, "gi");
@@ -206,9 +210,29 @@ function readWhen(line: string, { now, order }: Reading, rules: Rules): When {
       return CUT;
     }) || cut(`\\bevery\\s+(morning|afternoon|evening|night)${WORD_END}`, ([p]) => { out.part = p?.toLowerCase() ?? null; out.repeat = { daily: "" }; return CUT; })
       || cut(`\\bdaily${WORD_END}`, () => { out.repeat = { daily: "" }; return CUT; });
+    if (!out.repeat) {
+      const NTH = "(?:(\\d{1,2})(?:st|nd|rd|th)(?:\\s+day)?|(last)\\s+day)", EACH = "(?:every|each)";
+      const monthly = (n: string | undefined, last?: string): string | null => {
+        const d = last ? 31 : Number(n);
+        if (d < 1 || d > 31) return null;
+        out.cycle = "month"; out.monthDay = d;
+        return CUT;
+      };
+      // "on the 1st of every month", "every month on the last day", "monthly on the 5th", "every 15th"; then "every month" by itself.
+      void (cut(`\\b(?:on\\s+)?(?:the\\s+)?${NTH}\\s+(?:of\\s+)?${EACH}\\s+month${WORD_END}`, ([n, last]) => monthly(n, last))
+        || cut(`\\b(?:${EACH}\\s+month|monthly)\\s*,?\\s+on\\s+(?:the\\s+)?${NTH}${WORD_END}`, ([n, last]) => monthly(n, last))
+        || cut(`\\b${EACH}\\s+(\\d{1,2})(?:st|nd|rd|th)(?:\\s+of\\s+(?:the|${EACH})\\s+month)?(?!\\s+(?:of|day|week|month|year|hour|minute|${WEEKDAY}|${MONTH})\\b)${WORD_END}`, ([n]) => monthly(n))
+        || cut(`\\b(?:${EACH}\\s+(week|month|year)|(weekly|monthly|yearly|annually))${WORD_END}`, ([every, by]) => {
+          const w = (every ?? by ?? "").toLowerCase();
+          out.cycle = w.startsWith("week") ? "week" : w.startsWith("month") ? "month" : "year";
+          return CUT;
+        })
+        // "every March 3", "every 3rd of March": the date itself is read with the days.
+        || cut(`\\b${EACH}\\s+(?=(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:${MONTH})${WORD_END}|(?:${MONTH})\\s+\\d{1,2}(?!\\d|:))`, () => { out.cycle = "year"; return "on "; }));
+    }
   }
-  if (!out.repeat) {
-    cut(`\\b(?:every|each)\\s+(?:(?:other|second)\\s+)?(?:(${WEEKDAY})s?|weekday|week|month|year${rules.repeat ? "" : "|day"})${WORD_END}`, ([weekday]) => { out.repeat = "other"; return weekday ? `on ${weekday}` : CUT; })
+  if (!out.repeat && !out.cycle) {
+    cut(`\\b(?:every|each)\\s+(?:(?:other|second|\\d{1,2})\\s+)?(?:(${WEEKDAY})s?|weekday|weeks?|months?|years?${rules.repeat ? "" : "|day"})${WORD_END}`, ([weekday]) => { out.repeat = "other"; return weekday ? `on ${weekday}` : CUT; })
       || (!rules.repeat && cut(`\\b(?:daily|weekly|monthly)${WORD_END}(?=\\s*(?:$|at\\b|@|${MARK}))`, () => { out.repeat = "other"; return CUT; }));
   }
 
@@ -495,10 +519,25 @@ function reminderFrom(line: string, r: Reading): QuickReminder | null {
   const w = readWhen(line.slice(m[0].length), r, { explicit: true, length: false, clock: true, relative: "anywhere", repeat: true });
   const title = titleOf(w.text, w.kept, "to|about|that|for|of");
   if (!named(title) || unusable(line, w)) return null;
-  const timed = w.soon !== null || w.clocks.length > 0 || !!w.day || !!w.part || (w.repeat !== null && w.repeat !== "other");
+  const timed = w.soon !== null || w.clocks.length > 0 || !!w.day || !!w.part || w.cycle !== null || (w.repeat !== null && w.repeat !== "other");
   // "Reminder settings" is a search; "remind me to …" never is.
   if (!timed && !m[1] && !m[2]) return null;
+  if (w.cycle) {
+    const minute = w.clocks[0] ?? partAt(w.part), today = startOfDay(r.now), first = w.day ? dayOf(w.day, r.now, minute) ?? today : today;
+    if (w.cycle === "week") w.repeat = { daily: "", days: [new Date(first).getDay()] };
+    else {
+      const said = new Date(first), day = w.monthDay ?? said.getDate();
+      const later = (n: number): number => {
+        const y = said.getFullYear() + (w.cycle === "year" ? n : 0), m = said.getMonth() + (w.cycle === "month" ? n : 0);
+        return atMinute(new Date(y, m, Math.min(day, new Date(y, m + 1, 0).getDate())).getTime(), minute);
+      };
+      let n = 0;
+      while (later(n) <= r.now) n++;
+      return { kind: "reminder", title, at: later(n), needsTime: false, repeat: { repeats: w.cycle, day }, notes };
+    }
+  }
   if (w.repeat && w.repeat !== "other") {
+    if ("repeats" in w.repeat) return null;
     if ("every" in w.repeat) return { kind: "reminder", title, at: r.now, needsTime: false, repeat: w.repeat, notes };
     const minute = w.clocks[0] ?? partAt(w.part);
     const daily = `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`, days = readDays(w.repeat.days);
@@ -506,7 +545,7 @@ function reminderFrom(line: string, r: Reading): QuickReminder | null {
     if (days) while (!days.includes(new Date(day).getDay()) || atMinute(day, minute) <= r.now) day = addDays(day, 1);
     return { kind: "reminder", title, at: atMinute(day, minute), needsTime: false, repeat: { daily, ...(days ? { days } : {}) }, notes };
   }
-  if (w.repeat === "other") notes.push("Mini can repeat a reminder every few hours, every day or on days of the week, so this one is once.");
+  if (w.repeat === "other") notes.push("Mini can repeat a reminder every few hours, every day or on days of the week, every month or every year, so this one is once.");
   const when = momentOf(w, r.now, notes, { guess: true, soonest: true });
   if (!when) return { kind: "reminder", title, at: Math.ceil((r.now + MINUTE) / (60 * MINUTE)) * 60 * MINUTE, needsTime: true, repeat: null, notes };
   return { kind: "reminder", title, ...when, repeat: null, notes };

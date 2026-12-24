@@ -3,7 +3,6 @@
 import { encodeMentions, noteLine, segments, NO_WORDS, type Names, type Person } from "@mini/sdk/conversations";
 import type { Address, ChatMessage, Message } from "@mini/types";
 import type { Decision } from "@mini/types/discussionIndex";
-import { SHARED_TITLE_MAX, parseSharedItem } from "@mini/types/sharedItem";
 import { answerIn, decidedLine, parseQuestion } from "./itemQuestionLogic";
 
 export { HANDOVER_SUBJECT, NO_WORDS, handoverBody, viaWords } from "@mini/sdk/conversations";
