@@ -114,6 +114,7 @@ pub mod stain_stats; // Trust: Labs "Stain" health check, counts and vouch speed
 pub mod leash; // Trust: earned leash, proposals on top of the ledger (TRUST-SPEC.md 6.12)
 pub mod trust_model; // Trust: kind, risk and how long a yes lasts
 pub mod sysread; // AK7b: `system.read`
+pub mod together; // one yes for a list of changes in several apps (CONTRACT § 4.3)
 pub mod ask_every; // `asks: "every-time"`: an action the person allows run by run (CONTRACT § 4.2)
 pub mod desktop_gate; // Labs "Hands on the desk": `host.desktop`, what is decided before the provider is called
 pub mod updates;
@@ -415,6 +416,7 @@ impl HostBuilder {
             reviews: Mutex::new(HashMap::new()),
             ended_tasks: Mutex::new(Default::default()),
             moving: Default::default(),
+            together: Default::default(),
             app_sessions: Mutex::new(Default::default()),
             net_asks: Default::default(),
             task_owners: Mutex::new(Default::default()),
