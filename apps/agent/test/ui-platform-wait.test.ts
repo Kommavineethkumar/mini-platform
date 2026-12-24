@@ -57,6 +57,19 @@ describe("UI platform waitRequest: a missing or inaccessible request is not an e
     expect(f.urls[0]).toBe("http://host/api/v1/requests/req%201/wait?timeoutMs=25000");
   });
 
+  it("asks and runs with the token the view holds now, not the one its chat was opened with", async () => {
+    const direct = vi.fn();
+    globalThis.fetch = direct as never;
+    const hostFetch = vi.fn(async (path: string, _init?: RequestInit) => new Response(JSON.stringify(path.includes("/wait") ? { request: { status: "allowed" } } : { status: "ok", output: 1 })));
+    const mini = { context: { workspace: "local:ws_1" }, cap: async () => ({}), hostFetch } as unknown as Mini;
+    const platform = createUiPlatform({ mini, token: "tok_of_yesterday", hostUrl: "http://host/", onEvent: () => {}, onBudget: async () => "stop" });
+    expect((await platform.waitRequest("req_1")).status).toBe("allowed");
+    expect(await platform.invoke("x.y.v1", {}, { id: "t" } as never, undefined, { project: "prj_1" } as never)).toMatchObject({ status: "ok" });
+    expect(hostFetch.mock.calls.map(([path]) => path)).toEqual(["/api/v1/requests/req_1/wait?timeoutMs=25000", "/api/v1/actions/invoke"]);
+    expect(JSON.stringify(hostFetch.mock.calls)).not.toContain("tok_of_yesterday");
+    expect(direct).not.toHaveBeenCalled();
+  });
+
   it("backs off before answering a 404, so a caller polling in a loop does not spin", async () => {
     globalThis.fetch = scriptedFetch([{ status: 404 }]).fn as never;
     let settled = false;

@@ -22,7 +22,7 @@ export interface Kept { name: string; fields: string }
 /** The lists the app keeps, from the tables it declares. The field that names a record comes first. */
 export function keptThings(app: Pick<AppDraft, "html">): Kept[] {
   return (surfacesOf(app.html).tables ?? []).map((t: TableSpec) => {
-    const names = [t.title, ...t.fields.map((f) => f.name).filter((n) => n !== t.title)].map(fieldWords);
+    const names = [...t.fields].sort((a, b) => Number(b.name === t.title) - Number(a.name === t.title)).map((f) => f.label?.replace(/,/g, "") ?? fieldWords(f.name));
     return { name: capital(t.many), fields: capital(names.join(", ")) };
   });
 }

@@ -22,6 +22,8 @@ export interface Mate {
   here?: true;
   /** They can be asked now to look at `MatesDigest.item`. */
   ask?: true;
+  /** The shared item they show they have open, which the computer can open too. */
+  at?: { id: string; title: string };
 }
 /** The shared item in front on the computer. */
 export interface MatesItem {
@@ -48,7 +50,7 @@ export interface MatesDigest {
   /** What those asked have answered: "Ben is coming." */
   heard?: string;
 }
-export type MatesPress = { press: "look" } | { press: "write"; to: string; text: string } | { press: "ask"; to: string; item: string };
+export type MatesPress = { press: "look" } | { press: "write"; to: string; text: string } | { press: "ask" | "go"; to: string; item: string };
 export type MatesWire = { mates: 1; place: string; /** This press's own id, so a retried or doubled command acts once. */ cmd: string } & MatesPress;
 
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -62,7 +64,7 @@ export function parseMatesWire(raw: unknown): MatesWire | null {
   if (!isObj(raw) || raw.mates !== 1 || !id(raw.place) || !id(raw.cmd)) return null;
   const base = { mates: 1 as const, place: raw.place, cmd: raw.cmd };
   if (raw.press === "look") return { ...base, press: "look" };
-  if (raw.press === "ask") return id(raw.to) && id(raw.item) ? { ...base, press: "ask", to: raw.to, item: raw.item } : null;
+  if (raw.press === "ask" || raw.press === "go") return id(raw.to) && id(raw.item) ? { ...base, press: raw.press, to: raw.to, item: raw.item } : null;
   const text = written(raw.text, MATES_TEXT_MAX);
   return raw.press === "write" && id(raw.to) && text ? { ...base, press: "write", to: raw.to, text } : null;
 }
@@ -73,8 +75,8 @@ export const matesItem = (d: MatesDigest) => ({ appId: MATES_STATUS, appName: "Y
 export function parseMatesDigest(raw: unknown): MatesDigest | null {
   if (!isObj(raw) || raw.v !== 1 || !id(raw.place)) return null;
   const people = (Array.isArray(raw.people) ? raw.people : []).slice(0, MATES_MAX).flatMap((p): Mate[] => {
-    const name = isObj(p) ? plain(p.name, 80) : "";
-    return name && isObj(p) && id(p.id) ? [{ id: p.id, name, line: plain(p.line, 120), ...(p.here === true ? { here: true as const } : {}), ...(p.ask === true ? { ask: true as const } : {}) }] : [];
+    const name = isObj(p) ? plain(p.name, 80) : "", at = isObj(p) && isObj(p.at) ? p.at : null, open = plain(at?.title, 160);
+    return name && isObj(p) && id(p.id) ? [{ id: p.id, name, line: plain(p.line, 120), ...(p.here === true ? { here: true as const } : {}), ...(p.ask === true ? { ask: true as const } : {}), ...(at && id(at.id) && open ? { at: { id: at.id, title: open } } : {}) }] : [];
   });
   const l = raw.last, last = isObj(l) && id(l.cmd) ? { cmd: l.cmd, ok: l.ok === true, say: plain(l.say, 200) } : null;
   const it = raw.item, title = isObj(it) ? plain(it.title, 160) : "", heard = plain(raw.heard, 200);
