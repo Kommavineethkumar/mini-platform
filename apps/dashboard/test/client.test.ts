@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NO_AGENT_ID, activityBy, activityTitle, asDashError, explain, hasApp, parseActions, parseActivity, parseAgentId, parseDecl, parseRequests, parseWidgets, widgetsFromApps } from "../src/client";
+import { NO_AGENT_ID, activityTitle, asDashError, explain, hasApp, parseActions, parseActivity, parseAgentId, parseDecl, parseRequests, parseWidgets, widgetsFromApps } from "../src/client";
 
 describe("widget declarations", () => {
   it("reads GET /api/v1/widgets", () => {
@@ -67,8 +67,7 @@ describe("other host data", () => {
     const row = (id: string, sideEffect: string, result = "ok", kind = "app") => ({ id, at: 1, kind: "action.invoke", summary: "dev.mini.notes: Tasks", result, actor: { kind, appId: "dev.mini.notes" }, appId: "dev.mini.teamboard", detail: { sideEffect } });
     const rows = parseActivity([row("read", "none"), row("wrote", "write"), row("broke", "none", "error"), row("mine", "none", "ok", "agent")]);
     expect(rows.map((r) => r.id)).toEqual(["wrote", "broke", "mine"]);
-    expect(rows.map((r) => activityBy(r))).toEqual(["Notes", "Notes · failed", "Agent"]);
-    expect(activityBy(rows[0]!, (id) => (id === "dev.mini.notes" ? "My notes" : undefined))).toBe("My notes");
+    expect(rows.map((r) => [r.actorKind, r.byApp])).toEqual([["app", "dev.mini.notes"], ["app", "dev.mini.notes"], ["agent", "dev.mini.notes"]]);
   });
   it("activity rows read well", () => {
     const [a] = parseActivity({ events: [{ id: "e1", at: 9, kind: "action", summary: "dev.mini.notes: Create a note", result: "ok", actor: { kind: "agent" }, appId: "dev.mini.notes" }] });
@@ -77,11 +76,11 @@ describe("other host data", () => {
     expect(activityTitle({ summary: "Dashboard sent create.task to Board (Add to the team board)" })).toBe("Dashboard sent a task to Board");
     expect(activityTitle({ summary: "Ama sent 3 links to Board" })).toBe("Ama sent 3 links to Board");
   });
-  it("activity says each thing once: who did it, what, and that it failed", () => {
+  it("activity says each thing once, without who did it, and drops what a worker logged", () => {
     const row = (summary: string, kind = "action", result = "ok", actor = "user") => ({ id: summary, at: 1, kind, summary, result, actor: { kind: actor } });
     const rows = parseActivity([row("You: Create a note"), row("Notes worker logged 1 line", "worker.log"), row("You: Add an event to my schedule failed", "action", "error"), row("Sync notes", "action", "error"), row("You: Send mail", "action", "denied"), row("Installed Notes 1.17.0 (user)", "app.install"), row("You: a quote", "action", "ok", "agent")]);
-    expect(rows.map((r) => [activityTitle(r), activityBy(r)])).toEqual([
-      ["Create a note", "You"], ["Add an event to my schedule failed", "You"], ["Sync notes", "You · failed"], ["Send mail", "You · denied"], ["Installed Notes 1.17.0", "You"], ["You: a quote", "Agent"],
+    expect(rows.map((r) => activityTitle(r))).toEqual([
+      "Create a note", "Add an event to my schedule failed", "Sync notes", "Send mail", "Installed Notes 1.17.0", "You: a quote",
     ]);
   });
 });

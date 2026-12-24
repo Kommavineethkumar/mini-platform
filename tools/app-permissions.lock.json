@@ -208,7 +208,7 @@
     }
   },
   "dev.mini.dashboard": {
-    "version": "1.22.0",
+    "version": "1.23.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -518,7 +518,7 @@
     }
   },
   "dev.mini.remote": {
-    "version": "1.14.0",
+    "version": "1.15.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -582,7 +582,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.24.0",
+    "version": "1.25.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},

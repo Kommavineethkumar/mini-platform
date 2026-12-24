@@ -3,10 +3,9 @@ import { agentTried } from "../core/setup";
 import { runsNeedingYou } from "../core/needs";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Chip, EmptyPanel, Icon, LinkButton, Pill, Stat, ago } from "@mini/kit";
-import type { RequestsResult, ActivityRow, AppSummary } from "../client";
-import { activityBy, activityTitle } from "../client";
-import { appNameOf } from "../core/shownActivity";
+import { AppIcon, Button, Chip, EmptyPanel, HiddenBody, Icon, LinkButton, Pill, Stat, ago } from "@mini/kit";
+import type { RequestsResult, AppSummary } from "../client";
+import type { Recent } from "../core/recent";
 import type { QuickLink } from "../core/builtins";
 import { clock } from "../core/format";
 import type { Instance } from "../core/types";
@@ -14,7 +13,7 @@ import type { Store, WState } from "../store";
 import { modal, useStore } from "./ctx";
 import { TeamLinksView } from "./TeamLinks";
 import { buildBriefing, type AppSource, type BriefingInput, type SectionState } from "../core/briefing";
-import { audience, redact } from "./Redacted";
+import { audience, redact, showsAll } from "./Redacted";
 import { Capture, Composer, Lately } from "./Capture";
 import { Countdown } from "./Countdown";
 import { NextLine } from "./NextLine";
@@ -141,6 +140,15 @@ export function waitingCount(id: string, data: unknown): number | undefined {
   return (d.ok && Array.isArray(d.requests) ? d.requests.length : 0) + runsNeedingYou(d.runs).length;
 }
 
+export const canRest = (i: Instance): boolean => i.ref.t === "builtin" && (i.ref.id === "activity" || i.ref.id === "needs-you");
+/** Whether a built-in has read everything it shows and there is nothing in it but the line that says so. */
+export function atRest(inst: Instance, state: WState): boolean {
+  if (!canRest(inst) || state.status !== "ok" || !state.data) return false;
+  if ((inst.ref as { id: string }).id === "activity") return (state.data as Recent).rows?.length === 0;
+  const d = state.data as RequestsResult & InboxData;
+  return d.ok && !d.requests.length && !validRuns(d).length;
+}
+
 function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; preview?: boolean }) {
   const store = useStore();
   const data = state.data as (RequestsResult & InboxData) | undefined;
@@ -224,23 +232,24 @@ export function useScrollCue<T extends HTMLElement>(deps: unknown[]) {
   return ref;
 }
 
-const ACTOR_ICON: Record<string, string> = { agent: "agent", user: "user", external: "link", app: "box", system: "gear" };
-
+/** What the person did and what came of it (core/recent.ts): the thing by its name, what was done to it, and a press that opens it. */
 function Activity({ state }: { state: WState }) {
   const store = useStore();
-  const rows = (state.data as ActivityRow[] | undefined) ?? [];
+  void audience.value; // subscribe: the check below reads the current audience
+  const rows = (state.data as Recent | undefined)?.rows ?? [];
   const scroller = useScrollCue<HTMLDivElement>([rows.length]);
   if (!state.data) return null;
-  if (!rows.length) return <EmptyPanel size="compact" fill icon="history" title="Nothing has happened yet." body="Activity appears here as you and your agents use Mini." />;
+  if (!showsAll("private")) return <HiddenBody text="Hidden while someone else may be looking" />;
+  if (!rows.length) return <EmptyPanel size="compact" fill icon="history" title="Nothing here yet" body="What you add, write or send shows here by its name, and so does what the Agent does for you." />;
   return (
     <div class="wv">
       <div class="wv-main dash-scroll" ref={scroller}>
       <ul class="list" role="list">
         {rows.map((r) => (
           <li class="li" key={r.id}>
-            <button type="button" class="li-main" onClick={() => store.open({ app: "core", view: "activity", params: { id: r.id } })} title="Open this in Activity">
-              <span class="li-ic" style={{ color: r.result === "denied" || r.result === "error" ? "var(--danger)" : undefined }}><Icon name={ACTOR_ICON[r.actorKind] ?? "box"} size={14} /></span>
-              <span class="li-tx"><span class="li-t">{activityTitle(r)}</span><span class="li-s">{activityBy(r, (id) => appNameOf(id, store.decls.value))}</span></span>
+            <button type="button" class="li-main" onClick={() => store.open(r.open)}>
+              <span class="li-ic ra-ic" data-bad={r.bad ? "" : undefined}>{r.app ? <AppIcon src={store.host.appIconUrl(r.app)} size={18} fallback="box" /> : <Icon name={(r.bad ? "warn" : r.icon ?? "history") as never} size={16} />}</span>
+              <span class="li-tx"><span class="li-t" dir="auto">{r.title}</span><span class="li-s">{r.what}</span></span>
               <span class="li-time num">{ago(r.at)}</span>
             </button>
           </li>
