@@ -46,7 +46,7 @@
     }
   },
   "dev.mini.articles": {
-    "version": "0.4.0",
+    "version": "0.5.0",
     "permissions": {
       "condense": {},
       "net.fetch": {
@@ -90,7 +90,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.58.0",
+    "version": "1.60.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -536,7 +536,7 @@
     }
   },
   "dev.mini.recipes": {
-    "version": "1.25.0",
+    "version": "1.26.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -698,7 +698,7 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.17.1",
+    "version": "0.18.0",
     "permissions": {
       "actions.invoke": {
         "actions": [

@@ -5,9 +5,10 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
+import { addBring, updateBring } from "../src/bring";
 import { suggestDates } from "../src/dates";
 import { TeamTrips } from "../src/teamRooms";
-import worker from "../src/worker";
+import worker, { type TripOut } from "../src/worker";
 import { later, type Person, Team } from "./teamHarness";
 
 const shell = vi.hoisted(() => ({
@@ -155,6 +156,34 @@ describe("a teammate", () => {
     await press("More");
     expect(names("[role=menuitem]")).toContain("I’m not going");
     expect(names("[role=menuitem]").join()).not.toMatch(/Stop sharing|Delete/);
+  });
+  it("can leave what they do for the trip to the others when they do not go after all", async () => {
+    await run(asha.host, "todo.add", { trip: lisbon, text: "Change money" });
+    await ashaShares();
+    const host = await open(team.person("u2", "Ben"));
+    await act(async () => { shell.opener?.(lisbon); });
+    await press("I’m going");
+    const { trips } = asha, room = () => JSON.stringify([...team.room(`trip.${lisbon}`).values()]);
+    const { booking } = await trips.run(async (ctx) => worker["trips.booking.add.v1"]({ trip: lisbon, type: "car", title: "Small car", from: "2030-09-12", bookedBy: "" }, ctx));
+    await trips.run(async (ctx) => worker["trips.booking.update.v1"]({ trip: lisbon, item: booking.id, willBook: "Ben", instead: true }, ctx));
+    const { name } = await trips.run((ctx) => addBring(ctx, lisbon, "2 tents"));
+    const tents = (await run(host, "get", { trip: lisbon }) as unknown as TripOut).bring?.find((b) => b.name === name)?.id ?? "";
+    await trips.run((ctx) => updateBring(ctx, lisbon, tents, { who: "u2" }));
+    await press("Bookings"); await says("You will book it");
+    await press("Packing"); await until("tents of theirs", () => /Tents.*You/.test(text()));
+    await press("More"); await press("I’m not going");
+    await says("Not going to “Lisbon”?");
+    expect([...document.querySelectorAll(".tr-theirs li")].map((li) => li.textContent)).toEqual(["Bring Tents × 2", "Book Small car"]);
+    await says("They see that nobody does them yet.");
+    await press("Cancel");
+    await says("Asha are going");
+    await press("More"); await press("I’m not going"); await press("I’m not going");
+    await says("Left to the others: 2 things");
+    await until("the button I’m going", () => button("I’m going"));
+    expect(shell.did.at(-1)).toBe("changed who does what");
+    expect(room()).not.toMatch(/"brought":\["u2"|"open","u2"/);
+    await press("Undo");
+    await until("Ben in the room", async () => (await run(host, "get", { trip: lisbon }) as unknown as TripOut).bring?.[0]?.who === "u2");
   });
   it("says which ideas they want, and no idea moves away while they do", async () => {
     await ashaShares();
