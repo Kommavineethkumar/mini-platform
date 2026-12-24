@@ -2761,7 +2761,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (hasSharingLimit(run.prompt)) return err("The person limited who may get this. Ask them before another project is asked.");
     const inp = parseProjectAsk(tu.input);
     if (!inp) return err("project and question are both needed.");
-    const pair = (allow?: true) => lookNames.pair?.({ chat: conv!.id, project: inp.project, ...(runContext?.workspace ? { workspace: runContext.workspace } : {}), ...(allow ? { allow } : {}) }, signal).catch(() => null);
+    const pair = (allow?: true) => lookNames.pair?.({ chat: conv?.id ?? "", project: inp.project, ...(runContext?.workspace ? { workspace: runContext.workspace } : {}), ...(allow ? { allow } : {}) }, signal).catch(() => null);
     const silent = "Mini's window did not answer. Go on without the other project.";
     let a = await pair();
     if (!a) return err(silent);
