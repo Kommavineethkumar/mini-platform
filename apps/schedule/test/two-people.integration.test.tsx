@@ -467,7 +467,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Ben writes what came of it and who does
 
     // She makes the first a task: a real one on the project's board, his to do, and he sees that it is there.
     await press("Make it a task");
-    await until("the task's place in her page", () => find("On the Board"));
+    await until("the task's place in her page", () => [...talk().querySelectorAll("button")].some((b) => b.textContent?.startsWith("On the Board: ")));
     const board = await t.admin("GET", `/projects/${t.project}/board`) as { tasks: { id: string; title: string; notes?: string }[] };
     const task = need(board.tasks.find((x) => x.title === "Send the notes"), "the task");
     expect(board.tasks).toHaveLength(1);
