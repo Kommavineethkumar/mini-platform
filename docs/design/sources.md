@@ -7,7 +7,7 @@ at its passage has to be searched for by hand, so the apps share one shape for t
 |---|---|---|
 | `page` | `url`, `title?`, `quote?` | the Browser at the page; at the passage when `quote` is given (`{ url, quote }`) |
 | `document` | `path` (in the workspace), `page?`, `title?`, `quote?` | the Reader at the page, with the words lit (`{ path, page, quote }`) |
-| `file` | `path` (in the workspace), `line?`, `title?` | Files, at the file: a picture, a table, plain text; the Editor, at the line, when there is one. An app older than this kind reads it as no source |
+| `file` | `path` (in the workspace), `line?`, `to?` (at most 2,000 lines on), `title?` | Files, at the file: a picture, a table, plain text; the Editor, at the line or lines, lit for a moment, when there are any. An app older than this kind reads it as no source |
 | `note` | `id`, `title?` | the note |
 | `chat` | `id`, `title?` | the chat |
 | `task` | `id`, `title?` | the task on its board |
@@ -28,8 +28,8 @@ they never move the person out of a project. A sender may leave `place` out; who
 * **A view's own params are a way back too.** An intent may carry `back` (`{ view, params }`, `parseIntentBack`): `sourceOfView(app, params)`
   turns it into a source, with the app the host named as the sender. A view that shows no one thing gives none.
 * **A private tab has no source.** The Browser refuses before it reads the tab (cross-app-flow.md).
-* **A file's or a PDF's path is about this computer.** It never goes onto a board, a session or a page other people can see. A page's
-  address may.
+* **A file's path is about this computer**, a PDF's, a picture's and a file of code's alike. It never goes onto a board, a session or a page
+  other people can see. A page's address may.
 * **A quote is a hint, not a promise.** The page may have changed. The app that opens it looks for the words, and when they
   are not there it says so and shows the page anyway.
 
@@ -45,6 +45,8 @@ A note keeps a source as readable Markdown and nothing else, so its text is all 
   and "Kept about this" for that page finds the note too;
 * `> — Source: march.pdf · Bills/march.pdf, page 2 · via Files`, for any file of the workspace: a PDF opens in the Reader, another file
   in Files. The agent writes these when it sums up a folder ([folder-facts.md](folder-facts.md));
+* `> — Source: priceOf · src/prices.ts, lines 12–18 · via Editor`, for lines of a file; one line is `, line 12`. The path has a folder
+  or an ending, or the line says `via Editor`, so "The Waste Land, lines 12–18" stays what it is;
 * `> [Title · site](https://…)` as the last line of a quote, after an empty quoted line (a quote taken from the pane beside it);
 * `> — Source: Title, by Author · page 12, location 170-172 · via Kindle`, for a book (`sources/books.ts`). Nothing here opens it, so
   it has no chip and is no `SourceRef`. Its quotes still show in Your sources under the book, opening the note, and the book is in "Sources
@@ -213,6 +215,39 @@ pure, and `parseCiteDetails` is its boundary.
   (`reader.cite.details.v1`) while it is open and makes do with the source line when there is no answer. An update writes only
   lines Notes wrote (known by a mark kept on this device, or because Notes would write the same line now). A line the person
   corrected stays and stands for its source, and so does anything else in the section. BibTeX is copied, not written in a note.
+### Code
+
+Lines saved from the Editor (Labs there, `labsCodeNotes`: `apps/editor/src/codenotes/`) are one quote, a block of code and its source
+line, and nothing else (`apps/notes/src/code/block.ts`):
+
+```
+> ```ts
+> export function priceOf(stall: Stall): number {
+> }
+> ```
+>
+> — Source: priceOf · src/prices.ts, lines 12–13 · via Editor
+```
+
+* The fence is longer than any run of backquotes in the code. Whole lines are kept with their indent, without the space at their
+  ends. Nothing in the code counts as a tag, a link or a to-do of the note. One written by hand in this form is the same thing; with
+  anything else in the quote it is an ordinary quote.
+* **In the preview it is a card**, beside its file. When the preview shows, and each time the person comes back, Notes asks the Editor
+  about at most 20 pieces in one go (`editor.code.look.v1`), and keeps no answer. While the note stands beside a pane that has the
+  keyboard it asks again every 4 seconds, slowing to 30 while nothing changes, so "Up to date" does not outlive the code. The card says "Up to date" (with the
+  lines as they are now, when the code moved), "Changed since you kept it", "No longer in the file" or "The file is gone". It says
+  nothing until there is an answer, without one, and in a team's note of a file that is not on this computer.
+* **"Changed since you kept it"** unfolds the changes in the code's place. "Take the new version" writes the block and its line numbers,
+  every other word of the note stays, and one Undo takes it back. A version of more than 400 lines is not taken: the answer holds only
+  its start.
+* **The Editor finds the lines** (`apps/editor/src/codenotes/find.ts`) where they were, then as they are elsewhere in the file, then as
+  the stretch that still holds the most of them near the old place or in the part of the same name. With too little left it says they
+  are gone. It answers the person and Mini's own apps, never an agent run or a guest, and a file that may hold passwords is as if it
+  were not there. It looks at the file as it is saved: edits not saved yet are not seen.
+
+* **"Why is this line here?"** in the Editor (Labs there, `labsLineStory`) names the notes that keep the line. `notes.about.v1` asked with
+  `code: true` says which lines of the file each note names (`apps/notes/src/about/codeLines.ts`): the code it keeps, and places written
+  as `src/prices.ts:12` or `src/prices.ts, line 12`. The Editor then finds the code where it is now, as above.
 
 ## When a note leaves Notes
 
@@ -246,6 +281,10 @@ copied (with formatting, as Markdown), one small window first asks how its **Sou
   is written there; every other kind is taken off each edit before it is written and kept on this device, by board and shape
   (`mini.canvas.sources.v1`, the newest 500). Reading follows the same rule, so a path another build wrote on a shared board is never
   offered. A shape whose source does not read stands without one.
+* **Code on a canvas** (`apps/canvas/src/codemap/`, Labs in the Editor): a card of a file or of some lines is a rectangle with the optional
+  field `code` (`{ as, main?, now? }`) and an ordinary `source` of kind `code`, held by the rule above. Its words are the shape's text, so
+  a build that does not know the field shows them plainly. A card of lines says "Changed since", "No longer in the file" or "The file is
+  gone" as the Editor answers `editor.code.look.v1`; the answer is never written on the board.
 * **Creative** (`apps/creative/src/cardSource.ts`): the optional field `source` on a card, `{ app, title?, ref?, back? }`: the sending
   app, a `SourceRef` when the place is one, else the view params that open it there (`parseIntentBack`). In a session other people can
   open only two are written on the card: a `page`, and a task of the team's Board, exactly
