@@ -5,8 +5,9 @@
 //!   offers a way to hide it: the person who wants it gone turns the setting off, which also lets Mini quit with its last window.
 //! * A click on the icon opens the popover under it (macOS and Windows: left click; the right click shows the menu). Linux: the
 //!   host's "activate", usually the left click, opens the main window, and the menu has the host's own gesture.
-//! * It says two things at a glance, both still pictures of the one mark (`crate::icon::tray_rgba_showing`): what Mini is doing
-//!   (its face: at work, paused) and that something needs the person (a dot in the corner).
+//! * It says two things at a glance, both pictures of the one mark (`crate::icon::tray_rgba_showing`): what Mini is doing (its
+//!   face: at work, paused) and that something needs the person (a dot in the corner). With the lab `labs.unfold` on it moves from
+//!   one to the other (`crate::tray_motion`), and rests between.
 //! * The menu is [`crate::background::menu_model`] drawn as native items; the tooltip is the constant `Mini`.
 //! * Linux uses the pure-Rust `ksni` backend of `tray-icon` (a D-Bus StatusNotifierItem), so there is no libappindicator to load. It
 //!   needs a tray host on the session bus (KDE, XFCE, Cinnamon, MATE, Budgie, and GNOME with the AppIndicator extension):
@@ -15,9 +16,11 @@
 use crate::app::UserEvent;
 use crate::background::{menu_model, MenuEntry, TrayCommand, TOOLTIP};
 use crate::glance::TrayLook;
+use crate::tray_motion::{Moves, TrayMotion};
 use mini_host::background::Snapshot;
 use mini_host::os::Os;
 use std::sync::Mutex;
+use std::time::Instant;
 use tao::event_loop::EventLoopProxy;
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
@@ -26,7 +29,12 @@ use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, 
 pub struct Tray {
     icon: TrayIcon,
     shown: Vec<MenuEntry>,
-    look: TrayLook,
+    motion: TrayMotion,
+    moves: Moves,
+    /// When the next picture is due; `None` while the icon rests.
+    due: Option<Instant>,
+    /// The picture on the icon now.
+    drawn: Vec<u8>,
 }
 
 impl Tray {
@@ -34,7 +42,7 @@ impl Tray {
     pub fn new(proxy: &EventLoopProxy<UserEvent>, snap: &Snapshot) -> Result<Tray, String> {
         install_handlers(proxy);
         let (rgba, side, template) = crate::icon::tray_rgba();
-        let icon = Icon::from_rgba(rgba, side, side).map_err(|e| format!("The tray icon image is invalid: {e}"))?;
+        let icon = Icon::from_rgba(rgba.clone(), side, side).map_err(|e| format!("The tray icon image is invalid: {e}"))?;
         let entries = menu_model(snap);
         let menu = build_menu(&entries);
         let b = TrayIconBuilder::new().with_id("mini").with_tooltip(TOOLTIP);
@@ -51,7 +59,7 @@ impl Tray {
             .with_menu_on_right_click(true)
             .build()
             .map_err(|e| format!("Mini could not put its icon in the {}: {e}", area_name()))?;
-        Ok(Tray { icon: built, shown: entries, look: TrayLook::default() })
+        Ok(Tray { icon: built, shown: entries, motion: TrayMotion::at(TrayLook::default(), Instant::now()), moves: Moves::Still, due: None, drawn: rgba })
     }
 
     /// Where the icon is on screen (physical), when the system says: Linux trays never do.
@@ -69,16 +77,63 @@ impl Tray {
         }
     }
 
-    /// Draw what the icon has to say: Mini's face and the mark that requests are waiting (crate::glance). The tooltip stays the constant.
+    /// What the icon has to say: Mini's face and the mark that requests are waiting (crate::glance). The tooltip stays the constant.
     pub fn set_look(&mut self, look: TrayLook) {
-        if look == self.look {
+        if look != self.motion.look() {
+            self.motion.say(look, self.moves, Instant::now());
+            self.draw();
+        }
+    }
+
+    pub fn look(&self) -> TrayLook {
+        self.motion.look()
+    }
+
+    /// How much the icon may move from now on.
+    pub fn set_moves(&mut self, moves: Moves) {
+        if moves != self.moves {
+            self.moves = moves;
+            self.draw();
+        }
+    }
+
+    /// The person pressed the icon.
+    pub fn press(&mut self) {
+        if self.moves != Moves::Still {
+            self.motion.press(Instant::now());
+            self.draw();
+        }
+    }
+
+    /// The event loop woke up: put the next picture on the icon when it is due. Says when to come back; `None`: the icon rests.
+    pub fn tick(&mut self, now: Instant) -> Option<Instant> {
+        if self.due.is_some_and(|t| t <= now) {
+            self.draw();
+        }
+        self.due
+    }
+
+    /// Whether a picture is due at `now`.
+    pub fn is_due(&self, now: Instant) -> bool {
+        self.due.is_some_and(|t| t <= now)
+    }
+
+    /// Draw the icon as it is now.
+    fn draw(&mut self) {
+        let now = Instant::now();
+        self.due = self.motion.next(self.moves, now);
+        let look = self.motion.look();
+        let (rgba, side, _) = match self.motion.frame(self.moves, now) {
+            Some(pose) => crate::icon::tray_rgba_posed(look, &pose),
+            None => crate::icon::tray_rgba_showing(look),
+        };
+        if rgba == self.drawn {
             return;
         }
-        let (rgba, side, _) = crate::icon::tray_rgba_showing(look);
-        match Icon::from_rgba(rgba, side, side) {
+        match Icon::from_rgba(rgba.clone(), side, side) {
             // The icon keeps the template flag it was built with.
             Ok(icon) => match self.icon.set_icon(Some(icon)) {
-                Ok(()) => self.look = look,
+                Ok(()) => self.drawn = rgba,
                 Err(e) => tracing::warn!("could not redraw the {} icon: {e}", area_name()),
             },
             Err(e) => tracing::warn!("the redrawn tray icon image is invalid: {e}"),
@@ -89,6 +144,15 @@ impl Tray {
     #[allow(dead_code)]
     pub fn entries(&self) -> &[MenuEntry] {
         &self.shown
+    }
+}
+
+/// How much the icon may move now: as much as this system's tray is good for, while the lab is on and nobody asks for less.
+pub fn moves(pref: crate::unfold_dock::Pref) -> Moves {
+    if crate::platform::may_move(pref) {
+        Moves::of_system(Os::current(), std::env::var("MINI_TRAY_MOTION").ok().as_deref())
+    } else {
+        Moves::Still
     }
 }
 

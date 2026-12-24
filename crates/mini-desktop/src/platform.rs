@@ -64,6 +64,16 @@ pub(crate) trait Backend: Sized {
     fn full_screen(window: &Window) -> bool {
         window.fullscreen().is_some()
     }
+    /// How much of `window` can be seen, 0 to 1. Windows has no way for a window with a web page in it, and shows it.
+    fn set_alpha(_window: &Window, _alpha: f64) {}
+    /// The system asks apps to keep movement down.
+    fn reduces_motion() -> bool {
+        false
+    }
+    /// The computer saves its battery.
+    fn saves_power() -> bool {
+        false
+    }
     /// The size of the window's content in logical pixels: what the shell fills, and what `with_inner_size` takes.
     fn content_size(window: &Window) -> tao::dpi::LogicalSize<f64> {
         window.inner_size().to_logical(window.scale_factor())
@@ -225,6 +235,11 @@ pub(crate) fn reveal_main(
     window.set_visible(true);
     since(cause.milestone());
     Current::after_reveal(window, reveal);
+}
+
+/// Whether what the lab `labs.unfold` moves outside Mini's main window (the menu bar icon and its window) may move now.
+pub(crate) fn may_move(pref: crate::unfold_dock::Pref) -> bool {
+    pref.flies(Current::reduces_motion()) && !Current::saves_power()
 }
 
 pub(crate) fn on_screen(window: &Window) -> bool {

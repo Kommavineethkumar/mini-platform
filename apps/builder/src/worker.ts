@@ -3,15 +3,18 @@
 //     MAX_ROWS drafts, and never writes.
 //   * `builder.draft.create.v1`: a new draft from a sentence, or from a name and blocks (core/draftCreate.ts), kept under those
 //     same keys so Builder opens on it. It writes a draft and nothing else: it does not install, export or publish.
+//   * `builder.drawing.look.v1`: a picture of a drawing the Agent made, and what is wrong with it (core/draw/lookAction.ts). Keeps nothing.
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { draftFromRequest, type DraftCreateInput, type DraftCreateOutput } from "./core/draftCreate";
+import { lookAtDrawing, type DrawingLookInput, type DrawingLookOutput } from "./core/draw/lookAction";
 import { addDraft, type KvLike } from "./core/persist";
 import { uniqueId } from "./core/visual";
 import { MAX_ROWS, PROJECTS_KEY, draftsWidget, projectKey, projectRows, type BuilderWidget } from "./widgets";
 
 export type BuilderActions = {
   "builder.widget.drafts.v1": { input: Record<string, never> | undefined; output: BuilderWidget };
+  "builder.drawing.look.v1": { input: DrawingLookInput; output: DrawingLookOutput };
   "builder.draft.create.v1": { input: DraftCreateInput; output: DraftCreateOutput };
 };
 
@@ -34,6 +37,9 @@ export default defineWorker<BuilderActions>({
     const drafts: Record<string, unknown> = {};
     for (const r of shown) drafts[r.id] = values[projectKey(r.id)] ?? null;
     return draftsWidget(rows, drafts);
+  },
+  async "builder.drawing.look.v1"(input) {
+    return lookAtDrawing(input);
   },
   async "builder.draft.create.v1"(input, ctx) {
     const { draft, output } = draftFromRequest(input, uniqueId());

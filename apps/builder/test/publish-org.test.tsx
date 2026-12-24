@@ -79,7 +79,7 @@ async function until(check: () => boolean, what: string) {
 }
 const buttons = (scope: ParentNode = document) => [...scope.querySelectorAll<HTMLButtonElement>("button")];
 const publishButton = () => buttons(root.querySelector(".bd-work-head") ?? root).find((b) => b.textContent?.trim() === "Publish");
-const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"][aria-label="Publish"] button')];
+const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"][aria-label="Publish"] button')].filter((b) => b.textContent !== "Change");
 const rowNamed = (label: string) => rows().find((b) => b.textContent?.startsWith(label));
 const page$ = () => document.body.textContent ?? "";
 

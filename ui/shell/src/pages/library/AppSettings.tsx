@@ -24,6 +24,7 @@ import { refreshUpdates } from "../../state/updates";
 import { insideApp, kindLabel, type Screenshot } from "./logic";
 import { TurnOnBackground } from "./TurnOnBackground";
 import { HostAddOns } from "./AddOnLoad";
+import { canNameApp, nameAppInBuilder } from "../../state/builderHook";
 import { AppAgentTouch } from "./AppAgentTouch";
 import { agentsFor, type AppAgentYes } from "./appAgentYeses";
 import { FourCells } from "./InstallFlow";
@@ -339,6 +340,7 @@ export function AppSettings(props: {
           </div>
           {a.source === "dev" && <Pill kind="progress">Dev</Pill>}
           {!a.enabled && <Pill>Disabled</Pill>}
+          {canNameApp(a) && <Button onClick={() => { nameAppInBuilder(a.id); }}>Name and icon</Button>}
           <Button disabled={!defaultView || !a.enabled} onClick={() => defaultView && props.openApp(a.id, defaultView.id)}>Open</Button>
           {a.required ? <Locked text="Required by your organisation" /> : <Button kind="danger" disabled={!installKey || app.loading || uninstall.busy} onClick={() => {
             if (!installKey || uninstalling.current) return;

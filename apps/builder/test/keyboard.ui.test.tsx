@@ -33,21 +33,15 @@ const key = async (k: string, o: KeyboardEventInit = {}) => {
 };
 const at = () => document.activeElement as HTMLElement;
 
-it("Your apps: a renamed app keeps the keyboard, and a deleted one passes it to the app that took its place", async () => {
+it("Your apps: a deleted app passes the keyboard to the app that took its place", async () => {
   const Host = () => {
     const [apps, set] = useState<ProjectInfo[]>(["Alpha", "Beta", "Gamma"].map((name, i) => ({ id: name, name, updatedAt: 10 - i }) as ProjectInfo));
     return <StartScreen model={{ access: "ready", model: "Qwen" }} onSend={() => {}} onContinue={() => {}} apps={apps} onOpenApp={() => {}}
-      onRenameApp={(id, name) => set((x) => x.map((a) => (a.id === id ? { ...a, name } : a)))} onDeleteApp={(id) => set((x) => x.filter((a) => a.id !== id))} />;
+      onNameApp={(id) => set((x) => x.map((a) => (a.id === id ? { ...a, name: "Bravo" } : a)))} onDeleteApp={(id) => set((x) => x.filter((a) => a.id !== id))} />;
   };
   await act(async () => { render(<Host />, root); });
   await press(button("More for Beta"));
-  await press(button("Rename"));
-  const field = at() as HTMLInputElement;
-  expect(field.getAttribute("aria-label")).toBe("App name");
-  field.value = "Bravo";
-  await key("Enter");
-  expect(at().classList.contains("bd-app-open")).toBe(true);
-  expect(at().textContent).toContain("Bravo");
+  await press(button("Name and icon…"));
   await press(button("More for Bravo"));
   await press(button("Delete…"));
   await press(button("Delete app"));

@@ -216,7 +216,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   materials: "Give Mini's sidebar and bars a paper, slate or linen look.",
   pointertail: "What is running follows your pointer as a small tail.",
   tilt: "Pinned apps lean a little toward your pointer.",
-  unfold: "A short animation plays when Mini starts.",
+  unfold: "Mini opens with a short animation, and its icon moves while it works.",
   // Library and app updates
   grow: "The apps you use most look bigger in your Library.",
   street: "Browse the Library as a street of small shops.",

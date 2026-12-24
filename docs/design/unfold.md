@@ -1,6 +1,7 @@
 # Unfold
 
-Labs, off by default: core switch `labs.unfold` ("Unfold") in Settings › Labs. Turning it on plays the opening once at
+Labs, off by default: core switch `labs.unfold` ("Opening and icon animation") in Settings › Labs. The same switch lets the menu bar
+window come out of Mini's icon, and the icon move: [menubar-motion.md](menubar-motion.md). Turning it on plays the opening once at
 once, so you can see it without restarting; after that it plays each time Mini starts.
 
 Files: the player is one inline script in `ui/shell/index.html` (it runs before the bundle, so the window opens onto it),
@@ -117,7 +118,7 @@ The shell tells the desktop the switch, the motion setting and the theme's warm 
 - **Never in the way.** Any key, click, scroll or touch ends it in 0.2 s, and the shell underneath is already loading the
   whole time, so the opening never adds waiting: Mini is usable the moment it ends, or the moment you press anything.
   It plays once a launch (a reload of the shell does not replay it) and only in a main window, never in the palette,
-  menu bar, island, a runtime or a popped-out pane.
+  island, a runtime or a popped-out pane. The menu bar window has a small one of its own.
 - **Motion.** Motion "off" skips it. Reduced motion (the system setting, or Motion "reduced" in Settings) shows the flower
   still in the middle and lets it fade in 0.9 s: nothing travels, scales or flies. Forced colours skip it.
 - **The flower is the mark.** It is drawn from the mark's own numbers (`assets/brand/mini/icon.svg`, which tests check

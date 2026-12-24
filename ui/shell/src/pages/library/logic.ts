@@ -1,6 +1,6 @@
 import { blockedHostNotice } from "../../state/hostCompatibility";
 // Library logic that does not need the DOM (unit tested).
-import type { AppKind, CapabilityRequest, CatalogEntry, ContextsTree, Extends, InstalledApp, Manifest, SettingDef, Slot } from "@mini/types";
+import type { AppKind, CapabilityRequest, CatalogEntry, ContextsTree, Extends, Grant, InstalledApp, Manifest, SettingDef, Slot } from "@mini/types";
 import { HostError, type ExistingApp, type InstallReview, type ShellApp } from "../../api/client";
 import { orgIndex, orgName, scopeLabel } from "../common/scopes";
 import { badgeLabel } from "../../state/appList";
@@ -317,6 +317,28 @@ export function reviewLines(review: InstallReview, previous?: { capabilities: Ca
     const isNew = review.update ? added.has(c.id) : previous ? !had.has(c.id) : false;
     const change = isNew ? (review.update ? added.get(c.id) : "new") : undefined;
     return { ...c, perUse: c.perUse === true, isNew, ...(change ? { change } : {}), accepted: true };
+  });
+}
+
+/** What a permission is limited to, as text to compare: the order its parts are written in says nothing. */
+function limits(raw: unknown): string {
+  const flat = (v: unknown): unknown => Array.isArray(v) ? v.map(flat).map((x) => JSON.stringify(x)).sort()
+    : v && typeof v === "object" ? Object.entries(v).filter(([k]) => k !== "id" && k !== "reason").sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, flat(x)]) : v;
+  return JSON.stringify(flat(raw ?? {}));
+}
+
+/**
+ * The review of a local build of an app that is already here starts from what the person decided about the one they have: a
+ * permission they turned off, or let run out, stays off until they turn it on. Only what the app did not ask for before is new.
+ */
+export function keptLines(lines: ReviewLine[], had: { capabilities: CapabilityRequest[] }, grants: readonly (Pick<Grant, "capability" | "decision"> & { expiresAt?: number })[], now = Date.now()): ReviewLine[] {
+  return lines.map((l) => {
+    const before = had.capabilities.find((c) => c.id === l.id);
+    const grant = grants.find((g) => g.capability === l.id);
+    if (!before && !grant) return { ...l, isNew: !l.autoGranted, ...(l.autoGranted ? {} : { change: "new" as const }) };
+    const wider = Boolean(before) && limits(before) !== limits(l.constraints);
+    const { change: _was, ...line } = l;
+    return { ...line, isNew: wider, ...(wider ? { change: "wider" as const } : {}), accepted: l.autoGranted || (grant !== undefined && grant.decision !== "deny" && !(grant.expiresAt && grant.expiresAt <= now)) };
   });
 }
 
