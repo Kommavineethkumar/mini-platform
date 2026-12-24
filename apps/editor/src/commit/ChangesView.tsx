@@ -25,6 +25,7 @@ import type { CommitHost, CommitState, PutBack, Said } from "./job";
 import { branchWord, buttonWord, type Change, commitsWord, type FileDiff, filesWord, firstChange, forgetTicks, heldBy, KIND_WORD, lineAt, locked, MOST_FILES, noteOf, setTicks, tickable, ticked } from "./model";
 import { AgentMessage } from "./AgentMessage";
 import { onOffer } from "./messageBack";
+import { DescribeBranch } from "./DescribeBranch";
 import { StoppedBox } from "./StoppedBox";
 import { suggestMessage } from "./suggest";
 import { plainTrouble, type Trouble } from "./trouble";
@@ -343,6 +344,7 @@ export function ChangesView({ git, host, memory, unsaved, taken, places, onOpen,
                 <div role="status" class="gc-said">{kept && <div class="gc-send"><span>{undoLine(kept)}</span><Button size="sm" disabled={!!s.busy} onClick={() => void host.undo(kept.id)}>Undo</Button></div>}
                   {answer && <div class={`gc-answer${answer.tone === "note" ? " warn" : ""}`}><p>{answer.tone === "done" && <Icon name="check" size={12} />}<span>{answer.text}</span></p>{output || answer.stopped ? <StoppedBox id={`${id}-stop`} output={output ?? ""} stopped={answer.stopped} here={named} changes={s.changes} ticks={ticks} doing={doing} onGo={(k) => { if (named) places.take(named, "the check", k); }} onAdd={(c) => tick(c, true)} /> : answer.trouble && <Told trouble={answer.trouble} />}</div>}</div>
                 <Send host={host} s={s} />
+                <DescribeBranch s={s} quiet={chosen.length > 0} />
                 {(changes.length > 0 || doing === "merge") && <Maker host={host} s={s} chosen={chosen} unsaved={unsaved} box={box} go={go} broke={wrong} onDone={() => { paintTicks((t) => { const next = forgetTicks(t, chosen); memory.ticks = next; return next; }); list.current?.focus({ preventScroll: true }); }} />}
               </div>
             </div>

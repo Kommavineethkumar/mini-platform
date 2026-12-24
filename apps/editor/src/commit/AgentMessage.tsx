@@ -25,7 +25,16 @@ export function AgentMessage({ host, s, chosen, unsaved, text, onText, box }: { 
   const [asking, setAsking] = useState(false);
   useEffect(() => onOffer(host, () => { onText(host.message()); again(undefined); }), [host]);
   const offer = offerOf(host), n = offer?.n ?? 0;
-  useEffect(() => { if (n) box.current?.focus(); }, [n]);
+  /** With the keyboard, from its first line, and as high as it needs to be: what came in is there to read. */
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "";
+    if (!offer) return;
+    el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+    el.focus();
+    if (offer.is === "in") { el.setSelectionRange(0, 0); el.scrollTop = 0; }
+  }, [n, offer?.is]);
 
   const ask = async () => {
     setAsking(true);
@@ -43,14 +52,14 @@ export function AgentMessage({ host, s, chosen, unsaved, text, onText, box }: { 
     <div class="gc-agent ask">
       <p role="status">The Agent's message is here, and you have written one too. Replace yours with this?</p>
       <pre>{offer.other}</pre>
-      <div class="gc-agent-acts"><Button size="sm" onClick={() => { keepMine(host); box.current?.focus(); }}>Keep mine</Button><Button size="sm" onClick={() => { swap(host, offer); box.current?.focus(); }}>Replace</Button></div>
+      <div class="gc-agent-acts"><Button size="sm" onClick={() => { keepMine(host); box.current?.focus(); }}>Keep mine</Button><Button size="sm" onClick={() => { swap(host, offer); }}>Replace</Button></div>
     </div>
   );
   const put = offer?.is === "in" ? text.trim() !== "" : offer?.is === "back";
   return (
     <div class="gc-agent">
       {offer && put && <><span role="status">{offer.is === "in" ? "The Agent's message is in the box." : !text.trim() ? "The box is empty again." : "Your own message is back."}</span>
-        <LinkButton tone="muted" onClick={() => { swap(host, offer); box.current?.focus(); }}>{offer.is === "in" ? "Undo" : "Use the Agent's again"}</LinkButton></>}
+        <LinkButton tone="muted" onClick={() => { swap(host, offer); }}>{offer.is === "in" ? "Undo" : "Use the Agent's again"}</LinkButton></>}
       {!(offer && put) && chosen.length > 0 && <LinkButton tone="muted" icon="agent" disabled={asking || !!s.busy} title="Puts the ticked changes in the Agent's box, for you to read and send" onClick={() => void ask()}>Write it with the Agent</LinkButton>}
     </div>
   );

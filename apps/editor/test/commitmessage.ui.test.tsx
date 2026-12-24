@@ -151,3 +151,26 @@ it("says why not: another workspace, nothing left to commit, or the switch is of
   await answer(MESSAGE);
   await soon(() => expect(mocks.toast).toHaveBeenLastCalledWith("Turn on Review and commit in Settings > Labs to use a commit message here."));
 });
+
+it("with nothing left to commit, a branch's own commits can be described for a pull request; not on main", async () => {
+  const run = (...a: string[]) => h().run(...a);
+  mocks.git = { ...mocks.git,
+    branches: async () => ({ current: null, branches: run("for-each-ref", "--format=%(refname:short)", "refs/heads").trim().split("\n").map((name) => ({ name, remote: false })) }),
+    log: async (o: { since?: string }) => run("log", "--format=%H%x1f%P%x1f%s", ...(o.since ? [`${o.since}..HEAD`] : [])).trim().split("\n").filter(Boolean).map((l) => { const [sha = "", p = "", subject = ""] = l.split("\x1f"); return { sha, parents: p.split(" ").filter(Boolean), subject }; }),
+    commitInfo: async (o: { rev: string }) => ({ body: run("log", "-1", "--format=%b", o.rev) }),
+    diff: async (o: { to?: string; base?: string; stat?: boolean }) => o.to ? { files: run("diff", "--name-only", o.base ?? "", o.to).trim().split("\n").map((path) => ({ path, additions: 1, deletions: 0, binary: false })), patch: o.stat ? null : run("diff", o.base ?? "", o.to) } : h().git.diff(o as never) };
+  await act(async () => { render(<App />, root); });
+  await soon(() => expect(root.querySelector(".ed-branch")).not.toBeNull());
+  await chord();
+  await soon(() => expect(view()?.textContent).toContain("Nothing to commit"));
+  expect(link("Describe this branch for a pull request")).toBeUndefined();
+  run("switch", "-qc", "fix-total"); h().put("src/money.ts", "export const m = 2;\n"); h().commit("Count the money twice");
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  await soon(() => expect(link("Describe this branch for a pull request")).toBeDefined());
+  await press(link("Describe this branch for a pull request"));
+  await soon(() => expect(mocks.send).toHaveBeenCalledTimes(1));
+  const { data } = mocks.send.mock.calls[0]?.[0] as { data: { prompt: string; attachments: { text: string }[] } };
+  expect(data.prompt).toContain("from this commit on the branch fix-total");
+  expect(data.attachments[0]?.text).toBe("- Count the money twice");
+  expect(data.attachments[1]?.text).toContain("+export const m = 2;");
+});
