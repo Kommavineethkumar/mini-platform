@@ -898,7 +898,12 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
       void loadHostHistory();
     }
   };
-  const rows = useMemo(() => searchHistory(allHistory.value, q, 400, by === "all" ? undefined : by), [allHistory.value, q, by]);
+  // Drawn a part at a time. One more than the part is looked for, so the list knows whether older pages are left.
+  const [limit, setLimit] = useState(HISTORY_PAGE_STEP);
+  useEffect(() => { setLimit(HISTORY_PAGE_STEP); }, [q, by]);
+  const matching = useMemo(() => searchHistory(allHistory.value, q, limit + 1, by === "all" ? undefined : by), [allHistory.value, q, by, limit]);
+  const older = matching.length > limit;
+  const rows = useMemo(() => older ? matching.slice(0, limit) : matching, [matching, older, limit]);
   const groups = useMemo(() => groupByDay(rows), [rows]);
   const words = useMemo(() => q.toLowerCase().split(/\s+/).filter(Boolean), [q]);
   const narrowed = !!words.length || by !== "all";
@@ -936,6 +941,19 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
     (left[Math.min(at, left.length - 1)] ?? searchBox.current?.querySelector("input"))?.focus({ preventScroll: true });
   }, [busy, rows]);
   const rowLinks = () => Array.from(list.current?.querySelectorAll<HTMLButtonElement>(".hist-row .lnk") ?? []);
+  // "Show older pages" gives its focus to the first page it brings in, so the keyboard goes on from there.
+  const olderFocus = useRef<{ trigger: HTMLButtonElement; at: number }>();
+  useLayoutEffect(() => {
+    const from = olderFocus.current;
+    olderFocus.current = undefined;
+    if (!from || (document.activeElement !== from.trigger && document.activeElement !== document.body)) return;
+    rowLinks()[from.at]?.focus();
+  }, [limit]);
+  const showOlder = (e: MouseEvent) => {
+    const trigger = e.currentTarget;
+    if (trigger instanceof HTMLButtonElement && document.activeElement === trigger) olderFocus.current = { trigger, at: rows.length };
+    setLimit((n) => n + HISTORY_PAGE_STEP);
+  };
   // Enter opens the top match; plain Down and Up walk the rows. Modified arrows still edit the search text.
   const searchKey = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || choosing || activeConfirm.current) return;
@@ -978,9 +996,9 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
   const found = q.trim() && status !== "loading" ? rows.length : null;
   useEffect(() => {
     if (found === null) return;
-    const t = setTimeout(() => setFoundSaid(found === 0 ? "No matching pages" : found === 1 ? "1 matching page" : `${found} matching pages`), 600);
+    const t = setTimeout(() => setFoundSaid(older ? `More than ${found} matching pages` : found === 0 ? "No matching pages" : found === 1 ? "1 matching page" : `${found} matching pages`), 600);
     return () => clearTimeout(t);
-  }, [found, q]);
+  }, [found, older, q]);
   const now = Date.now();
   const time = (t: number) => HIST_TIME_FMT.format(t);
   return (
@@ -1009,7 +1027,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
       <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center" }}>
         <div ref={searchBox} style={{ flex: 1, maxWidth: 320 }}><Field icon="search" value={q} onInput={setQ} placeholder="Search history" /></div>
         <Segmented label="Who opened it" value={by} onChange={setBy} items={[{ value: "all", label: "All" }, { value: "you", label: "You" }, { value: "agent", label: "Agent" }]} />
-        {narrowed && rows.length > 0 && <span class="hist-found num" role="status">{rows.length < 400 ? `${rows.length.toLocaleString()} found` : "First 400 shown"}</span>}
+        {narrowed && rows.length > 0 && <span class="hist-found num" role="status">{older ? `First ${rows.length.toLocaleString()} shown` : `${rows.length.toLocaleString()} found`}</span>}
       </div>
       {!rows.length && !status && <Empty icon="history" title={q || by !== "all" ? "No matching pages" : "No history yet"} sub={q ? "Try fewer words." : "Pages you visit are listed here. Private tabs never appear."}
         action={narrowed ? <Button size="sm" onClick={() => { setQ(""); setBy("all"); searchBox.current?.querySelector("input")?.focus(); }}>Show all history</Button> : undefined} />}
@@ -1038,11 +1056,14 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
         </section>
       ))}
       </div>
+      {older && <div style={{ display: "flex", justifyContent: "center" }}><Button size="sm" kind="ghost" onClick={showOlder}>Show older pages</Button></div>}
       <div class="sr-only" role="status">{foundSaid}</div>
     </div></div>
   );
 }
 
+/** How many visits History draws at first, and how many more each "Show older pages" brings in. */
+const HISTORY_PAGE_STEP = 400;
 // The clock the person's own language uses, as the rest of Mini writes times.
 const HIST_TIME_FMT = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
