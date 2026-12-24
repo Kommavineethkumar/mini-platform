@@ -56,7 +56,7 @@ function FileButton({ desk, file, onHome, unsaved }: BarProps) {
       {unsaved > 0 && <span class="file-dot" aria-hidden="true" />}
       <Icon name="down" size={12} />
     </button>
-    {at && <Popover x={at.x} y={at.y} width={270} label="Files" onClose={close}>
+    {at && <Popover x={at.x} y={at.y} width={320} label="Files" onClose={close}>
       <MenuItem icon="grid" check sub={folderOf(file.path) || (file.path ? "Workspace folder" : "This computer")} onClick={close}>{file.name}</MenuItem>
       {others.slice(0, 7).map((f) => <MenuItem key={f.id} icon="grid" sub={desk.unsaved(f) ? "Not saved" : folderOf(f.path) || (f.path ? "Workspace folder" : "This computer")} onClick={pick(() => { desk.show(f); void desk.look(f); })}>{f.name}</MenuItem>)}
       <MenuSep />

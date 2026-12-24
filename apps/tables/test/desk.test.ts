@@ -218,7 +218,10 @@ describe("looking", () => {
     for (const f of [...desk.files]) desk.close(f);
     await settle();
     desk = fresh();
+    const shown: unknown[] = [];
+    desk.subscribe(() => { if (desk.front?.status === "ready") shown.push(desk.view()?.top); });
     await desk.open("a.csv");
+    expect(shown[0]).toBe(40); // never at the top first
     expect(desk.view()).toMatchObject({ words: "pe", sort: { column: 0, down: false }, top: 40, rows: [0] });
     await desk.open("b.xlsx");
     expect([desk.front?.sheet, desk.view()?.sort]).toEqual([1, { column: 0, down: true }]);

@@ -112,13 +112,11 @@ export class Desk {
       const bytes = await readAll(this.d.disk, path, { signal, onProgress });
       f.readOnly = st.kind === "symlink" ? "link" : st.readonly ? "locked" : null;
       return { bytes, stamp: { size: bytes.length, mtime: st.mtime } };
-    });
-    if (f.status === "ready") {
-      const last = await this.d.keep.recent(path).catch(() => null);
-      await this.place(f, last);
+    }, async () => {
+      await this.place(f, await this.d.keep.recent(path).catch(() => null));
       if (!f.readOnly) await this.bringBack(f);
-      this.note(f);
-    }
+    });
+    this.note(f);
     return f;
   }
 
@@ -129,7 +127,6 @@ export class Desk {
     const f = this.add(`computer:${++this.computer}`, "", name);
     f.readOnly = "computer";
     await this.load(f, async (signal, onProgress) => { const bytes = await read(signal, onProgress); return { bytes, stamp: { size: bytes.length, mtime: 0 } }; });
-    if (f.status === "ready") await this.place(f, null);
     return f;
   }
 
@@ -143,7 +140,8 @@ export class Desk {
     return f;
   }
 
-  private async load(f: OpenFile, read: (signal: AbortSignal, onProgress: (done: number) => void) => Promise<{ bytes: Uint8Array; stamp: Stamp }>): Promise<void> {
+  /** `before` runs with the table read and before it is shown, so it appears where the person left it and does not jump there. */
+  private async load(f: OpenFile, read: (signal: AbortSignal, onProgress: (done: number) => void) => Promise<{ bytes: Uint8Array; stamp: Stamp }>, before?: () => Promise<void>): Promise<void> {
     const stop = new AbortController();
     this.stops.set(f, stop);
     try {
@@ -155,6 +153,7 @@ export class Desk {
       if (stop.signal.aborted) throw new Stopped();
       Object.assign(f, { bytes, stamp, table });
       await this.sheetView(f, 0);
+      await before?.();
       if (stop.signal.aborted) throw new Stopped();
       f.status = "ready";
     } catch (e) {
