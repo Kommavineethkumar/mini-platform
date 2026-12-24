@@ -6,7 +6,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { ExportMenu, exportSaid, frameInFocus } from "../src/ExportMenu";
+import { forgetChoices, keepChoice, readChoice } from "../src/deviceChoices";
+import { EXPORT_CLEAR_KEY, ExportMenu, exportSaid, frameInFocus } from "../src/ExportMenu";
 import { canvasTextMeasure, exportPng } from "../src/exportImage";
 import type { BoxShape, Doc, Shape, ShapeId } from "../src/model";
 import type { Palette } from "../src/render";
@@ -100,6 +101,8 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
+  forgetChoices();
+  localStorage.clear();
 });
 
 describe("the Export button and its menu", () => {
@@ -377,6 +380,22 @@ describe("downloading", () => {
     const svg = await w.file();
     expect(svg).toContain('viewBox="184 68 432 348"');
     expect(svg).not.toContain('fill="#ffffff"/>');
+  });
+
+  it("keeps the see-through background on this device, and takes it up when it was read only after the button was drawn", async () => {
+    world();
+    mount(board(), []);
+    await click(button());
+    await click(item("Transparent background"));
+    mount(board(), []);
+    await click(button());
+    expect(item("Transparent background").getAttribute("aria-current")).toBe("true");
+    await click(item("Transparent background"));
+    expect(readChoice(EXPORT_CLEAR_KEY)).toBeNull();
+    mount(board(), []);
+    keepChoice(EXPORT_CLEAR_KEY, "on");
+    await click(button());
+    expect(item("Transparent background").getAttribute("aria-current")).toBe("true");
   });
 
   it("uses the latest Canvas background choice before the menu repaints", async () => {

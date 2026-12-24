@@ -56,6 +56,23 @@ describe("a crisp frame", () => {
   });
 });
 
+describe("a locked shape that is selected", () => {
+  const locked = { locked: true };
+  const arcs = (calls: ReturnType<typeof run>) => calls.filter((c) => c.op === "arc").map((c) => c.args.slice(0, 3).map((n) => Math.round((n as number) * 10) / 10));
+  it("has a small lock on the corner of its outline, turned shapes too, as large at any zoom", () => {
+    const one = boardOf({ [A]: rect({ x: 10, y: 20, ...locked }), [B]: rect({ x: 300, y: 20, rot: Math.PI, ...locked }) });
+    expect(arcs(run(one, { selection: [A] }))[0]).toEqual([110, 20, 9]);
+    expect(arcs(run(one, { selection: [A] }, { x: 0, y: 0, zoom: 2 }))[0]).toEqual([110, 20, 4.5]);
+    expect(arcs(run(one, { selection: [B] }))[0]).toEqual([300, 120, 9]);
+    expect(arcs(run(one, { selection: [] }))).toEqual([]);
+  });
+  it("has it at the start of a line, and not on a shape too small to carry it or one that is free", () => {
+    const l = boardOf({ [A]: rect({ w: 10, h: 10, ...locked }), [B]: rect(), [C]: connector({ from: { x: 200, y: 200 }, to: { x: 400, y: 200 }, ...locked }) });
+    expect(arcs(run(l, { selection: [C] }))[0]).toEqual([200, 200, 9]);
+    expect(arcs(run(l, { selection: [A, B] }))).toEqual([]);
+  });
+});
+
 describe("a label too long for its shape", () => {
   const width = (t: string) => t.length;
   it("shows its start and ends in an ellipsis inside the width", () => {

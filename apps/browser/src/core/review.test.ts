@@ -23,7 +23,7 @@ describe("buildReview", () => {
     expect(buildReview(target, entry, 0, "disputed", "token=abcdef1234567890abcd", "changed").review.note).toBe("");
   });
 
-  it("never touches the packet it reviews", () => {
+  it("never touches the pack it reviews", () => {
     const { packet } = buildPacket([{ url: "https://a.example/x", title: "A", revision: 1, excerpt: entry.excerpt, kind: "quote" } as never], { title: "t", excerpts: true } as never) as never as { packet: { entries: PacketEntry[] } };
     const before = JSON.stringify(packet);
     buildReview(target, packet.entries[0], 0, "disputed", "no", "changed");

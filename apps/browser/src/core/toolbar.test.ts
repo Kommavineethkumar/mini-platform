@@ -149,15 +149,15 @@ describe("toolbarItems", () => {
       .toEqual(["bookmark"]);
     expect(toolbarItems({ ...base, downloadsBusy: 1 }).filter(x => x.default === "band" && x.live !== false).map(x => x.id)).toEqual(["bookmark", "downloads"]);
     expect(it.downloads?.default).toBe("menu");
-    expect([it["menu:newTab"]?.default, it.closeTab?.default, it.reader?.default]).toEqual(["menu", "menu", "menu"]);
+    expect([it["menu:newTab"]?.default, it.closeTab?.default, it.reader?.default]).toEqual(["menu", "hidden", "hidden"]);
     expect(byId({ ...base, reader: "ready" }).reader?.default).toBe("band");
     for (const kind of ["personal", "project", "private", "agent"]) {
-      expect(byId({ ...base, identity: { kind, label: kind, detail: kind } }).identity?.default).toBe(kind === "personal" || kind === "private" ? "menu" : "band"); // private is already named in the address field
+      expect(byId({ ...base, identity: { kind, label: kind, detail: kind } }).identity?.default).toBe(kind === "personal" || kind === "private" ? "hidden" : "band"); // private is already named in the address field
     }
     expect(it["menu:newTab"]?.shortcut).toBe("Mod+T");
     expect(it.closeTab?.shortcut).toBe("Mod+W");
     expect(byId({ ...base, tabId: null }).closeTab?.disabled).toBe(true);
-    expect(it.engine?.default).toBe("menu");
+    expect(it.engine?.default).toBe("hidden");
     expect(it.reader?.shortcut).toBe("Mod+Shift+R");
   });
   it("chips only have something to say when they do: zoom off 100 %, reader once it is ready", () => {
@@ -206,6 +206,22 @@ describe("toolbarMenu", () => {
     const m = ids(base);
     expect(m).not.toContain("menu:newTab");
     for (const id of ["menu:newPrivate", "menu:reopen", "menu:history", "menu:bookmarks", "zoom", "menu:copyLink", "menu:walkthrough", "menu:openSystem", "menu:find", "page:askPage", "menu:inspect", "menu:inspectPick", "snooze:tonight"]) expect(m).toContain(id);
+  });
+  it("keeps ten rows at rest, with the profile, the engine, Reader, Close tab and the place step still in the menu behind More…", () => {
+    const i: ToolbarInput = { ...base, web: true, identity: { kind: "personal", label: "Personal", detail: "" }, place: { label: "Pin this place", active: false } };
+    const placed = toolbarItems(i).filter((x) => x.default === "menu").map((x) => x.id);
+    expect(placed).toEqual(["menu:newTab", "readLater", "menu:share", "downloads"]);
+    const menu = toolbarMenu(i);
+    const rows = menu.filter((e) => e.kind !== "sep" && e.kind !== "title").map((e) => e.id);
+    // The band shows ten rows, More… included: the placed items, then these.
+    expect(rows.slice(0, 9 - placed.length)).toEqual(["menu:newPrivate", "menu:history", "menu:bookmarks", "zoom", "menu:find"]);
+    for (const id of ["identity", "engine", "reader", "closeTab", "pinPlace", "menu:readLater"]) expect(rows.indexOf(id)).toBeGreaterThan(5);
+    // Each waiting row does what its toolbar item does, and none is drawn twice.
+    expect(new Set(menu.map((e) => e.id)).size).toBe(menu.length);
+    expect(menu.find((e) => e.id === "identity")?.label).toBe("Profile: Personal");
+    // On, they are in the top bar, so the menu does not repeat them.
+    const on = toolbarMenu({ ...i, reader: "ready", place: { label: "Pin this place too", active: true }, identity: { kind: "project", label: "Work", detail: "" } }).map((e) => e.id);
+    for (const id of ["reader", "pinPlace", "identity"]) expect(on).not.toContain(id);
   });
   it("leaves out what does not apply", () => {
     // Send to… is a page item, so it is at rest in More and can stand in the bar: only for a page that may be sent.
@@ -315,6 +331,7 @@ describe("toolbarMenu", () => {
     // The shell cuts from the end: the rows that close tabs are still there.
     expect(full.slice(-3).map((x) => x.id)).toEqual(["menu:closeUnpinned", "menu:closeDuplicates", "menu:closePrivate"]);
     expect(full.some((x) => x.id === "menu:agentStorage")).toBe(true);
+    expect(full.some((x) => x.id.startsWith("unsnooze:")), "some of the snoozed tabs stay").toBe(true);
   });
   it("entries have unique ids", () => {
     const m = ids({ ...base, snoozed: [{ id: "t9", title: "x", until: "y" }], hasPrivateTabs: true });

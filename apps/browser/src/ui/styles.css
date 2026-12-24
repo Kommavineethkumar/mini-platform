@@ -422,7 +422,7 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 .hist-row .lnk.hist-group .ho { white-space: pre; font-variant-numeric: tabular-nums; }
 /* Empty pages: two even lines rather than one long line and a last word alone. */
 .int .mini-empty .es { text-wrap: balance; }
-/* Clear browsing data: one card, with its groups further apart than the choices in them. */
+/* Clear cookies and site data: one card, with its groups further apart than the choices in them. */
 /* A page's own buttons beside its heading: in a narrow pane they drop under it together, never one alone. */
 .head-acts { display: flex; align-items: center; gap: var(--sp-15); }
 .clear-data { display: flex; flex-direction: column; gap: var(--sp-3); padding: calc(var(--sp-4) + 1px); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--raised); box-shadow: var(--card-shadow); }

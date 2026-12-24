@@ -8,6 +8,7 @@ import { FLOW_HUSH } from "./flow";
 import { isSourceLine } from "./fromLine";
 import { glow, type Lantern } from "./lantern";
 import { kindName } from "./kinds";
+import { isLocked } from "./layerFlags";
 import { LOOP_ALPHA, LOOP_MARK, LOOP_ROUND } from "./loops";
 import { PORT_DOT, PORT_DOT_ON, type PortMark } from "./ports";
 import { TALLY_BAR, TALLY_BAR_GAP, TALLY_GAP, TALLY_SIZE, tallyWidth, type ShownTally } from "./tallies";
@@ -24,10 +25,10 @@ import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
 import type { Guide } from "./snap";
 import { HEX_INSET, boxed, handlePoints, handleShown, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
 import { FRAME_NAME_ZOOM } from "./frameLabel";
-import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, wrapLines } from "./textLayout";
+import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, textPx, wrapLines } from "./textLayout";
 import { drawAim, drawTimeline, type Pen, type TimelineAim } from "./timelineDraw";
 import type { Handle, Viewport } from "./tools";
-import { boxBounds, isTranslation, multiply, type Mat, type Pt } from "./transform";
+import { apply, boxBounds, isTranslation, multiply, type Mat, type Pt } from "./transform";
 
 export interface Palette {
   ground: string; ink: string; muted: string; accent: string; sel: string; font: string;
@@ -338,8 +339,8 @@ export function nameWithin(name: string, width: number, measure: (t: string) => 
 }
 
 /** Text in the middle of a shape, wrapped to its width less a margin; what is too long for the shape ends in "…". */
-function label(g: CanvasRenderingContext2D, text: string, box: Rect, pal: Palette) {
-  const pad = labelPad(box.w), width = Math.max(1, box.w - pad * 2), step = TEXT_SIZE * LINE;
+function label(g: CanvasRenderingContext2D, text: string, box: Rect, pal: Palette, size: number) {
+  const pad = labelPad(box.w), width = Math.max(1, box.w - pad * 2), step = size * LINE;
   const lines = fitLines(layout(g, text, width, box.w), box.h, step, width, (t) => cachedTextWidth(g, t));
   g.save();
   g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
@@ -595,11 +596,12 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
   if (s.stroke !== "none") { g.lineWidth = line; g.strokeStyle = stroke; g.stroke(); }
   if (s.kind === "text" && s.text && showText) {
     g.fillStyle = isSourceLine(s) ? pal.muted : pal.ink;
-    g.font = `${TEXT_SIZE}px ${pal.font}`;
+    const size = textPx(s);
+    g.font = `${size}px ${pal.font}`;
     g.textBaseline = "top";
     g.save();
     g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
-    layout(g, s.text, s.w, s.w).forEach((line, i) => g.fillText(line, box.x, box.y + i * TEXT_SIZE * LINE));
+    layout(g, s.text, s.w, s.w).forEach((line, i) => g.fillText(line, box.x, box.y + i * size * LINE));
     g.restore();
   }
   // A timeline (Labs, timelineDraw.ts): its ruler, its columns and today, on the frame and under what stands on it.
@@ -636,8 +638,8 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     }
     g.restore();
   } else if (s.kind !== "text" && s.kind !== "frame" && s.text && showText) {
-    g.font = `${TEXT_SIZE}px ${pal.font}`;
-    label(g, s.text, box, pal);
+    g.font = `${textPx(s)}px ${pal.font}`;
+    label(g, s.text, box, pal, textPx(s));
   }
   if (!plain) g.restore();
 }
@@ -900,6 +902,18 @@ function handles(g: CanvasRenderingContext2D, r: Rect, pal: Palette, zoom: numbe
     g.lineWidth = width; g.strokeStyle = pal.accent; g.strokeRect(b.x, b.y, b.w, b.h);
     if (faded) g.restore();
   }
+}
+
+/** On a selected shape that is locked, in the place of its handles: a small lock on its outline, the same size at any zoom. */
+function lockMark(g: CanvasRenderingContext2D, at: Pt, pal: Palette, zoom: number) {
+  const k = 1 / zoom;
+  g.save();
+  g.beginPath(); g.arc(at.x, at.y, 9 * k, 0, Math.PI * 2);
+  g.fillStyle = pal.ground; g.fill();
+  g.lineWidth = 1.5 * k; g.strokeStyle = pal.accent; g.stroke();
+  g.fillStyle = pal.accent; g.fillRect(at.x - 4 * k, at.y - 0.5 * k, 8 * k, 5 * k);
+  g.beginPath(); g.arc(at.x, at.y - 1.5 * k, 2.5 * k, Math.PI, 0); g.stroke();
+  g.restore();
 }
 
 function grip(g: CanvasRenderingContext2D, p: Pt, pal: Palette, zoom: number) {
@@ -1386,6 +1400,9 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     const alpha = fading?.get(id);
     if (alpha !== undefined) { g.save(); g.globalAlpha = alpha; }
     drawSelected(id, b, line, alpha ?? 1);
+    const own = moved.get(id)?.shape ?? doc.get(id), at = moved.get(id)?.m ?? layout.transform(id), sized = boxed(own);
+    // Not on a shape so small on the screen that the lock would hide it.
+    if (isLocked(own) && Math.max(b.w, b.h) * zoom >= 24) lockMark(g, line ? line.from.p : sized && at ? apply(at, { x: sized.w, y: 0 }) : { x: b.x + b.w, y: b.y }, pal, zoom);
     if (alpha !== undefined) g.restore();
   }
   // Several shapes selected: one dashed box around them all, so they read as one selection.

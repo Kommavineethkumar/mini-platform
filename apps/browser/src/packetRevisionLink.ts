@@ -38,7 +38,7 @@ export async function loadPacketBase(api: PortalApi, link: PacketRevisionLink): 
   const meta = data?.snapshot;
   if (!me?.user?.id || meta?.createdBy?.id !== me.user.id || meta.id !== snapshotId || meta.projectId !== projectId
     || meta.packetLineage?.packetId !== packetId || meta.packetLineage.revision !== revision) {
-    throw new Error("Portal could not confirm that this is your saved packet revision.");
+    throw new Error("Portal could not confirm that this is your saved pack revision.");
   }
   const latest = history?.revisions?.[0];
   if (history?.packetId !== packetId || latest?.snapshotId !== snapshotId || latest.revision !== revision || latest.readable !== true) {

@@ -91,6 +91,7 @@ it("a private tab in front offers nothing: no row in either menu, and a press cl
   expect(shellMenu().some((e) => e.id === "menu:closeUnpinned")).toBe(false);
   const { more, row } = moreMenuRow();
   await act(async () => { need(more).click(); await wait(); });
+  await act(async () => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === "More…")?.click(); await wait(); });
   expect(row()).toBeUndefined();
   const before = ids();
   await call("toolbar.item", { id: "menu:closeUnpinned" });
@@ -232,6 +233,7 @@ it("the Browser's own More menu shows the row in the danger style, and the press
   await settle();
   const { more, row } = moreMenuRow();
   await act(async () => { need(more).click(); await wait(); });
+  await act(async () => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === "More…")?.click(); await wait(); });
   expect(row()).toBeTruthy();
   expect(need(row()).classList.contains("danger")).toBe(true);
   await act(async () => { need(row()).click(); await wait(150); });

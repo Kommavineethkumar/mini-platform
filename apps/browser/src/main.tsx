@@ -94,7 +94,7 @@ async function start() {
     if (params && typeof params === "object" && "revisePacket" in params) {
       const revision = packetRevisionLink(params.revisePacket);
       if (!revision || revision.account !== mini.context?.account) {
-        const error = new Error("Open the packet from Portal in its original account.");
+        const error = new Error("Open the pack from Portal in its original account.");
         quietToast(error.message);
         throw error;
       }

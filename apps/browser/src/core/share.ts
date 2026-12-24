@@ -111,7 +111,7 @@ const REASON_TEXT: Record<ExcludeReason, string> = {
   private: "private page",
   "not-web": "not a web page",
   secret: "looks like it carries a password, key or token",
-  duplicate: "already in the packet",
+  duplicate: "already in the pack",
   "over-limit": `more than ${PACKET_MAX_ENTRIES} pages`,
   "quote-too-long": `a quote longer than ${PACKET_EXCERPT_MAX} characters (a quote is never cut short)`,
 };
@@ -181,7 +181,7 @@ export function buildPacket(
       ...(kind ? { kind, capturedAt: c.capturedAt ?? now } : {}), ...(pageHash ? { pageHash } : {}), ...(by ? { by } : {}),
     });
   }
-  const title = squash(opts.title, PACKET_TITLE_MAX) || "Research packet";
+  const title = squash(opts.title, PACKET_TITLE_MAX) || "Research pack";
   return { packet: { type: "research-packet", version: 1, title, revision: Math.max(1, Math.floor(opts.revision ?? 1)), entries }, excluded };
 }
 
@@ -218,13 +218,13 @@ export function packetShare(
     excluded.length ? `Left out (${excluded.length}): ${excluded.map((e) => `${e.label} (${REASON_TEXT[e.reason]})`).join("; ")}.` : "Nothing was left out.",
     packet.revision > 1
       ? `This is a new snapshot (revision ${packet.revision}). Earlier versions stay as they were until you revoke them.`
-      : "A snapshot cannot be edited. Sending a revised packet later makes a new snapshot; the earlier one stays until you revoke it.",
+      : "A snapshot cannot be edited. Sending a revised pack later makes a new snapshot; the earlier one stays until you revoke it.",
   ];
   return {
     packet,
     excluded,
     confirm,
     request: { kind: "report", title, visibility: "org", projectId: to.projectId, content: JSON.stringify(packet) },
-    message: (link) => `Research packet for ${to.projectName}: “${title}” (${pages})\n${link}`,
+    message: (link) => `Research pack for ${to.projectName}: “${title}” (${pages})\n${link}`,
   };
 }

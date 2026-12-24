@@ -131,7 +131,7 @@ it("atomically reserves one pending address without removing or copying the only
     reservePacketDraftSend(host, draftScope, draft, address), reservePacketDraftSend(host, draftScope, draft, otherAddress),
   ]);
   expect(attempts.filter(Boolean)).toHaveLength(1);
-  const pending = need(await readPacketSend(host.kv, draftScope), "pending packet send");
+  const pending = need(await readPacketSend(host.kv, draftScope), "pending pack send");
   expect(pending).toEqual(attempts[0] ? address : otherAddress);
   expect(await readPacketDraftSendHold(host.kv, draftScope, pending)).toMatchObject({ scope: draftScope, digest: expect.stringMatching(/^[a-f0-9]{64}$/) });
   expect(await readPacketDraftSendHold(host.kv, { ...draftScope, author: "bob" }, pending)).toBeUndefined();
