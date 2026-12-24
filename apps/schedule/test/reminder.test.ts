@@ -345,6 +345,17 @@ describe("the reminder tick", () => {
     ]);
   });
 
+  it("names an Only me event to Recipes only once the person lets others read those, and never on its card", async () => {
+    clock(NOW);
+    const sent: { payload: unknown }[] = [];
+    const h = harness({ settings: { meetingReminders: true, chatReadsPrivate: true }, kv: { [`${ONLY_ME}/e/a`]: saved({ ...SOON, title: "Budget review" }) } });
+    const plain = h.ctx as unknown as { cap: (c: string, op: string, a: Record<string, unknown>) => Promise<unknown> };
+    h.ctx = { ...plain, actor: { kind: "app", appId: "dev.mini.schedule" }, cap: async (c: string, op: string, a: Record<string, unknown>) => (c === "actions.invoke" ? { actions: [{ id: "recipes.trigger.event.v1" }] } : plain.cap(c, op, a)), invoke: async (_: string, i: { payload: unknown }) => { sent.push(i); } } as never;
+    await tick(h);
+    expect(sent.map((s) => s.payload)).toEqual([{ title: "Budget review", startsAt: SOON.start }]);
+    expect(h.cards()).toMatchObject([{ title: "A private event" }]);
+  });
+
   it("PRIVACY: an Only me event puts no title or name in the island, the log or anything it writes", async () => {
     clock(NOW);
     const h = harness({ kv: { [`${ONLY_ME}/e/a`]: saved({ ...SOON, title: "Hidden diagnosis", host: { id: "u7", name: "Dr Quill" }, attendees: [{ id: "u8", name: "Pat Ient" }] }) } });

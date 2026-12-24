@@ -26,6 +26,7 @@ import { onTaskChanges } from "./taskRefresh";
 import { StepsList, StepsStart, useSteps } from "./StepsList";
 import { keepBreaks, onlySteps } from "./steps";
 import { CommentWriters, TaskPeople, useSayWriting } from "./presence";
+import { onThisBoard, openRecipesFor, useRecipesHere } from "./recipeThis";
 import { TaskProposals } from "./TaskProposals";
 import { usePlanTime } from "./PlanTime";
 import { proposalPending } from "./proposalPending";
@@ -285,7 +286,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, linkedWork = nul
   const deletionHere = deletion?.scope === deleteScope ? deletion : undefined;
   const currentDeletion = (generation: number) => sheet.open && deleteRequest.current === generation && deleteScopeRef.current === deleteScope &&
     mini.context?.account === account && mini.context?.workspace === workspace && mini.context?.project === deleteContextProject;
-  useEffect(() => {
+  // As it is drawn, not a frame later: a late reset would close the question for a Delete pressed as soon as the sheet shows.
+  useLayoutEffect(() => {
     setDeletion(undefined);
     return () => { deleteRequest.current++; sendingDelete.current = false; };
   }, [deleteScope, api]);
@@ -294,6 +296,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, linkedWork = nul
   const decisionDraftDirty = useRef(false);
   const setDiscard = (review?: typeof discard) => { currentDiscard.current = review; renderDiscard(review); };
   const [showProposals, setShowProposals] = useState(false);
+  const recipesHere = useRecipesHere();
   const [sheetMenu, setSheetMenu] = useState<{ x: number; y: number } | null>(null);
   const [reviewDraft, setReviewDraft] = useState<Pick<TaskPatch, "title" | "notes">>();
   useEffect(() => { if (!canEdit) setReviewDraft(undefined); }, [canEdit]);
@@ -891,6 +894,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, linkedWork = nul
             closeSheetMenu();
             bringUp.ask({ text: task.title, from: { app: "dev.mini.teamboard", label: "Board", params: { task: task.id } } }, { ...sheetMenu, up: true });
           }}>Bring up in a meeting…</MenuItem>}
+          {recipesHere && onThisBoard(task, !!data.board.personal, project) && <MenuItem icon="play" disabled={dirty || saving} onClick={() => { closeSheetMenu(); openRecipesFor(task); }}>Run a recipe on this…</MenuItem>}
           <MenuItem icon="copy" onClick={copyTitle}>Copy title</MenuItem>
         </Popover>
       )}

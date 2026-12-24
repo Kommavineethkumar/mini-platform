@@ -7,15 +7,17 @@ import { Button } from "@mini/kit";
 import { bringSaid, comesAlong, comesSaid, lastSaid } from "./meetingNotes";
 import { useMeetingNotes, type MeetingNotesUse } from "./useMeetingNotes";
 
-export function TakeNotes({ meeting, facts, shared, changed, current }: MeetingNotesUse & {
+export function TakeNotes({ meeting, facts, shared, changed, current, also }: MeetingNotesUse & {
   /** Other people see the event, so it is worth saying that they don't see the notes. */
   shared: boolean;
   /** The form holds changes that are not saved. The notes are about the event as it is saved. */
   changed: boolean;
+  /** What else can be done with the event (RecipeThis.tsx), after the button; `alone` where Notes is not here, so there is no button. */
+  also?: (alone: boolean) => ComponentChildren;
 }) {
   const { found, busy, failure, press, open } = useMeetingNotes({ meeting, facts, current });
   const lastId = useId(), aboutId = useId(), bringId = useId();
-  if (!found) return null;
+  if (!found) return <>{also?.(true)}</>;
   const { series, start } = meeting, last = found.last, brings = comesAlong(found);
 
   const bring = found.bring ? bringSaid(found, facts()?.end ?? 0, Date.now()) : "";
@@ -31,6 +33,7 @@ export function TakeNotes({ meeting, facts, shared, changed, current }: MeetingN
           title={found.note ? "Open the notes of this event in Notes" : "Make a note for this event in Notes"}
           describedBy={[bring ? bringId : "", about ? aboutId : "", brings ? lastId : ""].filter(Boolean).join(" ") || undefined}>{found.note ? "Open notes" : "Take notes"}</Button>
         {bring && <span class="mn-bring" id={bringId}>{bring}</span>}
+        {also?.(false)}
         {about && <span class="mn-said" id={aboutId}>{about}</span>}
       </div>
       {last && (

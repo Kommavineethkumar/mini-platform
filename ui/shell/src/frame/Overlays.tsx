@@ -43,7 +43,7 @@ import { stainLabOn } from "../state/stainLab";
 import { StainHint } from "../pages/common/StainHint";
 import { validateWorkspace } from "../pages/settings/workspacesLogic";
 import { current as environment } from "../state/environments";
-import { CLICK_GUARD_MS, kindLabel, alwaysLimits, cardFor, cardKey, decideRefusal, detailMasked, inPlace, linesMasked, narrowForRefusal, ownAddressesOf, placeIsSite, requestStainHint, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
+import { CLICK_GUARD_MS, kindLabel, alwaysLimits, cardFor, cardKey, decideRefusal, detailMasked, inPlace, isNetAsk, linesMasked, narrowForRefusal, ownAddressesOf, placeIsSite, requestStainHint, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
 import { appWords, askSentence, askingApp } from "../state/askWords";
 import { summaryShown } from "../state/summaryShown";
 import { redactSecrets } from "../pages/common/redact";
@@ -603,7 +603,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
       await decideShown(r, d, limits); await refreshRequests();
       // Round two hundred and fifty-six: a yes that leaves a line in the Trust ledger offers Open the Trust ledger, at that line.
       const ledger = decidedLedgerAction(r.id, d);
-      toast(d === "deny" ? `Denied. ${card.who.name} was told no.` : d === "allow_always" ? "Allowed for a while. You can strike it in Settings." : "Allowed.", { private: true, icon: d === "deny" ? "x" : "check", ...(ledger ?? {}) });
+      toast(d === "deny" ? `Denied. ${card.who.name} was told no.` : d === "allow_always" ? (isNetAsk(r) ? "Always allowed. You can take it back in Settings." : "Allowed for a while. You can strike it in Settings.") : "Allowed.", { private: true, icon: d === "deny" ? "x" : "check", ...(ledger ?? {}) });
       close();
     } catch (e) {
       const no = decideRefusal(e);
@@ -615,7 +615,8 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
       setBusy(false);
     }
   };
-  const pick = (o: Offer) => { if (o.id === "always") setSheet(o); else void decide(o.decision); };
+  // An Always with no end to choose (an own-network address, a saved key to one server) names its one thing already.
+  const pick = (o: Offer) => { if (o.id === "always" && o.maxExpiryMs !== undefined) setSheet(o); else void decide(o.decision); };
   // "Send to my address instead" (Labs Stain): a swap or its undo rewrites the waiting send; the card then shows it as it is
   // now, and Allow once covers only that (the host binds it to the new input, `decideShown` passes the swaps it showed).
   const [swapErr, setSwapErr] = useState("");

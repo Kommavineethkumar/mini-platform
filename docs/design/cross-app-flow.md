@@ -48,7 +48,7 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 |---|---|---|
 | `browser.bookmarked` | a page is newly bookmarked, from its sheet or `browser.bookmark.add.v1` (not an edit, an import or "Bookmark all") | `{ url, title }`. Nothing for a private tab (`apps/browser/src/tellRoutines.ts`, `tellRoutines.test.ts`) |
 | `focus.session.ended` | a focus block is ended or runs out (not a cancelled one) | `{ title, minutes }`, `minutes` the ones really spent |
-| `schedule.event.starting` | the meeting reminder's own minute check shows its card, so only while reminders are on | `{ eventId, title, startsAt }`; for a private event `{ title: "A private event", startsAt }`, as its card says |
+| `schedule.event.starting` | the meeting reminder's own minute check shows its card, so only while reminders are on | `{ eventId, title, startsAt }`; for a private event `{ title, startsAt }`, where `title` is "A private event", as its card says, unless the person turned on Schedule's “Let Chat and routines read my Only me events” |
 | `teamboard.task.assigned` | a task is given to a bot | `{ taskId, title, assignee }` |
 | `teamboard.task.moved` | a task changes column, on the board or through `teamboard.task.update.v1` | `{ taskId, title, column }`, `column` the column's name |
 | `teamboard.task.done` | it lands in the board's done column | `{ taskId, title }` |
@@ -177,6 +177,8 @@ One moment every hand-off by intent passes through: the shell's chooser (`ui/she
 
 | Browser `apps/browser/src/recipeThis.ts` `forPage`, through `sharePageAction` ("Run a recipe on this page…" in the page menus) | `params.forThing`, exactly `{ kind: "page", url, title }`, the title cut to 200 characters | `dev.mini.recipes`, view `main` | the page's text and selection are never read; the tab's own state never travels; a private tab is refused before its address is read, with the same toast as every other hand-off. A Recipes from before `forThing` opens on its list | `integrations.test.ts`, `integrations.private.test.ts` |
 | Files `apps/files/src/runOn.ts` `runOnRows` ("Run a recipe on this…" in a file's More menu, "Run a recipe on this folder…" in the folder's) | the `recipe.run` intent (CONTRACT § 3.8), exactly `{ kind: "file" \| "folder", path, title }`, `path` in the `${workspace}/…` form. Files has no `shell.views`, so it cannot open Recipes itself: Mini shows its chooser, with what goes and who gets it, before anything is handed over | the app the person picks; Recipes declares it (view `main`) and turns it into the same `forThing` (`apps/recipes/src/ui/intentThing.ts`, which takes only a path inside the workspace) | what is in the file or folder never travels. Not offered on a file Files keeps closed (keys and other credentials) | `apps/files/test/runOn.ui.test.tsx`, `apps/recipes/test/intentThing.test.ts` |
+| Board `apps/teamboard/src/recipeThis.ts` `openRecipesFor` ("Run a recipe on this…" in a task's More menu) | `params.forThing`, exactly `{ kind: "task", id, title }`, the title cut to 200 characters | `dev.mini.recipes` main; offered while Recipes is here, for a task of the board that is open (not for one of another project shown beside it). A recipe reads it with `teamboard.task.get.v1`, which knows only the tasks `teamboard.tasks.list.v1` lists |
+| Schedule `apps/schedule/src/RecipeThis.tsx` `forEvent` ("Run a recipe on this…" beside Take notes in an event) | `params.forThing`, exactly `{ kind: "event", id, title }`, `id` with `@day` for one time of a series and `me:` for an Only me event | `dev.mini.recipes` main; for an event only the person can see nothing leaves until "Let Chat read my Only me events" is on, and the press says so. A recipe reads it with `schedule.event.get.v1`, which refuses such an event under the same setting |
 | Agent `apps/agent/src/ui/routineFromChat.ts` `makeRoutine` ("Make this a routine…" in an answer's More menu) | Recipes' "Continue a chat" sheet, filled in: `conversationId`, `label` (the chat's title), `prompt` (the message that got the answer) and `mode` (what it ran in; Full becomes Ask) | `dev.mini.recipes`, view `main`; offered only while Recipes is here | the answer, the attachments and the rest of the chat. Nothing is saved until the person saves the sheet | `apps/agent/test/routine-from-chat.test.tsx` |
 
 ### Send a contacts file
@@ -311,6 +313,27 @@ only, until the person puts it in a field and saves the hour.
 | `day/sources.ts` `askTasks`: `teamboard.tasks.list.v1` | Today, and Close out | `{ limit: 500 }`, and `assignee: "me"` in a team workspace (a personal board has nobody to assign to) | title, due date, column, when it last changed, and whether a bot holds it (then left out): open tasks offered under the intention, "In Done, changed in this hour: …" | notes, labels, fields and people are not read; picking a task only fills the intention, Board is not told | as above |
 | `day/sources.ts` `askFocus`: `focus.digest.list.v1` | Close out, for an hour of the last 90 days | `{ sinceDays, limit: 100 }` | title, minutes, when it was completed, and the hour it was started for: "Focus: Launch plan, 45 min." | category, note and task links are not read | as above |
 | `apps/focus/src/App.tsx` `closeOutHour` | "Close out hour in Capital" when a block started from an hour ends | view params `{ closeHourId }` | Capital opens Close out for that hour, with the suggestion offered and filled in only by "Use this" | the block's title and minutes are not in the params; Capital reads them itself | `apps/focus/test/ui.test.tsx`, `apps/capital/test/day.ui.test.tsx` |
+
+## The Dashboard: pinned here, written down here, sent on
+
+The Dashboard takes `share.url` and `share.text` ("Pin to Dashboard", its main view) and keeps what came as a tile of its own: `page` or `note`,
+built-ins that the widget lists do not offer and that no shared or team layout can name (`pinned: true` in `core/builtins.ts`). It is a
+copy on this device for this person, with the icon of the app it came from. Adding it is the only thing that happens, with an Undo in the notice; ticking a `- [ ]` row changes the tile and
+never the note it came from. Before a pin makes a dashboard that follows the team's layout the person's own, a dialog says what that does and that only
+they will see it; on a dashboard the organization fixed nothing is added, and the same thing can be sent somewhere else.
+
+| Arrival or exit (file) | Entry points | What crosses (exact keys) | To | Left out | Tests |
+|---|---|---|---|---|---|
+| in: `apps/dashboard/src/core/pins.ts` `pinFromIntent`, `pinState.ts` `Pins` | "Send to…" in any app, then Pin to Dashboard | `text`, `title`, `back` (at most 6,000 characters, cut at the end of a line and said on the tile); `url`, `title`, `excerpt`, `back` (http(s) only, none with a user name in it); the app is the host's `from` | the Dashboard's layout (`storage.kv`) | every other field; a page that is already there is shown, not added twice; the params a pane was opened with do nothing the second time (`arrivalMark`) | `pins.test.ts`, `pins.ui.test.tsx` |
+| back: `pinState.ts` `openSource` | "From Notes" on a tile, when `back` was sent | the sender's own `back` | the app in `from` | everything else | `pins.ui.test.tsx` |
+| out: `core/capture.ts` `dataFor`, `ui/Capture.tsx` | the greeting's box and the Write it down tile | `create.note` `{ text }`; `create.task` `{ title, notes?, due? }`; `create.event` `{ title, notes?, start? }`; `ask.agent` `{ prompt }`: only what the person typed, and the day they typed | the app the person picks, or chose for good | nothing is added. Mini's own notice says where it went, with Open, so the box does not say it again. The words stay in the box until the answer is `ok`, and unsent ones are kept per workspace (`capture.v1.<tile>`) | `capture.test.ts`, `capture.ui.test.tsx` |
+| out: `core/tileText.ts` `tileSend`, `ui/TileMenu.tsx` | a tile's own menu (its … button or a right click), "Send to…" | a pinned page: `share.url` `{ url, title, excerpt?, back }`; a note, Quick links' web links, and what an app's or a built widget shows: `share.text` `{ text, title, back }`; `back` is `{ view: "main", params: { tile } }`, which shows that tile again | the app the person picks (`choose: true`) | rows and widgets marked `private: true`, a `secret` widget, anything while the audience may not see it in full, where rows open, Mini's own places in Quick links | `pins.test.ts`, `pins.ui.test.tsx` |
+
+Two views of the Dashboard can be open at once. Each reads the layout again when the other wrote it (`storage.changed`, `Store.adopt`), when it
+comes back in sight and before something sent here is added, so neither writes an old copy over the other's tiles.
+
+What pinned tiles hold is not in `dashboard.widgets.list.v1` (it says `note` or `page`), nor in the note kept for the Browser's new tab page, nor in a
+shared layout. It is in a dashboard the person exports, and the export says so.
 
 ## A found thing, from the launcher
 

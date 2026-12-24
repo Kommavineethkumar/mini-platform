@@ -65,10 +65,10 @@ function localTime(v: unknown): number | null {
 }
 const clockOf = (ts: number) => new Date(ts).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
-interface Run { status: string; startedAt: number; endedAt: number }
+interface Run { id: string; status: string; startedAt: number; endedAt: number }
 function runsOf(out: unknown): Run[] {
   const list = isObj(out) && Array.isArray(out.runs) ? out.runs : [];
-  return list.filter(isObj).map((r) => ({ status: text(r.status, 20), startedAt: count(r.startedAt), endedAt: count(r.endedAt) }));
+  return list.filter(isObj).map((r) => ({ id: text(r.id, 200), status: text(r.status, 20), startedAt: count(r.startedAt), endedAt: count(r.endedAt) }));
 }
 
 export interface Task { id: string; title: string; due: string; done: boolean; changed: number }
@@ -88,18 +88,21 @@ export function boardOf(out: unknown): { tasks: Task[]; doneName: string; capped
 /** Open tasks due today or before, the oldest date first. */
 export const dueOf = (tasks: Task[], today: string): Task[] => tasks.filter((t) => !t.done && t.due && t.due <= today).sort((a, z) => a.due.localeCompare(z.due));
 
-interface First { at: number; title: string; busy: boolean; more: number }
+interface First { id: string; at: number; title: string; busy: boolean; more: number }
 /** The first event that starts tomorrow. One that began earlier and still runs is not "first tomorrow". */
 export function firstTomorrow(out: unknown, now: number): First | null {
   const day = dayAfter(now);
   const list = (isObj(out) && Array.isArray(out.events) ? out.events : []).filter(isObj).flatMap((e) => {
     const at = localTime(e.start);
-    return at !== null && dayOf(at) === day ? [{ at, title: text(e.title) || "An event", busy: e.busy === true }] : [];
+    return at !== null && dayOf(at) === day ? [{ id: text(e.id, 200), at, title: text(e.title) || "An event", busy: e.busy === true }] : [];
   }).sort((a, b) => a.at - b.at);
   return list.length ? { ...list[0], more: list.length - 1 } : null;
 }
 /** Schedule answers a read it cannot do with one plain sentence instead of an error. */
 export const problemOf = (out: unknown): string => (isObj(out) ? text(out.problem) : "");
+
+/** A line about one thing opens that thing; a line about several opens the app. */
+const oneOf = <T extends { id: string }>(list: T[], params: (t: T) => Record<string, unknown>): { params?: Record<string, unknown> } => (list.length === 1 && list[0].id ? { params: params(list[0]) } : {});
 
 const NAMES = { focus: "Focus", runs: "Agent", board: "Board", schedule: "Schedule" } as const;
 type SourceId = keyof typeof NAMES;
@@ -124,17 +127,17 @@ export function buildWrap(input: WrapInput, now: number): Wrap {
     if (n) done.push({ id: "focus", icon: "clock", text: `${plural(n, "focus block")} finished`, ...(min ? { note: plural(min, "minute") } : {}), open: { app: FOCUS, view: "main" } });
   }
 
-  if (input.requests?.ok && input.requests.requests.length) open.push({ id: "requests", icon: "bell", text: `${plural(input.requests.requests.length, "request")} waiting for your decision`, open: { app: "core", view: "requests" } });
+  if (input.requests?.ok && input.requests.requests.length) open.push({ id: "requests", icon: "bell", text: `${plural(input.requests.requests.length, "request")} waiting for your decision`, open: { app: "core", view: "requests", ...oneOf(input.requests.requests, (r) => ({ request: r.id })) } });
   else if (input.requests && !input.requests.ok && input.requests.reason === "error") failed.set(input.requests.message, [...(failed.get(input.requests.message) ?? []), "Requests"]);
 
   if (usable("runs")) {
     const runs = runsOf(input.runs.out);
     const n = runs.filter((r) => r.status === "done" && r.endedAt && dayOf(r.endedAt) === today).length;
-    const waiting = runs.filter((r) => r.status === "waiting").length;
+    const waits = runs.filter((r) => r.status === "waiting"), waiting = waits.length, asks = oneOf(waits, (r) => ({ runId: r.id }));
     // The list holds only the latest runs: when all of them started today there may be more.
     const more = runs.length >= RUNS_ASKED && runs.every((r) => dayOf(r.startedAt) === today);
     if (n) done.push({ id: "runs", icon: "agent", text: `${more ? `At least ${n}` : n} agent ${n === 1 ? "run" : "runs"} finished`, open: { app: AGENT, view: "main" } });
-    if (waiting) open.push({ id: "waiting", icon: "agent", text: `${plural(waiting, "agent run")} waiting for you`, open: { app: AGENT, view: "main" } });
+    if (waiting) open.push({ id: "waiting", icon: "agent", text: `${plural(waiting, "agent run")} waiting for you`, open: { app: AGENT, view: asks.params ? "run" : "main", ...asks } });
   }
 
   if (usable("board")) {
@@ -146,8 +149,8 @@ export function buildWrap(input: WrapInput, now: number): Wrap {
       const due = dueOf(b.tasks, today);
       for (const t of due.slice(0, TASK_LINES)) open.push({ id: `task:${t.id}`, icon: "kanban", text: t.title, note: t.due < today ? "Overdue" : "Due today", open: { app: BOARD, view: "main", params: { task: t.id } } });
       if (due.length > TASK_LINES) open.push({ id: "tasks-more", icon: "kanban", text: `${least}${plural(due.length - TASK_LINES, "more task")} due`, open: { app: BOARD, view: "main" } });
-      const then = b.tasks.filter((t) => !t.done && t.due === tomorrow).length;
-      if (then) next.push({ id: "due-tomorrow", icon: "kanban", text: `${least}${plural(then, "task")} due tomorrow`, open: { app: BOARD, view: "main" } });
+      const later = b.tasks.filter((t) => !t.done && t.due === tomorrow), then = later.length;
+      if (then) next.push({ id: "due-tomorrow", icon: "kanban", text: `${least}${plural(then, "task")} due tomorrow`, open: { app: BOARD, view: "main", ...oneOf(later, (t) => ({ task: t.id })) } });
     }
   }
 
@@ -159,7 +162,7 @@ export function buildWrap(input: WrapInput, now: number): Wrap {
     const f = firstTomorrow(input.schedule.out, now);
     if (f) {
       const named = f.busy ? input.next?.items?.find((i) => i.time === f.at)?.title : undefined;
-      next.unshift({ id: "first", icon: "cal", text: `${clockOf(f.at)}: ${named ?? f.title}`, ...(f.more ? { note: `${f.more} more after it` } : {}), open: { app: SCHEDULE, view: "main" } });
+      next.unshift({ id: "first", icon: "cal", text: `${clockOf(f.at)}: ${named ?? f.title}`, ...(f.more ? { note: `${f.more} more after it` } : {}), open: { app: SCHEDULE, view: "main", ...(f.id ? { params: { eventId: f.id, day: tomorrow } } : {}) } });
     }
   }
 

@@ -43,7 +43,7 @@ describe("the manifest's actions for Chat", () => {
 
   it("chatReadsPrivate defaults to false", () => {
     const s = manifest.settings.find((x) => x.key === "chatReadsPrivate");
-    expect(s).toMatchObject({ type: "boolean", default: false, title: "Let Chat read my Only me events" });
+    expect(s).toMatchObject({ type: "boolean", default: false, title: "Let Chat and routines read my Only me events" });
     expect(s?.description).toContain("kept out of shared lists and Rooms");
     expect(chatReadsPrivate({})).toBe(false);
     expect(chatReadsPrivate({ chatReadsPrivate: true })).toBe(true);

@@ -9,7 +9,7 @@ const isDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
 const MORNING = 9;
 
 /** Something that takes time, in ms: an event as day/read.ts reads it from Schedule. */
-interface Span { start: number; end: number }
+export interface Span { start: number; end: number }
 export const overlapsHour = (start: number, e: Span): boolean => e.start < start + HOUR_MS && e.end > start;
 /** The hour already on the plan that an hour from `start` runs into. */
 export const plannedAt = (hours: readonly Row[], start: number, except?: string): Row | undefined => hours.find(h => {

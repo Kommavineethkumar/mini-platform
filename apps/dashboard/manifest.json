@@ -92,6 +92,10 @@
       "handler": "worker"
     }
   ],
+  "intents": [
+    { "intent": "share.url", "title": "Pin to Dashboard", "view": "main" },
+    { "intent": "share.text", "title": "Pin to Dashboard", "view": "main" }
+  ],
   "capabilities": [
     { "id": "storage.kv", "reason": "Keep your dashboard layout and your own widgets" },
     { "id": "actions.invoke", "reason": "Read what your apps' widgets show by running their read-only actions, and move a due task to the next working day on Board when you press it in Wrap up the day" },
@@ -154,7 +158,7 @@
       "key": "layout",
       "type": "json",
       "title": "Team layout",
-      "description": "The widgets members see: {\"items\": [{\"widget\": \"builtin:needs-you\", \"size\": \"l\"}, {\"widget\": \"app:dev.mini.notes:pinned\"}]}. Built-in widgets are builtin:greeting, needs-you, activity, links, clock, summary and today; an app's widget is app:<appId>:<widgetId>; action:<appId>:<actionId> pins an action that each member runs as themselves. An empty list means no team layout.",
+      "description": "The widgets members see: {\"items\": [{\"widget\": \"builtin:needs-you\", \"size\": \"l\"}, {\"widget\": \"app:dev.mini.notes:pinned\"}]}. Built-in widgets are builtin:greeting, capture (Write it down), needs-you, activity, links, clock, summary and today; an app's widget is app:<appId>:<widgetId>; action:<appId>:<actionId> pins an action that each member runs as themselves. An empty list means no team layout.",
       "default": { "items": [] }
     },
     {
