@@ -156,6 +156,10 @@ Added 2026-12-24. "Add a task or project" in Portal's Messages puts one or more 
 - **In words.** Lists, quotes and notifications say "Shared a task", with the person's own words before it if there are any (`previewText`). A link in the middle of a sentence stays a link.
 - **Between portals.** Offered only when everyone in the conversation is on this portal: an item of one portal does not open on another.
 
+### What comes first in the inbox
+
+Unread rows are in two groups. **Waiting on you** holds what is given to the reader: a task, a hand-over, a review, a plan to change or look over, their bot waiting for them, a teammate asking to share an app (`waitsOnMe` in `state/inboxLogic.ts`). **New** holds the rest: mentions, and news such as a finished bot. A row with both is worded by what waits. "Mark all read" stands on New alone, so clearing the mentions never clears work. `waitsOnMe` is also what no mute keeps back.
+
 ### Answering in the inbox
 
 `frame/InboxAnswer.tsx` draws it, `state/inboxAnswer.ts` sends, `state/inboxAnswerLogic.ts` holds the rules.

@@ -2,6 +2,7 @@
 import { ago, Avatar, Button, Icon, TextArea } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { answerLines, olderAnswers } from "../core/teamAnswers";
+import { pickLines, type TeamPick } from "../core/teamPicks";
 import { MAX_COMMENT, type TeamAnswer, type TeamComment } from "../core/teamApps";
 import { useEnterSend } from "./useEnterSend";
 
@@ -95,6 +96,13 @@ function ReplyBox({ to, onSend, onClose }: { to: string; onSend: (text: string) 
       </div>
     </div>
   );
+}
+
+/** Which of two versions the team prefers, and who. Nothing before anyone has said. */
+export function TeamPicked({ picks }: { picks: readonly TeamPick[] }) {
+  const lines = pickLines(picks);
+  if (!lines.length) return null;
+  return <ul class="bd-answers" aria-label="Which version the team prefers">{lines.map((l) => <li key={l.version}><Icon name="check" size={14} /><span>{l.text}</span></li>)}</ul>;
 }
 
 /** Who says that this version looks good and who wants changes; what was said of an older one stands under it. Nothing when nobody has. */

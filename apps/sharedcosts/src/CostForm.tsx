@@ -1,6 +1,6 @@
 // A cost, new or to change. While the person types, the line at the bottom says what it comes to: the form runs the same
 // function as the worker, so what it says is what will be kept.
-import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, LinkButton, Segmented, Select, TextArea } from "@mini/kit";
+import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, LinkButton, Segmented, Select, TextArea, useKeepFocus } from "@mini/kit";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { type CostFields, costFrom, personIn, type Place, shareRest } from "./costs";
 import { CURRENCIES, currencyOf } from "./currencies";
@@ -40,6 +40,8 @@ export function CostForm({ desk, group: g, entry, start, onSave, onDelete, onClo
   const [note, setNote] = useState(entry?.note ?? "");
   const [problem, setProblem] = useState<{ at: Place | "all"; help: string } | null>(null), [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
+  // "Everyone" and "Share the rest equally" go once they are pressed.
+  useKeepFocus(form);
 
   const listed = (t: Typed): { person: string; value: string }[] => group.people.map((p) => ({ person: p.id, value: t[p.id] ?? "" }));
   const fields: CostFields = {

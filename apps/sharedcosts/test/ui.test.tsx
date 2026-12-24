@@ -30,7 +30,7 @@ const settle = async (ms = 0): Promise<void> => { for (let i = 0; i < 8; i++) aw
 const run = (action: string, input: object): Promise<unknown> => host.run(worker, `sharedcosts.${action}.v1` as keyof typeof worker, input as never);
 async function open(params: Record<string, unknown> = {}): Promise<void> { shell.params = params; await act(async () => { render(<App />, root); }); await settle(); }
 const all = <T extends HTMLElement>(q: string): T[] => [...document.querySelectorAll<T>(q)];
-const nameOf = (e: HTMLElement): string => (e.getAttribute("aria-label") ?? (e as HTMLInputElement).labels?.[0]?.textContent ?? e.textContent ?? "").replace(/\s+/g, " ").trim();
+const nameOf = (e: HTMLElement): string => (e.getAttribute("aria-label") ?? (e as HTMLInputElement).labels?.[0]?.textContent ?? (e.querySelector(".t") ?? e).textContent ?? "").replace(/\s+/g, " ").trim();
 function control(name: string | RegExp, q = "button,input,textarea,select"): HTMLElement {
   const [first] = all(q).filter((e) => !e.hidden && (typeof name === "string" ? nameOf(e) === name : name.test(nameOf(e))));
   if (!first) throw new Error(`No control “${name}”. There are: ${all(q).map(nameOf).join(" | ")}`);
