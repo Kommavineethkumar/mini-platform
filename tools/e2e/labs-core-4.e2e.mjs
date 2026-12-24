@@ -209,7 +209,7 @@ try {
   });
 
   if (want("rim")) await step("rim: lights the pane where something happens, keeps still when asked, and goes out with the lab", async () => {
-    assert(!lists(await search("ambient rim"), "Ambient rim"), "the palette offers the rim with the lab off");
+    assert(!lists(await search("ambient rim"), "Light on busy panes"), "the palette offers the rim with the lab off");
     await closePalette();
     if (!await panes()) await openApp("Notes");
     const notes = frameOf("dev.mini.notes");
@@ -224,7 +224,7 @@ try {
     const before = await kept();
     await lab("rim", true);
     const rows = await search("ambient rim");
-    assert(lists(rows, "Ambient rim"), `the palette does not list the rim (${rows.slice(0, 3).join(" | ")})`);
+    assert(lists(rows, "Light on busy panes"), `the palette does not list the rim (${rows.slice(0, 3).join(" | ")})`);
     await closePalette();
     await say("working"); await sleep(600);
     assert(await kindNow() === "working", `Notes says it is working and its pane shows "${await kindNow()}"`);

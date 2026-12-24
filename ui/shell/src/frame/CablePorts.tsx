@@ -45,8 +45,8 @@ function OutPort({ app, item, port, appName }: { app: string; item: string; port
   };
   return (
     <button type="button" class="cable-port out" data-cable-dir="out" data-cable-port={portKey(item, port)} data-picked={picked ? "" : undefined}
-      aria-pressed={picked} aria-label={`${appName} output: ${def.label}. ${picked ? "Picked up; now press an input, or Escape." : "Drag to an input, or press to pick up a cable."}`}
-      title={`${def.label}: drag to an input to plug a cable`}
+      aria-pressed={picked} aria-label={`${appName} output: ${def.label}. ${picked ? "Started; now press an input, or Escape." : "Drag to an input, or press to start a connection."}`}
+      title={`${def.label}: drag to an input in another pane to connect them`}
       onPointerDown={(e) => {
         if (e.button !== 0) return;
         e.stopPropagation(); // the header behind starts a pane move
@@ -76,7 +76,7 @@ function InPort({ app, item, port, appName }: { app: string; item: string; port:
   return (
     <button type="button" class="cable-port in" data-cable-dir="in" data-cable-port={portKey(item, port)} data-cable-app={app} data-cable-item={item} data-cable-port-id={port}
       data-ready={ready ? "" : undefined} aria-disabled={pick && !ready ? "true" : undefined}
-      aria-label={`${appName} input: ${def.label}, ${def.long}.${ready ? " Press to plug the cable in here." : ""}`} title={`${def.label}: ${def.long}`}
+      aria-label={`${appName} input: ${def.label}, ${def.long}.${ready ? " Press to connect here." : ""}`} title={`${def.label}: ${def.long}`}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={() => plugInto(cablePick.peek(), to)}>
       <span class="dot" aria-hidden="true" /><span class="lbl">{def.label}</span>
@@ -92,7 +92,7 @@ export function CablePorts({ app, item, appName }: { app: string; item: string; 
   const outs = outputsOf(app), ins = inputsOf(app);
   if (!outs.length && !ins.length) return null;
   return (
-    <span class="cable-ports" role="group" aria-label={`${appName} cable ports`}>
+    <span class="cable-ports" role="group" aria-label={`${appName} connections`}>
       {ins.map((p) => <InPort key={p} app={app} item={item} port={p} appName={appName} />)}
       {outs.map((p) => <OutPort key={p} app={app} item={item} port={p} appName={appName} />)}
     </span>

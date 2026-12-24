@@ -24,6 +24,7 @@ import type { AppDraft, Draft } from "../types";
 import { jobManifest, jobNotes, jobWorkerSource, pagelessScripts } from "./jobs";
 import { toolManifestActions, toolNotes, toolWorkerSource } from "./tools";
 import { OPEN_USE } from "./links";
+import { SEND_USE } from "./sends";
 import {
   kvRecordStore, RECORD_LIMITS, recordActions, recordBootSource, recordManifestActions, recordNotes, recordTools, recordWorkerConfig, sharedManifestActions,
   type RecordWorkerConfig, TABLE_USE, type TableSpec, tablesOf,
@@ -76,6 +77,8 @@ export interface AppSurfaces {
   tables?: TableSpec[];
   /** The app opens websites with `mini.open` (links.ts). Absent when it does not. It adds nothing to the package's manifest. */
   links?: true;
+  /** The app hands things to other apps with `mini.send` (sends.ts). Absent when it does not. Nothing in the manifest either. */
+  sends?: true;
 }
 
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
@@ -120,10 +123,11 @@ export function surfacesOf(html: string): AppSurfaces {
     reminders: (writes && REMINDERS_USE.test(script)) || REMINDERS_SAVE.test(script),
     ...(tables.length > 0 ? { tables } : {}),
     ...(OPEN_USE.test(script) ? { links: true as const } : {}),
+    ...(SEND_USE.test(script) ? { sends: true as const } : {}),
   };
 }
 
-/** Whether the app needs a worker and manifest entries. Opening websites needs neither. */
+/** Whether the app needs a worker and manifest entries. Opening websites and handing things to other apps need neither. */
 export const usesAnySurface = (s: AppSurfaces) => s.widget || s.inbox || s.reminders || !!s.tables?.length;
 
 // ---- the widget summary ---------------------------------------------------------------------------
@@ -558,6 +562,7 @@ export function surfaceNotes(app: Pick<AppDraft, "html">): string[] {
   if (uses.reminders) out.push("Its reminders show while it is open. To get them while it is closed, turn it on in Settings, Running: Mini leaves background work off until you do.");
   out.push(...toolNotes(app.html));
   if (uses.links) out.push("It can open websites in your browser when you press a link.");
+  if (uses.sends) out.push("It can hand a task, a note or an event to another app. Mini asks you each time.");
   return out;
 }
 
