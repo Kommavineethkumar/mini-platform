@@ -315,6 +315,8 @@
 .lib-sources b { font-weight: var(--fw-semibold); }
 .lib-sources p { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--muted); }
 
+/* In the narrowest windows "or drop a .minipkg here" goes under Choose a file, which stood on the area's edge beside it. */
+@media (max-width: 379px) { .lib-pkg > .pkg-zone { flex-direction: column; padding-block: var(--sp-3); box-sizing: border-box; } }
 /* LIB-05: the package a drop carried, by name and size, under the drop area of Install from file. */
 .pkg-picked { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 
