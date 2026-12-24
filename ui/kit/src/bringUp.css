@@ -1,3 +1,0 @@
-/* "Bring up in a meeting…" (bringUp.tsx): the words around the rows of its menu. The rows are the kit's own. */
-.bring-up { display: flex; flex-direction: column; }
-.bring-up p { margin: 0; padding: var(--sp-1) var(--sp-25); color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; white-space: normal; }

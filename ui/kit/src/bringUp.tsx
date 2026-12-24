@@ -11,7 +11,6 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "./components";
 import { BRING_UP, BRING_UP_UNDO, NEXT_MEETINGS, ONLY_YOU, bringUpInput, canBringUp, meetingSaid, readBroughtUp, readComing, readTakenBack, whenSaid, type BringUpThing, type ComingMeeting } from "./bringUpModel";
-import "./bringUp.css";
 
 export { canBringUp, type BringUpThing } from "./bringUpModel";
 
@@ -28,6 +27,8 @@ export interface BringUpHost {
 export interface BringUpAt { x: number; y: number; up?: boolean }
 
 const WIDTH = 340, UNDO = "Undo";
+/** The words around the rows, in line with them. */
+const WORDS = { margin: 0, padding: "var(--sp-1) var(--sp-25)", color: "var(--muted)", fontSize: "var(--fs-sm)", lineHeight: 1.4, whiteSpace: "normal" };
 const place = (m: BringUpHost): string => { const c = m.context; return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]); };
 const ask = (m: BringUpHost, action: string, input: unknown): Promise<unknown> => Promise.resolve().then(() => m.invoke(action, input)).catch((error: unknown) => ({ status: "error", error }));
 
@@ -103,21 +104,21 @@ export function useBringUp(m: BringUpHost): { can: boolean; ask: (thing: BringUp
     ask: (thing, at) => { setFound(undefined); setOn({ thing, at, from: place(m) }); },
     menu: on && (
       <Popover x={on.at.x} y={on.at.y} {...(on.at.up ? { up: true } : {})} width={WIDTH} label={`Bring up in a meeting. ${ONLY_YOU}`} onClose={() => setOn(null)}>
-        <div ref={rows} class="bring-up" aria-busy={found === undefined}>
-          {(found === undefined || !!found?.length) && <p>Bring up in</p>}
-          {found === undefined && <p role="status">Looking for your next meetings…</p>}
+        <div ref={rows} aria-busy={found === undefined}>
+          {(found === undefined || !!found?.length) && <p style={WORDS}>Bring up in</p>}
+          {found === undefined && <p role="status" style={WORDS}>Looking for your next meetings…</p>}
           {found === null && <>
-            <p role="status">Schedule did not answer.</p>
+            <p role="status" style={WORDS}>Schedule did not answer.</p>
             <MenuItem icon="refresh" onClick={() => setAttempt((n) => n + 1)}>Try again</MenuItem>
           </>}
           {found?.length === 0 && <>
-            <p role="status">You have no meetings in the next four weeks.</p>
+            <p role="status" style={WORDS}>You have no meetings in the next four weeks.</p>
             <MenuItem icon="cal" onClick={() => { setOn(null); m.ui.openView({ app: "dev.mini.schedule", view: "main" }); }}>Open Schedule</MenuItem>
           </>}
           {others.map(row)}
           {others.length > 0 && alone.length > 0 && <MenuSep />}
           {alone.map(row)}
-          {!!found?.length && <><MenuSep /><p>{ONLY_YOU}</p></>}
+          {!!found?.length && <><MenuSep /><p style={WORDS}>{ONLY_YOU}</p></>}
         </div>
       </Popover>
     ),

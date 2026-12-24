@@ -11,7 +11,7 @@ const NOTES = [
   { id: "n_2", text: "Other\nbody", title: "Other", pinned: false, createdAt: 1, updatedAt: 2_000 },
   { id: "n_old", text: "Old plan\nprivate words", title: "Old plan", pinned: false, createdAt: 1, updatedAt: 5 },
 ];
-const apiMocks = vi.hoisted(() => ({ list: vi.fn(), search: vi.fn(async () => []), create: vi.fn(), update: vi.fn(), remove: vi.fn(), restore: vi.fn(), trash: vi.fn(async () => []), revisions: vi.fn(async () => []), restoreRevision: vi.fn() }));
+const apiMocks = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn(async (): Promise<unknown> => undefined), search: vi.fn(async () => []), create: vi.fn(), update: vi.fn(), remove: vi.fn(), restore: vi.fn(), trash: vi.fn(async () => []), revisions: vi.fn(async () => []), restoreRevision: vi.fn() }));
 const sdk = vi.hoisted(() => ({
   commands: new Map<string, Handler>(), events: new Map<string, (a: unknown) => void>(), rows: [] as SidebarEntry[], openView: vi.fn(),
   view: { id: "main", instance: "v1", params: {} as Record<string, unknown>, slot: "pane" },
@@ -169,18 +169,18 @@ it("the open note shows a line added elsewhere, and never over what the person h
   await tick();
   expect(words()).toBe("# Queue notes\nIntro.\n- Launch post");
   expect(apiMocks.update).not.toHaveBeenCalled();
-  // On screen beside the app that added it, while the person is over there.
-  const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
-  added("# Queue notes\nIntro.\n- Launch post\n- Budget");
+  // On screen beside the app that added it: that one note is read, not the list.
+  apiMocks.list.mockClear();
+  apiMocks.get.mockResolvedValue({ ...NOTES[0], text: "# Queue notes\nIntro.\n- Launch post\n- Budget", updatedAt: 4_000 });
   await act(async () => { sdk.events.get("storage.changed")?.({ workspace: "local:ws_1", key: "note:n_1" }); await new Promise((r) => setTimeout(r, 350)); });
   expect(words()).toContain("- Budget");
-  focus.mockRestore();
+  expect(apiMocks.list).not.toHaveBeenCalled();
   apiMocks.update.mockReturnValue(new Promise(() => {}));
   const box = host.querySelector("textarea");
   if (!box) throw new Error("no editor");
   await act(async () => { box.value = "Mine"; box.dispatchEvent(new Event("input", { bubbles: true })); });
   added("# Queue notes\nTheirs");
-  await act(async () => { sdk.events.get("visibility")?.(true); });
+  await act(async () => { sdk.events.get("visibility")?.(true); sdk.events.get("storage.changed")?.({ workspace: "local:ws_1", key: "note:n_1" }); await new Promise((r) => setTimeout(r, 350)); });
   await tick();
   expect(words()).toBe("Mine");
 });
