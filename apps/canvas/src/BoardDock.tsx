@@ -9,7 +9,7 @@ import "./boardDock.css";
 export interface Saying { /** A new key is a new thought: its words come in one after the other. */ key: string; text: string; kind: "say" | "busy"; source?: { name: string; url?: string } }
 export interface DockFilm {
   scenes: readonly { id: string; name: string; ms: number; first: boolean }[];
-  at: number; playing: boolean; ended: boolean; reading: boolean;
+  at: number; playing: boolean; /** Its time runs now: not while the person types. */ moving: boolean; ended: boolean; reading: boolean;
   toggle(): void; go(at: number): void; read(on: boolean): void;
 }
 export interface DockProps {
@@ -28,6 +28,9 @@ export interface DockProps {
   /** How tall it is, so that the view keeps clear of it. */
   onSize(height: number): void;
 }
+
+/** The board's own keys stay out of the dock and the article; shortcuts with Cmd or Ctrl still reach Mini and the board. */
+export const ownKeys = (e: KeyboardEvent): void => { if (!e.metaKey && !e.ctrlKey) e.stopPropagation(); };
 
 const STEP = 5;
 /** The dotted light: columns of dots that rise with `amp` (0 still, 1 lively). */
@@ -88,12 +91,18 @@ export function BoardDock(p: DockProps) {
   useLayoutEffect(() => {
     const el = root.current;
     if (!el) return;
-    const tell = () => size.current(el.offsetHeight);
+    // Everything else at the foot of the board stands above it.
+    const app = el.closest<HTMLElement>(".canvas-app");
+    const tell = () => { size.current(el.offsetHeight); app?.style.setProperty("--dock-h", `${el.offsetHeight + 16}px`); };
     tell();
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(tell) : null;
     ro?.observe(el);
-    return () => ro?.disconnect();
+    return () => { ro?.disconnect(); app?.style.removeProperty("--dock-h"); };
   }, []);
+  // A draft goes with the box: nothing waits for it any more.
+  const typing = useRef(p.onTyping);
+  typing.current = p.onTyping;
+  useEffect(() => () => typing.current(false), []);
   const submit = () => {
     const text = draft.trim();
     if (!text || !p.send) return;
@@ -102,7 +111,7 @@ export function BoardDock(p: DockProps) {
   return (
     <section ref={root} class="board-dock" aria-label="Talk to the board" data-mini-region="board-dock" data-mini-region-label="Talk to the board"
       onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}
-      onKeyDown={(e) => { e.stopPropagation(); /* the board's own keys stay out of it */ }}>
+      onKeyDown={ownKeys}>
       {saying && (
         <div class="dock-thought">
           <img class="dock-face" src={face(film?.ended ? "done" : "work")} alt="" width={44} height={44} />
@@ -140,7 +149,7 @@ export function BoardDock(p: DockProps) {
             {film.scenes.map((s, i) => (
               <button key={s.id} type="button" data-first={s.first ? "" : undefined} style={{ flexGrow: s.ms }} aria-label={`Go to: ${s.name}`} aria-current={i === film.at ? "step" : undefined} onClick={() => film.go(i)}>
                 <i data-past={i < film.at || (i === film.at && film.ended) ? "" : undefined}
-                  {...(i === film.at && !film.ended ? { key: `${s.id}:now`, "data-now": "", style: { animationDuration: `${s.ms}ms`, animationPlayState: film.playing ? "running" : "paused" } } : {})} />
+                  {...(i === film.at && !film.ended ? { key: `${s.id}:now`, "data-now": "", style: { animationDuration: `${s.ms}ms`, animationPlayState: film.moving ? "running" : "paused" } } : {})} />
               </button>
             ))}
           </div>

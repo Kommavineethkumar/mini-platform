@@ -76,6 +76,14 @@ describe("what it writes", () => {
     expect([...m.values()].some((s) => isBox(s) && s.text === "Ask Priya" && s.fill === "ok")).toBe(true);
     expect(answerOps(readAnswer("Just words.", w.notes), w.target).ops).toEqual([]);
   });
+  it("never loses words it did not see: a long note, or one that changed meanwhile, is left as it is", () => {
+    const w = world({ 1: note(0, 0, "x".repeat(300)), 2: note(200, 0, "Line one\nLine two") }), change = (n: string) => readAnswer(JSON.stringify({ say: "", change: [{ note: n, text: "New one\nNew two" }] }), w.notes);
+    expect(answerOps(change("n1"), w.target)).toMatchObject({ ops: [], left: 1 });
+    expect(boardPrompt("fix", w.notes)).toContain('"Line one\\nLine two"');
+    expect(answerOps(change("n2"), w.target).ops).toEqual([{ op: "update", id: id(2), patch: { text: "New one\nNew two" } }]);
+    w.doc.set(id(2), note(200, 0, "A teammate's words"));
+    expect(answerOps(change("n2"), w.target)).toMatchObject({ ops: [], left: 1 });
+  });
   it("puts new notes in view on an empty board", () => {
     const w = world({}), [op] = answerOps({ say: "", groups: [], add: ["First"], change: [], diagram: "" }, w.target).ops;
     expect(op.op === "create" && isBox(op.shape) && op.shape.x > 0 && op.shape.x < 1000 && op.shape.y < 700).toBe(true);

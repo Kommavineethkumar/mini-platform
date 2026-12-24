@@ -363,10 +363,11 @@ export class LiveboardEngine {
   }
 }
 
-/** The film to show on a board: its newest task's. */
-export function liveFilm(entries: Iterable<{ id: string; value: LiveEntry }>, board: Doc): LiveFilm | null {
+/** The film to show on a board: its newest task's, or `stay`, the one that is showing, for as long as that task is at work. */
+export function liveFilm(entries: Iterable<{ id: string; value: LiveEntry }>, board: Doc, stay?: string): LiveFilm | null {
   const all = [...entries];
-  const films = all.flatMap((e) => (isFilmEntry(e.value) ? [{ task: e.id.slice(2), film: e.value }] : [])).sort((a, b) => b.film.at - a.film.at);
+  const working = (task: string): boolean => { const t = task === stay ? all.find((e) => e.id === taskKey(task))?.value : undefined; return isTaskEntry(t) && t.status === "active"; };
+  const films = all.flatMap((e) => (isFilmEntry(e.value) ? [{ task: e.id.slice(2), film: e.value }] : [])).sort((a, b) => Number(working(b.task)) - Number(working(a.task)) || b.film.at - a.film.at);
   for (const { task, film } of films) {
     const t = all.find((e) => e.id === taskKey(task))?.value;
     if (!isTaskEntry(t) || !board.has(t.frame[0])) continue;
@@ -430,6 +431,7 @@ export function useLiveboard(
   }, [collab]);
   const [cursors, setCursors] = useState<AgentCursor[]>([]);
   const [film, setFilm] = useState<LiveFilm | null>(null);
+  const showing = useRef<string>();
   const [rev, setRev] = useState(0);
 
   useEffect(() => {
@@ -447,7 +449,8 @@ export function useLiveboard(
     const now = hostRef.current.now?.() ?? Date.now();
     const next = room && canvas ? agentCursors(room.entries(), hostRef.current.board(), now) : [];
     setCursors((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
-    const played = room && canvas ? liveFilm(room.entries() as Iterable<{ id: string; value: LiveEntry }>, hostRef.current.board()) : null;
+    const played = room && canvas ? liveFilm(room.entries() as Iterable<{ id: string; value: LiveEntry }>, hostRef.current.board(), showing.current) : null;
+    showing.current = played?.task;
     setFilm((was) => (JSON.stringify(was) === JSON.stringify(played) ? was : played));
     // A quiet board may receive no more changes after an Agent goes away. Wake at the
     // first visible cursor's expiry, even when a refresh leaves it on the same step.

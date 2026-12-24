@@ -14,7 +14,7 @@ export const boardTalkLab = (settings: unknown): boolean => !!settings && typeof
 export const MAX_NOTES = 120, NOTE_CHARS = 240, MAX_ADD = 24, MAX_GROUPS = 8, SAY = 400;
 
 /** A note as the model sees it: a short name, so that a small model can repeat it without a slip. */
-export interface Note { n: string; id: ShapeId; text: string; kind: string }
+export interface Note { n: string; id: ShapeId; text: string; kind: string; /** Its words as they were when they were sent. */ full: string }
 
 /** The notes to talk about: the picked ones if any are, else all in one frame or on the board itself, as they are read. */
 export function notesOf(doc: Doc, tree: Tree, bounds: (id: ShapeId) => Rect | undefined, picked: readonly ShapeId[]): Note[] {
@@ -23,7 +23,7 @@ export function notesOf(doc: Doc, tree: Tree, bounds: (id: ShapeId) => Rect | un
     return isBox(s) && text && at && !s.rot ? [{ id, s, text, at }] : [];
   });
   all.sort((a, b) => (Math.abs(a.at.y - b.at.y) > Math.min(a.at.h, b.at.h) / 2 ? a.at.y - b.at.y : a.at.x - b.at.x));
-  return all.slice(0, MAX_NOTES).map((x, i) => ({ n: `n${i + 1}`, id: x.id, text: x.text.replace(/\s+/g, " ").slice(0, NOTE_CHARS), kind: x.s.kind }));
+  return all.slice(0, MAX_NOTES).map((x, i) => ({ n: `n${i + 1}`, id: x.id, text: x.text.slice(0, NOTE_CHARS), kind: x.s.kind, full: textOf(x.s) ?? "" }));
 }
 
 export function boardPrompt(ask: string, notes: readonly Note[]): string {
@@ -48,11 +48,13 @@ export interface BoardAnswer {
   say: string;
   groups: { name: string; notes: ShapeId[] }[];
   add: string[];
-  change: { id: ShapeId; text: string }[];
+  change: { id: ShapeId; text: string; /** What the note said when it was sent, or null when only its start was: then it is left alone. */ was: string | null }[];
   diagram: string;
 }
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+/** A note's words: its lines stay as they are. */
+const noteWords = (v: unknown): string => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim().slice(0, MAX_TEXT) : "");
 const words = (v: unknown, most: number): string => (typeof v === "string" || typeof v === "number" ? shorten(String(v).replace(/\s+/g, " ").trim(), most) : "");
 const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined || v === null || v === "" ? [] : [v]);
 
@@ -73,7 +75,7 @@ function objectIn(reply: string): Obj | null {
 export function readAnswer(reply: string, notes: readonly Note[]): BoardAnswer {
   const v = objectIn(reply), out: BoardAnswer = { say: "", groups: [], add: [], change: [], diagram: "" };
   if (!v) { out.say = words(reply.replace(/<think>[\s\S]*?<\/think>/g, "").replace(/```\w*|[*#]/g, ""), SAY); return out; }
-  const by = new Map(notes.flatMap((n): [string, ShapeId][] => [[n.n, n.id], [n.text.toLowerCase(), n.id]]));
+  const by = new Map(notes.flatMap((n): [string, ShapeId][] => [[n.n, n.id], [n.text.replace(/\s+/g, " ").toLowerCase(), n.id]]));
   const find = (x: unknown): ShapeId | undefined => { const k = isObj(x) ? x.note ?? x.id ?? x.text : x; return typeof k === "string" || typeof k === "number" ? by.get(String(k).trim().toLowerCase()) ?? by.get(`n${String(k).trim()}`) : undefined; };
   out.say = words(v.say ?? v.answer ?? v.text ?? v.message, SAY);
   const used = new Set<ShapeId>(), groups = isObj(v.groups) ? Object.entries(v.groups).map(([name, list]) => ({ name, notes: list })) : listOf(v.groups);
@@ -83,7 +85,7 @@ export function readAnswer(reply: string, notes: readonly Note[]): BoardAnswer {
     if (mine.length) out.groups.push({ name: words(g.name ?? g.title, 60) || "Group", notes: mine });
   }
   out.add = listOf(v.add ?? v.notes).map((x) => words(isObj(x) ? x.text ?? x.note : x, 300)).filter(Boolean).slice(0, MAX_ADD);
-  for (const c of listOf(v.change)) { const id = isObj(c) ? find(c.note ?? c.id) : undefined, text = isObj(c) ? words(c.text ?? c.to, MAX_TEXT) : ""; if (id && text && !out.change.some((x) => x.id === id)) out.change.push({ id, text }); }
+  for (const c of listOf(v.change)) { const id = isObj(c) ? find(c.note ?? c.id) : undefined, text = isObj(c) ? noteWords(c.text ?? c.to) : "", n = notes.find((x) => x.id === id); if (id && n && text && !out.change.some((x) => x.id === id)) out.change.push({ id, text, was: n.full.trim().length > NOTE_CHARS ? null : n.full }); }
   const m = typeof v.diagram === "string" ? v.diagram.replace(/^\s*```\w*\n?|\n?```\s*$/g, "").trim() : "";
   if (/^(flowchart|graph|mindmap)\b/i.test(m)) out.diagram = m;
   return out;
@@ -96,11 +98,17 @@ const GAP = 24, HEAD = 34, NOTE = 160;
  * The change an answer asks for: words first, then groups as columns under headings where those notes are now, then new notes in a row
  * under everything the answer is about. Notes that sit in different frames are not moved out of them.
  */
-export function answerOps(a: BoardAnswer, t: AskTarget): { ops: DocOp[]; select: ShapeId[] } {
+export function answerOps(a: BoardAnswer, t: AskTarget): { ops: DocOp[]; select: ShapeId[]; /** Notes left as they are: too long to have been sent whole, or changed since. */ left: number } {
   const patches = new Map<ShapeId, Partial<BoxShape>>(), made: DocOp[] = [], select: ShapeId[] = [];
   const box = (id: ShapeId): BoxShape | undefined => { const s = t.doc.get(id); return isBox(s) ? s : undefined; };
   const put = (id: ShapeId, p: Partial<BoxShape>): void => { patches.set(id, { ...patches.get(id), ...p }); };
-  for (const c of a.change) if (box(c.id) && textOf(t.doc.get(c.id) as Shape) !== c.text) { put(c.id, { text: c.text }); select.push(c.id); }
+  let left = 0;
+  for (const c of a.change) {
+    const now = box(c.id) && (textOf(t.doc.get(c.id) as Shape) ?? "");
+    if (now === undefined || now === c.text) continue;
+    if (now !== c.was) { left++; continue; }
+    put(c.id, { text: c.text }); select.push(c.id);
+  }
 
   const count = new Map<ParentId, number>();
   for (const g of a.groups) for (const id of g.notes) { const p = box(id)?.parent.id; if (p) count.set(p, (count.get(p) ?? 0) + 1); }
@@ -109,7 +117,7 @@ export function answerOps(a: BoardAnswer, t: AskTarget): { ops: DocOp[]; select:
   const front = (p: ParentId): string => { const pos = between(fronts.get(p) ?? edgePos(t.doc, t.tree, p, "front"), null); fronts.set(p, pos); return pos; };
   const create = (p: ParentId, shape: Omit<BoxShape, "parent" | "rot" | "stroke">): ShapeId => { const id = t.nextId(); made.push({ op: "create", id, shape: { ...shape, parent: { id: p, pos: front(p) }, rot: 0, stroke: "none" } as Shape }); select.push(id); return id; };
   const groups = a.groups.map((g) => ({ name: g.name, notes: g.notes.flatMap((id) => { const s = box(id); return s && s.parent.id === parent ? [{ id, s }] : []; }) })).filter((g) => g.notes.length);
-  let low = -Infinity, left = Infinity;
+  let low = -Infinity, side = Infinity;
   if (groups.length) {
     const all = groups.flatMap((g) => g.notes.map((n) => n.s)), x0 = Math.min(...all.map((s) => s.x)), mine = new Set(groups.flatMap((g) => g.notes.map((n) => n.id)));
     // Where the notes are now, unless something else is there too: then under that, so that nothing is covered.
@@ -131,16 +139,16 @@ export function answerOps(a: BoardAnswer, t: AskTarget): { ops: DocOp[]; select:
       low = Math.max(low, ...down);
       x += w * wide + GAP * (wide + 1);
     }
-    left = x0;
+    side = x0;
   }
   if (a.add.length) {
     // Beside what is there, never over it: under the groups just laid out, or else under everything on the board.
     const tops = t.tree.order.flatMap((id) => (t.doc.get(id)?.parent.id === "root" ? [t.bounds(id)] : [])).filter((b): b is Rect => !!b);
     const under = parent === "root" || !groups.length ? "root" : parent;
     const y = Math.round(under !== "root" ? low : Math.max(low, ...tops.map((b) => b.y + b.h + GAP), tops.length || groups.length ? -Infinity : t.view.y + t.view.h / 3));
-    const x = Math.round(Number.isFinite(left) ? left : tops.length ? Math.min(...tops.map((b) => b.x)) : t.view.x + Math.max(GAP, (t.view.w - Math.min(a.add.length, 4) * (NOTE + GAP)) / 2));
+    const x = Math.round(Number.isFinite(side) ? side : tops.length ? Math.min(...tops.map((b) => b.x)) : t.view.x + Math.max(GAP, (t.view.w - Math.min(a.add.length, 4) * (NOTE + GAP)) / 2));
     a.add.forEach((text, i) => create(under, { kind: "sticky", x: x + (i % 6) * (NOTE + GAP), y: y + Math.floor(i / 6) * (NOTE + GAP), w: NOTE, h: NOTE, fill: t.fill, text }));
   }
   const updates = [...patches].flatMap(([id, patch]): DocOp[] => { const s = box(id) as unknown as Obj; const now = Object.fromEntries(Object.entries(patch).filter(([k, v]) => s[k] !== v)); return Object.keys(now).length ? [{ op: "update", id, patch: now as Partial<Shape> }] : []; });
-  return { ops: [...updates, ...made], select: [...new Set(select)] };
+  return { ops: [...updates, ...made], select: [...new Set(select)], left };
 }

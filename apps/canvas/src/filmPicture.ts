@@ -1,6 +1,6 @@
 // A scene's drawing as a picture: a close-up from its numbers, a flowchart or mind map from its Mermaid text, or a few lines of the real
 // thing. Drawn by Mini, so an agent sends words and numbers only. The result is an SVG shown as an image, where nothing in it can run.
-import { drawCloseup, drawCode, type Measure, type Scene } from "@mini/boardkit";
+import { drawCloseup, drawCode, readCloseup, type Measure, type Scene } from "@mini/boardkit";
 import { canvasTextMeasure } from "./exportImage";
 import { exportSvg } from "./exportSvg";
 import { placeMermaid, readMermaid } from "./mermaidBoard";
@@ -32,7 +32,9 @@ export function drawMermaid(text: string, look: Pick<PictureLook, "palette">): {
 export function pictures(s: Pick<Scene, "closeup" | "diagram" | "code">, look: PictureLook): Picture[] {
   const out: Picture[] = [], card = { font: look.palette.font, dark: look.dark, still: look.still, ...(look.lang ? { lang: look.lang } : {}) };
   const add = (key: Picture["key"], d: { svg: string; w: number; h: number; words: string } | null): void => { if (d) out.push({ key, src: url(d.svg), w: d.w, h: d.h, words: d.words }); };
-  if (s.closeup) add("closeup", drawCloseup(s.closeup, card, look.measure));
+  // Read again here: on a shared board anyone may have written it, and only what was read keeps to the limits.
+  const closeup = s.closeup ? readCloseup(s.closeup) : "";
+  if (typeof closeup !== "string") add("closeup", drawCloseup(closeup, card, look.measure));
   if (s.diagram) add("diagram", drawMermaid(s.diagram, look));
   if (s.code) add("code", drawCode(s.code, card, look.measure));
   return out;

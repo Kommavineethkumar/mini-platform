@@ -2337,6 +2337,7 @@ export function App() {
   const filmView = useFilm({
     film: liveboard.film, board: isChatBoard(copyBoard) ? copyBoard : null, blocked: !room || nav.presenting || past.open || rs.status === "loading" || !!focused || !!cardOpen,
     stage: stageRef, canvas: canvasRef, bounds: (id) => store.current.bounds(id), has: (id) => store.current.doc.has(id),
+    vp, busy: () => mode.current.kind !== "idle" || !!editing || !!following, editing: !!editing || !!following,
     easeTo, zoom: { min: ZOOM_MIN, max: ZOOM_MAX }, look: focusLook, invalidate,
     palette: () => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null),
     picked: pickedCard, unpick: () => setSelection([]), title: (id) => { const s = store.current.doc.get(id); return cardOf(s)?.title ?? (textOf(s)?.split("\n")[0] || undefined); },
@@ -2344,7 +2345,7 @@ export function App() {
   });
   const boardTalk = useBoardAsk({
     on: boardTalkOn && !filmView.node && !!room && roomBoard === copyBoard && rs.status !== "loading" && !readOnly && !nav.presenting && !past.open && !cardOpen,
-    board: diagramBoard(), layout: () => store.current, selection, setSelection, nextId, commit: (ops) => commit(ops), undo: () => travel("undo"), place: mermaid.place, kv,
+    board: diagramBoard(), layout: () => store.current, selection, setSelection, nextId, commit: (ops) => commit(ops), undo: () => travel("undo"), history: historyLen, place: mermaid.place, kv,
     view: () => { const v = vpRef.current, s = stageRef.current; return { x: v.x, y: v.y, w: (s?.clientWidth ?? 800) / v.zoom, h: (s?.clientHeight ?? 600) / v.zoom }; },
     fill: () => recallStickyColour() ?? "progress", complete: (req, opts) => mini.model.complete(req, opts), onSize: () => {},
   });

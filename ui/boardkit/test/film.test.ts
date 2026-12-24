@@ -118,11 +118,18 @@ describe("a film in a shared room", () => {
   });
 });
 it("changes a scene in place and adds a new one at the end", () => {
-  const have = readScenes(["1", "2", "3"]).scenes, after = (sent: unknown) => mergeScenes(have, readScenes(sent)).map((s) => s.say);
+  const have = readScenes(["1", "2", "3"]).scenes, after = (sent: unknown) => mergeScenes(have, readScenes(sent)).scenes.map((s) => s.say);
   expect(after([{ id: "s1", say: "one" }, { say: "4" }])).toEqual(["one", "2", "3", "4"]);
   expect(after("4")).toEqual(["1", "2", "3", "4"]);
   expect(after(["a", "b", "c", "d"])).toEqual(["a", "b", "c", "d"]);
-  const ids = mergeScenes(have, readScenes(["4", "5"])).map((s) => s.id);
+  const ids = mergeScenes(have, readScenes(["4", "5"])).scenes.map((s) => s.id);
   expect(new Set(ids).size).toBe(5);
+  // One scene a call, as some models do; the same title again changes that scene; a full film says so.
+  let film = mergeScenes([], readScenes({ title: "One", say: "1" })).scenes;
+  for (const t of ["Two", "Three"]) film = mergeScenes(film, readScenes({ title: t, say: t })).scenes;
+  film = mergeScenes(film, readScenes({ title: "two", say: "again" })).scenes;
+  expect(film.map((s) => s.say)).toEqual(["1", "again", "Three"]);
+  const full = readScenes(Array.from({ length: 12 }, (_, i) => `${i}`)).scenes;
+  expect(mergeScenes(full, readScenes("more"))).toEqual({ scenes: full, left: 1 });
 });
 it("shortens at a word when there is no sentence", () => { expect(shorten("alpha beta gamma delta", 14)).toBe("alpha beta…"); });

@@ -23,6 +23,8 @@ export interface BoardAskHost {
   nextId(): ShapeId;
   commit(ops: DocOp[]): boolean;
   undo(): void;
+  /** Another object each time the board's history moves. */
+  history: unknown;
   place(read: Diagram, from?: string): boolean;
   complete(req: { messages: { role: "user"; content: string }[]; maxTokens: number }, opts: { signal: AbortSignal }): AsyncIterable<ReplyChunk>;
   kv?: { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<unknown> } | null;
@@ -45,6 +47,9 @@ export function useBoardAsk(host: BoardAskHost): ComponentChildren {
   }, []);
   // Another board is another conversation.
   useEffect(() => { request.current?.abort(); request.current = null; setUndoable(false); setSaying({ key: `hello:${host.board}`, text: HELLO, kind: "say" }); }, [host.board, host.on]);
+  // Its Undo is for its own change only: once anything else was done or undone, the usual Undo is the one to use.
+  const mineNext = useRef(false);
+  useEffect(() => { if (mineNext.current) mineNext.current = false; else setUndoable(false); }, [host.history]);
   const hide = useCallback((h: boolean) => { setHidden(h); void Promise.resolve(live.current.kv?.set(TALK_KEY, { hidden: h })).catch(() => { /* for this visit only */ }); }, []);
   if (!host.on || hidden === null) return null;
   if (hidden) return <DockHidden label="Talk to the board" show={() => hide(false)} />;
@@ -63,14 +68,17 @@ export function useBoardAsk(host: BoardAskHost): ComponentChildren {
       if (!current()) return;
       if (reply.status === CUT_OFF && !reply.text.trim().endsWith("}")) { say("That was too much for one answer. Ask for a smaller part of it."); return; }
       const answer = readAnswer(reply.text, notes), h = live.current, now = h.layout();
-      const { ops, select } = answerOps(answer, { doc: now.doc, tree: now.tree, bounds: (id) => now.bounds(id), nextId: h.nextId, view: h.view(), fill: h.fill() });
+      const { ops, select, left } = answerOps(answer, { doc: now.doc, tree: now.tree, bounds: (id) => now.bounds(id), nextId: h.nextId, view: h.view(), fill: h.fill() });
       let done = false, trouble = "";
-      if (ops.length) { done = h.commit(ops); if (done) h.setSelection(select); else trouble = "I couldn't write it on this board."; }
-      if (answer.diagram) {
+      if (ops.length) { mineNext.current = true; done = h.commit(ops); if (!done) mineNext.current = false; if (done) h.setSelection(select); else trouble = "I couldn't write it on this board."; }
+      // One change for one answer, so that one Undo takes it back.
+      else if (answer.diagram) {
+        mineNext.current = true;
         const read = readMermaid(answer.diagram);
-        if (read.ok && h.place(read, " from what you asked")) done = true; else trouble = "I couldn't draw it. Try asking for it in fewer steps.";
+        if (read.ok && h.place(read, " from what you asked")) done = true; else { mineNext.current = false; trouble = "I couldn't draw it. Try asking for it in fewer steps."; }
       }
       setUndoable(done);
+      if (left) trouble = [trouble, left === 1 ? "I left one note as it is: it's too long for me, or it changed meanwhile." : `I left ${left} notes as they are: they're too long for me, or they changed meanwhile.`].filter(Boolean).join(" ");
       say([answer.say || (done ? "Done." : trouble ? "" : "I didn't get an answer to that. Try saying it another way."), trouble].filter(Boolean).join(" "));
     } catch (e) {
       if (current()) say(`I couldn't ask the model: ${e instanceof Error ? e.message : String(e)}`);

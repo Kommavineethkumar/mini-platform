@@ -120,10 +120,18 @@ describe("the film", () => {
     await press("Play");
     await act(async () => { $("canvas")?.dispatchEvent(new Event("wheel", { bubbles: true, cancelable: true })); });
     expect($('[aria-label="Play"]')).not.toBeNull();
+    // A draft left in the box does not hold the film for ever.
+    const draft = $<HTMLInputElement>(".dock-box input");
+    await act(async () => { if (draft) { draft.value = "half a"; draft.dispatchEvent(new Event("input", { bubbles: true })); } });
     await press("Hide this");
     expect($(".board-dock")).toBeNull();
     await press("Explain this board");
     expect($(".board-dock")).not.toBeNull();
+    expect($("[data-now]")?.getAttribute("style") ?? "").not.toContain("paused");
+    // Escape leaves the article.
+    await press("Read");
+    await act(async () => { $(".film-article")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect($(".film-article")).toBeNull();
   });
 
   it("goes from one scene to the next on its own, and rests at the end", { timeout: 60_000 }, async () => {
@@ -146,6 +154,12 @@ describe("the film", () => {
     await type("why 8?");
     await until("the answer shows", () => bubble() === "Because of the shop.");
     expect(asked).toEqual([["agent.ask.v1", { prompt: 'To the board, while it showed "The goal": why 8?', conversationId: CHAT }]]);
+    // Two in a row wait for each other, and both are answered.
+    let open = 0;
+    mocks.call = async (_a, input) => { if (open++) throw new Error("chat_busy"); await new Promise((r) => setTimeout(r, 300)); open = 0; return { text: `On ${(input as { prompt: string }).prompt.slice(-6)}`, status: "done" }; };
+    await type("first?"); await type("other?");
+    await until("the first is answered", () => bubble() === "On first?");
+    await until("the second is answered", () => bubble() === "On other?");
     mocks.call = async () => { throw new Error("gone"); };
     await type("and why not 4?");
     await until("it says so", () => bubble().startsWith("I couldn't reach the agent"));

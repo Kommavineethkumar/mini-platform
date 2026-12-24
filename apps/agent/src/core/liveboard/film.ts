@@ -27,8 +27,11 @@ export function explain(state: LiveBoardState, input: unknown, o: { now: number;
     const read = readScenes(scenes, state.doc.board);
     wrong = read.wrong; kept = read.scenes.length;
     if (kept) {
-      state.film = raw.replace === true ? read.scenes : mergeScenes(state.film ?? [], read);
-      out.push(`${kept} ${kept === 1 ? "scene" : "scenes"} on the board.${read.fixed.length ? ` Put right: ${read.fixed.slice(0, 4).join("; ")}.` : ""}`);
+      const next = raw.replace === true ? { scenes: read.scenes, left: 0 } : mergeScenes(state.film ?? [], read);
+      state.film = next.scenes;
+      kept -= next.left;
+      if (next.left) wrong = [...wrong, `The film is full: ${FILM_MAX.scenes} scenes. Send a scene with the id of one it has (${next.scenes.map((s) => s.id).join(", ")}) to put it in that one's place.`];
+      if (kept) out.push(`${kept} ${kept === 1 ? "scene" : "scenes"} on the board.${read.fixed.length ? ` Put right: ${read.fixed.slice(0, 4).join("; ")}.` : ""}`);
     }
   }
   if (answer) {

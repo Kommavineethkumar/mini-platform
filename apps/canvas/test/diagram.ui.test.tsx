@@ -942,6 +942,14 @@ describe("talking to the board", () => {
     expect((await boxes()).map((s) => s.text).sort()).toEqual(["Ask Priya", "Refund mail", "Search is slow", "Speed", "Words"]);
     await click(button("Undo", need(el.querySelector(".board-dock"), "the dock")));
     expect(await boxes()).toEqual(before);
+    // Once the person has done something else, its Undo is gone: it would take back theirs.
+    call.mockReturnValueOnce(answer('{"say": "Added.", "add": ["Call Ben"]}'));
+    await tell("add one");
+    const offered = () => [...el.querySelectorAll(".dock-offer")].map((b) => b.textContent);
+    expect(offered()).toEqual(["Undo"]);
+    await key("z", { ctrlKey: true }, need(el.querySelector("canvas"), "the board"));
+    expect(await boxes()).toEqual(before);
+    expect(offered()).toEqual([]);
     expect(action).not.toHaveBeenCalled();
   });
   it("draws a plan it was asked for, and says so plainly when the model fails", async () => {

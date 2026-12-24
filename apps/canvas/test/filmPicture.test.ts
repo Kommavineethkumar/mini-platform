@@ -22,6 +22,11 @@ describe("a scene's drawing", () => {
     const out = pictures({ diagram: "nonsense", code: "SELECT 1", closeup: { is: "lanes", count: 3 } }, { palette, dark: false, measure: approxCardMeasure, still: true });
     expect(out.map((p) => p.key)).toEqual(["closeup", "code"]);
   });
+  it("keeps to its limits whoever wrote it: on a shared board that may be anyone", () => {
+    const [p] = pictures({ closeup: { is: "lanes", count: 30_000_000 } }, { palette, dark: false, measure: approxCardMeasure, still: true });
+    expect(p.words).toBe("24 at once.");
+    expect(pictures({ closeup: { is: "no" } as never }, { palette, dark: false, measure: approxCardMeasure, still: true })).toEqual([]);
+  });
   it("is an image that can run nothing, whatever the text says", () => {
     const evil = "<script>alert(1)</script>";
     for (const p of pictures({ code: evil, diagram: `flowchart LR\n a["${evil}"] --> b`, closeup: { is: "lanes", count: 2, label: evil } }, { palette, dark: true, measure: approxCardMeasure, still: false })) {

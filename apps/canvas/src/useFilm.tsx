@@ -2,7 +2,7 @@
 // starts by itself the first time a task's film is seen, goes on as the Agent writes more, and gives way at once when the person takes
 // the board. What the person types goes to the Agent that is working on it, and the answer is said here.
 import type { Scene } from "@mini/boardkit";
-import { reducedMotion } from "@mini/kit";
+import { frameHidden, onFrameHidden, reducedMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { BoardDock, DockHidden, type Saying } from "./BoardDock";
@@ -37,6 +37,11 @@ export interface FilmHost {
   canvas: { current: HTMLCanvasElement | null };
   bounds(id: ShapeId): Rect | undefined;
   has(id: ShapeId): boolean;
+  /** Where the view is. A change that did not come from here is the person's. */
+  vp: Viewport;
+  /** The person has something in hand: a drag, a text being written, someone they follow. The view is theirs then. */
+  busy(): boolean;
+  editing: boolean;
   easeTo(v: Viewport, how?: EaseHow): void;
   zoom: { min: number; max: number };
   look: { current: FocusLook | null };
@@ -75,7 +80,8 @@ export function useFilm(host: FilmHost): FilmView {
   const [typing, setTyping] = useState(false);
   const [away, setAway] = useState(false);
   const [aside, setAside] = useState<Aside | null>(null);
-  const [asked, setAsked] = useState<{ last: string | undefined; run: boolean } | null>(null);
+  /** A shared board shows only the face until this person asks for the film. */
+  const [sharedOpen, setSharedOpen] = useState(false);
   const [dock, setDock] = useState(150);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const told = useRef(0);
@@ -93,10 +99,14 @@ export function useFilm(host: FilmHost): FilmView {
     return next;
   }), []);
   const telling: Telling = { simple: memory?.simple ?? false, deep: memory?.deep ?? false };
-  const hidden = memory?.hidden ?? false;
+  const mine = isChatBoard(host.board), hidden = mine ? memory?.hidden ?? false : !sharedOpen;
+  /** It starts by itself only on the person's own board, and only when their hands are free. */
+  const free = () => mine && !hidden && !reducedMotion() && !live.current.busy();
 
   // ---- a film arrives, or the Agent changes it
   const before = useRef<{ task: string; scenes: Scene[] } | null>(null);
+  /** Questions on their way to the chat, and the last of the Agent's answers that was shown. */
+  const waiting = useRef(0), heardId = useRef<string>(), queued = useRef<Promise<void>>(Promise.resolve());
   const ready = memory !== null;
   useEffect(() => {
     if (!film || !ready) { if (!film) before.current = null; return; }
@@ -104,15 +114,17 @@ export function useFilm(host: FilmHost): FilmView {
     before.current = { task: film.task, scenes: film.scenes };
     if (was?.task !== film.task) {
       const seen = memory?.seen[film.task], start = seen === undefined ? 0 : Math.max(0, film.scenes.findIndex((s) => s.id === seen));
-      const begins = seen === undefined && !hidden && !reducedMotion();
-      setAt(start); setEnded(seen !== undefined && start >= film.scenes.length - 1); setPlaying(begins); setFollow(begins); setAside(null); setAsked(null); setReading(false);
+      const begins = seen === undefined && free();
+      setAt(start); setEnded(seen !== undefined && start >= film.scenes.length - 1); setPlaying(begins); setFollow(begins); setReading(false);
+      // A question may have started this task: it is still waiting, and what this task says is its answer.
+      if (!waiting.current) { setAside(null); heardId.current = film.said.at(-1)?.id; }
       return;
     }
     if (was.scenes === film.scenes) return;
     const to = resume(was.scenes, at, film.scenes), more = ended && to < film.scenes.length - 1;
     setAt(more ? to + 1 : to);
     // It had come to its end and there is more now: it goes on.
-    if (more) { setEnded(false); if (!hidden && !reducedMotion()) { setPlaying(true); setFollow(true); } }
+    if (more) { setEnded(false); if (free()) { setPlaying(true); setFollow(true); } }
   }, [film?.task, film?.scenes, ready]);
   const scene = film?.scenes[Math.min(at, film.scenes.length - 1)] ?? null;
   useEffect(() => {
@@ -139,12 +151,10 @@ export function useFilm(host: FilmHost): FilmView {
     return () => { clearTimeout(t); clock.ms = Math.max(400, clock.ms - (performance.now() - from)); };
   }, [running, turn, at, film?.scenes]);
   useEffect(() => {
-    const doc = host.stage.current?.ownerDocument;
-    if (!doc || !on) return;
-    const look = () => setAway(doc.hidden === true);
-    look();
-    doc.addEventListener("visibilitychange", look);
-    return () => doc.removeEventListener("visibilitychange", look);
+    if (!on) return;
+    // The shell's word for it: a pane behind another tab is not hidden to the document.
+    setAway(frameHidden());
+    return onFrameHidden(setAway);
   }, [on]);
 
   // ---- the stage, the drawing and the view
@@ -177,8 +187,15 @@ export function useFilm(host: FilmHost): FilmView {
   const targets = film ? shapesOf(film, shown, host.has) : [];
   const box = film && on ? boundsOfAll({ bounds: host.bounds }, targets.length ? targets : [film.frame]) : null;
   const goal = on && follow && !reading && box && size.w && size.h ? JSON.stringify([box, places.cards].map((r) => [r.x, r.y, r.w, r.h].map(Math.round))) : "";
+  /** The view this asked for last. */
+  const sent = useRef<Viewport | null>(null);
+  const take = () => { sent.current = null; setPlaying(false); setFollow(false); };
   useEffect(() => {
-    if (goal && box) live.current.easeTo(aim(box, places.cards, live.current.zoom), { ms: TRAVEL_MS, curve: easeInOutCubic });
+    if (!goal || !box) { sent.current = null; return; }
+    if (live.current.busy()) { take(); return; }
+    const to = aim(box, places.cards, live.current.zoom);
+    sent.current = to;
+    live.current.easeTo(to, { ms: TRAVEL_MS, curve: easeInOutCubic });
   }, [goal]);
   const lit = on && follow && !reading ? targets.join(" ") : "";
   useEffect(() => {
@@ -188,15 +205,20 @@ export function useFilm(host: FilmHost): FilmView {
     else return;
     invalidate();
   }, [lit]);
-  // The person takes the board: the film waits where it is.
+  // The person takes the board: the film waits where it is. A press or a scroll on it, and any other way to move the view (keys, the zoom
+  // buttons, the overview), which shows as a view this did not ask for.
   useEffect(() => {
     const el = host.canvas.current;
     if (!el || !on) return;
-    const take = () => { setPlaying(false); setFollow(false); };
     el.addEventListener("pointerdown", take);
     el.addEventListener("wheel", take, { passive: true });
     return () => { el.removeEventListener("pointerdown", take); el.removeEventListener("wheel", take); };
   }, [on]);
+  useEffect(() => {
+    const to = sent.current, v = host.vp;
+    if (to && (Math.abs(to.zoom - v.zoom) > 1e-3 || Math.abs(to.x - v.x) > 0.5 || Math.abs(to.y - v.y) > 0.5)) take();
+  }, [host.vp]);
+  useEffect(() => { if (host.editing) take(); }, [host.editing]);
 
   // ---- talking to it
   const about = useMemo(() => {
@@ -224,47 +246,57 @@ export function useFilm(host: FilmHost): FilmView {
     }
   };
   const lastSaid = film?.said.at(-1);
-  const mine = isChatBoard(host.board);
   const send = (typed: string) => {
     if (!film) return;
     const h = about ? null : heard(typed);
     if (h && act(h)) return;
-    const { call, newId } = live.current, board = live.current.board, words = toBoard(typed, about, scene), alive = task, then = playing;
+    const { call, newId, board } = live.current, words = toBoard(typed, about, scene), then = playing || aside?.then === true;
     const busy = (text: string) => setAside({ key: `aside:${++told.current}`, text, kind: "busy", then });
     const failed = () => tell("I couldn't reach the agent from here. Ask me in the chat instead.", { then });
     if (!call) { failed(); return; }
     host.unpick();
-    const stale = () => live.current.film?.task !== alive;
+    // An answer belongs to the board it was asked on, whatever task that board shows by then.
+    const here = () => live.current.board === board && !!live.current.film;
     const ask = async (): Promise<void> => {
       const conversationId = chatOf(board);
       if (!conversationId) { failed(); return; }
-      busy("Thinking about that");
+      // An answer that has just come stays to be read while the next question is asked.
+      if (here()) setAside((a) => (a?.kind === "say" ? a : { key: `aside:${++told.current}`, text: "Thinking about that", kind: "busy", then }));
+      const shownBefore = heardId.current;
       const out = await call(ASK, { prompt: words, conversationId });
-      if (stale()) return;
-      const text = isObj(out) && typeof out.text === "string" ? out.text.replace(/\s+/g, " ").trim() : "";
       // An answer it put on the board says it better than the chat's text.
-      setAsked(null);
-      setAside((a) => (a?.kind !== "busy" ? a : { key: `aside:${++told.current}`, text: !text ? "I've answered in the chat." : text.length > ANSWER_MAX ? `${text.slice(0, ANSWER_MAX).replace(/\s\S*$/, "")}… The rest is in the chat.` : text, kind: "say", then }));
+      if (!here() || heardId.current !== shownBefore) return;
+      const text = isObj(out) && typeof out.text === "string" ? out.text.replace(/\s+/g, " ").trim() : "";
+      tell(!text ? "I've answered in the chat." : text.length > ANSWER_MAX ? `${text.slice(0, ANSWER_MAX).replace(/\s\S*$/, "")}… The rest is in the chat.` : text, { then });
     };
-    setAsked({ last: lastSaid?.id, run: film.active });
+    /** One question at a time: a chat takes no second turn while the first is under way. */
+    const queue = (): Promise<void> => {
+      waiting.current++;
+      const turn = queued.current.then(ask).finally(() => { waiting.current--; });
+      queued.current = turn.catch(() => undefined);
+      return turn;
+    };
     void (async () => {
       try {
-        if (!film.active) { await ask(); return; }
+        if (!film.active) { busy("Thinking about that"); await queue(); return; }
         busy("I'll answer at my next step");
         const out = await call(STEER, { task: film.task, text: words, id: newId() });
-        if (!stale() && !(isObj(out) && out.steered === true)) await ask();
-      } catch { if (!stale()) { setAsked(null); failed(); } }
+        if (!(isObj(out) && out.steered === true)) await queue();
+      } catch { if (here()) failed(); }
     })();
   };
-  // The answer to what was asked: the Agent's next words on the board. A task that ends without any has answered in the chat.
+  // The Agent's new words on the board are the answer to what was asked. A task that ends without any has answered in the chat.
   useEffect(() => {
-    if (!asked || !film) return;
-    if (lastSaid && lastSaid.id !== asked.last) { setAsked(null); setAside((a) => ({ key: `said:${lastSaid.id}`, text: lastSaid.text, kind: "say", then: a?.then ?? false, ...(lastSaid.show ? { show: lastSaid.show } : {}) })); setFollow(true); }
-    else if (asked.run && !film.active) { setAsked(null); setAside((a) => (a?.kind === "busy" ? { ...a, key: `aside:${++told.current}`, text: "I've finished, and my answer is in the chat.", kind: "say" } : a)); }
-  }, [asked, lastSaid?.id, film?.active]);
+    if (!film) return;
+    if (lastSaid && lastSaid.id !== heardId.current) {
+      heardId.current = lastSaid.id;
+      setAside((a) => ({ key: `said:${lastSaid.id}`, text: lastSaid.text, kind: "say", then: a ? a.then : playing, ...(lastSaid.show ? { show: lastSaid.show } : {}) }));
+      if (!live.current.busy()) setFollow(true);
+    } else if (!film.active && !waiting.current) setAside((a) => (a?.kind === "busy" ? { ...a, key: `aside:${++told.current}`, text: "I've finished, and my answer is in the chat.", kind: "say" } : a));
+  }, [lastSaid?.id, film?.active]);
 
   if (!film || !scene || !ready || host.blocked) return { node: null, on: false };
-  if (hidden) return { on: false, node: <DockHidden label="Explain this board" show={() => { remember((m) => ({ ...m, hidden: false })); setFollow(true); setPlaying(!ended); }} /> };
+  if (hidden) return { on: false, node: <DockHidden label="Explain this board" show={() => { if (mine) remember((m) => ({ ...m, hidden: false })); else setSharedOpen(true); setFollow(true); setPlaying(!ended && !reducedMotion()); }} /> };
   const saying: Saying | null = aside ? { key: aside.key, text: aside.text, kind: aside.kind, ...(aside.source ? { source: aside.source } : {}) }
     : reading ? null : { key: turn, text, kind: "say", ...(scene.source ? { source: scene.source } : {}) };
   const offer = about ? null : scene.more && !telling.deep ? { label: "Go deeper", run: () => void act("deeper") }
@@ -273,7 +305,7 @@ export function useFilm(host: FilmHost): FilmView {
   return {
     on: true,
     node: <>
-      {reading && <FilmArticle film={film} telling={telling} pictures={(s) => picturesOf(s, true)} at={scene.id} foot={dock}
+      {reading && <FilmArticle film={film} telling={telling} pictures={(s) => picturesOf(s, true)} at={scene.id} foot={dock} close={() => { setReading(false); setFollow(true); host.canvas.current?.focus({ preventScroll: true }); }}
         watch={(id) => { const i = film.scenes.findIndex((s) => s.id === id); setReading(false); go(i, false); }} />}
       {drawing && places.figure && (
         <div key={`${scene.id}:${drawing.key}`} class="film-drawing" {...(drawing.key === "diagram" ? { "data-plain": "" } : {})} style={{ left: `${places.figure.x}px`, top: `${places.figure.y}px`, width: `${places.figure.w}px`, height: `${places.figure.h}px` }}>
@@ -283,10 +315,10 @@ export function useFilm(host: FilmHost): FilmView {
       <BoardDock saying={saying} about={about && { title: about.title, clear: host.unpick }} offer={offer} onTyping={setTyping} onSize={setDock}
         placeholder={about ? "Ask about it, or say what to change" : "Ask, or say what to change"}
         {...(mine ? { send } : { closed: "This board is shared. Change a card, and the agent takes it from there." })}
-        hide={() => { remember((m) => ({ ...m, hidden: true })); setPlaying(false); setFollow(false); setReading(false); }}
+        hide={() => { if (mine) remember((m) => ({ ...m, hidden: true })); else setSharedOpen(false); setPlaying(false); setFollow(false); setReading(false); }}
         film={{
           scenes: film.scenes.map((s, i) => ({ id: s.id, name: s.title ?? line(s, telling).slice(0, 60), ms: sceneMs(s, telling), first: i > 0 && !!s.title })),
-          at: Math.min(at, film.scenes.length - 1), playing: playing && !typing && aside?.kind !== "busy", ended, reading,
+          at: Math.min(at, film.scenes.length - 1), playing, moving: running && !aside, ended, reading,
           toggle: () => { if (playing) { setPlaying(false); return; } setFollow(true); setAside(null); if (ended) { setAt(0); setEnded(false); } setPlaying(true); },
           go: (i) => { if (reading) setReading(false); go(i); },
           read: (r) => { setReading(r); if (r) setPlaying(false); else setFollow(true); },

@@ -117,21 +117,23 @@ export function readScenes(raw: unknown, board?: Board): Read {
 }
 
 /**
- * Scenes sent to a film that is there. One with an id it had takes that scene's place. One or two new ones are added; more than that,
- * with no id that was there, is a new film.
+ * Scenes sent to a film that is there. One with an id it had, or with the title of one, takes that scene's place. One or two others are
+ * added; more than that, with nothing that was there, is a new film. `left`: how many found no room.
  */
-export function mergeScenes(have: readonly Scene[], sent: Pick<Read, "scenes" | "named">): Scene[] {
-  const known = new Set(have.map((s) => s.id)), changes = sent.scenes.some((s) => sent.named.has(s.id) && known.has(s.id));
-  if (!changes && (sent.scenes.length > 2 || have.length <= 2)) return [...sent.scenes];
+export function mergeScenes(have: readonly Scene[], sent: Pick<Read, "scenes" | "named">): { scenes: Scene[]; left: number } {
+  const place = (s: Scene): number => have.findIndex((x) => (sent.named.has(s.id) ? x.id === s.id : !!s.title && x.title?.toLowerCase() === s.title.toLowerCase()));
+  if (!sent.scenes.some((s) => place(s) >= 0) && sent.scenes.length > 2) return { scenes: [...sent.scenes], left: 0 };
   const out = [...have];
+  let left = 0;
   for (const s of sent.scenes) {
-    const i = sent.named.has(s.id) ? out.findIndex((x) => x.id === s.id) : -1;
-    if (i >= 0) { out[i] = s; continue; }
+    const i = place(s);
+    if (i >= 0) { out[i] = { ...s, id: have[i].id }; continue; }
+    if (out.length >= FILM_MAX.scenes) { left++; continue; }
     let id = s.id;
     for (let n = out.length + 1; out.some((x) => x.id === id); n++) id = `s${n}`;
     out.push({ ...s, id });
   }
-  return out.slice(0, FILM_MAX.scenes);
+  return { scenes: out, left };
 }
 
 const sentence = (t: string | undefined): string => { const s = words(t); return !s ? "" : /[.!?…。]$/.test(s) ? s : `${s}.`; };

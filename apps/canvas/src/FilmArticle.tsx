@@ -3,6 +3,7 @@
 import type { Scene } from "@mini/boardkit";
 import { Button } from "@mini/kit";
 import { useEffect, useRef } from "preact/hooks";
+import { ownKeys } from "./BoardDock";
 import { line, sections, type LiveFilm, type Telling } from "./film";
 import type { Picture } from "./filmPicture";
 
@@ -13,11 +14,12 @@ export interface FilmArticleProps {
   /** The scene that was showing: the article opens there. */
   at: string | undefined;
   watch(id: string): void;
+  close(): void;
   /** Room at the end for the box. */
   foot: number;
 }
 
-export function FilmArticle({ film, telling, pictures, at, watch, foot }: FilmArticleProps) {
+export function FilmArticle({ film, telling, pictures, at, watch, close, foot }: FilmArticleProps) {
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = root.current, to = at && film.scenes[0]?.id !== at ? [...(el?.querySelectorAll<HTMLElement>("[data-scene]") ?? [])].find((n) => n.dataset.scene === at) : null;
@@ -25,7 +27,7 @@ export function FilmArticle({ film, telling, pictures, at, watch, foot }: FilmAr
     el?.focus({ preventScroll: true });
   }, []);
   return (
-    <div ref={root} class="film-article" tabIndex={-1} role="region" aria-label="The board as an article" onWheel={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+    <div ref={root} class="film-article" tabIndex={-1} role="region" aria-label="The board as an article" onWheel={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => { ownKeys(e); if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); close(); } }}>
       <article style={{ paddingBottom: `${foot + 48}px` }}>
         <h1>{film.title}</h1>
         {sections(film.scenes).map((part) => (

@@ -98,6 +98,10 @@ describe("kept beside the board", () => {
     expect(f && shapesOf(f, ["reader", "t1", "gone", "constructor"], (x) => board.has(x))).toEqual(["s:r", "s:t1"]);
     expect(liveFilm(entries, new Map([["s:1", {}]]) as unknown as Doc)?.task).toBe("old");
     expect(liveFilm(entries, new Map() as unknown as Doc)).toBeNull();
+    // Two tasks at work on one board: it stays with the one that shows until that one has ended.
+    expect(liveFilm(entries, board, "old")?.task).toBe("old");
+    const over = entries.map((e) => (e.id === "t:old" ? { ...e, value: { ...task("s:1"), status: "complete" as const } } : e));
+    expect(liveFilm(over, board, "old")?.task).toBe("new");
   });
 });
 
