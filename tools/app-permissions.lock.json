@@ -366,7 +366,7 @@
     }
   },
   "dev.mini.reader": {
-    "version": "1.7.0",
+    "version": "1.7.1",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -409,7 +409,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.14.0",
+    "version": "0.14.1",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -439,7 +439,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.10.0",
+    "version": "1.10.1",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
