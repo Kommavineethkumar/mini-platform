@@ -13,7 +13,7 @@ const shopping: ReadySpec = {
       sort: js("(a, b) => a.got - b.got || AISLES.indexOf(a.aisle) - AISLES.indexOf(b.aisle) || a.createdAt - b.createdAt"), group: js('(r) => (r.got ? "In the basket" : r.aisle)'),
       quick: { label: "Add something to buy", hint: "Add something, like 2 lemons", makes: js("fromWords") }, sweep: "Clear the basket", empty: ["Nothing to buy", "Type what you need above. It goes under its aisle by itself."] },
   },
-  show: { items: { sub: js("(r) => r.amount"), done: js("(r) => r.got"), tick: js("(r) => ({ got: !r.got })"), tickWord: "In the basket" } },
+  show: { items: { side: js("(r) => r.amount"), done: js("(r) => r.got"), tick: js("(r) => ({ got: !r.got })"), tickWord: "In the basket" } },
   pages: {},
   headline: js(`() => {
   const left = rows("items").filter((r) => !r.got).length;
@@ -72,7 +72,7 @@ const budget: ReadySpec = {
   id: "budget", name: "Monthly budget", icon: "wallet", style: "dashboard #0b7069 regular sans",
   description: "What you spend each month in each category, and what is left.",
   tables: {
-    categories: { one: "category", many: "categories", title: "name", fields: { name: "text!", monthly: "number" } },
+    categories: { one: "category", many: "categories", title: "name", fields: { name: "text!", monthlyLimit: "number" } },
     spending: { one: "expense", many: "expenses", title: "what", fields: { what: "text!", amount: "number!", date: "date!", category: "link: categories" } },
   },
   main: "spending",
@@ -80,7 +80,7 @@ const budget: ReadySpec = {
     overview: { kind: "summary", label: "Overview", about: "spent and left this month, and where it went", table: "spending", top: js("monthBar"), of: js(`() => {
       const now = spentIn(shownMonth);
       const total = sum(now);
-      const limit = rows("categories").reduce((n, c) => n + (c.monthly || 0), 0);
+      const limit = rows("categories").reduce((n, c) => n + (c.monthlyLimit || 0), 0);
       const parts = rows("categories").map((c) => ({ label: c.name, value: sum(now.filter((r) => r.category === c.id)) }));
       const loose = sum(now.filter((r) => !nameOf("categories", r.category)));
       return {
@@ -97,11 +97,11 @@ const budget: ReadySpec = {
     categories: { kind: "list", label: "Categories", about: "each category with its limit for a month", table: "categories", search: js("(r) => [r.name]"), sort: js('byName("name")'), empty: ["No categories yet", "Add the ones you use, like Food or Travel, with a limit for the month."] },
   },
   show: {
-    categories: { sub: js("(r) => { const s = spentOn(r); return r.monthly ? `${money(s)} of ${money(r.monthly)}` : `${money(s)}, no limit`; }"), tag: js('(r) => (r.monthly && spentOn(r) > r.monthly ? "Over" : "")'), side: js("(r) => (r.monthly && spentOn(r) <= r.monthly ? `${money(r.monthly - spentOn(r))} left` : \"\")") },
+    categories: { sub: js("(r) => { const s = spentOn(r); return r.monthlyLimit ? `${money(s)} of ${money(r.monthlyLimit)}` : `${money(s)}, no limit`; }"), tag: js('(r) => (r.monthlyLimit && spentOn(r) > r.monthlyLimit ? "Over" : "")'), side: js("(r) => (r.monthlyLimit && spentOn(r) <= r.monthlyLimit ? `${money(r.monthlyLimit - spentOn(r))} left` : \"\")") },
     spending: { sub: js('(r, from) => line(dateWords(r.date), from !== "categories" && nameOf("categories", r.category))'), side: js("(r) => money(r.amount)") },
   },
   pages: {
-    categories: { sub: js("() => monthWords(shownMonth)"), figures: js('(r) => [["Spent", money(spentOn(r))], ...(r.monthly ? [[spentOn(r) > r.monthly ? "Over by" : "Left", money(Math.abs(r.monthly - spentOn(r))), `of ${money(r.monthly)}`]] : [])]'), facts: [], texts: [],
+    categories: { sub: js("() => monthWords(shownMonth)"), figures: js('(r) => [["Spent", money(spentOn(r))], ...(r.monthlyLimit ? [[spentOn(r) > r.monthlyLimit ? "Over by" : "Left", money(Math.abs(r.monthlyLimit - spentOn(r))), `of ${money(r.monthlyLimit)}`]] : [])]'), facts: [], texts: [],
       lists: [{ table: "spending", by: "category", sort: js('newestFirst("date")'), empty: "Nothing spent here yet." }] },
   },
   tones: { Over: "hot" },
@@ -131,23 +131,23 @@ function monthBar() {
   pick.dataset.key = "currency";
   pick.setAttribute("aria-label", "Currency");
   pick.addEventListener("change", () => { save("currency", pick.value); draw(); });
-  return make("div", "toolbar bar", make("h2", "grow", monthWords(shownMonth)), step("Month before", -1), step("Month after", 1), pick);
+  return make("div", "toolbar bar", make("h2", "grow", monthWords(shownMonth)), step("Previous month", -1), step("Next month", 1), pick);
 }`),
   fresh: { spending: js("() => ({ date: today() })") },
   check: { spending: js('(v) => (v.amount > 0 ? "" : "Give an amount above zero.")') },
   widget: js(`(own) => {
   const m = today().slice(0, 7);
   const spent = Math.round(sum(own("spending").filter((r) => r.date.startsWith(m))));
-  const limit = Math.round(own("categories").reduce((n, c) => n + (c.monthly || 0), 0));
+  const limit = Math.round(own("categories").reduce((n, c) => n + (c.monthlyLimit || 0), 0));
   const label = \`Spent in \${monthWords(m)}\`;
   return limit > 0 ? { label, progress: { value: spent, max: limit }, caption: spent > limit ? \`\${money(spent - limit)} over\` : \`\${money(limit - spent)} left\` } : { label, value: money(spent) };
 }`),
   examples: {
     categories: [
-      { id: "k1", name: "Food", monthly: 400 },
-      { id: "k2", name: "Home", monthly: 250 },
-      { id: "k3", name: "Travel", monthly: 120 },
-      { id: "k4", name: "Fun", monthly: 90 },
+      { id: "k1", name: "Food", monthlyLimit: 400 },
+      { id: "k2", name: "Home", monthlyLimit: 250 },
+      { id: "k3", name: "Travel", monthlyLimit: 120 },
+      { id: "k4", name: "Fun", monthlyLimit: 90 },
     ],
     spending: [
       { what: "Weekly shopping", amount: 84.2, date: on(0), category: "k1" },

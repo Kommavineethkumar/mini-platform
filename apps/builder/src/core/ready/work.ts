@@ -3,6 +3,7 @@
 import { js, on, type ReadySpec } from "./spec";
 
 const NOTES = (one: string) => ({ one: "note", many: "notes", title: "text", fields: { [one]: `link!: ${one}s`, date: "date", text: "long!" } });
+const working = (n: number) => js(`inWorkdays(${n})`);
 const NOTE_LOOK = { words: true, sub: js('(r) => line(dateWords(r.date), r.addedBy)') };
 
 const tracker: ReadySpec = {
@@ -20,7 +21,7 @@ const tracker: ReadySpec = {
       search: js("(r) => [r.name, r.owner, r.notes]"), filters: { Owner: js("(r) => r.owner"), Status: js("(r) => r.status") }, order: { Status: ["Planned", "In progress", "Waiting", "Done"] },
       sort: js('(a, b) => (a.status === "Done") - (b.status === "Done") || byDate("due")(a, b)'), empty: ["No projects yet", "Add your first project, then give it tasks."] },
     week: { kind: "list", label: "This week", about: "tasks that are late or due in the next 7 days", table: "tasks", keep: js("isDue"),
-      search: js('(r) => [r.task, r.who, nameOf("projects", r.project)]'), filters: { Who: js("(r) => r.who") }, sort: js('byDate("due")'), group: js("(r) => dueGroup(r.due)"),
+      search: js('(r) => [r.task, r.who, nameOf("projects", r.project)]'), filters: { Person: js("(r) => r.who") }, sort: js('byDate("due")'), group: js("(r) => dueGroup(r.due)"),
       empty: ["Nothing due this week", "Tasks with a date in the next 7 days show here."] },
   },
   show: {
@@ -80,18 +81,18 @@ const desk: ReadySpec = {
   id: "desk", name: "Request desk", icon: "support", style: "list-detail #c2410c regular sans",
   description: "Requests with who asked, how urgent they are, who has them and when they are due.",
   tables: {
-    requests: { one: "request", many: "requests", title: "need", fields: { need: "text!", askedBy: "text", urgency: "choice: Normal | Urgent | Can wait", takenBy: "text", status: "choice: New | In progress | Waiting | Done", due: "date", details: "long" } },
+    requests: { one: "request", many: "requests", title: "request", fields: { request: "text!", askedBy: "text", urgency: "choice: Normal | Urgent | Can wait", takenBy: "text", status: "choice: New | In progress | Waiting | Done", due: "date", details: "long" } },
     notes: NOTES("request"),
   },
   main: "requests",
   views: {
     open: { kind: "list", label: "Open", about: "every request that is not finished, the most urgent first", table: "requests", keep: js("isOpen"),
-      search: js("(r) => [r.need, r.askedBy, r.takenBy, r.details]"), filters: { Person: js("(r) => r.takenBy"), Status: js("(r) => r.status") }, order: { Status: ["New", "In progress", "Waiting"] },
+      search: js("(r) => [r.request, r.askedBy, r.takenBy, r.details]"), filters: { Person: js("(r) => r.takenBy"), Status: js("(r) => r.status") }, order: { Status: ["New", "In progress", "Waiting"] },
       sort: js("mostUrgent"), group: js("(r) => r.urgency"), empty: ["No open requests", "Add one when somebody asks for something."] },
     mine: { kind: "list", label: "Mine", about: "the open requests one person has", table: "requests", keep: js("isOpen"), whose: js("(r) => r.takenBy"),
-      search: js("(r) => [r.need, r.askedBy, r.details]"), sort: js("mostUrgent"), empty: ["Nothing here", "Choose a name above to see the open requests that person has."] },
+      search: js("(r) => [r.request, r.askedBy, r.details]"), sort: js("mostUrgent"), empty: ["Nothing here", "Choose a name above to see the open requests that person has."] },
     finished: { kind: "list", label: "Finished", about: "requests that are done, the last one first", table: "requests", keep: js("(r) => !isOpen(r)"),
-      search: js("(r) => [r.need, r.askedBy, r.takenBy, r.details]"), filters: { Person: js("(r) => r.takenBy") }, sort: js("(a, b) => b.updatedAt - a.updatedAt"), empty: ["Nothing finished yet", "A request moves here when its status is Done."] },
+      search: js("(r) => [r.request, r.askedBy, r.takenBy, r.details]"), filters: { Person: js("(r) => r.takenBy") }, sort: js("(a, b) => b.updatedAt - a.updatedAt"), empty: ["Nothing finished yet", "A request moves here when its status is Done."] },
   },
   show: {
     requests: { sub: js('(r) => line(r.askedBy && `From ${r.askedBy}`, r.takenBy ? `with ${r.takenBy}` : "nobody has it yet")'), tag: js("(r) => r.status"), due: js("(r) => r.due"), done: js("(r) => !isOpen(r)") },
@@ -101,7 +102,7 @@ const desk: ReadySpec = {
     requests: { sub: js("(r) => `Added ${dateWords(dayOf(new Date(r.createdAt)))}`"), quick: ["status", "urgency"], facts: ["askedBy", "takenBy", "due"], texts: ["details"],
       lists: [{ table: "notes", by: "request", sort: js('newestFirst("date")'), notes: true }] },
   },
-  tones: { New: "hot", Done: "calm", Waiting: "wait" },
+  tones: { "In progress": "wait", Waiting: "calm", Done: "calm" },
   headline: js(`() => {
   const open = rows("requests").filter(isOpen);
   const free = open.filter((r) => !r.takenBy).length;
@@ -113,18 +114,18 @@ const mostUrgent = (a, b) => URGENCY.indexOf(a.urgency) - URGENCY.indexOf(b.urge
   widget: js(`(own) => {
   const open = own("requests").filter(isOpen).sort(mostUrgent);
   return open.length
-    ? { label: "Open requests", caption: \`\${open.filter((r) => r.urgency === "Urgent").length} urgent\`, items: open.map((r) => glance(r.need, r.takenBy || "Nobody has it yet", r.due)) }
+    ? { label: "Open requests", caption: \`\${open.filter((r) => r.urgency === "Urgent").length} urgent\`, items: open.map((r) => glance(r.request, r.takenBy || "Nobody has it yet", r.due)) }
     : { label: "Open requests", value: "0", caption: "All done" };
 }`),
-  reminders: js('(own) => own("requests").filter((r) => isOpen(r) && r.due).map((r) => ({ date: r.due, set: r.updatedAt, text: `${r.need} is due today` }))'),
+  reminders: js('(own) => own("requests").filter((r) => isOpen(r) && r.due).map((r) => ({ date: r.due, set: r.updatedAt, text: `${r.request} is due today` }))'),
   examples: {
     requests: [
-      { id: "r1", need: "Projector in the big room does not turn on", askedBy: "Fatima Haddad", urgency: "Urgent", takenBy: "Tomasz", status: "In progress", due: on(0), details: "There is a client visit in that room this afternoon." },
-      { id: "r2", need: "Laptop for a new starter", askedBy: "Liam Byrne", urgency: "Normal", takenBy: "Elif", status: "Waiting", due: on(5), details: "Starts on Monday next week. Needs a large screen too." },
-      { id: "r3", need: "Access to the shared drive", askedBy: "Mei Tanaka", urgency: "Normal", takenBy: "", status: "New", due: on(2), details: "" },
-      { id: "r4", need: "More chairs for the kitchen", askedBy: "Kwame Mensah", urgency: "Can wait", takenBy: "Tomasz", status: "New", due: null, details: "Four would be enough." },
-      { id: "r5", need: "Door badge stopped working", askedBy: "Sofia Rossi", urgency: "Urgent", takenBy: "", status: "New", due: on(-1), details: "" },
-      { need: "New toner for the printer", askedBy: "Noor Ali", urgency: "Normal", takenBy: "Elif", status: "Done", due: on(-3), details: "" },
+      { id: "r1", request: "Projector in the big room does not turn on", askedBy: "Fatima Haddad", urgency: "Urgent", takenBy: "Tomasz", status: "In progress", due: on(0), details: "There is a client visit in that room this afternoon." },
+      { id: "r2", request: "Laptop for a new starter", askedBy: "Liam Byrne", urgency: "Normal", takenBy: "Elif", status: "Waiting", due: on(5), details: "Starts on Monday next week. Needs a large screen too." },
+      { id: "r3", request: "Access to the shared drive", askedBy: "Mei Tanaka", urgency: "Normal", takenBy: "", status: "New", due: on(2), details: "" },
+      { id: "r4", request: "More chairs for the kitchen", askedBy: "Kwame Mensah", urgency: "Can wait", takenBy: "Tomasz", status: "New", due: null, details: "Four would be enough." },
+      { id: "r5", request: "Door badge stopped working", askedBy: "Sofia Rossi", urgency: "Urgent", takenBy: "", status: "New", due: on(-1), details: "" },
+      { request: "New toner for the printer", askedBy: "Noor Ali", urgency: "Normal", takenBy: "Elif", status: "Done", due: on(-3), details: "" },
     ],
     notes: [
       { request: "r1", date: on(0), text: "The cable is fine, so it is probably the lamp. A spare one is in the storeroom." },
@@ -144,7 +145,7 @@ const leave: ReadySpec = {
   description: "Who is away and when, and how many days each person has left.",
   tables: {
     people: { one: "person", many: "people", title: "name", fields: { name: "text!", daysAYear: "number", notes: "long" } },
-    leave: { one: "time off", many: "time off", title: "what", fields: { person: "link!: people", from: "date!", until: "date!", what: "text", answer: "choice: Asked | Agreed" } },
+    leave: { one: "time off", many: "time off", title: "what", fields: { person: "link!: people", what: "text", from: "date!", until: "date!", answer: "choice: Asked | Agreed" } },
   },
   main: "leave",
   views: {
@@ -174,7 +175,13 @@ const leave: ReadySpec = {
   const away = rows("leave").filter(isAway).map((r) => nameOf("people", r.person));
   return away.length ? \`Away today: \${away.join(", ")}\` : "Nobody is away today";
 }`),
-  helpers: js(`const isAway = (r) => r.from <= today() && r.until >= today();
+  helpers: js(`/** The day that many working days from today, for the examples. */
+function inWorkdays(n) {
+  let day = 0;
+  for (let left = Math.abs(n); left > 0;) if (asDate(inDays(day += Math.sign(n))).getDay() % 6) left -= 1;
+  return inDays(day);
+}
+const isAway = (r) => r.from <= today() && r.until >= today();
 /** Monday to Friday, both ends counted. With a year, only the days in that year. */
 function workdays({ from, until }, year = "") {
   let n = 0;
@@ -202,11 +209,11 @@ const spanWords = (r) => (r.from === r.until ? dateWords(r.from) : \`\${dateWord
       { id: "a5", name: "Priya Nair", daysAYear: 25, notes: "" },
     ],
     leave: [
-      { person: "a2", from: on(-2), until: on(2), what: "Family visit", answer: "Agreed" },
-      { person: "a4", from: on(3), until: on(4), what: "Moving house", answer: "Agreed" },
-      { person: "a1", from: on(11), until: on(20), what: "Holiday", answer: "Asked" },
-      { person: "a5", from: on(16), until: on(17), what: "Long weekend", answer: "Agreed" },
-      { person: "a3", from: on(-24), until: on(-18), what: "Holiday", answer: "Agreed" },
+      { person: "a2", from: working(-1), until: working(2), what: "Family visit", answer: "Agreed" },
+      { person: "a4", from: working(3), until: working(3), what: "Moving house", answer: "Agreed" },
+      { person: "a1", from: working(8), until: working(14), what: "Holiday", answer: "Asked" },
+      { person: "a5", from: working(11), until: working(12), what: "Long weekend", answer: "Agreed" },
+      { person: "a3", from: working(-16), until: working(-12), what: "Holiday", answer: "Agreed" },
     ],
   },
   plan: {
@@ -218,7 +225,7 @@ const spanWords = (r) => (r.from === r.until ? dateWords(r.from) : \`\${dateWord
 };
 
 const follow: ReadySpec = {
-  id: "follow", name: "Meeting follow-ups", icon: "check", style: "focus #be123c regular sans",
+  id: "follow", name: "Meeting follow-ups", icon: "check", style: "focus #4338ca regular sans",
   description: "What was agreed in each meeting, who does it and by when.",
   tables: {
     meetings: { one: "meeting", many: "meetings", title: "title", fields: { title: "text!", date: "date", people: "text", notes: "long" } },
@@ -227,13 +234,13 @@ const follow: ReadySpec = {
   main: "followups",
   views: {
     open: { kind: "list", label: "Open", about: "everything still to do from all meetings, late ones first", table: "followups", keep: js("(r) => !r.done"),
-      search: js('(r) => [r.what, r.who, nameOf("meetings", r.meeting)]'), filters: { Who: js("(r) => r.who") }, sort: js('byDate("due")'), group: js("(r) => dueGroup(r.due)"),
+      search: js('(r) => [r.what, r.who, nameOf("meetings", r.meeting)]'), filters: { Person: js("(r) => r.who") }, sort: js('byDate("due")'), group: js("(r) => dueGroup(r.due)"),
       empty: ["Nothing left to do", "Add a follow-up, or a meeting to keep a few together."] },
     meetings: { kind: "list", label: "Meetings", about: "every meeting with its notes and what was agreed", table: "meetings",
       search: js('(r) => [r.title, r.people, r.notes, ...linked("followups", "meeting", r.id).map((f) => f.what)]'), sort: js('newestFirst("date")'),
       empty: ["No meetings yet", "Add a meeting, write the notes, then add what was agreed."] },
     done: { kind: "list", label: "Done", about: "follow-ups that are ticked off", table: "followups", keep: js("(r) => r.done"),
-      search: js('(r) => [r.what, r.who, nameOf("meetings", r.meeting)]'), filters: { Who: js("(r) => r.who") }, sort: js("(a, b) => b.updatedAt - a.updatedAt"), empty: ["Nothing done yet", "Follow-ups move here when you tick them off."] },
+      search: js('(r) => [r.what, r.who, nameOf("meetings", r.meeting)]'), filters: { Person: js("(r) => r.who") }, sort: js("(a, b) => b.updatedAt - a.updatedAt"), empty: ["Nothing done yet", "Follow-ups move here when you tick them off."] },
   },
   show: {
     meetings: { sub: js("(r) => line(dateWords(r.date), r.people)"), side: js('(r) => { const n = linked("followups", "meeting", r.id).filter((f) => !f.done).length; return n ? `${n} open` : ""; }') },
@@ -342,7 +349,7 @@ const decisions: ReadySpec = {
   id: "decisions", name: "Decision log", icon: "book", style: "focus #1d63d8 regular book",
   description: "What was decided, why, and when to look at it again.",
   tables: {
-    decisions: { one: "decision", many: "decisions", title: "decision", fields: { decision: "text!", topic: "text", date: "date", status: "choice: Decided | Thinking about it | Changed", decidedBy: "text", reason: "long", otherOptions: "long", lookAgain: "date" } },
+    decisions: { one: "decision", many: "decisions", title: "decision", fields: { decision: "text!", topic: "text", date: "date", status: "choice: Decided | Thinking about it | Changed", decidedBy: "text", lookAgain: "date", reason: "long", otherOptions: "long" } },
   },
   main: "decisions",
   views: {
@@ -394,7 +401,7 @@ const equipment: ReadySpec = {
   main: "items",
   views: {
     out: { kind: "list", label: "Out now", about: "what is lent out, with late ones first; tick one when it is back", table: "loans", keep: js("(r) => !r.returned"),
-      search: js('(r) => [nameOf("items", r.item), r.who]'), filters: { Who: js("(r) => r.who") }, sort: js('byDate("dueBack")'), group: js("(r) => dueGroup(r.dueBack)"),
+      search: js('(r) => [nameOf("items", r.item), r.who]'), filters: { Person: js("(r) => r.who") }, sort: js('byDate("dueBack")'), group: js("(r) => dueGroup(r.dueBack)"),
       empty: ["Everything is here", "Add a loan when somebody takes something."] },
     items: { kind: "list", label: "Equipment", about: "everything you own and where it is", table: "items", search: js('(r) => [r.name, r.kind, r.label, r.notes, loanOf(r.id)?.who || ""]'),
       filters: { Kind: js("(r) => r.kind"), Place: js('(r) => (loanOf(r.id) ? "Out" : "Here")') }, sort: js('byName("name")'), empty: ["No equipment yet", "Add the things people borrow: a camera, a drill, a set of keys."] },
@@ -521,7 +528,7 @@ const content: ReadySpec = {
   id: "content", name: "Content calendar", icon: "announce", style: "board #c2410c regular rounded",
   description: "What you publish, where and when, from first idea to published.",
   tables: {
-    posts: { one: "post", many: "posts", title: "title", fields: { title: "text!", channel: "choice: Blog | Newsletter | Instagram | LinkedIn | Video | Other", goesOut: "date", status: "choice: Idea | Writing | Ready | Published", owner: "text", text: "long", link: "url" } },
+    posts: { one: "post", many: "posts", title: "title", fields: { title: "text!", channel: "choice: Blog | Newsletter | Instagram | LinkedIn | Video | Other", goesOut: "date", status: "choice: Idea | Writing | Ready | Published", owner: "text", link: "url", text: "long" } },
   },
   main: "posts",
   views: {

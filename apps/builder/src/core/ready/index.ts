@@ -1,7 +1,7 @@
 // The ready-made apps as Start shows them: a name, what is in each, and the asks that fit it next. Small, because Start loads it with
 // its first frame; the apps themselves (work.ts, home.ts, compose.ts) are read when one is used.
 import type { AppHeader } from "../app/format";
-import { WORK_STARTERS } from "../examples";
+import { HOME_STARTERS, WORK_STARTERS } from "../examples";
 
 export interface ReadyApp {
   id: string;
@@ -16,7 +16,7 @@ export interface ReadyApp {
   next: readonly string[];
 }
 
-const brief = (label: string) => WORK_STARTERS.find((s) => s.label === label)?.text ?? "";
+const brief = (label: string) => [...WORK_STARTERS, ...HOME_STARTERS].find((s) => s.label === label)?.text ?? "";
 
 /** The six on the cards of Start, by the picture on the card. */
 export const READY_CARDS = {
@@ -42,22 +42,22 @@ export const READY: readonly ReadyApp[] = [
   { id: "decisions", name: "Decision log", icon: "book", text: brief("Decision log"),
     has: ["Every decision with its reason, newest first", "Search every word, and filter by topic", "A reminder to look at a decision again"],
     next: ["Let me print a decision", "Link a decision to the one it replaces", "Add who agreed and who did not"] },
-  { id: "equipment", name: "Equipment log", icon: "box", text: "An equipment log that shows who has what and when it is due back. Keep each item with its kind, label and notes, and every loan with who has it and its dates. Show what is out now with late ones first, let me tick something when it is back, and give each item a page with everyone who had it. Remind me when something is due back.",
+  { id: "equipment", name: "Equipment log", icon: "box", text: brief("Equipment log"),
     has: ["What is out now, late ones first", "A page for each item with who had it", "A reminder when something is due back"],
     next: ["Add a photo to each item", "Show how often each item is borrowed", "Print a label for each item"] },
-  { id: "hiring", name: "Hiring tracker", icon: "hire", text: "A hiring tracker for the people who apply to work with us. Keep each candidate with their role, stage, score and next step, and dated notes. Give me a board by stage, a list I can search and filter by role, and a page for each candidate. Show the next steps of this week and remind me on the day.",
+  { id: "hiring", name: "Hiring tracker", icon: "hire", text: brief("Hiring tracker"),
     has: ["A board by stage", "Notes and a score for each candidate", "The next steps of this week, with reminders"],
     next: ["Let me keep a CV with each candidate", "Add the questions I ask everyone", "Show how many people applied for each role"] },
-  { id: "content", name: "Content calendar", icon: "announce", text: "A content calendar for what we publish. Keep each post with its channel, date, status, owner and text. Show the month on a calendar, a board from idea to published, and a list I can search and filter by channel. Remind me on the day a post goes out.",
+  { id: "content", name: "Content calendar", icon: "announce", text: brief("Content calendar"),
     has: ["The month on a calendar", "A board from idea to published", "A reminder on the day a post goes out"],
     next: ["Count the posts in each channel this month", "Add a picture to each post", "Write a first draft of a post with AI"] },
-  { id: "shopping", name: "Shopping list", icon: "cart", text: "A shopping list I can sort by aisle and tick off as I go",
+  { id: "shopping", name: "Shopping list", icon: "cart", text: brief("Shopping list"),
     has: ["Type a thing, and it finds its aisle", "Tick things off as you go", "A widget with what is left to buy"],
     next: ["Keep a list of what I buy every week", "Add a price to each thing and a total", "Let me have a list for each shop"] },
-  { id: "budget", name: "Monthly budget", icon: "wallet", text: "A monthly budget that adds up what I spend in each category",
+  { id: "budget", name: "Monthly budget", icon: "wallet", text: brief("Monthly budget"),
     has: ["Spent and left this month, by category", "Every expense, with search", "A widget with what is left"],
     next: ["Add income, so I can see what I save", "Add costs that come back every month", "Compare this month with the last one"] },
-  { id: "reading", name: "Reading log", icon: "book", text: "A reading log with books I want to read, am reading and have finished",
+  { id: "reading", name: "Reading log", icon: "book", text: brief("Reading log"),
     has: ["Shelves to drag books between", "Stars and thoughts for each book", "How many you finished each month"],
     next: ["Add a goal for the year", "Add the number of pages", "Keep quotes from each book"] },
 ];
@@ -69,6 +69,15 @@ export const readyAsk = (name: string): string => `Use the ready-made ${name.cha
 export const READY_SAY = "Your app is ready. It shows a few examples, which go when you add something of your own.";
 /** The ready-made app a history started from, if it did. */
 export const readyFrom = (turns: readonly { ask: string }[]): ReadyApp | undefined => READY.find((r) => readyAsk(r.name) === turns[0]?.ask);
+
+/** A name no app of the person's has yet: "Team leave", "Team leave 2". */
+export function readyName(name: string, taken: readonly string[]): string {
+  const used = new Set(taken.map((t) => t.trim().toLowerCase()));
+  for (let n = 1; ; n++) {
+    const next = n === 1 ? name : `${name} ${n}`;
+    if (!used.has(next.toLowerCase())) return next;
+  }
+}
 
 /** One ready-made app, written out: its page, its header and the plan kept with it. */
 export async function makeReady(id: string): Promise<{ html: string; header: AppHeader; plan: string }> {

@@ -76,7 +76,7 @@ function viewMarkup(name: string, v: ReadyView, first: boolean, many: boolean): 
     ...Object.keys(v.filters ?? {}).map((f) => `      <select class="field" aria-label="${text(f)}"></select>`),
     "    </div>",
     `    <div class="panel rows" id="${name}-list"></div>`,
-    ...(v.sweep ? [`    <button class="button" type="button" id="${name}-sweep">${text(v.sweep)}</button>`] : []),
+    ...(v.sweep ? [`    <button class="button sweep" type="button" id="${name}-sweep">${text(v.sweep)}</button>`] : []),
     empty,
     `    <p class="panel none" id="${name}-none" hidden>Nothing fits that. <button class="button" type="button" id="${name}-clear">Show all</button></p>`,
     "  </section>",
@@ -105,7 +105,9 @@ const CSS = `
 .tag.wait { background: none; box-shadow: inset 0 0 0 1px var(--border); color: var(--text); }
 .tag.calm { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--muted); }
 .tick-box { position: relative; z-index: 1; display: grid; place-items: center; width: 28px; height: 28px; margin-inline: -5px -3px; cursor: pointer; }
-.tick { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.tick, #editor input[type="checkbox"] { appearance: none; flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin: 0; border: 1.5px solid var(--muted); border-radius: 6px; background: var(--card); cursor: pointer; }
+.tick:checked, #editor input[type="checkbox"]:checked { border-color: var(--accent); background: var(--accent); }
+.tick:checked::after, #editor input[type="checkbox"]:checked::after { content: ""; width: 9px; height: 5px; border: solid var(--on-accent); border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
 .rows { padding-block: 6px; }
 .part-name { display: flex; align-items: baseline; gap: 8px; padding: 14px 0 2px; font-size: 13px; }
 
@@ -115,6 +117,7 @@ select.field { padding-inline-end: 32px; appearance: none; background-image: lin
 .toolbar select.field { width: auto; max-width: 100%; }
 .none { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--muted); }
 .examples { padding: 10px 14px; border-radius: 10px; background: var(--accent-soft); font-size: 13px; }
+.sweep { justify-self: start; }
 [data-mini-team]:empty { display: none; }
 
 /* A record's own page. */
@@ -122,18 +125,28 @@ select.field { padding-inline-end: 32px; appearance: none; background-image: lin
 #back { justify-self: start; margin-inline-start: -10px; }
 #record-name { font-size: 22px; overflow-wrap: anywhere; }
 #record-quick:empty, #record-figures:empty, #record-lists:empty { display: none; }
-.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.result { align-content: start; }
+.panel > h2:has(+ .chart) { margin-bottom: 12px; }
+.lane .grow { flex-basis: 0; }
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
 .record-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: var(--gap, 20px); align-items: start; }
 .record-body > *, #record-lists { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; margin: 0; }
+.facts { display: grid; align-items: baseline; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; margin: 0; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
+.button.link { min-height: 28px; padding: 0; color: var(--accent); text-decoration: underline; white-space: normal; text-align: start; overflow-wrap: anywhere; }
 .small { font-size: 13px; }
 .long { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
 #note-form { display: grid; gap: 8px; }
 #note-form .button { justify-self: end; }
 #editor { width: min(560px, calc(100vw - 32px)); }
 #editor-form { display: grid; gap: 18px; }
+
+/* A small window: names and the search get a line of their own. */
+@media (max-width: 640px) {
+  #record > header > .grow, .bar > .grow { flex-basis: 100%; }
+  .bar > select.field { flex: 1; }
+}
 `.trim();
 
 const RECORD = `
@@ -167,7 +180,7 @@ const EDITOR = `
 <!-- The one form for adding and editing. Its fields come from the tables below. -->
 <dialog class="dialog" id="editor" aria-labelledby="editor-name">
   <form id="editor-form">
-    <h2 id="editor-name"></h2>
+    <div><h2 id="editor-name"></h2><p class="sub" id="editor-why"></p></div>
     <div id="editor-fields"></div>
     <div class="toolbar">
       <button class="button danger" type="button" id="editor-remove">Remove</button>
@@ -177,6 +190,15 @@ const EDITOR = `
     </div>
   </form>
 </dialog>`;
+
+/** Tables whose records belong to one of another: a loan needs an item. Notes are written on the record's own page, so they never wait. */
+function firstOf(spec: ReadySpec, tables: readonly TableSpec[]): Record<string, { table: string; by: string }> {
+  const notes = new Set(Object.values(spec.pages).flatMap((p) => (p.lists ?? []).filter((l) => l.notes).map((l) => l.table)));
+  return Object.fromEntries(tables.flatMap((t) => {
+    const link = notes.has(t.name) ? undefined : t.fields.find((f) => f.type === "link" && f.required && f.table);
+    return link ? [[t.name, { table: link.table as string, by: link.name }]] : [];
+  }));
+}
 
 /** The app's own words and choices, above the part of the script every ready-made app shares. */
 function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string): string {
@@ -190,7 +212,7 @@ function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string)
     const { label: _l, about: _a, empty: _e, ...rest } = v;
     if (v.kind === "board") return [name, { ...rest, columns: field(v.table, v.by).options }];
     const { quick: _q, sweep: _s, ...kept } = rest as ListView;
-    return [name, { ...kept, ...(v.kind === "list" && v.sweep ? { sweep: true } : {}) }];
+    return [name, { ...kept, ...(v.kind === "list" && v.sweep ? { sweep: true } : {}), ...(v.kind === "list" && v.quick ? { quick: true } : {}) }];
   }));
   const pages = Object.fromEntries(Object.entries(spec.pages).map(([t, p]) => {
     const pair = (f: ReadySpec["pages"][string]["facts"][number]) => typeof f === "string" ? `[${JSON.stringify(words(f))}, ${shown(field(t, f))}]` : `[${JSON.stringify(f[0])}, ${f[1].js}]`;
@@ -203,6 +225,7 @@ function config(spec: ReadySpec, tables: readonly TableSpec[], declared: string)
       lists: p.lists,
     }];
   }));
+  const first = firstOf(spec, tables);
   const quick = Object.values(spec.views).find((v): v is ListView => v.kind === "list" && !!v.quick)?.quick;
   const website = tables.some((t) => t.fields.some((f) => f.type === "url")) ? `/** A web address as a button: Mini shows the address and opens it in the browser. */
 function website(url) {
@@ -216,7 +239,7 @@ function website(url) {
     `// The tables themselves are declared above, in the ${declared} block.`,
     `const TABLES = {\n${Object.keys(spec.tables).map((t) => `  ${t}: mini.table(${JSON.stringify(t)}),\n`).join("")}};`,
     `const MAIN = ${JSON.stringify(spec.main)};`,
-    part("One and many of each, and the field that names it.", "WORDS", Object.fromEntries(Object.entries(spec.tables).map(([t, d]) => [t, { one: d.one, many: d.many, title: d.title }]))),
+    part("One and many of each, and the field that names it.", "WORDS", Object.fromEntries(Object.entries(spec.tables).map(([t, d]) => [t, { one: d.one, ...(Object.values(first).some((f) => f.table === t) ? { a: `${/^[aeiou]/i.test(d.one) ? "an" : "a"} ${d.one}` } : {}), many: d.many, title: d.title }]))),
     ...(spec.helpers ? [`// What this app works out.\n${spec.helpers.js.trim()}`] : []),
     ...(website ? [website] : []),
     part("How a record looks in a list: its second line, its label, the date it is due, and what ticking it changes.", "SHOW", spec.show),
@@ -226,6 +249,7 @@ function website(url) {
     part("What a new record starts with, what cannot be right, and what else changes with a change, by table.", "FRESH", spec.fresh ?? {}),
     `const CHECK = ${print(spec.check ?? {})};`,
     `const AFTER = ${print(spec.after ?? {})};`,
+    ...(Object.keys(first).length ? [part("What has to be there before one of these can be added, and the field that points at it.", "FIRST", first)] : []),
     ...(quick ? [part("The record a typed line becomes.", "QUICK", quick.makes)] : []),
     `/** The line under the app's name. */\nconst headline = ${spec.headline.js.trim()};`,
     `/** What the widget shows, from the person's own records: own("${spec.main}"). */\nconst widget = ${spec.widget.js.trim()};`,
@@ -241,8 +265,8 @@ const examples = (spec: ReadySpec) => [
 ].join("\n");
 
 /** The parts of app.txt and of the markup this app uses. */
-function usesOf(spec: ReadySpec): Set<string> {
-  const uses = new Set<string>();
+function usesOf(spec: ReadySpec, tables: readonly TableSpec[]): Set<string> {
+  const uses = new Set<string>(Object.keys(firstOf(spec, tables)).length ? ["first"] : []);
   for (const v of Object.values(spec.views)) {
     uses.add(v.kind);
     if (v.kind === "list") for (const k of ["quick", "sweep", "whose"] as const) if (v[k]) uses.add(k);
@@ -270,7 +294,7 @@ export function composeApp(spec: ReadySpec): { html: string; header: AppHeader }
   const block = tablesBlock(spec);
   const { tables, problems } = readTables(block);
   if (problems.length) throw new Error(`${spec.id}: ${problems.join(" ")}`);
-  const uses = usesOf(spec);
+  const uses = usesOf(spec, tables);
   const views = Object.entries(spec.views);
   const many = views.length > 1;
   const page = `<!doctype html>
@@ -287,7 +311,7 @@ ${CSS}
 <main class="page">
   <header class="toolbar">
     <div class="grow"><h1>${text(spec.name)}</h1><p class="sub" id="headline"></p></div>
-    <button class="button${uses.has("quick") ? "" : " primary"}" type="button" id="add">New ${text(spec.tables[spec.main]!.one)}</button>
+    <button class="button primary" type="button" id="add">New ${text(spec.tables[spec.main]!.one)}</button>
   </header>
   <div data-mini-team></div>
 ${many ? `  <nav class="view-tabs" role="tablist" aria-label="Views">\n${views.map(([name, v], i) => `    <button type="button" role="tab" data-view="${name}" aria-selected="${i === 0}">${text(v.label)}</button>\n`).join("")}  </nav>\n` : ""}  <p class="examples" id="examples" hidden>These are examples, so you can look around. They go when you add something of your own.</p>

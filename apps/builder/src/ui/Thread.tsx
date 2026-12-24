@@ -120,6 +120,8 @@ export interface ThreadProps {
   question?: ThreadQuestion;
   /** The last ask came to nothing. It stays in the chat, with why and a way on, until something else is sent. */
   unsent?: ThreadUnsent;
+  /** No model is set up: the box says what asking for a change needs. Everything else about the app works. */
+  needsModel?: boolean;
   /**
    * App first (docs/design/builder-no-code.md): the chat is only its box, under the app. It opens upwards while the person writes
    * and while there is something to read or answer; every version is in the chat itself. Absent: the chat as a column.
@@ -133,6 +135,8 @@ export interface ThreadUnsent {
   message: string;
   /** Send it again. Absent when the stage already offers that (no app was made at all). */
   onRetry?: () => void;
+  /** There is no model to send it to: opens the setting that gives one. */
+  onModel?: () => void;
 }
 
 /** Line up changes (Labs) as the chat shows it (core/lineUp.ts). */
@@ -437,7 +441,7 @@ export function handIn(text: string, ask: string): string {
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, onFilled, words, top, ask, lineUp, question: planQuestion, where, unsent, docked = false }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, onFilled, words, top, ask, lineUp, question: planQuestion, where, unsent, needsModel = false, docked = false }: ThreadProps) {
   const [text, setText] = useState(() => words?.get() ?? "");
   const wordsRef = useRef(words);
   wordsRef.current = words;
@@ -700,7 +704,8 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
               <div class="bd-turn-problem">
                 <p class="bd-turn-line"><span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={14} /></span><span><b>That change didn't go through.</b> {plainFailure(unsent.message)}</span></p>
                 <div class="bd-turn-foot">
-                  <Button size="sm" onClick={unsent.onRetry}>Try again</Button>
+                  {unsent.onModel && <Button size="sm" onClick={unsent.onModel}>Choose a model</Button>}
+                  <Button {...(unsent.onModel ? { kind: "ghost" as const } : {})} size="sm" onClick={unsent.onRetry}>Try again</Button>
                   <Button kind="ghost" size="sm" onClick={() => fill({ id: "follow-up", ask: splitPointed(unsent.ask).said, why: "" })}>Change what I asked</Button>
                 </div>
               </div>
@@ -752,7 +757,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
             </fieldset>
           </div>
         )}
-        <TextArea ariaLabel={planQuestion && !running ? "Your answer" : "Ask for a change"} placeholder={running ? (lineUp ? (lineFull ? "Five changes are lined up; wait for one to start" : "Type the next change to line up") : "Type your next change while this one finishes") : planQuestion ? "Type your answer" : pinned.length > 0 ? (pinned.length === 1 ? "What should change about it?" : "What should change about them?") : unsent && turns.length === 0 ? "Say it another way" : "Ask for a change"}
+        <TextArea ariaLabel={planQuestion && !running ? "Your answer" : "Ask for a change"} placeholder={running ? (lineUp ? (lineFull ? "Five changes are lined up; wait for one to start" : "Type the next change to line up") : "Type your next change while this one finishes") : planQuestion ? "Type your answer" : pinned.length > 0 ? (pinned.length === 1 ? "What should change about it?" : "What should change about them?") : unsent && turns.length === 0 ? "Say it another way" : needsModel ? "Choose a model to change the app by asking" : "Ask for a change"}
           rows={2} value={text} onInput={setText} />
         <div class="bd-thread-send" data-running={running ? "" : undefined}>
           {putBack ? <Button kind="ghost" size="sm" class="bd-ask-btn" title={shortcutTitle("Put back what you typed", "Mod+Z")} onClick={putBack}>Put back</Button>

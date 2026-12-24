@@ -147,7 +147,7 @@ function drawList(name, v) {
     const team = mini.people ? mini.people() : [];
     const names = valuesOf([...rows(v.table).map((r) => ({ name: v.whose(r) })), ...team], (x) => x.name);
     const kept = load("me", "");
-    const me = names.includes(kept) ? kept : team.find((p) => p.me)?.name || "";
+    const me = names.includes(kept) ? kept : team.find((p) => p.me)?.name || (rows(v.table).some((r) => r.demo) ? names[0] : "");
     const select = $(`${name}-whose`);
     select.replaceChildren(new Option("Choose a name", ""), ...names.map((x) => new Option(x, x)));
     select.value = me;
@@ -155,7 +155,7 @@ function drawList(name, v) {
   }
 //#end
   const bar = $(`${name}-bar`);
-  bar.hidden = all.length < 2;
+  bar.hidden = all.length < (v.quick ? 15 : 4); // a short list needs no search
   // A filter is worth showing only when there is something to choose between.
   for (const [words, of] of Object.entries(v.filters || {})) {
     const select = bar.querySelector(`[aria-label="${words}"]`);
@@ -271,7 +271,8 @@ function drawRecord() {
     ...(facts.length ? [make("dl", "facts", ...facts.flatMap(([words, value]) => [make("dt", "", words), make("dd", "", value)]))] : []),
     ...texts.map(([words, text]) => make("div", "", make("h2", "small", words), make("p", "long", text))),
   );
-  $("record-facts").hidden = facts.length + texts.length === 0;
+  if (!facts.length && !texts.length) $("record-facts").append(make("p", "sub", "Nothing more is written down yet. Press Edit to add it."));
+  $("record-facts").hidden = !facts.length && !texts.length && !!about.lists;
   $("record-lists").replaceChildren(...(about.lists || []).filter((l) => !l.notes).map((l, i) => {
     const all = linked(l.table, l.by, id).sort(l.sort);
     const words = WORDS[l.table];
@@ -302,13 +303,19 @@ $("note-form").addEventListener("submit", (e) => {
 //#end
 
 // ---- Adding and editing -------------------------------------------------------------------
-/** What the form is open on: { table, id, opened }. */
+/** What the form is open on: { table, id, opened }, and what to add after it: { table, by }. */
 let editing = null;
 let form = null;
-function edit(table, id, given = {}) {
+function edit(table, id, given = {}, then = null) {
+//#first
+  // A task needs a project. With none of the person's own yet, that one is asked for first.
+  const first = !id && FIRST[table];
+  if (first && !given[first.by] && !rows(first.table).some((r) => !r.demo)) return edit(first.table, null, {}, { table, by: first.by, given });
+//#end
   const opened = id ? TABLES[table].get(id) : null;
-  editing = { table, id, opened };
+  editing = { table, id, opened, then };
   $("editor-name").textContent = `${opened ? "Edit" : "New"} ${WORDS[table].one}`;
+  $("editor-why").textContent = then ? `First ${WORDS[table].a}, then the ${WORDS[then.table].one}.` : "";
   $("editor-remove").hidden = !opened;
   form = fields($("editor-fields"), table, opened || { ...(FRESH[table] ? FRESH[table]() : {}), ...given });
   $("editor").showModal();
@@ -316,14 +323,15 @@ function edit(table, id, given = {}) {
 }
 $("editor-form").addEventListener("submit", (e) => {
   e.preventDefault();
-  const { table, id, opened } = editing;
-  const values = form.read();
+  const { table, id, opened, then } = editing;
   try {
+    const values = form.read();
     const wrong = CHECK[table]?.(values, id);
     if (wrong) throw new Error(wrong);
     if (id) change(table, id, values, opened);
-    else TABLES[table].add({ ...values, ...(AFTER[table] ? AFTER[table](values, {}) : {}) });
+    const added = id ? null : TABLES[table].add({ ...values, ...(AFTER[table] ? AFTER[table](values, {}) : {}) });
     $("editor").close();
+    if (then) edit(then.table, null, { ...then.given, [then.by]: added.id });
   } catch (err) {
     form.error(err.message);
   }
@@ -372,7 +380,7 @@ function draw() {
   if (page && !TABLES[page.table].get(page.id)) page = null;
   const v = VIEWS[view];
   $("headline").textContent = headline();
-  $("add").hidden = !!page;
+  $("add").hidden = !!page || !!v.quick;
   $("add").textContent = `New ${WORDS[v.table].one}`;
   $("examples").hidden = !!page || !rows(MAIN).some((r) => r.demo);
   for (const tab of document.querySelectorAll("[data-view]")) tab.setAttribute("aria-selected", String(tab.dataset.view === view));
