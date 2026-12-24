@@ -77,7 +77,7 @@ import { MonthGrid } from "./MonthGrid";
 import { downloadText, eventsSaid } from "./calendarFile";
 import { ICS_MIME, toIcs } from "./ics";
 import { WeekGrid, type WeekGridProps } from "./WeekGrid";
-import { RepliesFailed, WhoIsComing, askedOf, useReplies, type Asked } from "./RepliesView";
+import { LateLine, RepliesFailed, WhoIsComing, askedOf, useReplies, type Asked } from "./RepliesView";
 import { AskTimesDialog, WhichTimeDialog, WhichTimeLine, useWhichTime } from "./WhichTimeView";
 import { inTheWay, marksOf, type TimeMark } from "./whichTime";
 import { CANT, askWords, hasOthers, type Turnout } from "./replies";
@@ -2743,6 +2743,12 @@ export function App() {
   const beside = isBeside(mini.view);
   const openInMain = (o: Occurrence) => mini.ui.openView({ app: "dev.mini.schedule", view: "main", params: { eventId: o.eventId, day: o.day } });
   const openHere = beside ? openInMain : openOccurrence;
+  /** Who will be late for one that is on or about to begin (RepliesView.tsx). */
+  const lateOf = (o: Occurrence) => {
+    const who = whoOf(o), at = askedOf(o);
+    return who && o.value.start - now <= 60 * MINUTE && <LateLine key={`${at.eventId}@${at.day}`} turnout={who} start={o.value.start} end={o.value.end} now={now} readOnly={replies.readOnly} offline={replies.offline}
+      onLate={(min) => replies.answer(at, "yes", who.mine?.note ?? "", min)} />;
+  };
   const runningOf = (o: Occurrence) => {
     if (o.id !== running?.id || o.private) return null;
     const meeting: Meeting = { event: o.eventId, day: o.day, start: o.value.start, end: o.value.end };
@@ -2777,7 +2783,7 @@ export function App() {
     const wait = v ? Math.max(1, Math.ceil((v.start - now) / MINUTE)) : 0;
     return <MeetingBeside on={labs.during} ready={eventsRead && (talk.state === "ready" || talk.state === "off" || talk.state === "failed")} about={about} live={live} me={me}
       when={!v ? "" : live ? timeLeft(v.end - now) : wait < 60 ? `in ${wait} min` : clock(v.start, hour12)} acts={about && stripActs(about)}
-      card={about && live ? runningOf(about) : null}
+      card={about && <>{lateOf(about)}{live && runningOf(about)}</>}
       prep={about && prep && <GetReady key={about.id} title={about.value.title} ready={prep.ready} all={prep.all} last={prep.before} onOpenEvent={() => openInMain(about)} current={() => roomFor(about.private) !== null}
         load={(again) => { if (labs.bring) bring.load(bringTo(about.eventId, about.private, about.repeating, about.day).event, again); }}
         onHide={() => setHiddenReady((had) => new Set([...had, `${about.private} ${about.id}`]))} />}
@@ -2920,6 +2926,7 @@ export function App() {
                     : <Pill kind="warn">Starts in {Math.max(1, Math.ceil((v.start - now) / MINUTE))} min</Pill>}
                   {stripActs(o)}
                 </div>
+                {status !== "upcoming" && lateOf(o)}
                 {on}
                 {prep && <GetReady key={String(labs.bring)} title={v.title} ready={prep.ready} all={prep.all} last={prep.before} onOpenEvent={() => openOccurrence(o)} current={() => roomFor(o.private) !== null}
                   load={(again) => { if (labs.bring) bring.load(bringTo(o.eventId, o.private, o.repeating, o.day).event, again); }}
