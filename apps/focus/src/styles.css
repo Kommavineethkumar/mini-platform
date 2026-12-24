@@ -385,14 +385,8 @@ body {
 
 /* In focus now: who else is in a block, and the choice to be on the list (InFocusView.tsx). As wide as the setup fields. */
 .focus > .in-focus { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); max-width: 320px; font-size: var(--fs-sm); color: var(--muted); }
-.in-focus h2 {
-  margin: 0;
-  font-size: var(--fs-meta);
-  font-weight: var(--fw-semibold);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--faint);
-}
+.in-focus h2 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
+.in-focus .mini-chip { gap: var(--sp-1); }
 .in-focus ul { margin: 0; padding: 0; list-style: none; }
 .in-focus-now { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
 .in-focus li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--sp-2); min-height: var(--hit-sm); padding-block: var(--sp-05); }
@@ -716,7 +710,7 @@ body {
 .sites-how { margin: calc(-1 * var(--sp-15)) 0 0; font-size: var(--fs-sm); line-height: var(--lh-tight); color: var(--muted); text-align: center; text-wrap: balance; }
 .sites-chips { justify-content: center; }
 .sites-edit .sites-chips .chip { max-width: 100%; }
-.sites-edit .intention { max-width: none; background: var(--c-field-c, var(--ground)); }
+.sites-edit .intention { max-width: none; background: var(--ground); }
 .sites-error { margin: 0; font-size: var(--fs-sm); color: var(--danger-ink); text-align: center; text-wrap: balance; }
 .kept-pages { width: 100%; max-width: 340px; }
 .kept-gone { justify-items: center; }

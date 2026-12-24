@@ -2,7 +2,8 @@
 // (schedule.about.list.v1), the words an event says it with, and what another app may open Schedule with. Pure.
 //
 // Such an event is an Only me event. The answer goes only to the app whose task it is, or to the person themselves, and it
-// names nothing that app did not hand over itself: its own task ids, the event's id and its times.
+// names nothing that app did not hand over itself: its own task ids, the event's id and its times. The Dashboard's wrap-up of
+// the day gets less still (schedule.about.today.v1): which Board tasks had a time today that is over, and that time.
 import { localStamp } from "./agentEvents";
 import { newDraft, type Draft, type Visibility } from "./form";
 import { NOTES_APP } from "./meetingNotes";
@@ -48,10 +49,44 @@ export function plannedFor(events: Stored[], input: unknown, now: number, incomp
   };
 }
 
+// ------------------------------------------------------------------ for the Dashboard's wrap-up of the day
+
+export const ABOUT_TODAY_ACTION = "schedule.about.today.v1";
+const DASHBOARD_APP = "dev.mini.dashboard";
+export const BOARD_APP = "dev.mini.teamboard";
+/** How many tasks one answer names. */
+export const MAX_TODAY = 50;
+
+export interface PlannedToday { tasks: { task: string; start: string; end: string }[]; incomplete?: boolean }
+
+/** The Dashboard itself, or the person. Never another app, and never an assistant working for either. */
+export const mayAskToday = (actor: Asker | undefined, task?: string): boolean =>
+  !task && (actor?.kind === "user" || (actor?.kind === "app" && actor.appId === DASHBOARD_APP));
+
+/**
+ * The Board tasks whose time today is over, each with the last such time. A task that has a time still running or to come is
+ * left out: it is planned. Whether it is done is Board's to say, so that is not claimed here.
+ */
+export function plannedToday(events: Stored[], now: number, incomplete = false): PlannedToday {
+  const mine = events.filter((e) => e.private && e.value.about?.app === BOARD_APP);
+  const over = new Map<string, { start: number; end: number }>(), planned = new Set<string>();
+  const today = startOfDay(now);
+  for (const { value: e } of expandEvents(mine, { start: today, end: addDays(today, AHEAD_DAYS) })) {
+    const task = e.about?.task;
+    if (!task) continue;
+    if (e.end > now) planned.add(task);
+    else if (e.start >= today && e.start >= (over.get(task)?.start ?? 0)) over.set(task, { start: e.start, end: e.end });
+  }
+  return {
+    tasks: [...over].filter(([task]) => !planned.has(task)).sort((a, b) => a[1].start - b[1].start).slice(0, MAX_TODAY)
+      .map(([task, t]) => ({ task, start: localStamp(t.start), end: localStamp(t.end) })),
+    ...(incomplete ? { incomplete: true } : {}),
+  };
+}
+
 // ------------------------------------------------------------------ in the event's dialog
 
 /** The apps whose tasks an event can open, as a person says their names. An event for any other app says nothing about it. */
-export const BOARD_APP = "dev.mini.teamboard";
 const APPS: Record<string, string> = { [BOARD_APP]: "Board" };
 
 export const aboutSaid = (about: EventAbout | undefined): string | null => {

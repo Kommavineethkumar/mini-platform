@@ -46,7 +46,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .card-title, .schedule-app .row-title, .schedule-app .ev-title { display: flex; align-items: center; gap: 5px; min-width: 0; font-weight: var(--fw-semibold); }
 .schedule-app .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .schedule-app .card-when { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-.schedule-app .card-foot { display: flex; align-items: center; gap: var(--sp-15); min-height: 24px; }
+.schedule-app .card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); min-height: 24px; }
+.schedule-app .card-acts { display: flex; align-items: center; gap: var(--sp-15); margin-left: auto; }
+/* What a press on Take notes brings along, or why it came to nothing: a line of its own under the buttons. */
+.schedule-app .card-said { flex-basis: 100%; min-width: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .schedule-app a.join { display: inline-flex; align-items: center; gap: var(--sp-1); text-decoration: none; white-space: nowrap; }
 
 /* Matches of a search on other days: one quiet line, which wraps in a narrow pane. */
@@ -393,7 +396,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .who-say { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .who-list { display: flex; flex-direction: column; gap: var(--sp-15); }
 /* The group's name on the left like a rail, its people wrapping beside it. */
-.who-group { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); align-items: baseline; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); }
+.who-group { display: grid; grid-template-columns: 9em minmax(0, 1fr); align-items: baseline; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); }
 .who-label { color: var(--muted); }
 .who-count { font-variant-numeric: tabular-nums; }
 .who-names { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; margin: 0; padding: 0; list-style: none; }
@@ -550,6 +553,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .event-form .meeting-notes { display: flex; flex-direction: column; gap: var(--sp-05); }
 .event-form .mn-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .event-form .mn-row .btn + .mn-said { padding-left: var(--sp-1); }
+.event-form .mn-bring { padding: 0 var(--sp-1); color: var(--ink); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .event-form .mn-said { min-width: 0; margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 
 /* ---------------------------------------------------------------- share when you are free (Labs: labsShareFree), a panel from More */
