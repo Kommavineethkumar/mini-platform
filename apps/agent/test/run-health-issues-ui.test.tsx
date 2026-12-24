@@ -313,3 +313,11 @@ it("sits before Bot on a bot chat", async () => {
   await inspect(fake(), "run", [], {}, conv(true));
   expect((await sections()).slice(-4)).toEqual(["Issues", "Rules", "Health", "Bot"]);
 });
+
+it("offers What went wrong? on an open Issue, for its latest run, by a name that says which", async () => {
+  const c = { ...fake(), openDiagnose: vi.fn(async () => {}) };
+  await draw(c as never, state([view(), view({ fp: "fp2", group: "muted", key: "files.read.v1" }), view({ fp: "fp3", signal: "empty_answer", key: undefined, runIds: [] })]));
+  expect(buttons().filter((b) => b.textContent === "What went wrong?")).toHaveLength(1);
+  await press(`What went wrong? The latest run: ${TITLE}`);
+  expect(c.openDiagnose).toHaveBeenCalledExactlyOnceWith("r2");
+});

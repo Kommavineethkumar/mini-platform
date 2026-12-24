@@ -215,8 +215,8 @@ describe("browser.page.compare.v1", () => {
     const check = (p: ReturnType<typeof page>, asked = "https://a.example/news") => { wv.eval.mockResolvedValueOnce(p); return call("browser.page.compare.v1", { url: asked }); };
     expect(await check(page("one"))).toMatchObject({ baseline: true, said: "a.example/news was saved, to compare with next time." });
     expect(await check(page("one"))).toMatchObject({ changed: false, said: "a.example/news has not changed." });
-    expect(await check(page("two"))).toMatchObject({ changed: true, said: "a.example/news changed since the last check." });
-    expect(await check(page("two", "https://a.example/new-place"))).toMatchObject({ baseline: false, changed: true });
+    expect(await check(page("two"))).toMatchObject({ changed: true, said: "a.example/news changed since the last check. New: “two”. Gone: “one”.", changes: { added: ["two"], gone: ["one"] }, untrusted: { fields: expect.arrayContaining(["changes", "said"]) } });
+    expect(await check(page("two", "https://a.example/new-place"))).toMatchObject({ baseline: false, changed: true, said: "a.example/news now opens a.example/new-place." });
     expect(await check(page("two"), "https://a.example/other")).toMatchObject({ baseline: true });
     expect([...store.keys()].filter((k) => String(k).startsWith("page-watch:")).every((k) => /^page-watch:(?:url:[0-9a-f]{32}|[\w-]+)$/.test(String(k)))).toBe(true);
   });

@@ -163,6 +163,13 @@ describe("dishes", () => {
 });
 
 describe("cooking", () => {
+  it("brings the next step into sight below a long list of ingredients", async () => {
+    await open({ dish: await add("Dal", ["1 cup dal"]), cook: true });
+    const shown: (string | null | undefined)[] = [];
+    const was = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) { shown.push(this.querySelector(".cook-text")?.textContent); };
+    try { await press("1 cup dal"); expect(shown).toEqual([]); await press("Next step"); expect(shown).toEqual(["Fry for 10 minutes."]); } finally { HTMLElement.prototype.scrollIntoView = was; }
+  });
   it("goes step by step with the arrow keys, ticks ingredients, and keeps its place", async () => {
     await open({ dish: await add("Dal", ["1 cup dal", "2 onions"]), cook: true });
     expect(text()).toContain("Step 1 of 3");
@@ -244,16 +251,16 @@ describe("the week", () => {
     await press("Add this week to shopping");
     expect(text()).toContain("Left out, because you always have it: salt.");
     await press("Add 1 dish");
-    expect(text()).toContain("Added 2 things for Dal."); expect(text()).toContain("On the list");
+    expect(text()).toContain("Added 2 things for Dal."); expect(text()).toContain("Added to shopping");
     await run("cookbook.week.plan.v1", { dish: "Pie", date: "2026-12-25" }); await emit("storage.changed", {});
     await press("Add this week to shopping");
-    expect(text()).toContain("Today, for 4. Already on your list");
-    expect((find("Dal Today, for 4. Already on your list".replace("Dal ", "Dal")) as HTMLInputElement).checked).toBe(false);
+    expect(text()).toContain("Today, for 4. Added to your list already");
+    expect((find("Dal Today, for 4. Added to your list already".replace("Dal ", "Dal")) as HTMLInputElement).checked).toBe(false);
     await press("Add the rest: 1 dish");
     await press("Show list");
     expect(items()).toEqual(["Onions, 5", "Dal, 1 cup"]);
     await press("This week"); await press("Add this week to shopping");
-    expect(text()).toContain("Everything planned here is on your list already.");
+    expect(text()).toContain("Everything planned here was added to your list already.");
   });
 });
 
@@ -369,10 +376,19 @@ describe("into a note", () => {
     await run("cookbook.week.plan.v1", { text: "Leftovers" }); await run("cookbook.shopping.add.v1", { text: "milk" });
     for (const apps of [[], [{ id: "dev.mini.notes", enabled: false }], null]) {
       h.apps = apps;
-      await open({ tab: "week" }); expect(has("More")).toBe(false);
+      await open({ tab: "week" }); await press("More"); expect(has("Put this week in a note")).toBe(false);
       await emit("params", { tab: "shopping" }); await press("More"); expect(has("Put the list in a note")).toBe(false);
       await act(async () => { render(null, root); });
     }
+  });
+  it("offers the shopping list every week with Recipes there too, on one's own list, and opens it filled in", async () => {
+    h.apps = WITH_NOTES;
+    await open({ tab: "shopping" }); await press("More"); expect(has("Put this in a note every week…")).toBe(false);
+    await act(async () => { render(null, root); });
+    h.apps = [...WITH_NOTES, { id: "dev.mini.recipes", enabled: true }];
+    await open({ tab: "shopping" }); await press("More"); await press("Put this in a note every week…");
+    expect(h.opened).toEqual([{ app: "dev.mini.recipes", view: "main", slot: "pane", params: { recipeId: "shopping-for-week", routine: { onlyOne: true } } }]);
+    expect(h.notes).toEqual([]);
   });
   it("makes one note of the week, however often it is pressed meanwhile, and opens it", async () => {
     h.apps = WITH_NOTES;

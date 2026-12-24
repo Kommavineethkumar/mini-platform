@@ -1,6 +1,9 @@
 // What the parts of the view share: the calls to the worker, the data as it is now, and what a part may ask App for.
 import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { addBring, giveBring, tickBring, updateBring, type BringFields } from "./bring";
+import { problem } from "./core";
+import { suggestDates } from "./dates";
 import { localDay } from "./days";
 import type { Made, TeamTrips } from "./teamRooms";
 import worker, { type Actions, type TripList, type TripOut, type Undo } from "./worker";
@@ -8,6 +11,23 @@ import worker, { type Actions, type TripList, type TripOut, type Undo } from "./
 let team: TeamTrips | null = null;
 /** From now on a change to a shared trip goes through `rooms`. */
 export const through = (rooms: TeamTrips | null): void => { team = rooms; };
+/** A trip that was changed a moment before it came on screen, like one just shared, is told once Mini knows that it is there. */
+const SOON_MS = 5000;
+let shown: string | null = null, soon: { id: string; words: string; at: number } | null = null;
+/** Says which shared trip is on screen, for Mini to offer to others. Null for one that is not shared: that is never named. */
+export function showing(item: { key: string; title: string } | null): void {
+  shown = item?.key ?? null;
+  mini.shared?.show(item);
+  if (shown === null || !soon) return;
+  if (soon.id === shown && Date.now() - soon.at < SOON_MS) mini.shared?.did(soon.words);
+  soon = null;
+}
+/** Puts a change in the team's "What changed" list. */
+export function did(id: string, words: string): void {
+  if (id === shown) mini.shared?.did(words);
+  else soon = { id, words, at: Date.now() };
+}
+
 /** The actions that change what a team sees of a trip. The packing list is the person's own, so those run where they always do. */
 const CHANGES = /^trips\.(plan|booking)\.|^trips\.(update|remove|putback)\./;
 const own = mini.typed<Actions>();
@@ -23,6 +43,26 @@ export const trips = {
     return was === undefined ? undefined : { read: { id: row, was } };
   },
 };
+const roomOf = (trip: string): TeamTrips => { if (!team?.copies.has(trip)) throw problem("This trip is not shared with you any more.", "conflict"); return team; };
+/** The things that one person brings for everyone on a shared trip. */
+export const bring = {
+  add: (trip: string, typed: string) => addBring(roomOf(trip).ctx(), trip, typed),
+  update: (trip: string, id: string, f: BringFields, made?: Made) => updateBring(roomOf(trip).ctx(made), trip, id, f),
+  tick: (trip: string, id: string, packed: boolean) => tickBring(roomOf(trip).ctx(), trip, id, packed),
+  give: (trip: string, id: string) => giveBring(roomOf(trip).ctx(), trip, id),
+};
+/** Says whether the person wants to do an idea of a shared trip. */
+export const want = (trip: string, item: string, yes: boolean): Promise<void> => roomOf(trip).want(trip, item, yes);
+/** The dates that people suggest for a shared trip. */
+export const dates = {
+  /** Whoever suggests dates can make them. Where that cannot be said just now, the suggestion still stands and they press it themselves. */
+  suggest: async (trip: string, from: string, to: string) => {
+    const r = await suggestDates(roomOf(trip).ctx(), trip, from, to);
+    await roomOf(trip).can(trip, r.id, true, true).catch(() => {});
+    return r;
+  },
+  can: (trip: string, id: string, yes: boolean): Promise<void> => roomOf(trip).can(trip, id, yes),
+};
 /** What the person may do with trips in the team this view is in. */
 export interface Sharing {
   /** "Mini HQ", or "the project Launch". */
@@ -36,7 +76,8 @@ export interface Sharing {
 }
 export const explain = (e: unknown): string => (e as { message?: string } | null)?.message || "That did not work. Try again.";
 
-export type Tab = "plan" | "bookings" | "packing";
+/** "costs" only shows while Shared costs is here. */
+export type Tab = "plan" | "bookings" | "packing" | "costs";
 export interface Place { trip: string; tab: Tab }
 
 /** What a part of the view asks App for. */
@@ -117,7 +158,7 @@ export async function copyText(text: string): Promise<boolean> {
   try { return document.execCommand("copy"); } catch { return false; } finally { box.remove(); back?.focus(); }
 }
 
-/** Up and Down go to the same control of the row above or below; Tab still visits every one. */
+/** Up and Down go to the same control of the row above or below (rowStops.ts has the Tab stops). */
 export function moveRows(e: KeyboardEvent): void {
   if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]"), row = from?.closest("li");

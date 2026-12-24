@@ -1,13 +1,21 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Empty, MenuItem, Toggle, useListMotion } from "@mini/kit";
-import type { Tool } from "../core/session";
+import { Banner, Button, Empty, MenuItem, Toggle, useListMotion } from "@mini/kit";
+import { freeTitle } from "../core/notebook";
+import { slug, type Tool } from "../core/session";
 import { TOOL_TEMPLATES } from "../core/samples";
+import { entryOf, isViewKey, newShareId, sourceMark, type TeamView, type ViewEntry } from "../core/teamViews";
 import type { SurfaceProps } from "../services";
+import type { TeamViews } from "../teamViews";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { useFocusAfter } from "./hooks";
 import { MenuButton } from "./MenuButton";
 import { useNav } from "./nav";
 import { Panel } from "./Panel";
-import { dropDraft, ToolEditor } from "./ToolEditor";
+import { SharedView, SharedViews, ViewMissing, type OwnCopy } from "./SharedView";
+import { ShareView } from "./ShareView";
+import { dropDraft, hasDraft, ToolEditor, type ToolTeam } from "./ToolEditor";
+import { useShared } from "./useShared";
+import { useTeamViews } from "./useTeam";
 import "./surfaces.css";
 
 function uniqueId(base: string, taken: string[]): string {
@@ -22,6 +30,12 @@ export function Tools(p: SurfaceProps) {
   const [tools, setTools] = useState(() => session.listTools());
   const [selectedId, setSelectedId] = useState<string>();
   const [deleting, setDeleting] = useState(false);
+  // What a dialog asks about, with the room it was opened over: in another team it is not the same question.
+  const [sharing, setSharing] = useState<{ tool: Tool; was?: TeamView; book: TeamViews }>();
+  const [stopping, setStopping] = useState<{ view: TeamView; book: TeamViews }>();
+  const [problem, setProblem] = useState("");
+  const team = useTeamViews(p.services.team), book = team?.book;
+  const focusAfter = useFocusAfter();
   // Views made in this visit carry a small New badge until Moldable is reopened.
   const [fresh, setFresh] = useState<ReadonlySet<string>>(() => new Set());
   const root = useRef<HTMLDivElement>(null);
@@ -32,22 +46,77 @@ export function Tools(p: SurfaceProps) {
     return session.onToolsChange(sync);
   }, [session]);
 
-  const tool = tools.find((t) => t.id === selectedId) ?? tools[0];
+  const sharedKey = isViewKey(selectedId) ? selectedId : undefined;
+  const view = book?.find(sharedKey);
+  const tool = sharedKey ? undefined : tools.find((t) => t.id === selectedId) ?? tools[0];
+  // Not while it waits on this device: teammates do not have it yet.
+  const talk = useShared(p.services.team, view && !view.waiting ? view.key : undefined, view?.title);
   // A view that is made or deleted joins or leaves the list; one that got an error line under it makes room.
   const list = useRef<HTMLUListElement>(null);
   useListMotion(list, tools.map((t) => t.id), { layout: tools.map((t) => (!t.enabled && t.error ? 1 : 0)).join("") });
   const create = async (base: string, title: string, source: string, changes?: Tool["changes"]) => {
     const id = uniqueId(base, session.listTools().map((t) => t.id));
     await session.saveTool({ id, title, source, enabled: true, ...(changes ? { changes } : {}) });
-    setFresh((f) => new Set(f).add(id));
-    setSelectedId(id);
+    made(id);
   };
+  const made = (id: string) => { setFresh((f) => new Set(f).add(id)); setSelectedId(id); };
   const remove = (gone: Tool) => {
     setDeleting(false);
     setSelectedId(tools[tools.indexOf(gone) + 1]?.id ?? tools[tools.indexOf(gone) - 1]?.id);
     dropDraft(session, gone.id);
     session.removeTool(gone.id);
-    requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(".sf-tool-title[aria-current='true']")?.focus());
+    requestAnimationFrame(() => row()?.focus());
+  };
+  const row = () => root.current?.querySelector<HTMLElement>(".sf-tool-title[aria-current='true']");
+
+  // --- what the team shares
+  /** The person's own view that it was shared from, or their copy of it (also of one they shared from another device). */
+  const ownOf = (v: TeamView): Tool | undefined => tools.find((t) => book?.ofMine(t.shareId)?.key === v.key) ?? tools.find((t) => t.from?.key === v.key);
+  const isNewer = (v: TeamView, t: Tool): boolean => t.from?.key === v.key && t.from.took !== sourceMark(v.source);
+  const copyState = (v: TeamView): OwnCopy | undefined => {
+    const t = ownOf(v);
+    return t && { newer: isNewer(v, t), edited: t.from?.took !== sourceMark(t.source) || hasDraft(session, t.id), on: t.enabled };
+  };
+  /** Off until the person turns it on: having a copy runs nothing. */
+  const add = async (v: TeamView) => {
+    const id = uniqueId(`shared-${slug(v.title)}`, session.listTools().map((t) => t.id));
+    await session.saveTool({ id, title: freeTitle(session.listTools(), v.title), source: v.source, enabled: false, from: { key: v.key, took: sourceMark(v.source) } });
+    focusAfter(row);
+    made(id);
+  };
+  const update = async (v: TeamView) => {
+    const t = ownOf(v);
+    if (!t) return;
+    dropDraft(session, t.id);
+    await session.saveTool({ ...t, source: v.source, from: { key: v.key, took: sourceMark(v.source) } });
+    focusAfter(row);
+    setSelectedId(t.id);
+  };
+  const share = async (what: Pick<ViewEntry, "title" | "about" | "source">) => {
+    if (!sharing) return;
+    const { tool: t, book: to } = sharing, known = session.listTools().find((x) => x.id === t.id)?.shareId, id = known ?? newShareId();
+    // Kept before it goes: whatever becomes of this try, the next one is of the same view.
+    if (!known) session.setShareId(t.id, id);
+    await to.share(id, what);
+    setSharing(undefined);
+  };
+  const stop = () => {
+    if (!stopping) return;
+    const { view: v, book: from } = stopping, back = ownOf(v)?.id;
+    setStopping(undefined);
+    setProblem("");
+    focusAfter(row);
+    from.stop(v.key).then(() => setSelectedId((now) => (now === v.key ? back : now)), (e: Error) => setProblem(e.message));
+  };
+  const teamOf = (t: Tool): ToolTeam | undefined => {
+    if (!team || !book) return undefined;
+    const mine = book.ofMine(t.shareId), theirs = book.find(t.from?.key), can = book.canWrite;
+    const now = entryOf({ title: t.title, about: "", source: t.source }, "");
+    const changed = mine && (mine.source !== now.source || mine.title !== now.title);
+    const ask = () => setSharing({ tool: t, was: mine, book });
+    const line = theirs && isNewer(theirs, t) ? <>{theirs.by} shared a newer version of this view. <Button size="sm" onClick={() => setSelectedId(theirs.key)}>See it</Button></>
+      : mine && (mine.waiting ? "Waiting for a connection to share this." : changed ? <>Your changes are not shared with {team.name}. {can && <Button size="sm" onClick={ask}>Share the new version…</Button>}</> : `Shared with ${team.name}. Teammates can add a copy.`);
+    return { name: team.name, line: line && <div class="sf-tool-team" role="status">{line}</div>, onShare: can && !mine ? ask : undefined, onStop: can && mine ? () => setStopping({ view: mine, book }) : undefined };
   };
   // New view starts from a template. While there is no view yet the templates are the screen, so nothing hides behind a menu.
   const newView = (
@@ -58,41 +127,62 @@ export function Tools(p: SurfaceProps) {
     </MenuButton>
   );
 
-  if (!tools.length) {
-    return (
-      <div ref={root} class="sf sf-tool-start">
-        <Empty icon="puzzle" title="No views yet" sub="A view is a tab of your own in the inspector, for one kind of object. Start from one of these and change it." />
-        <ul aria-label="Templates">
-          {TOOL_TEMPLATES.map((t) => <li key={t.id}><button type="button" onClick={() => void create(t.id, t.title, t.source)}><b>{t.title}</b><span>{t.hint}</span></button></li>)}
-        </ul>
-      </div>
-    );
-  }
+  const start = (
+    <>
+      <Empty icon="puzzle" title="No views yet" sub="A view is a tab of your own in the inspector, for one kind of object. Start from one of these and change it." />
+      <ul aria-label="Templates">
+        {TOOL_TEMPLATES.map((t) => <li key={t.id}><button type="button" onClick={() => void create(t.id, t.title, t.source)}><b>{t.title}</b><span>{t.hint}</span></button></li>)}
+      </ul>
+    </>
+  );
+  if (!tools.length && !team && !sharedKey) return <div ref={root} class="sf sf-tool-start">{start}</div>;
 
+  const own = (
+    <ul ref={list}>
+      {tools.map((t) => (
+        <li key={t.id} data-flip-key={t.id}>
+          <div class="sf-tool-row">
+            <Toggle on={t.enabled} label={`${t.title} is on`} onChange={(on) => void session.setToolEnabled(t.id, on)} />
+            <button type="button" class="sf-tool-title" aria-current={t.id === tool?.id ? "true" : undefined} onClick={() => setSelectedId(t.id)}>{t.title}</button>
+            {fresh.has(t.id) && <span class="sf-new">New</span>}
+          </div>
+          {!t.enabled && t.error && <p class="sf-error-text">View turned off after an error: {t.error}.</p>}
+        </li>
+      ))}
+    </ul>
+  );
+  const said = problem || book?.problem;
   return (
     <div ref={root} class="sf sf-tools">
       <aside class="sf-tool-list" aria-label="Views">
         {newView}
-        <ul ref={list}>
-          {tools.map((t) => (
-            <li key={t.id} data-flip-key={t.id}>
-              <div class="sf-tool-row">
-                <Toggle on={t.enabled} label={`${t.title} is on`} onChange={(on) => void session.setToolEnabled(t.id, on)} />
-                <button type="button" class="sf-tool-title" aria-current={t.id === tool?.id ? "true" : undefined} onClick={() => setSelectedId(t.id)}>{t.title}</button>
-                {fresh.has(t.id) && <span class="sf-new">New</span>}
-              </div>
-              {!t.enabled && t.error && <p class="sf-error-text">View turned off after an error: {t.error}.</p>}
-            </li>
-          ))}
-        </ul>
+        {!team ? own : (
+          <>
+            <section class="sf-group">
+              <header class="sf-group-head"><h3>Only you</h3></header>
+              {tools.length ? own : <p class="sf-muted">No views yet.</p>}
+            </section>
+            <SharedViews team={team} selected={sharedKey} onSelect={setSelectedId}
+              about={(v) => { const c = copyState(v); return v.waiting ? "waiting for a connection" : !c ? undefined : c.newer ? "newer version" : v.mine ? undefined : "you have a copy"; }} />
+          </>
+        )}
       </aside>
-      <Panel id={tool?.id}>
+      <Panel id={sharedKey ?? tool?.id}>
+        {said && <Banner tone="danger" layout="bleed" onDismiss={() => { setProblem(""); book?.dismiss(); }}>{said}</Banner>}
+        {sharedKey && !view && <ViewMissing key={sharedKey} team={team} onClose={() => setSelectedId(undefined)} />}
+        {view && team && (
+          <SharedView key={view.key} view={view} team={team.name} copyOf={copyState} talk={talk} onAdd={(read) => void add(read)} onUpdate={(read) => void update(read)}
+            onOpenCopy={() => setSelectedId(ownOf(view)?.id)} onStop={book && (view.mine ? book.canWrite : book.manages) ? () => setStopping({ view, book }) : undefined} />
+        )}
+        {!sharedKey && !tool && <div class="sf-tool-start">{start}</div>}
         {tool && (
-          <ToolEditor key={tool.id} tool={tool} session={session} inspect={p.inspect} talk={p.labs?.moldTalk === true}
+          <ToolEditor key={tool.id} tool={tool} session={session} inspect={p.inspect} talk={p.labs?.moldTalk === true} team={teamOf(tool)}
             onDuplicate={() => void create(`${tool.id}-copy`, `${tool.title} copy`, tool.source, tool.changes)} onDelete={() => setDeleting(true)} />
         )}
       </Panel>
-      {deleting && tool && <ConfirmDialog title="Delete this view?" message={`"${tool.title}" will no longer appear as a tab.`} confirm="Delete view" onConfirm={() => remove(tool)} onCancel={() => setDeleting(false)} />}
+      {deleting && tool && <ConfirmDialog title="Delete this view?" message={`"${tool.title}" will no longer appear as a tab.${team && book?.ofMine(tool.shareId) ? ` It stays shared with ${team.name} until you stop sharing it.` : ""}`} confirm="Delete view" onConfirm={() => remove(tool)} onCancel={() => setDeleting(false)} />}
+      {sharing && team && sharing.book === book && <ShareView tool={sharing.tool} book={book} team={team.name} was={sharing.was} unsaved={hasDraft(session, sharing.tool.id)} onShare={share} onClose={() => setSharing(undefined)} />}
+      {stopping && team && stopping.book === book && <ConfirmDialog title="Stop sharing this view?" message={`“${stopping.view.title}” leaves the list for everyone in ${team.name}. Copies people added stay with them.`} confirm="Stop sharing" onConfirm={stop} onCancel={() => setStopping(undefined)} />}
     </div>
   );
 }

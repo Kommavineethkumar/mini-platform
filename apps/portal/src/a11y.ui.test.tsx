@@ -17,7 +17,7 @@ it("names every control and column of the high-risk rules table", async () => {
   const rule = { action: "terminal.run", appliesTo: "everyone", decision: "admin", routeTo: "owner", slaMinutes: 30 };
   await act(() => render(<FieldRow area={"agents" as never} f={{ kind: "rules", key: "rules", title: "High-risk actions", sub: "" } as never} first value={[rule] as never} onChange={() => {}} disabled={false} />, host));
   expect([...host.querySelectorAll("select")].map((s) => s.getAttribute("aria-label"))).toEqual(["Decision", "Goes to"]);
-  expect([...host.querySelectorAll("th")].map((h) => h.textContent)).toEqual(["Action", "Applies to", "Decision", "Goes to", "SLA (min)", "Remove"]);
+  expect([...host.querySelectorAll("th")].map((h) => h.textContent)).toEqual(["Action", "Applies to", "Decision", "Goes to", "Answer within (min)", "Remove"]);
 });
 
 it("names every filter and choice menu", () => {

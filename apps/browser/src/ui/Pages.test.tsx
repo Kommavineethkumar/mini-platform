@@ -596,7 +596,7 @@ describe("StartPage", () => {
     expect(root.textContent).not.toContain("Nothing here yet");
     expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeTruthy();
     expect(byLabel("Open Wikipedia")).toBeTruthy();
-    expect(byLabel("Add GitHub to bookmarks")).toBeTruthy();
+    expect(byLabel("Add YouTube to bookmarks")).toBeTruthy();
     expect(btn("Import bookmarks or tabs…")).toBeTruthy();
     expect(q('[role="status"][aria-live="polite"]')).toBeTruthy();
     await act(() => { byLabel("Open Wikipedia")!.click(); });
@@ -605,10 +605,10 @@ describe("StartPage", () => {
 
   it("pins a starter to bookmarks in one click, and unpins it again", async () => {
     await mount();
-    await act(async () => { byLabel("Add GitHub to bookmarks")!.click(); });
+    await act(async () => { byLabel("Add YouTube to bookmarks")!.click(); });
     await flush();
-    expect(S.bookmarks.value.items.map((b) => [b.title, b.url])).toEqual([["GitHub", "https://github.com/"]]);
-    const pin = byLabel("Remove GitHub from bookmarks")!;
+    expect(S.bookmarks.value.items.map((b) => [b.title, b.url])).toEqual([["YouTube", "https://www.youtube.com/"]]);
+    const pin = byLabel("Remove YouTube from bookmarks")!;
     expect(pin.getAttribute("aria-pressed")).toBe("true");
     // the pinned starter is not listed twice
     expect(root.querySelector('section[aria-label="Bookmarks"]')).toBeNull();
@@ -617,9 +617,9 @@ describe("StartPage", () => {
     expect(S.bookmarks.value.items).toEqual([]);
   });
 
-  it.each(["https://github.com/", "https://www.github.com/"])("keeps an already-saved suggested site’s name and folder (%s)", async (url) => {
+  it.each(["https://www.youtube.com/", "https://youtube.com/"])("keeps an already-saved suggested site’s name and folder (%s)", async (url) => {
     await mount();
-    const add = must(byLabel("Add GitHub to bookmarks"), "suggested site's Add button");
+    const add = must(byLabel("Add YouTube to bookmarks"), "suggested site's Add button");
     const key = "browser.bookmarks";
     const otherView = {
       folders: [{ id: "fixture-folder", name: "My links" }],
@@ -630,7 +630,7 @@ describe("StartPage", () => {
     const write = vi.spyOn(mini.kv, "set");
     try {
       await act(async () => { add.click(); });
-      await vi.waitFor(() => expect(byLabel("Remove GitHub from bookmarks")?.getAttribute("aria-pressed")).toBe("true"));
+      await vi.waitFor(() => expect(byLabel("Remove YouTube from bookmarks")?.getAttribute("aria-pressed")).toBe("true"));
       expect(S.bookmarks.value).toEqual(otherView);
       expect(store.get(key)).toEqual(otherView);
       expect(write.mock.calls.filter(([name]) => name === key)).toEqual([]);
@@ -644,13 +644,13 @@ describe("StartPage", () => {
   ] as const)("checks a failed or lost $action bookmark reply without replay (committed: $committed)", async ({ action, committed }) => {
     context.workspace = "starter-fixture";
     const key = "browser.bookmarks";
-    const saved = { folders: [], items: [{ id: "starter-1", url: "https://github.com/", title: "My saved title", folder: null, addedAt: 1 }] };
+    const saved = { folders: [], items: [{ id: "starter-1", url: "https://www.youtube.com/", title: "My saved title", folder: null, addedAt: 1 }] };
     if (action === "Remove") {
       store.set(key, structuredClone(saved));
       S.bookmarks.value = saved;
     }
     await mount();
-    const attempt = must(byLabel(action === "Add" ? "Add GitHub to bookmarks" : "Remove GitHub from bookmarks"));
+    const attempt = must(byLabel(action === "Add" ? "Add YouTube to bookmarks" : "Remove YouTube from bookmarks"));
     const get = mini.kv.get.bind(mini.kv);
     const cap = mini.cap.bind(mini);
     const set = mini.kv.set.bind(mini.kv);
@@ -682,33 +682,33 @@ describe("StartPage", () => {
       }
       throw new Error(committed ? "Synthetic lost bookmark reply" : "Synthetic bookmark write refused");
     });
-    const finalLabel = action === "Add" ? "Remove GitHub from bookmarks" : "Add GitHub to bookmarks";
+    const finalLabel = action === "Add" ? "Remove YouTube from bookmarks" : "Add YouTube to bookmarks";
     const click = (button: HTMLElement) => act(() => { button.click(); });
     try {
       await click(attempt);
       if (committed) {
-        await vi.waitFor(() => expect(byLabel("Check GitHub bookmark")).not.toBeNull());
+        await vi.waitFor(() => expect(byLabel("Check YouTube bookmark")).not.toBeNull());
         expect(q('[role="alert"]')?.textContent).toContain("Couldn’t confirm");
-        expect(byLabel("Check GitHub bookmark")?.getAttribute("aria-pressed")).toBeNull();
-        const check = must(byLabel("Check GitHub bookmark"));
+        expect(byLabel("Check YouTube bookmark")?.getAttribute("aria-pressed")).toBeNull();
+        const check = must(byLabel("Check YouTube bookmark"));
         await click(check);
         await flush();
         expect(writes).toBe(1);
-        expect(byLabel("Check GitHub bookmark")).not.toBeNull();
+        expect(byLabel("Check YouTube bookmark")).not.toBeNull();
         readable = true;
-        await click(must(byLabel("Check GitHub bookmark")));
+        await click(must(byLabel("Check YouTube bookmark")));
       } else {
-        await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Couldn’t add GitHub to bookmarks"));
-        expect(byLabel("Add GitHub to bookmarks")?.getAttribute("aria-pressed")).toBe("false");
+        await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Couldn’t add YouTube to bookmarks"));
+        expect(byLabel("Add YouTube to bookmarks")?.getAttribute("aria-pressed")).toBe("false");
         expect(writes).toBe(1);
         expect(store.get(key)).toBeUndefined();
         expect(readsAfterWrite).toBe(1);
-        await click(must(byLabel("Add GitHub to bookmarks")));
+        await click(must(byLabel("Add YouTube to bookmarks")));
       }
       await vi.waitFor(() => expect(byLabel(finalLabel)?.getAttribute("aria-pressed")).toBe(action === "Add" ? "true" : "false"));
       expect(q('[role="alert"]')).toBeNull();
       expect(writes).toBe(committed ? 1 : 2);
-      expect((store.get(key) as typeof saved).items.map((x) => x.url)).toEqual(action === "Add" ? ["https://github.com/"] : []);
+      expect((store.get(key) as typeof saved).items.map((x) => x.url)).toEqual(action === "Add" ? ["https://www.youtube.com/"] : []);
       expect(onOpen).not.toHaveBeenCalled();
     } finally { read.mockRestore(); confirmRead.mockRestore(); write.mockRestore(); }
   });
@@ -720,7 +720,7 @@ describe("StartPage", () => {
       const stored = {
         folders: [],
         items: [
-          { id: "bookmark-1", url: "https://github.com/", title: "My saved bookmark", folder: null, addedAt: 1 },
+          { id: "bookmark-1", url: "https://www.youtube.com/", title: "My saved bookmark", folder: null, addedAt: 1 },
           { id: "bookmark-2", url: "https://en.wikipedia.org/", title: "My knowledge bookmark", folder: null, addedAt: 2 },
         ],
       };
@@ -750,25 +750,31 @@ describe("StartPage", () => {
       });
       const click = (button: HTMLElement) => act(() => { button.click(); });
       try {
-        await click(must(byLabel("Remove GitHub from bookmarks")));
-        await vi.waitFor(() => expect(byLabel("Check GitHub bookmark")).not.toBeNull());
+        await click(must(byLabel("Remove YouTube from bookmarks")));
+        await vi.waitFor(() => expect(byLabel("Check YouTube bookmark")).not.toBeNull());
         expect(S.bookmarks.value).toEqual(stored);
         expect(store.get(key)).toEqual(stored);
         expect(byLabel("Remove Wikipedia from bookmarks")?.getAttribute("aria-pressed")).toBe("true");
-        await click(must(byLabel("Check GitHub bookmark")));
+        await click(must(byLabel("Check YouTube bookmark")));
         await flush();
         expect(writes).toBe(1);
         expect(S.bookmarks.value).toEqual(stored);
-        expect(byLabel("Check GitHub bookmark")).not.toBeNull();
+        expect(byLabel("Check YouTube bookmark")).not.toBeNull();
         readExact = true;
-        await click(must(byLabel("Check GitHub bookmark")));
-        await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Couldn’t remove GitHub from bookmarks"));
-        expect(byLabel("Remove GitHub from bookmarks")?.getAttribute("aria-pressed")).toBe("true");
+        await click(must(byLabel("Check YouTube bookmark")));
+        await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Couldn’t remove YouTube from bookmarks"));
+        expect(byLabel("Remove YouTube from bookmarks")?.getAttribute("aria-pressed")).toBe("true");
         expect(writes).toBe(1);
         expect(store.get(key)).toEqual(stored);
       } finally { read.mockRestore(); confirmRead.mockRestore(); write.mockRestore(); }
     },
   );
+
+  it("offers a new person places for anyone, each saying what it is for", async () => {
+    await mount();
+    const tiles = [...must(root.querySelector('section[aria-label="Suggested sites"]')).querySelectorAll(".start-tile .tx")].map((t) => [t.querySelector(".n")?.textContent, t.querySelector(".d")?.textContent]);
+    expect(tiles).toEqual([["Wikipedia", "Look something up"], ["YouTube", "Watch videos"], ["OpenStreetMap", "Find a place"], ["Internet Archive", "Free books and films"]]);
+  });
 
   it("hides suggestions and remembers it", async () => {
     await mount();

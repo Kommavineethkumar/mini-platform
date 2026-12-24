@@ -35,6 +35,9 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
   design hub's own name for it ("Cairn", "Tide") stays a search word in `ui/shell/src/pages/settings/search.ts`.
 * The short line is in `ui/shell/src/state/labShort.ts`, by lab id: everyday words, 100 characters or fewer, no codenames. A lab
   with no line there shows the first sentence of its `sentence`, so write that one short or add a line.
+* The full sentence adds what the short line leaves out: how you use it, and above all what it keeps, sends, reads, runs or costs.
+  One to three short sentences, about 220 characters, 320 when it needs them (`labs.ui.test.ts`). A word worth finding that no longer fits
+  goes in `ui/shell/src/state/labMoreWords.ts`.
 
 ## How the page works
 
@@ -42,8 +45,12 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
   are on. Apps that are not installed, or are turned off, wait together under one more fold at the end.
 * Open a group and its name stays at the top while its switches scroll. The name is filled as its card is, so the rows never show
   through it. Groups a person opened stay open while the window lives.
-* A long group is split into a few named parts (`state/labShelves.ts`): Canvas, Builder, Creative and Agent today. A lab with no
+* A long group is split into a few named parts (`state/labShelves.ts`): Canvas, Builder, Creative, Agent, Files and Notes today. A lab with no
   part shows last, under More. Give a group parts when it passes fifteen labs.
+* **Sets** (`state/labSets.ts`, drawn by `pages/settings/LabSet.tsx`) are labs that belong together but live in several apps: today one,
+  Coding, with nine in Terminal, Editor and Files. A set's row says what it gives and how many are on, turns all on or all off with one
+  Undo, and opens to the ordinary rows. It has no switch of its own: its rows are the page's own, a turn goes through the page's own
+  queue, and each lab keeps its place in its app's group, where links go. A lab whose app is not here is left out, and the row says so.
 * **Find a switch** looks through names, the older words Settings search knows, the group, where the lab shows, and the sentence.
   Every word has to match. Closer matches come first. Escape clears it.
 * **Turned on** keeps only the switches that are on. One turned off while the filter is pressed stays in sight.

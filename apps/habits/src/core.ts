@@ -15,7 +15,12 @@ export type Every = "day" | "days" | "week";
 export interface Plan { from: number; every: Every; days: number[]; times: number; amount: number; unit: string }
 /** `to` is the first day it counts again; a pause that is still on has none. */
 export interface Pause { from: number; to?: number }
-export interface Habit { id: string; name: string; from: number; plans: Plan[]; pauses: Pause[]; stopped?: number; created: number }
+/** The apps a habit can tick itself with: cards answered in Flashcards, or a block finished in Focus. */
+export const TICKERS = ["flashcards", "focus"] as const;
+export type Ticker = (typeof TICKERS)[number];
+/** `name`: only decks or focus blocks that have this in their name. `since`: the day it was set, so nothing before it is counted. */
+export interface TicksWith { app: Ticker; name?: string; since: number }
+export interface Habit { id: string; name: string; from: number; plans: Plan[]; pauses: Pause[]; stopped?: number; ticksWith?: TicksWith; created: number }
 
 // ---------------------------------------------------------------- stored records
 
@@ -34,6 +39,11 @@ function readPlan(v: unknown, fallback: number): Plan | null {
   };
 }
 
+const readTicksWith = (v: unknown, fallback: number): TicksWith | null => {
+  const app = isRecord(v) ? TICKERS.find((t) => t === v.app) : undefined, name = isRecord(v) ? oneLine(v.name, NAME_MAX) : "";
+  return app ? { app, ...(name ? { name } : {}), since: parseDate((v as { since?: unknown }).since) ?? fallback } : null;
+};
+
 /** A stored habit, or null when what is stored cannot be one. */
 export function readHabit(v: unknown): Habit | null {
   if (!isRecord(v)) return null;
@@ -44,10 +54,10 @@ export function readHabit(v: unknown): Habit | null {
     const start = isRecord(p) ? parseDate(p.from) : null, end = isRecord(p) ? parseDate(p.to) : null;
     return start === null ? [] : [end === null ? { from: start } : { from: start, to: end }];
   });
-  const stopped = parseDate(v.stopped);
+  const stopped = parseDate(v.stopped), ticksWith = readTicksWith(v.ticksWith, from);
   return {
     id, name, from, plans: plans.length ? plans : [{ from, every: "day", days: [], times: 0, amount: 1, unit: "" }],
-    pauses, ...(stopped === null ? {} : { stopped }), created: whole(v.created, 0, Number.MAX_SAFE_INTEGER) ?? 0,
+    pauses, ...(stopped === null ? {} : { stopped }), ...(ticksWith ? { ticksWith } : {}), created: whole(v.created, 0, Number.MAX_SAFE_INTEGER) ?? 0,
   };
 }
 
@@ -60,6 +70,7 @@ export function storeHabit(h: Habit): Record<string, unknown> {
     })),
     pauses: h.pauses.map((p) => ({ from: dateText(p.from), ...(p.to === undefined ? {} : { to: dateText(p.to) }) })),
     ...(h.stopped === undefined ? {} : { stopped: dateText(h.stopped) }),
+    ...(h.ticksWith ? { ticksWith: { ...h.ticksWith, since: dateText(h.ticksWith.since) } } : {}),
   };
 }
 
@@ -130,7 +141,8 @@ export function planOn(h: Habit, day: number): Plan {
   for (let i = h.plans.length - 1; i > 0; i--) { const p = h.plans[i]; if (p && p.from <= day) return p; }
   return h.plans[0] as Plan;
 }
-export const pausedOn = (h: Habit, day: number): boolean => h.pauses.some((p) => p.from <= day && (p.to === undefined || day < p.to));
+export const pauseOn = (h: Habit, day: number): Pause | undefined => h.pauses.find((p) => p.from <= day && (p.to === undefined || day < p.to));
+export const pausedOn = (h: Habit, day: number): boolean => pauseOn(h, day) !== undefined;
 /** Tracked on that day at all: started, not stopped, not paused. */
 const trackedOn = (h: Habit, day: number): boolean => day >= h.from && (h.stopped === undefined || day < h.stopped) && !pausedOn(h, day);
 const doneOn = (h: Habit, marks: Marks, day: number): boolean => { const m = marks.at(day); return !m.skip && m.n >= planOn(h, day).amount; };
@@ -261,6 +273,12 @@ export function howOften(p: Plan): string {
   return p.amount > 1 || p.unit ? `${often}, ${p.amount} ${p.unit || (p.amount === 1 ? "time" : "times")}` : often;
 }
 
+/** "Ticks itself when you finish a focus block with “Write” in its name." */
+export function ticksText({ app, name }: Pick<TicksWith, "app" | "name">): string {
+  const when = app === "focus" ? `you finish a focus block${name ? ` with “${name}” in its name` : ""}` : `you answer cards in ${name ? `a deck with “${name}” in its name` : "Flashcards"}`;
+  return `Ticks itself when ${when}.`;
+}
+
 /** "Next on Friday", for a habit on chosen weekdays that is not due today. */
 function nextDue(p: Plan, today: number): string {
   if (p.every !== "days") return "";
@@ -295,6 +313,10 @@ export interface HabitView {
   last30: Last30 & { text: string };
   /** The last 7 days, today last. */
   recent: DayView[];
+  /** The first day it counts again, for a pause that has an end. */
+  pausedUntil?: string;
+  /** The app it ticks itself with, and in words when. */
+  ticksWith?: { app: Ticker; name?: string; text: string };
   /** One line on where it stands today: "5 of 8 glasses · 12 days in a row". */
   note: string;
 }
@@ -304,6 +326,7 @@ export const dayView = (h: Habit, marks: Marks, day: number, today: number): Day
 function noteFor(v: Omit<HabitView, "note">, h: Habit, plan: Plan, today: number): string {
   const on = (words: string, day: number | undefined) => (day === undefined || day === today ? `${words.split(" ")[0]} today` : `${words} ${longDate(day, today)}`);
   if (v.status === "stopped") return on("Stopped on", h.stopped);
+  if (v.status === "paused" && v.pausedUntil) return `Paused until ${longDate(parseDate(v.pausedUntil) ?? today, today)}`;
   if (v.status === "paused") return on("Paused since", h.pauses.find((p) => p.to === undefined || today < p.to)?.from);
   if (v.status === "later") return on("Starts on", h.from);
   const now = v.today.state === "skipped" ? "Skipped today"
@@ -316,6 +339,7 @@ function noteFor(v: Omit<HabitView, "note">, h: Habit, plan: Plan, today: number
 export function habitView(h: Habit, marks: Marks, today: number): HabitView {
   const plan = planOn(h, today), run = runNow(h, marks, today), month = last30(h, marks, today);
   const status = h.stopped !== undefined ? "stopped" : pausedOn(h, today) ? "paused" : today < h.from ? "later" : "active";
+  const until = status === "paused" ? pauseOn(h, today)?.to : undefined;
   const view: Omit<HabitView, "note"> = {
     id: h.id, name: h.name, every: plan.every, days: plan.days.map((d) => DAY_IDS[d] as DayId), times: plan.times, amount: plan.amount, unit: plan.unit,
     from: dateText(h.from), howOften: howOften(plan), status,
@@ -323,6 +347,8 @@ export function habitView(h: Habit, marks: Marks, today: number): HabitView {
     week: { done: weekCount(h, marks, mondayOf(today), today), of: plan.every === "week" ? plan.times : plan.every === "days" ? plan.days.length : 7 },
     run: { ...run, text: runText(run) }, last30: { ...month, text: last30Text(month) },
     recent: Array.from({ length: 7 }, (_, i) => dayView(h, marks, today - 6 + i, today)),
+    ...(until === undefined ? {} : { pausedUntil: dateText(until) }),
+    ...(h.ticksWith ? { ticksWith: { app: h.ticksWith.app, ...(h.ticksWith.name ? { name: h.ticksWith.name } : {}), text: ticksText(h.ticksWith) } } : {}),
   };
   return { ...view, note: noteFor(view, h, plan, today) };
 }
@@ -331,7 +357,7 @@ export function habitView(h: Habit, marks: Marks, today: number): HabitView {
 export function todayWords(h: HabitView): string {
   if (h.status !== "active") return h.note;
   const { state, amount } = h.today;
-  const words: Record<DayState, string> = { done: "Done today", partly: `${amount} of ${h.amount}${h.unit ? ` ${h.unit}` : ""} today`, open: "Not done yet today", notdone: "Not done today", skipped: "Skipped today", paused: "Paused", off: "Not due today" };
+  const words: Record<DayState, string> = { done: "Done today", partly: `${amount} of ${h.amount}${h.unit ? ` ${h.unit}` : ""} today`, open: h.amount > 1 ? `0 of ${h.amount}${h.unit ? ` ${h.unit}` : ""} today` : "Not done yet today", notdone: "Not done today", skipped: "Skipped today", paused: "Paused", off: "Not due today" };
   if (h.every === "week" && state === "off") return `${h.week.done} of ${h.week.of} this week`;
   return h.every === "week" ? `${words[state]} · ${h.week.done} of ${h.week.of} this week` : words[state];
 }

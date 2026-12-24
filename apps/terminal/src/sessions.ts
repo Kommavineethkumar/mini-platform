@@ -158,7 +158,8 @@ export function sessionsWidget(list: PtySession[], now = Date.now(), opts: { age
   return {
     kind: "list", title, updatedAt: now, ...(waits ? { value: waits, subtitle: waits === 1 ? "needs you" : "need you" } : busy ? { value: busy, subtitle: "running" } : { value: open, subtitle: "open" }),
     items: rows.slice(0, 8).map(({ v, state }) => ({
-      id: v.id, title: v.title, subtitle: [state.words, v.cwd].filter(Boolean).join(" · "), icon: v.agent ? "agent" : "term",
+      // A shell that names itself after its prompt ("me@host: ~/work") goes by its folder: the start of the prompt fills a small card.
+      id: v.id, title: /^[^\s@]+@[^\s:]+:/.test(v.title) && v.cwd ? basename(v.cwd) || v.title : v.title, subtitle: [state.words, v.cwd].filter(Boolean).join(" · "), icon: v.agent ? "agent" : "term",
       ...(state.badge ? { badge: state.badge } : {}), ...(state.tint ? { tint: state.tint } : {}),
       open: { app: "dev.mini.terminal", view: "main", params: { sessionId: v.id } },
     })),
@@ -188,11 +189,12 @@ function agentLine(a: AgentInfo): string {
 
 /**
  * The side list's quiet second line, in words; the process id and exit code live in the row's tooltip (`rowTip`). `inView`:
- * its pane is on the screen now. `pane`: its place in a split tab, which tells panes with one name apart.
+ * its pane is on the screen now. `serving`: where its running command serves (servers.tsx). `pane`: its place in a split tab, which tells panes with one name apart.
  */
-export function subline(v: SessionView, inView: boolean, pane?: number, now = Date.now()): string {
+export function subline(v: SessionView, inView: boolean, pane?: number, now = Date.now(), serving?: string): string {
   const state = v.ended ? (typeof v.exitCode === "number" && v.exitCode !== 0 ? "Ended with an error" : "Ended")
     : v.agent ? agentLine(v.agent)
+    : serving ? `Serving ${serving}`
     : v.fg ? `Running ${v.fg}` : v.running ? "Running a command" : typeof v.lastExit === "number" && v.lastExit !== 0 ? "Last command failed"
     : inView ? "In view" : v.startedAt ? startedText(v.startedAt, now) : "Background";
   return pane ? `Pane ${pane} · ${state}` : state;
@@ -219,11 +221,12 @@ export function inTabOrder(sessions: readonly SessionView[], shown: readonly str
 }
 
 /** A tab's name in words: what its dot, its marks and its count draw, and not the close button inside it. */
-export function tabSaid(t: { name: string; sessions: number; state: ReturnType<typeof dotState>; agent: string; broadcast: boolean; bell: boolean }): string {
+export function tabSaid(t: { name: string; sessions: number; state: ReturnType<typeof dotState>; agent: string; broadcast: boolean; bell: boolean; repeats?: boolean }): string {
   return [
     t.name,
     t.sessions > 1 ? `${t.sessions} sessions` : "",
     t.agent || { ended: "ended", failed: "last command failed", busy: "running a command", idle: "" }[t.state],
+    t.repeats ? "repeats on save" : "",
     t.broadcast ? "typing goes to every pane" : "",
     t.bell ? "rang the bell" : "",
   ].filter(Boolean).join(", ");

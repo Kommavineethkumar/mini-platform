@@ -1,0 +1,115 @@
+// Words that are not (only) a question: a note, a task or an event is one press away, for what the person types here and for what they
+// just said. The rule that picks is the one behind the Dashboard's "Write it down" (@mini/sdk/write-down), and none of the three needs a
+// model: the words go through Mini's own hand-off, and Mini says where they went, with Open.
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { mini } from "@mini/sdk";
+import { Button } from "@mini/kit";
+import { DEST, DESTS, dataFor, firstLine, isLong, suggest, tooLong, whenIn, type Dest } from "@mini/sdk/write-down";
+import { askProblem, canAsk, TOO_LONG, type AskResult } from "../core/ownCalls";
+import "./writeDown.css";
+
+type Kept = Exclude<Dest, "ask">;
+const KEPT = DESTS.filter((d): d is Kept => d !== "ask");
+/** What is said when it did not go, "" when it did or the person changed their mind. `none`: no app here takes it. */
+interface Went { ok: boolean; said: string; none?: boolean }
+
+export async function keepAs(to: Kept, text: string, now = Date.now()): Promise<Went> {
+  const long = tooLong(to, text);
+  if (long) return { ok: false, said: long };
+  try {
+    const r = await mini.intents.send({ intent: DEST[to].intent, data: dataFor(to, text, whenIn(firstLine(text), now)) });
+    if (r.ok) return { ok: true, said: "" };
+    switch (r.status) {
+      case "cancelled": return { ok: false, said: "" };
+      case "pending": return { ok: false, said: "Waiting for your yes in Requests." };
+      case "none": return { ok: false, none: true, said: `No app here takes ${to === "event" ? "events" : to === "task" ? "tasks" : "notes"}.` };
+      case "denied": return { ok: false, said: "That was not allowed, so nothing was sent." };
+      default: return { ok: false, said: `That could not be sent${r.error?.message ? `: ${r.error.message.replace(/\.$/, "")}` : ""}.` };
+    }
+  } catch {
+    return { ok: false, said: "That could not be sent from here." };
+  }
+}
+
+const DONE: Record<Kept, string> = { note: "Kept as a note.", task: "Made a task from it.", event: "Sent to your calendar." };
+
+/** Under something that was said: keep it as a note, a task or an event. What it reads like comes first, with the day it names. */
+export function KeepAs({ text, words }: { /** What is shown of it, which the rule reads. */ text: string; /** All of it, when `text` is only the start. */ words?: () => Promise<string> }) {
+  const [said, setSaid] = useState(""), [done, setDone] = useState(false), [busy, setBusy] = useState(false);
+  useEffect(() => { setSaid(""); setDone(false); }, [text]);
+  const now = Date.now(), reads = suggest(text, now, "note").to, first: Kept = reads === "ask" ? "note" : reads, when = whenIn(firstLine(text), now);
+  const keep = async (to: Kept) => {
+    if (busy) return;
+    setBusy(true); setSaid("");
+    const r = await keepAs(to, (await words?.().catch(() => "")) || text);
+    setBusy(false); setDone(r.ok); setSaid(r.ok ? DONE[to] : r.said);
+  };
+  return (
+    <div class="wd-keep">
+      {!done && (
+        <fieldset class="wd-to" aria-label="Keep it as">
+          <span class="sub" aria-hidden="true">Keep it as</span>
+          {[first, ...KEPT.filter((d) => d !== first)].map((d) => (
+            <Button key={d} size="sm" icon={DEST[d].icon} kind={d === first ? "" : "ghost"} disabled={busy} label={`Keep as ${d === "event" ? "an event" : `a ${d}`}${d === "event" && when ? `, ${when.said}` : ""}`} onClick={() => void keep(d)}>{DEST[d].label}{d === "event" && first === "event" && when && <span class="faint num wd-when">{when.said}</span>}</Button>
+          ))}
+        </fieldset>
+      )}
+      <span class="sub" role="status">{said}</span>
+    </div>
+  );
+}
+
+/** What is typed and where the last one went, held above this page so looking at another one loses nothing. */
+export interface TypedDraft { text: string; last: Dest }
+
+/** Type it instead: a question to the Agent, or a note, a task or an event. Works with no microphone, no speech model and no Agent. */
+export function WriteDown({ draft, setDraft, agent, who, ask, first }: { draft: TypedDraft; setDraft: (d: TypedDraft) => void; /** There is an Agent to ask. */ agent: boolean; who: string; ask: (text: string) => Promise<AskResult | undefined>; /** Nothing here can listen, so this is the way in. */ first?: boolean }) {
+  const { text, last } = draft;
+  const [picked, setPicked] = useState<Dest | null>(null), [pasted, setPasted] = useState(false);
+  const [out, setOut] = useState<ReadonlySet<Dest>>(new Set());
+  const [said, setSaid] = useState(""), [busy, setBusy] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null), form = useRef<HTMLFormElement>(null);
+  useLayoutEffect(() => { const el = box.current; if (!el) return; el.style.height = "auto"; if (el.scrollHeight) el.style.height = `${el.scrollHeight}px`; }, [text]);
+  const blank = !text.trim(), now = Date.now(), nobody = agent ? out : new Set<Dest>([...out, "ask"]);
+  const to = picked && !nobody.has(picked) ? picked : suggest(text, now, last, nobody, pasted).to, when = whenIn(firstLine(text), now);
+  const places = DESTS.filter((d) => d !== "ask" || agent);
+  const change = (value: string) => { setDraft({ text: value, last }); setSaid(""); if (!value.trim()) { setPicked(null); setPasted(false); } };
+  const send = async (dest: Dest) => {
+    const words = box.current?.value ?? text;
+    if (!words.trim() || busy) return;
+    if (dest === "ask" && !canAsk(words)) { setSaid(TOO_LONG); return; }
+    setBusy(true); setSaid("");
+    let r: Went;
+    if (dest === "ask") { const wrong = askProblem(await ask(words.trim()).catch(() => undefined)); r = { ok: !wrong, said: wrong }; } else r = await keepAs(dest, words);
+    setBusy(false);
+    if (r.none) { setOut(new Set([...out, dest])); setPicked(null); }
+    if (!r.ok) { setSaid(r.said && dest !== "ask" ? `${r.said} Your words are still here.` : r.said); return; }
+    setPicked(null); setPasted(false); setDraft({ text: "", last: dest });
+    if (form.current?.contains(document.activeElement)) box.current?.focus();
+    // What becomes of a question shows in the card above and in Recent, also when the Agent could not take it.
+    setSaid(dest === "ask" ? "" : DONE[dest]);
+  };
+  const key = (e: KeyboardEvent) => {
+    if (e.isComposing || e.keyCode === 229 || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) form.current?.requestSubmit?.(); return; }
+    // At the end of the text the Down key has nowhere to go: it moves on to the next place.
+    const el = e.currentTarget as HTMLTextAreaElement;
+    if (e.key === "ArrowDown" && !blank && el.selectionStart === el.value.length) { e.preventDefault(); setPicked(places[(places.indexOf(to) + 1) % places.length] ?? to); }
+  };
+  const enter = to === "ask" ? `Enter asks ${who}` : `Enter ${DEST[to].enter}${to === "event" ? (when ? ` on ${when.said}` : ", and you pick the day there") : to === "task" && when ? `, due ${when.said.split(",").slice(0, 2).join(",")}` : ""}`;
+  return (
+    <form ref={form} class="wd" data-mini-region="talk/type" data-mini-region-label="Type it" onSubmit={(e) => { e.preventDefault(); void send(to); }}>
+      <textarea ref={box} rows={1} class="wd-in" value={text} aria-label="Type it" aria-describedby={blank ? undefined : "wd-hint"} placeholder={first ? "Type a note, a task, an event or a question" : "Or type it: a question, a note, a task, an event"}
+        onInput={(e) => change(e.currentTarget.value)} onKeyDown={key} onPaste={(e) => { if (blank && isLong(e.clipboardData?.getData("text/plain") ?? "")) setPasted(true); }} />
+      {!blank && (
+        <div class="wd-bar">
+          <fieldset class="wd-to" aria-label="Where it goes">
+            {places.map((d) => <Button key={d} size="sm" icon={DEST[d].icon} kind={d === to ? "primary" : ""} disabled={busy} label={d === to ? `${DEST[d].label}, what Enter does` : DEST[d].label} onClick={() => void send(d)}>{DEST[d].label}</Button>)}
+          </fieldset>
+          <span id="wd-hint" class="sub wd-hint" title="With the cursor at the end, the Down key goes to the next place">{enter} · ↓ for another</span>
+        </div>
+      )}
+      <span class={`sub wd-said${said ? "" : " sr-only"}`} role="status">{said}</span>
+    </form>
+  );
+}

@@ -48,7 +48,7 @@ export function MovingPage(props: PageProps) {
     return (
       <Page><Body max={760}>
         <PageHead icon="box" title="Move in from another browser" />
-        <Empty level={2} icon="box" title="Moving day is a lab" sub="Turn it on in Settings › Advanced › Labs to move in from another browser one box at a time."
+        <Empty level={2} icon="box" title="“Move in from another browser” is a lab" sub="Turn it on in Settings › Advanced › Labs to move in from another browser one box at a time."
           action={<Button onClick={() => props.navigate("settings", { section: "labs" })}>Open Labs</Button>} />
       </Body></Page>
     );

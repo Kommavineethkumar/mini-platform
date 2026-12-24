@@ -6,8 +6,13 @@
 // the launcher, a widget, packs of pages), and a row that comes and goes with every article would turn up in all of them. An older
 // Mini reads bookmarks as { folders, items } and would drop anything it does not know, so nothing is added there either.
 //
-// Never here: a page of a private tab, or any address that is not a plain web page. Nothing hands this list to an agent or another app.
+// Never here: a page of a private tab, or any address that is not a plain web page. No agent is handed this list; the person's own
+// Notes may list what waits (core/kept.ts), titles and addresses only.
+//
+// A row can have a saved copy of the article's words beside it, under its own key (core/laterCopy.ts); the row says when it was
+// taken, and where the person stopped reading.
 import { bookmarkUrlKey } from "./bookmarks";
+import { cleanPlace, type LaterPlace } from "./laterCopy";
 import { STORE_PREFIX, validKey } from "./identity";
 import { displayUrl, hostOf, isWebUrl, parseUrl } from "./url";
 
@@ -22,6 +27,10 @@ export interface LaterItem {
   minutes?: number;
   /** The project profile it was saved from (`Tab.profile`), so it opens signed in as it was. Absent = the personal profile. */
   profile?: string;
+  /** When a copy of its words was saved on this device; absent when there is none to read offline. */
+  copyAt?: number;
+  /** Where the person stopped reading. */
+  place?: LaterPlace;
 }
 /** Newest first: the page saved last is on top. `v` lets a later shape tell itself apart. */
 export interface LaterList { v: 1; items: LaterItem[] }
@@ -30,6 +39,8 @@ export const emptyLater = (): LaterList => ({ v: 1, items: [] });
 
 /** The most pages kept. Pages already read make room for new ones; one still waiting is never dropped for another. */
 export const LATER_MAX = 500;
+/** The most saved copies kept. Copies of pages already read go first. */
+export const LATER_COPIES_MAX = 300;
 export const LATER_URL_MAX = 4096;
 const TITLE_MAX = 300;
 const MINUTES_MAX = 999;
@@ -50,9 +61,11 @@ export function laterUrl(url: string): string | null {
 // Control characters and the marks that turn text around: a title is one plain line.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: taking them out is the point.
 const UNPLAIN = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g;
+/** Any text as one plain line. */
+export const plainLine = (s: string): string => s.replace(UNPLAIN, " ").replace(/\s+/g, " ").trim();
 /** A page's title as one plain line; empty when it only repeats the address. */
 export function laterTitle(title: string, url: string): string {
-  const t = title.replace(UNPLAIN, " ").replace(/\s+/g, " ").trim().slice(0, TITLE_MAX);
+  const t = plainLine(title).slice(0, TITLE_MAX);
   return t === url || t === displayUrl(url) || t === hostOf(url) ? "" : t;
 }
 
@@ -66,10 +79,11 @@ function readItem(raw: unknown): LaterItem | null {
   if (typeof r.id !== "string" || !r.id || r.id.length > 80 || typeof r.url !== "string" || typeof r.title !== "string" || !time(r.addedAt)) return null;
   const url = laterUrl(r.url);
   if (!url) return null;
-  const minutes = cleanMinutes(r.minutes), profile = cleanProfile(r.profile);
+  const minutes = cleanMinutes(r.minutes), profile = cleanProfile(r.profile), place = cleanPlace(r.place);
   return {
     id: r.id, url, title: laterTitle(r.title, url), addedAt: r.addedAt,
     ...(time(r.readAt) ? { readAt: r.readAt } : {}), ...(minutes ? { minutes } : {}), ...(profile ? { profile } : {}),
+    ...(time(r.copyAt) ? { copyAt: r.copyAt } : {}), ...(place ? { place } : {}),
   };
 }
 
@@ -117,7 +131,11 @@ export type LaterAdded =
 export function addLater(s: LaterList, p: { id: string; url: string; title: string; at: number; minutes?: number; profile?: string }): LaterAdded {
   const old = findLater(s, p.url);
   const title = laterTitle(p.title, p.url), minutes = cleanMinutes(p.minutes) ?? old?.minutes, profile = cleanProfile(p.profile);
-  const item: LaterItem = { id: old?.id ?? p.id, url: p.url, title: title || old?.title || "", addedAt: p.at, ...(minutes ? { minutes } : {}), ...(profile ? { profile } : {}) };
+  const item: LaterItem = {
+    id: old?.id ?? p.id, url: p.url, title: title || old?.title || "", addedAt: p.at, ...(minutes ? { minutes } : {}), ...(profile ? { profile } : {}),
+    // Its copy stays with it, and so does the place in a page not finished; one read to the end starts over.
+    ...(old?.copyAt ? { copyAt: old.copyAt } : {}), ...(old?.place && isWaiting(old) ? { place: old.place } : {}),
+  };
   if (old) return { kind: "moved", item, before: { item: old, index: s.items.indexOf(old) }, list: { v: 1, items: [item, ...s.items.filter((x) => x !== old)] } };
   let items = s.items;
   while (items.length >= LATER_MAX) {
@@ -154,6 +172,29 @@ export const setLaterRead = (s: LaterList, id: string, at: number | null): Later
 export function setLaterMinutes(s: LaterList, url: string, minutes: number | undefined): LaterList {
   const m = cleanMinutes(minutes), item = findLater(s, url);
   return m && item && !item.minutes ? change(s, item.id, (x) => ({ ...x, minutes: m })) : s;
+}
+
+/** Say that a copy of the page's words is saved (`at`), or that there is none any more (null). */
+export const setLaterCopy = (s: LaterList, id: string, at: number | null): LaterList => change(s, id, (x) => {
+  if ((at ?? undefined) === x.copyAt) return x;
+  const { copyAt: _was, ...rest } = x;
+  return at === null ? rest : { ...rest, copyAt: at };
+});
+
+/** Keep where the person stopped reading. */
+export const setLaterPlace = (s: LaterList, id: string, place: LaterPlace): LaterList => change(s, id, (x) =>
+  (x.place && x.place.block === place.block && x.place.into === place.into && x.place.done === place.done ? x : { ...x, place }));
+
+/**
+ * The rows that give up their copy so that `keep` can have one within the limit: the page read longest ago first. Null when that is
+ * not enough, because every other copy is of a page still waiting; those are never dropped for another.
+ */
+export function copiesToDrop(s: LaterList, keep: string, max = LATER_COPIES_MAX): string[] | null {
+  const others = s.items.filter((x) => x.copyAt && x.id !== keep);
+  const over = others.length + 1 - max;
+  if (over <= 0) return [];
+  const read = others.filter((x) => !isWaiting(x)).sort((a, b) => (a.readAt ?? 0) - (b.readAt ?? 0));
+  return read.length >= over ? read.slice(0, over).map((x) => x.id) : null;
 }
 
 export const removeLater = (s: LaterList, id: string): LaterList => (s.items.some((x) => x.id === id) ? { v: 1, items: s.items.filter((x) => x.id !== id) } : s);

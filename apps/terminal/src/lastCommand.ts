@@ -2,17 +2,45 @@
 // line after a failure need its text, folder and how it ended; so does sharing it with a team workspace (teamShare.tsx). In memory
 // only, one command, and nothing of what it printed: the marks are the ones live.ts already keeps for Copy last command's output, so
 // it costs no more than the text of one line. The rules (what is withheld, what a replay repeats) are the log's own (cmdLog.ts).
-import type { Terminal } from "@xterm/xterm";
-import { CommandLog, readLines, readOutput, type CmdEntry, type LineMark, type Spot } from "./cmdLog";
+import type { IBufferCell, IBufferLine, Terminal } from "@xterm/xterm";
+import { CommandLog, readLines, readOutput, type CmdEntry, type LineMark, type Rows, type Spot } from "./cmdLog";
 import { READ_ROWS, tellLog } from "./sessionLog";
 import type { Mark } from "./shellint";
+
+/**
+ * The rows with their tabs back (`lines`, `tabs`), for a reader that needs to know where a field ends. The screen has none: a tab only
+ * moves the cursor to the next eighth column, over cells that nothing was written to.
+ */
+function withTabs(buf: { getLine(i: number): IBufferLine | undefined }, cell: IBufferCell): Rows {
+  const read = (line: IBufferLine, trim?: boolean, from = 0, to = line.length): string => {
+    const text = line.translateToString(trim, from, to);
+    if (!text.includes(" ")) return text;
+    let out = "", gap = -1;
+    for (let x = from; x < to; x++) {
+      const c = line.getCell(x, cell), code = c?.getCode() ?? 0;
+      if (!c || (code === 0 && c.getWidth() !== 0)) { if (gap < 0) gap = x; continue; }
+      if (gap >= 0) { out += x % 8 ? " ".repeat(x - gap) : "\t".repeat((x >> 3) - (gap >> 3)); gap = -1; }
+      if (c.getWidth() !== 0) out += c.getChars();
+    }
+    return gap >= 0 && !trim ? out + " ".repeat(to - gap) : out;
+  };
+  return { getLine: (i) => { const line = buf.getLine(i); return line && { isWrapped: line.isWrapped, translateToString: (trim, from, to) => read(line, trim, from, to) }; } };
+}
 
 export class LastCommand {
   readonly log = new CommandLog(1);
   /** For each chunk handed to xterm and not parsed yet: is it a replay (or what was missed while disconnected)? */
   private chunks: boolean[] = [];
 
-  constructor(private readonly term: Terminal, private readonly cwd: () => string) {}
+  /** The newest command that took over the screen (an editor, a pager), by its number in the log. */
+  private screenOf = 0;
+
+  constructor(private readonly term: Terminal, private readonly cwd: () => string) {
+    term.buffer.onBufferChange?.((b) => { const e = this.entry; if (b.type === "alternate" && e?.running) this.screenOf = e.n; });
+  }
+
+  /** The running or last command used the whole screen. */
+  get usedScreen(): boolean { const e = this.entry; return !!e && e.n === this.screenOf; }
 
   /** The running or last command. */
   get entry(): CmdEntry | null { return this.log.last; }
@@ -42,10 +70,10 @@ export class LastCommand {
     return s && { text: readOutput(b, s), cut: s.cut };
   }
 
-  /** What it printed, line by line (its last rows); null when that is no longer in the terminal. */
-  lines(e: CmdEntry): { lines: string[]; cut: boolean } | null {
+  /** What it printed, line by line (its last rows); null when that is no longer in the terminal. `tabs`: with the tabs it printed. */
+  lines(e: CmdEntry, tabs = false): { lines: string[]; cut: boolean } | null {
     const b = this.term.buffer.normal, s = this.log.span(e, b.baseY + b.cursorY);
-    return s && { lines: readLines(b, s, READ_ROWS), cut: s.cut || s.to - s.from >= READ_ROWS };
+    return s && { lines: readLines(tabs ? withTabs(b, b.getNullCell()) : b, s, READ_ROWS), cut: s.cut || s.to - s.from >= READ_ROWS };
   }
   /** The newest rows of the terminal, line by line, whatever printed them: a watch mode clears its screen, and with it the marks. */
   tail(rows: number): string[] {

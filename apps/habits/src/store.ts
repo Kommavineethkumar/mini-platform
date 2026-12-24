@@ -3,7 +3,7 @@
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { conflict, notFound } from "./edits";
 import { firstYear, type Habit, type HabitView, habitView, HABITS_MAX, type Mark, Marks, markIn, readHabit, readPage, storeHabit, withMark } from "./core";
-import { yearOf } from "./days";
+import { dateText, yearOf } from "./days";
 
 const HABIT = "habit:", TICKS = "ticks:", GONE = "gone:", ORDER = "order";
 /** How long a deleted habit can still be brought back. */
@@ -60,6 +60,22 @@ export async function changeMark(ctx: WorkerCtx, h: Habit, day: number, next: (w
   });
 }
 
+/** What was counted for the habits that tick themselves, by habit and day, so the same block or card is never counted twice. */
+const COUNTED = "counted";
+type Counted = Record<string, Record<string, number>>;
+export interface Found { id: string; day: number; n: number }
+
+/** Those that are more than what was counted before, and from now on counted. Days before `from`, and habits not in `found`, are let go. */
+export async function claim(ctx: WorkerCtx, found: readonly Found[], from: number): Promise<Found[]> {
+  return change(ctx, COUNTED, (stored) => {
+    const was = (stored as { habits?: Counted } | undefined)?.habits ?? {}, habits: Counted = {};
+    for (const { id } of found) habits[id] ??= Object.fromEntries(Object.entries(was[id] ?? {}).filter(([d]) => d >= dateText(from)));
+    const more = found.filter(({ id, day, n }) => n > (Number(habits[id]?.[dateText(day)]) || 0));
+    for (const { id, day, n } of more) (habits[id] as Record<string, number>)[dateText(day)] = n;
+    return { store: more.length ? { v: 1, habits } : stored, answer: more };
+  });
+}
+
 /** What each habit is like today. Older years are read only for the habits whose run reaches back into them. */
 export async function viewsOf(ctx: WorkerCtx, habits: readonly Habit[], today: number): Promise<HabitView[]> {
   const all = habits.map((h) => ({ h, marks: new Marks(), view: undefined as HabitView | undefined }));
@@ -87,6 +103,14 @@ export async function allMarks(ctx: WorkerCtx, h: Habit, today: number): Promise
   return marks;
 }
 
+/** What can still be brought back, the last one deleted first. */
+export async function deletedHabits(ctx: WorkerCtx, now: number): Promise<{ habit: Habit; at: number }[]> {
+  return (await getPrefix(ctx, GONE)).flatMap(({ value }) => {
+    const v = value as { at?: unknown; habit?: unknown } | null, habit = readHabit(v?.habit), at = Number(v?.at);
+    return habit && at > now - KEEP_DELETED_MS ? [{ habit, at }] : [];
+  }).sort((a, b) => b.at - a.at);
+}
+
 /** Out of every list, and kept with its history for 30 days so it can be brought back. */
 export async function removeHabit(ctx: WorkerCtx, h: Habit, now: number): Promise<void> {
   const stored = await get(ctx, habitKey(h.id));
@@ -101,9 +125,11 @@ export async function removeHabit(ctx: WorkerCtx, h: Habit, now: number): Promis
   }
 }
 
-export async function restoreHabit(ctx: WorkerCtx, id: string): Promise<Habit> {
+/** `check` may refuse it as it is now. */
+export async function restoreHabit(ctx: WorkerCtx, id: string, check: (h: Habit) => void): Promise<Habit> {
   const key = `${GONE}${id}`, kept = await get(ctx, key), stored = (kept as { habit?: unknown } | undefined)?.habit, h = readHabit(stored);
   if (!h) throw notFound("That habit can no longer be brought back.");
+  check(h);
   const r = await kv<{ swapped: boolean }>(ctx, "compareExchangeMany", { checks: { [key]: slot(kept), [habitKey(id)]: { present: false } }, entries: { [habitKey(id)]: stored }, deleteKeys: [key] });
   if (!r.swapped) throw conflict("That habit is already back.");
   return h;

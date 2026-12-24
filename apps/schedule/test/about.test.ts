@@ -2,7 +2,7 @@
 // another app can open Schedule with.
 import { describe, expect, it, vi } from "vitest";
 import { CollabConflictError } from "@mini/sdk";
-import { aboutSaid, dayAsked, mayAskAbout, planAsked, planDraft, plannedFor } from "../src/about";
+import { aboutSaid, dayAsked, mayAskAbout, mayAskToday, planAsked, planDraft, plannedFor, plannedToday } from "../src/about";
 import { aboutRefused, bindUndoer, createAsked, eventFromAsk, runUndo, undoAsked, type AskDeps, type UndoRoom } from "../src/askedEvent";
 import { draftOf, eventOf } from "../src/form";
 import { parseIcs, planImport, toIcs } from "../src/ics";
@@ -76,6 +76,27 @@ describe("plannedFor", () => {
     expect(mayAskAbout({ kind: "user" }, BOARD, "run_1")).toBe(false);
     expect(mayAskAbout(undefined, BOARD)).toBe(false);
     expect(mayAskAbout({ kind: "app" }, undefined)).toBe(false);
+  });
+});
+
+describe("plannedToday", () => {
+  const own = (id: string, task: string, start: number, end: number, more: Partial<ScheduleEvent> = {}) => ({ id, value: { ...block, about: { ...about, task }, start, end, ...more }, private: true, readOnly: false });
+  it("names the Board tasks whose time today is over, with the last such time", () => {
+    const events = [own("a", "t1", at(5, 9), at(5, 10)), own("b", "t1", at(5, 11), at(5, 11, 30)), own("c", "t2", at(5, 8), at(5, 9))];
+    expect(plannedToday(events, at(5, 17))).toEqual({ tasks: [{ task: "t2", start: "2024-02-05T08:00", end: "2024-02-05T09:00" }, { task: "t1", start: "2024-02-05T11:00", end: "2024-02-05T11:30" }] });
+    expect(plannedToday(events, at(5, 17), true).incomplete).toBe(true);
+  });
+  it("leaves out a task with a time still on or to come, other days, other apps and a shared schedule", () => {
+    const over = own("a", "t1", at(5, 9), at(5, 10));
+    expect(plannedToday([over, own("b", "t1", at(7, 9), at(7, 10))], at(5, 17)).tasks).toEqual([]);
+    expect(plannedToday([over], at(5, 9, 30)).tasks).toEqual([]);
+    expect(plannedToday([own("y", "t1", at(4, 9), at(4, 10)), own("d", "t2", at(1, 9), at(1, 10), { repeat: "daily" })], at(5, 17)).tasks).toEqual([]);
+    expect(plannedToday([own("n", "t1", at(5, 9), at(5, 10), { about: { ...about, app: "dev.mini.notes" } }), { ...over, private: false }], at(5, 17)).tasks).toEqual([]);
+  });
+  it("is for the Dashboard and the person", () => {
+    expect(mayAskToday({ kind: "app", appId: "dev.mini.dashboard" })).toBe(true);
+    expect(mayAskToday({ kind: "user" })).toBe(true);
+    for (const [who, task] of [[{ kind: "app", appId: BOARD }], [{ kind: "app", appId: "dev.mini.agent" }], [{ kind: "agent" }], [{ kind: "user" }, "run_1"], [{ kind: "app", appId: "dev.mini.dashboard" }, "run_1"], [undefined]] as const) expect(mayAskToday(who, task)).toBe(false);
   });
 });
 
