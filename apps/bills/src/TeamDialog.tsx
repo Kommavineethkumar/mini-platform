@@ -81,11 +81,12 @@ export function TeamDialog({ team, row, bill, wish, start, currency: usual, toda
           <Segmented kind="choice" label="Why the amount changes" value={price} onChange={put(setPrice)} items={[{ value: "new", label: "The price changed" }, { value: "mistake", label: "Fix a mistake" }]} />
           <p class="hint">{price === "new" ? `${team} sees that it was ${sayPrice(sub.amount, sub.currency)} until today.` : `${team} sees only the new amount.`}</p>
         </div>}
-        {asks ? <Select label="How often" value={often} onChange={put(setOften)} options={rhythms} /> : <><div class="bi-pair">
+        {asks ? <Select label="How often" value={often} onChange={put(setOften)} options={rhythms} /> : <><div class="bi-field"><div class="bi-pair">
           <Select label="How often" value={often} onChange={put(setOften)} options={rhythms} />
           <DateField label={trial ? "First payment" : "Renews next"} value={next} min={today} onInput={put(setNext)} error={err("next")} />
         </div>
-        <Checkbox checked={trial} onChange={put(setTrial)} label="It is a free trial until then" />
+          <Checkbox checked={trial} onChange={put(setTrial)} label="It is a free trial until then" />
+        </div>
         {shortEnd && <Checkbox checked={last} onChange={put(setLast)} label="Always on the last day of the month" />}
         <div class="bi-pair">
           <NumberField label="Last day to cancel" unit="days before" value={days} onInput={put(setDays)} min={0} max={365} placeholder="Not set" error={err("days")} />

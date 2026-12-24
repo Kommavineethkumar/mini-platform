@@ -87,7 +87,7 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
   const asks = (r: Row) => {
     const mine = can && looksAfter(r.sub, me), { name } = r.sub;
     const what = r.where === "cancel" ? (r.by < today ? `Cancel ${name}: the last day was ${dateText(r.by, today)}` : `Cancel ${name} ${byText(r.by, today)}`) : `Keep or cancel ${name} ${byText(r.by, today)}`;
-    const words = [`${r.trial ? `${freeText(r, today)}, then` : `Renews ${dateText(r.renewal, today)} for`} ${sayPrice(r.sub.amount, r.sub.currency, r.sub.varies)}${rise(r) && `, ${rise(r)}`}`, keeperText(r, me), useText(r)];
+    const words = [`${r.trial ? `${freeText(r, today)}, then` : `Renews ${dateText(r.renewal, today)} for`} ${sayPrice(r.sub.amount, r.sub.currency, r.sub.varies)}${r.trial ? ` ${howOften(r.sub)}` : ""}${rise(r) && `, ${rise(r)}`}`, keeperText(r, me), useText(r)];
     return (
       <li key={r.key} class="bi-decide" data-id={r.key} data-flip-key={r.key}>
         <ListRow size="lg" wrap selected={r.key === openKey} data-col="open" onClick={() => onOpen(r.key)}
@@ -99,7 +99,7 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
     );
   };
   const uses = (r: Row) => {
-    const { name } = r.sub, words = [`${r.question?.by.name} asks`, `${r.trial ? `free until ${dateText(r.trial, today)}, then` : `renews ${dateText(r.renewal, today)} for`} ${sayPrice(r.sub.amount, r.sub.currency, r.sub.varies)}`, useText(r)];
+    const { name } = r.sub, words = [`${r.question?.by.name} asks`, `${r.trial ? `free until ${dateText(r.trial, today)}, then` : `renews ${dateText(r.renewal, today)} for`} ${sayPrice(r.sub.amount, r.sub.currency, r.sub.varies)}${r.trial ? ` ${howOften(r.sub)}` : ""}`, useText(r)];
     return (
       <li key={r.key} class="bi-decide" data-id={r.key} data-flip-key={r.key}>
         <ListRow size="lg" wrap selected={r.key === openKey} data-col="open" onClick={() => onOpen(r.key)} title={name} aria-label={spokenDates([`Do you use ${name}`, ...words].filter(Boolean).join(", "))} sub={line(words)} />

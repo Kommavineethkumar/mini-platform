@@ -289,7 +289,7 @@ describe("a free trial", () => {
     await type("First payment", "2026-12-30"); await press("Add it");
     const [key = ""] = Object.keys(values()).filter((k) => k.startsWith("t:"));
     expect(values()[key]).toEqual({ kind: "trial", until: "2026-12-30" });
-    expect(group("Decide soon")).toContain("Keep or cancel Design tool by 29 DecFree until 30 Dec, then ₹999");
+    expect(group("Decide soon")).toContain("Keep or cancel Design tool by 29 DecFree until 30 Dec, then ₹999 every month");
     await press("Undo");
     expect(values()).toEqual({});
   });
