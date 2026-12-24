@@ -119,6 +119,7 @@ import { Places, type Place, type PlaceHost } from "./picker/Place";
 import { liftNamed } from "./picker/named";
 import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, aliasMatch, appCommandRows, launchOf, leadRow, ownCommandRows, screenActions, shownRows, withScreenUse } from "./picker/rows";
 import { LongText } from "./palette/LongText";
+import { Peek, scrollPeek, usePeekMemory } from "./palette/Peek";
 import { clipName, plainWords, readsAsCode, shortAddress, sizeWords } from "./palette/plainWords";
 import "./palette.css";
 import "./palette/bar.css";
@@ -636,6 +637,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     void loadBotPictures(cross.hits, actions, api.invoke, contexts.value?.active);
   }, [cross, actions, ws]);
   useEffect(() => { clearBotPictures(); return clearBotPictures; }, [ws]);
+  usePeekMemory(`${ws} ${session.seq}`, locked);
   const notice = !locked && scope === "all" && cross.q === q.trim() && cross.workspace === ws ? failureNotice(cross.failed) : null;
 
   // The palette is a lens on the focused pane (vision, command screen 07): the head names the pane it acts on. With the lab
@@ -1827,6 +1829,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       setRowMenu({ item: cur, x: r ? r.left + 40 : 0, y: r ? r.bottom : 0 });
       return;
     }
+    if (scrollPeek(e)) return;
     // Reel: ⌥↑ / ⌥↓ roll where to look.
     if (reelOn && e.altKey && !e.metaKey && !e.ctrlKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); roll(e.key === "ArrowUp" ? -1 : 1); return; }
     // ⌘1 to ⌘9 (lab on) pick a row; kept from the window's ⌘1 to ⌘3, which set the number of panes.
@@ -2153,6 +2156,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         </div>
       )}
       {showCalls && cur.kind === "action" && <div class="pal-call-detail"><div class="lbl">Run it from a terminal</div><div class="mono-box">{callOf(cur)}</div></div>}
+      <Peek key={cur.id} item={cur} query={q} actions={actions} locked={locked} context={contexts.value?.active} />
     </div>
   );
 
