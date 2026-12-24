@@ -1830,14 +1830,15 @@ export class Controller {
 
   /**
    * Adds the one chip `read` gives (yourwork/: the last errors, what changed, a place in a file), read at the press. The same thing
-   * pressed again takes the place of its older chip. What `read` throws is said as it is: whoever reads writes plain words.
+   * pressed again takes the place of its older chip, also of one that another app handed over (Terminal's "Ask the Agent about it").
+   * What `read` throws is said as it is: whoever reads writes plain words.
    */
   async attachRead(kind: AttachSource["kind"], read: () => Promise<ContextAttachment>): Promise<void> {
     const reading = this.startAttachmentRead(kind);
     let error: string | undefined;
     try {
       const chip = await read();
-      if (reading.current()) this.set({ attachments: [...this.state.attachments.filter((a) => !chip.refId || a.refId !== chip.refId), chip] });
+      if (reading.current()) this.set({ attachments: [...this.state.attachments.filter((a) => (a.refId ? a.refId !== chip.refId : a.kind !== chip.kind || a.label !== chip.label)), chip] });
     } catch (e) {
       error = errMessage(e);
     } finally {

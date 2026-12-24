@@ -75,9 +75,9 @@ function Menu({ children, onClose, opener, label, align = "left", width = 280, b
     const edge = 8;
     const over = r.right - (window.innerWidth - edge);
     const shift = over > 0 ? -over : r.left < edge ? edge - r.left : 0;
-    // As tall as the space over its button allows, so the last rows are not below a fold when there is room for them.
-    const top = opener.current?.getBoundingClientRect().top;
-    if (!below && top) el.style.maxHeight = `${Math.max(200, Math.min(560, Math.floor(top - LIST_MARGIN)))}px`;
+    // As tall as the space over (or under) its button allows, so the last rows are not below a fold when there is room for them.
+    const box = opener.current?.getBoundingClientRect(), space = below ? window.innerHeight - (box?.bottom ?? 0) : box?.top;
+    if (box?.top && space) el.style.maxHeight = `${Math.max(200, Math.min(560, Math.floor(space - LIST_MARGIN)))}px`;
     if (shift) el.style.transform = `translateX(${Math.round(shift)}px)`;
   }, []);
   useEffect(() => {
@@ -774,7 +774,9 @@ export function mentionItems(s: UiState, text: string, m: AtMention, sources: At
   const visited: MentionItem[] = want("history") && (explicit || q.length >= 2)
     ? suggestPages(pages, q, { open: tabs, attached: links }).map((p) => ({ kind: "history", id: p.key, label: p.title, page: p, sub: p.from === "bookmark" ? `Bookmark · ${p.host}` : `Visited ${dayLabel(p.at)} · ${p.host}`, icon: p.from === "bookmark" ? "bookmark" : "globe" }))
     : [];
-  const kinds = out.slice(0, 8 - shown.length - named.length), others = onlyFile ? [...named, ...kinds] : [...kinds, ...named];
+  const kinds = out.slice(0, 8 - shown.length - named.length), byStart = (it: MentionItem) => it.label.toLowerCase().startsWith(q);
+  // A file whose name starts with the word comes before a skill that only has it somewhere inside ("@ca": cart.ts, then recap).
+  const others = onlyFile ? [...named, ...kinds] : named.length ? [...kinds.filter(byStart), ...named, ...kinds.filter((it) => !byStart(it))] : kinds;
   const held = new Set((s.attachments ?? []).map((a) => a.refId));
   const noted: MentionItem[] = want("note") && (explicit || q.length >= 2) ? suggestNotes(notes, q, held, explicit).map((n) => ({ kind: "note", id: n.id, label: n.title, sub: "Note", icon: "note" })) : [];
   const free = Math.max(0, 8 - others.length - shown.length);

@@ -25,6 +25,16 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 **Terminal to Agent** (`ask.agent`, "Ask the Agent about it"): one attachment `{ kind: "terminal", title, text, ran? }`. `ran` is exactly `{ command, cwd?, session? }`, sent only for a command that failed by itself, is one line and holds nothing that looks like a secret (`apps/terminal/src/askLast.ts` `ranHere`, `apps/terminal/test/last-command.test.ts`). The Agent checks each field and drops any other (`apps/agent/src/core/launch.ts` `ranOf`, `apps/agent/test/launch.test.ts`), keeps it with the message and leaves it out of the prompt (`apps/agent/test/controller.test.ts`). It is where the command of "Run … again to check the fix" comes from, never a model's words (`apps/agent/src/ui/afterChanges.tsx`, `apps/agent/test/after-changes.ui.test.tsx`).
 
+**What the person works on, to the Agent** ("From your work" in + Add, `apps/agent/src/ui/yourwork`). Asked only while the menu is open; each press adds one chip to the unsent message, read at that press:
+
+| Row | What the menu hears | What the press reads |
+|---|---|---|
+| Last errors in Terminal | the state of `coding.lastrun` ([INTEGRATION](../INTEGRATION.md)) | its call `read` with `{ id }`: `{ ok, title, text, ran? }`, the same as "Ask the Agent about it" (`apps/terminal/src/lastRunLink.ts`, `apps/terminal/test/last-run.ui.test.tsx`) |
+| Changes since last commit | the Agent's own `host.git` `status`: how many files | `status` again and `diff { base: "HEAD", includeUntracked, paths }`; a file that may hold passwords or keys is not in `paths` and only named (`apps/agent/test/your-work.test.ts`) |
+| File in the Editor | the state of `editor.front`: `{ path, name, line, selection?: { from, to }, unsaved? }`, never a word of the file (`apps/editor/src/frontLink.ts`, `apps/editor/test/frontLink.ui.test.tsx`) | `editor.read.v1` with `{ path }`: the saved file |
+
+`@` and two letters ask `editor.files.recent.v1` with `{}` once, git's `status` once and `files.search.v1` with `{ query, byteBudget: 1 }` (names only); a file is read when it is picked (`apps/agent/test/your-work.ui.test.tsx`).
+
 **Agent to Editor** (open): `{ app: "dev.mini.editor", view: "main", params: { path, line?, column? } }`.
 
 **Any app to the Editor, Files or Terminal** (coding hand-offs, CONTRACT § 3.8; no capability needed, and one app that takes it opens at once):
