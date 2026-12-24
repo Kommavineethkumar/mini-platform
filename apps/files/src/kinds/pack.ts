@@ -1,7 +1,10 @@
 // The parts of a Word, Excel or PowerPoint file. It is a zip of XML and is treated as hostile: caps on how many parts and how much
 // comes out, no document types or entities, and links between parts are followed only to a part of the same file. Only the parts
 // that are asked for are read, so a deck full of pictures costs no more than its words.
-import { listZip, readEntry, ZipError, type ReadRange, type ZipEntry } from "../zip/read";
+import { closedWhy, PROBLEMS, readZip, wholeOf, ZipProblem, type Entry, type Source } from "../zip/format";
+
+/** Reads `length` bytes from `offset`; fewer only at the end of the file. */
+export type ReadRange = (offset: number, length: number) => Promise<Uint8Array>;
 
 const MAX_PARTS = 5000;
 const MB = 1024 * 1024;
@@ -93,17 +96,17 @@ export async function openPack(size: number, read: ReadRange): Promise<Pack> {
   const head = size >= 512 ? await read(0, 512) : new Uint8Array();
   if (OLE.every((b, i) => head[i] === b)) throw new PackError(await lockedInside(head, read) ? "password" : "damaged");
   const inWords = <T,>(run: Promise<T>): Promise<T> => run.catch((e: unknown) => {
-    if (!(e instanceof ZipError)) throw e;
-    throw new PackError(e.problem === "password" ? "password" : e.problem === "tooMany" ? "tooMany" : e.problem === "tooBig" || e.problem === "zip64" ? "tooBig" : "damaged");
+    if (!(e instanceof ZipProblem)) throw e;
+    throw new PackError(e.message === PROBLEMS.locked ? "password" : e.message === PROBLEMS.many ? "tooMany" : e.message === PROBLEMS.swells ? "tooBig" : "damaged");
   });
-  const list = await inWords(listZip(size, read));
+  const src: Source = { size, read }, zip = await inWords(readZip(src)), list = zip.entries;
   if (list.length > MAX_PARTS) throw new PackError("tooMany");
-  const entries = new Map<string, ZipEntry>();
+  const entries = new Map<string, Entry>();
   for (const entry of list) {
-    if (entry.encrypted) throw new PackError("password");
+    if (entry.locked) throw new PackError("password");
     // Two parts of one name: what is read here might not be what Office shows.
-    if (entries.has(entry.name)) throw new PackError("damaged");
-    entries.set(entry.name, entry);
+    if (entries.has(entry.raw)) throw new PackError("damaged");
+    entries.set(entry.raw, entry);
   }
   const has = (part: string) => entries.has(part), kept = new Map<string, Promise<string | undefined>>();
   let used = 0;
@@ -112,7 +115,8 @@ export async function openPack(size: number, read: ReadRange): Promise<Pack> {
     if (!entry) return undefined;
     used += entry.size;
     if (used > LIMITS.all) throw new PackError("tooBig");
-    const bytes = await inWords(readEntry(entry, read, LIMITS.part));
+    if (entry.size > LIMITS.part && closedWhy(entry) !== PROBLEMS.locked) throw new PackError("tooBig");
+    const bytes = await inWords(wholeOf(src, zip, entry, LIMITS.part));
     return new TextDecoder(bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : "utf-8").decode(bytes);
   };
   const text = (part: string) => { const got = kept.get(part) ?? load(part); kept.set(part, got); return got; };

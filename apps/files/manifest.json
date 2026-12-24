@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.files",
   "name": "Files",
-  "version": "1.12.0",
+  "version": "1.11.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Browse, search, preview, copy and move workspace files. Deleted items wait in Trash until you empty it. Create checkpoints before edits and rewind when you need to.",
   "icon": "icon.svg",
@@ -198,13 +198,6 @@
       "type": "boolean",
       "title": "Labs: Ask this folder",
       "description": "Adds “Ask this folder…” to the More menu in Files. Ask in your own words and it shows where your text files talk about it, on this device. Press “Answer from these” and the Agent answers from those passages alone, with a number for each source. Off by default; also in Settings › Labs.",
-      "default": false
-    },
-    {
-      "key": "labsZip",
-      "type": "boolean",
-      "title": "Labs: Open and make zip files",
-      "description": "Shows what is inside a zip file without unpacking it. Take out one file or all of them into a new folder, or make a zip from a file or a folder with “Make a zip” in its More menu. Nothing you have is written over. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

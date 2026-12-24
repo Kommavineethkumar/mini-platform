@@ -60,7 +60,6 @@ import { useTidy } from "./tidy/useTidy";
 import { useTree } from "./tree/useTree";
 import { UNDO, useUndoLast } from "./useUndoLast";
 import { useEditFade } from "./motion";
-import { useZip } from "./zip/useZip";
 
 // Keep path labels and actions in one small local helper set.
 const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
@@ -1209,11 +1208,6 @@ export function App() {
     },
     gone: (target) => followItem(target, null), refresh: refreshShownFolder, copies: (folder) => copies.open(folder),
   });
-  const zip = useZip({ // Open and make zip files (Labs: zip/)
-    folder: path, workspace: itemWorkspace, selection, narrow, previewSeen: !narrow || showPreview, busy: itemPending, available: itemsAvailable, run: runItem, holdsDraft, guard,
-    gone: (target) => followItem(target, null, true), refresh: refreshShownFolder, focusList: () => listRef.current?.focus({ preventScroll: true }),
-    show: (target, dir) => { setQuery(""); setFilter("all"); if (!edit) setShowPreview(false); if (!dir) pointWhenListed.current = target; void loadFolder(dir ? target : parent(target), true); },
-  });
   // Files shared with the workspace (Labs: shelf/)
   const shelf = useShelf({ hasFolder: !noFolder, folder: path, workspace: itemWorkspace, narrow, available: itemsAvailable, run: runItem, holdsDraft, refresh: refreshShownFolder });
   shelfAsked.current = shelf.asked;
@@ -1812,7 +1806,7 @@ export function App() {
     saving: (target) => !!writingFile.current && !!selectionRef.current && (selectionRef.current === target || selectionRef.current.startsWith(`${target}/`)),
     follow: (from, to) => followItem(from, to, true),
     finished: () => { void loadFolder(pathRef.current, true, true); void loadBookmarks(true); if (searching) setSearchAttempt((n) => n + 1); },
-    focusList: () => listRef.current?.focus({ preventScroll: true }), compare: comparing.pair, share: shelf.many, zip: zip.many,
+    focusList: () => listRef.current?.focus({ preventScroll: true }), compare: comparing.pair, share: shelf.many,
   });
   const runOnHost = { send: (req: Parameters<typeof mini.intents.send>[0]) => mini.intents.send(req), failed: (text: string) => mini.ui.toastError(text) };
   const rowMenu = useRowMenu<(typeof shown)[number]>({
@@ -1825,7 +1819,7 @@ export function App() {
       return [
         [{ key: "open", label: "Open", icon: fileIcon({ kind: entry.kind, name: entry.path }), onSelect: () => { pointAtRow(); selectEntry(entry, narrow); } }, ...(entry.kind === "dir" ? [] : editorRow(entry.path)), terminalRow(entry.path, entry.kind), copyRow, ...runOnRows(entry.kind === "dir" ? "folder" : "file", entry.path, runOnHost)],
         [{ key: "rename", label: "Rename", icon: "edit", disabled: busyNow, onSelect: () => { if (itemsAvailable()) openNameDialog("rename", entry.path); } },
-          ...(entry.kind === "dir" ? [] : shelf.rows(entry.path)), ...zip.rows(entry.path, entry.kind === "dir"),
+          ...(entry.kind === "dir" ? [] : shelf.rows(entry.path)),
           { key: "trash", label: "Move to Trash", icon: "trash", disabled: busyNow, onSelect: () => trashItem(entry.path) }],
       ];
     },
@@ -1958,8 +1952,6 @@ export function App() {
   );
   /** The Labs view of the open file (previews/), which draws its own line of facts; nothing while it is being edited. */
   const richPreview = () => {
-    const inZip = preview && selection && !edit ? zip.view(selection, preview.size, previewRequest.current) : null;
-    if (inZip) return inZip;
     const other = foreign ? null : kinds.view(selection, preview, previewRequest.current, !narrow || showPreview, copyText);
     if (other) return other;
     if (!labPreviews || edit || !preview || !selection) return null;
@@ -2052,7 +2044,6 @@ export function App() {
     { key: "duplicate-folder", label: "Duplicate folder", icon: "copy", disabled: itemBusy, onSelect: () => duplicateItem(path) },
     { key: "copy-folder", label: "Copy folder to…", icon: "copy", disabled: itemBusy, onSelect: () => openPicker("Copy", path) },
     { key: "move-folder", label: "Move folder to…", icon: "move", disabled: itemBusy, onSelect: () => openPicker("Move", path) },
-    ...zip.rows(path, true),
     { key: "trash-folder", label: "Move folder to Trash", icon: "trash", disabled: itemBusy, onSelect: () => trashItem(path) },
   ] : [];
   const folderConfirmed = renderedListing?.entries === entries && !renderedListing.partial && renderedListing.workspace === mini.context?.workspace;
@@ -2071,7 +2062,7 @@ export function App() {
     if (changed.gone) return { groups: [past], extra: [] };
     const copyName: MoreRow = { key: "copy-name", label: "Copy file name", icon: "copy", onSelect: () => void copyText(basename(file)) };
     const duplicate: MoreRow = { key: "duplicate-file", label: "Duplicate", icon: "copy", disabled: itemBusy, onSelect: () => duplicateItem(file) };
-    const compare = [...comparing.rows(file), ...shelf.rows(file), ...zip.rows(file, false)], unsaved = () => dirtyRef.current;
+    const compare = [...comparing.rows(file), ...shelf.rows(file)], unsaved = () => dirtyRef.current;
     // Where to go with the open file. Not for one left over from another workspace, or still being read.
     const go = foreign || !preview ? [] : [
       ...tablesRow(file),
@@ -2207,7 +2198,6 @@ export function App() {
         {tree.on && <span class="sr-only" role="status">{tree.said}</span>}
         {adding.progress && <p class="folder-summary" role="status">{adding.progress}</p>}
         {picking.foot(!listLoading && shown.length > 0 && (!searching || !!result?.rows) && <p class="folder-summary" data-mini-region="file-column/summary" data-mini-region-label="Folder summary">{searching ? matchSummary(shown.length) : inChanged ? changed.summary : folderSummary(shown)}</p>)}
-        {zip.line("list")}
         {searching && shelf.found(query)}
         {!listLoading && !searching && filter === "all" && !picking.active && tidy.offer}
         {searching && result?.truncated && <p class="muted" role="status">Search was incomplete. Try searching a smaller folder.</p>}
@@ -2248,7 +2238,6 @@ export function App() {
         {changed.pane}
         {find.bar}
         <div ref={previewBody} class={`preview-content${changed.covers ? " git-away" : ""}`} data-mini-region="preview/content" data-mini-region-label="Preview content">{rich ?? renderPreview()}</div>
-        {zip.line("preview")}
       </section>
     </div>
     {adding.layer}
@@ -2257,7 +2246,7 @@ export function App() {
     {rowMenu.layer}
     {space.layer}
     {copies.layer}
-    {comparing.layer}{shelf.layer}{zip.layer}{pictureEdit.layer}
+    {comparing.layer}{shelf.layer}{pictureEdit.layer}
     {changed.layer}
     {tidy.layer}
     {names.layer}

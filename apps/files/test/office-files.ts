@@ -1,6 +1,6 @@
 // Small Word, Excel and PowerPoint files made by hand for the tests: a zip of the parts given.
 import { deflateRawSync } from "node:zlib";
-import { crc32 } from "../src/zip/read";
+import { crc32 } from "../src/zip/format";
 
 export function office(parts: Record<string, string>, { flags = 0x800 } = {}): Uint8Array {
   const out: Buffer[] = [], central: Buffer[] = [];

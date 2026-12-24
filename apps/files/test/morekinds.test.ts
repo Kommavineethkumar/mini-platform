@@ -7,7 +7,7 @@ import { clean, LIMITS, openPack, PackError, parseXml, resolvePart } from "../sr
 import { columnName, cutRows, openBook, sharedWords, sheetText } from "../src/kinds/sheet";
 import { readDeck, slideText } from "../src/kinds/slides";
 import { type Block, counted, readWord, runsText, wordText } from "../src/kinds/word";
-import type { ReadRange } from "../src/zip/read";
+import type { ReadRange } from "../src/kinds/pack";
 import { book, deck, notes, numbering, office, rels, shape, styles, word } from "./office-files";
 
 /** The one at `i`, which must be there. */

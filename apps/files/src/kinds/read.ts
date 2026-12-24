@@ -1,7 +1,7 @@
 // The bytes of a file, a piece at a time and only read: from Mini's ranged route, or through `host.fs` where a host has no such
 // route. Nothing is kept and nothing leaves the device.
 import { mini } from "@mini/sdk";
-import type { ReadRange } from "../zip/read";
+import type { ReadRange } from "./pack";
 import { pathSafety, WORKSPACE } from "../policy";
 import { PIECE } from "./media";
 
