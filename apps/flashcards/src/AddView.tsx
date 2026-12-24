@@ -1,11 +1,14 @@
 import { BusyButton, Button, Checkbox, ErrorNote, Field, IconButton, Select, Tabs, TextArea, useKeepFocus, useListMotion } from "@mini/kit";
 import type { RefObject } from "preact";
 import { type MutableRef, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { Tell } from "./App";
 import { type Added, addAll, call, takeBack, words } from "./api";
 import { counted, grouped } from "./days";
 import { type Card, type DeckRow, FIRST_DECK, NAME_MAX, nameProblem, type Pair, pairKey, pairProblem, planAdd, TEXT_MAX, tidy, tidyName } from "./decks";
 import { Counted, useSettled } from "./motion";
 import { focusField, SideField, Top, useEscape, Words } from "./parts";
+import type { TeamDecks } from "./useTeamDecks";
+import { useWays } from "./useWays";
 import { type List, type Mark, MARK_WORDS, NO_SIDES, parseList } from "./paste";
 
 /** What is typed and not added yet. It outlives the screen, so going back to look at a deck loses nothing. */
@@ -22,8 +25,8 @@ const SHOWN_BAD = 20;
 interface JustAdded extends Pair { undo: Added["undo"] }
 
 /** Adding cards: one after the other, or a whole list. */
-export function AddView({ deck, how, decks, stamp, draft, forAll, refresh, onHow, onDeck, onBack, onListAdded }: {
-  deck: string; how: "one" | "list"; decks: DeckRow[]; stamp: number; draft: MutableRef<Draft>; /** Said of a deck whose new cards go to others as well. */ forAll: (deck: DeckRow) => string; refresh: () => Promise<void>;
+export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, refresh, onHow, onDeck, onBack, onListAdded }: {
+  deck: string; how: "one" | "list"; decks: DeckRow[]; stamp: number; draft: MutableRef<Draft>; team?: TeamDecks; tell: Tell; /** Said of a deck whose new cards go to others as well. */ forAll: (deck: DeckRow) => string; refresh: () => Promise<void>;
   onHow: (how: "one" | "list") => void; onDeck: (deck: string) => void; onBack: () => void; /** `left`: how many lines could not be read. They stay in the box, to be corrected. */ onListAdded: (r: Added, left: number) => void;
 }) {
   const [d, setD] = useState<Draft>(draft.current);
@@ -36,6 +39,13 @@ export function AddView({ deck, how, decks, stamp, draft, forAll, refresh, onHow
   useKeepFocus(root);
   const chosen = decks.find((x) => x.id === deck);
   const making = !chosen, note = chosen ? forAll(chosen) : "";
+  const ways = useWays(team, chosen?.team);
+  /** For a card that the person can only write half of: whoever knows it writes the back (wanted.ts). */
+  const ask = chosen && ways?.mayWrite ? { place: ways.place, front: async (front: string) => {
+    if (front.length > TEXT_MAX) throw new Error(`Keep each side to ${grouped(TEXT_MAX)} characters.`);
+    const { cards } = await call("flashcards.deck.get.v1", { deck: chosen.id });
+    tell(`${ways.place} is asked. Whoever knows it writes the answer.`, await ways.want(front, cards.map((c) => c.front)));
+  } } : undefined;
   useEffect(() => { set({ deck: chosen?.id ?? "" }); }, [chosen?.id]);
   // The first field takes the focus: the name of a new deck, else the front or the list. Once it is drawn, since a pane that opens
   // with a text from another app is not in sight yet.
@@ -80,7 +90,7 @@ export function AddView({ deck, how, decks, stamp, draft, forAll, refresh, onHow
         </div>
         {note && <p class="muted">{note}</p>}
         {how === "one"
-          ? <OneByOne d={d} set={set} form={form} first={making ? 1 : 0} busy={busy} add={add} refresh={refresh} />
+          ? <OneByOne d={d} set={set} form={form} first={making ? 1 : 0} busy={busy} add={add} ask={ask} refresh={refresh} />
           : <PasteList d={d} set={set} deck={chosen?.id ?? ""} stamp={stamp} busy={busy} onAdd={(pairs, left) => add(pairs, (r) => { const list = left.join("\n"); set({ list, sent: list }); onListAdded(r, left.length); })} />}
         <ErrorNote error={error} />
       </div>
@@ -91,9 +101,9 @@ export function AddView({ deck, how, decks, stamp, draft, forAll, refresh, onHow
 const BothWays = ({ on, set }: { on: boolean; set: (p: Partial<Draft>) => void }) =>
   <Checkbox checked={on} onChange={(both) => set({ both })} label="Both ways" sub="Also makes a card with the sides swapped, so you learn it in both directions." />;
 
-function OneByOne({ d, set, form, first, busy, add, refresh }: {
+function OneByOne({ d, set, form, first, busy, add, ask, refresh }: {
   d: Draft; set: (p: Partial<Draft>) => void; form: RefObject<HTMLDivElement>; /** Which field of the form is the front. */ first: number; busy: boolean;
-  add: (pairs: Pair[], done: (r: Added) => void) => Promise<void>; refresh: () => Promise<void>;
+  add: (pairs: Pair[], done: (r: Added) => void) => Promise<void>; /** In a deck that others fill too. */ ask?: { place: string; front: (front: string) => Promise<void> }; refresh: () => Promise<void>;
 }) {
   const [missing, setMissing] = useState<{ side: "front" | "back"; text: string } | null>(null);
   const [recent, setRecent] = useState<JustAdded[]>([]);
@@ -103,7 +113,7 @@ function OneByOne({ d, set, form, first, busy, add, refresh }: {
   const [justAdded, setAdded] = useState("");
   /** Goes up with every card added: the front, by then the first field, is ready for the next one. */
   const [turn, setTurn] = useState(0);
-  const added = useRef<HTMLDivElement>(null);
+  const added = useRef<HTMLDivElement>(null), asking = useRef(false);
   useListMotion(added, recent.map(pairKey));
   useEffect(() => { if (turn) focusField(form.current, 0); }, [turn]);
 
@@ -125,6 +135,14 @@ function OneByOne({ d, set, form, first, busy, add, refresh }: {
       setTurn((n) => n + 1);
     });
   }
+  const half = !!ask && tidy(d.front) !== "" && tidy(d.back) === "";
+  async function leave() {
+    if (!ask || asking.current) return;
+    asking.current = true;
+    setMissing(null);
+    try { await ask.front(tidy(d.front)); setSaid(""); set({ front: "", back: "", sent: undefined }); setTurn((n) => n + 1); } catch (e) { setSaid(words(e)); }
+    asking.current = false;
+  }
   async function undo(card: JustAdded) {
     try { await takeBack(card.undo); setSaid("Card taken back out."); } catch (e) { setSaid(words(e)); }
     setRecent((list) => list.filter((c) => c !== card));
@@ -139,7 +157,7 @@ function OneByOne({ d, set, form, first, busy, add, refresh }: {
       <BothWays on={d.both} set={set} />
       <div class="do">
         <BusyButton kind="primary" busy={busy} onClick={save}>Add card</BusyButton>
-        <span class="muted hint-keys">Enter goes on, Shift and Enter starts a new line.</span>
+        {half ? <Button onClick={() => void leave()}>{`Ask ${ask.place} for the answer`}</Button> : <span class="muted hint-keys">Enter goes on, Shift and Enter starts a new line.</span>}
       </div>
       <p class="sr-only" role="status">{said || justAdded}</p>
       <p class="said">{said}</p>

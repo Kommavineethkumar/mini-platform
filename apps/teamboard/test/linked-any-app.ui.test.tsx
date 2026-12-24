@@ -186,7 +186,7 @@ it("lets a viewer keep a link of their own, but not share a page or make a task"
   await pick("Task t1");
   await until(() => expect(sheetWork()?.textContent).toContain("plan.md Files"));
   // Their own comes off; the team's does not.
-  expect([...(sheetWork()?.querySelectorAll("button") ?? [])].map((b) => b.getAttribute("aria-label"))).toEqual(["Open Launch notes in Notes", "Open plan.md in Files", "Remove plan.md from this task"]);
+  expect([...(sheetWork()?.querySelectorAll("button") ?? [])].map((b) => b.getAttribute("aria-label"))).toEqual(["Open Launch notes in Notes", "Open plan.md in Files", "Remove plan.md from this task", null]);
 });
 
 it("goes by the app Mini names, never by the data, and refuses in words what it cannot read", async () => {

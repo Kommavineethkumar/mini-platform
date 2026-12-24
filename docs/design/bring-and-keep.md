@@ -55,5 +55,11 @@ app's own import.
 | What an import shows first, and the way back later | `BringPreview`, `LastImport` (`preview.tsx`) |
 | ZIP in and out, one gzip file | `openZip`, `gunzip`, `zipFile` |
 | A calendar file | `icsFile` |
+| The window that shows what a file would add, with its questions, one button and the way back | `ImportWindow`, `DayOrder`, `ColumnChoices` (`importWindow.tsx`) |
+| What was found, and what is left out and why, in words | `Found`, `leftParts` (`found.ts`) |
+| Which column is which | `guessColumns`, `chosenColumns` (`columns.ts`) |
+| Days in a table, whichever number comes first | `readDays` (`days.ts`) |
+| How often something comes round, in words | `readOften` (`often.ts`) |
+| Read a calendar file | `isIcs`, `readIcs` (`icsRead.ts`) |
 | Save a file | `saveFile`, `saveCsv`, `saveIcs`, `saveJson`, `saveMarkdown`, `saveZip` |
 | File names | `fileTitle`, `uniqueNames`, `dayStamp` |

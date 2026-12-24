@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.articles",
   "name": "Articles",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1301,6 +1301,15 @@
       "handler": "worker"
     },
     {
+      "id": "articles.launcher.find.v1",
+      "title": "Find a site or saved page in the launcher",
+      "description": "The sites you follow and the pages you saved, by name, for Mini's launcher.",
+      "input": { "type": "object", "properties": { "query": { "type": "string" } } },
+      "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "articles.launcher.saved.v1",
       "title": "Saved pages in the launcher",
       "description": "Saved pages, as a screen in Mini's launcher.",
@@ -1727,6 +1736,9 @@
     }
   ],
   "launcher": {
+    "search": {
+      "action": "articles.launcher.find.v1"
+    },
     "commands": [
       {
         "id": "add",
