@@ -2,7 +2,7 @@
 import { BusyButton, Button, DateField, Dialog, ErrorNote, Field, TextArea, TimeField, useFieldId } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { Gift, Note, Talk } from "./core";
+import type { Gift, Note, Promised, Talk } from "./core";
 import { addDays } from "./days";
 import { explain } from "./usePeople";
 
@@ -72,6 +72,22 @@ export function GiftDialog({ name, gift, today, onSave, ...rest }: Entry<{ idea:
       {(wrong) => <>
         <Field label="Gift idea" {...wrong} invalid={wrong.invalid && !idea.trim()} value={idea} onInput={setIdea} />
         <DateField label="Given on (optional)" value={given} max={today} onInput={setGiven} width={170} />
+      </>}
+    </FormDialog>
+  );
+}
+
+/** A new promise, or one that is there. */
+export function PromiseDialog({ name, promise, today, onSave, ...rest }: Entry<{ text: string; by: string; done?: string }> & { promise?: Promised }) {
+  const [text, setText] = useState(promise?.text ?? "");
+  const [by, setBy] = useState(promise?.by ?? "");
+  const [done, setDone] = useState(promise?.done ?? "");
+  return (
+    <FormDialog title={promise ? "Change this promise" : "Add a promise"} sub={name} save={promise ? "Save changes" : "Add promise"} typed={[text, by, done]} onSave={() => onSave({ text, by, ...(promise ? { done } : {}) })} {...rest}>
+      {(wrong) => <>
+        <Field label="What you promised" {...wrong} invalid={wrong.invalid && !text.trim()} value={text} onInput={setText} placeholder="Send the photos" autoFocus={!promise} />
+        <DateField label="For which day (optional)" value={by} onInput={setBy} width={190} />
+        {promise?.done && <DateField label="Done on (optional)" value={done} max={today} onInput={setDone} width={190} />}
       </>}
     </FormDialog>
   );

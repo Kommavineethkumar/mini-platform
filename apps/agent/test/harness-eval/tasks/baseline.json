@@ -1,8 +1,4 @@
 {
-  "passed": 41,
-  "modelCalls": 285,
-  "toolCalls": 223,
-  "usd": 2.73,
   "tasks": {
     "add to a list": {
       "passed": true,
@@ -74,7 +70,7 @@
       "passed": true,
       "modelCalls": 5,
       "toolCalls": 4,
-      "usd": 0.0407
+      "usd": 0.0393
     },
     "tomorrow across three apps": {
       "passed": true,
@@ -86,7 +82,7 @@
       "passed": true,
       "modelCalls": 3,
       "toolCalls": 2,
-      "usd": 0.0336
+      "usd": 0.0311
     },
     "remember for the next chat": {
       "passed": true,
@@ -249,6 +245,18 @@
       "modelCalls": 2,
       "toolCalls": 1,
       "usd": 0.0231
+    },
+    "a birthday, a gift and a promise": {
+      "passed": true,
+      "modelCalls": 6,
+      "toolCalls": 4,
+      "usd": 0.039
+    },
+    "a call with one of two people of a name": {
+      "passed": true,
+      "modelCalls": 5,
+      "toolCalls": 3,
+      "usd": 0.039
     }
   }
 }

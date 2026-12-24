@@ -102,6 +102,7 @@ describe("inbox rows", () => {
     expect(one(said("a", 5, "Ready for review. @{u}\nThe second page"))).toMatchObject({ in: "yours", who: "Ben", what: "wants you to look at", title: "Fix it", said: "The second page" });
     expect(one(said("a", 5, "Can I have this back? @{u}"))).toMatchObject({ in: "yours", what: "wants back", said: undefined });
     expect(one(said("a", 5, "Sent back. @{u}\nThe date is wrong"))).toMatchObject({ in: "yours", what: "sent back", said: "The date is wrong" });
+    expect(one(said("a", 5, "Not finished yet. @{u}\nThe back is blank"))).toMatchObject({ in: "yours", what: "sent back", said: "The back is blank" });
     // For somebody else, or finished since: nothing waits.
     expect(one(said("a", 5, "Ready for review. @{zed}\ncc @{u}"))).toMatchObject({ in: "new", what: "mentioned you in" });
     expect(one(said("a", 5, "Looks good. @{u}"))).toMatchObject({ in: "new", who: "Ben", what: "said “Looks good” to", title: "Fix it", said: undefined });
