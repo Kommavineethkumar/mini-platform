@@ -19736,14 +19736,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.98.0",
-    "sha256": "28c95a960c4b0c1ff47634c83b2fb6733595b0cf9eb5be7b6bf04ad0a1129c38",
-    "size": 1905382,
+    "version": "1.99.0",
+    "sha256": "bd3cbaee709ddb3f3c8e13d243496b7480f424199678d7381753208af4fe4154",
+    "size": 1906111,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.98.0",
+      "version": "1.99.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -24601,6 +24601,29 @@
           "preview": {
             "kind": "text",
             "template": "Opens Notes beside this page"
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
+          "id": "browser.page.pointOut.v1",
+          "title": "Point out selected words to the team",
+          "description": "Shows the words selected on the page in the front tab, to point them out to the team in front with a word of your own. Nothing is shared until you press Point out. Private tabs are refused. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Shows the selected words, for you to point out to the team"
           },
           "sideEffect": "local",
           "handler": "ui"
