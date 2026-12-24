@@ -75,9 +75,17 @@ const packed = (d: Draft) => ({ ...d, cells: d.cells.map((c) => [c.sheet, c.row,
 
 export class Keep {
   constructor(private readonly store: Store, private readonly workspace?: string) {}
+  /** What is still on its way to the list, so reading it right after a change finds the change. */
+  private onItsWay = new Set<Promise<unknown>>();
+  private send(p: Promise<void>): Promise<void> {
+    const done: Promise<unknown> = p.catch(() => { /* the caller hears it */ }).finally(() => { this.onItsWay.delete(done); });
+    this.onItsWay.add(done);
+    return p;
+  }
 
   /** The files opened here, newest first. */
   async recents(tidy = true): Promise<Recent[]> {
+    await Promise.all(this.onItsWay);
     const rows = await this.store.getPrefix(FILE_PREFIX, 500, this.workspace);
     const all = rows.map((r) => readRecent(r.value)).filter((r): r is Recent => !!r).sort((a, b) => b.at - a.at);
     // The ones past the limit go, except where changes are waiting.
@@ -88,8 +96,8 @@ export class Keep {
     const r = readRecent(await this.store.get(FILE_PREFIX + pathKey(path), this.workspace));
     return r?.path === path ? r : null;
   }
-  remember(r: Recent): Promise<void> { return this.store.set(FILE_PREFIX + pathKey(r.path), r, this.workspace); }
-  forget(path: string): Promise<void> { return this.store.delete(FILE_PREFIX + pathKey(path), this.workspace); }
+  remember(r: Recent): Promise<void> { return this.send(this.store.set(FILE_PREFIX + pathKey(r.path), r, this.workspace)); }
+  forget(path: string): Promise<void> { return this.send(this.store.delete(FILE_PREFIX + pathKey(path), this.workspace)); }
 
   async draft(path: string, kind: DraftKind = "now"): Promise<Draft | null> { return readDraft(await this.store.get(DRAFT_PREFIX[kind] + pathKey(path), this.workspace), path); }
   /** False when the changes are more than this device keeps: the person is then asked before they would be lost. */

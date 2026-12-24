@@ -87,6 +87,9 @@ export class Desk {
   subscribe = (fn: () => void): (() => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   private tell(): void { for (const fn of [...this.listeners]) fn(); }
   private now(): number { return this.d.now?.() ?? Date.now(); }
+  /** The time, never the same twice, so the file used last is always known. */
+  private use(): number { this.lastUse = Math.max(this.now(), this.lastUse + 1); return this.lastUse; }
+  private lastUse = 0;
   private later(key: string, ms: number, fn: () => void): void {
     clearTimeout(this.waits.get(key));
     this.waits.set(key, setTimeout(() => { this.waits.delete(key); fn(); }, ms));
@@ -133,7 +136,7 @@ export class Desk {
   private add(id: string, path: string, name: string): OpenFile {
     const f: OpenFile = {
       id, path, name, status: "opening", progress: 0, problem: "", readOnly: null, bytes: new Uint8Array(), stamp: { size: 0, mtime: 0 }, table: null,
-      sheet: 0, sheets: new Map(), edits: new Edits((i) => f.sheets.get(i)?.base), notice: null, saving: false, usedAt: this.now(),
+      sheet: 0, sheets: new Map(), edits: new Edits((i) => f.sheets.get(i)?.base), notice: null, saving: false, usedAt: this.use(),
     };
     this.files.push(f);
     this.show(f);
@@ -247,8 +250,9 @@ export class Desk {
   // ---------------------------------------------------------------------------------------------- which file, which sheet
 
   show(f: OpenFile | null): void {
+    if (f !== this.front) this.flush(); // the list of recent files is read right after
     this.front = f;
-    if (f) f.usedAt = this.now();
+    if (f) f.usedAt = this.use();
     const idle = this.files.filter((x) => x !== f && x.status !== "opening" && !x.saving && !this.unsaved(x) && !this.aside.has(x)).sort((a, b) => b.usedAt - a.usedAt);
     for (const old of idle.slice(MAX_IDLE)) this.drop(old);
     this.tell();
@@ -264,6 +268,7 @@ export class Desk {
       this.store(f);
       if (!how.quiet) this.d.toast(`Your ${count(n, "change")} to ${f.name} ${n === 1 ? "is" : "are"} kept for when you open it again.`);
     } else if (n && f.path) { void this.d.keep.dropDraft(f.path).catch(() => {}); f.edits.leave(); this.note(f); }
+    this.flush();
     this.drop(f);
     this.tell();
   }
