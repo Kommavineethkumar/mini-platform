@@ -1,4 +1,4 @@
-import "@mini/kit";
+import { watchMakeApp } from "@mini/kit";
 import { render } from "preact";
 import { mini } from "@mini/sdk";
 import { App } from "./App";
@@ -16,6 +16,8 @@ const root = document.getElementById("app")!;
 // Gravity (labs): the shell's word on the switch, heard before the first render so the one sent right after `init` is not
 // missed, for telling it what the events on now or soon link to (gravitySoon.ts).
 watchGravity();
+// Whether to offer "Make an app from this…" on an event (MakeAppThis.tsx), heard before the first render for the same reason.
+watchMakeApp(mini);
 // "Join meeting" (joinAction.ts): registered here, not in App, so it is there when the first command arrives; it waits for the
 // open schedule to be ready (a press right after Mini opens Schedule can come first). A refusal is also said as a failure toast (it did not work), since the
 // sidebar and the Dashboard show nothing of the answer.

@@ -75,10 +75,12 @@ import { LAYOUT_KEY, nowOnDay, parseLayout, planTarget, riverLab, riverTasks, ta
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { ME_KEY, readMeIds, remindersOn, withMe } from "./reminders";
 import { CHANGED, bindJoiner, joinOccurrence, pickJoinable, type JoinAnswer } from "./joinAction";
+import { MakeAppThis } from "./MakeAppThis";
 import { RecipeThis } from "./RecipeThis";
 import { StripNotes, TakeNotes } from "./TakeNotes";
 import { notesClient, type MeetingNotesUse } from "./useMeetingNotes";
 import { meetingFacts, meetingId, notesOf } from "./meetingNotes";
+import { eventSeed } from "./makeAppFrom";
 import { bindNoter, type Noter } from "./aroundPress";
 import { offersNotes } from "./aroundMeeting";
 import { bindCreator, bindUndoer, createAsked, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
@@ -1628,9 +1630,10 @@ export function App() {
   };
   /** "Take notes" on the event that is open. */
   const notesFor = (s: Stored, day: string): EventDialogProps["notesFor"] => {
-    const use = notesUse(s, day);
+    const use = notesUse(s, day), source = s.private ? privateRoom : room;
     return use && ((changed) => <TakeNotes {...use} changed={changed} shared={!s.private && scope.kind !== "personal"}
-      also={(alone) => <RecipeThis alone={alone} id={use.meeting.key} title={s.value.title} onlyMe={s.private || scope.kind === "personal"} />} />);
+      also={(alone) => <MakeAppThis alone={alone} onlyMe={s.private || scope.kind === "personal"} seed={() => (use.current() ? eventSeed(s.id, source?.get(s.id)?.value ?? s.value, day, me, hour12) : null)}
+        beside={(own) => <RecipeThis alone={own} id={use.meeting.key} title={s.value.title} onlyMe={s.private || scope.kind === "personal"} />} />} />);
   };
   /** What can be pressed for an event in Up next: Join, and the same notes beside it. Time set aside for a task has none of its own. */
   const stripActs = (o: Occurrence) => {
