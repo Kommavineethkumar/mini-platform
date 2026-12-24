@@ -81,6 +81,17 @@ describe("History", () => {
     F.find.mockRejectedValue(new Error("x")); await search("zebras");
     expect(root.querySelector("[role=alert]")?.textContent).toContain("couldn’t look through the pages");
   });
+  it("says that it is looking when the first answer takes a while", async () => {
+    let answer = (_: unknown) => {};
+    F.find.mockReturnValue(new Promise((r) => { answer = r; }));
+    await show(); await search("zebra");
+    expect(root.textContent).not.toMatch(/No matching pages|Looking inside/);
+    await settle(600);
+    expect(root.querySelector(".pw-note")?.textContent).toBe("Looking inside the pages you read…");
+    await act(async () => { answer({ hits: [hit(1)], more: false }); }); await settle();
+    expect(root.querySelector(".pw-note")).toBeNull();
+    expect(said()).toHaveLength(1);
+  });
   it("brings in more on a press, and the keyboard goes on at the first of them", async () => {
     F.find.mockImplementation(async (_q: string, most: number) => ({ hits: Array.from({ length: Math.min(most, 12) }, (_, i) => hit(i)), more: most < 12 }));
     await show(); await search("heron");

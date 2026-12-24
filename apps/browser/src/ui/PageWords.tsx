@@ -2,7 +2,7 @@
 // was typed, each with the sentence, and one line that says how much is kept, with the way to forget it. Loads with the first
 // History page opened while the lab is on. Page text is only ever drawn as text.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, IconButton, MenuItem, MenuSep } from "@mini/kit";
+import { Button, IconButton, MenuItem, MenuSep, useDelayed } from "@mini/kit";
 import { fileSize } from "../core/downloadDays";
 import { hostOf } from "../core/url";
 import { showCopy, findWords, forgetWords, letGo, spaceUsed, warmUp, wordsRound, type WordHit, type WordHits } from "../pageWords";
@@ -61,7 +61,7 @@ export function PageWordsResults({ asked, onOpen, onOpenBackground, onFound, onK
     }, found && found.q !== asked.q ? TYPING_MS : 0);
     return () => { live = false; clearTimeout(t); };
   }, [key, most, round]);
-  const hits = found?.hits ?? [], first = hits[0];
+  const hits = found?.hits ?? [], first = hits[0], slow = useDelayed(!found, 500);
   useEffect(() => { onFound(found ? hits.length : null, first && found?.q === asked.q ? () => onOpen(first, asked.q) : undefined); }, [found, asked.q]);
   useEffect(() => () => onFound(null), []);
   // "Show more" goes down or away with the rows it brings: the keyboard goes on at the first of them.
@@ -71,6 +71,8 @@ export function PageWordsResults({ asked, onOpen, onOpenBackground, onFound, onK
     grew.current = undefined;
   }, [hits.length]);
   if (problem) return <p role="alert" class="pw-note">Mini couldn’t look through the pages you read. Close History and open it again.</p>;
+  // The first search after History opened may still be waiting for thousands of pages.
+  if (!found && slow) return <p role="status" class="pw-note muted">Looking inside the pages you read…</p>;
   if (!hits.length) return null;
   const now = Date.now(), picked = menu.at && hits.find((h) => h.k === menu.at?.id);
   return (
