@@ -25,6 +25,7 @@ import { focusFell } from "./focus";
 import { nextRunOf, skipping } from "../skip";
 import { SkipRuns } from "./SkipRuns";
 import { isNewRecipe, lastRunLine } from "./fresh";
+import { withIntentThing } from "./intentThing";
 
 type Tab = "recipes" | "routines";
 /** The label of the Undo button on the toast after a routine is deleted; the shell sends it back as `command toast.action`. */
@@ -49,7 +50,7 @@ export function App() {
   const d = useData();
   const refresh = useRef(d.refresh);
   refresh.current = d.refresh;
-  const params = (mini.view.params ?? {}) as Params;
+  const params = withIntentThing((mini.view.params ?? {}) as Params);
   const [tab, setTab] = useState<Tab>(params.tab === "routines" ? "routines" : "recipes");
   // Another tab picked: its panel settles into place below the tabs.
   const tabPanel = useRef<HTMLDivElement>(null);
@@ -122,7 +123,7 @@ export function App() {
     if (rootRef.current) ro.observe(rootRef.current);
     const off = mini.on("command", (c) => {
       const args = (c?.args ?? {}) as Params & { params?: Params };
-      const a = args.params ?? args;
+      const a = withIntentThing(args.params ?? args);
       if (c?.name === "view.params" && a.draft) { void drafts.open(a.draft).then((there) => { if (!there) draftGone(); }).catch(draftGone); return; }
       if (c?.name === "view.params" && held.current && (a.edit === "new" || (a.recipeId && (a.inputs || !showsRecipe(panelNow.current, a.recipeId))))) { openAnother(a); return; }
       if (c?.name === "view.params" && a.edit === "new") newRecipe();

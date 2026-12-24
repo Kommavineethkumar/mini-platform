@@ -1039,7 +1039,11 @@ export function nextRoutinesWidget(routines: (Routine & { history?: RunRecord[] 
   const limit = typeof input?.limit === "number" && Number.isFinite(input.limit) ? Math.min(20, Math.max(1, Math.floor(input.limit))) : 5;
   const open = (params: Record<string, unknown>) => ({ app: "dev.mini.recipes", view: "main", params: { tab: "routines", ...params } });
   const on = routines.filter((r) => r.enabled).map((r) => ({ r, next: nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1)[0] }));
-  if (!on.length) return { kind: "empty", title: "Next routines", updatedAt: now, empty: { text: routines.length ? "Every routine is paused." : "No routines yet. Schedule a recipe to run on its own." } };
+  if (!on.length) {
+    return routines.length
+      ? { kind: "empty", title: "Next routines", updatedAt: now, empty: { text: "Every routine is paused." }, footer: { text: "Open routines", open: open({}) } }
+      : { kind: "empty", title: "Next routines", updatedAt: now, empty: { text: "Nothing runs by itself yet." }, footer: { text: "Pick a recipe to schedule", open: open({ tab: "recipes" }) } };
+  }
   on.sort((a, b) => (a.next ?? Infinity) - (b.next ?? Infinity) || a.r.createdAt - b.r.createdAt);
   const paused = routines.length - on.length;
   return {
