@@ -1,32 +1,25 @@
 // A failed page check as a task: what it says, what is remembered of it, and what is said on it when the check passes again. Pure.
+import { BOARD_NOTES_MAX, BOARD_TITLE_MAX, boardId } from "../../core/boardTask";
 import { clip } from "../../markup/out";
 import type { StepResult } from "./replay";
 import { clean, cleanValue } from "./redact";
 import { reportText, stepLines, type LastRun } from "./store";
 
 export const TASK_PREFIX = "browser.pageChecks.task.";
-export const BOARD_APP = "dev.mini.teamboard", BOARD_COMMENT = "teamboard.task.comment.v1";
-/** What a board takes: a title, and notes (apps/teamboard/src/steps.ts NOTES_MAX). */
-export const TITLE_MAX = 200, NOTES_MAX = 10_000;
+export const BOARD_COMMENT = "teamboard.task.comment.v1";
+export const TITLE_MAX = BOARD_TITLE_MAX, NOTES_MAX = BOARD_NOTES_MAX;
 /** The person's own words. With them, the report's head, the failing step and the page's errors always fit under `NOTES_MAX`. */
 export const WORDS_MAX = 2000;
 
 /** The task a failure became. Without `id` it went to another app, and only its title is known. `failedAt`: where it failed, as the run said it. */
 export interface CheckTask { id?: string; title: string; at: number; failedAt: string }
 
-const boardId = (v: unknown): string | undefined => (typeof v === "string" && /^tsk_[a-z0-9]{1,100}$/i.test(v) ? v : undefined);
 export const placeOf = (r: { said: string }): string => clean(r.said, 300);
 /** A remembered task, read from storage. */
 export function parseTask(raw: unknown): CheckTask | null {
   if (!raw || typeof raw !== "object") return null;
   const t = raw as Record<string, unknown>, title = clean(t.title, TITLE_MAX), id = boardId(t.id);
   return title ? { ...(id ? { id } : {}), title, at: typeof t.at === "number" && Number.isFinite(t.at) && t.at >= 0 ? t.at : 0, failedAt: clean(t.failedAt, 300) } : null;
-}
-/** The task's id from the answer to `create.task`, when Board is the app that took it. */
-export function boardTaskId(r: { handler?: unknown; output?: unknown }): string | undefined {
-  if (typeof r.handler !== "string" || !r.handler.startsWith(`${BOARD_APP}/`)) return undefined;
-  const task = (r.output as { task?: { id?: unknown } | null } | null | undefined)?.task;
-  return boardId(task?.id);
 }
 
 /** A cut never leaves half of an emoji. */

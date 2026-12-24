@@ -3,7 +3,8 @@
 // dialog shows what goes before "Add task", and nothing is said on a task before "Say so on the task". Each press reads the check, its
 // result and the workspace as they are then.
 import { signal } from "@preact/signals";
-import { boardTaskId, BOARD_APP, BOARD_COMMENT, passesAgain, placeOf, taskNotes, taskTitle, typedTitle } from "./core/task";
+import { BOARD_APP, boardTaskId } from "../core/boardTask";
+import { BOARD_COMMENT, passesAgain, placeOf, taskNotes, taskTitle, typedTitle } from "./core/task";
 import type { LastRun, Picture } from "./core/store";
 import { checkById, forgetTask, keepTask, panel, picture, runs, tasks, workspace } from "./checks";
 import { invokeWaiting, keepInFiles, keepProblem, type KeepInput } from "../markup/files";

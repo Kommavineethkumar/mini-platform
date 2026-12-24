@@ -56,7 +56,7 @@ export function TaskDialog({ a }: { a: TaskAsk }) {
         <Field label="Title" value={title} disabled={busy} onInput={(v) => setTitle(v.slice(0, TITLE_MAX))} onEnter={() => add(withPicture)} />
         <TextArea label="Your own words" rows={2} value={words} maxLength={WORDS_MAX} disabled={busy} onInput={setWords} hint="Optional. They come before the report." />
         {a.shot && <>
-          <Checkbox checked={withPicture} disabled={busy} onChange={setWith} label="Add the picture" sub="It is kept in Files, in its Pictures folder, and the task says where." />
+          <Checkbox checked={withPicture} disabled={busy} onChange={setWith} label="Add the picture" sub={`It is kept in Files on this computer, in its Pictures folder, and the task says where.${team ? " Teammates see the words and not the picture." : ""}`} />
           {withPicture && <img class="pc-ask-shot" src={`data:${a.shot.mime};base64,${a.shot.data}`} alt="The page where the check failed" />}
         </>}
         <Disclosure title="The report that goes with it"><pre class="pc-report">{taskWords(a, words, withPicture).report}</pre></Disclosure>

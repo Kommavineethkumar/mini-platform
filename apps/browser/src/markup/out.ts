@@ -1,5 +1,6 @@
 // Mark up a page (Labs, `labsMarkup`): what leaves the editor, for each place it can go. Pure: no DOM, no SDK. The rule that matters: page
 // words come only from `shownWords` (words.ts), and the address only from `safeAddress`, so nothing under a cover is in any of them.
+import { BOARD_NOTES_MAX, BOARD_TITLE_MAX } from "../core/boardTask";
 import { covers, keptArea, meet, numbered, within, type Doc, type NotedMark, type Rect } from "./model";
 import { coveredWords, safeAddress, safeTitle, shownWords, textOf, touches, type Filled, type Word } from "./words";
 
@@ -163,14 +164,12 @@ export function noteCapture(o: Outgoing, kept: KeptPicture | null) {
 
 /** A task: the first remark, the rest under it. The page's own words stay out: a board can have many readers. */
 export function taskData(o: Outgoing, kept: KeptPicture | null) {
-  const first = o.remarks.find((r) => r.note)?.note, said = o.remarks.some((r) => r.note);
+  const first = o.remarks.find((r) => r.note)?.note, remarks = o.remarks.filter((r) => r.note).map((r) => `${r.n}. ${r.note}`).join("\n");
+  // The page and the picture stand after the remarks and always fit: only very long remarks are cut.
+  const after = [[`Page: ${o.title}`, o.address].filter(Boolean).join("\n"), kept ? `Picture: ${kept.path} in Files` : ""].filter(Boolean).join("\n\n");
   return {
-    title: clip(first || `Look at ${o.title}`, 200),
-    notes: [
-      said ? o.remarks.filter((r) => r.note).map((r) => `${r.n}. ${r.note}`).join("\n") : "",
-      [`Page: ${o.title}`, o.address].filter(Boolean).join("\n"),
-      kept ? `Picture: ${kept.path} in Files` : "",
-    ].filter(Boolean).join("\n\n").slice(0, 19_000),
+    title: clip(first || `Look at ${o.title}`, BOARD_TITLE_MAX),
+    notes: [clip(remarks, Math.max(0, BOARD_NOTES_MAX - after.length - 2)), after].filter(Boolean).join("\n\n").slice(0, BOARD_NOTES_MAX),
   };
 }
 

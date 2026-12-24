@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { boardTaskId } from "../../core/boardTask";
 import { stepsOf } from "../../../../teamboard/src/steps";
-import { boardTaskId, fitSteps, NOTES_MAX, parseTask, passesAgain, taskNotes, taskTitle, typedTitle } from "./task";
+import { fitSteps, NOTES_MAX, parseTask, passesAgain, taskNotes, taskTitle, typedTitle } from "./task";
 import { reportText, type LastRun } from "./store";
 import type { StepResult } from "./replay";
 
