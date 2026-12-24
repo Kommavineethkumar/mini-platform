@@ -7,7 +7,7 @@ mod roots;
 mod util;
 
 pub use process::{kill_owned_by as kill_owned_processes, running_owned_by as running_owned_processes};
-pub use roots::file_within;
+pub use roots::{file_within, grants_workspace, workspace_root};
 
 pub mod agent_cli;
 pub mod agent_status;
