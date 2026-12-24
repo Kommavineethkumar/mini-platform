@@ -33,7 +33,7 @@ export interface ShopList {
 export interface WeekPlan {
   week: PlannedWeek;
   mayWrite: boolean;
-  /** `dish`: one of the person's own dishes. */
+  /** `dish`: one of the person's own dishes or, on the shared week, one of the team's. */
   plan: (date: string, what: { dish: string; servings?: number } | { text: string }) => Promise<Done>;
   change: (m: Planned, to: { date?: string; servings?: number }) => Promise<Done>;
   remove: (m: Planned) => Promise<Done>;
@@ -59,6 +59,8 @@ export interface Desk {
   /** Asks for a day and a number of people, then plans the dish. */
   planDish: (dish: { id: string; name: string; serves: number }) => void;
   shopFor: (dish: { id: string; name: string }, servings?: number) => Promise<void>;
+  /** Asks before one of the person's own dishes goes to the team. Not there where nothing can be shared. */
+  shareDish?: (dish: { id: string; name: string }) => void;
   deleteDish: (dish: { id: string; name: string }) => Promise<void>;
   editDish: (id: string) => void;
   cook: (id: string, servings?: number) => void;

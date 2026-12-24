@@ -61,4 +61,6 @@ it("the built-ins all summarise", () => {
   const says = (id: string) => { const a = BUILTIN_ACTIONS.find((b) => b.id === id); return a ? runSummary(a, () => "Notes") : undefined; };
   expect(says("search")).toBe("Opens duckduckgo.com with the selected text");
   expect(says("save-note")).toBe("Sends the selected text to Notes");
+  // It says when it shows, since it is not there for most selections.
+  expect(says("add-person")).toBe("Opens People's Add form with the selected text. Shows when the text has an email address or a phone number, and People is on.");
 });

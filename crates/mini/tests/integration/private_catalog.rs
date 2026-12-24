@@ -4,7 +4,7 @@
 //!
 //! Observed traffic, two ways. (1) Every connection the host makes to the portal goes through a counting TCP relay on
 //! loopback. (2) The host runs inside this test process, so a sampler thread runs `lsof -a -i -P -n -p <this pid>` in a loop
-//! for the whole flow and records every socket peer. The test asserts that no peer is off loopback. Sampling is not a
+//! for the whole flow and records every socket peer. The test asserts that no peer is off this machine. Sampling is not a
 //! packet capture: a connection that opens and closes between two samples (about 50 ms apart) can be missed, and the
 //! sampler is skipped, loudly, where `lsof` is missing.
 
@@ -93,10 +93,10 @@ async fn load_ui(host: &str, version: &str) -> String {
     }).await.unwrap()
 }
 
-/// Samples this process's sockets until stopped; returns every distinct peer address seen, or `None` where `lsof` is absent.
+/// Samples this process's sockets until stopped; returns every distinct (local, peer) address pair seen, or `None` where `lsof` is absent.
 struct SocketSampler {
     stop: Arc<std::sync::atomic::AtomicBool>,
-    handle: std::thread::JoinHandle<Option<std::collections::BTreeSet<String>>>,
+    handle: std::thread::JoinHandle<Option<std::collections::BTreeSet<(String, String)>>>,
 }
 
 impl SocketSampler {
@@ -113,8 +113,8 @@ impl SocketSampler {
                 for line in String::from_utf8_lossy(&out.stdout).lines() {
                     if let Some(name) = line.strip_prefix('n') {
                         // `local->peer` for a connected socket; a bare `*:port` or `ip:port` is a listener or an unconnected UDP socket.
-                        if let Some((_, peer)) = name.split_once("->") {
-                            peers.insert(peer.to_string());
+                        if let Some((local, peer)) = name.split_once("->") {
+                            peers.insert((local.to_string(), peer.to_string()));
                         }
                     }
                 }
@@ -128,7 +128,7 @@ impl SocketSampler {
     }
 
     /// One last sample, then the peers seen.
-    fn finish(self) -> Option<std::collections::BTreeSet<String>> {
+    fn finish(self) -> Option<std::collections::BTreeSet<(String, String)>> {
         self.stop.store(true, Ordering::SeqCst);
         self.handle.join().unwrap()
     }
@@ -355,10 +355,16 @@ async fn a_clean_client_discovers_installs_and_upgrades_through_the_private_port
     match sampler.finish() {
         None => eprintln!("observed sockets: SKIPPED, lsof is not available here"),
         Some(peers) => {
-            let off_loopback: Vec<&String> = peers.iter().filter(|p| !(p.starts_with("127.0.0.1:") || p.starts_with("[::1]:"))).collect();
-            eprintln!("observed sockets: {} distinct peer(s), all loopback: {:?}", peers.len(), peers);
+            // Other tests of this binary share the process, and some reach this machine by its network address. Such a socket has the
+            // same address at both ends, so it never leaves the machine either.
+            let host_of = |addr: &str| addr.rsplit_once(':').map_or_else(|| addr.to_string(), |(host, _)| host.to_string());
+            let off_machine: Vec<&String> = peers.iter()
+                .filter(|(local, peer)| !matches!(host_of(peer).as_str(), "127.0.0.1" | "[::1]") && host_of(local) != host_of(peer))
+                .map(|(_, peer)| peer)
+                .collect();
+            eprintln!("observed sockets: {} distinct pair(s): {:?}", peers.len(), peers);
             assert!(!peers.is_empty(), "the sampler saw no socket at all, so it is not observing anything");
-            assert!(off_loopback.is_empty(), "the host tried an address off this machine: {off_loopback:?}");
+            assert!(off_machine.is_empty(), "the host tried an address off this machine: {off_machine:?}");
         }
     }
 }

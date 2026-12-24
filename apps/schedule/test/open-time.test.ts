@@ -70,7 +70,7 @@ describe("openTimesFor", () => {
 describe("in the worker", () => {
   const context = { account: "acc", org: "org", workspace: "ws1" };
   const scope = collabScopeKey("workspace", { account: "acc", orgId: "org", workspaceId: "ws1" });
-  const run = async (action: "schedule.time.open.v1" | "schedule.about.list.v1", kv: Record<string, unknown>, input: unknown, actor: unknown = { kind: "app", appId: "dev.mini.teamboard" }, more = {}) => {
+  const run = async (action: "schedule.time.open.v1" | "schedule.about.list.v1" | "schedule.about.today.v1", kv: Record<string, unknown>, input: unknown, actor: unknown = { kind: "app", appId: "dev.mini.teamboard" }, more = {}) => {
     const cap = async (_c: string, op: string, args: { key?: string; prefix?: string }) =>
       op === "list" ? { keys: Object.keys(kv).filter((k) => k.startsWith(args.prefix ?? "")) } : { value: kv[args.key ?? ""] };
     const ctx = { context, settings: {}, actor, cap, invoke: async () => undefined, log: () => {}, ...more } as never;
@@ -114,5 +114,18 @@ describe("in the worker", () => {
       await expect(run("schedule.about.list.v1", kv, ask, actor, more)).rejects.toMatchObject({ code: "forbidden" });
     }
     expect(await run("schedule.about.list.v1", kv, { app: "dev.mini.teamboard" })).toEqual({ events: [] });
+  });
+
+  it("tells the Dashboard which Board tasks had a time today that is over: ids and times, no titles", async () => {
+    const kv = {
+      [`${MINE}/p1`]: saved({ start: at(5, 8), end: at(5, 9), about }),
+      [`${MINE}/p2`]: saved({ title: "Therapy", start: at(5, 8), end: at(5, 9) }),
+      [`${TEAM}/p3`]: saved({ start: at(5, 8), end: at(5, 9), about: { ...about, task: "t9" } }),
+    };
+    const dashboard = { kind: "app", appId: "dev.mini.dashboard" };
+    expect(await run("schedule.about.today.v1", kv, {}, dashboard)).toEqual({ tasks: [{ task: "t1", start: "2024-02-05T08:00", end: "2024-02-05T09:00" }] });
+    for (const [actor, more] of [[{ kind: "app", appId: "dev.mini.teamboard" }], [{ kind: "agent" }], [dashboard, { task: "run_1" }]] as const) {
+      await expect(run("schedule.about.today.v1", kv, {}, actor, more)).rejects.toMatchObject({ code: "forbidden" });
+    }
   });
 });

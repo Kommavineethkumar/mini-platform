@@ -53,7 +53,7 @@ import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
 import { ADD_TO_TASK, TASK_ICON, toTask } from "./addToTask";
 import { APP_NAME, cardPrefill, handoffId, sendTo, sessionPrefill, toBuilder, toCanvas, type AppKey, type Back, type SendApp, type SendHost } from "./handoff";
-import { MAKE_A_NOTE, recapNote, toNotes } from "./recapNote";
+import { recapNote, toNotes } from "./recapNote";
 import { useCardLeave } from "./cardLeave";
 import { laneWithStacks, moreLikeThis, namedText, NO_STACKS, spreadText, stackChoices, stackedText, stackFacts, stackNamesOf, stacksLab, stacksOf, themesOf, themesText, unnamedText, unstackedText, type Stacks, type Theme } from "./stacks";
 import { markWhen, onNow, rememberCards } from "./marks";
@@ -88,6 +88,9 @@ import { LanePicture } from "./EmptyPicture";
 import { FindCards } from "./FindCards";
 import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
 import { seededNotice, type SeedCard } from "./talkOver";
+import { openSource as openSentWay, sourceLabel, type SentSource } from "./sentIn";
+import { followUpShare, recapShare, taskCards, tasksShare, weekOn, type NextCard, type Share } from "./nextJobs";
+import { MakeTasks, WhatNext, type NextJobs } from "./WhatNext";
 import { unseenSeeds } from "./talkAgain";
 import { SessionPins } from "./PinBoard";
 import { DoorKnocks, DoorScreen, useDoor } from "./KnockDoor";
@@ -1364,7 +1367,7 @@ function SessionTime({ starts, ends }: { starts: number; ends: number }) {
 }
 
 // Memo: it follows the live session on its own, so a vote or a lane change on the board does not draw it again.
-const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, readonly = false }: { live: LiveSession; opening: Opening; onPeople: () => void; onStart: () => Promise<unknown> | void; readonly?: boolean }) {
+const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, next, readonly = false }: { live: LiveSession; opening: Opening; onPeople: () => void; onStart: () => Promise<unknown> | void; /** What the session leads on to, once it has ended. */ next?: NextJobs; readonly?: boolean }) {
   const snap = useLiveSession(live);
   // While a start is in flight the button says "Starting…" with the kit spinner and takes no second press. The two
   // labels share one slot (the unseen one is ::after), so the button keeps its width, and the new one fades in.
@@ -1402,11 +1405,12 @@ const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, 
                 : "Starting adds a timer, raised hands and reactions."}
             </span>
           </div>
+          {/* Once it has ended, What next leads on; starting again is there, and quieter. */}
           {snap.canStart && (() => {
             const idleLabel = snap.phase === "ended" ? "Start again" : "Start session";
             const label = starting ? "Starting…" : idleLabel;
             return (
-              <Button kind="primary" class="start-now" busy={starting} disabled={starting} onClick={begin}>
+              <Button kind={snap.phase === "ended" && next ? undefined : "primary"} class="start-now" busy={starting} disabled={starting} onClick={begin}>
                 <span class="start-go-icon" aria-hidden="true">{starting ? <Spinner size={14} color="currentColor" /> : <Icon name="play" size={14} />}</span>
                 <span class="start-go-words" data-alt={starting ? idleLabel : "Starting…"}>
                   <span key={label} class={swapped.current ? "swap" : undefined}>{label}</span>
@@ -1414,6 +1418,7 @@ const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, 
               </Button>
             );
           })()}
+          {snap.phase === "ended" && next && <WhatNext jobs={next} />}
         </section>
       )}
     </>
@@ -1731,11 +1736,12 @@ export const RECAP_STAGGER_ROWS = 6;
 export const recapShownKey = (session: string): string => `creative.recap.shown.${session}`;
 const recapShown = new Set<string>();
 
-/** Whether the live session has ended. */
-function useLiveEnded(live: LiveSession | null): boolean {
-  const [ended, setEnded] = useState(() => live?.snapshot()?.phase === "ended");
+/** Whether the live session has ended: "again" when this person could start it again, and so sees that section, else "over". */
+function useLiveEnded(live: LiveSession | null): "over" | "again" | null {
+  const read = (): "over" | "again" | null => { const s = live?.snapshot(); return s?.phase !== "ended" ? null : s.canStart ? "again" : "over"; };
+  const [ended, setEnded] = useState(read);
   useEffect(() => {
-    const sync = () => setEnded(live?.snapshot()?.phase === "ended");
+    const sync = () => setEnded(read());
     sync();
     if (!live) return;
     return live.subscribe(sync);
@@ -1785,16 +1791,12 @@ export const SAVE_FAILED = "Could not save a file here. Copy the summary instead
 
 const NO_AWARDS: readonly Award[] = [];
 
-const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onCopyLane, onSave, onNote, onBoard, onApp, onTask, onTasks = null, ended = false, session, arrive = false, offline = false, veiled = false, awards = NO_AWARDS, themes = NO_THEMES, taken = NO_AWAY, canVote = false }: {
+const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onCopyLane, onSave, next, ended = false, session, arrive = false, offline = false, veiled = false, awards = NO_AWARDS, themes = NO_THEMES, taken = NO_AWAY, onTasks = null, canVote = false }: {
   recap: Recap; canCopy: boolean; onCopy: () => Promise<boolean | null>;
   /** Copies one lane alone, answering as `onCopy` does. */
   onCopyLane?: (lane: string) => Promise<boolean | null>; onSave?: () => boolean; ended?: boolean; session: string; arrive?: boolean; offline?: boolean; veiled?: boolean;
-  /** Make a note (Notes): the recap as a note to keep, saved in Notes' own sheet (recapNote.ts). */
-  onNote?: () => void;
-  /** Put on a board (Canvas) and Make an app from this (Builder): the session's cards to another app (handoff.ts). */
-  onBoard?: () => void; onApp?: () => void;
-  /** Add to a task… (Board): a link to this session, kept on a task (addToTask.ts). */
-  onTask?: () => void;
+  /** What the session leads on to (WhatNext.tsx); absent while that is offered beside Start again. */
+  next?: NextJobs;
   /** The Board tasks this session is on (OnTasks.tsx); null shows nothing. */
   onTasks?: OnBoard | null;
   /** Card reactions (Labs): each reaction's clear favourite, as small awards under the votes. None while votes are hidden. */
@@ -1972,18 +1974,14 @@ const RecapPanel = memo(function RecapPanel({ recap, canCopy, onCopy, onCopyLane
               <span class={`recap-said${said && !said.ok ? " bad" : ""}${copied ? " sr-only" : ""}`} role="status">
                 {said ? said.text : ""}
               </span>
-              {canCopy && onNote && <Button size="sm" icon="doc" onClick={onNote}>{MAKE_A_NOTE}</Button>}
-              {canCopy && onBoard && <Button size="sm" icon="note" onClick={onBoard}>Put on a board</Button>}
-              {canCopy && onApp && <Button size="sm" icon="puzzle" onClick={onApp}>Make an app from this</Button>}
-              {canCopy && onTask && <Button size="sm" icon={TASK_ICON} onClick={onTask}>{ADD_TO_TASK}</Button>}
-              {canCopy && onSave && <Button size="sm" icon="download" onClick={save}>Save as file</Button>}
               {canCopy && (
                 <span class="recap-copy" ref={copyRef}>
-                  <Button size="sm" kind="primary" icon={copied ? "check" : "copy"} style={copied && copiedWidth ? { minWidth: `${copiedWidth}px` } : undefined} onClick={() => { void copy(); }}>
+                  <Button size="sm" icon={copied ? "check" : "copy"} style={copied && copiedWidth ? { minWidth: `${copiedWidth}px` } : undefined} onClick={() => { void copy(); }}>
                     {copied ? "Copied" : "Copy summary"}
                   </Button>
                 </span>
               )}
+              {canCopy && next && <WhatNext foot jobs={{ ...next, save: onSave && save }} />}
             </div>
           </div>
         </div>
@@ -2074,7 +2072,7 @@ interface SessionProps {
    * beside the kind with the way back when there is one, and the starting cards the person kept, added once when the board
    * can take them (then `onSeeded`).
    */
-  origin?: { from: string; text: string; cards: readonly string[]; back?: Back; seeds?: readonly SeedCard[] };
+  origin?: { from: string; text: string; cards: readonly string[]; back?: Back; /** Words or a page from any app (sentIn.ts), with its own way back. */ sent?: SentSource; seeds?: readonly SeedCard[] };
   onSeeded?: () => void;
   /**
    * Trail (Labs, trail.ts): the path the work came by, kept with the session on this device. Shown under the title in place of
@@ -2167,7 +2165,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     return () => s.close();
   }, [signalRoom]);
   const { running, liveKind, spot, canShow } = useLiveBoardState(live);
-  const ended = useLiveEnded(live);
+  const over = useLiveEnded(live), ended = over !== null;
 
   useEffect(() => {
     try { mini.ui.setTitle("Creative", opening.title); } catch { /* a host without titles */ }
@@ -3082,8 +3080,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const read = readBoard();
     // Card reactions (Labs) add their awards after the lanes; never while the votes are hidden.
     // Card stacks (Labs) add the themes after that, with their votes only once the votes can be seen.
-    return recapText(opening.title, kind, veiled ? veil(read) : read, recapDay(opening.starts ?? Date.now()), answerLines(answers.q.answers)) + (awardsNow.current ? awardsText(awardsNow.current) : "")
-      + themesText(themesNow.current, veiled);
+    return recapText(opening.title, kind, veiled ? veil(read) : read, recapDay(opening.starts ?? Date.now()), answerLines(answers.q.answers)) + extras();
   };
   const awardsNow = useRef<readonly Award[] | undefined>(undefined);
   const saveRecapNow = useRef<() => boolean>(() => false);
@@ -3124,6 +3121,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     return () => { off(); retire(); };
   }, [opening.session, sourceActor, sourceScope]);
   const originBack = origin?.back;
+  const sentBack = origin?.sent ? sourceLabel(origin.sent) : null;
+  const openSentSource = async () => {
+    if (!origin?.sent || sourceActor === undefined || sourceActorIn(mini.collab.scope(), sourceScope) !== sourceActor) return;
+    const attempt = ++sourceReturn.current;
+    const message = await openSentWay(origin.sent, { openView: handoffHost.openView, send: (r) => mini.intents.send(r) });
+    if (message && sourceReturn.current === attempt) setNotice({ tone: "error", text: message });
+  };
   const openSource = async (to: AppKey, params: unknown) => {
     const sameActor = () => sourceActor !== undefined && sourceActorIn(mini.collab.scope(), sourceScope) === sourceActor;
     if (!sameActor()) return;
@@ -3150,24 +3154,49 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const prefill = card ? cardPrefill(sessionBack(), card) : sessionPrefill(sessionBack(), shown, veiled);
     return withTrail(toBuilder(sessionBack(), prefill, handoffId(), Date.now()), trail);
   });
+  // What next (nextJobs.ts): the recap, the picked cards or a follow-up to an app the person picks in the shell's chooser. The board
+  // as shown here is what goes, as above. The shell says where it went, so only a send that failed is said here.
+  const sendNext = async (share: Share | null, choose = true): Promise<boolean> => {
+    if (!share || !room || !canCopy()) return false;
+    const epoch = addEpoch.current;
+    try { return (await mini.intents.send({ ...share, ...(choose ? { choose: true } : {}) })).ok; } catch (e) {
+      if (addEpoch.current === epoch && ctxRef.current.room === room) setNotice({ tone: "error", text: `It could not be sent: ${e instanceof Error ? e.message : String(e)}` });
+      return false;
+    }
+  };
+  const extras = () => (awardsNow.current ? awardsText(awardsNow.current) : "") + themesText(themesNow.current, veiled);
+  const sendRecap = () => sendNext(recapShare(sessionBack(), readBoard(), veiled, recapDay(opening.starts ?? Date.now()), extras(), answerLines(answers.q.answers)));
+  const sendTasks = (picked: readonly NextCard[]) => sendNext(tasksShare(sessionBack(), picked));
+  // Not a "Send to…": an app the person always uses for events is used without asking.
+  const planFollowUp = () => sendNext(followUpShare(sessionBack(), readBoard(), veiled, weekOn(opening.starts ?? Date.now(), Date.now())), false);
+  const nextTasks = useMemo(() => taskCards(kind, board, veiled), [kind, board, veiled]);
   // Make a note (recapNote.ts): Notes' "Save to Notes" sheet opens with the recap in it, and saves nothing until the person says
   // so there. What Copy summary leaves out (hidden votes, their awards) is left out here too.
   const makeNote = () => sendFromSession("notes", () => {
-    const read = boardOf(entries, kind, me.id);
-    const more = (awardsNow.current ? awardsText(awardsNow.current) : "") + themesText(themesNow.current, veiled);
-    return toNotes(sessionBack(), recapNote(kind, veiled ? veil(read) : read, veiled, recapDay(opening.starts ?? Date.now()), more, answerLines(answers.q.answers)));
+    const read = readBoard();
+    return toNotes(sessionBack(), recapNote(kind, veiled ? veil(read) : read, veiled, recapDay(opening.starts ?? Date.now()), extras(), answerLines(answers.q.answers)));
   });
   // Add to a task… (addToTask.ts): Board opens and asks which task keeps a link to this session. Only its title and the way
   // back go, so a session with no cards yet, or with its votes hidden, can be linked too.
   const addToTask = () => sendFromSession("board", () => toTask(sessionBack(), Date.now()));
   // The tasks it is on already (OnTasks.tsx), asked for with the way back exactly as that link holds it.
   const onTasks = useOnTasks(room && canCopy() ? toTask(sessionBack(), 0, "").addWork.back : null, room?.scope.key ?? "");
-  const handoffNow = useRef({ putOnBoard, makeApp, makeNote, addToTask });
-  handoffNow.current = { putOnBoard, makeApp, makeNote, addToTask };
-  const onRecapNote = useCallback(() => { void handoffNow.current.makeNote(); }, []);
+  const handoffNow = useRef({ putOnBoard, makeApp, makeNote, addToTask, sendRecap, planFollowUp });
+  handoffNow.current = { putOnBoard, makeApp, makeNote, addToTask, sendRecap, planFollowUp };
+  const onRecapSend = useCallback(() => { void handoffNow.current.sendRecap(); }, []);
+  const [makingTasks, setMakingTasks] = useState(false);
+  const onRecapTasks = useCallback(() => setMakingTasks(true), []);
+  const onRecapFollowUp = useCallback(() => { void handoffNow.current.planFollowUp(); }, []);
   const onRecapBoard = useCallback(() => { void handoffNow.current.putOnBoard(); }, []);
-  const onRecapApp = useCallback(() => { void handoffNow.current.makeApp(null); }, []);
+  const onRecapNote = useCallback(() => { void handoffNow.current.makeNote(); }, []);
   const onRecapTask = useCallback(() => { void handoffNow.current.addToTask(); }, []);
+  const onRecapApp = useCallback(() => { void handoffNow.current.makeApp(null); }, []);
+  const hasTasks = nextTasks.length > 0;
+  const next = useMemo<NextJobs>(() => ({
+    ...(hasTasks ? { tasks: onRecapTasks } : {}), followUp: onRecapFollowUp, note: onRecapNote, board: onRecapBoard, app: onRecapApp, link: onRecapTask, send: onRecapSend,
+    // The recap says this beside its own button; from the top of the session it is said where a copy is.
+    save: () => { const ok = onRecapSave(); setNotice({ text: ok ? SAVED_FILE : SAVE_FAILED, tone: ok ? "ok" : "error" }); },
+  }), [hasTasks]);
   // Every card, lane by lane: the recap itself shows the first few of each and opens the rest in place.
   const recap = useMemo(() => recapOf(board, RECAP_TOP, Infinity, answerLines(answers.q.answers)), [board, answers.q]);
   const copyRecapNow = useRef(copyRecap);
@@ -3712,7 +3741,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         {marksOn && <SessionMark session={opening.session} kind={kind} cards={rs.status === "loading" ? 0 : board.cards} when={markWhen(opening, Date.now(), onNow(opening, Date.now()))} size="head" />}
         <div class="heading">
           <SessionTitleM title={opening.title} rename={rs.readOnly ? undefined : renameTo} onError={renameFailed} save={room ? saveState : null} />
-          <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}{/* Someone who can only look is told so in words, where the board says what it is. */}{room && rs.readOnly && rs.status !== "loading" && <span class="view-only"> · View only</span>}{origin && !trail && <span class="origin"> · {origin.text}</span>}{originBack && !trail && <Button kind="ghost" size="sm" class="origin-back" onClick={() => { void openSource(originBack.app, originBack.params); }}>{`Open in ${APP_NAME[originBack.app]}`}</Button>}{onTasks && <OnTasksChip on={onTasks} />}</p>
+          <p class="muted"><span class="kind-item"><Icon name={KIND_ICON[kind]} size={12} />{KIND_LABEL[kind]}</span>{board.cards > 0 && <span class="tally"> · {tallyOf(board)}</span>}{/* Someone who can only look is told so in words, where the board says what it is. */}{room && rs.readOnly && rs.status !== "loading" && <span class="view-only"> · View only</span>}{origin && !trail && <span class="origin"> · {origin.text}</span>}{originBack && !trail && <Button kind="ghost" size="sm" class="origin-back" onClick={() => { void openSource(originBack.app, originBack.params); }}>{`Open in ${APP_NAME[originBack.app]}`}</Button>}{origin?.sent && sentBack && !trail && <Button kind="ghost" size="sm" class="origin-back" onClick={() => { void openSentSource(); }}>{sentBack}</Button>}{onTasks && <OnTasksChip on={onTasks} />}</p>
           {(!!trail?.length || !!where.chip) && (
             <div class="session-trail">
               <Trail stops={(trail ?? []).map((s, i) => ({ app: TRAIL_APP_NAME[s.from], icon: TRAIL_APP_ICON[s.from], title: s.title, where: TRAIL_HERE_WHERE[s.from], ...(trailHere[i] ? { here: trailHere[i] } : {}), ...(s.back ? { onOpen: () => { const b = s.back; if (b) void openSource(s.from, b); } } : {}) }))}
@@ -3790,6 +3819,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       )}
       {inviting && inviteOn && room && <InviteSheet session={opening.session} title={opening.title} kind={kind} scope={room.scope} here={peers.length}
         door={live ? { closed: !!door.mine, onChange: door.setClosed } : undefined} onClose={() => setInviting(false)} />}
+      {makingTasks && copyable && nextTasks.length > 0 && <MakeTasks cards={nextTasks} onSend={sendTasks} onClose={() => setMakingTasks(false)} />}
       <DoorKnocks door={door} onSaid={setSaid} />
       <DoorScreen door={door} guest={!!room && isGuest(room.scope)} onBack={onBack} />
       {keysOpen && <KeyboardSheet groups={SESSION_SHORTCUTS} readonly={rs.readOnly} onClose={() => setKeysOpen(false)} />}
@@ -3816,7 +3846,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
 
       {live && (
         <>
-          <LiveHeader live={live} opening={opening} onPeople={showPeopleList} onStart={start} readonly={rs.readOnly} />
+          <LiveHeader live={live} opening={opening} onPeople={showPeopleList} onStart={start} next={copyable ? next : undefined} readonly={rs.readOnly} />
           {/* One stage for as long as a card is on screen: another card cross-fades into it (see Stage). */}
           {/* The slot opens to the stage's height as it arrives, and closes under the picture of it as it leaves, so the
               board below glides rather than jumps. */}
@@ -3931,7 +3961,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           )}
         </div>
       )}
-      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onCopyLane={onRecapCopyLane} onSave={onRecapSave} onNote={onRecapNote} onBoard={onRecapBoard} onApp={onRecapApp} onTask={onRecapTask} onTasks={onTasks} ended={ended} session={opening.session} arrive={wasEmpty.current} offline={offline} veiled={veiled} awards={awards} themes={themes} taken={taken} canVote={!rs.readOnly && !ended} />}
+      {room && board.cards > 0 && <RecapPanel recap={recap} canCopy={copyable} onCopy={onRecapCopy} onCopyLane={onRecapCopyLane} onSave={onRecapSave} next={over === "again" ? undefined : next} ended={ended} session={opening.session} arrive={wasEmpty.current} offline={offline} veiled={veiled} awards={awards} themes={themes} taken={taken} onTasks={onTasks} canVote={!rs.readOnly && !ended} />}
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}
       {signalRoom && live && playOn && <PlayTray live={live} room={signalRoom} me={me.id} />}
       {room && live && playOn && <PlaySayBox live={live} />}

@@ -133,6 +133,7 @@ export function RoundView({ id, name, team, again, onLeave }: { id: string; name
           <p>{`${counted(round.cards, "card")}, the same one for everyone at a time. Choose the answer, then see it together.`}</p>
           <p class="muted">Everyone sees how many had a card, never who. Your reviews stay as they are.</p>
           <p role="status">{others.length ? `${listOf([...others.map((p) => p.name), "you"])} are here.` : met ? "Only you are here so far." : ""}</p>
+          {met && !others.length && !!mini.shared && <p class="muted">To bring a teammate in, press their face at the top of Mini.</p>}
           <ErrorNote error={error} />
           <div class="do">{leads ? <Button kind="primary" size="lg" onClick={next}>{others.length ? "Start" : "Start alone"}</Button> : <p class="muted">{starter} starts the round.</p>}</div>
         </div>

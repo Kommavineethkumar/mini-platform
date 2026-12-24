@@ -6,6 +6,7 @@ import { CURRENCIES } from "./currencies";
 import { fullDate, monthText } from "./days";
 import { columnDecimals, toKept } from "./money";
 import { isTime, type Morning } from "./reminder";
+import { enterSaves } from "./ThingForm";
 import type { ThingRow } from "./rows";
 import { sayMoney } from "./viewMoney";
 import type { Actions, Deleted } from "./worker";
@@ -24,7 +25,7 @@ export function LendDialog({ row, today, onSave, onClose }: { row: ThingRow; tod
   return (
     <Dialog title={row.lent ? "Change the loan" : "Lend it"} sub={row.name} width={400} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{row.lent ? "Save changes" : "Lend it"}</BusyButton></>}>
-      <form class="bl-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <form class="bl-form" onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={enterSaves(() => void save())}>
         <Field label="Who has it" value={to} onInput={setTo} placeholder="Ana" onEnter={() => void save()} autoFocus />
         <div class="bl-pair">
           <DateField label="Since" value={since} max={today} onInput={setSince} />
@@ -104,7 +105,7 @@ export function MorningDialog({ morning, onSave, onClose }: { morning: Morning; 
   return (
     <Dialog title="Remind me in the morning" width={400} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
       <form class="bl-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <Checkbox checked={on} onChange={(v) => { setOn(v); setError(""); }} label="Remind me" sub="One notice, on a morning when something can soon no longer be returned, a warranty is about to end, or something you lent is due back. It never says which thing." />
+        <Checkbox checked={on} onChange={(v) => { setOn(v); setError(""); }} label="Remind me" sub="One notice, on a morning when something is due: a last day to return it, the end of a warranty, or a thing lent, borrowed or booked. It never says which thing." />
         <TimeField label="At" value={at} disabled={!on} onInput={setAt} hint="Only while Mini is open." />
         <ErrorNote error={error} />
         <button type="submit" hidden>Save</button>

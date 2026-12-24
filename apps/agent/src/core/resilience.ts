@@ -95,7 +95,8 @@ export interface RetryDecision {
 }
 
 const BASE_DELAY_MS = 250;
-const MAX_DELAY_MS = 8_000;
+/** The longest wait that still counts as a quick try. */
+export const QUICK_WAIT_MS = 8_000;
 /** The longest a run waits on a provider's own retry-after before its first answer: nothing is lost by asking again. */
 export const FIRST_CALL_WAIT_MS = 60_000;
 /** How long a run that has done work keeps trying a model that cannot be reached or is busy, counted from the first failure. */
@@ -116,7 +117,7 @@ export function shouldRetryError(cls: ErrorClass, attempt: number, maxAttempts =
     case "rate_limit":
     case "transient":
       return attempt < maxAttempts
-        ? { retry: true, delayMs: Math.min(BASE_DELAY_MS * 2 ** Math.max(0, attempt - 1), MAX_DELAY_MS) }
+        ? { retry: true, delayMs: Math.min(BASE_DELAY_MS * 2 ** Math.max(0, attempt - 1), QUICK_WAIT_MS) }
         : { retry: false, delayMs: 0, useFallback: true };
     case "context_overflow":
       return attempt === 1 ? { retry: true, delayMs: 0, compactFirst: true } : { retry: false, delayMs: 0 };

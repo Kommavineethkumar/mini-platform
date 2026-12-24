@@ -7,6 +7,7 @@ import { ToSchedule } from "./dialogs";
 import { ItemForm } from "./ItemForm";
 import { AddedBy, AddSection, dots, TypeIcon } from "./parts";
 import { itemEvent, type Day, type Entry, type TripEvent } from "./plan";
+import { useRowStops } from "./rowStops";
 import { useSchedule } from "./schedule";
 import { attempt, moveRows, trips, under, type Desk } from "./shared";
 import type { Made } from "./teamRooms";
@@ -20,7 +21,7 @@ const flipOf = (e: Entry): string => (e.kind === "booking" ? `${e.id} ${e.what ?
 
 function EntryRow({ entry, timed, date, onOpen, onMenu, onShift }: { entry: Entry; /** Keeps the place for a time. */ timed: boolean; /** For one outside the trip's days. */ date?: string; /** Left out where the plan can only be read, with `onMenu` and `onShift`. */ onOpen?: () => void; onMenu?: (e: MouseEvent, days: boolean) => void; onShift?: (by: 1 | -1) => void }) {
   const booked = entry.kind === "booking";
-  const facts = booked ? dots("Booking", entry.what, entry.code && `Code ${entry.code}`) : entry.note;
+  const facts = booked ? dots(entry.open ? "Not booked yet" : "Booking", entry.what, entry.code && `Code ${entry.code}`) : entry.note;
   return (
     <li data-id={entry.id} data-flip-key={flipOf(entry)}>
       <ListRow size="lg" wrap data-col="open" title={entry.text} onClick={onOpen}
@@ -43,6 +44,7 @@ export function PlanTab({ data, desk, onBooking, onDates }: { data: TripOut; des
   const edit = (e: Entry) => { made.current = trips.reading(trip.id, `p.${e.id}`); setEditing(e); };
   const box = useRef<HTMLDivElement>(null);
   useKeepFocus(box);
+  useRowStops(box);
   useListMotion(box, [...days.flatMap((d) => d.entries), ...outside, ...ideas].map(flipOf));
   /** Something moved to another day takes the keyboard with it. */
   const moved = useRef<string | null>(null);
@@ -110,8 +112,8 @@ export function PlanTab({ data, desk, onBooking, onDates }: { data: TripOut; des
           <MenuItem icon="edit" onClick={ask(() => edit(at))}>Edit…</MenuItem>
           {timed && <MenuItem icon="cal" onClick={ask(() => setEvent(timed))}>Add to Schedule…</MenuItem>}
           <MenuSep />
-          {next && <MenuItem icon="down" onClick={ask(() => void move(at, next))}>{`Move to ${dayTitle(next)}`}</MenuItem>}
-          {back && <MenuItem icon="up" onClick={ask(() => void move(at, back))}>{`Move to ${dayTitle(back)}`}</MenuItem>}
+          {next && <MenuItem icon="down" shortcut="Alt+Down" onClick={ask(() => void move(at, next))}>{`Move to ${dayTitle(next)}`}</MenuItem>}
+          {back && <MenuItem icon="up" shortcut="Alt+Up" onClick={ask(() => void move(at, back))}>{`Move to ${dayTitle(back)}`}</MenuItem>}
           {days.length > 1 && <MenuItem icon="right" onClick={() => setMenu({ ...menu, days: true })}>Move to another day…</MenuItem>}
           {at.day && <MenuItem icon="star" onClick={ask(() => void move(at, ""))}>Move to Ideas</MenuItem>}
           <MenuSep />
