@@ -58,7 +58,7 @@ import { NewBoardDialog } from "./NewBoardDialog";
 import { TEAM_BOARD_ELSEWHERE, besideBoard, isTeamBoard } from "./teamBoards";
 import { boardAsked, teamCopyOps } from "./teamShare";
 import { useTeamBoards } from "./useTeamBoards";
-import { TEXT_SIZE } from "./textLayout";
+import { FRAME_LABEL, TEXT_SIZE } from "./textLayout";
 import { stickyShape, textOfShape } from "./surface";
 import { useSurface } from "./useSurface";
 import { intoView, usePointerInput } from "./usePointerInput";
@@ -76,7 +76,7 @@ import { dropletLab } from "./SelectionDroplet";
 import { flowLab } from "./flow";
 import { lanternLab } from "./lantern";
 import { loopsLab } from "./loops";
-import { talliesLab } from "./tallies";
+import { TALLY_SIZE, talliesLab, talliesOf, tallyWidth } from "./tallies";
 import { gapsLab } from "./gaps";
 import { FLAG_KEYS, flagNext, flagOps, flagWords, freeOf, isHidden, isLocked, selectable, stayedWords, type LayerFlag } from "./layerFlags";
 import { groupOps, type GroupStart } from "./groupResize";
@@ -142,7 +142,7 @@ import { useMindMap } from "./mindmap";
 import { boardOnDevice } from "./linkBoard";
 import { encodeLink, linkOfParams, placeOf } from "./links";
 import { useNavigation } from "./navigation";
-import { boardDid, useSharedBoard } from "./sharedBoard";
+import { boardDid, frameDid, useSharedBoard } from "./sharedBoard";
 import { useBoardHistory, type BoardHistory } from "./useBoardHistory";
 import { WayBar } from "./WayBar";
 import { DELETE_NOTICE_MS, deletedText, hiddenText } from "./deleteNotice";
@@ -171,6 +171,7 @@ import { pictureBlob, pictureSource, readSentPicture, smallPicture, type SmallPi
 import { readSentBoard, readSentPictureBoard, sentBoardOps, sentProblem, sentSentence, sentSize, sentSource, shareOf, type SentBoard } from "./sentBoard";
 import { StudyWays, studyLinksChanged, useStudyLinks } from "./StudyWays";
 import { useBoardTasks } from "./MakeTask";
+import { useFrameStates } from "./FrameState";
 import { sharedPlace, splitThings, thingOf, wentPlain } from "./things";
 import { useThings } from "./useThings";
 import type { ThingsNow } from "./thingDraw";
@@ -573,6 +574,8 @@ export function App() {
   const taskPinsRef = useRef<HTMLDivElement>(null);
   /** Meetings that have their frame here (MeetingBoard.tsx): the layer of the marks above them. */
   const meetingPinsRef = useRef<HTMLDivElement>(null);
+  /** Where a frame stands (FrameState.tsx): the layer of the marks beside the frames' names, and the frames that have one. */
+  const statePinsRef = useRef<HTMLDivElement>(null), markedRef = useRef<ReadonlySet<ShapeId>>(new Set());
   /** Time set aside for shapes (Labs, PlanTime.tsx): the layer of its marks, and what is known of them (set each render below). */
   const planPinsRef = useRef<HTMLDivElement>(null), planTime = useRef<PlanTime | null>(null);
   const timelineRef = useRef<Timelines | null>(null);
@@ -753,7 +756,7 @@ export function App() {
 
   // Drawing (useDrawLoop.ts): at most once per animation frame, and only when something changed.
   const { invalidate, arrive, leave, rejoin, glide, grow, light, halo, moved, localRect, pinsRef, placePins } = useDrawLoop({
-    roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, taskPinsRef, planPinsRef, sourcePinsRef, meetingPinsRef, thingsRef: thingsNow, palette, canvasRect, frameReq, dirty,
+    roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, taskPinsRef, planPinsRef, sourcePinsRef, meetingPinsRef, statePinsRef, markedRef, thingsRef: thingsNow, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), plain: () => nav.presenting, deps: [pins, vp, rs.entries],
     flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot, measureRef, measureHot, focusLook, votes: voteDrawn, findLook,
@@ -3092,6 +3095,18 @@ export function App() {
     },
     landed: (text, sub) => { setDeleted(null); setLanded({ text, sub, from: "canvas", icon: "cal", at: Date.now() }); },
   });
+  // Where a frame stands (FrameState.tsx): on the team's boards and on a person's own first one, not on a copy or a chat's board.
+  const nameWide = (text: string) => (measureFor(fontOf(canvasRef.current))(text) * FRAME_LABEL.size) / TEXT_SIZE;
+  const tallied = useMemo(() => (talliesRef.current ? talliesOf(currentDoc) : null), [currentDoc, talliesRef.current]);
+  const stands = useFrameStates({
+    collab, room: !ownBoard && roomBoard === copyBoard && rs.status !== "loading" ? room : null, layout: () => store.current, doc: currentDoc, selection, readOnly, hidden: nav.presenting || past.open, naming: editing,
+    layer: statePinsRef, stage: stageRef, vp, place: () => placePins(moved()), marked: markedRef, repaint: () => invalidate(),
+    width: nameWide, after: (id) => { const t = tallied?.get(id); return t ? tallyWidth(t, (nameWide(String(t.total)) * TALLY_SIZE) / FRAME_LABEL.size) : 0; },
+    nameOf: (id) => frameTitle(store.current.doc.get(id), frameName(id)), say: (text) => sayDone(text, false), did: frameDid,
+    landed: (text, icon, undo) => { setDeleted(null); setLanded({ text, sub: "", from: "canvas", icon, at: Date.now(), undo }); },
+    go: (id) => { const b = store.current.bounds(id), s = stageRef.current; if (b && s?.clientWidth && s.clientHeight) easeTo(viewToShow(b, s.clientWidth, s.clientHeight, vpRef.current, ZOOM_MIN, ZOOM_MAX), { ms: COMMENT_GLIDE_MS }); },
+    openList: () => { setSelection([]); setFeedbackOpen(true); }, focus: () => canvasRef.current?.focus({ preventScroll: true }),
+  });
   // A timeline: a frame whose things are dated by where they stand (TimelinePanels.tsx).
   const timelines = useTimelines({
     layout: () => store.current, doc: store.current.doc, selection, readOnly: readOnly || !room || rs.status === "loading", hidden: nav.presenting || past.open, stage: stageRef, vp, zoomMin: ZOOM_MIN, idle: () => mode.current.kind === "idle",
@@ -3110,7 +3125,7 @@ export function App() {
   });
   planTime.current = plan;
   return (<>
-    <BoardView timelines={timelines} tasks={tasks} things={things} thingsNow={thingsNow} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+    <BoardView stands={stands} timelines={timelines} tasks={tasks} things={things} thingsNow={thingsNow} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });
@@ -3184,7 +3199,7 @@ export function App() {
           openReview={(frame) => void sendSelection("creative", undefined, frame as ShapeId)}
           openTalk={(frame) => { const cards = keptCompare(store.current.doc, frame as ShapeId)?.talk ?? []; void sendSelection("creative", { frame: frame as ShapeId, cards, open: true }); }} />}
         <StudyWays ways={studyHere} layer={studyPinsRef} place={() => placePins(moved())} under={(id) => planTime.current?.under(id) ?? 0} open={openInReader} />
-        {tasks.marks}{plan.marks}{meetings.marks}
+        {tasks.marks}{plan.marks}{meetings.marks}{stands.marks}
         {sources.current.node}{things.node}{dropping}
       </>}
       sessionNews={sessionNews.news ? { arrival: sessionNews.news.key, text: newsText(sessionNews.news.count, sessionNews.news.title), onBring: () => void bringIn(), focus: hint.focus === sessionNews.news.key, onFocused: hint.focused }

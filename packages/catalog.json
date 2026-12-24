@@ -21397,14 +21397,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.21.1",
+    "version": "0.22.0",
     "sha256": "424faf4b6ee56f30708aa2fe4bbf0cc63fa24e26a7fa623a0f64cc39eb9b0bf7",
     "size": 828022,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.21.1",
+      "version": "0.22.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
