@@ -1169,7 +1169,7 @@ function PresenterBar({ s }: { s: PresenterSession }) {
 
   return (
     <section aria-label="Live walkthrough">
-      <div class="prompt-bar">
+      <div class="prompt-bar wt-bar">
         <span class="prompt-ic" aria-hidden="true"><Icon name="users" size={15} /></span>
         <span class="prompt-t">Presenting <b>{s.title}</b><span class="muted"> · {followers.length} invited {followers.length === 1 ? "teammate" : "teammates"} in the room</span></span>
         <Button size="sm" icon="send" disabled={!tab || ending || queuedEnd || endRefused} onClick={() => void share()}>Share this page</Button>
@@ -1270,7 +1270,7 @@ function TeammateBar({ s }: { s: TeammateSession }) {
   };
   return (
     <section aria-label="Live walkthrough">
-      <div class="prompt-bar">
+      <div class="prompt-bar wt-bar">
         <span class="prompt-ic" aria-hidden="true"><Icon name="users" size={15} /></span>
         <span class="prompt-t" role="status">{teammateText(state)}</span>
         {canFollow && <button ref={modeControl} type="button" class={exploring ? "btn primary sm" : "btn sm"}
