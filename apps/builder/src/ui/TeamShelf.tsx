@@ -5,19 +5,19 @@ import type { TeamApp } from "../core/teamApps";
 import { FaceTile } from "./AppFace";
 import "./TeamApps.css";
 
-export interface Said { all: number; fresh: number; good: number }
+export interface Said { all: number; fresh: number; good: number; versions: number }
 export interface TeamShelfProps {
   team: string;
   apps: readonly TeamApp[];
-  /** How many comments there are on an app, how many of them its maker has not read, and how many say that this version looks good. */
+  /** How many comments there are on an app, how many of them its maker has not read, how many say that this version looks good, and how many versions are suggested. */
   said: (key: string) => Said;
   onOpen: (app: TeamApp) => void;
 }
 
 /** What a card says under the name: who shows it and when, then what was said about it. */
-export function shelfLine(a: Pick<TeamApp, "by" | "mine" | "at">, { all, fresh, good }: Said): string {
+export function shelfLine(a: Pick<TeamApp, "by" | "mine" | "at">, { all, fresh, good, versions }: Said): string {
   const said = a.mine && fresh ? `${fresh} new ${fresh === 1 ? "comment" : "comments"}` : all ? `${all} ${all === 1 ? "comment" : "comments"}` : "";
-  return [a.by, ago(a.at), said, good ? `${good} ${good === 1 ? "says" : "say"} it looks good` : ""].filter(Boolean).join(" · ");
+  return [a.by, ago(a.at), versions ? `${versions} suggested ${versions === 1 ? "version" : "versions"}` : "", said, good ? `${good} ${good === 1 ? "says" : "say"} it looks good` : ""].filter(Boolean).join(" · ");
 }
 
 export function TeamShelf({ team, apps, said, onOpen }: TeamShelfProps) {

@@ -250,6 +250,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   nextstep: "Keeps a line about what comes next and offers it when you return.",
   blockplan: "Lines up a few focus blocks with breaks and shows when each would end.",
   quietdial: "Shows minutes only, or just the ring, while a focus block runs.",
+  siteswait: "Pages on sites you choose wait until your focus block ends, and Focus keeps them for you.",
   plannednext: "Starts a focus block from what you planned for now or next, with its length.",
   // Board
   walkboard: "Go through the board one person at a time in a stand-up, then copy a summary.",
@@ -345,6 +346,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   twofiles: "Keep one file open to read beside the one you are writing.",
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",
   replacefiles: "See each change first, then replace a word across the whole folder in one press.",
+  jsonview: "Fold, search and copy from a JSON file, and read its lists as tables.",
+  logview: "Open a log of any size, see when it went wrong, and read its errors by kind.",
   filelines: "Sort, number, join or tidy lines, and see the result before you say yes.",
   linecomments: "Comment on a line of a file, and see what your team said there.",
   codeguides: "Lines that show which block you are in, and the function's name kept in sight.",
