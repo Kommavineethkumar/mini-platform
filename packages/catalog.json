@@ -33041,14 +33041,14 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.15.0",
+    "version": "0.16.0",
     "sha256": "9fa35047ded3fbbf3c1364856ffeecac8451987e458d2f70719af8dd572f9f08",
     "size": 252050,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.15.0",
+      "version": "0.16.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -47558,14 +47558,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.14.0",
+    "version": "1.15.0",
     "sha256": "eaf3ffee587e2796e97af811274d7050cce4e25a4f387b3524c764ef794460a0",
     "size": 393542,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.14.0",
+      "version": "1.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -49567,6 +49567,13 @@
           "type": "boolean",
           "title": "Labs: Check a web page by itself",
           "description": "“Watch a web page” can be made a routine, so it opens the page at the times you choose and tells you what changed. It opens the page in a tab of its own in Browser, which has to be open. With this off, the recipe still checks a page when you press Run, and a routine you already made keeps running. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsRecipesHere",
+          "type": "boolean",
+          "title": "Labs: Recipes for the app you're in",
+          "description": "Search Mini from an app such as Browser or Notes and it offers Recipes for that app: yours and ready-made ones whose steps use it, those you ran last first. Picking one opens it as usual; looking runs nothing. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -65150,7 +65157,7 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. A text you have read aloud is kept with your place in it until you reach the end, for 3 days at most, for the last 5. The words you tell Voice it gets wrong are kept until you remove them; in a team workspace each person who signs in has a list of their own. One of them goes to everyone in that workspace, with your name, only after you have seen the two words and pressed Share, until you stop sharing it. The words your team shares are kept on this device too, with the ones you turned off for yourself, so Voice can write them right offline. In a team workspace, a debrief goes to everyone there only after you have seen exactly what goes and pressed Share, and so do the answers you share and the tasks you take. The team's handoffs are kept on this device too, so you can read them offline, and what you share while offline waits here until you are back online. No recording is kept or shared."
+          "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. A text you have read aloud is kept with your place in it until you reach the end, for 3 days at most, for the last 5. Texts you line up to be read next are kept until their turn, for 3 days at most, up to 10. The words you tell Voice it gets wrong are kept until you remove them; in a team workspace each person who signs in has a list of their own. One of them goes to everyone in that workspace, with your name, only after you have seen the two words and pressed Share, until you stop sharing it. The words your team shares are kept on this device too, with the ones you turned off for yourself, so Voice can write them right offline. In a team workspace, a debrief goes to everyone there only after you have seen exactly what goes and pressed Share, and so do the answers you share and the tasks you take. The team's handoffs are kept on this device too, so you can read them offline, and what you share while offline waits here until you are back online. No recording is kept or shared."
         },
         {
           "id": "actions.invoke",
