@@ -90,6 +90,7 @@ import { incomingPacketRevision } from "../packetRevisionLink";
 import { walkthroughOn } from "./walkthroughState";
 import { teamFound } from "../teamFound";
 import { startTeamGroups, teamGroupAsk } from "../teamGroups";
+import { startTeamTakes, teamTakeAsk } from "../teamTakes";
 import { startTeamPassages, teamLineFor, teamPassageAsk } from "../teamPassages";
 import { pickLabel, pickTab } from "../teamPicks";
 import { askTeamLink, teamLinkAsk } from "../teamLinks";
@@ -129,6 +130,7 @@ const LazyWatchDialog = lazyModule(() => import("./WatchDialog").then((m) => m.W
 const LazyWatchedPages = lazyModule(() => import("./WatchedPages").then((m) => m.WatchedPages));
 const LazyPageUpdatesPage = lazyModule(() => import("./PageUpdates").then((m) => m.PageUpdatesPage));
 const LazyTeamPageDialog = lazyModule(() => import("./TeamPageDialog").then((m) => m.TeamPageDialog));
+const LazyTeamTakeDialog = lazyModule(() => import("./TeamTakeDialog").then((m) => m.TeamTakeDialog));
 const LazyTeamPassageDialog = lazyModule(() => import("./TeamPassageDialog").then((m) => m.TeamPassageDialog));
 const LazyTeamGroupDialog = lazyModule(() => import("./TeamGroupDialog").then((m) => m.TeamGroupDialog));
 const LazyTeamLinkDialog = lazyModule(() => import("./TeamLinkDialog").then((m) => m.TeamLinkDialog));
@@ -151,6 +153,7 @@ const LazyPageCheckItems = lazyModule(() => import("../pagecheck/ui/PageCheck").
 // Calls this page makes (Labs): the same place under the page, loaded only while its switch is on.
 const LazyPageCalls = lazyModule(() => import("../pagecalls/ui/PageCalls").then((m) => m.PageCallsSurface));
 const LazyPageCallsItem = lazyModule(() => import("../pagecalls/ui/PageCalls").then((m) => m.PageCallsItem));
+const LazyWatchPartBar = lazyModule(() => import("./WatchPartBar").then((m) => m.WatchPartBar));
 const LazyCardPartsBar = lazyModule(() => import("./CardPartsBar").then((m) => m.CardPartsBar));
 const LazyWatchOffer = lazyModule(() => import("./WatchOffer").then((m) => m.WatchOffer));
 const LazySiteCardDialog = lazyModule(() => import("./SiteCardDialog").then((m) => m.SiteCardDialog));
@@ -493,6 +496,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   const [packetOpen, setPacketOpen] = useState(false);
   const [pointedOut, setPointedOut] = useState(false);
   const [practised, setPractised] = useState(false);
+  const [partWatchAsked, setPartWatchAsked] = useState(false);
   const [packetChecksOpen, setPacketChecksOpen] = useState(false);
   const packetRevision = incomingPacketRevision.value;
   // Prompt 33: add a project profile, clear one, or ask where a project link should open.
@@ -558,6 +562,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   const canPractice = settings.value.labsPractice === true && web && !!tab && !tab.private && !tab.agent;
   // Compare pages (Labs): offered from the person's own tabs, once two pages are open.
   const canComparePages = compareOn.value && !!tab && !tab.private && !tab.agent && canCompare();
+  const canWatchPart = web && !!tab && !tab.private && !tab.agent;
   const canPointOut = settings.value.labsDesignPick === true && web && !!tab && !tab.private && !tab.agent;
   // Translate a page (Labs): the page itself, so not while Reader is over it; never a private tab or an agent's.
   const canTranslate = translateOn.value && mayTranslate(tab) && !rd;
@@ -729,6 +734,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     stops.push(startTeamPages());
     stops.push(startTeamGroups());
     stops.push(startTeamPassages());
+    stops.push(startTeamTakes());
     stops.push(startTeamSites());
     stops.push(startTeamWatches());
     stops.push(startSiteSearches());
@@ -1495,6 +1501,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     comparePages: canComparePages,
     detailsRow: detailsOn.value ? detailsRow(tab) : undefined,
     detailsOffer: detailsHere ? { host: detailsHere.host } : undefined,
+    watchPart: canWatchPart,
     liveCard: siteCardsOn.value && !!tab && mayHaveCard(tab),
     pieces: piecesLabOn.value,
     lassoRegion: !!tab && canLassoRegion(tab),
@@ -1659,6 +1666,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         case "menu:compare": await openCompare().catch(toastErr); break;
         case DETAILS_ITEM: case DETAILS_ROW: { const p = popupAt(anchor, 360, innerWidth); openDetails(tab, p.x, p.y); break; }
         case "menu:practice": if (tab && canPractice) void practise(tab.id); break;
+        case "menu:watchPart": if (tab) void pickWatched(tab.id); break;
         case "menu:cardParts": if (tab) void pickCard(tab.id); break;
         case "menu:liveCard": if (tab) void editCard(tab.id); break;
         case "menu:designPick": if (tab && canPointOut) void pointOut(tab.id); break;
@@ -1896,6 +1904,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       {translateOn.value && tab && web && !covered && !stopped && <LazyTranslateBar tab={tab} hush={!!(askAccess[0] || perm || fileAsk || visibleNote || showFind)}
         onOpen={(u) => void openTab(u, { after: tab.id, profile: tab.profile ?? null }).catch(toastErr)} />}
 
+      {/* Watch one part of the page: the part being picked, and what to tell about. Nothing until a pick starts. */}
+      {partWatchAsked && <LazyWatchPartBar front={tab?.id} />}
       {/* Live cards (Labs): the parts being picked on the page, and what the card should show. Nothing until a pick starts. */}
       {(cardShown.value || cardPartsAsked.value) && <LazyCardPartsBar front={tab?.id} />}
 
@@ -2068,6 +2078,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       {teamSiteAsk.value && <LazyTeamSiteDialog />}
       {teamWatchAsk.value && <LazyTeamWatchDialog />}
       {teamPassageAsk.value && <LazyTeamPassageDialog />}
+      {teamTakeAsk.value && <LazyTeamTakeDialog />}
       {teamGroupAsk.value && <LazyTeamGroupDialog />}
       {(packetOpen || packetRevision) && <LazyPacketDialog key={packetRevision?.snapshotId ?? "new-packet"} revisionLink={packetRevision ?? undefined}
         excerptOf={(id) => readerExcerpt(id, 1200)} onClose={() => { setPacketOpen(false); incomingPacketRevision.value = null; }} />}
@@ -2180,6 +2191,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
                 }}>Open in system browser</MenuItem>
                 {!standalone && !tab.private && !tab.agent && <PipItem tabId={tab.id} onDone={() => setMenu(null)} />}
                 {!standalone && !tab.private && !tab.agent && <MenuItem icon="pip" onClick={() => { setMenu(null); void popElement(tab.id); }}>{piecesLabOn.value ? "Use part of this page…" : "Pop out part of page…"}</MenuItem>}
+                {!standalone && canWatchPart && <MenuItem icon="eye" onClick={() => { setMenu(null); void pickWatched(tab.id); }}>Watch a part of this page…</MenuItem>}
                 {detailsOn.value && <MenuItem icon="user" onClick={() => { const { x, y } = menu; setMenu(null); openDetails(tab, x, y); }}>{detailsRow(tab)}</MenuItem>}
                 {siteSearchLabel && <MenuItem icon="search" onClick={() => { setMenu(null); siteSearchPanel.value = { view: "page", tabId: tab.id }; }}>{siteSearchLabel}</MenuItem>}
                 {!standalone && siteCardsOn.value && mayHaveCard(tab) && <MenuItem icon="plus" onClick={() => { setMenu(null); void pickCard(tab.id); }}>Make a live card from parts of this page…</MenuItem>}
@@ -2216,7 +2228,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       )}
       {pageMenu && <PageContextMenu menu={pageMenu} onClose={() => setPageMenu(null)} onAgentStorage={() => runCommand("browser.agentStorage")}
         onTranslate={canTranslate && tab?.id === pageMenu.tabId ? () => void translateTab(pageMenu.tabId) : undefined}
-        onLiveCard={siteCardsOn.value && tab?.id === pageMenu.tabId && mayHaveCard(tab) ? (at) => void pickCard(pageMenu.tabId, at) : undefined} />}
+        onLiveCard={siteCardsOn.value && tab?.id === pageMenu.tabId && mayHaveCard(tab) ? (at) => void pickCard(pageMenu.tabId, at) : undefined}
+        onWatchPart={canWatchPart && tab?.id === pageMenu.tabId ? (at) => void pickWatched(pageMenu.tabId, at) : undefined} />}
       {findTabs.value && <FindInTabs text={findTabs.value.text} onGo={goToHit} onClose={() => { findTabs.value = null; }} />}
       {agentStorageOpen && <AgentStorageView tab={tab} onClose={() => setAgentStorageOpen(false)} />}
       {menu?.kind === "engine" && tab && (
@@ -2294,6 +2307,15 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     const flow = await import("../siteCardEdit").catch(() => null);
     if (flow && offer && await flow.openOfferDraft(tabId, offer)) return;
     if (!flow || !(await flow.openCardDraft(tabId, want))) mini.ui.toastError("This page can't have a live card.");
+  }
+
+  /** Watch one part of the tab's page: from the one the person right-clicked, or pointed at next. Loaded on first use, like the picker. */
+  async function pickWatched(tabId: string, at?: { x: number; y: number }) {
+    setPartWatchAsked(true);
+    const flow = await import("../watchPart").catch(() => null);
+    if (!flow || !(await flow.startWatchPart(tabId, at ? { at } : {}))) { mini.ui.toastError("Mini can’t watch a part of this page."); return; }
+    // The arrow keys pick too, so the page has them at once.
+    focusSurface(info?.wvId);
   }
 
   /** Live cards (Labs): start one by picking parts of the page, from the one the person right-clicked when there is one. Loaded on first use, like the picker. */

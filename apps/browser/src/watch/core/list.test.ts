@@ -47,6 +47,10 @@ describe("the list", () => {
   it("names what is waited for", () => {
     expect([w(), w({ rule: { kind: "says", words: "Open" } }), w({ rule: { kind: "says", words: "Closed", not: true } }), w({ rule: { kind: "meaning" }, ask: "when tickets go on sale" })].map(wants)).toEqual(["Any change", "It says “Open”", "“Closed” is gone", "when tickets go on sale"]);
   });
+  it("says which part of the page is watched", () => {
+    const part = { v: 1, tag: "div", name: "Price", says: "$40", classes: [] } as unknown as NonNullable<ShownWatch["part"]>;
+    expect([wants(w({ part })), wants(w({ part: { ...part, name: "" } }))]).toEqual(["Price: Any change", "$40: Any change"]);
+  });
   it("says days and times a person can place", () => {
     expect([NOW - 10_000, NOW - 5 * MINUTE, NOW - 61 * MINUTE, NOW - 3 * HOUR].map((t) => since(t, NOW))).toEqual(["just now", "5 min ago", "1 hour ago", "3 hours ago"]);
     expect(dayWords(NOW + DAY, NOW)).toBe("tomorrow");

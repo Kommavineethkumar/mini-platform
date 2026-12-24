@@ -24,7 +24,7 @@ Reopen closed tab, Print), then the groups:
 | Save from this page | Save to Notes, add to a collection, take a picture, save what's on it, get a table, save its files, add its dates to Schedule, make a how-to guide |
 | Read and listen | Read aloud, Translate page, Dark page |
 | Share with others | Teammate, team reading list, short link, site note, live walkthrough, packs of pages |
-| More for this page | System browser, pop out a part, your details, this site's search, follow, live cards, where you used it, layout |
+| More for this page | System browser, pop out a part, watch a part, your details, this site's search, follow, live cards, where you used it, layout |
 | Text you selected | Everything that needs selected words |
 | Snooze this tab | When it should come back |
 | All your tabs | Find in all tabs, compare, close unpinned, close duplicates |

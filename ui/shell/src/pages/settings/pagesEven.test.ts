@@ -21,11 +21,12 @@ describe("settings pages", () => {
     for (const f of PAGES) for (const m of read(f).matchAll(/<Setting id="([\w-]+)"[^>]*?\bsub="([^"]+)"/g)) if ((m[2]?.length ?? 0) > 125) longer.push(`${f} ${m[1]}`);
     expect(longer).toEqual(["McpServers.tsx mcp-wag", "SlowMomentRow.tsx slow-moment"].filter((x) => longer.includes(x)));
   });
-  it("Appearance starts with the colours, and no card shows more than six rows", () => {
+  it("Appearance starts with theme, accent, text size and a live example, and no card shows more than six rows", () => {
     const cards = read("Appearance.tsx").split("<SettingGroup").slice(1).map((c) => (c.split("</SettingGroup>")[0] ?? "").split("<MoreOptions")[0] ?? "");
     const rows = cards.map((c) => c.match(/<(?:Setting|LookSetting|MaterialSetting|ThemePackSetting)\b/g)?.length ?? 0);
     expect(Math.max(...rows)).toBeLessThanOrEqual(6);
-    expect(cards[0]).toContain('title="Colours"');
-    expect(cards[0]?.indexOf('id="theme"')).toBeLessThan(cards[0]?.indexOf('id="accent"') ?? 0);
+    const at = ['id="theme"', 'id="accent"', 'id="text-size"', "<LookExample"].map((x) => cards[0]?.indexOf(x) ?? -1);
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
   });
 });

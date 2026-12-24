@@ -19,8 +19,11 @@ export function inOrder<T extends Watch>(watches: readonly T[]): T[] {
   return [...watches].sort((a, b) => when(b) - when(a) || (a.id < b.id ? -1 : 1));
 }
 
-/** What it waits for, as a name for the row. */
-export function wants(w: Pick<Watch, "rule" | "ask">): string {
+/** The part of the page that is watched, by its name or its first words. "" for the whole page. */
+export const partName = (w: Pick<Watch, "part">): string => (w.part ? cut(w.part.name || w.part.says, 60) || "One part" : "");
+/** What it waits for, as a name for the row: "Prices: Any change" when it is one part of the page. */
+export const wants = (w: Pick<Watch, "rule" | "ask" | "part">): string => (w.part ? `${partName(w)}: ${asked(w)}` : asked(w));
+function asked(w: Pick<Watch, "rule" | "ask">): string {
   if (w.rule.kind === "change") return "Any change";
   if (isShopRule(w.rule)) return shopRuleName(w.rule);
   if (w.rule.kind === "says") return w.rule.not ? `“${w.rule.words}” is gone` : `It says “${w.rule.words}”`;

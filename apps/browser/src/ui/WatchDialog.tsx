@@ -8,7 +8,7 @@ import { useOcclusion } from "../tabActions";
 import { ANY_CHANGE, SAYS_START, hintFor, starters, type Hint, type PageNow } from "../watch/core/ask";
 import { everyWords } from "../watch/core/cadence";
 import { problemWords } from "../watch/core/trouble";
-import { checkWords, dayWords, sentence } from "../watch/core/list";
+import { checkWords, dayWords, partName, sentence } from "../watch/core/list";
 import { ruleOf } from "../watch/core/rule";
 import { ASK_MAX, DAY, DEFAULT_DAYS, type Check } from "../watch/core/types";
 import { changeWatch, heardWords, lastChecks, planWatch, quietWords, removeWatch, startWatch, tryWatch, watchAsk, type Tried, type WatchAsk, type WatchChoice } from "../watchPages";
@@ -79,7 +79,8 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
   const [needsYes, setNeedsYes] = useState(false);
   useFocusBack(busy);
 
-  const page = usePageNow(url, given ? tabId : undefined), now = page.state === "read" ? page.page : null;
+  // Of one part of a page the form does not say how it is now: a line elsewhere on the page would answer for it.
+  const page = usePageNow(watch?.part ? "" : url, given ? tabId : undefined), now = page.state === "read" ? page.page : null;
   const rule = ruleOf(ask), hint = hintFor(ask, now, rule), said = useSettled(ask, SAY_MS), shown = hintFor(said, now);
   const reader = hint.kind === "reader", tellOnce = once ?? rule.kind !== "change", rightAway = heard ?? rule.kind !== "change", slow = Number(every) >= 1440;
   // A tab that never got a name is called by its address: the page's own name says more.
@@ -137,7 +138,7 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
         if (!e.repeat) void save();
       }}>
         {given
-          ? <div class="wd-page"><SiteTile url={given} title={title} size={20} /><div><b dir="auto">{name || displayHost(given)}</b>{name && <span class="muted">{displayHost(given)}</span>}</div></div>
+          ? <div class="wd-page"><SiteTile url={given} title={title} size={20} /><div><b dir="auto">{name || displayHost(given)}</b>{name && <span class="muted">{watch?.part ? `${partName(watch)} · ` : ""}{displayHost(given)}</span>}</div></div>
           : <Field label="Address of the page" value={address} onInput={setAddress} placeholder="example.com/tickets" error={typedUrl.trim() && !url ? "That isn’t the address of a web page." : undefined} />}
 
         <div>
