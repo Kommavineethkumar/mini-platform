@@ -7,8 +7,8 @@ import { Button, ErrorNote, Icon, Segmented, Select, useTooltip } from "@mini/ki
 import type { Person } from "@mini/sdk/conversations";
 import type { Message } from "@mini/types";
 import { announce } from "../state/announce";
-import { ANSWERS_MAX, ANSWER_MAX, QUESTION_MAX, answerWords, askedOf, closeChoices, closesWords, isLook, myPicks, namesOf, pressed, questionLine, readyQuestion, resultWords, tallyOf, winnerOf, withMine, withoutPeople, type Question } from "../state/itemQuestionLogic";
-import { ask, askDraft, closeQuestion, findAsked, keepAsk, loadPicks, making, pick, picks, lookOn, reopenQuestion, toLookFor, waitingFor, type AskDraft } from "../state/itemQuestions";
+import { ANSWERS_MAX, ANSWER_MAX, QUESTION_MAX, answerWords, askedOf, closeChoices, closesWords, isLook, myPicks, namesOf, outcomeWords, pressed, questionLine, readyQuestion, resultWords, tallyOf, winnerOf, withMine, withoutPeople, type Question } from "../state/itemQuestionLogic";
+import { ask, askDraft, closeQuestion, endedFor, findAsked, nextEnd, keepAsk, loadPicks, making, pick, picks, lookOn, reopenQuestion, sawEnd, toLookFor, waitingFor, type AskDraft } from "../state/itemQuestions";
 import { draftOf, keepDraft, learnNames, nameFor, type Thread } from "../state/itemThread";
 import { toast } from "../state/store";
 import { placeOf, setDecided, type NameOf } from "./ItemOutcomes";
@@ -31,16 +31,22 @@ function useEnd(until: number | undefined): void {
 export function WaitingQuestion({ t, nameOf, onGo }: { t: Thread; nameOf: NameOf; onGo: (m: Message) => void }) {
   const now = Date.now(), look = toLookFor(t, now), want = look.map((l) => l.id).join(" ");
   useEffect(() => { if (want) void findAsked(t, look); }, [t.ref, want]);
-  const list = waitingFor(t, now), first = list[0], until = first && tallyOf(first.m, first.q, picks.value?.entries.values() ?? [], now).until;
-  useEnd(until);
-  if (!first) return null;
+  useEnd(nextEnd(t, now));
+  const list = waitingFor(t, now), first = list[0];
+  // One's own that closed by itself: what came of it, until one has been there.
+  const mine = endedFor(t, now)[0];
+  if (!first && !mine) return null;
   const more = list.length - 1;
   return (
     <div class="idisc-decs">
-      <button type="button" class="idisc-dec" onClick={() => onGo(first.m)}>
+      {mine && <button type="button" class="idisc-dec" onClick={() => { onGo(mine.m); sawEnd(t, mine.m, mine.q); }}>
+        <Icon name="chat" size={13} />
+        <span><span class="idisc-decl">{`Your question closed: ${questionLine(mine.m, mine.q, nameOf)}`}</span> <span class="idisc-quiet">{outcomeWords(mine.q, mine.t)}</span></span>
+      </button>}
+      {first && <button type="button" class="idisc-dec" onClick={() => onGo(first.m)}>
         <Icon name="chat" size={13} />
         <span><span class="idisc-decl">{`${nameOf(first.m.from)} asks: ${questionLine(first.m, isLook(first.m, first.q) ? { ...first.q, text: withoutPeople(first.q.text) } : first.q, nameOf)}`}</span>{more > 0 && <> <span class="idisc-quiet">{`${more} more ${more === 1 ? "question waits" : "questions wait"} for you.`}</span></>}</span>
-      </button>
+      </button>}
     </div>
   );
 }
@@ -112,7 +118,7 @@ export function QuestionCard({ m, q, t, decided, nameOf, onWrite, children }: { 
       {known && !tally.open && <p class="idisc-quiet">{resultWords(q, tally)}</p>}
       {failed && <ErrorNote error={failed} />}
       {can && mineToClose && <Button size="sm" kind="ghost" busy={busy} disabled={busy} onClick={() => void close()}>Close the question</Button>}
-      {known && mineToClose && !tally.open && !decided && winnerOf(tally) !== null && <Button size="sm" icon="check" onClick={() => void setDecided(t, m, undefined, nameOf)}>Mark as decided</Button>}
+      {known && mineToClose && !tally.open && !decided && winnerOf(tally) !== null && <Button size="sm" icon="check" onClick={() => { void setDecided(t, m, undefined, nameOf); sawEnd(t, m, q); }}>Mark as decided</Button>}
     </div>
   );
 }
