@@ -214,3 +214,49 @@ describe("Diagnostics (full page)", () => {
     expect(f.calls.some((c) => c.op === "disk")).toBe(true);
   });
 });
+
+describe("a look that failed, and updates that are paused", () => {
+  const openWith = async (snaps: (n: number) => ReturnType<typeof snapshot> | Error) => {
+    const f = fakeDeps(snaps);
+    const live = new Live(f.deps);
+    await live.start();
+    if (!host.isConnected) document.body.append(host);
+    await act(() => { render(<App mode="diagnostics" live={live} actions={{} as Actions} appVersion="1" openDiagnostics={() => {}} />, host); });
+    return { live, f };
+  };
+  const press = async (text: string) => { const b = button(text); b.focus(); act(() => { b.click(); }); await new Promise((r) => setTimeout(r, 20)); }; // drawn as in the app, not held back by act
+
+  it("looks again on Try again, before the first numbers and later, and puts the keyboard on More", async () => {
+    let bad = true;
+    const { f } = await openWith((n) => bad ? new Error("Mini did not answer.") : snapshot({ t: 1000 * n }));
+    expect(bannerText(/Mini did not answer\./)).toBeTruthy();
+    await press("Try again");
+    expect(button("Try again")).toBeTruthy(); // still failing: still offered
+    bad = false;
+    await press("Try again");
+    expect(q(".tiles")).toBeTruthy();
+    await vi.waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("More"));
+    bad = true;
+    await act(async () => { await f.fire(2000); });
+    expect(bannerText(/did not answer/)).toBeTruthy();
+    bad = false;
+    await press("Try again");
+    expect(bannerText(/did not answer/)).toBeNull();
+  });
+
+  it("offers no second look where none can help", async () => {
+    await openWith(() => Object.assign(new Error("x"), { code: "unsupported_role" }));
+    expect(bannerText(/cannot report/)).toBeTruthy();
+    expect(button("Try again")).toBeUndefined();
+  });
+
+  it("resumes updates from where it says they are paused", async () => {
+    const { live } = await mount("diagnostics");
+    expect(button("Resume")).toBeUndefined();
+    await act(() => live.setPaused(true));
+    expect(q(".page-h")?.textContent).toContain("(paused). Resume");
+    await press("Resume");
+    expect(live.paused).toBe(false);
+    await vi.waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("More"));
+  });
+});
