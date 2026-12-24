@@ -356,6 +356,11 @@ export interface DeletePreview {
   kept: { title: string; app: string }[];
 }
 
+/** How long Undo stays after a chat is deleted (`Controller.deleteChat`). The question names it (`DeleteConfirm`). */
+export const LEAVING_MS = 20_000;
+/** Whether deleting this chat can be undone for a while: a bot's, a mail thread's and a task's go at once, as work comes to them by itself. */
+export const canUndoDelete = (cv: Pick<ConversationSummary, "bot" | "mailOf" | "workOf">): boolean => !cv.bot && !cv.mailOf && !cv.workOf;
+
 export interface DeleteChoices {
   /** Forget what only this chat taught (default: the setting). */
   forgetMemory?: boolean;
@@ -761,6 +766,8 @@ export interface UiState {
   /** Another page of the view was asked for from outside it: the palette, a highlight's menu, the chat list. */
   goPage?: "highlights";
   /** What was just removed, with the way to put it back (UndoNote.tsx). */
+  /** Chats just deleted, in this view or another, that Undo can still bring back; the newest last. */
+  leaving?: { id: string; title: string; until: number }[];
   undoNote?: { id: number; text: string; /** May answer with what to say after it. */ undo: () => Promise<string | void> };
   /** Failed bot runs kept for a retry, as last loaded (one bot's, or all). */
   deadLetters: DeadLetterEntry[];
