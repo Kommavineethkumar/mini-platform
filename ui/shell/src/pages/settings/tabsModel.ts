@@ -1,4 +1,4 @@
-// Settings › General › Tabs: the pure part. What the card reads from the Browser's saved settings and how a typed number is checked.
+// Settings › General › Tabs: the pure part. What the card reads from the Browser's saved settings and the choices it offers.
 // No I/O and no DOM. The keys and defaults mirror apps/browser/manifest.json (a test holds the two together).
 
 export type TabStrip = "auto" | "always" | "never";
@@ -28,8 +28,23 @@ export const TAB_DEFAULTS: Readonly<TabValues> = {
   maxLiveTabs: 8,
 };
 
-/** The most a person can type in each number field (the Browser clamps as well; these keep the field honest). */
-export const TAB_LIMITS: Readonly<Record<TabNumberKey, number>> = { sleepAfterMinutes: 1440, tidyAfterDays: 365, maxLiveTabs: 200 };
+/** What each count offers, 0 last because it means never (or no limit). The Browser takes any whole number, so one set elsewhere stays in the list. */
+export const COUNT_CHOICES: Readonly<Record<TabNumberKey, readonly number[]>> = {
+  sleepAfterMinutes: [3, 5, 15, 30, 60, 0],
+  tidyAfterDays: [7, 14, 30, 90, 0],
+  maxLiveTabs: [4, 8, 16, 32, 0],
+};
+const COUNT_UNITS: Readonly<Record<TabNumberKey, readonly [string, string]>> = { sleepAfterMinutes: ["minute", "minutes"], tidyAfterDays: ["day", "days"], maxLiveTabs: ["tab", "tabs"] };
+
+export const countLabel = (key: TabNumberKey, n: number): string =>
+  n === 0 ? (key === "maxLiveTabs" ? "No limit" : "Never") : key === "sleepAfterMinutes" && n === 60 ? "1 hour" : `${n} ${COUNT_UNITS[key][n === 1 ? 0 : 1]}`;
+
+/** The list for a count that is `now`: the choices, with a number set elsewhere in its place. */
+export function countOptions(key: TabNumberKey, now: number): { value: string; label: string }[] {
+  const all = COUNT_CHOICES[key];
+  const list = all.includes(now) ? [...all] : [...all, now].sort((a, b) => (a || Infinity) - (b || Infinity));
+  return list.map((n) => ({ value: String(n), label: countLabel(key, n) }));
+}
 
 export const STRIP_CHOICES: readonly { value: TabStrip; label: string }[] = [
   { value: "auto", label: "Automatic" },
@@ -69,17 +84,4 @@ export function tabValues(saved: Record<string, unknown> | undefined): TabValues
     autoTidy: bool("autoTidy"),
     maxLiveTabs: count("maxLiveTabs"),
   };
-}
-
-export type WholeCheck = { ok: true; value: number } | { ok: false; message: string };
-
-/** A typed count: whole, not negative, no more than `max`. An empty field is not a number (`undefined`): the caller leaves the saved value. */
-export function checkWhole(raw: string | number | null | undefined, max: number): WholeCheck | undefined {
-  if (raw === null || raw === undefined) return undefined;
-  const text = typeof raw === "string" ? raw.trim() : String(raw);
-  if (text === "") return undefined;
-  // Digits only: Number() would also take "1e2", "0x10" and "1_0" for whole numbers.
-  const n = /^\d+$/.test(text) ? Number(text) : Number.NaN;
-  if (!Number.isInteger(n) || n < 0 || n > max) return { ok: false, message: `Enter a whole number from 0 to ${max}.` };
-  return { ok: true, value: n };
 }

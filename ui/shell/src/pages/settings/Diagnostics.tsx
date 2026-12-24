@@ -61,16 +61,16 @@ export function Diagnostics(props: PageProps) {
             control={<Button kind="primary" icon="download" onClick={install}>Install System Monitor</Button>} />
         )}
         {offer.kind === "missing" && (
-          <Setting id="system-monitor" title="System Monitor" sub="It is not in the library this Mini can see."
+          <Setting id="system-monitor" title="System Monitor" sub="Mini cannot find it in the Library."
             control={<Button onClick={() => props.navigate("library", { tab: "apps" })}>Open the Library</Button>} />
         )}
       </SettingGroup>}
       <SettingGroup id="services-link" title="Services and background tasks">
-        <Setting id="open-running" title="Background tasks" sub="What runs in the background and what it costs." help="When it last ran and runs next. Pause or turn off any of it there."
+        <Setting id="open-running" title="Background tasks" sub="See what runs in the background, and pause or stop it."
           control={<Button onClick={() => props.navigate("settings", { section: "running" })}>Open Background tasks</Button>} />
       </SettingGroup>
       <WidgetCosts />
-      <SettingGroup id="logs" title="Logs" sub="For when something goes wrong and you want to send support what Mini wrote down.">
+      <SettingGroup id="logs" title="Logs" sub="What Mini wrote down, to send to support when something goes wrong.">
         <LogActions />
         <VerboseLogs />
       </SettingGroup>

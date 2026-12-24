@@ -23,7 +23,7 @@ export function Gestures({ catalog, toast }: { catalog: readonly CatalogEntry[] 
   const save = async (next: GesturePrefs, done: string) => { if (await saveGestures(next)) { setStatus(done); toast(done); } };
   const changed = gesturesChanged(p);
   return (
-    <SettingGroup id="gestures" title="Gestures" sub="They work on Mini's own sidebar, top bar and pane names. Apps and web pages keep their own.">
+    <SettingGroup id="gestures" title="Gestures" sub="For Mini's sidebar, top bar and pane names. Apps and web pages keep their own.">
       <span class="sr-only" role="status" aria-live="polite">{status}</span>
       {SWIPES.map((g) => (
         <Setting key={g.id} id={`gesture-${g.id}`} title={g.title} sub={g.sub}

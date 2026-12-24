@@ -26,6 +26,7 @@ import { gesturePrefs, saveGestures } from "../../state/gestures";
 import { EMPTY_GESTURES } from "../../state/gesturesModel";
 import { activeBindings, mapButtonHeld, mapKeepLit, recordingChord, saveShortcutPrefs, shortcutOs, shortcutPrefs } from "../../state/shortcuts";
 import { EMPTY_PREFS, formatChord } from "../../state/shortcutsModel";
+import { focusSettingSoon } from "./SettingsUi";
 import { Shortcuts } from "./Shortcuts";
 
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
@@ -156,8 +157,13 @@ describe("recording", () => {
 });
 
 describe("the Hyper key", () => {
-  it("is in Labs while the lab is off", () => {
+  it("is in Labs while the lab is off: the page says nothing of it until a search asks", async () => {
     expect(root.querySelector('[data-setting="hyper-caps"]')).toBeNull();
+    expect(root.querySelector('[data-setting="hyper-lab"]')).toBeNull();
+    let stop = () => {};
+    await act(() => { stop = focusSettingSoon("hyper-lab", root, { every: 1 }); });
+    await flush();
+    stop();
     click("Open Labs");
     expect(nav).toHaveBeenCalledWith("settings", { section: "labs", row: "lab-hyper" });
   });

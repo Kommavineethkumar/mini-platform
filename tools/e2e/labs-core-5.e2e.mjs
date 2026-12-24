@@ -339,7 +339,7 @@ try {
   // ------------------------------------------------------------------ lanes
   await check("lanes: a room can be shown as lanes; off puts the room's list back", async () => {
     await settings("Look");
-    await page.locator('[aria-label="Sidebar layout"]').getByText("Rooms", { exact: true }).click();
+    await page.locator('select[aria-label="Sidebar layout"]').selectOption({ label: "Rooms" });
     await page.getByRole("button", { name: "Save as room" }).click();
     await wait(600);
     if (await count(".rm-rename, input.rm-rename")) await page.keyboard.press("Enter");

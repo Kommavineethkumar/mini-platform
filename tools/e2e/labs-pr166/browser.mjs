@@ -108,7 +108,7 @@ const toLabs = async () => {
   await shellPage.locator('.sb-foot button[aria-label="Settings"]').click({ timeout: 5000 });
   await shellPage.getByRole("button", { name: "Labs", exact: true }).first().click();
   await openLabsMore(shellPage);
-  await shellPage.getByRole("switch", { name: LABS.labsXray }).waitFor({ timeout: 8000 });
+  await shellPage.getByRole("switch", { name: LABS.labsXray }).last().waitFor({ timeout: 8000 });
 };
 const labSwitch = (k) => shellPage.getByRole("switch", { name: LABS[k] }).first();
 const waitFor = async (what, fn, ms = 10000) => {

@@ -54,8 +54,8 @@ try {
   await openTabs();
   await snap(page, "settings-tabs-1");
 
-  await check("the card shows six rows and a More options fold holding the rest", async () => {
-    const visible = ["tab-layout", "tab-new-top", "tab-new-group", "tab-sleep", "tab-tidy-days", "tab-tidy-auto"];
+  await check("the card shows five rows and a More options fold holding the rest", async () => {
+    const visible = ["tab-layout", "tab-new-top", "tab-new-group", "tab-sleep", "tab-tidy-days"];
     for (const id of visible) assert(await row(id).isVisible(), `${id} is in view`);
     const fold = page.locator('.set-layout:visible details.set-disc');
     assert.equal(await fold.count(), 1, "one fold");
@@ -65,30 +65,31 @@ try {
   });
 
   await check("Sleep idle tabs and Tab layout save when changed and are kept over a reload", async () => {
-    const sleep = row("tab-sleep").locator("input[type=number]");
-    await sleep.fill("7");
-    await sleep.press("Enter");
+    await row("tab-sleep").locator("select").selectOption({ label: "15 minutes" });
     await row("tab-layout").locator("select").selectOption({ label: "Top bar" });
     await settle(800);
     await page.reload(); await boot(); await openTabs();
-    assert.equal(await row("tab-sleep").locator("input[type=number]").inputValue(), "7");
+    assert.equal(await row("tab-sleep").locator("select").inputValue(), "15");
     assert.equal(await row("tab-layout").locator("select").inputValue(), "always");
   });
 
   await check("the host stores exactly what the card shows, under the Browser's own keys", async () => {
     const s = await storedSettings();
-    assert.equal(s.sleepAfterMinutes, 7);
+    assert.equal(s.sleepAfterMinutes, 15);
     assert.equal(s.tabStrip, "always");
   });
 
-  await check("a number that is not whole is refused with the reason and nothing is saved", async () => {
-    const days = row("tab-tidy-days").locator("input[type=number]");
-    await days.fill("1.5");
-    await days.press("Enter");
-    await settle(300);
-    assert.match((await row("tab-tidy-days").textContent()) ?? "", /whole number/i);
-    assert.equal((await storedSettings()).tidyAfterDays ?? 0, 0);
-    await days.press("Escape");
+  await check("a number of days brings the switch that tidies by itself, and Never takes it away again", async () => {
+    const days = row("tab-tidy-days").locator("select");
+    assert.equal(await row("tab-tidy-auto").count(), 0, "nothing counts as inactive yet");
+    await days.selectOption({ label: "14 days" });
+    await row("tab-tidy-auto").waitFor();
+    await settle(500);
+    assert.equal((await storedSettings()).tidyAfterDays, 14);
+    await days.selectOption({ label: "Never" });
+    await settle(500);
+    assert.equal((await storedSettings()).tidyAfterDays, 0);
+    assert.equal(await row("tab-tidy-auto").count(), 0);
   });
 
   await check("the Browser's Library settings page shows the other rows once and leaves the tab rows to Settings > Tabs", async () => {

@@ -85,11 +85,11 @@ describe("choices are one Tab stop and move with the arrows", () => {
     expect(at()).toBe(cards[1]);
   });
 
-  it("when a new line in the Trust ledger ends", async () => {
+  it("when a permission added by hand ends", async () => {
     vi.spyOn(api, "trust").mockResolvedValue({ lines: [] } as never);
     vi.spyOn(api, "trustLinesSupported").mockResolvedValue(true);
     await mount(h(TrustLedger, { rules: [], orgNameOf: () => undefined, reload: () => {}, toast: () => {} } as never));
-    await press(btn("Add a line"));
+    await press(btn("Add a permission"));
     const ends = all('.tl-add-chips[role="radiogroup"] [role="radio"]');
     expect(must(ends[0]).closest('[role="radiogroup"]')?.getAttribute("aria-labelledby")).toBe("tl-add-end");
     expect(stops(ends).length).toBe(1);

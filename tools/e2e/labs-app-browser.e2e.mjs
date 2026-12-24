@@ -83,7 +83,7 @@ const call = async (method, path, body, token = t.host.shellToken) => {
 let shellPage = await t.browser.newPage({ viewport: { width: 1440, height: 960 } });
 const toLabs = async () => {
   await openLabsTab(shellPage);
-  await shellPage.getByRole("switch", { name: LABS.labsXray }).waitFor({ timeout: 8000 });
+  await shellPage.getByRole("switch", { name: LABS.labsXray }).last().waitFor({ timeout: 8000 });
 };
 const labSwitch = (k) => shellPage.getByRole("switch", { name: LABS[k] }).first();
 const waitFor = async (what, fn, ms = 10000) => {
