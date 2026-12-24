@@ -18,6 +18,7 @@ async function open(script?: string) {
 const editor = () => current!.q("textarea")!;
 const panes = () => current!.qa("[data-pane]");
 const runKey = (shift = false) => key(editor(), "Enter", { ctrlKey: true, shiftKey: shift });
+const typeInto = (el: HTMLElement, value: string) => act(() => { (el as HTMLTextAreaElement).value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
 
 describe("Play", () => {
   it("starts with the first script and runs it with Mod+Enter, saying how long it took", async () => {
@@ -100,6 +101,25 @@ describe("errors", () => {
     runKey();
     await settle();
     expect(current!.q('[role="alert"]')).not.toBeNull();
+  });
+
+  it("brings back an earlier script, and saves the one in the editor as a notebook page", async () => {
+    await open("// Sum\n1 + 1");
+    runKey();
+    await settle();
+    typeInto(editor(), "// Product\n2 * 3");
+    await settle();
+    const more = () => click(must(must(current).q('.mo-toolbar button[aria-label="More"]')));
+    more();
+    click(menuItem("Sum"));
+    await settle();
+    expect((editor() as HTMLTextAreaElement).value).toBe("// Sum\n1 + 1");
+    more();
+    expect(menuItem("Sum")).toBeUndefined();
+    expect(menuItem("Product")).not.toBeUndefined();
+    click(menuItem("Save as a notebook page"));
+    await settle();
+    await vi.waitFor(() => expect(must(current).q("article")?.getAttribute("aria-label")).toBe("Sum"));
   });
 
   it("Print and Clear live in the toolbar's More", async () => {
