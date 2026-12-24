@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.69.0",
+  "version": "1.72.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -5353,6 +5353,10 @@
         "about",
         "item"
       ]
+    },
+    {
+      "id": "agent.changes",
+      "version": "1.0.0"
     }
   ]
 }

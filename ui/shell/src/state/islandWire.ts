@@ -2,7 +2,7 @@
 // registry (state/islandActivities.ts) to host events. Kept apart from the pure modules so those run under plain vitest.
 import { effect, signal, untracked } from "@preact/signals";
 import type { BrokerApp, BrokerFrame } from "./islandLink";
-import { LinkBroker } from "./islandLink";
+import { heartbeat, LinkBroker } from "./islandLink";
 import { api } from "../api/client";
 import { CLOSED_KEY } from "./islandKept";
 import { activityState, catchUp, closedElsewhere, forgetApp, receiveActivity, sweepEnded, sweepNow } from "./islandActivities";
@@ -78,13 +78,16 @@ export function wireIsland() {
   void catchUp(api.liveActivities);
   // What ended goes in its time in any case; heartbeat and housekeeping are once a second, and rest while the window is hidden. Shown
   // again they begin a second later, not at once (state/visibleInterval.ts): the app frames were asleep too, and say they are there first.
+  // Each has its usual time for that (`awake`), since its next word may be a few seconds away.
   sweepEnded();
   let beat: ReturnType<typeof setInterval> | undefined;
+  const sweep = heartbeat(broker);
   const rest = () => {
     clearInterval(beat);
     if (typeof document !== "undefined" && document.hidden) return;
+    broker.awake();
     beat = setInterval(() => {
-      broker.tick();
+      sweep(Date.now());
       const items = activityState.peek().items;
       for (const _ in items) { sweepNow(); break; }
     }, 1000);
