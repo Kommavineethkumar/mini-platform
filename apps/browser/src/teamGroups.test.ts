@@ -183,11 +183,11 @@ describe("a teammate's group", () => {
 
   it("is told once on the new tab page, until the list was looked at", async () => {
     await bens([["pg01", "one"]]);
-    await act(async () => { await open("n", { url: "" }); await wait(); });
+    await act(async () => { await open("n", { url: "mini://newtab" }); await wait(); });
     expect(root.querySelector(".tp-new, .later-new, .start")?.textContent ?? root.textContent).toContain("Ben shared the tab group “Ferries”");
     await act(async () => { need([...root.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.includes("Ben shared the tab group"))).click(); await wait(); });
     expect(root.querySelector(".tg-item")).not.toBeNull();
-    await act(async () => { await open("n2", { url: "" }); await wait(); });
+    await act(async () => { await open("n2", { url: "mini://newtab" }); await wait(); });
     expect(root.textContent).not.toContain("Ben shared the tab group");
   });
 
