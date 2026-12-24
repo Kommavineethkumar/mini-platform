@@ -211,7 +211,8 @@ uninstall_linux() {
   removed=
   for f in "$p/bin/mini" "$p/share/applications/mini.desktop" "$p/share/metainfo/dev.mini.Mini.metainfo.xml" \
     "$p"/share/icons/hicolor/*/apps/mini.png "$p"/share/icons/hicolor/scalable/apps/mini.svg \
-    "$p"/share/icons/hicolor/symbolic/apps/mini-symbolic.svg; do
+    "$p"/share/icons/hicolor/symbolic/apps/mini-symbolic.svg "$p/share/man/man1/mini.1" \
+    "$p/share/bash-completion/completions/mini" "$p/share/zsh/site-functions/_mini" "$p/share/fish/vendor_completions.d/mini.fish"; do
     if [ -e "$f" ]; then
       rm -f "$f" 2>/dev/null || die "could not remove $(short "$f"). Run this again with sudo."
       removed=1
@@ -465,9 +466,9 @@ install_linux() {
       *%*) warn "$p has a % in it: GNOME-based desktops cannot start Mini from the menu or from a mini:// link there. Install under a folder without one (--prefix DIR) if you need that." ;;
     esac
   fi
-  # Icons and metadata: every file the release carries under share/icons and share/metainfo.
+  # Icons, metadata, the manual page and tab completion: every file the release carries under these folders.
   if [ -d "$tree/share" ]; then
-    (cd "$tree/share" && find icons metainfo -type f 2>/dev/null) | while IFS= read -r f; do
+    (cd "$tree/share" && find icons metainfo man bash-completion zsh fish -type f 2>/dev/null) | while IFS= read -r f; do
       mkdir -p "$p/share/$(dirname "$f")"
       cp "$tree/share/$f" "$p/share/$f"
     done

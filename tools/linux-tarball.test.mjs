@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -144,4 +144,16 @@ test("Linux release rejects an unusable binary and AppRun works without ldconfig
   script("ldconfig", "exit 1");
   const result = execFileSync(join(env.APPDIR_COPY, "AppRun"), ["--profile", "work profile"], { env, encoding: "utf8" });
   assert.equal(result.trim(), "work profile");
+  for (const file of ["man/man1/mini.1", "bash-completion/completions/mini", "zsh/site-functions/_mini", "fish/vendor_completions.d/mini.fish"]) {
+    assert.ok(existsSync(join(env.APPDIR_COPY, "usr/share", file)), file);
+  }
+
+  // A computer without WebKitGTK: a sentence and the command, in a window when there is no terminal to read it in.
+  const appRun = join(env.APPDIR_COPY, "AppRun");
+  writeFileSync(appRun, readFileSync(appRun, "utf8").replace('LD_TRACE_LOADED_OBJECTS=1 "$HERE/usr/bin/mini"', "echo '\tlibwebkit2gtk-4.1.so.0 => not found'"));
+  script("zenity", `printf '%s' "$*" > "${join(root, "shown")}"`);
+  const failed = spawnSync(appRun, [], { env, encoding: "utf8" });
+  assert.equal(failed.status, 127);
+  assert.match(failed.stderr, /^Mini needs WebKitGTK 4\.1 and GTK 3[\s\S]*sudo apt install libwebkit2gtk-4\.1-0/);
+  assert.match(readFileSync(join(root, "shown"), "utf8"), /--error --title=Mini [\s\S]*sudo dnf install webkit2gtk4\.1 gtk3/);
 });
