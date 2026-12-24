@@ -1,12 +1,13 @@
-// A pane from another workspace (D103, state/otherWorkspace.ts): one line that says whose pane it is, then the app, drawn by
-// the frame layer like any other. The line is always there, so nobody writes in the team's notes thinking they are their own.
+// A pane from another workspace or project (D103, state/otherWorkspace.ts): one line that says whose pane it is, then the app, drawn
+// by the frame layer like any other. The line is there as long as the window is somewhere else, so nobody writes in the team's notes
+// thinking they are their own.
 // With no app chosen yet it lists that workspace's apps; with no workspace (a shared layout) it asks which one.
 import { useEffect, useState } from "preact/hooks";
 import { AppIcon, Button, Empty, ErrorNote, Icon, ListRow, MenuItem, Popover, Spinner } from "@mini/kit";
 import { api, type ShellApp } from "../api/client";
 import { resolveContext } from "../state/contextSwitch";
 import type { ViewItem } from "../state/layout";
-import { loadOtherApps, otherApps, otherWorkspaces, showInOther, workspaceNameOf } from "../state/otherWorkspace";
+import { isHere, loadOtherApps, otherApps, otherWorkspaces, placeNameOf, showInOther } from "../state/otherWorkspace";
 import { innerItem, parseOther } from "../state/otherWorkspaceModel";
 import { contexts, openView } from "../state/store";
 import { isTeamFrameReader } from "../state/teamFrameRoute";
@@ -39,7 +40,8 @@ export function OtherWorkspacePane({ item }: { item: ViewItem }) {
   if (!contexts.value) return <div class="ow-wait"><Spinner size={16} /></div>;
   if (!other || !context) return <PickWorkspace id={item.id} gone={!!other} />;
 
-  const name = workspaceNameOf(context) ?? "Workspace";
+  const place = placeNameOf(context);
+  const name = place?.name ?? "Workspace";
   const inv = otherApps(context);
   const apps = inv.state === "ready" ? inv.apps.filter(shows).sort(byName) : [];
   const app = apps.find((a) => a.id === other.app);
@@ -48,16 +50,16 @@ export function OtherWorkspacePane({ item }: { item: ViewItem }) {
   const go = () => { if (app) openView({ appId: app.id, viewId: other.view, params: other.params, context }); };
   return (
     <section class="ow" aria-label={app ? `${app.manifest.name} in ${name}` : name}>
-      {app && (
+      {app && !isHere(context) && (
         <div class="ow-bar">
           <WorkspaceMosaic seed={context.workspace} />
-          <span class="ow-name" title={name}>{name}</span>
+          <span class="ow-name" title={place?.full ?? name}>{name}</span>
           <button type="button" class="ow-app" aria-haspopup="menu" aria-expanded={!!menu} aria-label={`${app.manifest.name}. Show another app of ${name}`}
             onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { x: r.left, y: r.bottom + 4 }); }}>
             <span class="ow-app-t">{app.manifest.name}</span><Icon name="down" size={10} />
           </button>
           <span class="grow" />
-          <Button size="sm" kind="ghost" onClick={go} title={`Switch this window to ${name}`}>Go to workspace</Button>
+          <Button size="sm" kind="ghost" onClick={go} title={`Switch this window to ${name}`}>{place?.kind === "project" ? "Go to project" : "Go to workspace"}</Button>
         </div>
       )}
       {menu && (
@@ -74,7 +76,7 @@ export function OtherWorkspacePane({ item }: { item: ViewItem }) {
               <h2>{other.app ? `That app is not in ${name}` : `Open from ${name}`}</h2>
               {apps.map((a) => <ListRow key={a.id} lead={<AppIcon src={api.iconUrl(a.id)} size={18} />} title={a.manifest.name} onClick={() => pick(a)} />)}
             </div>
-          ) : <Empty icon="grid" title={`No apps in ${name} yet`} sub="Go to that workspace to add some." />}
+          ) : <Empty icon="grid" title={`No apps in ${name} yet`} sub={`Go to that ${place?.kind ?? "workspace"} to add some.`} />}
       </div>
     </section>
   );

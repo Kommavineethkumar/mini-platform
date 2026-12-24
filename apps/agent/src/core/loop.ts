@@ -84,7 +84,7 @@ import { promptSkills, skillsBlock } from "./skills";
 import { matchesRunSkillRead, noteSkill, skillFromReadOutput, verifiedResumeSkills } from "./skillUse";
 import { parseGraph, saveGraph } from "./task-graph";
 import { takeFileNotes } from "./rewind-files";
-import { SNAPSHOT_SINKS, SnapshotRecorder, contentOf, deleteRefs, snapshotRefs, titleOf } from "./snapshots";
+import { SNAPSHOT_SINKS, SnapshotRecorder, boundSnapshots, contentOf, fileTextOf, deleteRefs, snapshotRefs, titleOf } from "./snapshots";
 import { THRESHOLDS } from "./run-health";
 import { REPORT_KINDS, REPORT_KIND_WORDS, cleanNote, isReportKind, reportsOf } from "./run-health-reports";
 import { stampRun } from "./run-health-store";
@@ -326,9 +326,9 @@ const SEQUENTIAL_TOOLS = new Set([
   ...[...BOT_MEMORY_TOOLS].filter((name) => !READ_ONLY_VIRTUAL.has(name)),
   WAKE_SET, WAKE_LIST, WAKE_CANCEL, BRING_UPDATE, KEEP_JOB,
 ]);
-/** Checkpoints kept per chat, files per checkpoint, and characters of inline file previews over all of a chat's checkpoints. */
-const MAX_CHECKPOINTS = 10;
-const MAX_SNAPSHOT_FILES = 12;
+/** Checkpoints kept per chat, file copies per checkpoint (`boundSnapshots`), and characters of inline file previews over all of a chat's checkpoints. */
+const MAX_CHECKPOINTS = 20;
+const MAX_SNAPSHOT_FILES = 40;
 /** How many of a chat's last runs are searched for the surface a `show_ui` call changes. */
 const SURFACE_LOOKBACK = 20;
 const MAX_CHECKPOINT_TEXT_TOTAL = 120_000;
@@ -1217,7 +1217,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const image = a.kind === "image" ? imageAttachment(a) : undefined;
     // A hand-off's source and excerpt stay on the item as provenance (shown again when a proposed change goes to Editor).
     const source = a.url ? { url: a.url, ...(a.excerpt ? { excerpt: a.excerpt.slice(0, MAX_PROVENANCE_EXCERPT) } : {}) } : {};
-    return { kind: a.kind, label: a.label, ...(image ? { mediaType: image.mediaType, data: image.data } : {}), ...source, ...(a.from ? { from: a.from } : {}), ...(a.kind === "terminal" && a.ran ? { ran: a.ran } : {}), ...(a.kind === "chat" && a.refId?.startsWith("shared:") ? { refId: a.refId } : {}) };
+    return { kind: a.kind, label: a.label, ...(image ? { mediaType: image.mediaType, data: image.data } : {}), ...source, ...(a.from ? { from: a.from } : {}), ...(a.kind === "terminal" && a.ran ? { ran: a.ran } : {}), ...(a.kind === "chat" && a.refId?.startsWith("shared:") ? { refId: a.refId } : {}), ...(a.reply ? { reply: a.reply } : {}) };
   }) });
   if (!input.resume) {
     addSources(run.sources, attachmentSources(attachments));
@@ -1252,8 +1252,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   /** Copy the run's snapshots so far into its checkpoint (saved with the chat's next save). */
   function syncCheckpoint(): void {
     if (!checkpointId || !conv?.checkpoints) return;
-    const files = recorder.list.slice(-MAX_SNAPSHOT_FILES);
-    conv.checkpoints = boundCheckpoints(conv.checkpoints.map((c) => (c.id === checkpointId ? { ...c, files } : c)));
+    conv.checkpoints = boundCheckpoints(conv.checkpoints.map((c) => {
+      if (c.id !== checkpointId) return c;
+      const { files, lost } = boundSnapshots(recorder.list, MAX_SNAPSHOT_FILES, c.lost);
+      return { ...c, files, ...(lost.length ? { lost } : {}) };
+    }));
   }
 
   // Saves of the run record are serialized by the store; a child's progress saves the record at most every
@@ -2031,7 +2034,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       // The chat can be put back to how it was before this run: its thread, its history, and the files the run wrote.
       syncCheckpoint();
       // Snapshots past the per-checkpoint limit are not kept, so neither are their full copies.
-      void deleteRefs(p.store, recorder.list.slice(0, -MAX_SNAPSHOT_FILES).flatMap(snapshotRefs));
+      const { dropped } = boundSnapshots(recorder.list, MAX_SNAPSHOT_FILES, conv!.checkpoints?.find((c) => c.id === checkpointId)?.lost);
+      void deleteRefs(p.store, dropped.flatMap(snapshotRefs));
     }
     // A reply that reads as success must not hide a change that was denied or failed and never went through.
     if (status === "done") {
@@ -3264,10 +3268,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const target = writePath(actionId, callInput);
     if (target) {
       const b: Before = { kind: "path", path: target, title: pathName(target) || target, existed: true };
-      if (!canRead("editor.read.v1")) return b;
+      // The Editor gives any file's exact text; without it, Files gives most kinds.
+      const read = canRead("editor.read.v1") ? "editor.read.v1" : actionId.startsWith("files.") && canRead("files.read.v1") ? "files.read.v1" : undefined;
+      if (!read) return b;
       try {
-        const r = await p.invoke("editor.read.v1", { path: target }, runId, guard.mode, runContext);
-        if (r.status === "ok") b.text = contentOf(r.output);
+        const r = await p.invoke(read, { path: target }, runId, guard.mode, runContext);
+        if (r.status === "ok") b.text = fileTextOf(r.output);
       } catch (e) {
         if (errorCode(e) === "not_found") {
           b.existed = false;
@@ -3891,7 +3897,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         // Lossless snapshots for the checkpoint: full texts out of band, hashes and a short preview inline. A sandbox
         // keeps no checkpoint, so it keeps no snapshots either.
         if (!ephemeral) {
-          if (before && afterText !== undefined) {
+          // A file Files wrote and Mini could not read first keeps Files' own way back (the checkpoint it made) instead.
+          if (before && afterText !== undefined && (before.kind === "note" || before.text !== undefined || !action.id.startsWith("files."))) {
             await recorder.record({ action: action.id, app: action.appId, id: before.id, path: before.kind === "path" ? before.path : undefined, title: before.title, existed: before.existed !== false, before: before.text, after: afterText, at: now() });
           } else if (action.id === "notes.create.v1" && made?.id) {
             // A note the run made: restoring the checkpoint deletes it again.
@@ -5493,7 +5500,7 @@ function writtenText(actionId: string, input: unknown, before: string | undefine
   if (!isPlain(input)) return undefined;
   const pick = (...keys: string[]) => keys.map((k) => input[k]).find((v): v is string => typeof v === "string");
   if (writePath(actionId, input)) {
-    const content = pick("content", "text");
+    const content = pick("content", "text") ?? (actionId === "files.create.v1" ? "" : undefined);
     if (content === undefined) return undefined;
     return input.append === true || input.mode === "append" ? `${before ?? ""}${content}` : content;
   }
@@ -5503,7 +5510,10 @@ function writtenText(actionId: string, input: unknown, before: string | undefine
 
 /** The newest checkpoints, with the file text of older ones dropped once all of them together pass the budget. */
 function boundCheckpoints(list: RunCheckpoint[]): RunCheckpoint[] {
-  const kept = list.slice(-MAX_CHECKPOINTS);
+  // One with no file in it has nothing to put back: those give way first, so that a long talk does not cost the copies of
+  // an earlier change. The newest is the run going on now.
+  const spare = new Set(list.slice(0, -1).filter((c) => !c.files.length && !c.lost?.length).slice(0, Math.max(0, list.length - MAX_CHECKPOINTS)));
+  const kept = list.filter((c) => !spare.has(c)).slice(-MAX_CHECKPOINTS);
   let budget = MAX_CHECKPOINT_TEXT_TOTAL;
   for (let i = kept.length - 1; i >= 0; i--) {
     kept[i] = {

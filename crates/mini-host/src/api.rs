@@ -144,6 +144,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/actions/ui-result", post(ui_result))
         .route("/grants", get(list_grants))
         .route("/grants/{id}", delete(delete_grant))
+        .route("/apps/{id}/grants", post(allow_grant))
         .route("/rules", get(list_rules).post(create_rule))
         .route("/rules/{id}", patch(update_rule).delete(delete_rule))
         .route("/trust", get(list_trust))
@@ -987,6 +988,9 @@ fn app_detail_json(s: &S, id: String) -> Result<Value, ApiError> {
     let (keys, bytes) = s.store.kv_usage(&format!("app:{id}:"))?;
     let mut v = apps::app_json(&app);
     v["grants"] = to_value(&s.store.grant_list(Some(&id))?);
+    if let Some(names) = app.manifest.declares("actions.invoke").and_then(apps::action_names) {
+        v["actionNames"] = names;
+    }
     v["settings"] = apps::app_settings(s, &app)?;
     v["storage"] = json!({ "keys": keys, "bytes": bytes });
     v["installs"] = Value::Array(installs);
@@ -2160,6 +2164,27 @@ async fn list_grants(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Js
     let app = q.get("app").cloned();
     // Every grant (or one app's) from SQLite, serialised: off the worker.
     ok(off_worker(move || Ok(to_value(&s.store.grant_list(app.as_deref())?))).await?)
+}
+
+/// The capability's name and nothing else: a body that brings limits, a scope or a decision is refused, not ignored.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AllowBody {
+    capability: String,
+}
+
+/// The person allows an access they had declined or revoked (`apps::allow_capability`). S only: never the CLI, an app, an
+/// agent run or an external agent, whatever they were granted.
+async fn allow_grant(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<AllowBody>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || {
+        let (g, changed) = apps::allow_capability(&s, &id, &b.capability)?;
+        if changed {
+            s.log(&Actor::User, Some(&g.app_id), "grant.allowed", None, format!("Allowed {} for {}", g.capability, g.app_id), "ok", json!({ "grant": g.id, "capability": g.capability }), None, None);
+        }
+        Ok(json!({ "grant": g }))
+    })
+    .await?)
 }
 
 async fn delete_grant(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {

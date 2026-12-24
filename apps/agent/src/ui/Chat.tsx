@@ -1,6 +1,7 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
 import { tidyPath } from "@mini/kit/src/nativePath";
 import { AgentBarDryRun } from "./BarDryRun";
+import { UseAnswer } from "./answerBack";
 import { CheckAgain, SeeChanges, latestChange } from "./afterChanges";
 import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useAutoChunk, useListMotion, useScrollEdges, textPx, Waiting } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
@@ -52,7 +53,8 @@ import { SentAt } from "./SentAt";
 import { TURN_RAIL_MAX, TURN_RAIL_PANE_MIN, TurnRail, longEnoughForRail } from "./TurnRail";
 import { pinChat, useThreadPlace } from "./chatPlace";
 import { CheckpointPicker } from "./Checkpoints";
-import { ReplayButton, ReplayUndoToast } from "./Replay";
+import { GoBack } from "./GoBack";
+import { GoBackNote } from "./Replay";
 import { ReplayBranchPeek } from "./ReplayBranchPeek";
 import { replayLocked } from "./replayModel";
 import { ReplayScrubber, replayLaterProps } from "./ReplayScrubber";
@@ -133,7 +135,7 @@ function SentChip({ c, a }: { c: Controller; a: NonNullable<Extract<ConvItem, { 
 }
 
 /** One of your messages: its images as thumbnails, its other attachments as chips, and Edit & resend while the chat is idle. */
-const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: running, replay, menu, forkBlocked }: { c: Controller; it: Extract<ConvItem, { kind: "user" }>; canEdit: boolean; versions?: TurnBranches; busy?: boolean; /** Replay (labs): whether "Rewind to here" is locked; absent while the lab is off. */ replay?: boolean; /** The ⋯ menu (Copy, Fork from here) is offered. */ menu?: boolean; /** Why Fork from here waits, when it does. */ forkBlocked?: string }) {
+const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: running, menu, forkBlocked }: { c: Controller; it: Extract<ConvItem, { kind: "user" }>; canEdit: boolean; versions?: TurnBranches; busy?: boolean; /** The ⋯ menu (Copy, Fork from here) is offered. */ menu?: boolean; /** Why Fork from here waits, when it does. */ forkBlocked?: string }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(it.text);
   const [busy, setBusy] = useState(false);
@@ -200,7 +202,7 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
             else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (!e.repeat) void save(); }
           }} />
         <div class="msg-edit-acts">
-          <span id={noteId} class="muted">{restored && "Your unsent edit is back. "}Sends it again from here: the replies after it are replaced.</span>
+          <span id={noteId} class="muted">{restored && "Your unsent edit is back. "}Sends it again from here and replaces the replies after it. Files they changed stay; Go back undoes those too.</span>
           {restored && <LinkButton disabled={busy} onClick={() => { write(it.text); setRestored(false); ta.current?.focus(); }}>Undo my edit</LinkButton>}
           <span style={{ flex: 1 }} />
           <Button size="sm" kind="ghost" disabled={busy} onClick={() => setEditing(false)}>Cancel</Button>
@@ -212,9 +214,8 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
   return (
     <div ref={shown} class="msg-user-row">
       {versions && <TurnVersions c={c} v={versions} busy={!!running} />}
-      {(canEdit || replay !== undefined || menu) && (
+      {(canEdit || menu) && (
         <span class="msg-user-acts">
-          {replay !== undefined && <ReplayButton c={c} itemId={it.id} locked={replay} />}
           {canEdit && typeof c.branchChatFromItem === "function" && (
             <span class="ag-turn-actions" role="group" aria-label="Branch from this message">
               <IconButton icon="branch" size={14} label="Branch from this message: try it another way and keep this thread" onClick={() => void c.branchChatFromItem(it.id, { edit: true })} />
@@ -241,7 +242,6 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
   prev.it === next.it &&
   prev.canEdit === next.canEdit &&
   prev.busy === next.busy &&
-  prev.replay === next.replay &&
   prev.menu === next.menu &&
   prev.forkBlocked === next.forkBlocked &&
   prev.versions?.index === next.versions?.index &&
@@ -1232,9 +1232,9 @@ export function Chat({ c }: { c: Controller }) {
   const v2 = typeof c.toggleInspector === "function";
   // What the newest run that changed files left to look at, once nothing runs (afterChanges.tsx).
   const change = conv && !s.sessions[conv.id]?.running ? latestChange(conv) : undefined;
-  // Replay (labs, `labsReplay`): "Rewind to here" on your messages and the Undo toast; absent while the lab is off.
+  // Replay (labs, `labsReplay`): the scrubber, the world view and the lab's own notes; absent while the lab is off.
   const replay = conv && typeof c.replayEnabled === "function" && c.replayEnabled() ? replayLocked(s) : undefined;
-  // AGT-22 checkpoints (on): the picker's control and panel, and the Undo rewind toast whatever the Replay lab says.
+  // Go back (on): the list, the window that asks, and the note with Undo, whatever the Replay lab says.
   const checkpoints = typeof c.toggleCheckpoints === "function";
   // Replay's scrubber: open on this chat (and never while a run goes), with the item the preview dims the thread from.
   const scrubbing = replay === false && page === "chat" && conv && scrub?.convId === conv.id ? scrub : null;
@@ -1279,11 +1279,11 @@ export function Chat({ c }: { c: Controller }) {
     { icon: "note", label: "Memory", on: s.memory.open, onPick: () => void c.openMemory() },
     ...(c.hooks ? [{ icon: "shield", label: "Automatic checks", on: !!s.hooksOpen, onPick: () => c.hooks.open() }] : []),
     ...(page === "chat" && conv ? [{ icon: "beside", label: "Side question", on: asideOpen, onPick: () => { setLookOpen(false); setAsideOpen((v) => !v); } }] : []),
+    ...(page === "chat" && conv?.items.length && checkpoints ? [{ icon: "history", label: "Go back", on: !!s.checkpointsOpen, onPick: () => c.toggleCheckpoints() }] : []),
     ...(replay !== undefined && page === "chat" && conv ? [{ icon: "history", label: "Replay", on: !!scrubbing, disabled: replay, onPick: () => setScrub(scrubbing ? null : { convId: conv.id }) }] : []),
     ...(inProject ? [] : [{ ...playbooks, extra: true }]),
     { icon: "mail", label: "Bot mail", on: page === "mail", extra: true, onPick: () => togglePage("mail") },
     { icon: "kanban", label: "Bot work", on: page === "work", extra: true, onPick: () => togglePage("work") },
-    ...(page === "chat" && conv && checkpoints ? [{ icon: "flag", label: "Checkpoints", on: !!s.checkpointsOpen, extra: true, onPick: () => c.toggleCheckpoints() }] : []),
     ...(currentRun ? [{ icon: "eye", label: "Open run inspector", extra: true, onPick: () => openRun(c, currentRun.id) }] : []),
     ...(typeof c.toggleFollowRemote === "function" ? [{ icon: "sync", label: "Chats from other devices", on: s.followRemote !== false, extra: true, onPick: () => c.toggleFollowRemote() }] : []),
     { icon: "gear", label: "Appearance", on: lookOpen, extra: true, onPick: () => { setAsideOpen(false); setLookOpen((v) => !v); } },
@@ -1396,7 +1396,7 @@ export function Chat({ c }: { c: Controller }) {
                 </div>
                 )) :
                 it.kind === "user" ? (
-                  <div key={it.id} data-item={it.id} {...later(i)}><h2 class="visually-hidden">You said</h2><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} {...(replay !== undefined ? { replay } : {})} menu={v2} {...(v2 && forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})} /></div>
+                  <div key={it.id} data-item={it.id} {...later(i)}><h2 class="visually-hidden">You said</h2><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} menu={v2} {...(v2 && forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})} /></div>
                 ) : it.kind === "note" ? (
                   <div class="note-line" key={it.id} data-item={it.id} {...(laterIdx >= 0 && i >= laterIdx ? { style: { opacity: 0.38 } } : {})}><span>{it.text}</span></div>
                 ) : s.runs[it.runId] ? (
@@ -1414,6 +1414,7 @@ export function Chat({ c }: { c: Controller }) {
                       {...(i === conv.items.length - 1 && typeof c.canRegenerate === "function" && c.canRegenerate(it.runId) ? { onRegenerate: () => void c.regenerateAnswer(it.runId).catch(fail) } : {})} /> } : {})} />
                     {v2 && rewindable(conv, it.runId) && <Rewind c={c} cp={rewindable(conv, it.runId)!} locked={!!s.sessions[conv.id]?.running}
                       {...(change?.runId === it.runId ? { see: <SeeChanges c={c} s={s} conv={conv} change={change} receipt />, after: <CheckAgain c={c} conv={conv} change={change} /> } : {})} />}
+                    <UseAnswer c={c} s={s} runIds={[it.runId]} />
                   </div>
                 ) : s.session.running && it.runId === s.session.runId ? (
                   <Skeleton key={it.id} width="50%" />
@@ -1446,6 +1447,7 @@ export function Chat({ c }: { c: Controller }) {
         {page === "chat" && team.door?.kept && !team.guiding && guideCovers(conv, { project: team.door.scope.projectId }) && <LazyGuideLine key={`guide-${team.door.scope.key}`} c={c} scope={team.door.scope} kept={team.door.kept} onSee={team.door.guide} />}
         {page === "chat" && conv && team.door && shares.here.length > 0 && <LazyTipLine key={`tip-${conv.id}`} c={c} scope={team.door.scope} chatId={conv.id} shares={shares.here} onSee={team.see} />}
         {page === "chat" && conv && <AgentsStrip c={c} s={s} run={carryingRun} />}
+        {(replay !== undefined || checkpoints) && page === "chat" && <div class="ag-above-box"><GoBackNote c={c} s={s} lab={replay !== undefined} /></div>}
         <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s, heroPage), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />
         </>}
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}
@@ -1454,7 +1456,7 @@ export function Chat({ c }: { c: Controller }) {
         {s.hooksOpen && <LazyHooksSheet c={c} s={s} />}
         {s.modelCheck && <LazyModelCheck c={c} s={s} />}
         {s.diagnose && <LazyDiagnose c={c} s={s} composer />}
-        {(replay !== undefined || checkpoints) && page === "chat" && <ReplayUndoToast c={c} s={s} lab={replay !== undefined} />}
+        {checkpoints && page === "chat" && s.goBack && <GoBack c={c} s={s} locked={replayLocked(s)} />}
         {/* The bar knows the pane: a dry run of the command the bar has selected, drawn from what the view holds. */}
         <AgentBarDryRun c={c} />
       </main>

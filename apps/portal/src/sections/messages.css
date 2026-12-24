@@ -56,6 +56,19 @@ button.msg-group-head:focus-visible { outline: 2px solid var(--focus-ring); outl
 .msg-thread-title .muted { font-size: var(--fs-meta); }
 /* Keep the exact confirmed place readable when two conversations have the same title. */
 .msg-thread-title > .muted.ell[title] { white-space: normal; overflow-wrap: anywhere; }
+/* What the conversation keeps at its top (PinnedMessages.tsx): one line, and the rest under a press. */
+.msg-pins { border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--ink2); }
+.msg-pins-line, .msg-pins li { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-05) var(--sp-25) var(--sp-05) var(--sp-15); }
+.msg-pins-head { flex: 1; min-width: 0; padding-inline-start: var(--sp-2); font-size: var(--fs-meta); color: var(--muted); }
+.msg-pins ul { list-style: none; margin: 0; padding: 0 0 var(--sp-1); min-height: 0; overflow-y: auto; }
+.msg-pins[data-open] { display: flex; flex-direction: column; min-height: 0; max-height: 45%; }
+.msg-pin { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.msg-pin > .ell, .msg-pin-words { flex: 1; min-width: 0; }
+.msg-pin > .mi, .msg-pin > svg { flex: none; color: var(--muted); }
+.msg-pin b { color: var(--ink); font-weight: var(--fw-semibold); }
+.msg-pin-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.msg-pin:hover { background: var(--hover); }
+.msg-pin:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .msg-log { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-2) 0 var(--sp-3); }
 .msg-log:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .msg-more { display: flex; flex-direction: column; align-items: center; padding: var(--sp-15) 0 var(--sp-05); }

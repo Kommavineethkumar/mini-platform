@@ -134,7 +134,7 @@ const settle = async (ms = 20) => { await act(async () => { await new Promise((r
 /** Settles until `ready` holds (a fixed wait flakes when the full suite loads the machine). */
 const settleUntil = async (ready: () => boolean, tries = 100) => { for (let i = 0; i < tries && !ready(); i++) await settle(); };
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
-const btn = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+const undoNow = () => [...document.querySelectorAll<HTMLButtonElement>(".mini-toasts button")].find((b) => b.textContent?.trim() === "Undo");
 const toastText = () => document.querySelector(".mini-toasts")?.textContent ?? "";
 const ids = (c: Controller) => must(c.state.conv, "conv").items.map((i) => i.id);
 const slider = () => root.querySelector<HTMLElement>('.ag-replay-scrub [role="slider"]');
@@ -187,15 +187,15 @@ describe("Replay: the scrubber's rewind through the apps", () => {
     await toTurnOne(s.c);
     await settleUntil(() => !!stepBox());
     await click(rewindBtn());
-    await settleUntil(() => s.notes.get("n_plan") === "trash" && toastText().includes("Took back 1 step"));
+    await settleUntil(() => s.notes.get("n_plan") === "trash" && toastText().includes("Undid 1 change"));
     expect(s.files.get("src/a.ts")).toBe("v1");
     expect(ids(s.c)).toEqual(["m1", "i1"]);
     expect(s.writes.map(([a]) => a)).toEqual(["editor.write.v1", "notes.delete.v1"]);
     expect(root.querySelector(".ag-replay-scrub")).toBeNull();
     expect(must(s.c.state.conv, "conv").replayUndo?.apps?.map((d) => d.id)).toEqual(["r2:n1"]);
     s.writes.length = 0;
-    await click(btn("Undo rewind"));
-    await settleUntil(() => toastText().includes("Rewind undone"));
+    await click(undoNow());
+    await settleUntil(() => toastText().includes("The chat is back"));
     expect(s.notes.get("n_plan")).toBe("live");
     expect(s.files.get("src/a.ts")).toBe("v3");
     expect(ids(s.c)).toEqual(["m1", "i1", "m2", "i2"]);
@@ -210,7 +210,7 @@ describe("Replay: the scrubber's rewind through the apps", () => {
     expect(stepBox()?.checked).toBe(false);
     expect(status()).toBe("Rewind to here keeps turn 1 and sets aside 1 later turn; 1 file goes back.");
     await click(rewindBtn());
-    await settleUntil(() => !!btn("Undo rewind"));
+    await settleUntil(() => !!undoNow());
     expect(s.notes.get("n_plan")).toBe("live");
     expect(s.writes.map(([a]) => a)).toEqual(["editor.write.v1"]);
     expect(must(s.c.state.conv, "conv").replayUndo?.apps).toBeUndefined();
@@ -241,7 +241,7 @@ describe("Replay: the scrubber's rewind through the apps", () => {
       expect(side()?.textContent).toContain("“Make “Plan”” in turn 2 stays:");
       expect(side()?.textContent).not.toContain("Can't be taken back");
       await click(rewindBtn());
-      await settleUntil(() => !!btn("Undo rewind"));
+      await settleUntil(() => !!undoNow());
       expect(s.writes.map(([a]) => a)).toEqual(["editor.write.v1"]);
       expect(s.notes.get("n_plan")).toBe("live");
     } finally {
@@ -249,9 +249,10 @@ describe("Replay: the scrubber's rewind through the apps", () => {
     }
   });
 
-  it("off: the check reads nothing", async () => {
+  it("with the lab off the check is the Go back window's, and still only reads", async () => {
     const s = await setup({});
-    expect(await s.c.checkRewindApps("m2")).toEqual({ ready: [], refused: [] });
+    expect((await s.c.checkRewindApps("m2")).ready.map((a) => a.id)).toEqual(["r2:n1"]);
+    expect(s.writes).toEqual([]);
   });
 
   it("Scrub the steps moves the turn scrubber with it across turns, and only reads", async () => {

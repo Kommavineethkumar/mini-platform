@@ -123,9 +123,13 @@ export async function markInboxRead(key: string, upTo = Number.POSITIVE_INFINITY
  * Open what a row is about through `openView` (Team Board's task sheet, Canvas's chat, or Portal's Messages), and mark
  * the row's work read. A row in another workspace switches there first (`openView` returns no id for that).
  */
-export function openInboxItem(key: string, { conversation = false } = {}): void {
+export function openInboxItem(key: string, how: { conversation?: boolean } = {}): void {
   const it = inboxItems.peek().find((i) => i.key === key);
-  if (!it) return;
+  if (it) openItem(it, how);
+}
+/** The same for something that is no notification, such as a question the reader asked. */
+export function openItem(it: InboxItem, { conversation = false }: { conversation?: boolean } = {}): void {
+  const { key } = it;
   // Letting someone share an app is one yes or no, asked where the person is.
   if (it.note.kind === "app_review") { inboxOpen.value = false; appReview.value = { account: it.account, org: it.org, note: it.note }; void markInboxRead(key); return; }
   // Already added since: open it.
