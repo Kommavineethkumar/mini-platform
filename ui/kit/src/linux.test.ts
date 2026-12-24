@@ -9,13 +9,13 @@ import { applyPlatform } from "./platform";
 const here = dirname(fileURLToPath(import.meta.url));
 const css = readFileSync(join(here, "linux.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const tokens = readFileSync(join(here, "tokens.css"), "utf8");
-const valueOf = (name: string) => css.match(new RegExp(`${name}: ([^;]+);`))?.[1] ?? "";
+const tokenOf = (name: string) => css.match(new RegExp(`${name}: ([^;]+);`))?.[1] ?? "";
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("linux.css stays on Linux", () => {
   it("scopes every rule to the Linux platform mark", () => {
-    const selectors = [...css.matchAll(/(^|[{};])\s*([^{};@]+)\{/g)].map((m) => m[2]!.trim()).filter(Boolean);
+    const selectors = [...css.matchAll(/(^|[{};])\s*([^{};@]+)\{/g)].map((m) => (m[2] ?? "").trim()).filter(Boolean);
     expect(selectors.length).toBeGreaterThan(10);
     for (const s of selectors) for (const one of s.split(/,(?![^()]*\))/)) expect(one).toContain('[data-platform="linux"]');
   });
@@ -28,14 +28,14 @@ describe("linux.css stays on Linux", () => {
 
 describe("the desktop's own font", () => {
   it("asks WebKitGTK for the desktop's font by the one name it knows, then other engines", () => {
-    expect(valueOf("--sans")).toMatch(/^"Mini Emoji", -webkit-system-font, system-ui, var\(--cjk\), sans-serif$/);
-    expect(valueOf("--sans")).toBe(LINUX_STACK);
+    expect(tokenOf("--sans")).toMatch(/^"Mini Emoji", -webkit-system-font, system-ui, var\(--cjk\), sans-serif$/);
+    expect(tokenOf("--sans")).toBe(LINUX_STACK);
   });
 
   it("keeps the desktop's font behind a font chosen in Settings", () => {
     expect(fontStackOf("default", "linux")).toBeNull();
     for (const f of FONT_FAMILIES) {
-      const stack = fontStackOf(f, "linux")!;
+      const stack = fontStackOf(f, "linux") ?? "";
       expect(stack).toContain(`"${f}", "Mini Emoji", -webkit-system-font`);
       expect(stack).toMatch(/var\(--cjk\), sans-serif$/);
     }
@@ -59,9 +59,9 @@ describe("the desktop's own font", () => {
   });
 
   it("limits the colour emoji face to the emoji blocks, so text symbols stay text", () => {
-    const range = css.match(/unicode-range: ([^;]+);/)![1]!;
+    const range = css.match(/unicode-range: ([^;]+);/)?.[1] ?? "";
     const spans = range.split(",").map((r) => r.trim().slice(2).split("-").map((n) => Number.parseInt(n, 16)) as [number, number]);
-    const has = (ch: string) => spans.some(([a, b]) => ch.codePointAt(0)! >= a && ch.codePointAt(0)! <= b);
+    const has = (ch: string) => spans.some(([a, b]) => (ch.codePointAt(0) ?? 0) >= a && (ch.codePointAt(0) ?? 0) <= b);
     for (const ch of ["😀", "🎉", "🚀", "🤖", "🫠"]) expect(has(ch), ch).toBe(true);
     for (const ch of ["⚠", "▶", "↩", "✔", "✓", "●", "→", "↵", "⌫", "1", "漢"]) expect(has(ch), ch).toBe(false);
   });
@@ -76,7 +76,7 @@ describe("the desktop's own font", () => {
   });
 
   it("puts the desktop's monospaced face ahead of the Chinese ones, whose box-drawing characters are twice as wide", () => {
-    expect(valueOf("--mono")).toBe('"Google Sans Code", monospace, var(--cjk-mono), var(--cjk)');
+    expect(tokenOf("--mono")).toBe('"Google Sans Code", monospace, var(--cjk-mono), var(--cjk)');
   });
 });
 
@@ -84,8 +84,8 @@ describe("hairlines below a 2x screen", () => {
   const block = css.slice(css.indexOf("@media (max-resolution: 1.99dppx)"));
   it("gives every half-pixel ring token in light and dark a whole pixel", () => {
     const light = tokens.slice(tokens.indexOf(":root, .mini {"), tokens.indexOf("@media (max-resolution: 1.99dppx)"));
-    const earlier = tokens.slice(tokens.indexOf("@media (max-resolution: 1.99dppx)")).split("\n")[0]!;
-    const half = [...light.matchAll(/(--[\w-]+):\s*[^;]*0 0 0 \.5px/g)].map((m) => m[1]!);
+    const earlier = tokens.slice(tokens.indexOf("@media (max-resolution: 1.99dppx)")).split("\n")[0] ?? "";
+    const half = [...light.matchAll(/(--[\w-]+):\s*[^;]*0 0 0 \.5px/g)].map((m) => m[1] ?? "");
     expect(half.length).toBeGreaterThan(6);
     for (const name of half) expect(earlier.includes(`${name}:`) || block.includes(`${name}:`), name).toBe(true);
     expect(block.slice(0, block.indexOf("/* "))).not.toMatch(/0 0 0 \.5px/);

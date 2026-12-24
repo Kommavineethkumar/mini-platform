@@ -7,7 +7,7 @@
 @media (max-resolution: 1.99dppx) and (not (prefers-contrast: more)) {
   :where(:root[data-platform="linux"]:not([data-contrast="more"])) .sidebar { --sb-selshadow: inset 0 0 0 1px color-mix(in srgb, var(--sel-strong-line) 64%, transparent); }
   .dark:where(:root[data-platform="linux"]:not([data-contrast="more"])) .sidebar { --sb-selshadow: inset 0 0 0 1px color-mix(in srgb, var(--sel-strong-line) 64%, transparent), inset 0 1px 0 var(--highlight); }
-  :root[data-platform="linux"]:not(.dark) .sb-th { box-shadow: 0 0 0 1px var(--hair2), 0 2px 5px color-mix(in srgb, var(--ink) 10%, transparent); }
+  :root[data-platform="linux"]:not(.dark) .sb-th { box-shadow: 0 0 0 1px var(--hair2), 0 2px 5px color-mix(in srgb, var(--ink) 10%, transparent); } /* style-ok: the shared rule's own shadow, set for 1x */
   :root[data-platform="linux"] .rm-cell { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sb-sep) 70%, transparent); }
   :root[data-platform="linux"] .ls-thumb { box-shadow: 0 0 0 1px var(--hair); }
   :root[data-platform="linux"] .wg-stage { box-shadow: inset 0 0 0 1px var(--hair); }

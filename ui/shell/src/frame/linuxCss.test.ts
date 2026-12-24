@@ -7,7 +7,7 @@ const css = read("./linux.css");
 
 describe("the shell's Linux rules", () => {
   it("scopes every rule to the Linux platform mark", () => {
-    const selectors = [...css.matchAll(/(^|[{};])\s*([^{};@]+)\{/g)].map((m) => m[2]!.trim()).filter(Boolean);
+    const selectors = [...css.matchAll(/(^|[{};])\s*([^{};@]+)\{/g)].map((m) => (m[2] ?? "").trim()).filter(Boolean);
     expect(selectors.length).toBeGreaterThan(5);
     for (const s of selectors) for (const one of s.split(/,(?![^()]*\))/)) expect(one).toContain('[data-platform="linux"]');
   });

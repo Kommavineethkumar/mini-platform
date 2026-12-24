@@ -47,7 +47,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .stage.panning, .stage.panning :is(*, a) { cursor: grabbing; }
 .page { position: absolute; background: var(--page-bg); box-shadow: 0 0 0 .5px var(--rule), 0 6px 20px -10px rgba(0,0,0,.3); }
 /* WebKitGTK drops two sides of a half-pixel ring at 1x (ui/kit linux.css): a whole pixel, lighter. */
-@media (max-resolution: 1.99dppx) { :root[data-platform="linux"] .page { box-shadow: 0 0 0 1px color-mix(in srgb, var(--rule) 66%, transparent), 0 6px 20px -10px rgba(0,0,0,.3); } }
+@media (max-resolution: 1.99dppx) { :root[data-platform="linux"] .page { box-shadow: 0 0 0 1px color-mix(in srgb, var(--rule) 66%, transparent), 0 6px 20px -10px rgba(0,0,0,.3); } } /* style-ok: the shared rule's own shadow, set for 1x */
 .page-error { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-25); padding: var(--sp-3); text-align: center; color: var(--ink-soft); font-size: var(--fs-body); }
 .page-error p { margin: 0; }
 /* Keep text-layer status in the 12 px page gutter, outside the document image and links. */
