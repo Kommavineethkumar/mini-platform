@@ -11,6 +11,7 @@ import { Icon } from "@mini/kit";
 import { sourceOpenLabel, type Kv, type SourceRef } from "@mini/sdk";
 import { commands, needsEditable, type CommandContext } from "./commands";
 import { isBox, type Doc, type DocOp, type ShapeId } from "./model";
+import { MarkRoom } from "./MarkRoom";
 import { dropHeld, heldOn, HELD_SOURCES_KEY, keepHeld, readHeld, SOURCE_ICON, sourceButtonName, sourceOf, splitSources, type HeldRow } from "./shapeSource";
 import "./madeMark.css";
 
@@ -28,6 +29,8 @@ export interface ShapeSourcesHost {
   hidden: boolean;
   layer: RefObject<HTMLDivElement>;
   place: () => void;
+  /** How many rows of marks already stand under a shape (PlanTime.tsx): the button goes below them. */
+  under?: (id: ShapeId) => number;
   open: (source: SourceRef) => void;
   commit: (ops: DocOp[]) => boolean;
   say: (text: string, ok: boolean) => void;
@@ -114,14 +117,15 @@ export function useShapeSources(host: ShapeSourcesHost): ShapeSources {
 
   const only = host.selection.length === 1 && !host.hidden ? host.selection[0] : undefined;
   const from = only && !host.taken.has(only) ? of(only) : null;
-  return { of: api.of, prepare: api.prepare, held: heldNow(), node: only && from ? <SourceWay shape={only} source={from} layer={host.layer} place={host.place} open={host.open} /> : null };
+  return { of: api.of, prepare: api.prepare, held: heldNow(), node: only && from ? <SourceWay shape={only} source={from} layer={host.layer} place={host.place} open={host.open} under={host.under} /> : null };
 }
 
-function SourceWay({ shape, source, layer, place, open }: { shape: ShapeId; source: SourceRef } & Pick<ShapeSourcesHost, "layer" | "place" | "open">) {
+function SourceWay({ shape, source, layer, place, open, under }: { shape: ShapeId; source: SourceRef } & Pick<ShapeSourcesHost, "layer" | "place" | "open" | "under">) {
   useLayoutEffect(() => { place(); }, [shape]);
   return (
     <div ref={layer} class="fb-pins made-pins source-way">
       <div key={shape} class="pin-at" data-shape={shape}>
+        <MarkRoom rows={under?.(shape) ?? 0} />
         <button type="button" class="made-mark" title={source.quote ? "Open it at these words" : "Open where this came from"} aria-label={sourceButtonName(source)} onClick={() => open(source)}>
           <Icon name={SOURCE_ICON[source.kind]} size={12} /><span>{sourceOpenLabel(source)}</span>
         </button>
