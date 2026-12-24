@@ -110,6 +110,8 @@
 .chan-add .ti { font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--ink); }
 .chan-add .su { margin-top: var(--sp-05); font-size: var(--fs-sm); color: var(--muted); }
 .chan-add summary:hover .chan-open { background: var(--sel); }
+/* Its setup steps: each stands a little apart from the next, so a step of two or three lines reads as one. */
+:is(.chan-form, .set-row) > ol.hint > li + li { margin-top: var(--sp-1); }
 .chan-form { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-1) 0 var(--sp-4); }
 @media (forced-colors: active) { .relay-save { border: 1px solid CanvasText; } }
 

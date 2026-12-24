@@ -114,7 +114,7 @@ function Choices({ seen, choice: c }: { seen: RestorePreview; choice: ReturnType
       {c.lines.length > 0 ? (
         <fieldset aria-label="What comes back" style={{ ...column, gap: "var(--sp-2)", border: 0, margin: 0, padding: 0, minWidth: 0 }}>
           {shown.map((l) => <Checkbox key={l.id} checked={c.ticked.has(l.id)} disabled={l.disabled} onChange={(on) => c.tick(l.id, on)} label={l.name} sub={l.note} />)}
-          {shown.length < c.lines.length && <div><Button size="sm" kind="ghost" onClick={() => setAll(true)}>Show all {c.lines.length}</Button></div>}
+          {shown.length < c.lines.length && <div><Button size="sm" kind="ghost" style={{ marginInlineStart: "calc(-1 * var(--sp-2))" }} onClick={() => setAll(true)}>Show all {c.lines.length}</Button></div>}
         </fieldset>
       ) : <div style={{ fontSize: "var(--fs-body)" }}>{seen.leftOut.length > 0 ? "Everything else in this backup is here already." : "Everything in this backup is here already, so there is nothing to bring back."}</div>}
       {c.lines.length > 0 && c.sameHere > 0 && <div class="muted" style={small}>{c.sameHere === 1 ? "1 more part of the backup is" : `${c.sameHere} more parts of the backup are`} here already, the same as in the file.</div>}
