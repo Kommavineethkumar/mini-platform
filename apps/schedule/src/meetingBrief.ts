@@ -10,8 +10,8 @@ import { UNTRUSTED_NOTICE, localStamp } from "./agentEvents";
 import { dueSaid, type LeftReader } from "./cameOfIt";
 import { earlierTimes } from "./earlier";
 import { FIND_NOTES, readFound } from "./meetingNotes";
-import { DAY_MINUTES, MINUTE, dayKey, expandEvents, isJoinLink, startOfDay, type Occurrence, type Person, type ScheduleEvent, type Stored } from "./model";
-import { NO_EVENT, findEvent, keyOf, linesOf, whenWords, type FoundEvent, type MaySee } from "./oneEvent";
+import { DAY_MINUTES, MINUTE, expandEvents, isJoinLink, type Occurrence, type Person, type ScheduleEvent, type Stored } from "./model";
+import { findEvent, keyOf, linesOf, whenWords, type FoundEvent, type MaySee } from "./oneEvent";
 import { BOARD_PEOPLE, BOARD_TASKS, ownBoardRows } from "./openWith";
 import { boardRows, type BoardRow } from "./overlays";
 import { clean } from "./reminders";
@@ -167,7 +167,7 @@ export async function gatherBrief(client: BriefClient, found: FoundEvent, src: B
     if (!here.has(BOARD_TASKS)) return { people: plain };
     if (!team) {
       // A personal board has nobody to give a task to: a task says whose it is in its title, and a name that two of them have says neither.
-      const single = on.filter((p, i) => names.filter((n) => n === names[i]).length === 1).map((p) => p.name.trim());
+      const single = on.filter((_, i) => names.filter((n) => n === names[i]).length === 1).map((p) => p.name.trim());
       const rows = single.length ? ownBoardRows(await ask(BOARD_TASKS, { limit: 500 }, sorry), single, now) : [];
       return { people: plain.map((p, i) => {
         const mine = rows.filter((r) => single.includes(r.who) && foldName(r.who) === names[i]);
@@ -210,7 +210,7 @@ export async function gatherBrief(client: BriefClient, found: FoundEvent, src: B
     // Getting ready only: what else the person wrote that names the meeting, or somebody on it. A name two of them have says neither.
     if (over || !here.has(FIND_IN_NOTES)) return out;
     const title = line(e.title, 120), had = new Set([known?.note?.noteId, known?.last?.noteId]);
-    const whole = on.filter((p, i) => names[i]?.includes(" ") && names.filter((n) => n === names[i]).length === 1).slice(0, 6).map((p) => line(p.name, NAME_MAX));
+    const whole = on.filter((_, i) => names[i]?.includes(" ") && names.filter((n) => n === names[i]).length === 1).slice(0, 6).map((p) => line(p.name, NAME_MAX));
     const asks = [...(foldName(title).length > 3 ? [title] : []), ...whole];
     const hits = await Promise.all(asks.map(async (about) => ({ about, out: await ask(FIND_IN_NOTES, { query: about, limit: 4 }, sorry) })));
     const mentions = hits.flatMap(({ about, out: o }): BriefNote[] => {

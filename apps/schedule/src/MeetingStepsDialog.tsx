@@ -62,7 +62,7 @@ export function MeetingStepsDialog({ steps, team, me, hour12, client, onClose }:
 
   const options = choices(steps, people, me), label = (who: string): string => options.find((o) => o.value === who)?.label ?? "Someone";
   const patch = (key: string, p: Partial<StepRow>) => {
-    setRows((all) => all && all.map((r) => (r.key === key ? { ...r, ...p } : r)));
+    setRows((all) => all?.map((r) => (r.key === key ? { ...r, ...p } : r)) ?? all);
     setProblems((m) => { const next = new Map(m); next.delete(key); return next; });
   };
   const noBoard = !has.has(MAKE_TASK), waits = (rows ?? []).filter((r) => r.on && !done.has(r.key) && r.step.kind !== "person");
