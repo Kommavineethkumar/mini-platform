@@ -30702,7 +30702,39 @@
           "default": "full-page"
         }
       ],
+      "launcher": {
+        "search": {
+          "action": "dashboard.launcher.links.v1",
+          "title": "Quick links"
+        }
+      },
       "actions": [
+        {
+          "id": "dashboard.launcher.links.v1",
+          "title": "Find a quick link in the launcher",
+          "description": "The web addresses in the person's own Quick links widgets, by their titles, for Mini's launcher and for the person only.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "screen": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "screen"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
         {
           "id": "dashboard.widget.add.v1",
           "title": "Add a widget to the Dashboard",
@@ -59526,14 +59558,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.43.0",
+    "version": "0.44.0",
     "sha256": "5001419cf034466c1171ead21c021396241d1357f458389076ce0a0469785610",
     "size": 454940,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.43.0",
+      "version": "0.44.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
