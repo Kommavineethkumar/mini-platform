@@ -2,7 +2,9 @@
 
 How to have Mini look at a page for you, put a page away until you need it, or do a job on the web while you go on. Controls are named as the app shows them, in `code` style.
 
-**Where the rows are.** Press `⋯` (More) in the Browser's bar, then `More…` at the foot of the menu. The rows this guide names in the menu are there, some in a group such as `More for this page`, which opens in place.
+**Where the rows are.** Press `⋯` (More) in the Browser's bar, then `More…` at the foot of the menu. The rows this guide names are there, or in a group that opens in place: `Your lists` holds `Read later`, `Answers`, `Page updates` and `Watched pages`.
+
+**Find it here:** [watch a page](#watch-a-page), [be told](#when-mini-tells-you), [on your phone](#on-your-phone), [snooze](#snooze-a-page), [morning pages](#open-pages-you-read-every-day-at-a-time-you-choose), [web jobs](#give-mini-a-job-on-the-web), [dates, bookings and bills](#put-a-pages-dates-bookings-and-bills-where-they-belong), [tables](#keep-a-pages-table-up-to-date), [your team](#watch-a-page-with-your-team), [other apps](#in-other-apps), [limits](#what-it-cant-do).
 
 ## Watch a page
 
@@ -19,24 +21,31 @@ Mini then looks by itself, every hour unless you choose another pace, also with 
 | `"Sold out" is gone` | Those words are no longer there |
 | `it costs $50 or less`, `the price drops` | The shop's price gets there |
 | `size M is back in stock` | It can be bought |
+| `new posts`, `new jobs`, `new episodes` | The site lists a new one |
 
 Those need no AI service. Other sentences, such as `tickets go on sale`, need yours to read the page. Mini asks before the page's text goes there.
 
+**New posts of a site.** On a blog, a news section or a jobs page, choose `When there are new posts`. Mini goes by the posts themselves, so a page that only moves things around is no news. `Page updates` lists the new ones, each a press away.
+
+**In your language.** You can also write a price, a stock or an "anything new" sentence in German, French, Spanish, Italian, Portuguese, Dutch, Hindi, Tamil, Telugu, Bengali, Marathi, Gujarati, Kannada, Malayalam, Punjabi or Urdu, like `sag mir Bescheid, wenn es wieder verfügbar ist`. Put words to look for in quotes. Mini answers in English.
+
 **Only one part.** Choose `More for this page`, `Watch a part of this page…`, or right-click the page and choose `Watch this part of the page…`. Then click the price, the status or the table that matters.
 
-**From Mini's search.** Paste a link and choose `Watch this page for changes`. More on that in [launcher-links.md](launcher-links.md).
-
-**When you keep coming back** to check a page, the Browser may offer to look for you. `Stop offering` turns that off.
+**Other ways in.** Paste a link in Mini's search and choose `Watch this page for changes` ([more](launcher-links.md)). When you keep coming back to a page, the Browser may offer to look for you. `Stop offering` turns that off.
 
 ## Watched pages
 
 `Watched pages` is in the menu once you watch a page. It lists them all, how the last check went and what needs you. A page's own menu there has `Edit…`, `Keep a log…`, `Tell me right away`, `Check now` and `Remove`. `Pause` is a button on the row. `Keep a log…` writes each change into a table or a note.
 
+**How a page changed over time.** `Changes over time`, in the same menu, lists every change with what the page said before and after. `Compare two versions` shows what is different between two days. Mini keeps this on your computer for a year, until you press `Delete history` or stop watching.
+
 When Mini can't read a page, its row says why and what to do. That is never told as a change.
+
+**Pages you only visit.** Turn on `Show what changed since your last visit`, at the end of `Watched pages`, and Mini marks what is new when you come back to a page. For that it keeps the text of pages you visit on this computer for 30 days. Private tabs, mail, bank, health and sign-in pages are never kept. Turning it off deletes the text.
 
 ## Pages you sign in to
 
-Mini checks pages as a visitor. For an order, a booking or an application in your account, open the page, choose `Watch this page…`, then `Use my sign-in…`. `Allow and watch` is your yes for that site.
+Mini checks pages as a visitor. For an order, a booking or an application in your account, open the page, choose `Watch this page…`, then `Use my sign-in…` under `More options`. `Allow and watch` is your yes for that site.
 
 - **Where it reads:** only your own open tab, on this computer. Close the tab, and Mini waits until you open the page again.
 - **What it looks for:** words in quotes, or anything new. No AI service reads these pages.
@@ -59,14 +68,11 @@ Notices reach you outside Mini's window only when notifications are on. `Watched
 
 ## On your phone
 
-Open Mini on a phone you paired with it, and `Page updates` at the top of `Controls` lists what changed. Tap a page to open it on the phone. What you open or tick off there is seen on your computer and your other phones too.
+Open Mini on a phone you paired with it, and `Page updates` at the top of `Controls` lists what changed. Tap a page to open it on the phone. What you open or tick off there is seen everywhere, also when the phone was offline for a while.
 
-- **While it is open there:** a page you marked `Tell me right away` is announced with its name and a short buzz. Quiet hours and Do Not Disturb hold that back.
-- **Lock screen:** Mini puts nothing on it, so there is nothing there for others to read.
-- **`opens on your computer`:** an address that could sign somebody in stays on your computer, so that page opens there.
-- **Without a connection:** the list stays on the screen, and what you tick off reaches your computer when the phone is back.
+While Mini is open on the phone, a page you marked `Tell me right away` is announced with its name and a short buzz. Quiet hours hold that back, and nothing ever goes to the lock screen. A page marked `opens on your computer` has an address that could sign somebody in, so it stays there.
 
-To keep page updates off your phones, turn off `On your paired phone`, in `Page updates`, under `When Mini tells you`. A phone paired to read only shows the list without ticks, and one paired for approvals or for chosen apps doesn't get it.
+To keep page updates off your phones, turn off `On your paired phone`, in `Page updates`, under `When Mini tells you`.
 
 ## Ask Mini's Agent to watch a page
 
@@ -90,11 +96,11 @@ In a tab group's menu choose `Open at a set time…`, or `Open pages at a set ti
 
 ## Have a few saved pages ready to read
 
-Open `Read later` in the Browser's menu and press `Have a few ready each morning…`. Pick the time and how many pages. Mini then chooses them from Read later and keeps their words on this computer, so they open at once, also without the internet.
+Once four pages or more wait in `Read later`, press `Have a few ready each morning…` there. Pick the time and how many pages, then press `Set time`. Mini then chooses them from Read later and keeps their words on this computer, so they open at once, also without the internet.
 
-`Ready to read` says how long each page takes, what it is about in its own words, and why it is there. `Swap` shows another one and `Not today` takes one off. Nothing leaves Read later until you read or remove it. In quiet hours the list is there, and the notice comes when they end.
+`Ready to read` says how long each page takes and why it is there. `Swap` shows another one and `Not today` takes one off. Nothing leaves Read later until you read or remove it.
 
-Mini reads the pages without your sign-in. A page it can't read stays on Read later, and another one takes its place.
+Mini reads the pages without your sign-in. When it can't read one, another takes its place.
 
 ## Give Mini a job on the web
 
@@ -102,9 +108,27 @@ Type what you want in the address bar, at the top of the window, and pick `Let M
 
 This needs the Agent app and an AI service. Mini does up to three jobs at once, and starts none from a private tab. Answers can be wrong, so open the pages before you rely on one.
 
-## Put a page's dates in Schedule
+## Bring back one thing from a page
 
-On a page with dates, such as a school calendar or a match list, choose `Save from this page`, `Add dates from this page…`. It is there when you have the Schedule app. Tick the ones you want in Schedule. Nothing is added before that.
+To have only the opening hours, the rate or the next date from a page, choose `Save from this page`, `Get one thing from this page…`. Say what you want, and whether Mini gets it once or every hour, day or week. It can tell you every time, or `Only when it is different`. What it finds stays in `Answers`.
+
+Mini reads the page as a visitor, also with it closed. A price, a date or opening hours often need no AI service. For anything else, Mini asks before yours reads the page.
+
+## Put a page's dates, bookings and bills where they belong
+
+These rows are in the group `Save from this page`. Each opens the app's own form, filled in, and nothing is kept before you press its button.
+
+- **`Add dates from this page…`:** for a school calendar or a match list. Tick the ones you want in Schedule.
+- **`Add a booking to Trips…`:** for a flight, train or hotel confirmation. Trips suggests the trip on those days or a new one, and says when it has the booking already. With `Watch this page on` ticked, it also tells you when a time, gate or status changes.
+- **`Add from this page…`:** for a subscription or a bill, and for events, people and recipes. Turn it on in Settings, `Labs`, `Add from a page`. With several plans on the page, you pick yours.
+
+A row shows only when you have the app it is for.
+
+## Keep a page's table up to date
+
+On a page with a table, such as exchange rates or a league, choose `Save from this page`, `Get a table from this page…`. Tick `Keep it up to date in Tables`, pick how often, and press `Make the table`. This needs the Tables app.
+
+Your own columns, notes and corrected figures stay when the page changes. A row that is gone from the page stays too, marked `Not on the page`. To change how often Mini looks, or to stop, open the page's menu in `Watched pages` and choose `Table in Tables…`.
 
 ## Keep things from a page
 
@@ -125,7 +149,7 @@ Mini has to be open on the computer of someone who is told, or nobody looks. A t
 
 - **Bills:** give a bill that repeats a `Price page`, under `More details`. Bills has the public page looked at once a day and tells you when the price changes. Your bill keeps its amount until you press `Use new price`.
 - **Trips:** the menu of a booking with a date has `Watch its page…`, for a flight's status or a venue's page. What changed shows under the booking. For something that leaves at a set time, you can tick `Tell me at any hour in the last 4 hours before it leaves`, which can sound at night.
-- **Recipes:** set a recipe to run `When something happens`, `A page you watch changes`. The recipe knows which page changed, not what changed on it.
+- **Recipes:** set a recipe to run `When something happens`, `A page you watch changes`. It can also use what is new on the page, the price or the day, when you choose `Use what is new on the page` for one of its answers.
 
 ## What it can't do
 
@@ -135,5 +159,4 @@ Mini has to be open on the computer of someone who is told, or nobody looks. A t
 - **Notices on a locked phone:** the phone shows page updates only while Mini is open on it.
 - **While Mini is closed or the computer sleeps:** nothing is checked. Mini looks again when it is back.
 - **It only looks and tells.** A watch never buys, books or fills in anything.
-- **Language:** sentences are read in English. In another language, put the page's words in quotes, or leave the field empty.
 - **Number:** you can watch 100 pages.

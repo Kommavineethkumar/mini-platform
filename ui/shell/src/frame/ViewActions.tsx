@@ -18,7 +18,7 @@ import { KeptMenuItems, keptMenuRows } from "./KeptMenuItems";
 import { LINKED_ITEMS, LinkedButton } from "./LinkedButton";
 import { linkableOf, openLinkedSheet } from "../state/linkedItems";
 import { ItemPeople } from "./ItemPeople";
-import { discussable, handable, shareable } from "./discussionCommands";
+import { discussable, handable, shareable, talkable } from "./discussionCommands";
 import { copyItemLink, linkOf } from "../state/itemLinks";
 import { keepForTeam, keptEntry, takeOffShelf } from "../state/teamShelf";
 import { openWhoSees } from "../state/whoCanSeeStore";
@@ -82,7 +82,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
   const linkable = linkableOf(item.id);
   const linkRow = linkable ? [<MenuItem key="linked" icon="link" onClick={run(() => openLinkedSheet(linkable))}>{LINKED_ITEMS}</MenuItem>] : [];
   const talkRows = [...linkRow, ...(talk ? [
-    <MenuItem key="discuss" icon="chat" onClick={run(() => openDiscussion(talk))}>Discuss</MenuItem>,
+    ...(talkable(item.id) ? [<MenuItem key="discuss" icon="chat" onClick={run(() => openDiscussion(talk))}>Discuss</MenuItem>] : []),
     ...(handable(item.id) ? [<MenuItem key="hand" icon="users" onClick={run(() => openDiscussion(talk, { hand: true }))}>Hand to a teammate…</MenuItem>] : []),
     ...(keepable(item.id) ? [<MenuItem key="shelf" icon="bookmark" onClick={run(() => { void (kept ? takeOffShelf(talk.scope, kept.id) : keepForTeam(talk)); })}>{kept ? "Take off the team shelf" : "Keep for the team"}</MenuItem>] : []),
     ...(copy ? [copy] : []),
