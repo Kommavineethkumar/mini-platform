@@ -152,10 +152,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one week of dinners, and who cooks", as
     await vic.says("Dal from today: 1 portion left over"); await asha.says("1 portion left over");
     await asha.press("I’ll have some Dal"); await asha.says("you have what was left"); await until("Vic's page without it", () => !vic.root.textContent?.includes("left over"));
 
-    // Asha says thanks, and Ben, who cooked, reads it above the week.
+    // Asha says thanks, and Ben, who cooked, reads it.
     await asha.press("More for Dal");
     (await until("the way to say thanks", () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes("Say thanks")))).click();
-    await ben.says("Asha thanks you for Dal from today"); await vic.says("Asha says thanks"); await asha.says("You say thanks"); expect(vic.root.textContent).not.toContain("thanks you for");
+    await ben.says("Asha says thanks"); await vic.says("Asha says thanks"); await asha.says("You say thanks");
 
     // Asha says what they do not eat, and everyone who looks at that dinner reads it.
     await asha.press("More");

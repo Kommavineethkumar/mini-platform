@@ -89,8 +89,8 @@ describe("reading it", () => {
   it("tells whoever cooked who says thanks, and asks only who was in the day before", () => {
     const of = (id: string, date: string, ...thanks: [string, string, string?][]) => [entry(dinnerKey(id), dinner(`Dal ${id}`, { date })), entry(cookKey(id, "asha"), { name: "Asha" }), entry(eatKey(id, "ben"), { name: "Ben", date, in: true }, "ben"), ...thanks.map(([who, day, by]) => entry(thanksKey(id, who.toLowerCase()), { name: who, date: day }, by ?? who.toLowerCase()))];
     // Kim's was for another day, Vic's was written by someone else.
-    const all = readDinners([...of("a", "2026-12-23", ["Kim", "2026-12-22"], ["Vic", "2026-12-23", "asha"]), ...of("b", TODAY, ["Ben", TODAY], ["Kim", TODAY]), ...of("c", "2026-12-21", ["Kim", "2026-12-21"]), ...of("d", "2026-12-20", ["Kim", "2026-12-20"]), ...of("e", "2026-12-25")]);
-    expect(thanksLines(all, "asha", TODAY).map((l) => [l.text, l.ask])).toEqual([["Ben and Kim thank you for Dal b from today", false], ["Kim thanks you for Dal c from Monday 21 December", false]]);
+    const all = readDinners([...of("a", "2026-12-23", ["Kim", "2026-12-22"], ["Vic", "2026-12-23", "asha"]), ...of("b", TODAY, ["Ben", TODAY], ["Kim", TODAY]), ...of("c", "2026-12-21", ["Ben", "2026-12-21"], ["Kim", "2026-12-21"]), ...of("d", "2026-12-20", ["Kim", "2026-12-20"]), ...of("e", "2026-12-25")]);
+    expect(thanksLines(all, "asha", TODAY).map((l) => [l.text, l.ask])).toEqual([["Ben and Kim thank you for Dal c from Monday 21 December", false]]);
     expect(thanksLines(all, "ben", TODAY).map((l) => [l.text, l.ask])).toEqual([["Asha cooked Dal a yesterday", true]]);
     expect(thanksLines(all, "kim", TODAY)).toEqual([]);
     expect(all.map((d) => mayThank(d, "ben", TODAY))).toEqual([true, true, true, false, false]); expect(all.some((d) => mayThank(d, "asha", TODAY))).toBe(false);

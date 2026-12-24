@@ -167,7 +167,8 @@ export const mayThank = (d: Dinner, me: string, today: string): boolean => d.dat
 export interface Thanks { id: string; name: string; text: string; ask: boolean }
 export function thanksLines(dinners: readonly Dinner[], me: string, today: string): Thanks[] {
   const old = addDays(today, -THANKS_DAYS), yesterday = addDays(today, -1);
-  return dinners.filter((d) => d.date <= today && d.date >= old).sort((a, b) => (a.date === b.date ? a.at - b.at : a.date < b.date ? 1 : -1)).flatMap((d): Thanks[] => {
+  // Today's dinner says it in its own row.
+  return dinners.filter((d) => d.date < today && d.date >= old).sort((a, b) => (a.date === b.date ? a.at - b.at : a.date < b.date ? 1 : -1)).flatMap((d): Thanks[] => {
     const when = dayInWords(d.date, today);
     if (mine(d, me)) { const from = d.thanks.filter((p) => !d.cooks.some((c) => c.id === p.id)); return from.length ? [{ id: d.id, name: d.name, text: `${they(from, me, "thank", "thanks", "thank")} you for ${d.name} from ${when}`, ask: false }] : []; }
     // Asked once, the day after, and only of someone who was there.
