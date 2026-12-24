@@ -367,6 +367,7 @@ const out = await ctx.invoke("platform.team.item.v1", {});
 | `messages[].question.answers` | list of objects |  |
 | `messages[].question.several` | boolean | More than one answer may be picked. |
 | `messages[].question.open` | boolean | It can still be answered. |
+| `messages[].question.closes` | string | When it closes by itself, or did, where whoever asked said so. |
 | `messages[].question.people` | integer | How many people picked something. |
 | `before` | integer | There are older messages: pass this as before to platform.team.discussion.read.v1. |
 | `gaps` | list of strings | What is not here, and why. |
@@ -537,6 +538,7 @@ const out = await ctx.invoke("platform.team.recap.v1", {});
 | `questions[].answers[].by` | list of strings | Who picked it, "You" for the person. Left out when that is not known. |
 | `questions[].several` | boolean | More than one answer may be picked. |
 | `questions[].open` | boolean | It can still be answered. |
+| `questions[].closes` | string | When it closes by itself, or did, where whoever asked said so. |
 | `questions[].people` | integer | How many people picked something. |
 | `forYou` | list of objects | What was sent to the person: mentions, tasks given to them, reviews asked of them. |
 | `forYou[].who` | string |  |
@@ -786,6 +788,7 @@ const out = await ctx.invoke("platform.team.discussion.read.v1", { app: "…", k
 | `messages[].question.answers` | list of objects |  |
 | `messages[].question.several` | boolean | More than one answer may be picked. |
 | `messages[].question.open` | boolean | It can still be answered. |
+| `messages[].question.closes` | string | When it closes by itself, or did, where whoever asked said so. |
 | `messages[].question.people` | integer | How many people picked something. |
 | `before` | integer | There are older messages: pass this as before. |
 | `resolved` | boolean |  |
@@ -847,6 +850,7 @@ const out = await ctx.invoke("platform.team.questions.v1", {});
 | `questions[].answers[].by` | list of strings | Who picked it, "You" for the person. Left out when that is not known. |
 | `questions[].several` | boolean | More than one answer may be picked. |
 | `questions[].open` | boolean | It can still be answered. |
+| `questions[].closes` | string | When it closes by itself, or did, where whoever asked said so. |
 | `questions[].people` | integer | How many people picked something. |
 | `more` | integer | How many more there are. |
 | `gaps` | list of strings | What is not here, and why. |
@@ -909,6 +913,7 @@ const out = await ctx.invoke("platform.team.messages.v1", {});
 | `messages[].question.answers` | list of objects |  |
 | `messages[].question.several` | boolean | More than one answer may be picked. |
 | `messages[].question.open` | boolean | It can still be answered. |
+| `messages[].question.closes` | string | When it closes by itself, or did, where whoever asked said so. |
 | `messages[].question.people` | integer | How many people picked something. |
 | `messages[].unread` | boolean | The person has not read it yet. |
 | `before` | integer | There are older messages: pass this as before. |
@@ -992,6 +997,7 @@ const out = await ctx.invoke("platform.team.waiting.v1", {});
 | `onOthers.questions[].answers` | list of objects |  |
 | `onOthers.questions[].several` | boolean | More than one answer may be picked. |
 | `onOthers.questions[].open` | boolean | It can still be answered. |
+| `onOthers.questions[].closes` | string | When it closes by itself, or did, where whoever asked said so. |
 | `onOthers.questions[].people` | integer | How many people picked something. |
 | `onOthers.meetings` | list of objects | Meetings the person hosts that somebody has not answered. |
 | `onOthers.meetings[].event` | string |  |
@@ -1033,6 +1039,7 @@ const out = await ctx.invoke("platform.team.waiting.v1", {});
 | `onYou.questions[].answers` | list of objects |  |
 | `onYou.questions[].several` | boolean | More than one answer may be picked. |
 | `onYou.questions[].open` | boolean | It can still be answered. |
+| `onYou.questions[].closes` | string | When it closes by itself, or did, where whoever asked said so. |
 | `onYou.questions[].people` | integer | How many people picked something. |
 | `onYou.meetings` | list of objects | Invitations the person has not answered. |
 | `onYou.meetings[].event` | string |  |
@@ -1107,6 +1114,7 @@ const out = await ctx.invoke("platform.team.wait.v1", { after: 1 });
 | `question.answers[].by` | list of strings | Who picked it, "You" for the person. Left out when that is not known. |
 | `question.several` | boolean | More than one answer may be picked. |
 | `question.open` | boolean | It can still be answered. |
+| `question.closes` | string | When it closes by itself, or did, where whoever asked said so. |
 | `question.people` | integer | How many people picked something. |
 | `done` | boolean | The task was finished meanwhile. |
 | `after` | integer | Pass it to wait for what comes next. |
@@ -1770,6 +1778,7 @@ const out = await ctx.invoke("platform.team.question.ask.v1", { app: "…", key:
 | `text` (needed) | string | The question, in one line. At most 200 characters. |
 | `answers` (needed) | list of strings | The answers to pick from, each a few words and no two the same. At most 5. |
 | `several` | boolean | true when each person may pick more than one. One each when left out. |
+| `closes` | string | When it closes by itself, at most 30 days from now, with the person's time zone. Left out, it stays open until they close it, or for 30 days. At most 40 characters. |
 | `view` | string | The app's view that shows the item, for an item the team does not have yet. At most 128 characters. |
 
 **What comes back**
@@ -1815,6 +1824,7 @@ const out = await ctx.invoke("platform.team.question.answer.v1", { app: "…", k
 | `question.answers[].by` | list of strings | Who picked it, "You" for the person. Left out when that is not known. |
 | `question.several` | boolean | More than one answer may be picked. |
 | `question.open` | boolean | It can still be answered. |
+| `question.closes` | string | When it closes by itself, or did, where whoever asked said so. |
 | `question.people` | integer | How many people picked something. |
 | `note` | string |  |
 
@@ -1852,6 +1862,7 @@ const out = await ctx.invoke("platform.team.question.close.v1", { app: "…", ke
 | `question.answers[].by` | list of strings | Who picked it, "You" for the person. Left out when that is not known. |
 | `question.several` | boolean | More than one answer may be picked. |
 | `question.open` | boolean | It can still be answered. |
+| `question.closes` | string | When it closes by itself, or did, where whoever asked said so. |
 | `question.people` | integer | How many people picked something. |
 | `note` | string |  |
 
