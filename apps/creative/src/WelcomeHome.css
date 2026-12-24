@@ -44,7 +44,8 @@
 .creative-app .live-tiles > ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: var(--sp-25); }
 .creative-app .live-tiles.one > ul { grid-template-columns: minmax(0, 32rem); }
 .creative-app .live-tile { animation: welcome-rise var(--dur-enter) var(--e-settle, var(--ease)) both; animation-delay: calc(var(--t-stagger) * var(--i, 0)); }
-.creative-app .live-tile-open {
+/* Also a row's `.session-open` (the list's keys look for it), whose plain look would win by its place in the bundle: these two name both. */
+.creative-app .live-tile-open.session-open {
   position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); width: 100%; height: 100%; min-height: 8.5rem;
   padding: var(--sp-3) var(--sp-35); border: 1px solid var(--k); border-inline-start-width: var(--bw-heavy, 4px); border-radius: var(--r-lg);
   background: linear-gradient(160deg, var(--k-wash), var(--raised) 75%); color: var(--ink); font: inherit; text-align: start; cursor: pointer;
@@ -83,8 +84,8 @@
 .creative-app .soon-tiles > h2 { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .creative-app .soon-tiles > ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: var(--sp-2); }
 .creative-app .soon-tile { animation: welcome-rise var(--dur-enter) var(--e-settle, var(--ease)) both; animation-delay: calc(var(--t-stagger) * (var(--i, 0) + 2)); }
-.creative-app .soon-tile-open {
-  display: flex; align-items: center; gap: var(--sp-25); width: 100%; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--line); border-radius: var(--r-lg);
+.creative-app .soon-tile-open.session-open {
+  display: flex; flex-direction: row; align-items: center; gap: var(--sp-25); width: 100%; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--line); border-radius: var(--r-lg);
   background: var(--raised); color: var(--ink); font: inherit; text-align: start; cursor: pointer;
   transition: border-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
 }

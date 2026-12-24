@@ -2,7 +2,7 @@
 // The fake shell has no native webview, so pages open in a preview frame ("Preview mode"); everything the app itself does (tabs,
 // address bar, bookmarks, history, downloads panel, private tabs, persistence, the agent actions) is real.
 import assert from "node:assert/strict";
-import { check, done, setup, snap } from "./lib.mjs";
+import { browserMenuRow, check, done, setup, snap } from "./lib.mjs";
 
 // MINI_BROWSER_CPU_RATE=4 exercises interaction after launch with Chromium CPU throttling.
 const rate = Number(process.env.MINI_BROWSER_CPU_RATE ?? 1);
@@ -27,7 +27,7 @@ const tabs = (frame) => frame.evaluate(() => [...document.querySelectorAll("[rol
 const iframes = (frame) => frame.evaluate(() => [...document.querySelectorAll("iframe")].map((i) => i.src));
 // Click first and let focus finish: focusing swaps the short display text for the full address, which a same-instant fill would race.
 const go = async (frame, text) => { const a = frame.getByLabel("Address and search"); await a.click(); await frame.waitForTimeout(150); await a.fill(text); await a.press("Enter"); };
-const menu = async (frame, name) => { await frame.getByRole("button", { name: "More", exact: true }).click(); await frame.getByRole("menuitem", { name }).click(); };
+const menu = async (frame, name) => { await frame.getByRole("button", { name: "More", exact: true }).click(); const row = await browserMenuRow(frame, name); assert.ok(row, `the menu has no ${name}`); await row.click(); };
 const newTab = async (frame) => { await frame.getByRole("button", { name: "New tab", exact: true }).click(); await frame.waitForTimeout(400); };
 // History is written to storage in batches a moment after a visit, so ask until it shows up (or give up).
 const historyFor = async (q, want) => { let n = []; for (let i = 0; i < 30; i++) { n = (await invoke("browser.history.search.v1", { q })).body.output.entries; if (want ? n.length : i > 8) break; await new Promise((r) => setTimeout(r, 250)); } return n; };
@@ -210,7 +210,7 @@ try {
     const snoozed = (await invoke("browser.tabs.list.v1")).body.output.tabs.filter((x) => x.snoozedUntil);
     assert.equal(snoozed.length, 1); assert.match(snoozed[0].url, /github\.com/);
     await frame.getByRole("button", { name: "More", exact: true }).click();
-    await frame.getByRole("menuitem", { name: /github\.com/ }).click(); await settle(frame, 700);
+    await (await browserMenuRow(frame, /github\.com/)).click(); await settle(frame, 700);
     assert.equal((await tabs(frame)).length, before);
     assert.equal((await invoke("browser.tabs.list.v1")).body.output.tabs.filter((x) => x.snoozedUntil).length, 0);
   });
