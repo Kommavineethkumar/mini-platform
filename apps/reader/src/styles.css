@@ -203,6 +203,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .findbar > .lg-body { flex-wrap: wrap; gap: var(--sp-15); padding: var(--sp-1) var(--sp-2); }
 /* Page view's options, and how far a search has got, on a row of their own that wraps rather than overflowing. */
 .findbar .opts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-35); flex-basis: 100%; min-width: 0; padding: 0 0 var(--sp-1) var(--sp-5); font-size: var(--fs-sm); }
+.findbar .scan { margin: 0; }
 .findbar .opt { display: inline-flex; align-items: center; gap: var(--sp-15); cursor: pointer; }
 .findbar .searching { margin-left: auto; font-size: var(--fs-sm); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .findbar input { flex: 1; min-width: 0; height: 26px; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-field-r, var(--r-sm)); /* room for the focus ring, which ran through the first letter */ background: transparent; color: inherit; font: inherit; outline: none; }
@@ -233,9 +234,12 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .bookmarks li:hover .bm-x, .bookmarks li:focus-within .bm-x { opacity: 1; }
 @media (hover: none) { .bookmarks .bm-x { opacity: 1; } }
 .outline .n { color: var(--muted); font-variant-numeric: tabular-nums; font-size: var(--fs-meta); }
-.results button { flex-direction: column; gap: var(--sp-05); align-items: flex-start; }
+.results button { position: relative; flex-direction: column; gap: var(--sp-05); align-items: flex-start; }
 .results .pg { font-size: var(--fs-meta); color: var(--progress-ink); font-weight: var(--fw-semibold); }
-.results .sn { color: var(--muted); font-size: var(--fs-sm); }
+.results .sn { color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); overflow-wrap: anywhere; }
+.results button.cur { background: var(--c-row-sel-c, var(--sel)); }
+.results mark { border-radius: var(--r-2xs); background: var(--mark); color: var(--ink); }
+@media (forced-colors: active) { .results mark { background: Mark; color: MarkText; } }
 .results .more { color: var(--muted); padding: var(--sp-2); font-size: var(--fs-sm); }
 /* The Pages list scrolls itself (its observer's root), so the body around it neither pads nor scrolls. */
 .side-body:has(> .thumbs) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
@@ -514,6 +518,8 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .note { padding: calc(var(--sp-2) + 1px); border-radius: var(--c-card-r, var(--r-md)); border: 0; background: var(--raised); box-shadow: var(--card-shadow); }
 @media (forced-colors: active) { .note { border: 1px solid CanvasText; } }
 .note.old { padding: var(--sp-2); border: 1px dashed var(--hair3); background: transparent; box-shadow: none; }
+/* The one being looked at: several notes can stand behind the same mark. */
+.note[data-at] { outline: 1px solid var(--accent); outline-offset: 0; }
 .note p { margin: var(--sp-1) 0; }
 .note-go { border: 0; background: none; padding: 0; color: var(--ink); font: inherit; font-weight: var(--fw-semibold); text-align: left; cursor: pointer; }
 .note-go:hover { text-decoration: underline; text-underline-offset: var(--sp-05); }
@@ -574,8 +580,13 @@ button.reader-at:hover { background: var(--hover); }
 .look-line { flex-basis: 100%; }
 .look-mine, .look-form { display: flex; flex-direction: column; gap: var(--sp-15); }
 .look-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-2); }
-/* a comment becomes a task (src/tasks/) */
-.note-task { margin-top: var(--sp-15); }
+/* a comment becomes a task, and is resolved (src/tasks/): both on one line where there is room */
+.note-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); margin-top: var(--sp-15); }
+.note .note-state { display: flex; align-items: center; gap: var(--sp-1); flex-basis: 100%; margin: 0; color: var(--ink2); font-size: var(--fs-sm); }
+.note-foot:has(.note-task-form) .note-settle { display: none; }
+.note-task:has(.note-task-form), .note-settle:has(.err-line) { flex-basis: 100%; min-width: 0; }
+.notes-done { display: flex; flex-direction: column; }
+.notes-done > .notes { margin-top: var(--sp-2); }
 .note .note-task-made { display: flex; align-items: center; gap: var(--sp-1); margin: 0; color: var(--ink2); font-size: var(--fs-sm); }
 .note-task-form { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); border-radius: var(--r-md); background: var(--fill2); }
 .note-task-h { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
@@ -584,7 +595,11 @@ button.reader-at:hover { background: var(--hover); }
 .look-who { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }
 .look-legend { padding: 0; margin-bottom: var(--sp-1); font-weight: var(--fw-semibold); }
 .open-bar { position: sticky; z-index: 1; top: calc(-1 * var(--sp-2)); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: var(--sp-15) 0; background: var(--side); /* style-ok: stays over the notes that scroll under it */ }
-.open-bar .note-status { margin: 0; }
+.open-bar .note-status { flex-basis: 100%; margin: 0; }
+.open-bar .note-status:empty { display: none; }
+.open-count { font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.open-steps { display: inline-flex; }
+.open-show { margin-inline-start: auto; }
 /* One line at the top at a time: what is new stays there while there is any. */
 .side-body:has(.news-bar[data-new]) .open-bar { position: static; }
 .look-short[data-waits] { color: var(--ink); font-weight: var(--fw-medium); }

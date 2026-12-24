@@ -5,7 +5,7 @@
 import { lockedNow } from "../state/audience";
 import { labWidgetGlance } from "../state/labSignals";
 import { WIDGET_GLANCE } from "../state/shortcutsModel";
-import { paletteOpen } from "../state/store";
+import { openCore, paletteOpen } from "../state/store";
 import { toggleWidgetGlance, widgetsAtAGlance } from "../state/widgetGlance";
 import { titleWithChoice } from "../state/widgetOptions";
 import { instanceKey, type SidebarWidget } from "../state/widgetsModel";
@@ -32,16 +32,20 @@ export function runWidgetShow(name: string): boolean {
 
 export const WIDGETS_ONE = "widgets.oneAtATime";
 export const WIDGETS_ALL = "widgets.showAll";
+/** Size and theme of the sidebar's widgets: their rows in the Widget Gallery have both. */
+export const WIDGETS_LOOK = "widgets.look";
 
 export const WIDGET_GLANCE_COMMANDS: Record<string, () => void> = {
   // After the command bar has closed and given the focus back, so Escape returns there and not to the bar.
   [WIDGET_GLANCE]: () => { if (!labWidgetGlance.peek()) return; paletteOpen.value = false; setTimeout(toggleWidgetGlance, 0); },
   [WIDGETS_ONE]: () => { paletteOpen.value = false; setSidebarStack(true); },
   [WIDGETS_ALL]: () => { paletteOpen.value = false; setSidebarStack(false); },
+  [WIDGETS_LOOK]: () => { paletteOpen.value = false; openCore("widgets"); },
 };
 
 export const WIDGET_GLANCE_PALETTE_COMMANDS: { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean }[] = [
   { name: WIDGET_GLANCE, title: "Widgets at a glance", sub: "All your widgets, over what you are doing", keywords: ["widgets", "glance", "overview", "cards", "all widgets", "dashboard", "labs"], icon: "grid", available: () => labWidgetGlance.value },
   { name: WIDGETS_ONE, title: "Show sidebar widgets one at a time", sub: "The one that matters now in front", keywords: ["widgets", "sidebar", "stack", "one", "single", "smart"], icon: "layers", available: () => !sidebarStack.value && sidebarWidgets.value.filter((w) => appById.value.has(w.app)).length > 1 },
   { name: WIDGETS_ALL, title: "Show all sidebar widgets", sub: "Every card in the list", keywords: ["widgets", "sidebar", "stack", "list", "one at a time"], icon: "list", available: () => sidebarStack.value },
+  { name: WIDGETS_LOOK, title: "Change how sidebar widgets look", sub: "Compact or taller, light or dark", keywords: ["widgets", "sidebar", "look", "theme", "size", "compact", "taller", "light", "dark", "style"], icon: "eye", available: () => sidebarWidgets.value.some((w) => appById.value.has(w.app)) },
 ];

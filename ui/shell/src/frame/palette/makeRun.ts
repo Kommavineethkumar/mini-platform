@@ -9,6 +9,7 @@ import { openOnStage } from "../../state/stageMode";
 import { appById, contexts, createWorkspace, failToast, focused, isRuntimeWindow, layout, newWorkspaceOpen, openCore, openView, toast } from "../../state/store";
 import { recordAction } from "../../state/usage";
 import { viewRows } from "../../state/viewRows";
+import { askForFolder } from "../../state/workspaceFolder";
 import { validateWorkspace } from "../../pages/settings/workspacesLogic";
 import { notifyView } from "../appCommand";
 import { focusFrontView } from "../focusReturn";
@@ -93,7 +94,12 @@ export async function runMake(p: MakePick): Promise<void> {
         newWorkspaceOpen.value = true;
         return;
       }
-      case "choose-folder": openCore("settings", "workspaces"); toast("Give this workspace a folder first. New files go in it.", { icon: "folder" }); return;
+      case "choose-folder":
+        // The folder first, then what was asked for: the file by its name, or Files, where New file is.
+        if (!askForFolder(contexts.peek()?.active.workspace, () => { if (name) void runMake({ make: p.next ?? "file", name }); else show(FILES); })) {
+          openCore("settings", "workspaces"); toast("Give this workspace a folder first. New files go in it.", { icon: "folder" });
+        }
+        return;
       default: return;
     }
   } catch (e) { failToast(e); }
@@ -104,5 +110,5 @@ const KINDS: ReadonlySet<string> = new Set(["note", "chat", "terminal", "tab", "
 export function runMakePayload(raw: Record<string, unknown>): void {
   if (typeof raw.make !== "string" || !KINDS.has(raw.make)) return;
   const session = raw.make === "session" ? SESSION_KINDS.find((k) => k === raw.session) : undefined;
-  void runMake({ make: raw.make as MakePick["make"], ...(typeof raw.name === "string" ? { name: raw.name.slice(0, 2000) } : {}), ...(typeof raw.appId === "string" ? { appId: raw.appId } : {}), ...(session ? { session } : {}) });
+  void runMake({ make: raw.make as MakePick["make"], ...(typeof raw.name === "string" ? { name: raw.name.slice(0, 2000) } : {}), ...(typeof raw.appId === "string" ? { appId: raw.appId } : {}), ...(session ? { session } : {}), ...(raw.next === "file" || raw.next === "folder" ? { next: raw.next } : {}) });
 }

@@ -7,6 +7,7 @@ import { act } from "preact/test-utils";
 import { overId, overValue } from "../state/handWork";
 import { handSheet, handedCame, openHand, resetHandForTests } from "../state/handWorkStore";
 import { apps, contexts, layout, paletteOpen, status, toasts } from "../state/store";
+import { resetStatusForTests, wireStatus } from "../state/teamStatus";
 import { ASK_ID, askValue } from "../state/whoToAsk";
 import { askSheet, resetAskForTests } from "../state/whoToAskStore";
 import { paletteCommands, runCommand } from "./commands";
@@ -99,6 +100,17 @@ describe("handing it over", () => {
     expect(primary().textContent).toBe("Hand over 3 tasks and 1 topic");
     expect(primary().disabled).toBe(true);
     expect(must(dialog()).textContent).toContain("Meetings you host stay with you.");
+  });
+  it("says beside the teammate chosen what they say of themselves", async () => {
+    portal.rooms.status = { "status:u_ben": { value: { v: 1, text: "Back on Monday", at: 1 }, seq: ++portal.seq, by: "u_ben", at: 1 } };
+    await open(); await act(async () => { wireStatus(); }); await flush(20);
+    const hint = () => must(must(dialog()).querySelector(".idisc-says")).textContent;
+    await choose("Who takes it on", "u_cara");
+    expect(hint()).toBe("");
+    await choose("Who takes it on", "u_ben");
+    expect(hint()).toBe("Ben says: Back on Monday");
+    expect(primary().disabled).toBe(false);
+    await act(async () => { resetStatusForTests(); });
   });
   it("moves what is chosen with the note, and Undo puts it back", async () => {
     await open();

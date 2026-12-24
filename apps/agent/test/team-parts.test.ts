@@ -62,6 +62,17 @@ it("goes to the first who takes it, and only they or the chat's owner can let it
   await givePart(a.desk, a.parts, a.seen(chat.id) as Part);
   await calm();
   expect(not.seen(chat.id)).toBeUndefined();
+  // What the owner clears is what they see: a teammate may have taken it since.
+  await takePart(has.desk, has.parts, chat.id, HALL);
+  await calm();
+  const seen = a.seen(chat.id) as Part;
+  await givePart(has.desk, has.parts, seen);
+  await calm();
+  await takePart(not.desk, not.parts, chat.id, HALL);
+  await calm();
+  await givePart(a.desk, a.parts, seen);
+  await calm();
+  expect(a.seen(chat.id)?.by.id).toBe(not.desk.me.id);
   const v = await seat(team.person("usr_vi", "Vi", "viewer"));
   await expect(takePart(v.desk, v.parts, chat.id, HALL)).rejects.toThrow("not change them");
 });

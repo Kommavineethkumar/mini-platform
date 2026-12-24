@@ -1715,8 +1715,16 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   // ---- status, throttled to 2/s towards the shell pill
   let lastStatusPost = -Infinity;
   let statusTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Changes kept on this device until the portal takes them. One on its way right now is not one: a count that blinks says nothing. */
+  const waiting = () => {
+    let n = 0;
+    if (scope.kind !== "personal") for (const op of pending.values()) if (durableDrafts.has(op)) n++;
+    return n;
+  };
+  let saidWaiting = 0;
+  const tellWaiting = () => { if (!closed && waiting() !== saidWaiting) postStatus(); };
   // The shell already hides its collaboration pill for a closed room.
-  const statusPayload = () => ({ room: name, status: status === "access-removed" ? "closed" : status, readOnly: !roomCaps().canWrite, peers: [...peers.values()].map((p) => ({ id: p.id, name: p.name, role: p.role, hue: p.hue, ...(p.editing ? { editing: p.editing } : {}) })) });
+  const statusPayload = () => ({ room: name, status: status === "access-removed" ? "closed" : status, readOnly: !roomCaps().canWrite, ...((saidWaiting = waiting()) ? { waiting: saidWaiting } : {}), peers: [...peers.values()].map((p) => ({ id: p.id, name: p.name, role: p.role, hue: p.hue, ...(p.editing ? { editing: p.editing } : {}) })) });
   function postStatus() {
     if (preview || !host.post) return;
     const wait = lastStatusPost + 500 - Date.now();
@@ -1874,6 +1882,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       refresh(touched, "remote");
     }
     setStatus(r.offline ? "offline" : "live");
+    tellWaiting();
   }
 
   let reloading: Promise<void> | null = null;
@@ -1970,6 +1979,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     });
     if (num(res.head) && res.head > doc.head) doc.head = res.head;
     refresh(stale, "remote");
+    tellWaiting();
     return errors;
   }
 

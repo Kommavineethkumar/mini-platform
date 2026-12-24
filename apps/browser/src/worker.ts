@@ -33,6 +33,7 @@ import { cleanAsk } from "./core/teamWatches";
 import { firstLook, teamLooker } from "./teamWatchLook";
 import { runTeamWatches } from "./teamWatchRun";
 import { tellRoutines } from "@mini/sdk/routineEvents";
+import { watchChoices } from "./watch/recipes";
 import { watchActions } from "./watch/worker";
 
 interface Ctx {
@@ -230,6 +231,7 @@ function historyWindowOf(input: { since?: unknown; until?: unknown } | undefined
 export default {
   /** Page watches ("Tell me when"): src/watch/, documented in docs/design/page-watch.md. */
   ...watchActions,
+  ...watchChoices,
   "browser.checks.list.v1": (_input: unknown, ctx: Ctx) => listPageChecks(ctx),
   /**
    * Each open tab the person may share (never a private one). A tab in a project profile also carries `profile`: the project's

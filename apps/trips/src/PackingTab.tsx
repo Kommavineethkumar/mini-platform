@@ -142,5 +142,5 @@ export function PackingTab({ data, desk, starting, onStart }: { data: TripOut; d
 export const untickAll = (data: TripOut, desk: Desk): Promise<void> => attempt(desk, async () => {
   const r = await trips.call("trips.packing.tick.v1", { trip: data.trip.id, all: true, packed: false });
   await desk.reload();
-  desk.tell(data.bring?.length ? "Nothing on your own list is ticked now, ready for packing to go home" : "Nothing is ticked now, ready for packing to go home", r.undo);
+  desk.tell(data.bring?.length ? "Nothing on your own list is ticked now, ready for packing to go home" : "Nothing is ticked now, ready for packing to go home", r.undo ?? undefined);
 });
