@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>, heard: new Map<string, Set<(v: unknown) => void>>(), kept: new Map<string, unknown>(), context: { workspace: "ws" } as Record<string, string>, copied: [] as string[],
 }));
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
-vi.mock("../src/clipboard", async (original) => ({ ...(await original<object>()), copyText: async (t: string) => { mocks.copied.push(t); return true; } }));
+vi.mock("@mini/kit/src/copyText", async (original) => ({ ...(await original<object>()), copyText: async (t: string) => { mocks.copied.push(t); return true; } }));
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
   get fs() { return mocks.host.fs; }, get git() { return { ...mocks.host.git, stage: async (o: { paths: string[] }) => { mocks.host.run("add", "--", ...o.paths); }, commit: async (o: { message: string }) => { mocks.host.run("commit", "-qam", o.message); return { short: "f00ba12" }; } }; },
   context: mocks.context, handle: () => () => {}, view: {}, intents: { send: vi.fn() }, cap: mocks.cap, call: mocks.call, invokeOrWait: mocks.move,

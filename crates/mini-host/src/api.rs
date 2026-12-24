@@ -878,7 +878,7 @@ async fn messages_forward(s: &S, c: &Caller, method: Method, id: Option<&str>, t
         }
         _ => body,
     };
-    let r = portal::call(s, &acct, method.as_str(), &path, body).await?;
+    let r = portal::write_through(s, &acct, method.as_str(), &path, body).await?;
     Ok(passthrough(r))
 }
 

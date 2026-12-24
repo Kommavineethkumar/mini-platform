@@ -1,7 +1,8 @@
 // The smaller dialogs: lending, the list for the insurance, the currency, and what was deleted.
 import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, ListRow, Select, SettingRow, Skeleton, TimeField, Toggle, useFieldId, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { belongings, copyText, explain, saveFile } from "./api";
+import { copyText } from "@mini/kit/src/copyText";
+import { belongings, explain, saveFile } from "./api";
 import { CURRENCIES } from "@mini/types/currencies";
 import { fullDate, monthText } from "./days";
 import { columnDecimals, toKept } from "./money";

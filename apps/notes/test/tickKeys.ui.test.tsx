@@ -76,3 +76,20 @@ it("opens the note a link points to with Mod+click, and only places the caret wi
   await click(13, { ctrlKey: true }); await tick(12);
   expect(box().value).toBe(plan.text);
 });
+
+it("makes a to-do of a line that starts with [] and a space, once: undone, the brackets stay", async () => {
+  await open();
+  const space = async (value: string, at = value.length) => {
+    await act(async () => { box().value = value; box().dispatchEvent(new InputEvent("input", { bubbles: true })); });
+    caret(at);
+    const e = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+    await act(async () => { box().dispatchEvent(e); });
+    return e.defaultPrevented;
+  };
+  expect(await space("Shop\n[]")).toBe(true);
+  expect(box().value).toBe("Shop\n- [ ] ");
+  expect(said()).toContain("To-do added.");
+  expect(await space("Shop\n[]")).toBe(false);
+  expect(await space("Shop\nfour words")).toBe(false);
+  expect(await space("Shop\n[]")).toBe(true);
+});

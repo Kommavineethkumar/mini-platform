@@ -144,7 +144,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .sheet-desc { width: 100%; font-size: var(--fs-sm); }
 .sheet-fields { display: flex; flex-direction: column; gap: var(--sp-2); }
 .sheet.compact .sheet-fields { flex-direction: row; align-items: center; }
-.sheet.compact .field-label { display: none; }
 .sheet.compact input, .sheet.compact select { min-height: var(--icon-hit); height: var(--icon-hit); width: 150px; }
 .sheet-confirm { margin: 0; color: var(--warn-ink); font-weight: var(--fw-medium); }
 .sheet-actions { display: flex; gap: var(--sp-15); justify-content: flex-end; }
@@ -152,6 +151,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .field { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .field.inline { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--sp-25); }
 .field-label { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+.sheet.compact .field-label { display: none; }
 /* A label that writes its words straight above the field reads like .field-label; the field keeps its own size. */
 label.field:not(:has(> .field-label)) { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
 :where(label.field:not(:has(> .field-label))) > :is(select, textarea) { font-size: var(--field-fs); font-weight: var(--fw-regular); }
@@ -373,6 +373,7 @@ textarea { resize: vertical; min-height: 64px; }
 .mobile .tb-btn.sm { min-height: 40px; height: 40px; }
 /* The pin and the plus and minus are as big for a thumb as the Run beside them. */
 .mobile .star { width: 40px; height: 40px; }
+.m-tabs button { flex: 1; min-height: 54px; border: 0; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-05); font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; }
 .mobile .stepper button { width: 40px; }
 .mobile .tb-btn.icon, .mobile .tb .mini-ib { width: 44px; }
 .mobile input, .mobile select, .mobile textarea { font-size: max(16px, var(--fs-body)); min-height: 44px; }
@@ -385,7 +386,6 @@ textarea { resize: vertical; min-height: 64px; }
 .m-strip .tb-left { max-width: 58%; }
 .m-strip .app-pill > svg:last-child { display: none; }
 .m-tabs { display: flex; border-top: 1px solid var(--hair); padding-bottom: var(--safe-bottom); background: var(--tb-bg); }
-.m-tabs button { flex: 1; min-height: 54px; border: 0; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-05); font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; }
 /* Inside the bar: past its edges the ring was cut by the screen. */
 .m-tabs button:focus-visible { outline-offset: -3px; border-radius: var(--r-md); }
 /* The open tab: the readable accent, a heavier word and a bar over it, so it is not told by its colour alone. */
@@ -428,7 +428,7 @@ textarea { resize: vertical; min-height: 64px; }
 .keep-to > .tb-btn { flex: 1 1 auto; justify-content: center; }
 .keep-when { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .keep-slot { flex-flow: row wrap; padding: var(--sp-25); border-radius: var(--r-lg); background: var(--fill2); }
-.keep-slot > .field { flex: 1 1 120px; }
+.keep-slot > .field { flex: 1 1 calc(120px * var(--text-scale, 1)); }
 .keep-slot > .field > input { width: 100%; }
 .keep-slot > .keep-to { flex: 1 1 100%; }
 .keep-said { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-15) var(--sp-25); border-radius: var(--c-row-r, var(--r-lg)); background: var(--fill); font-size: var(--fs-sm); }
@@ -746,6 +746,21 @@ button.tp-from:focus-visible { outline: 2px solid var(--focus-ring); outline-off
 .td-more { align-self: flex-start; }
 .td-needs > span { flex: 1; text-align: start; }
 @media (forced-colors: active) { .td-next { border: 1px solid CanvasText; } }
+/* Page updates (ui/PageUpdates.tsx): a row is a thumb's size, the page's words cut to two lines. */
+.pu-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.pu-h { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
+.pu-list { list-style: none; margin: 0; padding: 0; }
+.pu-row { display: flex; align-items: center; gap: var(--sp-1); }
+.pu-row + .pu-row { border-top: 1px solid var(--line); }
+.pu-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); min-height: 44px; /* style-ok: a thumb's size */ padding: var(--sp-2) 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: none; cursor: pointer; }
+.pu-open:disabled { cursor: default; }
+.pu-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
+.pu-open > svg { flex: none; color: var(--muted); }
+.pu-words { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pu-title { overflow-wrap: anywhere; font-weight: var(--fw-semibold); }
+.pu-what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.pu-when { font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.pu-row > .mini-ib { flex: none; min-width: 44px; min-height: 44px; /* style-ok: a thumb's size */ }
 .fc-line.head { font-weight: var(--fw-semibold); }
 .fc-tick > label { padding-block: var(--sp-25); /* style-ok: a thumb-sized row */ overflow-wrap: anywhere; }
 .fc-off { color: var(--muted); text-decoration: line-through; }

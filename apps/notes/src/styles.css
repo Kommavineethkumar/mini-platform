@@ -262,6 +262,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .md .md-code code { background: transparent; padding: 0; font-size: inherit; }
 .notes .md blockquote { border-left: 3px solid var(--hair3); padding: var(--sp-05) 0 var(--sp-05) var(--sp-3); color: var(--muted); }
 .notes .md .md-list { list-style: none; padding: 0; }
+.notes .md-foot li { display: flex; gap: var(--sp-2); align-items: baseline; padding: 1px 0; }
 .notes .md .md-list li { display: flex; gap: var(--sp-2); align-items: baseline; padding: 1px 0; }
 .notes .md .md-marker { flex: none; min-width: 16px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
 /* A task is a line of the note like any other: the kit's checkbox sets its label a size smaller and its box for that size,
@@ -289,7 +290,6 @@ body { overflow: hidden; background: var(--ground); }
 .notes .md-foot-mark button:focus-visible, .notes .md-foot li:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-2xs); }
 .notes .md-foot { margin-top: var(--sp-5); padding-top: var(--sp-3); border-top: 1px solid var(--line); color: var(--muted); font-size: var(--fs-sm); }
 .notes .md-foot ol { list-style: none; margin: 0; padding: 0; }
-.notes .md-foot li { display: flex; gap: var(--sp-2); align-items: baseline; padding: 1px 0; }
 .notes .md-wiki:hover { color: color-mix(in srgb, var(--link) 80%, var(--ink)); }
 .notes .md-file { display: inline-flex; align-items: baseline; gap: var(--sp-1); }
 .notes .md-wiki.missing { color: var(--muted); text-decoration-style: dashed; }

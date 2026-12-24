@@ -1,7 +1,7 @@
 // Looking for a PDF that is not where it was: every PDF of the workspace folder, the ones most like it first. Only names, sizes
 // and times are read; a file is opened (its two ends) only when it has the very size of the one looked for. Bounded, so a
 // folder of a million files ends too. Pure but for the listing passed in.
-import { basename, isBlockedPath, isPdfPath } from "../policy";
+import { basename, byPath, isBlockedPath, isPdfPath } from "../policy";
 import { sizeOf } from "./home";
 
 export interface FoundPdf { path: string; size: number; mtime: number }
@@ -50,7 +50,7 @@ export function rank(pdfs: readonly FoundPdf[], old: string, same: string | null
     for (const w of wordsOf(basename(p.path))) if (want.has(w)) n++;
     return n;
   };
-  return pdfs.filter((p) => p.path !== old).map((p) => ({ p, n: like(p) })).sort((a, b) => b.n - a.n || a.p.path.localeCompare(b.p.path)).map((x) => x.p);
+  return pdfs.filter((p) => p.path !== old).map((p) => ({ p, n: like(p) })).sort((a, b) => b.n - a.n || byPath(a.p.path, b.p.path)).map((x) => x.p);
 }
 
 /** The PDF with this fingerprint among `pdfs`, or null. `print` reads one file's. */
