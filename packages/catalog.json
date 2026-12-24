@@ -19113,14 +19113,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.6.0",
+    "version": "1.7.0",
     "sha256": "c813b47f503d291e3c56b436cfffdca072057c6f6d8b16af00d35f5d9b68a69a",
     "size": 224276,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.6.0",
+      "version": "1.7.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -20375,6 +20375,20 @@
           "type": "boolean",
           "title": "Labs: What this run found",
           "description": "A run in a routine's history opens to show what each step returned, in readable form, and what is different from the last good run before it. Only what the history already keeps. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsRecipeFile",
+          "type": "boolean",
+          "title": "Labs: Share a recipe as a file",
+          "description": "Save a recipe as a file from its More menu, and open one from More in Recipes or by dropping it there. A file is shown step by step before anything is saved: what each step can do, which apps it needs and what the agent is asked. It never runs by itself. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsStepRetry",
+          "type": "boolean",
+          "title": "Labs: When a step fails",
+          "description": "Each step in a recipe's editor gets a choice for when it fails: stop, try again, or carry on without it. Only steps Mini has checked just read can be tried again, because repeating a change could do it twice. A run says what happened. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
