@@ -1948,7 +1948,6 @@ export function App() {
         <EventDialog
           key={open.id}
           mode="new" initial={open.draft} blank={open.blank} host={me} known={known} audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={false} hour12={hour12}
-          protectNewDraft={scope.kind !== "personal" && roomFor(false) === room && open.draft.visibility === "everyone"}
           onSave={(value, visibility) => saveNew(open, value, visibility)}
           openLinks={openMeetingLinks}
           onlyMeNote={onlyMeNote}
