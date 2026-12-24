@@ -8,13 +8,15 @@ import { practiceSet } from "./core/practice";
 import { copyReq, newCollection, newReq } from "./core/request";
 import { type Deps, type Outcome, type RunResult, judge, runAll, runOne } from "./core/run";
 import { scrubReq, secretValue } from "./core/secrets";
-import { type Place, changeBook, dropCollection, loadBooks, loadCollections, loadPlace, loadValues, saveCollection, saveOrder, savePlace, saveTable, saveValues, type Tabled } from "./core/store";
+import { type Place, changeBook, dropCollection, loadBooks, loadCollections, loadPlace, loadValues, saveCollection, saveOrder, savePlace, savePretend, saveTable, saveValues, type Tabled } from "./core/store";
 import { type Answer, type Collection, type NamedValue, type Req, type ValueSet, type Values, newId } from "./core/types";
 import { type Lookup, lookIn } from "./core/values";
 import { readCurl, looksLikeCurl } from "./core/curl";
 import { type LabsOn, type Services, explain } from "./host";
+import type { Pretend } from "./core/pretend";
 import type { Watch } from "./core/watch";
 import { Compare, type Comparison } from "./compare";
+import { Pretending, type Standing } from "./pretend";
 import { type Grid, type InRow, Rows } from "./rows";
 import { type Trying, Watching } from "./watch";
 
@@ -26,13 +28,15 @@ export interface State {
   ready: boolean; error?: string; saveError?: string;
   sets: Collection[]; books: Record<string, Book>; values: Values;
   /** What is shown: a request, a collection's run, or nothing yet. */
-  set?: string; request?: string; view: "request" | "run" | "compare";
+  set?: string; request?: string; view: "request" | "run" | "compare" | "pretend";
   labs: LabsOn;
   /** Labs, "Run once for each row": each collection's table, the grid of the last run, and the row a request is looked at with. */
   /** Labs, "Compare two servers". */
   compare?: Comparison;
   /** Labs, "Run by itself": what is kept of each, when it runs next, and a try that is going on. */
   watches: Record<string, Watch>; times: Record<string, { every: number; next?: number }>; trying?: Trying;
+  /** Labs, "Pretend server": the answers kept for each collection, and the server while it runs. */
+  pretends: Record<string, Pretend>; pretending?: Standing;
   tables: Record<string, Tabled>; grid?: Grid; inRow?: InRow;
   outcomes: Record<string, Outcome>; sending: Record<string, number>; run?: Live;
   kept: Record<string, Kept>;
@@ -48,7 +52,7 @@ const swap = <T extends { id: string }>(list: readonly T[], id: string, change: 
 export function moved<T>(list: readonly T[], from: number, to: number): T[] { const out = [...list], [x] = out.splice(from, 1); if (x !== undefined) out.splice(Math.max(0, Math.min(out.length, to)), 0, x); return out; }
 
 export class Tests {
-  state: State = { ready: false, sets: [], books: {}, values: { sets: [], active: "" }, view: "request", labs: { rows: false, compare: false, watch: false }, tables: {}, watches: {}, times: {}, outcomes: {}, sending: {}, kept: {}, notes: {} };
+  state: State = { ready: false, sets: [], books: {}, values: { sets: [], active: "" }, view: "request", labs: { rows: false, compare: false, watch: false, pretend: false }, pretends: {}, tables: {}, watches: {}, times: {}, outcomes: {}, sending: {}, kept: {}, notes: {} };
   private heard = new Set<() => void>();
   private dirty = new Map<string, ReturnType<typeof setTimeout> | 0>();
   private held = false;
@@ -57,7 +61,8 @@ export class Tests {
   readonly rows = new Rows(this);
   readonly compare = new Compare(this);
   readonly watching = new Watching(this);
-  constructor(readonly host: Services, private saveMs = 500) { this.state = { ...this.state, labs: host.labs((labs) => { const { watch } = this.state.labs; this.put({ labs }); if (labs.watch && !watch) void this.watching.load(); }) }; }
+  readonly pretend = new Pretending(this);
+  constructor(readonly host: Services, private saveMs = 500) { this.state = { ...this.state, labs: host.labs((labs) => { const { watch } = this.state.labs; this.put({ labs }); if (labs.watch && !watch) void this.watching.load(); if (!labs.pretend) void this.pretend.stop(); }) }; this.subscribe(() => this.pretend.follow()); }
 
   subscribe = (fn: () => void): (() => void) => { this.heard.add(fn); return () => this.heard.delete(fn); };
   /** For this class and the parts of it in files of their own (rows.ts). */
@@ -69,7 +74,7 @@ export class Tests {
     try {
       const { cap } = this.host, [sets, values, place] = await Promise.all([loadCollections(cap), loadValues(cap), loadPlace(cap)]);
       const books = await loadBooks(cap, sets.map((s) => s.id));
-      await this.rows.load(sets.map((s) => s.id));
+      await Promise.all([this.rows.load(sets.map((s) => s.id)), this.pretend.load(sets.map((s) => s.id))]);
       const set = sets.find((s) => s.id === place.set) ?? sets[0], request = set?.requests.find((r) => r.id === place.request) ?? set?.requests[0];
       this.put({ ready: true, error: undefined, sets: [...this.state.sets.filter((s) => s.id === DRAFT), ...sets], values, books, ...(this.state.set ? {} : { set: set?.id, request: request?.id }) });
       void this.watching.load();
@@ -276,6 +281,7 @@ export class Tests {
       this.save(id);
       const tabled = this.state.tables[id];
       if (tabled) void saveTable(this.host.cap, id, tabled).catch(() => {});
+      if (this.state.pretends[id]) void savePretend(this.host.cap, id, this.pretend.of(id)).catch(() => {});
       if (book.runs.length || Object.keys(book.last).length) void changeBook(this.host.cap, c, () => book).catch(() => {});
     });
   }

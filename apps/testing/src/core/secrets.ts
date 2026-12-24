@@ -31,7 +31,7 @@ const TELLTALE = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
 ];
 export const secretText = (text: string): boolean => TELLTALE.some((r) => { r.lastIndex = 0; return r.test(text); });
-const noTelltales = (text: string): string => TELLTALE.reduce((t, r) => t.replace(r, ""), text);
+const noTelltales = (text: string, put = ""): string => TELLTALE.reduce((t, r) => t.replace(r, () => put), text);
 
 const PLACE = /\{\{[^{}]*\}\}/g;
 /** Is there anything of its own in it, beside `{{places}}` and the word before a token? */
@@ -42,8 +42,9 @@ export const carriesSecret = (name: string, value: string): boolean => own(value
 
 // ---------------------------------------------------------------- texts
 
-/** Empties the values of secret names in JSON, whatever is around them, keeping the rest of the text as it is written. */
-function scrubJson(text: string): string {
+/** Empties the values of secret names in JSON, whatever is around them, keeping the rest of the text as it is written. With
+ *  `put`, that stands in their place instead of nothing. */
+function scrubJson(text: string, put: string): string {
   let out = "", i = 0;
   const inside: boolean[] = [];
   let secret = false;
@@ -60,8 +61,8 @@ function scrubJson(text: string): string {
       const raw = text.slice(i, Math.min(n, j + 1)), words = raw.slice(1, text[j] === '"' ? -1 : undefined);
       let k = j + 1;
       while (k < n && /\s/.test(text[k] as string)) k++;
-      if (text[k] === ":") { secret = !!inside[inside.length - 1] || secretName(words); out += noTelltales(words) === words ? raw : '""'; }
-      else out += (secret || inside[inside.length - 1]) && own(words) ? '""' : secretText(words) ? `"${noTelltales(words)}"` : raw;
+      if (text[k] === ":") { secret = !!inside[inside.length - 1] || secretName(words); out += noTelltales(words) === words ? raw : `"${put}"`; }
+      else out += (secret || inside[inside.length - 1]) && own(words) ? `"${put}"` : secretText(words) ? `"${noTelltales(words, put)}"` : raw;
       i = j + 1;
       continue;
     }
@@ -70,7 +71,7 @@ function scrubJson(text: string): string {
     else if (c === ",") secret = false;
     else if ((secret || inside[inside.length - 1]) && /[-\d]/.test(c)) {
       const num = /^-?\d[\d.eE+-]*/.exec(text.slice(i));
-      if (num) { out += '""'; i += num[0].length; continue; }
+      if (num) { out += put ? "0" : '""'; i += num[0].length; continue; }
     }
     out += c;
     i++;
@@ -82,17 +83,17 @@ const PAIRS = /([\w.\-[\]%]{1,80})=([^&\s"'<>;]*)/g;
 const TAGS = /(<([\w:.-]+)[^<>]*>)([^<>]+)(<\/)/g;
 
 /** A text with every credential in it emptied: JSON fields, `name=value` pairs, XML tags and anything that is a known key. */
-export function scrubText(text: string): string {
-  const t = /^\s*[[{]/.test(text) && !/^\s*\{\{[^{}]*\}\}\s*$/.test(text) ? scrubJson(text)
-    : text.replace(PAIRS, (all, k: string, v: string) => (carriesSecret(plain(k), plain(v)) ? `${k}=` : all))
-      .replace(TAGS, (all, open: string, name: string, v: string, close: string) => (carriesSecret(name, v) ? `${open}${close}` : all));
-  return noTelltales(t).replace(/(\b[a-z][\w+.-]*:\/\/)([^/?#\s"'@]*)@/gi, "$1");
+export function scrubText(text: string, put = ""): string {
+  const t = /^\s*[[{]/.test(text) && !/^\s*\{\{[^{}]*\}\}\s*$/.test(text) ? scrubJson(text, put)
+    : text.replace(PAIRS, (all, k: string, v: string) => (carriesSecret(plain(k), plain(v)) ? `${k}=${put}` : all))
+      .replace(TAGS, (all, open: string, name: string, v: string, close: string) => (carriesSecret(name, v) ? `${open}${put}${close}` : all));
+  return noTelltales(t, put).replace(/(\b[a-z][\w+.-]*:\/\/)([^/?#\s"'@]*)@/gi, "$1");
 }
 
 const plain = (s: string): string => { try { return decodeURIComponent(s.replace(/\+/g, " ")); } catch { return s; } };
 
 /** An address without the credentials in it. A password still being typed (`https://ada:hunt`) looks like a port that is not one: it goes too. */
-export function scrubUrl(url: string): string {
+export function scrubUrl(url: string, put = ""): string {
   const m = /^(\s*(?:[a-z][\w+.-]*:\/\/)?)([^/?#]*)([^?#]*)(\?[^#]*)?(#[\s\S]*)?$/i.exec(url);
   if (!m) return noTelltales(url);
   const [, scheme = "", authority = "", path = "", query = "", hash = ""] = m;
@@ -101,9 +102,9 @@ export function scrubUrl(url: string): string {
   const host = port && !/^(?:\d{0,5}|\{\{[^{}]*\}?\}?)$/.test(port[2] ?? "") ? port[1] ?? "" : place;
   const pairs = (s: string): string => (s ? s[0] + s.slice(1).split("&").map((p) => {
     const at = p.indexOf("=");
-    return at >= 0 && carriesSecret(plain(p.slice(0, at)), plain(p.slice(at + 1))) ? p.slice(0, at + 1) : p;
+    return at >= 0 && carriesSecret(plain(p.slice(0, at)), plain(p.slice(at + 1))) ? p.slice(0, at + 1) + put : p;
   }).join("&") : "");
-  return noTelltales(`${scheme}${host}${path}${pairs(query)}${pairs(hash)}`);
+  return noTelltales(`${scheme}${host}${path}${pairs(query)}${pairs(hash)}`, put);
 }
 
 // ---------------------------------------------------------------- the kept shapes

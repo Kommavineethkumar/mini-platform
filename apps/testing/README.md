@@ -49,6 +49,11 @@ run (`src/ui/Ways.tsx`) are not drawn, and a check compares with what is typed i
   notice only when the result changes, or when it stops for good. Page checks are left out: they need the Browser open, and a
   worker cannot see whether it is. Only a change becomes a past run. `src/watch.ts` keeps the schedule in step, `ui/Watch.tsx` is
   the dialog. How "no longer asks" is known: a call that spent under 0.4 s outside the network was not waiting for a person.
+- **Pretend server** (`labsPretend`): a collection answers a person's own program in the place of the real server, through the host's
+  `net.listen` (CONTRACT § 3.0.5). `core/pretend.ts` says what is kept of an answer, how a request becomes a place to answer at and what
+  each call is shown as; `src/pretend.ts` reads the host's stream and is the server's life; `ui/Pretend.tsx` is the view. An answer is
+  kept only on a press, with what looks like a password or key replaced by `pretend-key`, also when it was typed. Calls are held in
+  memory, 200 at most, with keys covered, and are gone on Stop. Why it is like this: `docs/design/pretend-server.md`.
 
 ## Try it
 
@@ -59,5 +64,6 @@ run (`src/ui/Ways.tsx`) are not drawn, and a check compares with what is typed i
     node tools/e2e/testing-pages.e2e.mjs --binary <path/mini>  # with page checks from the Browser
 
     node tools/e2e/testing-more.e2e.mjs --binary <path/mini>   # the Labs additions, with two servers that differ
+    node tools/e2e/testing-pretend.e2e.mjs --binary <path/mini>  # the pretend server, called over plain HTTP
 
-The two before the last need the built shell and a few variables, listed at the top of each file.
+All but the first two need the built shell and a few variables, listed at the top of each file.
