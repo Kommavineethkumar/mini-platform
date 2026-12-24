@@ -106,6 +106,7 @@ import {
   type RunStatus,
   type Thinking,
 } from "./core/types";
+import { comingUp, type ComingInput } from "./core/coming-up";
 import { SKILL_NAME, asSkillBody, asSkills, skillContext, sourceLabel } from "./core/skills";
 import { chatsUsing } from "./core/usedIn";
 import { keptAbout, keptItem, keptList, readsMemory, type KeptAboutInput, type KeptDeps, type KeptItemInput, type KeptListInput } from "./core/kept";
@@ -2116,6 +2117,16 @@ export default {
   async "agent.memory.files.v1"(input: FilesInput, ctx: WorkerCtx) {
     const { engine, c } = await caller(ctx);
     return memoryFiles(engine, input, c);
+  },
+
+  /**
+   * What is coming up, from every app that holds dates, in date order (core/coming-up.ts). Each app is asked as whoever asked this: an
+   * agent's call stays an agent's, so the app and the person's rules decide what it hears. Not for another app, which would read them all through this one.
+   */
+  async "agent.comingup.list.v1"(input: ComingInput | undefined, ctx: WorkerCtx) {
+    if (ctx.actor?.kind === "app" && ctx.actor.appId !== AGENT_APP_ID) throw Object.assign(new Error("Only the person and their agents can ask this. Ask the apps themselves."), { code: "forbidden" });
+    const catalog = await ctx.cap("actions.invoke", "list", {});
+    return comingUp(input ?? {}, { now: Date.now(), catalog, call: (action, asked) => ctx.invoke(action, asked) });
   },
 
   /** `page.links` v1 (core/page-links.ts): the person's chats a web page is part of, for the Browser acting for the person and nobody else. */

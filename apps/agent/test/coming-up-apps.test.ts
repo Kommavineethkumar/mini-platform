@@ -1,0 +1,72 @@
+// The same list from the apps' own workers and storage, not from answers written by hand: what an app says of its days today is
+// what core/coming-up.ts reads. An app that changes the shape of its answer fails here.
+import { createTestHost } from "@mini/sdk/testing";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import belongingsManifest from "../../belongings/manifest.json";
+import belongings from "../../belongings/src/worker";
+import billsManifest from "../../bills/manifest.json";
+import bills from "../../bills/src/worker";
+import choresManifest from "../../chores/manifest.json";
+import chores from "../../chores/src/worker";
+import cookbookManifest from "../../cookbook/manifest.json";
+import cookbook from "../../cookbook/src/worker";
+import habitsManifest from "../../habits/manifest.json";
+import habits from "../../habits/src/worker";
+import peopleManifest from "../../keepintouch/manifest.json";
+import people from "../../keepintouch/src/worker";
+import tripsManifest from "../../trips/manifest.json";
+import trips from "../../trips/src/worker";
+import { comingUp } from "../src/core/coming-up";
+
+const APPS = { belongings: [belongingsManifest, belongings], bills: [billsManifest, bills], chores: [choresManifest, chores], cookbook: [cookbookManifest, cookbook], habits: [habitsManifest, habits], keepintouch: [peopleManifest, people], trips: [tripsManifest, trips] } as const;
+// Thursday 24 December 2026.
+const NOW = new Date(2026, 11, 24, 10).getTime();
+let hosts: Record<string, ReturnType<typeof createTestHost>>, restore: (() => void)[];
+beforeEach(() => {
+  hosts = Object.fromEntries(Object.entries(APPS).map(([k, [manifest]]) => [k, createTestHost({ manifest: manifest as never, now: new Date(NOW) })]));
+  restore = Object.values(hosts).map((h) => h.clock.install());
+});
+afterEach(() => { for (const r of restore.reverse()) r(); });
+const run = (action: string, input: object, who?: object): Promise<unknown> => {
+  const app = action.split(".")[0] as keyof typeof APPS;
+  return (hosts[app] as ReturnType<typeof createTestHost>).run(APPS[app][1] as never, action, input as never, who as never);
+};
+
+it("reads the real apps, in date order, as an agent would hear them", async () => {
+  await run("bills.currency.set.v1", { currency: "INR" });
+  await run("bills.add.v1", { name: "Rent", amount: 18_450, howOften: "1 month", next: "2027-01-01" });
+  await run("bills.add.v1", { name: "Milk", amount: 60, howOften: "1 week", next: "2026-12-25" });
+  await run("bills.add.v1", { name: "Water", amount: 731, howOften: "2 months", next: "2026-12-20", payMyself: true });
+  await run("bills.add.v1", { name: "Film club", amount: 499, howOften: "1 month", next: "2027-01-03", cancelDaysBefore: 5 });
+  await run("chores.add.v1", { name: "Water the plants", rhythm: "every 3 days", lastDone: "2026-12-23", place: "Balcony" });
+  await run("habits.add.v1", { name: "Read" });
+  await run("habits.add.v1", { name: "Run", every: "days", days: ["mon", "sat"] });
+  await run("habits.add.v1", { name: "Swim", every: "week", times: 3 });
+  await run("keepintouch.person.add.v1", { name: "Ravi", birthday: "1986-12-27" });
+  await run("cookbook.week.plan.v1", { date: "2026-12-25", text: "Christmas dinner", servings: 6 });
+  await run("belongings.add.v1", { name: "Kettle", bought: "2026-12-10", returnUntil: "2026-12-29" });
+  await run("belongings.add.v1", { name: "Drill" });
+  await run("belongings.lend.v1", { name: "Drill", to: "Mei", since: "2026-12-10", back: "2026-12-22" });
+  await run("trips.add.v1", { name: "Goa", from: "2026-12-26", to: "2026-12-28", places: "Panaji" });
+  await run("trips.booking.add.v1", { trip: "Goa", type: "flight", title: "Flight to Goa", from: "2026-12-26", fromTime: "07:10", to: "2026-12-26", toTime: "08:40", code: "SECRET1" });
+  await run("trips.plan.add.v1", { trip: "Goa", text: "Boat ride", day: "2026-12-27", time: "16:00" });
+  await run("trips.todo.add.v1", { trip: "Goa", text: "Print the tickets", day: "2026-12-25" });
+  await run("trips.add.v1", { name: "Some day", when: "Some time in May" });
+
+  const agent = { actor: { kind: "agent", appId: "dev.mini.agent", runId: "run_1" }, task: "run_1" };
+  const catalog = { actions: Object.values(APPS).flatMap(([m]) => m.actions.map((a) => ({ ...a, appId: m.id, appName: m.name }))) };
+  const got = await comingUp({}, { now: NOW, catalog, call: (action, input) => run(action, input, agent) });
+
+  expect(got.couldNotRead).toBeUndefined();
+  expect(got.days.map((d) => `${d.weekday} ${d.day}: ${d.items.map((i) => `${i.time ? `${i.time} ` : ""}${i.what} (${i.app})`).join(", ")}`)).toEqual([
+    "Thursday 2026-12-24: Read (Habits)",
+    "Friday 2026-12-25: Print the tickets (Trips), Milk (Bills), Christmas dinner (Cookbook)",
+    "Saturday 2026-12-26: Goa (Trips), Water the plants (Chores), Run (Habits), 07:10 Flight to Goa (Trips)",
+    "Sunday 2026-12-27: Ravi's birthday (Keep in touch), 16:00 Boat ride (Trips)",
+    "Tuesday 2026-12-29: Last day to cancel Film club (Bills), Last day to return Kettle (Belongings)",
+  ]);
+  expect(got.late?.map((i) => `${i.day} ${i.what}`)).toEqual(["2026-12-20 Water", "2026-12-22 Get Drill back"]);
+  expect(got.anyDay?.map((i) => i.what)).toEqual(["Swim"]);
+  // A booking's code is asked for by name or not at all.
+  expect(JSON.stringify(got)).not.toContain("SECRET1");
+});

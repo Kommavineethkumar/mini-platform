@@ -987,6 +987,17 @@ button.bot-working-open:hover { background: var(--wash); }
 .ag-offer-rows dt { flex: none; color: var(--muted); }
 .ag-offer-rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .ag-offer-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
+/* What is coming up (ComingUpCard.tsx): the days of a week as rows that open in their apps. */
+.ag-coming ul { list-style: none; margin: 0; padding: 0; }
+.ag-coming-day { padding-block: var(--sp-05); font-size: var(--fs-meta); }
+.ag-coming-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); box-sizing: border-box; width: calc(100% + 2 * var(--sp-2)); margin: 0 calc(-1 * var(--sp-2)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; }
+button.ag-coming-row { cursor: pointer; }
+button.ag-coming-row:hover { background: var(--wash); }
+.ag-coming-what { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.ag-coming-what > .muted, .ag-coming-side { font-size: var(--fs-meta); }
+.ag-coming-side { display: grid; flex: none; justify-items: end; max-width: 45%; text-align: end; }
+.ag-coming-missing { display: flex; align-items: flex-start; gap: var(--sp-15); }
+.ag-coming-missing > .mini-icon, .ag-coming-missing > svg { flex: none; margin-top: var(--sp-05); }
 /* AGT-09 · The card under a stopped or paused run (HaltedCard.tsx): a head line, the one warning when a step may still go
    through, one next step, and the rest (what finished, what was left) behind "More" or "Details". It is calm unless a step is
    unsure, which tints it; the warning line says so in words too. */

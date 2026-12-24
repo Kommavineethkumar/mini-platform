@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.61.0",
+    "version": "1.62.0",
     "sha256": "d7f153535dca7bb49bdc649d191ebc61ebf454a9302944188765a2864c80bf0c",
     "size": 2265745,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.61.0",
+      "version": "1.62.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -4325,6 +4325,285 @@
                 "type": "array"
               }
             }
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "agent.comingup.list.v1",
+          "title": "See what's coming up",
+          "description": "Use this first when the person asks what is coming up, about their week, or what they have on some days. It reads every app that holds dates (Schedule, Trips, Reminders, Board, Notes, Bills, Chores, Habits, Keep in touch, Belongings, Cookbook) in one call and gives the things in date order, with what is late, the apps that were read and those that could not be. Today and the next six days without from and to. For one app's details use that app.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "The first day, YYYY-MM-DD"
+              },
+              "to": {
+                "type": "string",
+                "description": "The last day, YYYY-MM-DD, at most 28 days in all"
+              },
+              "tzOffsetMinutes": {
+                "type": "integer",
+                "description": "Filled in by the Agent. Leave it out."
+              },
+              "unattended": {
+                "type": "boolean",
+                "description": "Filled in by the Agent. Leave it out."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "today": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "days": {
+                "type": "array",
+                "description": "Only days that hold something, in order",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "day": {
+                      "type": "string"
+                    },
+                    "weekday": {
+                      "type": "string"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "app": {
+                            "type": "string"
+                          },
+                          "what": {
+                            "type": "string"
+                          },
+                          "time": {
+                            "type": "string",
+                            "description": "HH:mm, local. Left out: the whole day, or no time known"
+                          },
+                          "end": {
+                            "type": "string"
+                          },
+                          "until": {
+                            "type": "string",
+                            "description": "The last day, when it runs over several"
+                          },
+                          "since": {
+                            "type": "string",
+                            "description": "The day it began, before the first day asked for"
+                          },
+                          "placeTime": {
+                            "type": "boolean",
+                            "description": "The time is the one at that place, not at home"
+                          },
+                          "repeats": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": "string"
+                          },
+                          "busy": {
+                            "type": "boolean",
+                            "description": "A private event: only that the time is taken is known"
+                          },
+                          "open": {
+                            "type": "object",
+                            "description": "The ids the app knows it by"
+                          }
+                        },
+                        "required": [
+                          "app",
+                          "what"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "day",
+                    "weekday",
+                    "items"
+                  ]
+                }
+              },
+              "late": {
+                "type": "array",
+                "description": "Past its day and not done, the oldest first",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "app": {
+                      "type": "string"
+                    },
+                    "what": {
+                      "type": "string"
+                    },
+                    "time": {
+                      "type": "string",
+                      "description": "HH:mm, local. Left out: the whole day, or no time known"
+                    },
+                    "end": {
+                      "type": "string"
+                    },
+                    "until": {
+                      "type": "string",
+                      "description": "The last day, when it runs over several"
+                    },
+                    "since": {
+                      "type": "string",
+                      "description": "The day it began, before the first day asked for"
+                    },
+                    "placeTime": {
+                      "type": "boolean",
+                      "description": "The time is the one at that place, not at home"
+                    },
+                    "repeats": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "busy": {
+                      "type": "boolean",
+                      "description": "A private event: only that the time is taken is known"
+                    },
+                    "open": {
+                      "type": "object",
+                      "description": "The ids the app knows it by"
+                    },
+                    "day": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "app",
+                    "what",
+                    "day"
+                  ]
+                }
+              },
+              "anyDay": {
+                "type": "array",
+                "description": "Still to do in this time, on any day",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "app": {
+                      "type": "string"
+                    },
+                    "what": {
+                      "type": "string"
+                    },
+                    "time": {
+                      "type": "string",
+                      "description": "HH:mm, local. Left out: the whole day, or no time known"
+                    },
+                    "end": {
+                      "type": "string"
+                    },
+                    "until": {
+                      "type": "string",
+                      "description": "The last day, when it runs over several"
+                    },
+                    "since": {
+                      "type": "string",
+                      "description": "The day it began, before the first day asked for"
+                    },
+                    "placeTime": {
+                      "type": "boolean",
+                      "description": "The time is the one at that place, not at home"
+                    },
+                    "repeats": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "busy": {
+                      "type": "boolean",
+                      "description": "A private event: only that the time is taken is known"
+                    },
+                    "open": {
+                      "type": "object",
+                      "description": "The ids the app knows it by"
+                    }
+                  },
+                  "required": [
+                    "app",
+                    "what"
+                  ]
+                }
+              },
+              "read": {
+                "type": "array",
+                "description": "The apps that answered, also those with nothing",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "couldNotRead": {
+                "type": "array",
+                "description": "Apps that are missing, or only partly here, and why. Say so in the answer",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "app": {
+                      "type": "string"
+                    },
+                    "why": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "app",
+                    "why"
+                  ]
+                }
+              },
+              "onlyInSchedule": {
+                "type": "array",
+                "description": "Apps that show their dates to the person in Schedule and to no assistant. Mention them only when asked whether this is everything",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "more": {
+                "type": "integer",
+                "description": "Things that did not fit, from the last day on. Ask again from that day"
+              },
+              "forOthers": {
+                "type": "integer",
+                "description": "Events and tasks that are other people's"
+              },
+              "timeZone": {
+                "type": "string",
+                "description": "The person's clock, when it is not this computer's"
+              },
+              "private": {
+                "type": "boolean"
+              },
+              "untrusted": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "today",
+              "from",
+              "to",
+              "days",
+              "read"
+            ]
           },
           "sideEffect": "none",
           "handler": "worker"

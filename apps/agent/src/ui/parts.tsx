@@ -28,6 +28,7 @@ import { isResearchReport } from "./researchCite";
 import { crewOn } from "../core/crew";
 import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview, isAttachmentRejection } from "../core/resilience";
 import { Sources } from "./AnswerSources";
+import { ComingUpCard } from "./ComingUpCard";
 import { RecipeOffers } from "./RecipeOffer";
 import { TestRuns } from "./TestRuns";
 import { CrewCard, leadRunOf } from "./CrewCard";
@@ -1387,6 +1388,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
           </>
         ),
       )}
+      <ComingUpCard run={run} c={c} />
       <RecipeOffers run={run} c={c} />
       <TestRuns run={run} c={c} />
       {!compact && run.plan && <RunPlan run={run} c={c} live={live} actions={planActions} />}
