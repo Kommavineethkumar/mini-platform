@@ -242,6 +242,10 @@ const ADDED_RULES: readonly string[] = [
   // The setup card's step buttons share one width, so a short label lines up with the rest.
   ".mk-setup-item > .btn{flex: none;min-width: 48px;}",
   // A menu row whose sub is a sentence puts the sub under the title, whole, instead of cutting it at the menu's edge.
+  // A long shortcut goes under its label when large text leaves no room for both (tokens.css, .mi .mi-k).
+  ".mi:has(> .mi-k){flex-wrap: wrap;row-gap: 0;}",
+  ".mi:has(> .mi-k) > .t{flex-basis: 6em;}",
+  ".mi:has(> .mi-k) > .mi-k{margin-left: auto;padding-left: 16px;}",
   ".mi.mi-stack{white-space: normal;align-items: flex-start;padding-block: var(--sp-1);}",
   ".mi.mi-stack > .mi-ic, .mi.mi-stack > .mi-k{min-height: calc(var(--fs-body) * var(--lh-tight, 1.25));display: flex;align-items: center;}",
   ".mi.mi-stack .mi-sub{display: block;margin-left: 0;}",
