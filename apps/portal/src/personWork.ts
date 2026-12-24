@@ -2,7 +2,8 @@
 // and the projects both are in. Pure: the section (sections/BetweenYou.tsx) reads and draws. It knows only what the reader
 // may read, which is never all of somebody's work, so nothing here says that it is.
 import { addressParts } from "@mini/types";
-import { dueText, isOverdue } from "./projects";
+import { dueText, isDay, isOverdue } from "./projects";
+import type { NamedPlace } from "./teamItems";
 import type { MeWorkspace, OrgTask, Person } from "./types";
 import { bare, plural } from "./util";
 
@@ -26,7 +27,6 @@ export interface BetweenRow {
   gave?: Gave;
 }
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const words = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 /** A person of this portal by address. A bot, or somebody on another portal with the same id, is not them. */
 export const userOf = (address: unknown): string | null => {
@@ -41,7 +41,7 @@ export function betweenTasks(tasks: readonly OrgTask[], meId: string, theirId: s
   const rows = tasks.flatMap((task): BetweenRow[] => {
     const holder = userOf(task.assignee), by = userOf(task.assignedBy);
     if (task.done || !task.id || (holder !== them && !(holder === me && by === them))) return [];
-    const dated = DAY.test(task.due ?? "") && !Number.isNaN(Date.parse(`${task.due}T00:00:00Z`));
+    const dated = isDay(task.due);
     const gave: Gave | undefined = holder === me ? "them" : by === me ? "you" : undefined;
     return [{
       task, title: words(task.title) || "Untitled task", place: words(task.scope?.project?.name) || words(task.scope?.workspace?.name),
@@ -78,4 +78,11 @@ export function sharedWords(names: readonly string[]): string {
   const last = parts.pop();
   if (!last) return "";
   return `You are both in ${parts.length ? `${parts.join(", ")} and ${last}` : last}.`;
+}
+
+/** The reader's workspaces and projects with those this teammate is known to be in first, so that a cut takes the others. */
+export function pairPlaces(places: readonly NamedPlace[], person: Pick<Person, "teams">): NamedPlace[] {
+  const theirs = new Set((person.teams ?? []).map((t) => bare(t.workspaceId)));
+  const both = ({ place }: NamedPlace) => theirs.has(bare(place.kind === "project" ? place.workspaceId : place.id));
+  return [...places.filter(both), ...places.filter((p) => !both(p))];
 }

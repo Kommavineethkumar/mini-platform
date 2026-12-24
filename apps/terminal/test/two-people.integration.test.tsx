@@ -256,6 +256,62 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
     } finally { for (const p of pages.splice(0)) await p.leave(); watch?.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
   }, 120_000);
 
+  it("Sam makes a runbook of what his shell ran, sees all that goes, and Vic reads it", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mini-terminal-pick-"));
+    const t = await team({ people: ["Sam", { name: "Vic", role: "viewer" }], apps: [APP] });
+    let watch: { close(): void } | undefined;
+    try {
+      const [ms, mv] = await Promise.all(["Sam", "Vic"].map((n) => t.of(n).mini(APP))) as [Mini, Mini];
+      const held = await rawRoom(mv);
+      watch = held;
+      const told = vi.spyOn(ms.shared, "did");
+      const sam = await pageOf(ms), vic = await pageOf(mv);
+      for (const p of [sam, vic]) await p.shell();
+      const run = async (line: string, exit: number) => {
+        await sam.type(`${line}\r`);
+        await until(`${line} to end`, async () => { const s = await sam.session(); return s?.commandRunning === false && s.lastExitCode === exit && (await sam.screen()).includes(line); });
+        await rest(300);
+      };
+      await run(`echo private-words > ${dir}/a`, 0);
+      await run(`cat ${dir}/missing`, 1);
+      await run(`cat ${dir}/a`, 0);
+      await run("pwd", 0);
+
+      await sam.press(/^Shared by your team/);
+      const list = async () => {
+        await sam.press("Make a runbook from commands…");
+        const box = await until("the list", () => dialog("Make a runbook from commands"));
+        return [...box.querySelectorAll("li")].map((li) => `${li.querySelector("input")?.checked ? "x" : "o"} ${li.querySelector("code")?.textContent}`);
+      };
+      // The page has read the marks of all four.
+      const rows = await until("all four", async () => { const all = await list(); if (all.length === 4) return all; await sam.press("Cancel"); return undefined; });
+      expect(rows).toEqual(["o pwd", `x cat ${dir}/a`, `o cat ${dir}/missing`, `x echo private-words > ${dir}/a`]);
+      await sam.press("Continue with 2 commands");
+      const box = await until("Sam's draft", () => dialog("New runbook"));
+      const type = async (e: HTMLInputElement | HTMLTextAreaElement | null, value: string) => acting(async () => { if (!e) throw new Error("no field"); e.value = value; e.dispatchEvent(new Event("input", { bubbles: true })); });
+      const at = (n: number, label: string) => box.querySelector<HTMLTextAreaElement>(`fieldset[aria-label="Step ${n}"] [aria-label="${label}"]`);
+      expect([1, 2].map((n) => at(n, "Command (optional)")?.value)).toEqual([`echo private-words > ${dir}/a`, `cat ${dir}/a`]);
+      await type(box.querySelector("input"), "Write it down");
+      await type(at(1, "What to do"), "Write it");
+      await type(at(1, "Command (optional)"), "echo hello");
+      await type(at(2, "What to do"), "Look at it");
+      await rest(500);
+      expect(held.entries()).toEqual([]);
+      expect(told).not.toHaveBeenCalled();
+      await sam.press("Share with Studio");
+      await until("the runbook", () => held.entries().length === 1);
+      expect(held.entries()[0]?.value).toMatchObject({ kind: "runbook", title: "Write it down", steps: [{ text: "Write it", command: "echo hello" }, { text: "Look at it", command: `cat ${dir}/a` }] });
+      expect(JSON.stringify(held.entries())).not.toMatch(/private-words|missing|pwd/);
+      await until("the team to be told", () => told.mock.calls.length === 1);
+      expect(told.mock.lastCall).toEqual(["shared a runbook", { key: held.entries()[0]?.id, title: "Write it down" }]);
+
+      await vic.press(/^Shared by your team/);
+      await vic.press(/Write it down/);
+      await until("both steps for Vic", () => vic.root.querySelectorAll(".bookstep").length === 2);
+      expect(vic.button("Make a runbook from commands…")).toBeUndefined();
+    } finally { for (const p of pages.splice(0)) await p.leave(); watch?.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
+  }, 120_000);
+
   it("Sam writes a runbook, Kim follows it in her own terminal, and each sees what the other ticked", async () => {
     const dir = mkdtempSync(join(tmpdir(), "mini-terminal-book-")), ran = join(dir, "ran");
     const t = await team({ people: PEOPLE, apps: [APP] });

@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { CollabEntry } from "@mini/types";
 import { type Recipe, KEY, validateRecipe } from "../src/core";
 import { makeRecipeFile } from "../src/recipeFile";
-import { type TeamLinks, type TeamRecipe, type TeamRecipes, changesIn, openTeamRecipes, readLinks, recipeDigest, sameAsShared, standing, teamKey, teamList, withNotesOf } from "../src/teamRecipes";
+import { offerOf } from "../src/suggestions";
+import { type TeamLinks, type TeamRecipe, type TeamRecipes, type TellDid, changesIn, openTeamRecipes, readLinks, recipeDigest, sameAsShared, standing, teamKey, teamList, withNotesOf } from "../src/teamRecipes";
 import { collabOf, fakeKv, ownScope, relay, teamScope } from "./teamNet";
 
 const make = (over: Partial<Recipe> = {}): Recipe => ({ ...validateRecipe({
@@ -136,8 +137,8 @@ describe("a note chosen for a recipe", () => {
 describe("two people", () => {
   const rooms: TeamRecipes[] = [];
   afterEach(() => { for (const r of rooms.splice(0)) r.close(); });
-  const open = async (net: ReturnType<typeof relay>, id: string, name: string, role?: "viewer") => {
-    const r = (await openTeamRecipes(collabOf(teamScope(id, name, role), net).collab)) as TeamRecipes;
+  const open = async (net: ReturnType<typeof relay>, id: string, name: string, role?: "viewer", tell?: TellDid) => {
+    const r = (await openTeamRecipes(collabOf(teamScope(id, name, role), net).collab, tell)) as TeamRecipes;
     rooms.push(r);
     return r;
   };
@@ -194,5 +195,31 @@ describe("two people", () => {
     const full = "There is no room for more. Stop sharing a recipe or a result, or ask a teammate to, then try again.";
     await expect(sam.share(make({ id: "two" }), { defaults: true })).rejects.toThrow(full);
     await expect(sam.tellRuns(teamKey("digest", "usr_sam"), "Every Monday")).rejects.toThrow(full);
+  });
+
+  it("tells what each of them did by hand, on an item everyone can open, and nothing of what is taken back", async () => {
+    const net = relay(), did: string[] = [], tells = (who: string): TellDid => (words, item) => { did.push(`${who} ${words}: ${item.title}`); };
+    const sam = await open(net, "usr_sam", "Sam", undefined, tells("Sam")), kim = await open(net, "usr_kim", "Kim", undefined, tells("Kim"));
+    const key = teamKey("digest", "usr_sam");
+    await sam.share(make(), { defaults: true });
+    await settle();
+    await kim.suggest(key, offerOf(make({ prompt: "Kim’s words" }), make()), "d", "A private note");
+    await settle();
+    const [s] = sam.suggestions();
+    if (!s) throw new Error("No suggestion");
+    const back = await sam.shareInstead(key, make({ prompt: "Kim’s words" }));
+    await sam.answer(s, "taken");
+    await back();
+    await sam.answer(s, null);
+    await sam.answer(s, "declined");
+    await sam.share(make({ prompt: "Again" }), { defaults: true });
+    await sam.tellRuns(key, "Every Monday");
+    await kim.withdraw(s);
+    expect(did).toEqual(["Sam shared it: Digest", "Kim suggested changes: Digest", "Sam took suggested changes: Digest", "Sam shared a newer version: Digest"]);
+    did.length = 0;
+    net.offline("usr_kim", true);
+    await kim.share(make({ id: "train" }), { defaults: true });
+    await kim.suggest(key, offerOf(make({ prompt: "Later" }), make()), "d", "");
+    expect(did).toEqual([]);
   });
 });

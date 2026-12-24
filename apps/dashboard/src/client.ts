@@ -4,6 +4,7 @@ import type { Context } from "@mini/types";
 import type { ActionDef, JsonSchema, Size, WidgetDecl } from "./core/types";
 import { MIN_REFRESH, SIZES } from "./core/types";
 import { normalizeWidgetData } from "./core/data";
+import { readBack, type Back } from "./core/pins";
 import { appNameFromId } from "@mini/types/appNames";
 
 export class DashError extends Error {
@@ -19,7 +20,9 @@ export interface PendingRequest {
 export interface RequestAgentId { short: string; text: string; outside?: true }
 /** What the row says for an agent outside the server's workspace fence: it gets no agent ID there. */
 export const NO_AGENT_ID = "No agent ID here";
-export interface ActivityRow { id: string; at: number; appId?: string; action?: string; kind: string; summary: string; result: string; actorKind: string; /** The app that did it, when an app did. */ byApp?: string }
+export interface ActivityRow { id: string; at: number; appId?: string; action?: string; kind: string; summary: string; result: string; actorKind: string;
+  /** The app that did it, when an app did. */ byApp?: string; /** What the action may change (`none` for a read). */ side?: string;
+  /** Of a hand-off: what was sent, and the ids that open the thing it is about in the sending app (`back`) and what the other app made of it (`made`). */ intent?: string; back?: Back; made?: Back }
 export interface WidgetList { decls: WidgetDecl[]; source: "widgets" | "apps" | "none"; note?: string }
 export type RequestsResult = { ok: true; requests: PendingRequest[] } | { ok: false; reason: "forbidden" | "error"; message: string };
 export interface AppSummary { count: number | null; apps: { id: string; name: string }[]; sessions: number | null; source: "apps" | "actions" }
@@ -198,9 +201,10 @@ export function parseActivity(json: unknown): ActivityRow[] {
   for (const r of list) {
     // What an app's worker wrote to its own log stands right after the action it belongs to, and says nothing a person did.
     if (!isObj(r) || typeof r.id !== "string" || PLUMBING_ACTIONS.has(r.action) || r.kind === "worker.log") continue;
-    const actor = isObj(r.actor) ? r.actor : {};
+    const actor = isObj(r.actor) ? r.actor : {}, d = isObj(r.detail) ? r.detail : {};
     if (onlyRead(r, actor.kind)) continue;
-    out.push({ id: r.id, at: typeof r.at === "number" ? r.at : 0, appId: str(r.appId, 200), action: str(r.action, 200), kind: str(r.kind, 40) ?? "event", summary: str(r.summary, 300) ?? str(r.action, 200) ?? "Something happened", result: str(r.result, 20) ?? "ok", actorKind: str(actor.kind, 20) ?? "user", byApp: str(actor.appId, 200) });
+    const byApp = str(actor.appId, 200), side = str(d.sideEffect, 20), intent = str(d.intent, 80), back = readBack(d.back), made = readBack(d.made);
+    out.push({ id: r.id, at: typeof r.at === "number" ? r.at : 0, appId: str(r.appId, 200), action: str(r.action, 200), kind: str(r.kind, 40) ?? "event", summary: str(r.summary, 300) ?? str(r.action, 200) ?? "Something happened", result: str(r.result, 20) ?? "ok", actorKind: str(actor.kind, 20) ?? "user", ...(byApp ? { byApp } : {}), ...(side ? { side } : {}), ...(intent ? { intent } : {}), ...(back ? { back } : {}), ...(made ? { made } : {}) });
   }
   return out;
 }
@@ -213,13 +217,4 @@ export function activityTitle(r: Pick<ActivityRow, "summary"> & Partial<Pick<Act
     .replace(/^(.+?) sent ([a-z]+\.[a-z.]+) to (.+?) \(.*\)$/, (_, from: string, what: string, to: string) => `${from} sent ${HANDED[what] ?? "something"} to ${to}`);
   return r.actorKind === "user" ? text.replace(/^You:\s*(?=\S)/, "") : text;
 }
-/** The line under it: who did it, and how it ended when the title does not already say it failed. `nameOf`: what people call an app. */
-export function activityBy(r: ActivityRow, nameOf?: (appId: string) => string | undefined): string {
-  const app = r.byApp ?? r.appId;
-  const who = r.actorKind === "agent" ? "Agent" : r.actorKind === "user" ? "You" : app ? nameOf?.(app) ?? plainId(app) : r.actorKind === "system" ? "Mini" : r.actorKind;
-  return r.result === "ok" || (r.result === "error" && /\bfailed$/i.test(r.summary)) ? who : `${who} · ${r.result === "error" ? "failed" : r.result}`;
-}
-/** "dev.mini.notes" as "Notes", until its own name is known. */
-const plainId = (id: string): string => { const last = id.split(".").pop() || id; return last.charAt(0).toUpperCase() + last.slice(1); };
-
 export const asView = (app: string, view?: string, params?: unknown): OpenArgs => ({ app, view: view ?? "main", ...(params !== undefined ? { params } : {}) });
