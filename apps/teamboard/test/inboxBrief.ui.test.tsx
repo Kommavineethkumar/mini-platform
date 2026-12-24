@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Conversations as briefs (Labs; src/InboxBrief.tsx) over a fake `mini.messages`: off leaves no trace, whose turn, what waits first,
+// Conversations as briefs (Labs; @mini/briefs) over a fake `mini.messages`: off leaves no trace, whose turn, what waits first,
 // the facts above a mail, one line answered beside itself, the days, and switching off with a mail open.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
@@ -18,6 +18,8 @@ const fake = vi.hoisted(() => ({
   bots: [] as unknown[],
   offline: false,
   portal: {} as Record<string, unknown>,
+  kv: new Map<string, unknown>(),
+  refuse: false,
 }));
 
 const sdk = vi.hoisted(() => {
@@ -30,6 +32,7 @@ const sdk = vi.hoisted(() => {
     },
     send: async (m: { body: string; replyTo?: string }) => {
       // the SDK answers a send it could not deliver with a pending message and queues it
+      if (fake.refuse) throw new Error("refused");
       if (fake.offline) return { pending: true, clientId: "cid1", conversation: id, body: m.body, at: 9_000 };
       fake.sent.push({ conversation: id, ...m });
       const stored = { id: `m${(fake.hist[id]?.length ?? 0) + 1}`, conversation: id, seq: (fake.hist[id]?.length ?? 0) + 1, from: `user:${fake.identity.self.id}`, body: m.body, replyTo: m.replyTo, mentions: [], hops: 0, at: Date.now() };
@@ -65,6 +68,11 @@ const sdk = vi.hoisted(() => {
   };
   const mini = {
     settings: {} as Record<string, unknown>,
+    kv: {
+      get: async (k: string) => fake.kv.get(k), set: async (k: string, v: unknown) => { fake.kv.set(k, v); }, delete: async (k: string) => { fake.kv.delete(k); },
+      list: async (p = "") => [...fake.kv.keys()].filter((k) => k.startsWith(p)),
+    },
+    intents: { send: vi.fn(async (_r: unknown) => ({ ok: true, status: "ok", handler: "h" })) },
     context: { workspace: "acct/ws1", account: "acct", org: "org1" },
     view: { id: "inbox", params: undefined as unknown, slot: "full-page" },
     ui: { openView: vi.fn(), toast: vi.fn(), setTitle: vi.fn() },
@@ -129,7 +137,7 @@ function seed() {
 }
 
 beforeEach(() => {
-  fake.meError = null; fake.convs = []; fake.hist = {}; fake.subs.clear(); fake.sent = []; fake.created = []; fake.read = []; fake.host.clear(); fake.bots = []; fake.portal = {}; fake.offline = false;
+  fake.meError = null; fake.convs = []; fake.hist = {}; fake.subs.clear(); fake.sent = []; fake.created = []; fake.read = []; fake.host.clear(); fake.bots = []; fake.portal = {}; fake.offline = false; fake.refuse = false; fake.kv.clear(); sdk.mini.ui.toast.mockClear();
   sdk.mini.call.mockClear(); sdk.mini.portal.request.mockClear();
 });
 afterEach(() => { render(null, host); });
@@ -138,8 +146,20 @@ const mount = async (ctx: Ctx) => { await act(async () => { render(h(Inbox, { ct
 
 const lab = async (on: boolean) => { sdk.mini.settings = { labsInboxBrief: on }; await emitHost("settings", sdk.mini.settings); await flush(); };
 const open = async (id: string) => { await click(host.querySelector(`[data-conversation="${id}"]`)); await wait(30); };
-const chip = (id: string) => host.querySelector(`[data-conversation="${id}"] .tb-br-turn`)?.textContent?.trim();
-const tabs = () => [...host.querySelectorAll('.tb-br-tabs [role="tab"]')].map((t) => t.textContent);
+const chip = (id: string) => host.querySelector(`[data-conversation="${id}"] .brief-turn`)?.textContent?.trim();
+/** Closing the window: what was still held goes at once. */
+const leave = async () => { await act(async () => { window.dispatchEvent(new Event("pagehide")); }); await flush(); };
+const press = async (k: string, el: Element = document.body) => { await key(el, k); await flush(); };
+const ids = () => rows().map((r) => r.dataset.conversation);
+const undo = () => host.querySelector(".brief-undo button");
+const menu = async (label: string) => { await click([...document.querySelectorAll('[role="menuitem"]')].find((m) => m.textContent?.includes(label))); };
+const say = async (cid: string, from: string, body: string) => {
+  const list = need(fake.hist[cid]), m = msg(cid, list.length + 1, from, body, Date.now());
+  list.push(m);
+  await emitHost("portal.message.created", { orgId: "org1", data: { conversation: cid, seq: m.seq, message: m } });
+  await flush();
+};
+const tabs = () => [...host.querySelectorAll('.brief-tabs [role="tab"]')].map((t) => t.textContent);
 
 describe("conversations as briefs (Labs)", () => {
   beforeEach(async () => { seed(); sdk.mini.settings = { labsInboxBrief: true }; });
@@ -148,7 +168,7 @@ describe("conversations as briefs (Labs)", () => {
     sdk.mini.settings = {};
     await mount(TEAM);
     await open("c1");
-    expect(host.querySelector('[class*="tb-br-"], [data-brief]')).toBeNull();
+    expect(host.querySelector('[class*="brief-"], [data-brief]')).toBeNull();
     expect(host.querySelectorAll(".tb-in-item")).toHaveLength(3);
   });
 
@@ -156,74 +176,79 @@ describe("conversations as briefs (Labs)", () => {
     await mount(TEAM);
     expect(["c1", "c2", "c3", "c4"].map(chip)).toEqual(["Your reply", "Waiting for Priya", "Settled", "Your reply"]);
     expect(tabs()).toEqual(["All 4", "Your reply 2", "Waiting 1"]);
-    await click([...host.querySelectorAll('.tb-br-tabs [role="tab"]')][1]);
+    await click([...host.querySelectorAll('.brief-tabs [role="tab"]')][1]);
     expect(rows().map((r) => r.dataset.conversation)).toEqual(["c1", "c4"]);
   });
 
   it("puts the questions first, and opens the one pressed", async () => {
     await mount(TEAM);
-    const asks = [...host.querySelectorAll<HTMLElement>(".tb-br-first li button")];
-    expect(host.querySelector(".tb-br-first h2")?.textContent).toBe("2 conversations wait for your reply");
+    const asks = [...host.querySelectorAll<HTMLElement>(".brief-first li button")];
+    expect(host.querySelector(".brief-first h2")?.textContent).toBe("2 conversations wait for your reply");
     expect(asks[0]?.textContent).toContain("Can we move the tasting to 28 December?");
     expect(asks[0]?.textContent).toContain("1 more question");
     await click(asks[0]);
     await wait(30);
-    expect(host.querySelector(".tb-br-letters")).not.toBeNull();
+    expect(host.querySelector(".brief-letters")).not.toBeNull();
   });
 
   it("sums a mail up above it, and folds the read letters before the last two", async () => {
     await mount(TEAM);
     await open("c1");
-    const facts = [...host.querySelectorAll<HTMLElement>(".tb-br-fact")].map((f) => f.textContent);
+    const facts = [...host.querySelectorAll<HTMLElement>(".brief-fact")].map((f) => f.textContent);
     expect(facts[0]).toContain("Your reply");
     expect(facts).toContain("Open questions2");
     expect(facts).toContain("Agreed1");
-    expect(host.querySelectorAll(".tb-br-fold")).toHaveLength(1);
-    await click(host.querySelector(".tb-br-fold button"));
-    expect(host.querySelectorAll(".tb-br-fold")).toHaveLength(0);
-    const open2 = need([...host.querySelectorAll<HTMLButtonElement>("button.tb-br-fact")].find((f) => f.textContent?.startsWith("Open")));
+    expect(host.querySelectorAll(".brief-fold")).toHaveLength(1);
+    await click(host.querySelector(".brief-fold button"));
+    expect(host.querySelectorAll(".brief-fold")).toHaveLength(0);
+    const open2 = need([...host.querySelectorAll<HTMLButtonElement>("button.brief-fact")].find((f) => f.textContent?.startsWith("Open")));
     await click(open2);
     expect(open2.getAttribute("aria-expanded")).toBe("true");
-    expect([...host.querySelectorAll(".tb-br-points:not([hidden]) .tb-br-point")].map((x) => x.textContent)).toEqual(["Can we move the tasting to 28 December?", "Who gives the welcome?"]);
+    expect([...host.querySelectorAll(".brief-points:not([hidden]) .brief-point")].map((x) => x.textContent)).toEqual(["Can we move the tasting to 28 December?", "Who gives the welcome?"]);
   });
 
   it("answers one line: the words go with the line they answer, and only when the person sends them", async () => {
     await mount(TEAM);
     await open("c1");
-    await click(host.querySelector(".tb-br-ask"));
-    const box = need(host.querySelector<HTMLTextAreaElement>(".tb-br-box textarea"));
+    await click(host.querySelector(".brief-ask"));
+    const box = need(host.querySelector<HTMLTextAreaElement>(".brief-box textarea"));
     expect(document.activeElement).toBe(box);
     await type(box, "Yes, the 28th works");
     expect(fake.sent).toEqual([]);
     await key(box, "Enter");
     await wait(40);
+    // It stands beside its line at once, and can still be taken back.
+    expect(host.querySelector(".brief-note")?.textContent).toContain("Yes, the 28th works");
+    expect(host.querySelector(".brief-held")?.textContent).toContain("Undo");
+    expect(fake.sent).toEqual([]);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Answer: Who gives the welcome?");
+    await leave();
     expect(fake.sent).toHaveLength(1);
     expect(fake.sent[0]).toMatchObject({ conversation: "c1", replyTo: "c1-m3", body: "> Can we move the tasting to 28 December?\n\nYes, the 28th works" });
-    expect(host.querySelector(".tb-br-note")?.textContent).toContain("Yes, the 28th works");
-    // The next question is under the keyboard, and the mail still waits for it.
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Answer: Who gives the welcome?");
+    expect(host.querySelector(".brief-note")?.textContent).toContain("Yes, the 28th works");
+    // The mail still waits for the other question.
     expect(chip("c1")).toBe("Your reply");
   });
 
   it("keeps a half-written answer when the box is closed", async () => {
     await mount(TEAM);
     await open("c1");
-    await click(host.querySelector(".tb-br-ask"));
-    await type(need(host.querySelector<HTMLTextAreaElement>(".tb-br-box textarea")), "Let me che");
-    await key(need(host.querySelector(".tb-br-box textarea")), "Escape");
+    await click(host.querySelector(".brief-ask"));
+    await type(need(host.querySelector<HTMLTextAreaElement>(".brief-box textarea")), "Let me che");
+    await key(need(host.querySelector(".brief-box textarea")), "Escape");
     await wait(30);
-    expect(host.querySelector(".tb-br-box")).toBeNull();
-    await click(host.querySelector(".tb-br-ask"));
-    expect(host.querySelector<HTMLTextAreaElement>(".tb-br-box textarea")?.value).toBe("Let me che");
+    expect(host.querySelector(".brief-box")).toBeNull();
+    await click(host.querySelector(".brief-ask"));
+    expect(host.querySelector<HTMLTextAreaElement>(".brief-box textarea")?.value).toBe("Let me che");
     expect(fake.sent).toEqual([]);
   });
 
   it("shows the days said and the days ahead, and today's is the one marked", async () => {
     await mount(TEAM);
     await open("c1");
-    const stops = [...host.querySelectorAll<HTMLElement>(".tb-br-days li")];
+    const stops = [...host.querySelectorAll<HTMLElement>(".brief-days li")];
     expect(stops.filter((s) => s.dataset.kind === "said").length).toBeGreaterThanOrEqual(2);
-    expect(host.querySelectorAll('.tb-br-days [aria-current="true"]')).toHaveLength(1);
+    expect(host.querySelectorAll('.brief-days [aria-current="true"]')).toHaveLength(1);
   });
 
   it("goes back to the plain Inbox when switched off with a mail open, keeping the draft", async () => {
@@ -231,9 +256,183 @@ describe("conversations as briefs (Labs)", () => {
     await open("c1");
     await type(need(host.querySelector<HTMLTextAreaElement>(".tb-in-input textarea")), "Almost");
     await lab(false);
-    expect(host.querySelector('[class*="tb-br-"]')).toBeNull();
+    expect(host.querySelector('[class*="brief-"]')).toBeNull();
     expect(host.querySelector<HTMLTextAreaElement>(".tb-in-input textarea")?.value).toBe("Almost");
     await lab(true);
-    expect(host.querySelector(".tb-br-letters")).not.toBeNull();
+    expect(host.querySelector(".brief-letters")).not.toBeNull();
+  });
+});
+
+describe("undo for a message just sent (Labs)", () => {
+  beforeEach(() => { seed(); sdk.mini.settings = { labsInboxBrief: true }; });
+  const box = () => need(host.querySelector<HTMLTextAreaElement>(".tb-in-input textarea"));
+  const write = async (text: string) => { await type(box(), text); await key(box(), "Enter"); await flush(); };
+
+  it("holds it for a moment, and Undo puts the words back where they were written", async () => {
+    await mount(TEAM);
+    await open("c2");
+    await write("On my way");
+    expect(host.querySelector(".brief-items")?.textContent).toContain("On my way");
+    expect(box().value).toBe("");
+    await click(host.querySelector(".brief-held button"));
+    expect(box().value).toBe("On my way");
+    expect(host.querySelector(".brief-items")?.textContent).not.toContain("On my way");
+    await leave();
+    expect(fake.sent).toEqual([]);
+  });
+  it("sends it once, by itself, when nobody takes it back", async () => {
+    await mount(TEAM);
+    await open("c2");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await type(box(), "On my way");
+      await act(async () => { box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); await vi.advanceTimersByTimeAsync(4_000); });
+      expect(fake.sent).toEqual([]);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
+      expect(fake.sent.map((m) => m.body)).toEqual(["On my way"]);
+      expect(host.querySelector(".brief-held")).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+      expect(fake.sent).toHaveLength(1);
+    } finally { vi.useRealTimers(); }
+  });
+  it("goes at once when another is sent, in order, and when the conversation is left", async () => {
+    await mount(TEAM);
+    await open("c2");
+    await write("One");
+    await write("Two");
+    expect(fake.sent.map((m) => m.body)).toEqual(["One"]);
+    await open("c3");
+    expect(fake.sent.map((m) => [m.conversation, m.body])).toEqual([["c2", "One"], ["c2", "Two"]]);
+  });
+  it("keeps the words when it could not be sent, also after leaving", async () => {
+    await mount(TEAM);
+    await open("c2");
+    await write("Lost?");
+    fake.refuse = true;
+    await open("c3");
+    expect(sdk.mini.ui.toast).toHaveBeenCalled();
+    fake.refuse = false;
+    await open("c2");
+    expect(box().value).toBe("Lost?");
+  });
+  it("sends right away while the lab is off", async () => {
+    sdk.mini.settings = {};
+    await mount(TEAM);
+    await open("c2");
+    await write("Now");
+    expect(fake.sent.map((m) => m.body)).toEqual(["Now"]);
+  });
+});
+
+describe("putting a conversation aside (Labs)", () => {
+  beforeEach(() => { seed(); sdk.mini.settings = { labsInboxBrief: true }; });
+  const done = () => click(host.querySelector('.tb-in-thread button[aria-label="Done"]'));
+
+  it("takes a done one out of the list, kept on this device, and Undo brings it back", async () => {
+    await mount(TEAM);
+    await open("c1");
+    await done();
+    expect(ids()).toEqual(["c2", "c3", "c4"]);
+    expect(host.querySelector(".brief-first h2")?.textContent).toBe("One conversation waits for your reply");
+    expect([...fake.kv.keys()]).toEqual([`inbox-aside:acct/org1/${ME}/c1`]);
+    await click(undo());
+    expect(ids()).toEqual(["c1", "c2", "c3", "c4"]);
+    expect(fake.kv.size).toBe(0);
+  });
+  it("is still aside when the Inbox opens again, and comes back when someone writes, not when the reader does", async () => {
+    fake.kv.set(`inbox-aside:acct/org1/${ME}/c1`, { how: "done", seq: 3, at: 1 });
+    await mount(TEAM);
+    expect(ids()).toEqual(["c2", "c3", "c4"]);
+    await say("c1", ME, "One more thing");
+    expect(ids()).toEqual(["c2", "c3", "c4"]);
+    await say("c1", AVA, "Good point");
+    expect(ids()).toEqual(["c1", "c2", "c3", "c4"]);
+  });
+  it("offers the day the mail names first, then says when it comes back", async () => {
+    vi.setSystemTime(new Date(2026, 11, 24, 10));
+    try {
+      seed();
+      await mount(TEAM);
+      await open("c1");
+      await click(host.querySelector(".brief-later button"));
+      const items = [...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent ?? "");
+      expect(items[0]).toContain("Dec 28");
+      expect(items[0]).toContain("Can we move the tasting");
+      await menu("Dec 28");
+      expect(ids()).toEqual(["c2", "c3", "c4"]);
+      expect(undo()?.parentElement?.textContent).toContain("Dec 28: Opening night");
+      await click(host.querySelector('button[aria-label="Filter"]'));
+      await menu("Comes back later");
+      expect(ids()).toEqual(["c1"]);
+      expect(chip("c1")).toContain("Dec 28");
+    } finally { vi.useRealTimers(); }
+  });
+  it("comes back on its day, on top", async () => {
+    fake.kv.set(`inbox-aside:acct/org1/${ME}/c4`, { how: "later", seq: 2, at: 1, until: Date.now() + 1_000 });
+    await mount(TEAM);
+    expect(ids()).toEqual(["c1", "c2", "c3"]);
+    await wait(1_200);
+    expect(ids()).toEqual(["c4", "c1", "c2", "c3"]);
+    expect(chip("c4")).toBe("Back now");
+  });
+  it("a search still finds it", async () => {
+    fake.kv.set(`inbox-aside:acct/org1/${ME}/c1`, { how: "done", seq: 3, at: 1 });
+    await mount(TEAM);
+    await type(need(host.querySelector<HTMLInputElement>('input[type="search"]')), "opening");
+    await flush();
+    expect(ids()).toEqual(["c1"]);
+    expect(chip("c1")).toBe("Done");
+  });
+  it("says so when nothing waits, and what comes back", async () => {
+    fake.kv.set(`inbox-aside:acct/org1/${ME}/c1`, { how: "later", seq: 3, at: 1 });
+    fake.kv.set(`inbox-aside:acct/org1/${ME}/c4`, { how: "done", seq: 2, at: 1 });
+    await mount(TEAM);
+    const place = host.querySelector(".tb-in-thread-empty");
+    expect(place?.querySelector("h2")?.textContent).toBe("Nothing waits for your reply");
+    expect(place?.textContent).toContain("Opening nightWhen they write back");
+    await click(place?.querySelector(".brief-link"));
+    expect(ids()).toEqual(["c2"]);
+  });
+  it("works from the keyboard: J, E and Z, but never while typing", async () => {
+    await mount(TEAM);
+    await press("j");
+    expect(document.activeElement?.getAttribute("data-conversation")).toBe("c1");
+    await press("e", need(document.activeElement));
+    expect(ids()).toEqual(["c2", "c3", "c4"]);
+    expect(document.activeElement?.getAttribute("data-conversation")).toBe("c2");
+    await press("z", need(document.activeElement));
+    expect(ids()).toEqual(["c1", "c2", "c3", "c4"]);
+    await open("c1");
+    await press("r");
+    const box = need(host.querySelector<HTMLTextAreaElement>(".tb-in-input textarea"));
+    expect(document.activeElement).toBe(box);
+    await press("e", box);
+    expect(ids()).toContain("c1");
+  });
+  it("opens at the question that was pressed", async () => {
+    await mount(TEAM);
+    await click(host.querySelector(".brief-first li button"));
+    await wait(60);
+    expect(host.querySelector('[data-line="c1-m3:11"]')?.hasAttribute("data-lit")).toBe(true);
+  });
+});
+
+describe("a line kept as a task (Labs)", () => {
+  beforeEach(async () => { seed(); sdk.mini.intents.send.mockClear(); await lab(true); });
+  afterEach(async () => { await lab(false); });
+
+  it("takes the line just gone to, and hands on only its words and its day", async () => {
+    await mount(TEAM);
+    await open("c1");
+    const booked = [...host.querySelectorAll<HTMLElement>(".brief-stop")].find((x) => x.getAttribute("aria-label")?.includes("ferry"));
+    await click(booked);
+    await wait(60);
+    await click([...host.querySelectorAll('[data-id="c1-m3"] button')].find((x) => x.textContent === "Add to…"));
+    const form = need(document.querySelector<HTMLFormElement>(".brief-keep"));
+    expect(form.querySelector("textarea")?.value).toBe("The ferry has to be booked by 1 January.");
+    expect(sdk.mini.intents.send).not.toHaveBeenCalled();
+    await click(form.querySelector('button[type="submit"]'));
+    expect(sdk.mini.intents.send.mock.calls).toEqual([[{ intent: "create.task", data: { title: "The ferry has to be booked by 1 January.", due: expect.stringMatching(/-01-01$/) } }]]);
+    expect(host.querySelectorAll(".brief-kept")).toHaveLength(1);
   });
 });

@@ -91,7 +91,7 @@ function Editor({ draft }: { draft: CardDraft }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [dropping, setDropping] = useState(false);
-  const [want, setWant] = useState("");
+  const [want, setWant] = useState(draft.want ?? "");
   const saved = siteCards.value, others = saved.cards.filter((c) => c.id !== draft.id);
   const choices = whereChoices(draft.url);
   const words: Record<Where, string> = { similar: "Pages like this one", page: "Only this page", site: `All of ${draft.host}` };

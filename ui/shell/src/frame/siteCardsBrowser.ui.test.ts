@@ -33,14 +33,16 @@ describe("the shell tells the Browser whether tabs may have live cards", () => {
     expect(reload.calls()).toEqual([]);
   });
 
-  it("on every change, to Browser frames and no other app", () => {
+  it("on every change, to Browser and Builder frames and no other app", () => {
     const browser = recorder(BROWSER_APP);
+    const builder = recorder("dev.mini.builder");
     const portal = recorder(PORTAL_APP);
     const other = recorder("dev.mini.agent");
     labSiteCards.value = true;
     expect(browser.calls()).toEqual([{ on: true }]);
     labSiteCards.value = false;
     expect(browser.calls()).toEqual([{ on: true }, { on: false }]);
+    expect(builder.calls()).toEqual([{ on: true }, { on: false }]);
     expect(portal.calls()).toEqual([]);
     expect(other.calls()).toEqual([]);
   });

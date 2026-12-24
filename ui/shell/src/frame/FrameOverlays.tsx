@@ -35,6 +35,7 @@ import { FrameOpensOverlay } from "./FrameOpensOverlay"; // ?perf=1: the last ap
 import { WelcomeTourMount } from "./WelcomeTour"; // Replay tour (flow ONB-15)
 import { PastedHandMount } from "./PastedHand"; // Copy as call: where a pasted line's action lives (labs.copycall)
 import { PastedPerformMount } from "./PastedPerform"; // Copy as call: the hand that performs a pasted line on its button (labs.copycall)
+import { ProjectPickMount } from "./sidebar/ProjectPanels"; // Projects (labs.projects)
 import { MakeStackMount } from "./sidebar/MakeStack"; // "Make a stack…" (flow TAB-05)
 import { RenameTabMount } from "./sidebar/RenameTab"; // "Rename tab…"
 import { MoltMount } from "./Molt"; // An open app's new version changes in place (labs.molt)
@@ -89,6 +90,7 @@ export function Overlays() {
       {newWorkspaceOpen.value && <NewWorkspaceDialog />}
       {workspaceEdit.value && <WorkspaceEditDialog />}
       <MakeStackMount />
+      <ProjectPickMount />
       <RenameTabMount />
       {recipeLaunchId.value && <RecipeLaunchDialog key={recipeLaunchId.value} id={recipeLaunchId.value} />}
       {recipeSaveOpen.value && <RecipeSaveDialog />}

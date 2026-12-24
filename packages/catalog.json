@@ -5496,14 +5496,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.18.0",
-    "sha256": "7f83f4f13321613e643434abb73a3cf4c16a02ca4a65ce25b449afb4cf48a071",
-    "size": 1243891,
+    "version": "1.18.2",
+    "sha256": "468c8204546530ab3161bd0f8bbc7f350cf87b48d644fe3fcf949a38fa80d3cc",
+    "size": 1244348,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.18.0",
+      "version": "1.18.2",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -9638,14 +9638,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.3.0",
-    "sha256": "35d5be851e5a4cc087c8b3d54c93777a72bad24598e11b339c5efd1f00ac547b",
-    "size": 634962,
+    "version": "1.3.1",
+    "sha256": "3d3e1f409ce1f571242804655ca117867df339f2887790ac8ab92b01a1f7d25d",
+    "size": 1087961,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.3.0",
+      "version": "1.3.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -9696,7 +9696,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Open Creative or Canvas when you choose Get feedback in a session or Put on a board, with your app's name and outline, and open the board or session an idea came from."
+          "reason": "Open Creative or Canvas when you choose Get feedback in a session or Put on a board, with your app's name and outline, and open the board or session an idea came from. Open the Browser when you make a live card for a website."
         },
         {
           "id": "shell.sidebar",
@@ -19124,7 +19124,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Add a team bot your organisation published to your own agent"
+          "reason": "Add a team bot your organisation published to your own agent, and an event to your Schedule from a message when you ask"
         },
         {
           "id": "collab.messages",
@@ -19132,7 +19132,7 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Keep the messages you send offline until the portal can be reached"
+          "reason": "Keep the messages you send offline until the portal can be reached, and the conversations you put aside in Messages"
         }
       ],
       "settings": [
@@ -19148,6 +19148,13 @@
           "type": "boolean",
           "title": "Labs: The org at a glance",
           "description": "Show your organisation as a floor plan: teams as rooms, members in them, agents as small figures, shared compute and the AI Gateway along the wall, with who has a request waiting, which agent run is going and which team is over budget. Admins see it on Overview, everyone else on Home, each only what their role already sees. Pressing anything opens its Portal section. Admins who may edit policies also get a tray of draft agent rules to drop on a team for a dry run, which never saves, publishes or applies the rule (Portal cannot replay a rule against one team's past yet, so the dry run says what is missing). Nothing is changed or sent. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsMessagesBrief",
+          "type": "boolean",
+          "title": "Labs: Portal messages as briefs",
+          "description": "Reads each conversation in Messages like a brief, as the Inbox in Board can. The list says whose turn it is, and the questions that wait for you come first. A conversation starts with what is still asked, the next date it names and what was agreed, a mail reads as a letter, and Answer beside a question replies to that line alone. Done takes a conversation out of the list until someone writes, and the clock brings it back on a day you pick; both are kept on this device for Portal alone, so Board's Inbox does not know of them. What you send waits five seconds with an Undo, and goes at once when you send another, leave the conversation or hide the window. J and K move through the list, E is done, L is later, R replies and Z takes back. Add to… on a message makes a task on the board, or an event in your own Schedule, from one of its lines when you press for it. It is worked out on this device with no AI model, and agreed or settled is read from English words only. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -23663,7 +23670,7 @@
           "key": "labsInboxBrief",
           "type": "boolean",
           "title": "Labs: Conversations as briefs",
-          "description": "Reads each conversation in the Inbox like a brief. The list says whose turn it is: Your reply, Waiting for someone, or Settled, with tabs for each. With nothing open, the questions that wait for you stand there instead. A conversation starts with what is still asked, the next date it names and what was agreed, and each line takes you to the words it came from. A mail reads as a letter, mail you have read folds to one line, and Answer beside a question replies to that line alone: your answer stands beside it, or under it where the window is narrow. A row of days along the foot shows when people wrote and the dates ahead. It is worked out on this device from the messages already loaded, with no AI model, so a date it is not sure of is left out, and agreed or settled is read from English words only. An answer to a line is sent as an ordinary message that quotes it, and only when you press Send answer or Enter. Off by default; also in Settings › Labs.",
+          "description": "Reads each conversation in the Inbox like a brief. The list says whose turn it is: Your reply, Waiting for someone, or Settled, with tabs for each. With nothing open, the questions that wait for you stand there instead. A conversation starts with what is still asked, the next date it names and what was agreed, and each line takes you to the words it came from. A mail reads as a letter, mail you have read folds to one line, and Answer beside a question replies to that line alone: your answer stands beside it, or under it where the window is narrow. A row of days along the foot shows when people wrote and the dates ahead. Add to… on a message makes a task on the board, or an event in your own Schedule, from one of its lines when you press for it. It is worked out on this device from the messages already loaded, with no AI model, so a date it is not sure of is left out, and agreed or settled is read from English words only. An answer to a line is sent as an ordinary message that quotes it, and only when you press Send answer or Enter. Anything you send waits five seconds with an Undo, and goes at once when you send another, leave the conversation or hide the window. Done takes a conversation out of the list until someone writes, and the clock brings it back on a day you pick, with the days it names itself first; both are kept on this device for this workspace and nobody else is told. J and K move through the list, E is done, L is later, R replies and Z takes back. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -23764,7 +23771,7 @@
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Find Bots, dispatch assigned tasks, and trigger subscribed routines"
+          "reason": "Find Bots, dispatch assigned tasks, trigger subscribed routines, and add an event to your Schedule from a message when you ask"
         },
         {
           "id": "portal.api",

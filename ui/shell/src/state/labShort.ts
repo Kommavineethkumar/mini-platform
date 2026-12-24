@@ -167,6 +167,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   cuesheet: "Plan a meeting as steps, and move from one to the next.",
   closedtabs: "Lists tabs you closed today in the sidebar. A paired device can read the list too.",
   sitecards: "Rest on a website's tab to see what matters on its page. You choose what it shows.",
+  projects: "Group pages, notes and chats into projects, and see one at a time in the sidebar.",
   tabcards: "Rest the pointer on a tab to see a small card about it.",
   tabletrooms: "Rooms work by touch on a tablet.",
   // Panes and layout
@@ -253,6 +254,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   columnroom: "Shows when a column holds more cards than you want in it.",
   severaltasks: "Move, hand over or date a few tasks in one go, with an undo.",
   dueahead: "A strip of the next 14 days with how many tasks are due on each.",
+  messagesbrief: "Portal's Messages show whose turn it is, and what each conversation still asks.",
   inboxbrief: "The Inbox shows whose turn it is, and what each conversation still asks.",
   // Check-ins
   leftoff: "Your last check-in's open lines wait above the form, to mark done or carry on.",

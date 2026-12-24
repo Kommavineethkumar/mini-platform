@@ -13,7 +13,7 @@ import { domainOf, type SbEntry } from "../../state/sidebarModel";
 import { SITE_CARD_ACTION, mayHaveLiveCard, readLiveCard } from "../../state/siteCard";
 import { toast } from "../../state/store";
 import { sidebarCommand, sidebarQuery } from "./commands";
-import { liveCardsShown } from "./siteCard";
+import { liveCardsShown } from "./liveCardsShown";
 
 /** The followed tab, by its row's id. */
 export const followed = signal<{ id: string; since: number } | null>(null);

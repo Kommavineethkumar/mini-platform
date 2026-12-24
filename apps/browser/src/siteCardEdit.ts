@@ -28,6 +28,8 @@ export interface CardDraft {
   match?: CardMatch;
   /** Set on a card the agent suggested (agentCardAction.ts): the dialog says so. Nothing is kept until the person saves it. */
   suggested?: boolean;
+  /** What the person said they want on it before the dialog opened (core/cardWish.ts), for its box. */
+  want?: string;
   /** Whether the person changed anything. */
   changed: boolean;
 }
@@ -52,7 +54,7 @@ export function whereChoices(url: string): { value: Where; path?: string }[] {
 }
 
 /** Open the dialog for the tab's page: its own card when it has one, else a new one. False when this page can't have a card. */
-export async function openCardDraft(tabId: string): Promise<boolean> {
+export async function openCardDraft(tabId: string, want?: string): Promise<boolean> {
   const tab = editable(tabId), host = tab && cardHost(tab.url);
   if (!tab || !host) return false;
   await loadSiteCards();
@@ -60,7 +62,7 @@ export async function openCardDraft(tabId: string): Promise<boolean> {
   const own = ownCardFor(siteCards.peek().cards, tab.url);
   cardDraft.value = own
     ? { tabId, url: tab.url, host, id: own.id, name: own.name, parts: own.parts, where: whereOf(own.match, tab.url), match: own.match, look: own.look ?? "facts", changed: false }
-    : { tabId, url: tab.url, host, name: line(host.split(".").length > 2 ? host.split(".").slice(-2).join(".") : host, MAX_NAME), parts: [], where: whereChoices(tab.url)[0]?.value ?? "site", look: "page", changed: false };
+    : { tabId, url: tab.url, host, name: line(host.split(".").length > 2 ? host.split(".").slice(-2).join(".") : host, MAX_NAME), parts: [], where: whereChoices(tab.url)[0]?.value ?? "site", look: "page", ...(want ? { want } : {}), changed: false };
   return true;
 }
 export const closeCardDraft = (): void => { cardDraft.value = null; };

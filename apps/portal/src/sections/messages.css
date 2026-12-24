@@ -148,3 +148,13 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 .msg-route i { color: var(--muted); font-style: normal; }
 /* A stop is a pill on the raised surface, not a card: it reads no card slot, so a look that restyles cards cannot change its fill and leave its pill radius behind. */
 .msg-route-stop { padding: 1px var(--sp-15); border-radius: var(--r-pill); background: var(--raised); border: 1px solid var(--hair2); overflow-wrap: anywhere; }
+
+/* Conversations as briefs (Labs; @mini/briefs draws the shared parts): this list and head around them. */
+.msg-h1-brief { flex: none; }
+.msg-root[data-brief] .msg-row { padding: var(--sp-25) var(--sp-2); }
+.msg-root[data-brief] .msg-row-main { gap: var(--sp-1); }
+.msg-root[data-brief] .msg-list-head > .btn { margin-inline-start: auto; }
+.msg-root[data-brief] .msg-input textarea { display: block; min-height: var(--field-h); field-sizing: content; resize: none; }
+.msg-root[data-brief][data-narrow] .msg-compose-row { flex-direction: row; align-items: flex-end; }
+.msg-root[data-brief] .msg-thread-head:has(+ .brief-facts) { border-bottom: 0; padding-bottom: 0; }
+.msg-root[data-brief] .brief-days + .msg-compose { border-top: 0; padding-top: var(--sp-1); }

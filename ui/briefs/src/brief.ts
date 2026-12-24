@@ -1,4 +1,4 @@
-// Conversations as briefs (Labs, Board's own `labsInboxBrief` setting, off by default): what a conversation still asks for,
+// Conversations as briefs (Labs, off by default): what a conversation still asks for,
 // which days it names, what was agreed, and whose turn it is. Pure, and worked out on this device from the messages already
 // loaded: no model reads them and nothing is sent.
 //
@@ -6,7 +6,7 @@
 // screen can take the reader there. What it is not sure of ("5/3", "last Friday", "if we go with B") it leaves out.
 import type { Address, ChatMessage, Conversation, Message } from "@mini/types";
 import { previewText, type Names } from "@mini/sdk/conversations";
-import { parseDay } from "./listTasks";
+import { parseDay } from "./day";
 
 // ---------------------------------------------------------------- the lines of a message
 
@@ -181,7 +181,7 @@ export const RECENT = 8;
 export interface Standing {
   turn: Turn | null;
   /** For `yours`: the line that asks, who asked and when, and how many more questions wait with it. */
-  ask?: { text: string; from: string; at: number; more: number };
+  ask?: { text: string; from: string; at: number; more: number; message: string; line?: Pick<Line, "start"> };
 }
 
 /**
@@ -202,7 +202,7 @@ export function standingOf(c: Pick<Conversation, "kind" | "members">, recent: re
   if (call || asked.length) {
     const from = asked[0]?.message ?? call ?? last;
     const line = asked[0]?.line ?? linesOf(from.body).find((l) => l.question) ?? linesOf(from.body).find((l) => names(l.text, me));
-    return { turn: "yours", ask: { text: line?.text ?? from.body, from: from.from, at: from.at, more: Math.max(0, asked.length - 1) } };
+    return { turn: "yours", ask: { text: line?.text ?? from.body, from: from.from, at: from.at, more: Math.max(0, asked.length - 1), message: from.id, ...(line ? { line: { start: line.start } } : {}) } };
   }
   if (open.some((q) => q.message.from === me)) return { turn: "theirs" };
   const lines = linesOf(readAnswer({ body: last.body, replyTo: "x" })?.words ?? last.body).filter((l) => !l.quoted);

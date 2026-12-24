@@ -163,6 +163,7 @@ describe("window mode", () => {
     expect(parseWindowMode("?palette=1")).toEqual({ kind: "palette" });
     expect(parseWindowMode("?menubar=1")).toEqual({ kind: "menubar" });
     expect(parseWindowMode("?island=1")).toEqual({ kind: "island" });
+    expect(parseWindowMode("?livecard=1")).toEqual({ kind: "livecard" });
     expect(parseWindowMode("?pop=dev.mini.agent%2Fmain")).toEqual({ kind: "runtime", seed: { appId: "dev.mini.agent", viewId: "main" } });
     expect(parseWindowMode("?pop=a%2Fmain&runtime=rt_abcdefghij")).toEqual({ kind: "runtime", seed: { appId: "a", viewId: "main" }, runtimeId: "rt_abcdefghij" });
     expect(parseWindowMode("?runtime=rt_abcdefghij")).toEqual({ kind: "runtime", runtimeId: "rt_abcdefghij" });
