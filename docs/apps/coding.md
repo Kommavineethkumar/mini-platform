@@ -11,7 +11,7 @@ Keys are written for a Mac first, then for Windows and Linux. `Keyboard shortcut
 1. **Open the project.** Choose the folder in Settings > Workspaces. In the Editor, `⌘P` or `Ctrl+P` opens a file by name, and `⌘⇧F` or `Ctrl+Shift+F` finds text in all of them.
 2. **See what it can run.** In a test file, `package.json` or a Makefile, a mark stands beside each test and script. Press it to put that one in Terminal. **Coding set:** `Run…` in the Editor's status bar (`⇧F9` or `Shift+F9`) and `Run a script…` in Terminal (`⌘⇧J` or `Ctrl+Shift+J`) list everything the project can run.
 3. **Look at your site.** While a server runs, Terminal's bar says `Running at localhost:5173` with `Open` beside it. In the Editor, `See your site beside` in More opens it next to the code. If a port is already in use, the bar says so and takes you to the session that has it.
-4. **See what failed.** Right-click in Terminal to ask the Agent about the last command. **Coding set:** after a failure, a line at the foot of the terminal opens the errors, asks the Agent or runs it again.
+4. **See what failed.** Right-click in Terminal to ask the Agent about the last command. **Coding set:** after a failure, a line at the foot of the terminal opens the errors, asks the Agent or runs it again. When a test, a build or a check worked before, it says when, and `See what changed` opens just the files that changed since in the Editor. Each stands beside how it was, and can be put back.
 5. **Go to the line.** Press a file name in Terminal's output to open it there. For an error from somewhere else, press `Paste an error` in the Editor where no file is open. **Coding set:** the lines your last run named are marked in the Editor. `F8` goes to the next one, `Shift+F8` to the one before.
 6. **Fix it.** Select code and press Explain, Review or Fix to ask the Agent. The question waits in the Agent's box until you send it.
 7. **Run it again.** `⌘⇧Y` or `Ctrl+Shift+Y` in Terminal. **Coding set:** `F9` in the Editor runs its last command again, and `Run this again when files are saved` in Terminal's More repeats a command with every save until you press Stop.
@@ -33,6 +33,7 @@ Keys are written for a Mac first, then for Windows and Linux. `Keyboard shortcut
 | Open a site you run | `Open` in Terminal's bar. `Open what just started` in Labs only adds the addresses that are not there. |
 | Run another command from the Editor | `Run…` in the status bar. While it shows your last run, `Run something else…` is in that list. |
 | See changed files | The branch in the Editor's status bar with `Review and commit` on, else `Changed files` in More. |
+| Find what broke something that worked | `See what changed` in the line at Terminal's foot, or in the results of a run in the Editor. It knows the passes since Terminal was opened, in memory only, and only inside the workspace folder. |
 | Undo a commit | `Say what you want done…` in Terminal (Labs) puts the command at the prompt. Mini has no button for it. |
 
 ## For contributors

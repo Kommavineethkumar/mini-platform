@@ -64,6 +64,8 @@ export const LAB_MORE_WORDS: Readonly<Record<string, string>> = {
   "Compile errors": "lab-runerrors",
   "Ask about a failure": "lab-afterfail",
   "Failing tests": "lab-afterfail",
+  "It worked before": "lab-afterfail",
+  "What did I change": "lab-afterfail",
   "git checkout": "lab-branchwork",
   "Change branch": "lab-branchwork",
   "Jump to definition": "lab-findnames",
