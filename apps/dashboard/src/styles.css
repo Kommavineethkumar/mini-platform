@@ -52,6 +52,7 @@ body { overflow: hidden; background: var(--ground); }
   animation: mini-fade var(--t-move) var(--dash-ease) both;
 }
 .grid.noanim .w { transition: none !important; }
+.grid.editing .w { --exit: on; --exit-scale: var(--motion-pop); }
 .w > .wg { flex: 1; }
 /* the built-ins' container queries measure the card's body, as they measured the old .wb */
 .w .wg-body { container-type: size; }
