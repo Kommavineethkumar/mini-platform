@@ -4,7 +4,7 @@
 // reduced motion, a plain veil in the desk colour fades (or clips to a circle) instead. While the veil closes the old
 // document blurs a little, so the swap reads as one surface changing rather than a page going blank.
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { Icon, useExit } from "@mini/kit";
 import { appUpdate, refreshAppUpdate } from "../state/appUpdate";
 import { distTo, dismissNote, entryPoint, frameAt, moltNotes, molts, moltTimes, reach, WINDOW, type Molt, type MoltNote } from "../state/molt";
 import { paneBox, paneFrame, shellMoltDeps, wireMolt } from "../state/moltShell";
@@ -109,6 +109,7 @@ function MoltVeil({ m }: { m: Molt }) {
 
 function MoltNoteCard({ n }: { n: MoltNote }) {
   const ref = useRef<HTMLDivElement>(null);
+  useExit(ref);
   // Follows its pane while it is shown (a pane can move or resize under it); at the bottom of the window for Mini's own.
   useLayoutEffect(() => {
     let raf = 0;

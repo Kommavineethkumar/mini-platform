@@ -179,7 +179,7 @@ function Field() {
       <div class="po-head">
         {/* --po-len lets the narrow band fit the name to its box (poster.css): the mock's clamp alone cut "Dashboard" to "Dashb…". */}
         {/* With nothing open there is no name: the box stays (the band's height) but is no heading, so no empty heading is announced. */}
-        <Name class="po-name" style={{ "--po-len": String([...appName].length) }}><span class="po-nm" data-cut-tip="">{appName}</span></Name>
+        <Name class="po-name" style={{ "--po-len": String([...appName].length), "--po-word": String(Math.max(1, ...appName.split(/\s+/).map((w) => [...w].length))) }}><span class="po-nm" data-cut-tip="">{appName}</span></Name>
         <button ref={btn} type="button" class="po-lbtn" aria-expanded={narrow ? open : undefined} aria-controls={bodyId}
           aria-label={open ? "Close the lists" : "Open the lists"} onClick={() => send({ type: "toggle" })}>
           {open ? "Close" : "Lists"}
