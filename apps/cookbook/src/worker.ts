@@ -1,6 +1,7 @@
 // Cookbook's actions. The one place that writes: the view, the launcher and the Agent all come through here, so they follow the
 // same rules. The rules themselves are in the pure modules beside this file; storage is in store.ts.
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { type KeptAbout, type KeptAboutInput, type KeptList, type KeptListInput, parseKeptSubject } from "@mini/sdk/kept";
 import { dishesScreen, type DishOut, dishOut, tonightWidget } from "./answers";
@@ -11,9 +12,11 @@ import { type Copy, readHere } from "./teamCopy";
 import { TEAM_DISHES, teamDishProblem, type TeamValue } from "./teamDishes";
 import { type TeamAnswer, teamAnswer, teamSection, teamToBuy, teamTonight } from "./teamGlance";
 import { addDays, daysFrom, dayInWords, dayOf, isDay, WEEK } from "./days";
+
 import { type Dish, type DishFields, dishProblem, type DishRow, findDishes, flat, LIMITS, oneLine, pickDish, SERVES, tagsOf, tidyFields, withFields } from "./dish";
 import { type GroupId, GROUPS, groupName, isGroup } from "./food";
 import { addPart, imports, PART_MAX, takeBackImport } from "./importRun";
+import { dinnerDates, everyDay } from "./forSchedule";
 import { keptAbout, keptList } from "./kept";
 import { readWhole } from "./paste";
 import { type DayOut, DAY_MAX, inOrder, lastDay, MEAL_NAME_MAX, type Meal, type MealOut, mealOut, weekOut } from "./plan";
@@ -63,6 +66,7 @@ export type Actions = {
   "cookbook.undo.v1": { input: { id: string }; output: { message: string } };
   "cookbook.kept.list.v1": { input: KeptListInput; output: KeptList };
   "cookbook.kept.about.v1": { input: KeptAboutInput; output: KeptAbout };
+  "cookbook.dates.list.v1": { input: DatesInput; output: DatesList };
   "cookbook.launcher.dishes.v1": { input: { query?: string }; output: LauncherAnswer };
   "cookbook.widget.tonight.v1": { input: Record<string, never>; output: WidgetData };
   "cookbook.widget.shopping.v1": { input: Record<string, never>; output: WidgetData };
@@ -439,6 +443,13 @@ export default defineWorker<Actions>({
   async "cookbook.kept.about.v1"(input, ctx) {
     const subject = parseKeptSubject(input?.subject);
     return keptAbout(subject?.kind === "page" ? await rowsWithPages(ctx) : [], subject, input?.limit);
+  },
+
+  async "cookbook.dates.list.v1"(input, ctx) {
+    if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
+    const range = parseDatesInput(input);
+    const s = await read(ctx, { days: everyDay(range) });
+    return { icon: "bookmark", dates: datesInRange(dinnerDates(inOrder(Object.values(s.meals)).map((m) => mealOut(m, s.rows, {}))), range) };
   },
 
   async "cookbook.team.v1"(_input, ctx) {
