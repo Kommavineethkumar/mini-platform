@@ -764,7 +764,8 @@ fields, each cut to a length, http(s) addresses only, the sending app only from 
 **In.** Schedule (`create.event`, `share.text`, `share.url`, "Add to Schedule") opens New event with the title, the notes, the link and the
 time: the one that was sent, else the first day and time still ahead that the words name, read with the same reader as a typed event
 (`typeEvent.ts`), with the line it was read from quoted under the hours. Words whose title is only that of the note they stand in take the
-name that line gives ("Call with Priya Tue 10am" in "Village hall" is "Call with Priya"). While a form is open, what else arrives waits and
+name that line gives ("Call with Priya Tue 10am" in "Village hall" is "Call with Priya"), and one card sent from a Creative session (its way back names the
+card) is named by its own first line. While a form is open, what else arrives waits and
 opens after it, in order. Focus (`share.text`, `share.url`, "Focus on this") makes the title the intention and puts focus on
 Start. `focus.start` from another app may carry `back`. View params come back when a window is restored, so a hand-off that was dealt with is
 remembered by its pane and a sum of its params (`schedule.sent.v1`, `focus.sent.v1`) and not shown again.

@@ -208,3 +208,14 @@ it("looks once a second at most, and shows one that comes from a teammate meanwh
   await flush();
   expect([asks().length, head()?.textContent]).toEqual([1, `Follow-up ${planTime(START)}`]);
 });
+
+it("no longer says the follow-up was only sent, once the Schedule has it", async () => {
+  localStorage.setItem("creative.came.s-offsite", JSON.stringify([{ what: "followUp", app: "dev.mini.schedule", at: 1, start: "2027-01-07T10:00" }, { what: "sent", app: "dev.mini.notes", at: 1 }]));
+  const lines = () => [...root.querySelectorAll(".recap-sent li")].map((l) => l.querySelector("span")?.textContent);
+  await open();
+  await press(root.querySelector(".recap-toggle"));
+  expect(lines()).toHaveLength(2);
+  answer = { events: [event()] };
+  await back();
+  expect(lines()).toEqual(["Recap sent to Notes"]);
+});

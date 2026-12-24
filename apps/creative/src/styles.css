@@ -825,7 +825,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .heading .origin { color: var(--muted); }
 .creative-app .heading .origin-back { margin-left: var(--sp-1); }
 /* The Board tasks it is on (OnTasks.tsx): as quiet as the words beside it and no taller, cut when the line is short. */
-.creative-app .on-tasks { max-width: 100%; }
+.creative-app .on-tasks { max-width: 100%; vertical-align: middle; }
 .creative-app :is(.btn.on-tasks, .on-tasks .btn) { color: var(--muted); font-weight: var(--fw-regular); }
 .creative-app .btn.on-tasks { min-width: 0; justify-content: flex-start; }
 .creative-app .on-tasks-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
