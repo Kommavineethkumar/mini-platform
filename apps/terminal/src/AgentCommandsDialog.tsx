@@ -1,6 +1,6 @@
 // The person's own agent commands: extra commands the Terminal should treat as coding agents, beside the ones it knows.
 import { useRef, useState } from "preact/hooks";
-import { Button, Dialog, Disclosure, ErrorNote, LinkButton } from "@mini/kit";
+import { Button, Dialog, Disclosure, ErrorNote, LinkButton, useListMotion } from "@mini/kit";
 import { AGENTS, KNOWN_AGENT_IDS, PATTERNS_MAX, patternError, readPatterns, type AgentId, type AgentPattern } from "./agents";
 
 /** What the list says a pattern is treated as. */
@@ -8,6 +8,8 @@ export const patternAgentLabel = (p: AgentPattern): string => (p.agent ? AGENTS[
 
 export function AgentCommandsDialog(props: { patterns: AgentPattern[]; onSave: (next: AgentPattern[]) => void | Promise<void>; onClose: () => void }) {
   const [list, setList] = useState<AgentPattern[]>(props.patterns);
+  const rows = useRef<HTMLDivElement>(null);
+  useListMotion(rows, list.map((p) => p.pattern));
   const [pattern, setPattern] = useState("");
   const [agent, setAgent] = useState<AgentId | "">("");
   const [error, setError] = useState<string | null>(null);
@@ -75,9 +77,9 @@ export function AgentCommandsDialog(props: { patterns: AgentPattern[]; onSave: (
       footer={<><span style={{ flex: 1 }} /><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" disabled={busy || composingText} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</Button></>}
     >
       <ErrorNote error={saveError} />
-      <div class="plist">
+      <div ref={rows} class="plist">
         {list.map((p) => (
-          <div class="prow" key={p.pattern}>
+          <div class="prow" key={p.pattern} data-flip-key={p.pattern}>
             <b class="agpat">{p.pattern}</b><span class="muted">{patternAgentLabel(p)}</span>
             <span style={{ flex: 1 }} />
             <LinkButton tone="danger" disabled={busy} onClick={() => { if (!closed.current && !saving.current) replaceList(liveList.current.filter((x) => x.pattern !== p.pattern)); }}>Remove</LinkButton>

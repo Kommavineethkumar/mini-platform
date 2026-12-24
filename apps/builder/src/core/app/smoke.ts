@@ -12,6 +12,7 @@ import { buildAppDoc } from "../preview";
 import type { FixtureRun, FixtureStep } from "../workshop";
 import { syntaxProblem } from "./check";
 import type { SmokeProblem } from "./engine";
+import { RECORD_PREFIX } from "./records";
 import { armedTries } from "./tries";
 import { isPreviewNote, UNCAUGHT_MESSAGE } from "./uses";
 import { MAX_TRY_STEPS, type TryStep } from "./planread";
@@ -246,12 +247,20 @@ function readTried(t: Record<string, unknown>): TryReport {
   return { done: Math.min(count0(t.done, MAX_TRY_STEPS), total), total, ...(failed ? { failed } : {}) };
 }
 
-/** The "With sample data" seed: up to 3 records of each `app:` key (every key, if the app used no `app:` prefix). */
+/** The "With sample data" seed: up to 3 records of each `app:` key (every key, if the app used no `app:` prefix) and of each table. */
 export function sampleOf(saved: Record<string, string>): Record<string, string> {
   const keys = Object.keys(saved);
   const own = keys.filter((k) => k.startsWith("app:"));
   const out: Record<string, string> = {};
-  for (const key of own.length > 0 ? own : keys) {
+  // Records are kept one to a key (records.ts), so the first few of each table are keys, not items of a list.
+  const perTable = new Map<string, number>();
+  for (const key of keys.filter((k) => k.startsWith(RECORD_PREFIX))) {
+    const table = key.slice(0, key.indexOf(":", RECORD_PREFIX.length));
+    const n = perTable.get(table) ?? 0;
+    if (n < SAMPLE_RECORDS) out[key] = saved[key] ?? "";
+    perTable.set(table, n + 1);
+  }
+  for (const key of own.length > 0 ? own : keys.filter((k) => !k.startsWith(RECORD_PREFIX))) {
     const raw = saved[key] ?? "";
     let value: unknown;
     try {

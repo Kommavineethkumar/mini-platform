@@ -7,7 +7,7 @@ import { api, req } from "../api/client";
 import { audienceContext } from "./audience";
 import { glanceRow } from "./glanceSafe";
 import { glanceAudience } from "./glanceSafeStore";
-import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, readSetting, sessions } from "./store";
+import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, layout, readSetting, sessions } from "./store";
 import { isLayout, keyOf, type SbEntry, type SidebarLayout } from "./sidebarModel";
 import { horizontalTabApps } from "./toolbar";
 import { DEFAULT_ROW_SHOW, parseRowShow, sameRowShow, type RowProp, type RowShow } from "./rowFacts";
@@ -112,6 +112,8 @@ export function toggleRuntimeSidebar(force?: boolean) { runtimeSidebarOpen.value
 
 export const sidebarEntries = signal<SbEntry[]>([]);
 export const sidebarLoaded = signal(false);
+/** Views closed in this window. One that was at work cannot say it stopped, so its row is not drawn as at work any more. */
+export const endedViews = signal<ReadonlySet<string>>(new Set());
 /** Optimistic changes until the app republishes: hidden (closed) entries and snooze times. */
 const hidden = signal<ReadonlySet<string>>(new Set());
 // An unrelated app can publish while the Browser is still processing a close.
@@ -226,6 +228,8 @@ const published = computed<SbEntry[]>(() => {
   const f = focused.value;
   const focusedAppId = f?.appId;
   const focusedId = f?.id;
+  const ended = endedViews.value;
+  const here = ended.size ? new Set(layout.value.items.map((i) => i.id)) : ended;
   const out: SbEntry[] = [];
   const process = (list: readonly SbEntry[]) => {
     for (const e0 of list) {
@@ -236,7 +240,8 @@ const published = computed<SbEntry[]>(() => {
       // Kin (Labs): rows an app adds only to show what a chat found exist for the kin view, so they wait for the switch.
       if (!kinOn && kinOnlyRow(e0)) continue;
       const snoozeAt = hasZ ? z[k] : undefined;
-      const e = snoozeAt ? { ...e0, snoozedUntil: snoozeAt } : e0;
+      let e = snoozeAt ? { ...e0, snoozedUntil: snoozeAt } : e0;
+      if (e.state?.loading && e.ownerInstance && ended.has(e.ownerInstance) && !here.has(e.ownerInstance)) e = { ...e, subtitle: undefined, state: { ...e.state, loading: false } };
       const r = redactSidebarEntry(e, isManifestPrivate(app.manifest), ctx);
       if (r.level !== "hidden" && r.entry) {
         const entry = r.entry;
