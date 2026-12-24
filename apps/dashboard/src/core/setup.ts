@@ -86,7 +86,7 @@ export function pulseMetrics(doc: Doc, pulse: PulseData | null, now: number): Pu
     out.push({
       id: "needs", label: "Needs you", value: total, status: high ? "danger" : total ? "warn" : "ok",
       parts: total ? parts([["Approvals", list.length - questions], ["Questions", questions], ["Agent runs", runs], ["High risk", high]], total) : [],
-      note: total ? (runs && !list.length ? "Agent runs waiting for you." : "Requests and runs waiting for you.") : "Nothing is waiting for you.",
+      note: total ? (runs && !list.length ? "Agent runs waiting for you." : "Requests and runs waiting for you.") : "No requests to decide.",
     });
   } else {
     out.push({ id: "needs", label: "Needs you", value: null, status: "neutral", parts: [], note: req && !req.ok ? req.message : "Loading requests…" });
