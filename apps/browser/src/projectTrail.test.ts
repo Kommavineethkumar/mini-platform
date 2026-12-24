@@ -26,7 +26,7 @@ vi.mock("./mini", () => ({
   ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
   mini: {
     app: { id: "dev.mini.browser" }, context, kv,
-    on: (ev: string, fn: (x: unknown) => void) => { (heard[ev] ??= []).push(fn); return () => { heard[ev] = heard[ev].filter((f) => f !== fn); }; },
+    on: (ev: string, fn: (x: unknown) => void) => { heard[ev] = [...(heard[ev] ?? []), fn]; return () => { heard[ev] = heard[ev].filter((f) => f !== fn); }; },
     ui: { toast: vi.fn(), toastError: vi.fn() }, cap: vi.fn(async () => ({})), handle: () => {},
     request: vi.fn(async (_m: string, path: string) => (path === "/api/v1/data/clear-browsing" ? { host: hostKept } : {})),
   },

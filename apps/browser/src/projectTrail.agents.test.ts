@@ -47,6 +47,6 @@ describe("what agents and other apps can learn", () => {
     const walk = (dir: string) => { for (const f of readdirSync(dir, { withFileTypes: true })) { const p = join(dir, f.name); if (f.isDirectory()) walk(p); else if (/\.tsx?$/.test(f.name) && !/\.test\./.test(f.name)) files.push(p); } };
     walk(import.meta.dirname);
     const uses = files.filter((f) => /["'][./\w]*\/projectTrail["']|projectTrailPrefix|browser\.projectTrail/.test(readFileSync(f, "utf8"))).map((f) => relative(import.meta.dirname, f).replaceAll("\\", "/")).sort();
-    expect(uses).toEqual(["bookmarkActions.ts", "core/types.ts", "main.tsx", "pages.ts", "projectTrail.ts", "readLater.ts", "state.ts", "ui/Main.tsx", "ui/Pages.tsx", "ui/ProjectOnly.tsx"]);
+    expect(uses).toEqual(["bookmarkActions.ts", "core/types.ts", "pages.ts", "projectTrail.ts", "readLater.ts", "state.ts", "ui/Main.tsx", "ui/Pages.tsx", "ui/ProjectOnly.tsx"]);
   });
 });

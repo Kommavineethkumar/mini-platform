@@ -74,7 +74,7 @@ const waiting = new Map<string, Map<string, TrailRow>>();
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 /** Tabs found to be opened from the project's own, for as long as this view lives; and when the person came into the project. */
 const opened = new Map<string, Set<string>>();
-let since = 0;
+let since = Number.POSITIVE_INFINITY;
 
 const hereId = (): string | undefined => projectHere()?.key;
 
@@ -261,6 +261,6 @@ export function startProjectTrail(): () => void {
     document.removeEventListener("visibilitychange", hidden);
     window.removeEventListener("pagehide", leaving);
     if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = null; waiting.clear(); opened.clear(); trailHere.value = null; projectOnly.value = false; choiceRead = chosen = false; tiedId = undefined; since = 0;
+    saveTimer = null; waiting.clear(); opened.clear(); trailHere.value = null; projectOnly.value = false; choiceRead = chosen = false; tiedId = undefined; since = Number.POSITIVE_INFINITY;
   };
 }
