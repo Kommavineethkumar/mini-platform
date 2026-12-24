@@ -17,6 +17,8 @@ import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { restShows, TodayPage } from "./TodayPage";
 import { goalNow, type Group, newsOf, type Person, sameName, timesIn, weekDays } from "./together";
 import { AwayDialog, GoalDialog, KeepDialog, SayDialog, TogetherPart } from "./TogetherView";
+import { type Followed, followedText } from "./follow";
+import { useFollow } from "./useFollow";
 import { useTogether } from "./useTogether";
 import { explain, useHabits } from "./useHabits";
 
@@ -104,6 +106,10 @@ export function App() {
     const id = ++nextToast.current;
     setToasts((l) => [...l, { id, text, icon: "check", duration: UNDO_WINDOW_MS, ...(undo ? { actions: [{ label: "Undo", run: async () => { setToasts((x) => x.filter((t) => t.id !== id)); await undo(); await load(); } }] } : {}) }]);
   }
+
+  const look = async () => { const { ticked } = await send("habits.follow.v1", {}); if (ticked.length) await load(); return ticked; };
+  const onFollowed = (ticked: Followed[]) => toast(followedText(ticked, dateText(today), (date) => longDate(parseDate(date) ?? today, today)), () => Promise.all(ticked.map((t) => run("habits.tick.v1", { id: t.id, date: t.date, amount: t.was }))));
+  useFollow(all.some((h) => h.ticksWith && h.status !== "stopped"), look, onFollowed);
 
   const onTick: OnTick = (h, input, amount) => {
     const now = pressed(h, amount), others = lists?.habits.map((x) => (x.id === h.id ? now : x)) ?? [];
@@ -230,6 +236,8 @@ export function App() {
       setForm(null);
       if (!at) focus.current = { id: habit.id, on: ".habit-open" };
       setSaid(at ? `${habit.name} saved.` : `${habit.name} added.`);
+      // What was done earlier today counts too.
+      if (habit.ticksWith) void look().then((ticked) => { if (ticked.length) onFollowed(ticked); }, () => {});
       return "";
     } catch (e) { return explain(e); }
   }
