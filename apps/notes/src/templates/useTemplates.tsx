@@ -190,7 +190,7 @@ export function useTemplates({ refs: { taRef, workspace, selRef }, sel, current,
   // A new note that was only opened to start from a template goes as the first letter is typed.
   const empty = sel.kind === "new" && !draft && writing;
   if (!on) return NOTHING;
-  const names: TemplateMenu = { own, starters: STARTERS, start, manage: () => setManaging(true), ...(team && shared?.length ? { team: { title: "Your team's", list: shared.map((t) => ({ id: TEAM + t.id, name: t.name, by: `by ${sharer(t, team.me)}` })) } } : {}) };
+  const names: TemplateMenu = { own, starters: STARTERS, start, manage: () => setManaging(true), ...(team && shared?.length ? { team: { title: "Your team's", list: shared.map((t) => ({ id: TEAM + t.id, name: t.name, by: `by\u00a0${sharer(t, team.me)}` })) } } : {}) };
   const quick = [...own.map((t) => ({ id: t.id, name: t.name })), ...(names.team?.list ?? []), ...STARTERS.map((s) => ({ id: s.name, name: s.name }))].slice(0, 2);
   const canMake = (sel.kind === "note" || sel.kind === "new") && (!current || kindOf(current) === "note") && !blocked;
   return {

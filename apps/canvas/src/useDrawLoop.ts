@@ -53,6 +53,11 @@ const LIGHT_MS = 1600;
 const MAX_DEPARTED = 500;
 /** How far past the stage's edge a comment marker may be (in stage pixels) and still be moved: more than half a marker. */
 const PIN_MARGIN = 64;
+/**
+ * The same sideways, where the mark of a frame's state or task reaches away from its corner by its whole width (16rem at most):
+ * with a smaller figure, one whose corner had just passed the edge was left standing on the board, away from its frame.
+ */
+const PIN_REACH = 400;
 
 export const raf = (cb: () => void): number => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(cb) : (setTimeout(cb, 16) as unknown as number));
 export const unraf = (n: number) => (typeof cancelAnimationFrame === "function" ? cancelAnimationFrame(n) : clearTimeout(n));
@@ -238,7 +243,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const layout = store.current, v = vpRef.current, hidden = layout.hidden, at = pinAt.current;
     // Read before any marker is moved, so the size does not cost a layout. Unmeasured (0), every marker is placed.
     const stage = stageRef.current, sw = stage?.clientWidth ?? 0, sh = stage?.clientHeight ?? 0;
-    const off = (x: number, y: number) => sw > 0 && sh > 0 && (x < -PIN_MARGIN || y < -PIN_MARGIN || x > sw + PIN_MARGIN || y > sh + PIN_MARGIN);
+    const off = (x: number, y: number) => sw > 0 && sh > 0 && (x < -PIN_REACH || y < -PIN_MARGIN || x > sw + PIN_REACH || y > sh + PIN_MARGIN);
     const focused = typeof document !== "undefined" ? document.activeElement : null;
     // Comment markers on a frame's top-right corner; Comments to the Agent pins (Labs) on any shape's top-left one.
     // "Made in Builder" marks (Labs) just below a frame's bottom-left one, and task marks below any shape's bottom-right one.

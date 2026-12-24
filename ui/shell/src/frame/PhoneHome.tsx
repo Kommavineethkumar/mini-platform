@@ -7,7 +7,7 @@
 // It reads and enters rooms with Rooms' own functions and shows stones with Cairn's own words; it keeps, sends or changes
 // nothing of either. The pure part is state/phoneShell.ts, the live part state/phoneShellStore.ts. Styles: phoneShell.css.
 import { useLayoutEffect, useRef } from "preact/hooks";
-import { Icon, useOverlayHold } from "@mini/kit";
+import { Icon, useOverlayHold, useExit } from "@mini/kit";
 import { announce } from "../state/announce";
 import { whereLine, type Stone } from "../state/cairn";
 import { stones } from "../state/cairnStore";
@@ -52,6 +52,7 @@ function PhoneHome() {
   // Native pages are drawn above the shell: while the home screen is up they step aside, as for the Rooms sheet.
   useOverlayHold("phone-home");
   const box = useRef<HTMLDivElement>(null);
+  useExit(box);
   const list = rooms.value;
   const cur = currentRoomId.value;
   const room = list.find((r) => r.id === cur) ?? null;
