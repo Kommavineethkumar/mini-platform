@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Condensed, reducedMotion, ZoomControl, ZoomRegion, type Condenser } from "@mini/kit";
 import type { ZoomLevel } from "@mini/types";
 import type { Article, Block } from "../core/reader";
+import { underLinks, type TextLink } from "../core/readerLinks";
 import { anchorAll, articleTerms, echoesFor, highlightsFor, marksByBlock, runsOf } from "../core/highlights";
 import { highlightStore, highlightsLoaded, jumpFor, loadHighlights, pendingJump, type HighlightPage } from "../highlights";
 import { findMatches, nextMatch, type Match } from "../core/typesetPages";
@@ -9,6 +10,7 @@ import { quietToast } from "../live";
 import { readerFinder, type FindResult } from "../typesetFind";
 import { markFound, rangeIn } from "./findMark";
 import { HighlightBar, HighlightRail, jumpTo, useHighlightBar, type RailTab } from "./Highlights";
+import { ReaderLink, type ReaderLinks } from "./ReaderLink";
 import { ReaderProgress } from "./ReaderProgress";
 import { wordCount } from "./reader-progress";
 
@@ -22,11 +24,21 @@ export const DEFAULT_READER: ReaderPrefs = { font: "serif", size: 19, theme: "li
 // Reader renders its own article title; source headings are subsections of it.
 const SECTION_HEADINGS = ["h2", "h2", "h3", "h4", "h5", "h6"] as const;
 
-/** One block's text, with the highlights in it drawn as marks. */
-function text(b: Block, marks: ReturnType<typeof marksByBlock> | null, i: number) {
+type Runs = ReturnType<typeof runsOf>;
+
+/** Runs of text with the highlights in them drawn as marks, and the links in them as links. */
+function drawn(runs: Runs, at: TextLink[] | undefined, links: ReaderLinks | undefined) {
+  const draw = (rs: Runs) => rs.map((r, k) => (r.id ? <mark key={k} class={`hl hl-${r.color}`} data-hl={r.id}>{r.text}</mark> : r.text));
+  if (!links || !at?.length) return draw(runs);
+  return underLinks(runs, at, (r) => r.text, (r, t) => ({ ...r, text: t }))
+    .map((g, k) => (g.url ? <ReaderLink key={k} url={g.url} links={links}>{draw(g.pieces)}</ReaderLink> : draw(g.pieces)));
+}
+
+/** One block's text. */
+function text(b: Block, marks: ReturnType<typeof marksByBlock> | null, i: number, links: ReaderLinks | undefined) {
   const m = marks?.get(i);
-  if (!m?.length) return b.text;
-  return runsOf(b.text, m).map((r, k) => (r.id ? <mark key={k} class={`hl hl-${r.color}`} data-hl={r.id}>{r.text}</mark> : r.text));
+  if (!m?.length && !(links && b.t !== "code" && b.links?.length)) return b.text;
+  return drawn(m?.length ? runsOf(b.text, m) : [{ text: b.text }], b.t === "code" ? undefined : b.links, links);
 }
 
 /** Pinch to shorten (Labs): who shortens the article, and whether the tab is private (then it asks first). */
@@ -36,9 +48,9 @@ export interface ReaderZoom { condenser: Condenser; private: boolean }
  * The Reader's article. With `zoom` (Labs, Pinch to shorten) a pinch shortens the article and a second one leaves one line;
  * highlights stay word for word in the short version. With `gather` (Labs, Gathered highlights, and never on a private tab)
  * the person can mark passages, and they gather in a rail beside the article. `onOpenPage` opens a highlight kept on another
- * page (in Reader, at the passage).
+ * page (in Reader, at the passage). `links` says where the article's own links open; without it they are only words.
  */
-export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, position }: { article: Article & { url: string }; prefs: ReaderPrefs; gather?: HighlightPage; onOpenPage?(url: string, id?: string): void; zoom?: ReaderZoom; tab?: RailTab; position?: { top: number } }) {
+export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, position, links }: { article: Article & { url: string }; prefs: ReaderPrefs; gather?: HighlightPage; onOpenPage?(url: string, id?: string): void; zoom?: ReaderZoom; tab?: RailTab; position?: { top: number }; links?: ReaderLinks }) {
   const scrollEl = useRef<HTMLElement>(null);
   const inEl = useRef<HTMLDivElement>(null);
   const titleEl = useRef<HTMLHeadingElement>(null);
@@ -106,13 +118,13 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, posi
     switch (b.t) {
       case "h": {
         const Tag = SECTION_HEADINGS[b.level - 1] ?? "h2";
-        return <Tag key={i} data-b={i}>{text(b, marks, i)}</Tag>;
+        return <Tag key={i} data-b={i}>{text(b, marks, i, links)}</Tag>;
       }
-      case "quote": return <blockquote key={i} data-b={i}>{text(b, marks, i)}</blockquote>;
+      case "quote": return <blockquote key={i} data-b={i}>{text(b, marks, i, links)}</blockquote>;
       case "table": {
         const [first, ...rest] = b.rows;
         const wide = Math.max(...b.rows.map((r) => r.length));
-        const cells = (r: string[]) => Array.from({ length: wide }, (_, k) => r[k] ?? "");
+        const cells = (r: string[]) => Array.from({ length: wide }, (_, k) => drawn([{ text: r[k] ?? "" }], b.cellLinks?.[b.rows.indexOf(r)]?.[k], links));
         return (
           <div key={i} class="reader-table" data-tb={i}>
             <table>
@@ -122,22 +134,22 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab, posi
           </div>
         );
       }
-      case "code": return <pre key={i} data-b={i}>{text(b, marks, i)}</pre>;
+      case "code": return <pre key={i} data-b={i}>{text(b, marks, i, links)}</pre>;
       case "li": {
         const previous = all[i - 1];
         if (!b.listStart && previous?.t === "li" && previous.ordered === b.ordered) return null;
         const Tag = b.ordered ? "ol" : "ul";
-        const children = [<li key={i} data-b={i}>{text(b, marks, i)}</li>];
+        const children = [<li key={i} data-b={i}>{text(b, marks, i, links)}</li>];
         for (let j = i + 1; j < all.length; j++) {
           const item = all[j];
           if (item?.t !== "li" || item.listStart || item.ordered !== b.ordered) break;
-          children.push(<li key={j} data-b={j}>{text(item, marks, j)}</li>);
+          children.push(<li key={j} data-b={j}>{text(item, marks, j, links)}</li>);
         }
         return <Tag key={i}>{children}</Tag>;
       }
-      default: return <p key={i} data-b={i}>{text(b, marks, i)}</p>;
+      default: return <p key={i} data-b={i}>{text(b, marks, i, links)}</p>;
     }
-  }), [article.blocks, marks]);
+  }), [article.blocks, marks, links]);
   return (
     // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
     <article ref={scrollEl} class={`reader ${prefs.theme} ${prefs.font}${gather ? " gathered" : ""}`} aria-label={article.title} tabIndex={0}
