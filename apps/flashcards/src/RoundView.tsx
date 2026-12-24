@@ -5,9 +5,11 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { counted } from "./days";
 import { CountDone, Counted, useSettled } from "./motion";
 import { useEscape, Words } from "./parts";
-import { answerEntry, type Entry, hadIt, leader, mine, ROUND, type Round, roundProblem, roundRoom, type RoundValue, type Table, tableOf } from "./round";
+import { answerEntry, type Entry, hadIt, leader, mine, ROUND, type Round, roundProblem, roundRoom, type RoundValue, type Seen, type Table, tableOf } from "./round";
 import { useTeamRoom } from "./teamRoom";
 import type { TeamDecks } from "./useTeamDecks";
+import { useWays } from "./useWays";
+import { LeaveWay, WayCards } from "./WaysView";
 
 /** What others in the room hear of this window. */
 const HERE = { round: true };
@@ -64,6 +66,7 @@ export function RoundView({ id, name, team, again, onLeave }: { id: string; name
   useEffect(() => { if (allIn && leads) void write(() => room?.update(ROUND, { ...round, shown: true })); }, [allIn, leads, n]);
 
   const at = round ? `${round.tag}/${n}` : "", over = !!round?.over;
+  const ways = useWays(team, over ? { id, place: team.key } : undefined), [leaving, setLeaving] = useState<Seen | null>(null);
   const stage = useRef<HTMLElement>(null), finish = useRef<HTMLDivElement>(null), go = useRef<HTMLDivElement>(null), title = useRef<HTMLHeadingElement>(null);
   useSettled(stage, at, NEXT_CARD);
   useSettled(finish, over);
@@ -99,17 +102,27 @@ export function RoundView({ id, name, team, again, onLeave }: { id: string; name
 
   if (over) {
     const own = mine(table, me), all = table.questions.filter((_, i) => hadIt(table, i) === "Everyone had it.").length;
+    const few = own.few.filter((c) => c.card);
     return (
       <div class="column finish" ref={finish}>
         <header class="top"><h1 ref={title} tabIndex={-1}>{own.answered ? <>You had <CountDone text={`${own.had} of ${own.answered}`} /></> : "The round is over"}</h1></header>
         <ErrorNote error={error} />
         <p>{[all ? `Everyone had ${all === round.cards ? "all of them" : `${all} of them`}.` : "", "Your reviews are as they were."].filter(Boolean).join(" ")}</p>
         {own.missed.length > 0 && (
-          <ul class="pairs" aria-label="Cards to look at again">
-            {own.missed.map((c) => <li key={c.front}><Words lines>{c.front}</Words><Words lines class="muted">{c.back}</Words></li>)}
-          </ul>
+          <section>
+            <h2>To look at again</h2>
+            <WayCards label="Cards to look at again" cards={own.missed} ways={ways} onLeave={setLeaving} />
+          </section>
+        )}
+        {ways?.mayWrite && few.length > 0 && (
+          <section>
+            <h2>You had these, and few others did</h2>
+            <p class="muted">How do you remember them? The others see it with the answer.</p>
+            <WayCards label="Cards few others had" cards={few} ways={ways} ask onLeave={setLeaving} />
+          </section>
         )}
         <div class="do"><Button kind="primary" onClick={leave}>Done</Button>{again && <Button onClick={more}>Another round</Button>}</div>
+        {leaving?.card && ways && <LeaveWay card={leaving.card} front={leaving.front} ways={ways} onClose={() => setLeaving(null)} onLeft={() => setLeaving(null)} />}
       </div>
     );
   }
