@@ -13,6 +13,8 @@ import type { CollabScope } from "@mini/types";
 import { shortcutFor, type Shortcut } from "./keys";
 import { COUNTDOWN_AHEAD, freeLeft, isoWeek, shortLength, startsIn, timeLeft, workDay } from "./lengths";
 import { River } from "./RiverView";
+import { FindTime } from "./FindTimeView";
+import { NO_LABS, labsOf } from "./labs";
 import { ImportDialog } from "./ImportDialog";
 import { MonthGrid } from "./MonthGrid";
 import { downloadText, eventsSaid } from "./calendarFile";
@@ -217,6 +219,8 @@ export function App() {
   // The day as a river (Labs): Schedule's own `labsRiver` setting, followed live. Off, the River view is not offered.
   const [river, setRiver] = useState(() => { try { return riverLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const riverRef = useRef(river);
+  // Schedule's other Labs switches (labs.ts), followed live with the River's.
+  const [labs, setLabs] = useState(() => { try { return labsOf(mini.settings); } catch { return NO_LABS; } });
   // Which way the river runs, remembered on this device (a narrow pane always runs down, whatever is chosen).
   const [riverLayout, setRiverLayout] = useState<RiverLayout>("vertical");
   const riverLayoutChosen = useRef(false);
@@ -354,6 +358,7 @@ export function App() {
       return mini.on("settings", (s) => {
         riverRef.current = riverLab(s);
         setRiver(riverRef.current);
+        setLabs(labsOf(s));
         setRemind(remindersOn(s));
       });
     } catch { return undefined; }
@@ -1089,6 +1094,12 @@ export function App() {
     setBannerPick({ keys: bannerKeys, key: after.key });
   };
 
+  // "Find a time" (Labs, findTime.ts): goes by what is on this schedule and in the Only me room, never the event being edited.
+  const finderFor = (id: string): EventDialogProps["finder"] => labs.findTime ? (value, onPick, series) => (
+    <FindTime value={value} except={id} series={series} stored={stored} me={me} onlyMe={privateRoom !== null} offline={rs.status === "offline"}
+      now={now} hour12={hour12} onPick={onPick} />
+  ) : undefined;
+
   // Up next is for what is on now or about to start (10 minutes); later events are in the grid, the Agenda and the widget.
   const nextShown = view === "agenda" ? [] : next.filter((o) => statusOf(o.value, now) !== "upcoming");
 
@@ -1314,6 +1325,7 @@ export function App() {
           protectNewDraft={scope.kind !== "personal" && roomFor(false) === room && open.draft.visibility === "everyone"}
           onSave={(value, visibility) => saveNew(open, value, visibility)}
           openLinks={openMeetingLinks}
+          finder={finderFor(open.id)}
           onClose={() => setOpen(null)}
         />
       )}
@@ -1328,6 +1340,7 @@ export function App() {
           onSave={(value, visibility) => saveEdit(editing, open.seq, value, visibility, open.timing)}
           onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
           openLinks={openMeetingLinks}
+          finder={finderFor(editing.id)}
           onClose={() => setOpen(null)}
         />
       )}

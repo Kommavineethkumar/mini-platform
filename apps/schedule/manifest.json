@@ -384,6 +384,13 @@
       "default": false
     },
     {
+      "key": "labsFindTime",
+      "type": "boolean",
+      "title": "Labs: Find a time",
+      "description": "While you make or edit an event with people on it, the form offers the next few times of that length on weekdays between 8 AM and 6 PM when nobody on it is busy, and says when someone is busy at the time you chose. A press fills in the start and the end. It goes by the events on this schedule and your own Only me events, whose titles are never shown there; other calendars are not visible to it. Nothing is saved until you save, and nobody is told. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "meetingReminders",
       "type": "boolean",
       "title": "Remind me before my events",
