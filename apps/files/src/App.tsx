@@ -192,6 +192,7 @@ export function App() {
     noFolderRef.current = next; paintNoFolder(next);
   }, []);
   const shelfAsked = useRef<(params: unknown) => boolean>(() => false);
+  const shelfHears = useRef<(intent: unknown) => void>(() => {});
   const folderSeen = useRef(false);
   const seenLookup = useRef<{ workspace: string | undefined; seen: boolean }>();
   const noFolderLookup = useRef(0);
@@ -820,7 +821,7 @@ export function App() {
       if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO) undoPressed.current();
       else if (name === "view.params" && !shelfAsked.current(args)) goTo(args as Parameters<typeof goTo>[0]);
     });
-    const offShow = onShowFile((target) => { if ("problem" in target) setError(target.problem); else goTo(target); });
+    const offShow = onShowFile((target) => { if ("problem" in target) setError(target.problem); else goTo(target); }, (intent) => shelfHears.current(intent));
     return () => { folderRequest.current++; ro.disconnect(); offBookmarkContext(); offNewCheckpoint(); offParams(); offShow(); };
   }, []);
   useEffect(() => { try { mini.ui?.setTitle?.(...filesTitle(path, selection)); } catch { /* not hosted */ } }, [path, selection]);
@@ -1282,6 +1283,7 @@ export function App() {
   // Files shared with the workspace (Labs: shelf/)
   const shelf = useShelf({ hasFolder: !noFolder, folder: path, workspace: itemWorkspace, narrow, available: itemsAvailable, run: runItem, holdsDraft, refresh: refreshShownFolder });
   shelfAsked.current = shelf.asked;
+  shelfHears.current = shelf.hear;
   const writeAtEnd = useRef(false);
   const folderNote = useFolderNote({ // A folder's own notes (Labs: foldernote/)
     folder: path, workspace: itemWorkspace, entries, selection, unchosen: selection !== null && selection === autoFile, narrow, available: itemsAvailable, run: runItem, open: (file) => void openFile(file),

@@ -1753,6 +1753,23 @@ impl Store {
         Ok(())
     }
 
+    /// Put one decision in place of the earlier ones for the same app, scope and capability, in one transaction. A yes the
+    /// person gave on a request (`keep_by`) is a line of its own in the Trust ledger and stays.
+    pub fn grant_replace(&self, g: &Grant, keep_by: &str) -> MiniResult<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(db_err)?;
+        tx.execute(
+            "DELETE FROM grants WHERE app_id = ?1 AND capability = ?2 AND scope_kind = ?3 AND scope_id = ?4 AND granted_by <> ?5",
+            params![g.app_id, g.capability, scope_kind_str(g.scope.kind), g.scope.id.as_deref().unwrap_or(""), keep_by],
+        )
+        .map_err(db_err)?;
+        Self::grant_insert_on(&tx, g)?;
+        tx.commit().map_err(db_err)?;
+        drop(conn);
+        self.grants_revision.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+
     fn grants_query(&self, sql: &str, p: &[&dyn rusqlite::ToSql]) -> MiniResult<Vec<Grant>> {
         let raw: Vec<_> = {
             let conn = self.reader();

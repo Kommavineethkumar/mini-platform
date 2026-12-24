@@ -1,6 +1,7 @@
 // Settings › General › Changed from default: every setting that is not how Mini came, where it is, and Put back for one or for all.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog } from "@mini/kit";
+import { eventTaps } from "../../state/store";
 import type { PageProps } from "../common/shell";
 import { Loading } from "../common/ui";
 import { NOT_LISTED, changedSettings, loadChangedFacts, putSetting, type AppFacts, type ChangedSetting } from "./changedModel";
@@ -71,9 +72,20 @@ export function ChangedDialog({ navigate, onClose }: { navigate: PageProps["navi
 
 export function ChangedSettings({ navigate, onChanged }: Pick<PageProps, "navigate"> & { /** Something was put back while it was open. */ onChanged: () => void }) {
   const [open, setOpen] = useState(false);
+  const [facts, setFacts] = useState<AppFacts>();
+  // How many there are, kept right while a setting is changed here, in another window or by the agent; nothing until it is known.
+  useEffect(() => {
+    let live = true;
+    const read = () => { void loadChangedFacts().then((f) => { if (live) setFacts(f); }, () => {}); };
+    read();
+    const tap = (ev: { type?: string }) => { if (ev.type === "settings.changed" || ev.type === "app.settings") read(); };
+    eventTaps.add(tap);
+    return () => { live = false; eventTaps.delete(tap); };
+  }, []);
+  const count = facts ? changedSettings(facts).length : 0;
   return (
     <SettingGroup>
-      <Setting id="changed-settings" title="Changed from default" sub="See what you changed in Settings, and put any of it back."
+      <Setting id="changed-settings" title={<>Changed from default{count > 0 && <span class="chg-count num"><span class="sr-only">, </span>{count}<span class="sr-only">{count === 1 ? " setting" : " settings"}</span></span>}</>} sub="See what you changed in Settings, and put any of it back."
         control={<Button onClick={() => setOpen(true)}>See changes</Button>} />
       {open && <ChangedDialog navigate={navigate} onClose={(touched) => { setOpen(false); if (touched) onChanged(); }} />}
     </SettingGroup>

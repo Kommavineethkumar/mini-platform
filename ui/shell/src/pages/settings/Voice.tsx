@@ -136,7 +136,7 @@ export function MicTest({ deviceId, lang, deps = realMicTestDeps }: { deviceId: 
               <span class="muted">Heard: </span>{heard ? <b data-heard="">“{heard}”</b> : <span class="muted">nothing yet</span>}
             </div>
           ) : on && local === false ? <div class="muted" role="note" style={{ fontSize: "var(--fs-sm)" }}>{HEARD_NEEDS_LOCAL}</div> : null}
-          {error && <div role="alert" style={{ fontSize: "var(--fs-sm)", color: "var(--danger)" }}>{error}</div>}
+          {error && <div role="alert" style={{ fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{error}</div>}
         </div>
       )}
     </>

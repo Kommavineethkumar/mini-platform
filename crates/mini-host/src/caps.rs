@@ -806,6 +806,9 @@ fn shell_views(
         // Other apps' views need an explicit (non-automatic) grant.
         let explicit = state.store.grants_for(&app.id, "shell.views")?.iter().any(|g| g.decision == mini_contract::RuleDecision::Allow);
         if !explicit {
+            if app.manifest.declares("shell.views").is_some() {
+                return Err(dispatch::not_allowed(app, "shell.views"));
+            }
             return Err(MiniError::new(ErrorCode::CapabilityNotGranted, "Apps can only open their own views."));
         }
     }

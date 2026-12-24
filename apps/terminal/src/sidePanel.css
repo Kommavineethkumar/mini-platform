@@ -22,7 +22,7 @@
 .term .spanel-rows { margin: 0; padding: 0; list-style: none; }
 .term .spanel-rows:first-child { padding-top: var(--sp-15); }
 /* The folder or file stays over its rows while they scroll. */
-.term .spanel-group { display: flex; position: sticky; z-index: 1; /* style-ok: over its own rows */ top: 0; margin: 0; padding: var(--sp-25) var(--sp-2) var(--sp-1); background: linear-gradient(var(--side), var(--side)), var(--cover); /* solid under Liquid Glass too */ color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: var(--lh); white-space: pre; }
+.term .spanel-group { display: flex; position: sticky; z-index: 1; /* style-ok: over its own rows */ top: 0; margin: 0; padding: var(--sp-25) var(--sp-2) var(--sp-1); background: linear-gradient(var(--side), var(--side)), var(--cover); /* solid under Liquid Glass too */ color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh); white-space: pre; }
 .term .spanel.over .spanel-group { background: var(--sheet); }
 .term .spanel-group > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .term .spanel-group > .from { flex: 0 1 auto; }
