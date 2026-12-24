@@ -1693,6 +1693,16 @@ mini.pages.onTake(({ pages, at }) => { put(pages, at); return { ok: true }; });
 * **From the sidebar** a dragged tab can also take the pane's place, as before: "Replace Notes" keeps the middle and the lower part of the pane, and the area is above it.
 * **Living seams** (labs) records it as a crossing, kind "drop", content "link".
 
+### Today on your phone (labs)
+
+With `labs.phonetoday` on (off by default), the desktop shell publishes what today holds as one more status item, and Remote on the paired phone shows it on top of Controls. No new endpoint, capability or scope. Model and every check: `apps/remote/src/today.ts`; the shell: `ui/shell/src/state/phoneTodayStore.ts`; the phone: `apps/remote/src/ui/Today.tsx`.
+
+- **What now travels to a paired phone.** `core.today`: `today: {v: 1, day, events, more, due, dueMore, silent, locked?, say?}`. An event is `{id, title?, start, end, join?}`, at most four that are on now or still to come; `join` is `{url}` (an `https:` call link) or `{here: true}` (a session in Mini). A thing due today or late is `{id, title, where, late?, done?, can?}`, at most eight; `where` is a task's column or the title of the note a to-do is in. `more` and `dueMore` count the rest, `silent` names apps that did not answer, `say` is why the last tick did not work.
+- **What never does.** Notes, people and places of an event, a task's notes or who it is for, a note's text, any app's own id for a thing (the `id` here is made for this and means nothing elsewhere), and tasks and events of a shared board or schedule that are other people's. In a team's workspace, an event only the person can see travels with its time and no name.
+- **Where it is read.** From `schedule.events.list.v1`, `teamboard.tasks.list.v1` and `notes.todos.dated.v1`, each app's own read-only action, in the workspace in front, as the launcher's answer to "today" is. Read when a phone looks and the last reading is over three minutes old, when a widget of those apps changes, and at the latest every few minutes while such a phone is paired. Nothing is asked with the switch off, with no phone paired at `full` or `read_only`, or while Mini is locked; then only `locked` travels.
+- **What a phone may say.** `focus_app {appId: "core", viewId: "today", openIfClosed: false, target: "host", params}` with `{today: 1, kind: "look"}` or `{today: 1, kind: "tick" | "untick" | "open", id}`, counted only with the host's `via: "paired"` and only for an id shown now. A tick runs what the launcher's "Mark as done" does (`teamboard.task.update.v1` to the last column, `notes.todo.set.v1`), as the person, so rules and approvals apply; a task with a review set up cannot be ticked. `untick` puts back only what was ticked there. `open` opens the thing on the computer.
+- **Scopes stay as they are.** A `read_only` phone gets the day and may not tick. `approvals_only` and `selected_apps` never get `core.today`.
+
 ### Duplicating what a pane shows (Passing paper, labs)
 
 With Passing paper on (core setting `labs.paper`, off by default), the person may pass a pane to another Room or window on this device as a Copy. Today's Copy carries the owner's view params, so a Copy of a note opens the same note. An app may make a real duplicate instead. Types and checks: `sdk/types/viewDuplicate.ts`, shared by the SDK and the shell.

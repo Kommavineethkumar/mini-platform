@@ -51094,14 +51094,14 @@
   },
   {
     "packageId": "dev.mini.remote",
-    "version": "1.9.0",
+    "version": "1.10.0",
     "sha256": "74b42234f5c4f8a4521b1c87c80344f168587cfd92b815279ce2ebdf4a31aa5e",
     "size": 348341,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
       "name": "Remote",
-      "version": "1.9.0",
+      "version": "1.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
