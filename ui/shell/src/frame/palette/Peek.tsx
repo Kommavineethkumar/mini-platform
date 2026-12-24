@@ -20,6 +20,14 @@ function hitOf(item: PaletteItem): CrossHit | null {
   return h && Object.hasOwn(PEEKS, item.kind) && h.kind === item.kind && typeof h.appId === "string" ? h : null;
 }
 
+/** The row's second line as the head over its preview says it: not at all where the preview says the same (a note's first words, a
+ *  task's column and day), and only the "when" of a row found by its time. A row whose app cannot be read keeps its line. */
+export function lineOverPeek(item: PaletteItem, actions: readonly ActionInfo[], timed: boolean): string | undefined {
+  const reads = (item.kind === "note" || item.kind === "task") && hitOf(item) ? PEEKS[item.kind]?.action : undefined;
+  if (!reads || !actions.some((a) => a.id === reads)) return item.sub;
+  return timed ? item.sub?.split(" · ")[0] : undefined;
+}
+
 /** What was read is forgotten when the launcher closes or is shown again, the workspace changes, and Mini locks. */
 export function usePeekMemory(opening: string, locked: boolean): void {
   const shut = locked || showsLock(protection.value);

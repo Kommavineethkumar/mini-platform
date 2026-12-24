@@ -114,6 +114,8 @@ export function hitsFromConversations(out: unknown, q: string, appId: string, ma
 }
 
 const clip = (s: string, n = 120) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+/** A note's words without the signs they are written with, for one line of them ("## Plan", "- [x] Call", "**now**"). */
+export const unmarked = (s: string): string => s.replace(/^[ \t]*(?:#{1,6}|>|[-*+](?:[ \t]+\[[ xX]\])?)[ \t]+/gm, "").replace(/(\s)(?:#{2,6}|[-*+] \[[ xX]\])(?=\s)/g, "$1").replace(/\*\*/g, "").replace(/[ \t]{2,}/g, " ");
 const firstLine = (s: string) => s.split("\n").find((l) => l.trim())?.trim() ?? "";
 
 const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
@@ -122,7 +124,7 @@ const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 export function hitsFromNotes(out: unknown, q: string, appId: string, max = PER_KIND): CrossHit[] {
   return best(arr((out as { notes?: unknown })?.notes).filter((n) => str(n.id)), q, (n) => str(n.title) || firstLine(str(n.text)), max).map((n) => {
     const title = clip(str(n.title) || firstLine(str(n.text)), 80) || "Untitled note";
-    const snippet = clip(str(n.snippet) || str(n.text));
+    const snippet = clip(unmarked(str(n.snippet) || str(n.text)));
     return { id: `note:${appId}:${str(n.id)}`, kind: "note" as const, title, sub: snippet && snippet !== title ? snippet : "Note", appId, ref: str(n.id), hay: clip(str(n.text), 4000), ...(typeof n.pinned === "boolean" ? { facts: { pinned: n.pinned } } : {}) };
   });
 }

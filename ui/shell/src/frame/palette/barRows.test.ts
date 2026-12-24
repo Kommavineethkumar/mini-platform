@@ -32,7 +32,7 @@ describe("the selection's rows", () => {
 describe("no results", () => {
   it("builds the web row with the query encoded", () => {
     expect(webSearchUrl(" a&b ")).toBe("https://duckduckgo.com/?q=a%26b");
-    expect(webItem("cats").title).toBe('Search the web for "cats"');
+    expect(webItem("cats").title).toBe('Search the web for “cats”');
   });
   it("counts only fallback rows as nothing matching, and puts the ask first", () => {
     expect(nothingMatches([row("v", "v", "verb"), row("a", "a", "agent")])).toBe(true);
