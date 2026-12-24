@@ -333,11 +333,13 @@
 :root[data-motion="reduced"] :is(.onb-word, .onb-cheer, .onb-stage .onb-hello > .onb-mark, .onb-stage .onb-step :is(.onb-head, .onb-body, .onb-foot), .onb-stage .onb-body > *, .onb-stage :is(.onb-apps, .onb-modes, .onb-choices, .onb-rows, .onb-bento) > *, .shell.setup > .sidebar) { animation-name: mini-fade; }
 :root[data-motion="reduced"] .onb-stage :is(.onb-mode-card, .onb-app):hover { transform: none; }
 :root[data-motion="reduced"] :is(.onb-glow, .onb-progress > i) { transition: none; }
+:root[data-motion="reduced"] .onb-stage :is(.onb-mode-card, .onb-app) { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) :is(.onb-aurora > i, .onb-stage .onb-hello > .onb-mark::before, .onb-stage .onb-hello > .onb-mark::after, .onb-burst > i, .onb-confetti > i, .onb-roll-list, .onb-stage [data-onb-quick]::after, .shell.setup > .sidebar *, .shell.setup > .sidebar .ctx-btn .t::after) { animation: none; }
   :root:not([data-motion="full"]) :is(.onb-word, .onb-cheer, .onb-stage .onb-hello > .onb-mark, .onb-stage .onb-step :is(.onb-head, .onb-body, .onb-foot), .onb-stage .onb-body > *, .onb-stage :is(.onb-apps, .onb-modes, .onb-choices, .onb-rows, .onb-bento) > *, .shell.setup > .sidebar) { animation-name: mini-fade; }
   :root:not([data-motion="full"]) .onb-stage :is(.onb-mode-card, .onb-app):hover { transform: none; }
   :root:not([data-motion="full"]) :is(.onb-glow, .onb-progress > i) { transition: none; }
+  :root:not([data-motion="full"]) .onb-stage :is(.onb-mode-card, .onb-app) { transition: none; }
 }
 @media (max-width: 640px) { .onb-stage .onb-hello { padding-inline: var(--sp-2); } }
 

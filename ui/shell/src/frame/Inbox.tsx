@@ -4,7 +4,7 @@
 import { signal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Avatar, Banner, Button, Empty, Icon, Popover, StatePanel, Tabs, useBump, useScrollEdges } from "@mini/kit";
+import { Avatar, Banner, Button, Empty, Icon, Popover, StatePanel, Tabs, useBump, useKeepFocus, useScrollEdges } from "@mini/kit";
 import { badgeText, flatten, group, inboxLabel, presenceLabel, whenText } from "../state/inboxLogic";
 import { AGENTS_EMPTY, needsCount, type AgentRow } from "../state/agentAttentionLogic";
 import { StainHint } from "../pages/common/StainHint";
@@ -99,6 +99,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   // The rows scroll under a fixed header; rows past the panel's edge fade (kit .mini-scroll-fade) instead of being cut.
   const body = useRef<HTMLDivElement>(null);
   useScrollEdges(body, rows.length);
+  useKeepFocus(list); // a row that is dismissed, or answered elsewhere, leaves the keyboard on the next one
 
   const rowEls = () => [...(list.current?.querySelectorAll<HTMLElement>("[data-inbox-row]") ?? [])];
   /**

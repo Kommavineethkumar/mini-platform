@@ -6,6 +6,8 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 
 /* The view switcher is the only chrome when hosted: the shell already names the app. */
 .viewbar { display: flex; align-items: center; gap: var(--sp-2); padding-bottom: var(--sp-3); margin-bottom: var(--sp-1); border-bottom: 1px solid var(--hair); }
+/* The views scroll in their own strip when large text makes them wider than the page, so the page never slides sideways. */
+.viewbar > .mini-seg { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .stack { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); }
 .actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-2); }
 

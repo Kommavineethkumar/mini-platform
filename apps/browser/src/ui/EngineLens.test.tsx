@@ -88,7 +88,7 @@ describe("with one engine on this computer", () => {
     expect(opt("Chromium").getAttribute("aria-disabled")).toBe("true");
     await act(() => opt("Chromium").click());
     expect(requestEngine).not.toHaveBeenCalled();
-    await act(() => { opt("Chromium").dispatchEvent(new FocusEvent("focus")); });
+    await act(() => { opt("Chromium").focus(); });
     expect(say()).toBe("Chromium: Not downloaded yet (197 MB). Get it in How Mini browses.");
     expect(tick().disabled).toBe(true);
     expect(root.textContent).toContain("Only one engine can run on this computer, so there is nothing for a site to remember yet.");
