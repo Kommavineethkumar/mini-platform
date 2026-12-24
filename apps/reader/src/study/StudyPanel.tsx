@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, Kbd } from "@mini/kit";
 import { HUES, STUDY_LIMITS, depthOf, mapOrder, moveUnder, removeExcerpt, restoreExcerpt, setHue, setNote, siblingAbove, type Excerpt, type Hue, type MapCard } from "./model";
 import type { StudyApi } from "./useStudy";
+import { useKeepFocus } from "../keepFocus";
 
 const HUE_NAME: Record<Hue, string> = { amber: "Amber", green: "Green", blue: "Blue", violet: "Violet", rose: "Rose" };
 /** How long typing waits before the note is kept. */
@@ -26,6 +27,13 @@ export function StudyPanel({ api, title, onClose, onGoChapter, review = null }: 
     const el = listRef.current?.querySelector<HTMLElement>(`[data-excerpt="${api.focus}"]`);
     el?.scrollIntoView?.({ block: "nearest" });
   }, [api.focus]);
+
+  // A card that is removed, hung under another or moved out is drawn anew: the keyboard goes to the card now focused.
+  const panelRef = useRef<HTMLElement>(null);
+  useKeepFocus(panelRef, () => {
+    const id = api.focus;
+    ((id && listRef.current?.querySelector<HTMLElement>(`[data-excerpt="${id}"]`)) || panelRef.current?.querySelector<HTMLElement>('[aria-label="Close study"]'))?.focus();
+  });
 
   const order = mapOrder(api.map);
   const step = (id: string, by: number) => {
@@ -81,7 +89,7 @@ export function StudyPanel({ api, title, onClose, onGoChapter, review = null }: 
   };
 
   return (
-    <aside class="side study" aria-label="Study" data-mini-region="study" data-mini-region-label="Study panel"
+    <aside ref={panelRef} class="side study" aria-label="Study" data-mini-region="study" data-mini-region-label="Study panel"
       onKeyDown={(e) => {
         if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
         e.preventDefault();
