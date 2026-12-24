@@ -22,8 +22,8 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
     const m = await import("./teamPages");
     m.startTeamPages();
     await until(`${name}'s list`, () => (m.teamPagesStatus.value === "ready" ? true : undefined), 20_000);
-    const g = await import("./teamGroups"), q = await import("./teamPassages"), k = await import("./teamPicks"), state = await import("./state");
-    return { ...m, ...g, ...q, ...k, state, mini };
+    const g = await import("./teamGroups"), q = await import("./teamPassages"), k = await import("./teamPicks"), n = await import("./teamSites"), state = await import("./state");
+    return { ...m, ...g, ...q, ...k, ...n, state, mini };
   }
 
   it("carries a page, its reason and its readers from one to the other", async () => {
@@ -79,6 +79,32 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
     expect(await vic.addTeamPassage(ask.offer, "Vic was here", "")).not.toBeNull();
     expect(await asha.removeTeamPassage(got.id)).toBeNull();
     await until("one passage gone at Ben's", () => (ben.teamPassages.value[row.id]?.length === 1 ? true : undefined), 20_000);
+    for (const stop of stops) stop();
+  }, 120_000);
+
+  it("tells a teammate who opens a site what the team wrote about it, and nobody that they opened it", async () => {
+    const asha = await store("Asha"), ben = await store("Ben"), vic = await store("Vic");
+    const stops = [asha, ben, vic].map((p) => p.startTeamSites());
+    expect(await asha.saveSiteNote("https://staging.example", "Resets every night at 2", undefined)).toBeNull();
+    await until("the note at Ben's", () => ben.teamSites.value[0], 20_000);
+    const tab = async (p: typeof asha) => { await p.state.dispatch({ type: "open", id: "st", url: "https://staging.example/orders/77", title: "Order 77", now: Date.now() }); return p.state.activeTab.value; };
+    const at = await tab(ben), [got] = ben.siteNotesFor(at);
+    if (!got) throw new Error("no note for Ben");
+    expect(got).toMatchObject({ text: "Resets every night at 2", mine: false, by: { name: "Asha" } });
+    expect(asha.siteNotesFor(await tab(asha))).toEqual([]);
+    ben.gotSiteNote(got);
+    expect(ben.siteNotesFor(at)).toEqual([]);
+    expect(asha.teamSites.value).toEqual([expect.objectContaining({ id: got.id, at: got.at })]);
+
+    // Changed, it is new to Ben again. Vic may read it and not write or remove one.
+    const mine = asha.teamSites.value[0];
+    expect(await asha.saveSiteNote("https://staging.example", "Resets at 3 now", undefined, mine)).toBeNull();
+    await until("the change at Ben's", () => (ben.siteNotesFor(at)[0]?.text === "Resets at 3 now" ? true : undefined), 20_000);
+    await until("the change at Vic's", () => (vic.teamSites.value[0]?.text === "Resets at 3 now" ? true : undefined), 20_000);
+    expect(await vic.saveSiteNote("https://staging.example", "No", undefined)).not.toBeNull();
+    expect(await vic.removeSiteNote(got.id)).not.toBeNull();
+    expect(await ben.removeSiteNote(got.id)).toBeNull();
+    await until("the note gone at Asha's", () => (asha.teamSites.value.length ? undefined : true), 20_000);
     for (const stop of stops) stop();
   }, 120_000);
 

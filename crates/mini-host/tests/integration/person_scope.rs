@@ -1,13 +1,14 @@
 //! `storage.person` (personscope.rs): the person-wide store the Agent's memory uses (F5, MEM6) on a real host.
 //! It follows the person across workspaces, belongs to one app, needs a declaration, dies with the app's data, and its
-//! `contexts` op lists workspaces and projects without folder paths.
+//! `contexts` op lists workspaces and projects without folder paths. At the end: what of it Mini's Agent may read through
+//! `people.lookup.v1` (personscope.rs `lend`), with the bundled Agent and People and People's real worker. Made-up people.
 
-use mini_contract::{Actor, BoxFuture, Context, HostEnv, InstalledApp, MiniResult, WorkerExecutor};
+use mini_contract::{Actor, BoxFuture, CapOutput, Context, HostEnv, InstalledApp, InvokeRequest, InvokeResponse, MiniResult, WorkerExecutor};
 use mini_host::{HostBuilder, RunningHost};
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 struct NoWorker;
@@ -43,8 +44,11 @@ async fn call(method: &str, url: String, token: &str, body: Option<Value>) -> (u
 
 impl T {
     async fn start() -> T {
+        T::with(Arc::new(NoWorker)).await
+    }
+    async fn with(worker: Arc<dyn WorkerExecutor>) -> T {
         let dir = tempfile::tempdir().unwrap();
-        let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).capabilities(mini_host::default_capabilities()).ui_dir(None).worker(Arc::new(NoWorker)).build().unwrap().serve().await.unwrap();
+        let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).capabilities(mini_host::default_capabilities()).ui_dir(None).worker(worker).build().unwrap().serve().await.unwrap();
         let shell = host.shell_token.clone();
         std::fs::create_dir_all(dir.path().join("pkgs")).unwrap();
         T { dir, host, shell }
@@ -204,4 +208,240 @@ async fn contexts_lists_workspaces_by_id_and_name_without_folders() {
     assert!(r["workspaces"].as_array().unwrap().iter().all(|w| w["kind"] == "local" && w["projects"].as_array().unwrap().is_empty()));
     assert!(r["active"]["workspace"].as_str().is_some());
     assert!(!r.to_string().contains("secret-folder"), "no folder paths leave the host: {r}");
+}
+
+// ---------------------------------------------------------------- the Agent looks someone up in People
+
+const AGENT: &str = "dev.mini.agent";
+const PEOPLE: &str = "dev.mini.people";
+const LOOKUP: &str = "people.lookup.v1";
+/// Passes a call on, as a recipe or any other app would.
+const RELAY: &str = "dev.test.relay";
+const PHONE: &str = "+46 70 123 45 67";
+
+type Kept = Arc<Mutex<Option<(Arc<dyn HostEnv>, Actor, Context)>>>;
+/// Each run of People's worker for an agent: the action, and what of the store the host lent it.
+type Lent = Vec<(String, Vec<String>)>;
+
+/// The runtime `mini` runs workers in. Before People's own code runs, it asks the host for each part of People's store as that
+/// code could, and writes down what it was given: so a refusal seen here is the host's, whatever People's worker checks itself.
+/// The Agent's worker and the relay's pass the lookup on, both ways a worker can.
+#[derive(Default)]
+struct Watched {
+    real: mini_runtime::QuickJsExecutor,
+    lent: Arc<Mutex<Lent>>,
+    kept: Kept,
+}
+
+async fn may(env: &Arc<dyn HostEnv>, actor: &Actor, ctx: &Context, cap: &str, op: &str) -> bool {
+    let args = json!({ "key": "probe", "keys": ["probe"], "prefix": "p/", "value": 1, "aboutMe": true });
+    match env.cap(actor.clone(), PEOPLE.into(), ctx.clone(), cap.into(), op.into(), args).await {
+        Ok(CapOutput::Json(_)) => true,
+        Ok(CapOutput::Stream(_)) => panic!("a stream"),
+        Err(e) => {
+            assert_eq!(e.code, mini_contract::ErrorCode::Forbidden, "{op}: {e:?}");
+            false
+        }
+    }
+}
+
+impl WorkerExecutor for Watched {
+    fn run(&self, app: InstalledApp, action: String, input: Value, actor: Actor, ctx: Context, task: Option<String>, env: Arc<dyn HostEnv>) -> BoxFuture<'static, MiniResult<Value>> {
+        if app.id != PEOPLE {
+            return Box::pin(async move {
+                let input = json!({ "name": "Asha Rao", "fields": ["phone"], "unattended": false });
+                let req = InvokeRequest { action: LOOKUP.into(), input: input.clone(), context: Some(ctx.clone()), task, wait_ms: 0, stain: None, claim: None, idempotency_key: None };
+                let one = env.invoke(actor.clone(), req).await;
+                let two = env.cap(actor, app.id, ctx, "actions.invoke".into(), "invoke".into(), json!({ "action": LOOKUP, "input": input })).await;
+                Ok(json!({
+                    "invoke": match one { Ok(InvokeResponse::Ok { output, .. }) => output, other => json!(format!("{:?}", other.map(|_| "not ok"))) },
+                    "cap": match two { Ok(CapOutput::Json(v)) => v, other => json!(format!("{:?}", other.map(|_| "a stream"))) },
+                }))
+            });
+        }
+        let real = self.real.run(app, action.clone(), input, actor.clone(), ctx.clone(), task, env.clone());
+        let (lent, kept) = (self.lent.clone(), self.kept.clone());
+        Box::pin(async move {
+            if matches!(actor, Actor::Agent { .. } | Actor::External { .. }) {
+                let mut got = Vec::new();
+                for op in ["get", "getMany", "list", "set", "delete", "contexts"] {
+                    if may(&env, &actor, &ctx, "storage.person", op).await {
+                        got.push(op.to_string());
+                    }
+                }
+                lent.lock().unwrap().push((action, got));
+                *kept.lock().unwrap() = Some((env, actor, ctx));
+            }
+            real.await
+        })
+    }
+}
+
+struct Lookups {
+    t: T,
+    lent: Arc<Mutex<Lent>>,
+    kept: Kept,
+    agent: String,
+    people: String,
+}
+
+impl Lookups {
+    async fn start() -> Lookups {
+        let watched = Watched::default();
+        let (lent, kept) = (watched.lent.clone(), watched.kept.clone());
+        let t = T::with(Arc::new(watched)).await;
+        for id in [PEOPLE, AGENT] {
+            t.install_bundled(id).await;
+        }
+        let (agent, people) = (t.token(AGENT).await, t.token(PEOPLE).await);
+        let l = Lookups { t, lent, kept, agent, people };
+        let card = json!({ "name": "Asha Rao", "emails": [], "phones": [{ "value": PHONE, "label": "work" }], "links": [], "addresses": [], "tags": [], "dates": [] });
+        let (st, r) = l.invoke(&l.people, "people.save.v1", json!({ "contact": card }), None).await;
+        assert_eq!(st, 200, "{r}");
+        l
+    }
+    async fn invoke(&self, token: &str, action: &str, input: Value, task: Option<&str>) -> (u16, Value) {
+        self.t.go("POST", "/api/v1/actions/invoke", token, Some(json!({ "action": action, "input": input, "task": task }))).await
+    }
+    /// What the host lent to each run of People's worker for an agent since the last time this was asked.
+    fn lent(&self) -> Lent {
+        std::mem::take(&mut *self.lent.lock().unwrap())
+    }
+    /// People's worker ran for `action`, and the host lent it nothing.
+    fn kept_shut(&self, times: usize, action: &str, why: &str) {
+        assert_eq!(self.lent(), vec![(action.to_string(), vec![]); times], "{why}");
+    }
+}
+
+impl T {
+    /// The package that comes with Mini: from a file its identical bytes count as Mini's own.
+    async fn install_bundled(&self, id: &str) {
+        let bytes = mini_host::apps::local_package_bytes(id).unwrap();
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+        let manifest: Value = serde_json::from_reader(zip.by_name("manifest.json").unwrap()).unwrap();
+        let caps: Vec<&str> = manifest["capabilities"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
+        let path = self.dir.path().join(format!("{id}.minipkg"));
+        std::fs::write(&path, &bytes).unwrap();
+        let (st, r) = self.go("POST", "/api/v1/apps/install", &self.shell, Some(json!({ "source": { "kind": "file", "path": path }, "scope": { "kind": "user" } }))).await;
+        assert_eq!(st, 200, "{r}");
+        if r["status"] == "review" {
+            let (st, r) = self.go("POST", "/api/v1/apps/install/confirm", &self.shell, Some(json!({ "reviewId": r["review"]["id"], "grants": caps }))).await;
+            assert_eq!(st, 200, "{r}");
+        }
+    }
+    /// An app that may call other apps' actions as an agent, with one action of its own (`<last part of its id>.go.v1`).
+    async fn install_agent_app(&self, id: &str) {
+        let action = format!("{}.go.v1", id.rsplit('.').next().unwrap());
+        let manifest = json!({
+            "schema": "mini.app/v1", "id": id, "name": id, "version": "1.0.0", "publisher": {"id": "test", "name": "Test"}, "icon": "icon.svg",
+            "entry": {"ui": "ui/index.html", "worker": "worker.js"}, "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+            "actions": [{ "id": action, "title": "Go", "description": "Goes", "input": {"type": "object", "properties": {}}, "output": {"type": "object"}, "sideEffect": "none", "handler": "worker" }],
+            "capabilities": [{ "id": "actions.invoke", "as": "agent", "reason": "test" }]
+        });
+        let path = pkg(&self.dir.path().join("pkgs"), id, &manifest);
+        let (st, r) = self.go("POST", "/api/v1/apps/install", &self.shell, Some(json!({ "source": { "kind": "file", "path": path }, "scope": { "kind": "user" } }))).await;
+        assert_eq!(st, 200, "{r}");
+        if r["status"] == "review" {
+            let (st, r) = self.go("POST", "/api/v1/apps/install/confirm", &self.shell, Some(json!({ "reviewId": r["review"]["id"], "grants": ["actions.invoke"] }))).await;
+            assert_eq!(st, 200, "{r}");
+        }
+    }
+}
+
+fn asked() -> Value {
+    json!({ "name": "Asha Rao", "fields": ["phone"], "unattended": false })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_agent_looks_someone_up_when_the_person_asks_and_no_record_keeps_what_it_found() {
+    let l = Lookups::start().await;
+    let (st, r) = l.invoke(&l.agent, LOOKUP, asked(), Some("run_1")).await;
+    assert_eq!((st, &r["output"]["found"], &r["output"]["phone"][0]["value"]), (200, &json!("one"), &json!(PHONE)), "{r}");
+    // Reading is all that was lent: no write, and not the list of workspaces.
+    assert_eq!(l.lent(), vec![(LOOKUP.to_string(), vec!["get".to_string(), "getMany".into(), "list".into()])]);
+
+    // It was lent to that call alone: a worker that kept its way to the host has nothing now.
+    let (env, actor, ctx) = l.kept.lock().unwrap().take().unwrap();
+    assert_eq!(actor, Actor::Agent { app_id: AGENT.into(), run_id: "run_1".into() });
+    for op in ["get", "getMany", "list"] {
+        assert!(!may(&env, &actor, &ctx, "storage.person", op).await, "{op} after the lookup");
+    }
+
+    // Once the person turned it off in People, People says so.
+    assert_eq!(l.invoke(&l.people, "people.agent.set.v1", json!({ "on": false }), None).await.0, 200);
+    let (st, r) = l.invoke(&l.agent, LOOKUP, asked(), Some("run_1")).await;
+    assert!(st == 403 && r.to_string().contains("turned off"), "{st} {r}");
+
+    // Activity says that the Agent looked, and who asked for it, never whom it was about or what the card says.
+    let (st, rows) = l.t.go("GET", "/api/v1/activity?limit=200", &l.t.shell, None).await;
+    assert_eq!(st, 200, "{rows}");
+    let said = rows.to_string();
+    assert!(said.contains(LOOKUP) && said.contains("storage.person.getMany") && said.contains("run_1"), "{said}");
+    assert!(!said.contains("Asha") && !said.contains("123 45"), "{said}");
+    let (_, requests) = l.t.go("GET", "/api/v1/requests", &l.t.shell, None).await;
+    assert!(!requests.to_string().contains("Asha"), "{requests}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn every_other_way_to_peoples_store_stays_shut() {
+    let l = Lookups::start().await;
+    let refused = |(st, r): (u16, Value), why: &str| {
+        assert_eq!(st, 403, "{why}: {r}");
+        assert!(!r.to_string().contains("123 45"), "{why}: {r}");
+    };
+
+    // Nobody there, or nobody who says so.
+    for unattended in [Some(true), None] {
+        let mut input = asked();
+        input.as_object_mut().unwrap().remove("unattended");
+        if let Some(u) = unattended {
+            input["unattended"] = json!(u);
+        }
+        refused(l.invoke(&l.agent, LOOKUP, input, Some("run_1")).await, "unattended");
+        l.kept_shut(1, LOOKUP, "unattended");
+    }
+
+    // Another action of People, by the same run in the same window.
+    for action in ["people.list.v1", "people.agent.v1"] {
+        refused(l.invoke(&l.agent, action, json!({}), Some("run_1")).await, action);
+        l.kept_shut(1, action, action);
+    }
+    // One that writes.
+    let write = l.invoke(&l.agent, "people.agent.set.v1", json!({ "on": true }), Some("run_1")).await;
+    assert_ne!(write.0, 200, "{write:?}");
+    assert!(l.lent().iter().all(|(_, got)| got.is_empty()));
+
+    // Another agent app, asking just as the Agent does.
+    l.t.install_agent_app("dev.test.helper").await;
+    let helper = l.t.token("dev.test.helper").await;
+    refused(l.invoke(&helper, LOOKUP, asked(), Some("run_1")).await, "another agent app");
+    l.kept_shut(1, LOOKUP, "another agent app");
+
+    // Something in between, with the Agent's run behind it and `unattended: false` written by whoever passes the call on:
+    // another app's worker, and the Agent's own. People cannot tell these from the Agent's window; the host can.
+    l.t.install_agent_app(RELAY).await;
+    for through in ["relay.go.v1", "agent.bots.list.v1"] {
+        let (st, r) = l.invoke(&l.agent, through, json!({}), Some("run_1")).await;
+        assert_eq!(st, 200, "{through}: {r}");
+        assert!(!r.to_string().contains("123 45"), "{through}: {r}");
+        l.kept_shut(2, LOOKUP, through);
+    }
+
+    // The same call through the capability route is not the window's own call either.
+    let body = json!({ "action": LOOKUP, "input": asked(), "task": "run_1" });
+    let (_, r) = l.t.go("POST", "/api/v1/cap/actions.invoke/invoke", &l.agent, Some(body)).await;
+    assert!(!r.to_string().contains("123 45"), "{r}");
+    l.kept_shut(1, LOOKUP, "the capability route");
+
+    // An outside agent.
+    let (st, r) = l.t.go("POST", "/api/v1/agents", &l.t.shell, Some(json!({ "name": "Guest", "kind": "mcp" }))).await;
+    assert_eq!(st, 200, "{r}");
+    let guest = r["token"].as_str().unwrap().to_string();
+    let (st, r) = l.invoke(&guest, LOOKUP, asked(), Some("run_1")).await;
+    assert!(st != 200 && !r.to_string().contains("123 45"), "{st} {r}");
+    assert!(l.lent().iter().all(|(_, got)| got.is_empty()), "an outside agent");
+
+    // The Agent has no way to the store but the lookup: its own person-wide storage is its own.
+    let (_, r) = l.t.person(&l.agent, "list", json!({})).await;
+    assert!(!r.to_string().contains("p/"), "{r}");
 }

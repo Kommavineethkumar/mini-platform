@@ -406,6 +406,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   repeatweek: "Makes last week's single events again in another week, the ones you tick.",
   appdates: "Trips, bills, chores and birthdays show beside your events, from the apps you pick.",
   datetime: "Set aside an hour before a trip, a bill or a chore, and move it when the date moves.",
+  otherschedules: "Your own events from every workspace in one schedule, and what clashes. Only you see them.",
   weekwent: "Says how the week's hours went on your events, beside the week before.",
   afterwards: "Plans a follow-up with what was left, or sends what came of a meeting to another app.",
   earliertimes: "Shows what earlier dates of a repeating meeting decided and left to do, one press from today’s list.",
