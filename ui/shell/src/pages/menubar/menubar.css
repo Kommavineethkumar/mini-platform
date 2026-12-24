@@ -873,8 +873,14 @@ button.mb-stat:hover {
   margin-top: var(--sp-05);
 }
 
+.mb-mini > svg ~ .btn {
+  margin-inline-start: calc(14px + var(--sp-15)); /* style-ok: under the words, past the 14px sign */
+}
+
+/* As wide as the row leaves beside the warning sign (14px and its gap), so a button after it always goes under it, never beside it
+   with the answer squeezed into half the window. */
 .mb-answer {
-  flex: 1;
+  flex: 1 1 calc(100% - 14px - var(--sp-15));
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -997,6 +1003,7 @@ button.mb-stat:hover {
   color: var(--muted);
 }
 
+.mb-req-text .app,
 .mb-req-text .sum,
 .mb-act-text .ttl,
 .mb-act-text .sub {
@@ -1021,16 +1028,31 @@ button.mb-stat:hover {
   gap: var(--sp-15);
 }
 
-/* The Line form (TRUST-SPEC 5.11): "What → Where", then "Cost · Undo glyph and word". */
+/* The Line form (TRUST-SPEC 5.11): "What → Where", then "Cost · Undo glyph and word". Each is the box its screen reader words
+   are cut to: without it they stand at the end of the uncut line, and the whole window scrolls sideways. */
 .mb-req-l1,
 .mb-req-l2 {
+  position: relative;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.mb-req-l2 {
   white-space: nowrap;
 }
 
+/* Where it goes is what the person decides on, so a long line goes on below instead of ending before it. */
 .mb-req-l1 {
   font-size: var(--fs-body);
+  overflow-wrap: anywhere;
+}
+
+.mb-req-text .sum {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .mb-req-l2 {
@@ -1120,6 +1142,18 @@ button.mb-stat:hover {
 /* A widget's row keeps its button in sight: it is why the row is worth more than its words. */
 .mb-wg > .mini-lr-actions {
   opacity: 1;
+}
+
+/* What a widget says is what the row is here for: it has all the room its name leaves, not the kit's 40% beside an empty middle. */
+.mb-wg .mini-lr-body {
+  flex: 0 1 auto;
+}
+
+.mb-wg .mini-lr-meta {
+  flex: 1 1 40%;
+  min-width: 0;
+  max-width: none;
+  text-align: end;
 }
 
 .mb-wg + .mb-err {
@@ -1313,11 +1347,14 @@ button.mb-stat:hover {
   transform: scale(var(--press-scale));
 }
 
+/* Two words ("System Monitor") take two lines: five to a row leaves no room for them on one. */
 .mb-app .t {
   max-width: 100%;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .mb-app-letter {
@@ -1386,8 +1423,14 @@ html.mini-linux .mb-pop { background: var(--sheet); }
 
 .mb-you-files span {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--sp-1);
+}
+
+/* On the first line of a name that takes several. */
+.mb-you-files svg {
+  flex: none;
+  margin-top: calc((1lh - 12px) / 2); /* style-ok: the icon is 12px */
 }
 
 /* A picture of the screen is shown large enough to check before it is sent. */

@@ -1,0 +1,51 @@
+/* Playbooks: the project's list, one playbook's run form, saving a run as one, and what a run says of its playbook.
+   Colours come from the kit's tokens only. */
+.pb-find { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }
+.pb-find > :first-child { flex: 1 1 12rem; }
+/* Playbooks: one column in the middle of a wide window, scrolled as a whole. A section's helper line goes under its title when the
+   pane is narrow, instead of squeezing beside it a few words a line (the kit's Section lays them in one row). */
+.pb-page { flex: 1; min-height: 0; overflow-y: auto; box-sizing: border-box; padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-6); }
+.pb-page > * { flex: none; box-sizing: border-box; width: 100%; max-width: 760px; margin-inline: auto; }
+:is(.pb-page, .pb-form, .pb-side) p { margin: 0; }
+.pb-form { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.pb-form > *, .pb-page section > * { min-width: 0; }
+.pb-upgrade { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
+:is(.pb-page, .pb-form, .pb-side) section > div:first-child:has(> h3) { flex-wrap: wrap; row-gap: var(--sp-1); }
+:is(.pb-page, .pb-form, .pb-side) section > div:first-child > h3 + .muted { flex: 1 1 20rem; }
+:is(.pb-page, .pb-form, .pb-side) section > div:first-child > h3 ~ span:empty { display: none; }
+.pb-form-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
+.pb-form-head > .btn { margin-inline-start: calc(var(--sp-2) * -1); }
+.pb-form-title { flex: 1 1 14rem; min-width: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: 1.3; overflow-wrap: anywhere; }
+.pb-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.pb-list > li { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-25) 0; border-bottom: 1px solid var(--hair); }
+.pb-list > li:last-child { border-bottom: 0; }
+.pb-row-text { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.pb-row-title { font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: 1.4; overflow-wrap: anywhere; }
+.pb-sub { font-size: var(--fs-sm); color: var(--muted); line-height: 1.45; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.pb-row-title + .pb-sub { margin-top: var(--sp-05); }
+.pb-none { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
+/* A run of notes and buttons that appear as they apply: buttons share a line, everything else has a line of its own. */
+.pb-flow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
+.pb-flow > :not(.btn) { flex: 1 1 100%; min-width: 0; }
+.pb-flow > label { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.pb-flow .inp { font-weight: var(--fw-regular); }
+.pb-preview { padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
+.pb-method { margin: 0; max-height: 360px; overflow: auto; }
+.pb-method:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.pb-steps, .pb-items { margin: 0; padding-inline-start: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-1); line-height: 1.45; overflow-wrap: anywhere; }
+.pb-steps > li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
+.pb-items > li::marker { color: var(--faint); }
+.pb-changes { font-size: var(--fs-sm); }
+.pb-input, .pb-box { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.pb-input > legend { padding: 0; margin-bottom: var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.pb-box { padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); }
+/* A project's shared playbooks: the search (its label over the field, the button beside it) and the rows, no bullets. */
+.pb-search { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2); }
+.pb-search > label { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.pb-search .inp { font-weight: var(--fw-regular); }
+.pb-search > .btn { min-height: var(--field-h); }
+.pb-shared { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.pb-shared > li { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); min-width: 0; padding: var(--sp-1) 0; border-bottom: 1px solid var(--hair); overflow-wrap: anywhere; }
+.pb-shared > li:last-child { border-bottom: 0; }
+.pb-shared > li > .btn.ghost { max-width: 100%; height: auto; min-height: var(--hit); padding-block: var(--sp-1); margin-inline-start: calc(var(--sp-3) * -1); white-space: normal; text-align: start; }
+:is(.pb-page, .pb-form, .pb-side) > .btn, .pb-page section:not(.pb-flow) > .btn, :is(.pb-form, .pb-side) section:not(.pb-flow) > .btn { align-self: flex-start; }

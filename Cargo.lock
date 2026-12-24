@@ -2541,6 +2541,7 @@ dependencies = [
  "mini-seal",
  "portable-pty",
  "rand 0.9.5",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
