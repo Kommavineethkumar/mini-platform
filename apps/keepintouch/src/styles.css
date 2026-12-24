@@ -78,6 +78,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- forms */
 .kt-form { display: flex; flex-direction: column; gap: var(--sp-4); }
+/* The fold's own padding goes outside, so it and its fields line up with the others. */
+.kt-form > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
 .kt-form .hint { margin: 0; }
 .kt-two { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
 .kt-two > * { flex: 1 1 130px; min-width: 0; }
