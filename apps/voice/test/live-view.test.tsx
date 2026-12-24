@@ -159,6 +159,15 @@ describe("the talk card", () => {
     expect(answered.textContent).toContain(`You said “${said}”`);
   });
 
+  it("keeps the keyboard on the round button when a press swaps the card", async () => {
+    const el = await mount({});
+    must(el.querySelector<HTMLButtonElement>('button[aria-label="Start talking"]')).focus();
+    voice.state = { ...voice.state, phase: "listening", face: "listening", status: "Listening" };
+    await act(() => render(<Main host={fakeHost()} settings={{ current: readSettings({}) }} />, el));
+    await flush();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Stop listening and send");
+  });
+
   it("draws loud speech inside the meter and silence as a dot", () => {
     expect(meterScale(0)).toBe("0.100");
     expect(meterScale(0.5)).toBe("0.600");

@@ -1,6 +1,6 @@
 // Voice's own view: the same session the island shows, with more room (history, set-up, settings). It holds nothing itself: the session
 // lives in the `session` view, reached through `voice.session`.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Banner, BotAvatar, Button, Disclosure, Empty, Icon, IconButton, Kbd, LinkButton, Listbox, type ListboxOption, Pill, Segmented, Select, SettingRow, Spinner, Toggle, inShell } from "@mini/kit";
 import { detectPlatform, isDown, isUp, shortcutLabel } from "@mini/sdk/shortcut";
@@ -36,6 +36,23 @@ const openAgent = async (latest = false) => {
 /** The shell shows this view again (it was parked): a moment to read the bots again. */
 const shellShown = (fn: () => void) => mini.on("visibility", (v) => { if (v !== false) fn(); });
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+
+/**
+ * A press that swaps the card or the screen takes the pressed button away with it, and the keyboard would start again from the top
+ * of the page. When that happened, the keyboard goes to what stands in its place. `from` is what the old button was in.
+ */
+function useKeepFocus(from: string, to: string, when: unknown) {
+  const was = useRef(false);
+  useEffect(() => {
+    const on = (e: FocusEvent) => { was.current = e.target instanceof Element && !!e.target.closest(from); };
+    document.addEventListener("focusin", on);
+    return () => document.removeEventListener("focusin", on);
+  }, [from]);
+  useLayoutEffect(() => {
+    const at = document.activeElement;
+    if (was.current && (!at || at === document.body)) document.querySelector<HTMLElement>(to)?.focus({ preventScroll: true });
+  }, [when]);
+}
 
 /** A Voice setting that another part of the view can bring into view when it opens Settings. */
 type SettingsRow = "shortcut" | "provider" | "device" | "packs";
@@ -87,6 +104,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
     settings.current = next; setCfg(next);
   };
   const openSettings = (row?: SettingsRow) => { setBack(section === "debrief" ? "debrief" : "live"); setFocusRow(row ?? null); setSection("settings"); };
+  useKeepFocus(".vhead, .settings .caprow", ".settings .caprow button, .vhead > button", section);
   const held = useRef(false);
   const platform = detectPlatform();
   const s = v.state;
@@ -285,6 +303,7 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, onTarge
   const who: CallWith = bot ? { id: bot.id, title: bot.title, kind: "bot" } : MAIN_AGENT;
   const call = s.phase === "error" ? null : s.call;
   const messages = useMessages();
+  useKeepFocus(".talk-card", ".talk-card button", idle ? "idle" : s.phase === "error" ? "error" : "on");
   // What the talk card's sub line no longer prints: the engine, and why the shortcut is limited to this window.
   const talkTip = [s.engineLabel && `Speech recognition: ${s.engineLabel}`, !s.shortcut.supported && (s.shortcut.reason || "System-wide shortcuts do not work in this session.")].filter(Boolean).join(" · ");
 
@@ -305,7 +324,7 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, onTarge
       {!setup && (bots.length > 0 || target !== "") && <TargetSelector bots={bots} pictures={pictures} target={target} onTarget={onTarget} />}
       {setup && <SetupCard host={host} onDownload={() => onSettings("packs")} />}
       {idle && !setup && (
-        <section class="vcard" aria-live="polite" data-mini-region="talk" data-mini-region-label="Talk card">
+        <section class="vcard talk-card" aria-live="polite" data-mini-region="talk" data-mini-region-label="Talk card">
           <div class="rowflex talk-head">
             <Orb kind="idle" label="Start talking" onClick={() => void v.call("start", { source: "home" })}><Icon name="mic" size={22} /></Orb>
             <div class="grow wide">
@@ -319,7 +338,7 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, onTarge
       )}
 
       {!idle && s.phase !== "error" && (
-        <section class={`vcard ${s.phase === "listening" ? "live" : ""}`} aria-live="polite" data-mini-region="talk" data-mini-region-label="Talk card">
+        <section class={`vcard talk-card ${s.phase === "listening" ? "live" : ""}`} aria-live="polite" data-mini-region="talk" data-mini-region-label="Talk card">
           <div class={`rowflex talk-head${call && call.since > 0 ? " on-call" : ""}`}>
             <Orb kind={s.phase === "listening" ? "on" : s.phase === "thinking" ? "busy" : s.speaking ? "ink" : s.muted ? "muted" : "idle"} pressed={s.phase === "listening"} label={s.phase === "listening" ? "Stop listening and send" : "Talk"} onClick={() => void v.call("orb")}>
               {s.phase === "thinking" ? <Spinner size={22} /> : <Icon name={s.speaking && s.phase === "answering" ? "speaker" : "mic"} size={22} />}
@@ -348,7 +367,7 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, onTarge
 
       {s.phase === "error" && s.error && (
         s.error.kind === "setup" ? <SetupCard host={host} onDownload={() => { void v.call("end"); onSettings("packs"); }} /> : (
-          <section class={slip ? "vcard" : "vcard err"} role="alert">
+          <section class={slip ? "vcard talk-card" : "vcard talk-card err"} role="alert">
             <div class="rowflex">
               <span class={slip ? "orb slip" : "orb bad"} aria-hidden="true"><Icon name={slip ? "mic" : "warn"} size={20} /></span>
               <div class="grow"><div class="title">{oops?.title}</div><div class="sub">{oops?.text}</div></div>
@@ -488,7 +507,6 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
   return (
     <div class="vbody settings">
       <div class="caprow"><h2 class="h2">{inShell() ? "Settings" : "Voice"}</h2><Button size="sm" kind="ghost" icon="left" onClick={onDone}>Done</Button></div>
-      {err && <div class="save-err"><Banner tone="warn" role="alert">{err}</Banner></div>}
       <div>
         <div data-voice-row="shortcut">
           <SettingRow first title="Talk shortcut" sub="Hold to talk, let go to send. A quick press keeps listening. Works wherever Mini has the keyboard; on the desktop it works from other apps too."
@@ -547,6 +565,7 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
           )}
         </Disclosure>
       </div>
+      {err && <div class="save-err"><Banner tone="warn" role="alert" title="That change was not saved">{err}</Banner></div>}
     </div>
   );
 }

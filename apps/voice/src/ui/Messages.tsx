@@ -1,6 +1,7 @@
 // Voice messages in Voice's Live view: what the person left for their bots with the answers, and what bots left for them. A dot
 // marks what has not been heard; Play says it through the same path as any reply (`say`), and hearing it takes the dot away.
-import { useEffect, useState } from "preact/hooks";
+import { Fragment } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Icon, IconButton, LinkButton, Spinner, ago } from "@mini/kit";
 import type { VoiceCall } from "@mini/sdk/voice-session";
@@ -25,8 +26,14 @@ export function MessageList({ list, call, busy, saying = "" }: { list: readonly 
   /** The message just deleted, for Undo. */
   const [gone, setGone] = useState<VoiceMessage | null>(null);
   const [all, setAll] = useState(false);
+  const undo = useRef<HTMLLIElement>(null);
+  // Deleting takes the row's button away with the keyboard on it: Undo is what comes next.
+  useEffect(() => { if (gone && (!document.activeElement || document.activeElement === document.body)) undo.current?.querySelector("button")?.focus(); }, [gone, list]);
   if (list.length === 0 && !gone) return null;
   const rows = all ? list : shownFirst(list);
+  // The line with Undo stands where the message was, so it is next to the pointer.
+  const wasAt = gone && !list.some((m) => m.id === gone.id) ? rows.filter((m) => m.at >= gone.at).length : -1;
+  const deleted = gone && <li key="deleted" ref={undo} class="msg-gone"><span role="status">Message deleted.</span> <LinkButton size="inline" onClick={() => void putBack(gone)}>Undo</LinkButton></li>;
   const hidden = list.length - rows.length;
   const n = unheardCount(list);
   const change = (id: string, fn: (m: VoiceMessage) => VoiceMessage | null) => changeMessage(mini.kv, id, () => true, fn).catch(() => { setMsg("That did not work. Try again."); return false; });
@@ -47,10 +54,12 @@ export function MessageList({ list, call, busy, saying = "" }: { list: readonly 
     <>
       <div class="hist-head"><span class="cap">Messages{n > 0 && <span class="faint num"> · {n} new</span>}</span></div>
       <ul class="history messages" aria-label="Voice messages">
-        {rows.map((m) => {
+        {rows.map((m, i) => {
           const fresh = unheard(m);
           return (
-            <li key={m.id} data-state={m.state}>
+            <Fragment key={m.id}>
+            {i === wasAt && deleted}
+            <li data-state={m.state}>
               <div class="msg-who">{fresh && <span class="msg-dot" role="img" aria-label="New" />}<span class="ell" title={m.who}>{m.state === "left" ? "From" : "To"} {m.who}</span><span class="sr-only">: </span></div>
               <div class="msg-text">{m.text}</div>
               {m.reply && (
@@ -64,11 +73,13 @@ export function MessageList({ list, call, busy, saying = "" }: { list: readonly 
                 <IconButton icon="trash" label={`Delete message “${m.text.slice(0, 60)}”`} onClick={() => void remove(m)} /></span>
               </div>
             </li>
+            </Fragment>
           );
         })}
+        {wasAt === rows.length && deleted}
       </ul>
       {(hidden > 0 || all) && <Button size="sm" kind="ghost" class="msg-all" icon={all ? "up" : "down"} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${hidden} more messages`}</Button>}
-      <p class="hist-status faint" role="status" aria-live="polite">{gone ? <>Message deleted. <LinkButton size="inline" onClick={() => void putBack(gone)}>Undo</LinkButton></> : msg}</p>
+      <p class="hist-status faint" role="status" aria-live="polite">{msg}</p>
     </>
   );
 }

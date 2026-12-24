@@ -16,6 +16,7 @@
 .voice .messages .msg-text { font-size: var(--fs-body); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12lh; overflow: auto; }
 .voice .messages .msg-reply { font-size: var(--fs-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12lh; overflow: auto; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-sm); background: var(--fill); }
 .voice .messages .msg-acts { display: inline-flex; align-items: center; gap: var(--sp-2); margin-inline-start: auto; }
+.voice .history .msg-gone, .voice .history .msg-gone:hover { display: block; background: none; box-shadow: none; font-size: var(--fs-sm); color: var(--muted); }
 .voice .msg-all { align-self: flex-start; }
 /* With nothing to say the line under the messages takes no room, so Recent follows them as it follows the talk card. */
 .voice .messages ~ .hist-status:empty { min-height: 0; margin-top: calc(-1 * var(--sp-25)); }
