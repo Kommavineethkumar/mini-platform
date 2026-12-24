@@ -196,6 +196,7 @@ const LazyPageTablesDialog = lazyModule(() => import("./PageTablesDialog").then(
 const LazyDownloadsPopover = lazyModule(() => import("./Downloads").then((m) => m.DownloadsPopover));
 import { AskedFromNote, AuthDialog, FileBar, PageDialog, PermissionBar, TaskPermissions } from "./Prompts";
 import { askWhereOn } from "../askWhere";
+import { permissionName } from "../core/askAnchor";
 import { AccessBar, ControlBar, PersonalTabBar } from "./ControlBar";
 import { BlockedNote, EngineAskNote, FailedNote, LinkWarnNote, PageNote, SlowNote, StartingNote } from "./PageNotes";
 import { allowWarned, warnedTabs } from "../linkWarn";
@@ -2544,11 +2545,6 @@ function demoFromQuery() {
     if (want.includes("auth")) queuePrompt({ kind: "auth", requestId: "demo2", wvId: "demo", tabId: id, host: "intranet.example.com", realm: "Staging", scheme: "basic", isProxy: false, at: Date.now() });
   }, 200);
 }
-
-const permissionName = (p: string) => {
-  const names: Record<string, string> = { geolocation: "Location", camera: "Camera", microphone: "Microphone", notifications: "Notifications", "clipboard-read": "Clipboard", midi: "MIDI devices", screen: "Screen sharing" };
-  return names[p] ?? p.replace(/[-_]/g, " ").replace(/^./, (c) => c.toUpperCase());
-};
 
 function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: string; title: string; private: boolean; agent: boolean; profile?: string }; x: number; y: number; onClose(): void; onEngine(): void }) {
   const host = hostOf(tab.url);

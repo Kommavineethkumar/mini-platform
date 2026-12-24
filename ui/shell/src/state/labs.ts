@@ -4008,14 +4008,6 @@ export const LABS: readonly Lab[] = [
     where: "Browser menu, a page's right-click menu and the command bar: \"Add from this page…\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsPageOffers" },
   },
-  // Lives in the Browser (apps/browser src/collect/); Files keeps what it hands over (files.page.keep.v1). Off, no menu entry is shown and no page is read.
-  {
-    id: "collectpage",
-    name: "Save what's on this page",
-    sentence: "See every document, picture and recording a page holds, tick what you want, and save it all to one folder in Files. Files get readable names, nothing is replaced, and a note says where they are from. Come back later and only what is new is ticked.",
-    where: "Browser: the page menu, \"Save what's on this page…\"",
-    switch: { kind: "app", app: BROWSER_APP, key: "labsCollect" },
-  },
   // Command hub, "One island (for an unfocused window)" (command.html#island): the island is a controller, not only a status
   // light. A click still opens the card; a press and hold (or a held Enter, with a visible hint) turns the island into a small
   // control centre in its own place in the band, so it never covers a pane header. Every control is a switch the shell already

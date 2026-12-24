@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.84.0",
+  "version": "1.86.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2854,11 +2854,11 @@
     },
     {
       "id": "browser.watch.restore.v1",
-      "title": "Put back a removed page watch",
+      "title": "Put back a removed watched page",
       "description": "Undoes the removal of a page watch, with what was known of it. Only a person can run this, from the list of watched pages.",
       "input": {"type": "object", "properties": {"watch": {"type": "object", "description": "The watch as the list gave it"}, "checks": {"type": "array", "description": "Its last checks, newest first", "maxItems": 40, "items": {"type": "object"}}, "prices": {"type": "array", "description": "How its price has moved, oldest first", "maxItems": 365, "items": {"type": "object"}}}, "required": ["watch"]},
       "output": {"type": "object", "properties": {"restored": {"type": "boolean"}}},
-      "preview": {"kind": "text", "template": "Puts a page watch back"},
+      "preview": {"kind": "text", "template": "Puts a watched page back"},
       "sideEffect": "local",
       "handler": "worker"
     },
