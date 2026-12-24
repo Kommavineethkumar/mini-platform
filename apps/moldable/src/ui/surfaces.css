@@ -78,6 +78,24 @@
 .sf-ran-failed .sf-error-text { min-width: 0; }
 .sf-ran-mine { flex-wrap: wrap; }
 .sf-ran-goes { padding: var(--sp-1) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-sm); }
+/* What teammates changed since the person last looked: a quiet line at the top, a mark on each snippet, the removed ones. */
+.sf-news { margin-top: var(--sp-1); }
+.sf-news-line, .sf-news-go { flex-wrap: wrap; }
+.sf-news-line > .sf-muted { min-width: 0; margin-right: var(--sp-1); overflow-wrap: anywhere; }
+.sf-news-gone { list-style: none; margin: 0; padding: 0 var(--sp-1); }
+.sf-snip .mini-disc.sf-news-mark { margin: 0 calc(-1 * var(--sp-1)); }
+.sf-news-mark .mini-disc-title, .sf-news-gone .mini-disc-title { font-size: var(--fs-meta); }
+.sf-news-mark .mini-disc-sub { font-size: var(--fs-meta); }
+.sf-snip.text > p.sf-news-mark, .sf-snip.text > .sf-news-mark > .mini-disc-head { padding-right: calc(var(--hit-sm) + var(--sp-2)); }
+.sf-diff, .sf-old { box-sizing: border-box; width: 100%; min-width: 0; max-height: 320px; margin: 0; overflow: auto; border: 1px solid var(--hair); border-radius: var(--r-sm); font: var(--fs-meta)/1.6 var(--mono); }
+.sf-old { padding: var(--sp-1) var(--sp-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sf-diff-line { display: flex; gap: var(--sp-15); margin: 0; padding: 0 var(--sp-2); }
+.sf-diff-line.same, .sf-diff-fold { color: var(--muted); }
+.sf-diff-line.added { background: var(--ok-wash); }
+.sf-diff-line.removed { background: var(--danger-wash); }
+.sf-diff-sign { flex: none; width: 1ch; }
+.sf-diff-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sf-diff-fold { margin: 0; padding: 0 var(--sp-2); }
 .sf-snip[data-found]:focus { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .sf-snips { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); }
 .sf-snip { border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: calc(var(--sp-1) + 1px) calc(var(--sp-2) + 1px) calc(var(--sp-2) + 1px); }

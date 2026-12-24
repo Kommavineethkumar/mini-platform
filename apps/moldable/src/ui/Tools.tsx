@@ -5,6 +5,7 @@ import { slug, type Tool } from "../core/session";
 import { TOOL_TEMPLATES } from "../core/samples";
 import { entryOf, isViewKey, newShareId, sourceMark, type TeamView, type ViewEntry } from "../core/teamViews";
 import type { SurfaceProps } from "../services";
+import { tellTeam } from "../teamDid";
 import type { TeamViews } from "../teamViews";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { useFocusAfter } from "./hooks";
@@ -94,10 +95,11 @@ export function Tools(p: SurfaceProps) {
   };
   const share = async (what: Pick<ViewEntry, "title" | "about" | "source">) => {
     if (!sharing) return;
-    const { tool: t, book: to } = sharing, known = session.listTools().find((x) => x.id === t.id)?.shareId, id = known ?? newShareId();
+    const { tool: t, book: to, was } = sharing, known = session.listTools().find((x) => x.id === t.id)?.shareId, id = known ?? newShareId();
     // Kept before it goes: whatever becomes of this try, the next one is of the same view.
     if (!known) session.setShareId(t.id, id);
-    await to.share(id, what);
+    const key = await to.share(id, what);
+    tellTeam(p.services.team, to, was ? "shared a new version" : "shared it", { key, title: what.title });
     setSharing(undefined);
   };
   const stop = () => {

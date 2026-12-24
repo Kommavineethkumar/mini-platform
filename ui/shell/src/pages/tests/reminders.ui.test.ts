@@ -112,3 +112,10 @@ it("without Platform tools it says so and where to go", async () => {
   await press("Open in the Library");
   expect(navigate).toHaveBeenCalledWith("library", { appId: "dev.mini.platform" });
 });
+it("opened at one of them, marks its row and takes the keyboard there", async () => {
+  apps.value = [{ id: "dev.mini.platform", enabled: true, manifest: { name: "Platform tools", views: [] } }] as never;
+  act(() => { render(h(RemindersPage, { params: { sub: "water" }, navigate, openApp: () => {}, toast: () => {} } as unknown as PageProps), root); });
+  await settle();
+  expect([...root.querySelectorAll<HTMLElement>("[data-here]")].map((r) => r.dataset.row)).toEqual(["water"]);
+  expect((document.activeElement as HTMLElement).dataset.row).toBe("water");
+});
