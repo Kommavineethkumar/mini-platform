@@ -32,7 +32,7 @@ export type HitDo =
     /** The way back when the app's own answer names none: the same action again, with what was there before. */
     back?: Back;
     /** The way back that only the answer names (what it was put away as). */
-    backFrom?: (out: unknown) => { action: string; input: Input; said: string } | null;
+    backFrom?: (out: unknown) => { action: string; input: Input; said: string; /** Read this first, as above; what it throws is why nothing is taken back. */ first?: { action: string; input: Input; add: (out: unknown) => Input } } | null;
   }
   /** Close the tab through the Browser's own rows, which keep it in recently closed tabs. */
   | { do: "close" }

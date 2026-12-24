@@ -118,8 +118,8 @@ export function selectionKey(a: Pick<ActionInfo, "sideEffect" | "input">, length
   return key;
 }
 
-/** Actions the selection already has its own row for (Ask, Save as a note, Add as a task). */
-const HAS_ROW = new Set([NOTE_CREATE, TASK_CREATE, "agent.ask.v1"]);
+/** Actions the selection already has its own row for: Ask, Save as a note, Add as a task, and Add to a note or task (addTo.ts), which asks which note. */
+const HAS_ROW = new Set([NOTE_CREATE, TASK_CREATE, "agent.ask.v1", "notes.append.v1"]);
 
 /**
  * What the selection can become, after `selectionItems`' rows: the focused pane's own actions that take it (`selectionKey`,

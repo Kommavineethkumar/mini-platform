@@ -31,11 +31,11 @@ const why = (e: unknown): string => (e instanceof Error && !("code" in e) ? e.me
 const installed = (id: string) => appById.peek().get(id)?.enabled === true;
 
 /** Why nothing may be done to it now: another workspace came to the front, or Mini was locked, while the ones before it ran. */
-const stopped = (h: CrossHit): string | null => (showsLock(protection.peek()) ? LOCKED : elsewhere(h));
+export const stopped = (h: CrossHit): string | null => (showsLock(protection.peek()) ? LOCKED : elsewhere(h));
 
-type Ran = { is: "ok"; output: unknown } | { is: "waiting"; request: string } | { is: "out"; why: string };
+export type Ran = { is: "ok"; output: unknown } | { is: "waiting"; request: string } | { is: "out"; why: string };
 /** One action as the person, without a notice of its own. `asked`: they said yes to the whole group in the question. */
-async function run(a: ActionInfo, input: Record<string, unknown>, asked: boolean): Promise<Ran> {
+export async function run(a: ActionInfo, input: Record<string, unknown>, asked: boolean): Promise<Ran> {
   try {
     const r = await api.invoke({ action: a.id, input });
     recordAction(a.appId, a.id);
@@ -47,7 +47,7 @@ async function run(a: ActionInfo, input: Record<string, unknown>, asked: boolean
 
 interface Tally { ok: CrossHit[]; waiting: string[]; out: { hit: CrossHit; why: string }[] }
 /** Do `one` to each, in order. */
-async function forEach<T extends { hit: CrossHit }>(list: readonly T[], one: (x: T) => Promise<Ran>): Promise<Tally> {
+export async function forEach<T extends { hit: CrossHit }>(list: readonly T[], one: (x: T) => Promise<Ran>): Promise<Tally> {
   const t: Tally = { ok: [], waiting: [], out: [] };
   for (const x of list) {
     const no = stopped(x.hit);
@@ -60,7 +60,7 @@ async function forEach<T extends { hit: CrossHit }>(list: readonly T[], one: (x:
 }
 
 /** The one notice. `act`: Undo, or the way to what was made. */
-function tell(t: Pick<Tally, "waiting" | "out">, w: Pick<Went, "said" | "already">, act?: { label: string; undo?: true; run: () => unknown }): void {
+export function tell(t: Pick<Tally, "waiting" | "out">, w: Pick<Went, "said" | "already">, act?: { label: string; undo?: true; run: () => unknown }): void {
   if (t.waiting.length) void refreshRequests().catch(() => {});
   const request = t.waiting[0], review = request ? { label: "Review", run: () => { reviewRequestId.value = request; } } : null;
   const first = act?.undo ? { ...act, run: takesBack(w.said ?? "", act.run) } : act ?? review;
@@ -71,7 +71,7 @@ function tell(t: Pick<Tally, "waiting" | "out">, w: Pick<Went, "said" | "already
 }
 
 /** Take back what was done, the last first. */
-async function takeBack(list: readonly { hit: CrossHit; back: () => Promise<Ran> }[]): Promise<boolean> {
+export async function takeBack(list: readonly { hit: CrossHit; back: () => Promise<Ran> }[]): Promise<boolean> {
   const t = await forEach([...list].reverse(), (x) => x.back());
   tell(t, { said: t.ok.length ? `Put ${counted(t.ok)} back.` : null });
   return t.ok.length + t.waiting.length > 0;
@@ -227,6 +227,7 @@ export async function runGroup(hits: readonly CrossHit[], id: string, o: { actio
       case "note": if (a?.id === NOTE_CREATE) await intoNote(hits, text, a, o.actions, o.asked); return;
       case "tasks": if (a?.id === TASK_CREATE) await intoTasks(hits, a, o.actions, o.asked); return;
       case "ask": await toAgent(hits, text, o.actions); return;
+      case "send": { const m = await import("./groupSend"); await m.sendGroup(hits, o.actions); return; }
       case "copy": return; // The launcher copies by itself, on the press.
     }
   } catch (e) { failToast(e); }

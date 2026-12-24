@@ -16,6 +16,9 @@ import { selectionUrl, type BarSelection } from "./barRows";
 import { shortAddress } from "./plainWords";
 import { textToSend } from "./textToolRows";
 
+/** Free in the launcher. Outside it, away from a Mac, it groups the picked tabs, which means nothing while the launcher has the keyboard. */
+export const SEND_TO_KEY = "Mod+Shift+S";
+
 /** What "Send to…" sends for a row: something an app holds, or words the person typed, copied or selected. */
 export type SendSource =
   | { kind: "hit"; hit: CrossHit }

@@ -99,7 +99,7 @@ export function hitMenu(d: HitMenuDeps) {
     return h ? hitVerbs(h, { actions: d.actions, installed: d.installed, now: Date.now() }).filter((v) => !(d.standalone && v.does.do === "open" && v.does.beside)).map((v) => row(h, v)) : [];
   };
   return {
-    rows,
+    rows, act,
     /** Join the call of an event, as its row's action does. */
     join: (h: CrossHit): void => {
       const v = hitVerbs(h, { actions: d.actions, installed: d.installed, now: Date.now() }).find((x) => x.id === "join");

@@ -72,9 +72,11 @@ export async function runHit(h: CrossHit, d: HitDo, actions: readonly ActionInfo
       if (await changedSince(b, actions)) { toast(`${named(h.title)} was changed since, so it stays as it is.`, { icon: "info", private: true }); return false; }
       return takeBack(a, b.input, b.said);
     };
-    const runBack = () => {
+    const runBack = async () => {
       const way = backFrom?.(out), by = way && actions.find((x) => x.id === way.action);
-      return way && by && !elsewhere(h) ? takeBack(by, way.input, way.said) : gone();
+      if (!way || !by || elsewhere(h)) return gone();
+      try { return await takeBack(by, way.first ? { ...way.input, ...way.first.add(await readFor(actions, way.first.action, way.first.input)) } : way.input, way.said); }
+      catch (e) { failToast(e); return false; }
     };
     // The same place and the same kind of change the person just agreed to, so their press of Undo is the whole question.
     await runAction(a, input, { ...opts, said: (o) => { out = o; return typeof said === "function" ? said(o) : said; }, ...(backFrom ? { back: runBack } : {}), ...(back ? { back: () => putBack(back) } : {}) });
