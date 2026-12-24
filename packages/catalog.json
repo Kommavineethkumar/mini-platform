@@ -15907,8 +15907,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.8.0",
-    "sha256": "7e9bca88483c6325d63192a441d1030951241c693c69ca01bc130da373119c13",
-    "size": 1267452,
+    "sha256": "2e5ad3f6ba86a5594b1181e54caadaaa956295cf4be019c38017ab662ff1cfdb",
+    "size": 1267476,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
