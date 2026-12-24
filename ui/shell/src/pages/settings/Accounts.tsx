@@ -1,7 +1,7 @@
 // Accounts and organisations (PM4): connected portals, connect / join, leave, what the org manages.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { AccountNode, ContextsTree } from "@mini/types";
-import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Segmented, Spinner } from "@mini/kit";
+import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, Segmented, Spinner } from "@mini/kit";
 import { api } from "../../api/client";
 import { refreshApps, refreshContexts, rulesTick, switchContext } from "../../state";
 import { useContexts } from "../common/data";
@@ -32,17 +32,20 @@ export function Accounts(props: PageProps) {
   return (
     <>
       <SectionHead title="Accounts and organisations" sub="The organisations this computer is signed in to." />
-      <SettingGroup id="connect-portal-group">
-        <Setting id="connect-portal" title="Join an organisation" sub="Sign in with an invite or your work account."
-          help="Mini connects to your organisation's portal, the server where its workspaces and apps live."
-          control={<Button icon="plus" onClick={() => setConnect({})}>Join an organisation</Button>} />
-      </SettingGroup>
-      {/* With no portal yet, the empty card only says so: the Join an organisation button right above is the one way in. */}
+      {/* With no account yet, one card says so and holds the one way in; with one, who you are comes first and joining another after it. */}
       {!t ? <Loading rows={3} /> : t.accounts.length === 0 ? (
         <SettingGroup id="no-accounts">
-          <div style={{ padding: "var(--sp-35) 0" }}><Empty icon="org" title="Just you, on this computer" sub="In an organisation you get its shared workspaces and apps, and it can manage settings like agent rules." /></div>
+          <div data-setting="connect-portal" style={{ padding: "var(--sp-35) 0" }}><Empty icon="org" title="Just you, on this computer" sub="In an organisation you get its shared workspaces and apps, and it can manage settings like agent rules."
+            action={<Button kind="primary" onClick={() => setConnect({})}>Join an organisation</Button>} /></div>
         </SettingGroup>
       ) : t.accounts.map((a, i) => <AccountCard first={i === 0} acct={a} tree={t} orgRules={(rules.data ?? []).filter((r) => r.source !== "local")} onLeave={() => { act.setError(undefined); setLeaving(a); }} onOpen={(ws) => void switchContext(ws)} onToast={props.toast} />)}
+      {t && t.accounts.length > 0 && (
+        <SettingGroup id="connect-portal-group">
+          <Setting id="connect-portal" title="Join another organisation" sub="Sign in with an invite or your work account."
+            help="Mini connects to your organisation's portal, the server where its workspaces and apps live."
+            control={<Button icon="plus" onClick={() => setConnect({})}>Join an organisation</Button>} />
+        </SettingGroup>
+      )}
 
       {t && <DemoOrg connected={connectedToDemo(t.accounts)} onConnect={() => setConnect(demoConnectInitial())} />}
 
@@ -76,12 +79,11 @@ export function DemoOrg({ connected, onConnect }: { connected: boolean; onConnec
 function AccountCard({ first, acct, tree, orgRules, onLeave, onOpen, onToast }: { first: boolean; acct: AccountNode; tree: ContextsTree; orgRules: { source: string }[]; onLeave: () => void; onOpen: (c: { account: string; org: string; workspace: string }) => void; onToast: (text: string) => void }) {
   const status = acct.status ?? "connected";
   const shown = accountStatus(status);
-  const who = acct.orgs.length === 1 ? acct.orgs[0]!.name : "your organisation";
   const [changing, setChanging] = useState(false);
   return (
-    <SettingGroup id={first ? "account" : `account-${acct.id}`} title={acct.user.name || acct.user.email} sub={`${acct.user.email} · ${acct.portalUrl.replace(/^https?:\/\//, "")}`}>
-      <Setting id={first ? "account-status" : `account-status-${acct.id}`} title="Signed in" sub={shown.hint ?? (acct.orgs.length === 0 ? "This account is not in an organisation yet." : "Leaving removes this organisation's data from this computer.")}
-        control={<div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}><Pill kind={shown.kind} dot>{shown.label}</Pill><Button kind="danger" onClick={onLeave}>Leave…</Button></div>} />
+    <SettingGroup id={first ? "account" : `account-${acct.id}`} title={acct.user.name || acct.user.email} sub={acct.portalUrl.replace(/^https?:\/\//, "")}>
+      <Setting id={first ? "account-status" : `account-status-${acct.id}`} title={status === "signed_out" ? "Signed out" : "Signed in"} what={acct.user.email} sub={shown.hint ?? (acct.orgs.length === 0 ? "This account is not in an organisation yet." : undefined)}
+        control={<Pill kind={shown.kind} dot>{shown.label}</Pill>} />
       <Setting id={first ? "account-password" : `account-password-${acct.id}`} title="Password" sub="Changing it signs out your other devices. This computer stays signed in."
         control={<Button onClick={() => setChanging(true)}>Change…</Button>} />
       {changing && <ChangePasswordDialog accountId={acct.id} onClose={() => setChanging(false)} onDone={(text) => { setChanging(false); onToast(text); }} />}
@@ -102,34 +104,35 @@ function AccountCard({ first, acct, tree, orgRules, onLeave, onOpen, onToast }: 
       {shown.kind === "ok" && acct.orgs.map((o, i) => (
         <MemberSharing key={o.id} account={acct.id} org={o} id={first && i === 0 ? "org-sharing" : `org-sharing-${o.id.replace(/\W+/g, "-")}`} named={acct.orgs.length > 1} toast={onToast} />
       ))}
-      {acct.orgs.length > 0 && [
-        { id: "org-rules", icon: "shield", title: "Agent rules", sub: orgRules.length ? `${plural(orgRules.length, "rule")} set by your organisation` : "No organisation rules yet" },
-        { id: "org-apps", icon: "grid", title: "Required apps", sub: "Required apps vary by workspace." },
-        { id: "org-activity", icon: "history", title: "Activity", sub: "Shared with the organisation's audit log", help: "Events in team workspaces are shared with its audit log." },
-      ].map((r) => (
-        <Setting id={first ? r.id : `${r.id}-${acct.id}`} title={r.title} sub={r.sub} help={r.help} control={<Locked text={`Set by ${who}`} />} />
-      ))}
-      <AccountMore acct={acct} first={first} toast={onToast} />
+      {/* Nothing here can be changed, so it is one line and not a row for each. What reaches the audit log stays in sight. */}
+      {acct.orgs.length > 0 && (
+        <Setting id={first ? "org-decides" : `org-decides-${acct.id}`} title={<><Icon name="lock" size={12} /> {acct.orgs.length > 1 ? "Your organisations decide these" : "Your organisation decides these"}</>}
+          sub={`${orgRules.length ? `Agent rules (${orgRules.length} now)` : "Agent rules"} and required apps, which vary by workspace. Activity in team workspaces goes to its audit log.`} />
+      )}
+      <AccountMore acct={acct} first={first} toast={onToast} attention={shown.kind !== "ok"} onLeave={onLeave} />
     </SettingGroup>
   );
 }
 
 /**
  * What a person rarely needs for an account they are signed in to: sign out everywhere else, without changing the password
- * (the Password row above changes it, which signs the other devices out too). Behind "More" (docs/dev/SIMPLE_FIRST.md);
- * Settings search opens it (`ROW_IDS.accounts`, search.ts). Not shown for the account Mini manages itself, or while this
- * computer is signed out or waiting for approval.
+ * (the Password row above changes it, which signs the other devices out too), and leaving. Behind "More" (docs/dev/SIMPLE_FIRST.md);
+ * Settings search opens it (`ROW_IDS.accounts`, search.ts), and so does an account that needs `attention`. Signing out elsewhere is
+ * not shown for the account Mini manages itself, or while this computer is signed out or waiting for approval.
  */
-export function AccountMore({ acct, first, toast }: { acct: AccountNode; first: boolean; toast: (text: string) => void }) {
+export function AccountMore({ acct, first, toast, attention, onLeave }: { acct: AccountNode; first: boolean; toast: (text: string) => void; attention?: boolean; onLeave?: () => void }) {
   const [asking, setAsking] = useState(false);
-  if (!canChangeSessions(acct)) return null;
+  const sessions = canChangeSessions(acct);
+  if (!sessions && !onLeave) return null;
   const id = (base: string) => (first ? base : `${base}-${acct.id}`);
   return (
     <>
-      <MoreOptions summary="More" name={id("account-more")}>
-        <Setting id={id("account-sessions")} title="Sign out everywhere else" sub="Ends this account's sign-ins on your other devices and browsers. This computer stays signed in."
+      <MoreOptions summary="More" name={id("account-more")} open={attention}>
+        {sessions && <Setting id={id("account-sessions")} title="Sign out everywhere else" sub="Ends this account's sign-ins on your other devices and browsers. This computer stays signed in."
           help="Use this if you lost a device or signed in somewhere you no longer use."
-          control={<Button onClick={() => setAsking(true)}>Sign out everywhere else…</Button>} />
+          control={<Button onClick={() => setAsking(true)}>Sign out everywhere else…</Button>} />}
+        {onLeave && <Setting id={id("account-leave")} title="Sign out and leave" sub="Removes this account's workspaces and apps from this computer. Your personal data stays."
+          control={<Button kind="danger" onClick={onLeave}>Leave…</Button>} />}
       </MoreOptions>
       {asking && <SignOutElsewhereDialog acct={acct} onClose={() => setAsking(false)} onDone={(text) => { setAsking(false); toast(text); }} />}
     </>
