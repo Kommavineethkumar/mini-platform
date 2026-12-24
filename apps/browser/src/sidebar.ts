@@ -657,7 +657,9 @@ async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: tru
   }
   if (plan.actions.length) {
     const snoozing = plan.effects.find((e) => e.kind === "snoozed");
-    const spot = snoozing && pages.peek()[snoozing.id]?.wvId ? await spotNow((s) => evalIn(snoozing.id, s)) : null;
+    // The place in the page holds a few of its words: those of a private tab are never written down.
+    const hidden = snoozing && tabs.peek().tabs.find((t) => t.id === snoozing.id)?.private;
+    const spot = snoozing && !hidden && pages.peek()[snoozing.id]?.wvId ? await spotNow((s) => evalIn(snoozing.id, s)) : null;
     const run = () => dispatch(...plan.actions.map((x) => (x.type === "snooze" && spot ? { ...x, spot } : x)));
     const saved = await (snoozing ? withSnoozeUndo(snoozing.id, run) : run());
     // The batched write can replay on a newer group than the query we just planned against.

@@ -106,7 +106,7 @@ export const cellsOf = (r: LogRow, zone: string, url: string): string[] => [stam
  * A page's words as plain text of a note: no link, tag, code or bold of theirs. Notes has no mark that takes the meaning from the next
  * one (a backslash would be shown), so what begins one is parted or left out.
  */
-export const plainWords = (s: string): string => s.replace(/`/g, "'").replace(/\*{2,}|~~+|__+/g, "").replace(/\[(?=\[)|\](?=\()/g, "$& ").replace(/#(?=[\p{L}\p{N}_])/gu, "# ");
+export const plainWords = (s: string): string => s.replace(/`/g, "'").replace(/\*{2,}|~~+|__+/g, "").replace(/\[(?=\[)|\](?=\()/g, "$& ").replace(/#(?=[\p{L}\p{N}_])/gu, "# ").replace(/\b(https?:)(?=\/\/)/gi, "$1 ");
 export const lineOf = (r: LogRow, zone: string): string => `- ${stamp(r.at, zone)}: ${plainWords(r.value)}`;
 
 /** What the log is called: the page's name, as plain words that fit a file, a title and a heading. */

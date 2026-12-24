@@ -63,7 +63,8 @@ describe("how it reads", () => {
     expect(stamp(START, "Nowhere/None")).toBe("2026-12-24 11:28");
   });
   it("leaves a page no link, tag or mark of its own in a note", () => {
-    expect(plainWords("**Now** [here](https://x.example) [[Diary]] #urgent `rm` C# #1")).toBe("Now [here] (https://x.example) [ [Diary]] # urgent 'rm' C# # 1");
+    expect(plainWords("**Now** [here](https://x.example) [[Diary]] #urgent `rm` C# #1")).toBe("Now [here] (https: //x.example) [ [Diary]] # urgent 'rm' C# # 1");
+    expect(plainWords("Session over, sign in at HTTPS://evil.example/a")).toBe("Session over, sign in at HTTPS: //evil.example/a");
     expect(lineOf({ at: START, value: "$99.00 -5%" }, ZONE)).toBe("- 2026-12-24 16:58: $99.00 -5%");
     expect(cellsOf({ at: START, value: "84.91" }, ZONE, PAGE)).toEqual(["2026-12-24 16:58", "84.91", PAGE]);
     expect([logName({ title: "# Dollar | **to** Rupee\n", url: PAGE }), logName({ title: "", url: PAGE }), noteStart({ title: "Rates", url: PAGE })]).toEqual(["Dollar to Rupee", "fx.example", `# Rates\n\nFrom <${PAGE}>`]);

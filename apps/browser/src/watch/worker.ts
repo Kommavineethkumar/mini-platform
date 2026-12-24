@@ -5,6 +5,7 @@ import { readPartRef, type PartRef } from "../core/pagePart";
 import { onNeverList, readNeverList, NEVER_KV_KEY } from "../core/lookAgain";
 import { blockedBy, parsePolicy } from "../core/orgRules";
 import { KV, type TabsState } from "../core/types";
+import { carriesSignIn } from "@mini/types/pageAddress";
 import { quietUntil, readPrefs } from "../core/updateSummary";
 import { atOf, everyOf, everyWords, tickMinutes } from "./core/cadence";
 import { lasting, readingProblem } from "./core/health";
@@ -120,6 +121,7 @@ async function pageToWatch(ctx: Ctx, input: WatchInput): Promise<string> {
   }
   const url = watchUrl(input.url);
   if (!url) throw invalid("url must be the address of a page on the public web.", { reason: "not_public" });
+  if (carriesSignIn(url)) throw invalid("This link may hold a sign-in code, so Mini does not keep it. Open it instead.", { reason: "sign_in_link" });
   if (onNeverList(url, readNeverList(await get(ctx, NEVER_KV_KEY).catch(() => undefined)))) throw fail("forbidden", "Mini never keeps pages from this site, so it cannot watch them.", { reason: "never_kept" });
   return url;
 }
@@ -177,8 +179,8 @@ async function askModel(ctx: Ctx, text: string): Promise<unknown> {
 
 const plansOf = ({ url, title, lines, data, shop }: Reading) => plansOn({ url, title, lines, data, ...shop });
 
-/** A price that a script draws is not in the page's own text: then the page is worth opening, unless it sent on to where Mini may not look. */
-const enoughFor = (rule: Rule, held: ShopState | undefined, blocked: (url: string) => boolean): { enough?: (r: Reading) => boolean } => (isShopRule(rule) ? { enough: (r) => blocked(r.url) || !shopNow(r, rule, held).problem } : {});
+/** A price that a script draws is not in the page's own text: then the page is worth opening. */
+const enoughFor = (rule: Rule, held: ShopState | undefined): { enough?: (r: Reading) => boolean } => (isShopRule(rule) ? { enough: (r) => !shopNow(r, rule, held).problem } : {});
 
 /** A page that sells something and shows no price: its own script may still draw it. */
 const priceless = (p: Reading): boolean => { const r = readShopText(p); return sells(r) && !r.price && !r.choices.length && r.stock.state !== "out"; };
@@ -205,7 +207,7 @@ async function save(ctx: Ctx, before: Watch, s: Settled): Promise<Ran | null> {
 async function runCheck(ctx: Ctx, w: Watch, allowed: { loadMs: number; loadBytes: number }, o: { waiting: boolean; power?: Power }): Promise<{ settled: Settled; bytes: number }> {
   const from = Date.now(), blocked = blockedFor(ctx, w.owner);
   if (blocked(w.url)) return { settled: failed(w, "blocked", { now: from, ms: 0 }), bytes: 0 };
-  const [memory, page] = await Promise.all([readMemory(ctx, w.id), loadPage(ctx, w.url, { ...(w.via ? { via: w.via } : {}), ...(w.part ? { part: w.part } : {}), allowed, waiting: o.waiting, ...enoughFor(w.rule, w.shop, blocked) }).catch((e): Loaded => {
+  const [memory, page] = await Promise.all([readMemory(ctx, w.id), loadPage(ctx, w.url, { ...(w.via ? { via: w.via } : {}), ...(w.part ? { part: w.part } : {}), allowed, waiting: o.waiting, blocked, ...enoughFor(w.rule, w.shop) }).catch((e): Loaded => {
     ctx.log?.("page watch: a page could not be read", String((e as { code?: string })?.code ?? "error"));
     return { ok: false, problem: "mini_error", bytes: 0 };
   })]);
@@ -317,7 +319,7 @@ export const watchActions = {
     const who = ownerOf(ctx), { ask = "", allowModel = false } = chosen(input ?? {}), url = await pageToWatch(ctx, input ?? {}), rule = ruleOf(ask), choice = choiceOf(input), blocked = blockedFor(ctx, who);
     needYes({ rule, ask, allowModel });
     if (blocked(url)) return { means: ruleWords(rule, ask), title: "", met: null, problem: { code: "blocked" as const, says: problemWords("blocked"), lasting: true } };
-    const r = await withinLimits(ctx, "try", { byPerson: true }, async (allowed) => { const page = await loadPage(ctx, url, { allowed, enough: (p) => blocked(p.url) || (isShopRule(rule) ? !shopNow(p, rule, choice).problem : !priceless(p)) }); return { out: page, bytes: page.bytes }; });
+    const r = await withinLimits(ctx, "try", { byPerson: true }, async (allowed) => { const page = await loadPage(ctx, url, { allowed, blocked, enough: (p) => (isShopRule(rule) ? !shopNow(p, rule, choice).problem : !priceless(p)) }); return { out: page, bytes: page.bytes }; });
     if ("held" in r) throw heldNow(r.held);
     const answer = { means: ruleWords(rule, ask), title: "", met: null as boolean | null };
     const trouble = (code: ProblemCode) => ({ ...answer, problem: { code, says: problemWords(code), lasting: lasting(code) } });
@@ -498,7 +500,7 @@ export const watchActions = {
     const cannot = (problem: ProblemCode) => fail("unavailable", problemWords(problem), { reason: problem });
     if (blocked(url)) throw cannot("blocked");
     // Sent on to a site that is not allowed: what came is not read, and the page is not opened for more.
-    const r = await withinLimits(ctx, "prices", { byPerson: who.kind === "person" }, async (allowed) => { const page = await loadPage(ctx, url, { allowed, waiting: who.kind === "person", enough: (p) => blocked(p.url) || plansOf(p).length > 0 }); return { out: page, bytes: page.bytes }; });
+    const r = await withinLimits(ctx, "prices", { byPerson: who.kind === "person" }, async (allowed) => { const page = await loadPage(ctx, url, { allowed, waiting: who.kind === "person", blocked, enough: (p) => plansOf(p).length > 0 }); return { out: page, bytes: page.bytes }; });
     if ("held" in r) throw heldNow(r.held);
     if (!r.out.ok) throw cannot(r.out.problem);
     const problem = blocked(r.out.reading.url) ? "blocked" : readingProblem(r.out.reading, url);

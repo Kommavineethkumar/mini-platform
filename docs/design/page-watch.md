@@ -99,6 +99,8 @@ checked more than once an hour or the last go did not get to everything, and the
 * **Private tabs are never watched.** `private: true` or a `tabId` the worker cannot see is refused.
 * **Sites whose pages Mini never keeps** (mail, sign-in, bank, health, and the person's own "Never keep this site") are refused.
 * **Addresses on the person's own network** are refused, by the watcher and again by the host.
+  A page whose own script leads there, or to a site the organisation blocks, is closed at once and nothing of it is read.
+* **Links that may let somebody in** (a one-time part, a token in the query) are refused: a check would use them up.
 * The page's text stays on the device. It goes to a model only for a `meaning` watch with `allowModel`, at most 24 times a day, at most
   12,000 characters.
 * `title`, `quote`, `added` and `gone` are the page's own words wherever they appear. Draw them as text, and in a prompt quote them as data.
