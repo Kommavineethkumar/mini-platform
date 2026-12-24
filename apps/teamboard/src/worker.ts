@@ -507,7 +507,7 @@ export default defineWorker<Actions>({
       .filter((t: Task) => !col || t.column === col)
       .filter((t: Task) => !want || matchesFieldFilter(visibleFields(defs), t.fields, want, data.people))
       .slice(0, limit)
-      .map((t: Task) => ({ ...slimTask(t, data.board.columns, 600, defs, data.people), ...(isUntouchedStarter(t) ? {} : { createdAt: t.createdAt }), ...blockedFacts(t, done) }));
+      .map((t: Task) => ({ ...slimTask(t, data.board.columns, 600, defs, data.people), ...(isUntouchedStarter(t) ? { starter: true as const } : { createdAt: t.createdAt }), ...blockedFacts(t, done) }));
     const doneColumn = data.board.reviewWorkflow?.doneColumn;
     // The Portal lets only a person finish a task (`via_cannot_finish`): an app or agent that asks is told, so it offers no "done".
     const finishOnBoard = data.can.write && !!data.board.workspace && !!viaOf(ctx.actor);
