@@ -5,6 +5,7 @@ export * from "./day";
 export * from "./drop";
 export * from "./html";
 export * from "./ics";
+export * from "./preview";
 export * from "./save";
 export * from "./text";
 export * from "./unzip";

@@ -16,7 +16,8 @@
     "./unzip": "./src/unzip.ts",
     "./zip": "./src/zip.ts",
     "./save": "./src/save.ts",
-    "./drop": "./src/drop.tsx"
+    "./drop": "./src/drop.tsx",
+    "./preview": "./src/preview.tsx"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json --noEmit",
