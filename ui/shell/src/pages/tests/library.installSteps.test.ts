@@ -31,7 +31,7 @@ describe("the Confirm step (LIB-03)", () => {
 describe("what an install added", () => {
   it("lists screens, actions, a worker, settings and widgets from the installed manifest", () => {
     const lines = addedLines({ views: [{ id: "main", title: "Terminal", slots: ["main"] }] as never, actions: [{ id: "run" }] as never, widgets: [{ id: "a", title: "A" }, { id: "b", title: "B" }] as never });
-    expect(lines).toEqual(["1 screen: Terminal", "1 action that people, agents and the CLI can call", "2 widgets for the Dashboard"]);
+    expect(lines).toEqual(["1 screen: Terminal", "1 thing it can do when you or an agent ask", "2 widgets for the Dashboard"]);
   });
   it("says nothing for a manifest it does not have", () => {
     expect(addedLines(undefined)).toEqual([]);

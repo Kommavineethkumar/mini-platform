@@ -148,6 +148,16 @@ export function peopleIn(book: PeopleBook, active: Context | undefined, now: num
   return [...people.values()].sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
 }
 
+/** The teammates heard from in exactly the active place: what is open here opens there too, and what this window says reaches them. */
+export function reachedIn(book: PeopleBook, active: Context | undefined, now: number): Set<string> {
+  const out = new Set<string>();
+  if (!active?.account || !active.org) return out;
+  for (const s of book.values()) {
+    if (now - s.seenAt <= PRESENCE_TTL_MS && s.account === active.account && s.org === bare(active.org) && s.workspace === bare(active.workspace) && s.project === bare(active.project)) out.add(s.id);
+  }
+  return out;
+}
+
 /** "Sprint plan in Canvas", "In Canvas", or "Online". */
 export const placeOf = (p: Pick<Person, "app" | "item">): string => (!p.app ? "Online" : p.item ? `${p.item.title} in ${p.app.name}` : `In ${p.app.name}`);
 

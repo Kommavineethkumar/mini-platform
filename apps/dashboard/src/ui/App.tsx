@@ -30,6 +30,8 @@ const loadTeam = () => import("./TeamToday");
 const loadTeamLinks = () => import("./TeamLinksEditor");
 const loadNotices = () => import("./Notices");
 const loadNotice = () => import("./NoticeDialog");
+const loadQuestions = () => import("./Questions");
+const loadQuestion = () => import("./QuestionDialog");
 const loadDates = () => import("./TeamDates");
 const loadDate = () => import("./DateDialog");
 const loadParts = () => import("./DayPartsLine");
@@ -97,10 +99,10 @@ function ToastLine({ store }: { store: Store }) {
   );
 }
 
-/** Notices and the team's dates show in a team workspace on every dashboard, also one the organization fixed: that is where everyone looks. */
+/** Notices, questions and the team's dates show in a team workspace on every dashboard, also one the organization fixed: that is where everyone looks. */
 const noticesHere = (store: Store): boolean => Boolean(store.doc.value && store.orgWorkspace());
 
-/** On a dashboard the organization set there is neither Team today nor Edit, so a notice or a date for everyone starts here. */
+/** On a dashboard the organization set there is neither Team today nor Edit, so a notice, a question or a date for everyone starts here. */
 function FixedMore({ store }: { store: Store }) {
   return <MoreMenu label="More" menu="More for this dashboard">{(pick) => <><ForEveryone store={store} pick={pick} /><ShowDates store={store} pick={pick} /></>}</MoreMenu>;
 }
@@ -145,6 +147,8 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const noticesOn = noticesHere(store);
   const noticesMod = useLazy(loadNotices, noticesOn);
   const noticeMod = useLazy(loadNotice, m?.t === "notice" && noticesOn);
+  const questionsMod = useLazy(loadQuestions, noticesOn);
+  const questionMod = useLazy(loadQuestion, m?.t === "question" && noticesOn);
   const dateMod = useLazy(loadDate, m?.t === "date" && noticesOn);
   // Look closer (Labs): switched off, or the layout being edited, the large view closes with it.
   const lookOn = m?.t === "look" && labOn(store.mine.value, "labsLookcloser") && !store.editing.value;
@@ -200,7 +204,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   // The shell names the app; the title reports the mode or the open sheet.
   const embedded = inShell();
   const activeTitle = m?.t === "gallery" ? "Add widget" : m?.t === "builder" ? (m.edit ? "Edit widget" : "Build widget") : m?.t === "io" ? "Export or import"
-    : m?.t === "reset" ? "Reset" : m?.t === "settings" ? "Widget settings" : m?.t === "team-links" ? "Team links" : m?.t === "notice" ? "Notice" : m?.t === "date" ? "Coming up" : store.editing.value ? "Editing" : "Overview";
+    : m?.t === "reset" ? "Reset" : m?.t === "settings" ? "Widget settings" : m?.t === "team-links" ? "Team links" : m?.t === "notice" ? "Notice" : m?.t === "question" ? "Ask the team" : m?.t === "date" ? "Coming up" : store.editing.value ? "Editing" : "Overview";
   useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Dashboard"); } catch { /* not hosted */ } }, [activeTitle]);
 
   return (
@@ -212,6 +216,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
         <div class="scroll" data-mini-region="content" data-mini-region-label="Dashboard">
           {store.loadError.value && <div class="blank" role="alert"><p class="bad-t">Couldn't load your dashboard: {store.loadError.value}</p><Button onClick={() => void store.load()}>Try again</Button></div>}
           {noticesOn && noticesMod && <noticesMod.NoticesTop store={store} />}
+          {noticesOn && questionsMod && <questionsMod.QuestionsTop store={store} />}
           {doc && <PulseStrip store={store} />}
           {doc && <SetupChecklist store={store} />}
           {wrapOn && wrapMod && <wrapMod.WrapUpCard store={store} setupOn={setupOn} />}
@@ -249,6 +254,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
         {m?.t === "presets" && dialogsMod && <dialogsMod.PresetsDialog />}
         {m?.t === "team-links" && teamLinksMod && <teamLinksMod.TeamLinksEditor add={m.add} />}
         {m?.t === "notice" && noticesOn && noticeMod && <noticeMod.NoticeDialog key={m.id ?? "new"} id={m.id} />}
+        {m?.t === "question" && noticesOn && questionMod && <questionMod.QuestionDialog key={m.id ?? "new"} id={m.id} />}
         {m?.t === "date" && noticesOn && dateMod && <dateMod.DateDialog key={m.key ?? "new"} id={m.key} />}
         {m?.t === "settings" && dialogsMod && <dialogsMod.SettingsDialog instance={m.instance} add={m.add} />}
       </div>
