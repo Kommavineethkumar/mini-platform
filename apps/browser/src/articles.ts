@@ -1,5 +1,5 @@
-// "Save page to read later" and "Follow this site": the Browser's way into the Articles app (docs/design/articles.md), which is
-// optional. The two rows show only while Articles is installed and turned on here, learned from the same list of actions every app
+// A copy for Read later, and "Follow this site": the Browser's way into the Articles app (docs/design/articles.md), which is
+// optional. The row shows and copies are made only while Articles is installed and turned on here, learned from the same list of actions every app
 // can read (`mini.actions.list`), and only on an ordinary web page.
 //
 // This is a place the Browser sends tab data out (docs/design/cross-app-flow.md), so it follows the rule of every other exit: a
@@ -19,7 +19,6 @@ import { urlLooksSecret } from "./core/share";
 import { hostOf, isWebUrl } from "./core/url";
 
 export const ARTICLES_APP = "dev.mini.articles";
-export const SAVE_LATER_LABEL = "Save page to read later";
 export const FOLLOW_SITE_LABEL = "Follow this site";
 const PUT = "articles.saved.put.v1", PICTURE = "articles.saved.picture.v1", DONE = "articles.saved.done.v1", FIND = "articles.site.find.v1";
 
@@ -62,9 +61,9 @@ export function startArticles(): void {
   setTimeout(() => { if (isVisible()) void lookForArticles(); }, 3000);
 }
 
-// ---------------------------------------------------------------- the rows
+// ---------------------------------------------------------------- the row
 
-type RowTab = { id: string; url: string; private?: boolean };
+type RowTab = { id: string; url: string; title?: string; private?: boolean };
 
 /** The feed the page in front named, kept for the page it was read from. */
 const named = signal<{ source: PageActionSource; feed: string | null } | null>(null);
@@ -73,13 +72,15 @@ const namedBy = (tabId: string) => {
   return n && n.source.tabId === tabId && isCurrentPageActionSource(n.source) ? n : null;
 };
 
-/** Which of the two rows a tab's menu shows. Neither on a private tab or a page that is not on the web. */
-export function articleRows(tab: RowTab | null | undefined): { save: boolean; follow: boolean } {
-  const h = here.value;
-  if (!tab || tab.private || !isWebUrl(tab.url) || h.workspace !== workspaceNow()) return { save: false, follow: false };
+/** Is Articles on in this workspace, and may this tab's page go to it? Never a private tab, or a page that is not on the web. */
+const mayGo = (tab: RowTab | null | undefined): tab is RowTab => !!tab && !tab.private && isWebUrl(tab.url) && here.value.workspace === workspaceNow();
+
+/** Does a tab's menu offer to follow its site? */
+export function canFollow(tab: RowTab | null | undefined): boolean {
+  if (!mayGo(tab) || !here.value.follow) return false;
   // Compared by address only: a menu is drawn from this, and must not be drawn again on every page event. `followSite` checks fully.
   const n = named.value;
-  return { save: h.save, follow: h.follow && (likelyHasFeed(tab.url) || (!!n?.feed && n.source.tabId === tab.id && n.source.url === tab.url)) };
+  return likelyHasFeed(tab.url) || (!!n?.feed && n.source.tabId === tab.id && n.source.url === tab.url);
 }
 
 async function readFeed(source: PageActionSource): Promise<string | null> {
@@ -102,7 +103,7 @@ export async function articleMenuOpened(tabId: string): Promise<void> {
 
 const openArticles = (params: { page: string } | { add: string }) => mini.ui.openView({ app: ARTICLES_APP, view: "main", slot: "pane", params });
 
-/** The checks both actions start with. Undefined: refused, and the person was told why. */
+/** The checks following starts with. Undefined: refused, and the person was told why. */
 function start(tabId: string, captured: PageActionSource | undefined): { tab: { url: string; title: string }; source: PageActionSource } | undefined {
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   if (!tab) return undefined;
@@ -134,30 +135,32 @@ async function readPage(tabId: string, source: PageActionSource) {
   return { article, saved: articleBlocks(withFigures(article, drawn), read.url) };
 }
 
-const saving = new Set<string>();
-
-/** Keep the page as the person sees it, in Articles: the text first, then each picture, then the word that it is complete. */
-export async function savePageToRead(tabId: string, captured?: PageActionSource): Promise<void> {
-  const begun = start(tabId, captured);
-  if (!begun) return;
-  if (saving.has(tabId)) { quietToast("This page is already being saved."); return; }
-  saving.add(tabId);
+/**
+ * Read later (readLater.ts) keeps a page's address. With Articles on, the same press also keeps the page itself, as the person sees it:
+ * its text and pictures open without a connection. Resolves once the page is read and its text is kept, when its tab may close; the
+ * pictures follow by themselves. Null: there is no copy, and the address alone is on the list, as without Articles.
+ */
+export async function keepCopy(tabId: string): Promise<{ cut: boolean; pictures: Promise<void> } | null> {
+  await lookForArticles();
+  const tab = tabs.peek().tabs.find((t) => t.id === tabId);
+  if (!mayGo(tab) || !here.peek().save) return null;
+  const source = capturePageActionSource(tabId);
+  if (!source || source.private || source.loading) return null;
   try {
-    const { tab, source } = begun;
     const read = await readPage(tabId, source);
-    if (typeof read === "string") { quietToast(read); return; }
+    if (typeof read === "string") return null;
     const { article, saved } = read;
     const { page } = await mini.call<{ page: { id: string } }>(PUT, {
       url: tab.url, title: (article.title || tab.title || tab.url).slice(0, 300), site: (article.siteName || hostOf(tab.url)).slice(0, 200),
       ...(article.byline ? { byline: article.byline.slice(0, 200) } : {}), blocks: saved.blocks, picturesFound: saved.picturesFound,
     });
-    // From here the page is saved. A picture that does not go through leaves its place and its caption; the rest still go.
-    for (const { n, src } of saved.pictures) await mini.call(PICTURE, { id: page.id, n, src }).catch(() => undefined);
-    await mini.call(DONE, { id: page.id, fetch: true }).catch(() => undefined);
-    quietToast(saved.cut ? "Saved to read later. The page is very long, so only the first part was kept." : "Saved to read later", { label: "Open", run: () => openArticles({ page: page.id }) });
-  } catch (e) {
-    quietToast(`This page wasn’t saved. ${(e as Error).message}`);
-  } finally { saving.delete(tabId); }
+    const rest = async () => {
+      // A picture that does not go through is fetched by Articles, or leaves its place and its caption; the others still go.
+      for (const { n, src } of saved.pictures) await mini.call(PICTURE, { id: page.id, n, src }).catch(() => undefined);
+      await mini.call(DONE, { id: page.id, fetch: true }).catch(() => undefined);
+    };
+    return { cut: saved.cut, pictures: rest() };
+  } catch { return null; }
 }
 
 /** The page's address for Articles to look for a feed at: without its fragment, and without a query that looks like it holds a key. */

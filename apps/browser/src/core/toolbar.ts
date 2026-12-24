@@ -20,8 +20,7 @@ export const LOGIN_OFFER_ITEM = "vaultLogin";
 export const LOGIN_SAVE_ITEM = "vaultSave";
 /** The `toolbar.item` id of Kept About This Page in the band's menu: opens Notes' panel about the tab in front (keptAbout.ts). */
 export const KEPT_ABOUT_ITEM = "menu:keptAbout";
-/** The `toolbar.item` ids of the two rows the Articles app brings (src/articles.ts): save this page to read later, follow its site. */
-export const SAVE_LATER_ITEM = "menu:saveLater";
+/** The `toolbar.item` id of the row the Articles app brings (src/articles.ts): follow this page's site. */
 export const FOLLOW_SITE_ITEM = "menu:followSite";
 /** Get a table from this page (pageTables.ts): the same row in the band's menu and the Browser's own. */
 export const TABLES_ITEM = "menu:tables";
@@ -70,8 +69,8 @@ export interface ToolbarInput {
   practice?: boolean;
   /** Flow BRW-22: this tab's page may be pictured for the person (core/regionLasso.ts `canLassoRegion`): the menu offers Lasso a region. */
   lassoRegion?: boolean;
-  /** Articles is installed and on: which of its rows this tab offers (src/articles.ts `articleRows`). */
-  articles?: { save: boolean; follow: boolean };
+  /** Articles is installed and on, and this tab's site seems to have posts to follow (src/articles.ts `canFollow`). */
+  followSite?: boolean;
   /** The tab's page can be read for its tables (pageTables.ts `canTakeTables`): the menu offers Get a table from this page. */
   tables?: boolean;
   /** Snooze: offered for a tab the person owns. */
@@ -139,7 +138,6 @@ const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "page:editor", label: "Open selection in Editor", icon: "code" },
   { id: "page:speak", label: "Read selection aloud", icon: "speaker" },
 ];
-const MENU_SAVE_LATER: ToolbarMenuEntry = { id: SAVE_LATER_ITEM, label: "Save page to read later", icon: "book" };
 const MENU_FOLLOW_SITE: ToolbarMenuEntry = { id: FOLLOW_SITE_ITEM, label: "Follow this site", icon: "plus" };
 const MENU_INSPECT: ToolbarMenuEntry = { id: "menu:inspect", label: "Developer tools", icon: "code", shortcut: "Mod+Alt+I" };
 const MENU_INSPECT_PICK: ToolbarMenuEntry = { id: "menu:inspectPick", label: "Inspect element…", icon: "cursor", shortcut: "Mod+Shift+C" };
@@ -247,9 +245,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web) {
     for (const entry of MENU_PAGE_ENTRIES) {
       m.push(entry);
-      if (entry.id !== "page:notePage") continue;
-      if (i.articles?.save) m.push(MENU_SAVE_LATER);
-      if (i.articles?.follow) m.push(MENU_FOLLOW_SITE);
+      if (entry.id === "page:notePage" && i.followSite) m.push(MENU_FOLLOW_SITE);
     }
   }
   if (i.inspectable) {

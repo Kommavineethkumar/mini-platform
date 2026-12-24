@@ -1,4 +1,4 @@
-// The Browser's way into Articles: when its rows show, what is handed over and in what order, and what is refused.
+// The Browser's way into Articles: when its row shows, what is handed over and in what order, and what is refused.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
 import { TYPESET_FETCH_SCRIPT } from "./core/reader";
@@ -41,36 +41,37 @@ beforeEach(async () => {
   call.mockImplementation(async (action) => (action === "articles.saved.put.v1" ? { page: { id: "p1" }, replaced: false } : action === "articles.saved.picture.v1" ? { kept: true } : { page: { id: "p1" } }));
 });
 
-describe("the rows", () => {
-  it("show only while Articles is installed and on, each only when Articles can do it", async () => {
-    expect(mod.articleRows(tab())).toEqual({ save: false, follow: false });
+describe("the row", () => {
+  const BLOG = "https://blog.a.example/";
+  it("shows only while Articles is installed and on, and can do it", async () => {
+    expect(mod.canFollow(tab({ url: BLOG }))).toBe(false);
     await mod.lookForArticles();
-    expect(mod.articleRows(tab({ url: "https://blog.a.example/" }))).toEqual({ save: true, follow: true });
+    expect(mod.canFollow(tab({ url: BLOG }))).toBe(true);
     expect(mod.articlesIn(actions(["articles.saved.put.v1", "articles.site.find.v1"]))).toEqual({ save: false, follow: true });
     expect(mod.articlesIn(ALL.map((a) => ({ ...a, appId: "com.other.app" })))).toEqual({ save: false, follow: false });
     list.mockResolvedValue([]);
     await mod.lookForArticles(0);
-    expect(mod.articleRows(tab({ url: "https://blog.a.example/" }))).toEqual({ save: false, follow: false });
+    expect(mod.canFollow(tab({ url: BLOG }))).toBe(false);
   });
   it("never on a private tab, a built-in page, or in a workspace that was not asked about", async () => {
     await mod.lookForArticles();
-    expect(mod.articleRows(tab({ private: true, url: "https://blog.a.example/" }))).toEqual({ save: false, follow: false });
-    expect(mod.articleRows(tab({ url: "mini://newtab" }))).toEqual({ save: false, follow: false });
-    expect(mod.articleRows(null)).toEqual({ save: false, follow: false });
+    expect(mod.canFollow(tab({ private: true, url: BLOG }))).toBe(false);
+    expect(mod.canFollow(tab({ url: "mini://newtab" }))).toBe(false);
+    expect(mod.canFollow(null)).toBe(false);
     context.workspace = "w2";
-    expect(mod.articleRows(tab())).toEqual({ save: false, follow: false });
+    expect(mod.canFollow(tab({ url: BLOG }))).toBe(false);
   });
-  it("Follow this site shows once the page names a feed, which is read when a menu opens and only once for a page", async () => {
+  it("shows once the page names a feed, which is read when a menu opens and only once for a page", async () => {
     feeds = [{ url: "https://harbourline.example/feed" }];
     await mod.lookForArticles();
-    expect(mod.articleRows(tab())).toEqual({ save: true, follow: false });
+    expect(mod.canFollow(tab())).toBe(false);
     expect(evalIn).not.toHaveBeenCalled();
     await mod.articleMenuOpened("a");
     await mod.articleMenuOpened("a");
     expect(evalIn).toHaveBeenCalledExactlyOnceWith("a", FEED_LINKS_SCRIPT);
     expect(list).toHaveBeenCalledOnce();
-    expect(mod.articleRows(tab())).toEqual({ save: true, follow: true });
-    expect(mod.articleRows(tab({ url: "https://harbourline.example/other" }))).toEqual({ save: true, follow: false });
+    expect(mod.canFollow(tab())).toBe(true);
+    expect(mod.canFollow(tab({ url: "https://harbourline.example/other" }))).toBe(false);
   });
   it("a menu asks nothing of a private page, a loading one, or any page without Articles", async () => {
     tabs.value = { activeId: "a", tabs: [tab({ private: true })] };
@@ -88,49 +89,54 @@ describe("the rows", () => {
   it("a list that cannot be read shows nothing, and is asked for again", async () => {
     list.mockRejectedValueOnce(new Error("offline"));
     await mod.lookForArticles();
-    expect(mod.articleRows(tab()).save).toBe(false);
+    expect(mod.canFollow(tab({ url: BLOG }))).toBe(false);
     await mod.lookForArticles();
-    expect(mod.articleRows(tab()).save).toBe(true);
+    expect(mod.canFollow(tab({ url: BLOG }))).toBe(true);
   });
 });
 
-describe("Save page to read later", () => {
-  it("hands over the text, then each picture, then done, and offers to open it", async () => {
-    await mod.savePageToRead("a");
+describe("the copy Read later keeps in Articles", () => {
+  it("hands over the text, then each picture, then done, and says nothing itself", async () => {
+    const copy = await mod.keepCopy("a");
+    expect(copy?.cut).toBe(false);
+    await copy?.pictures;
     expect(call.mock.calls.map((c) => c[0])).toEqual(["articles.saved.put.v1", "articles.saved.picture.v1", "articles.saved.picture.v1", "articles.saved.done.v1"]);
     const put = call.mock.calls[0]?.[1] as { blocks: { t: string; pic?: number }[] };
     expect(Object.keys(put).sort()).toEqual(["blocks", "byline", "picturesFound", "site", "title", "url"]);
     expect(put).toMatchObject({ url: URL_A, title: "Ferries", site: "harbourline.example", byline: "A. Writer", picturesFound: 2 });
     expect(put.blocks.map((b) => [b.t, b.pic])).toEqual([["p", undefined], ["img", 1], ["p", undefined], ["img", 2], ["p", undefined]]);
     expect(call.mock.calls.slice(1).map((c) => c[1])).toEqual([{ id: "p1", n: 1, src: DATA }, { id: "p1", n: 2, src: DATA }, { id: "p1", fetch: true }]);
-    expect(quietToast).toHaveBeenCalledExactlyOnceWith("Saved to read later", { label: "Open", run: expect.any(Function) });
+    expect(quietToast).not.toHaveBeenCalled();
     expect(openView).not.toHaveBeenCalled();
-    const open = quietToast.mock.calls[0]?.[1] as { run(): void } | undefined;
-    open?.run();
-    expect(openView).toHaveBeenCalledWith({ app: "dev.mini.articles", view: "main", slot: "pane", params: { page: "p1" } });
   });
   it("a picture that does not go through does not stop the rest", async () => {
     call.mockImplementation(async (action, input) => {
       if (action === "articles.saved.picture.v1" && (input as { n: number }).n === 1) throw new Error("too big");
       return { page: { id: "p1" } };
     });
-    await mod.savePageToRead("a");
+    await (await mod.keepCopy("a"))?.pictures;
     expect(call).toHaveBeenCalledTimes(4);
-    expect(quietToast).toHaveBeenCalledWith("Saved to read later", expect.anything());
   });
-  it("saves once when asked twice", async () => {
-    await Promise.all([mod.savePageToRead("a"), mod.savePageToRead("a")]);
-    expect(call.mock.calls.filter((c) => c[0] === "articles.saved.put.v1")).toHaveLength(1);
-    expect(quietToast).toHaveBeenCalledWith("This page is already being saved.");
+  it("is not made without Articles, or of a private, loading or built-in page, whose text is not asked for", async () => {
+    list.mockResolvedValue([]);
+    expect(await mod.keepCopy("a")).toBeNull();
+    list.mockResolvedValue(ALL);
+    await mod.lookForArticles(0);
+    for (const t of [tab({ private: true }), tab({ url: "mini://newtab" })]) { tabs.value = { activeId: "a", tabs: [t] }; expect(await mod.keepCopy("a")).toBeNull(); }
+    tabs.value = { activeId: "a", tabs: [tab()] };
+    pages.value = { a: { wvId: "wv1", loading: true } };
+    expect(await mod.keepCopy("a")).toBeNull();
+    for (const f of [evalIn, call]) expect(f).not.toHaveBeenCalled();
   });
-  it("a page with nothing to read, or one that cannot be read, is not saved and says so", async () => {
+  it("is not made of a page with nothing to read, one that cannot be read, or one Articles does not take", async () => {
     html = "<!doctype html><html><head><title>Sign in</title></head><body><p>Sign in to go on.</p></body></html>";
-    await mod.savePageToRead("a");
-    expect(quietToast).toHaveBeenLastCalledWith("There is nothing to read on this page, so it wasn’t saved.");
-    evalIn.mockRejectedValue(new Error("gone"));
-    await mod.savePageToRead("a");
-    expect(quietToast).toHaveBeenLastCalledWith("Browser couldn’t read this page, so it wasn’t saved. Try again after it loads.");
+    expect(await mod.keepCopy("a")).toBeNull();
+    evalIn.mockRejectedValueOnce(new Error("gone"));
+    expect(await mod.keepCopy("a")).toBeNull();
     expect(call).not.toHaveBeenCalled();
+    html = ARTICLE;
+    call.mockRejectedValueOnce(new Error("There is no room for more saved pages."));
+    expect(await mod.keepCopy("a")).toBeNull();
   });
   it.each(["the text is read", "the pictures are drawn"])("a page that changes while %s is not handed over", async (when) => {
     evalIn.mockImplementation(async (_t, script) => {
@@ -138,31 +144,12 @@ describe("Save page to read later", () => {
       if (text === (when === "the text is read")) pages.value = { a: { wvId: "wv1", loadCompletion: 2 } };
       return text ? { url: pageUrl, html } : drawn;
     });
-    await mod.savePageToRead("a");
+    expect(await mod.keepCopy("a")).toBeNull();
     expect(call).not.toHaveBeenCalled();
-    expect(quietToast).toHaveBeenCalledExactlyOnceWith(CHANGED);
   });
-  it("a page that answers from another address, a stale menu and a loading page are refused", async () => {
-    pageUrl = "https://harbourline.example/other";
-    await mod.savePageToRead("a");
-    expect(quietToast).toHaveBeenLastCalledWith(CHANGED);
-    const { capturePageActionSource } = await import("./integrations");
-    const stale = capturePageActionSource("a");
-    tabs.value = { activeId: "a", tabs: [tab({ url: "https://harbourline.example/next" })] };
-    await mod.savePageToRead("a", stale);
-    await mod.followSite("a", stale);
-    expect(quietToast).toHaveBeenLastCalledWith(CHANGED);
-    pages.value = { a: { wvId: "wv1", loading: true } };
-    await mod.savePageToRead("a");
-    expect(quietToast).toHaveBeenLastCalledWith("Wait for this page to finish loading, then try again.");
-    expect(call).not.toHaveBeenCalled();
-    expect(openView).not.toHaveBeenCalled();
-  });
-  it("says why Articles did not take it", async () => {
-    call.mockRejectedValueOnce(new Error("There is no room for more saved pages."));
-    await mod.savePageToRead("a");
-    expect(call).toHaveBeenCalledOnce();
-    expect(quietToast).toHaveBeenCalledExactlyOnceWith("This page wasn’t saved. There is no room for more saved pages.");
+  it("carries no link to the tab", async () => {
+    await mod.keepCopy("a");
+    expect(JSON.stringify(call.mock.calls)).not.toMatch(/kinFrom|wv1/);
   });
 });
 
@@ -189,17 +176,21 @@ describe("Follow this site", () => {
   });
 });
 
-it("a private tab: both refuse, read nothing and hand over nothing", async () => {
+it("a private tab is refused in words, and nothing of it is read or handed over", async () => {
   tabs.value = { activeId: "a", tabs: [tab({ private: true })] };
-  await mod.savePageToRead("a");
   await mod.followSite("a");
-  expect(quietToast.mock.calls).toEqual([[PRIVATE_REFUSED], [PRIVATE_REFUSED]]);
+  expect(quietToast.mock.calls).toEqual([[PRIVATE_REFUSED]]);
   for (const f of [evalIn, call, openView, list]) expect(f).not.toHaveBeenCalled();
 });
 
-it("an agent's tab the person saves carries no link to the tab", async () => {
-  tabs.value = { activeId: "a", tabs: [tab({ agent: true })] };
-  await mod.savePageToRead("a");
-  expect(Object.keys(call.mock.calls[0]?.[1] as object)).not.toContain("kinFrom");
-  expect(JSON.stringify(call.mock.calls)).not.toContain("wv1");
+it("a stale menu and a loading page are refused", async () => {
+  const { capturePageActionSource } = await import("./integrations");
+  const stale = capturePageActionSource("a");
+  tabs.value = { activeId: "a", tabs: [tab({ url: "https://harbourline.example/next" })] };
+  await mod.followSite("a", stale);
+  expect(quietToast).toHaveBeenLastCalledWith(CHANGED);
+  pages.value = { a: { wvId: "wv1", loading: true } };
+  await mod.followSite("a");
+  expect(quietToast).toHaveBeenLastCalledWith("Wait for this page to finish loading, then try again.");
+  expect(openView).not.toHaveBeenCalled();
 });
