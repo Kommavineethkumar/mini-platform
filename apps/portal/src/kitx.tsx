@@ -193,12 +193,12 @@ export function ErrorState({ error, onRetry, read, loadedAt }: { error: PortalEr
   const mended = usePremended();
   if (mended && typeof error !== "string") return <PremendedError error={error} onRetry={onRetry ? () => onRetry() : undefined} read={read} loadedAt={loadedAt} />;
   const e = typeof error === "string" ? { message: error, code: "" } : error;
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
-      <div style={{ flex: 1 }}><ErrorNote error={plainText(e.message)} /></div>
-      {onRetry && <Button size="sm" onClick={() => onRetry()}>Try again</Button>}
-    </div>
-  );
+  return <Failed error={plainText(e.message)}>{onRetry && <Button size="sm" onClick={() => onRetry()}>Try again</Button>}</Failed>;
+}
+
+/** What went wrong, in the kit's error look, with the button that tries again beside it, or under it when there is no room. */
+export function Failed({ error, children }: { error: string | null | undefined; children?: ComponentChildren }) {
+  return error ? <div class="pt-failed"><ErrorNote error={error} />{children}</div> : null;
 }
 
 export const EmptyState = Empty;
@@ -317,6 +317,7 @@ export function RiskPill({ risk }: { risk: string }) {
   return <Pill kind={risk === "high" ? "danger" : risk === "medium" ? "warn" : "neutral"}>{risk.charAt(0).toUpperCase() + risk.slice(1)}</Pill>;
 }
 
+const NOTE_ICON = { neutral: undefined, info: "var(--info-ink)", warn: "var(--warn-ink)", err: "var(--danger-ink)", ok: "var(--ok-ink)" } as const;
 const NOTE_TONE = { neutral: ["transparent", "var(--muted)"], info: ["var(--info-wash)", "var(--ink)"], warn: ["var(--warn-wash)", "var(--ink)"], err: ["var(--danger-wash)", "var(--ink)"], ok: ["var(--ok-wash)", "var(--ink)"] } as const;
 
 /** A note. `tone` picks the vision's `.nt` wash: info (accent), warn, err or ok. Neutral has no tint: muted text and its
@@ -324,7 +325,7 @@ const NOTE_TONE = { neutral: ["transparent", "var(--muted)"], info: ["var(--info
  *  `action` is its one button: beside the words, under them when there is no room. */
 export function Note({ children, icon = "info", tone = "neutral", action }: { children?: ComponentChildren; icon?: string; tone?: keyof typeof NOTE_TONE; action?: ComponentChildren }) {
   const [bg, fg] = NOTE_TONE[tone];
-  return <div role={tone === "warn" || tone === "err" ? "status" : undefined} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: tone === "neutral" ? "var(--sp-05) 0" : "9px var(--sp-3)", borderRadius: "var(--r-lg)", background: bg, color: fg, fontSize: "var(--pt-fs-sm)" }}><Icon name={icon} size={14} /><div class={action ? "pt-note-act" : undefined} style={{ flex: 1, minWidth: 0 }}>{action ? <><div>{children}</div>{action}</> : children}</div></div>;
+  return <div role={tone === "warn" || tone === "err" ? "status" : undefined} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: tone === "neutral" ? "var(--sp-05) 0" : "9px var(--sp-3)", borderRadius: "var(--r-lg)", background: bg, color: fg, fontSize: "var(--pt-fs-sm)" }}><span style={{ display: "flex", flex: "none", height: "1lh", alignItems: "center", color: NOTE_ICON[tone] }}><Icon name={icon} size={14} /></span><div class={action ? "pt-note-act" : undefined} style={{ flex: 1, minWidth: 0 }}>{action ? <><div>{children}</div>{action}</> : children}</div></div>;
 }
 
 /** One extra action behind a "More" menu. `danger` marks a destructive row, `check` a row that is on, and `sep` draws a

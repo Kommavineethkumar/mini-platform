@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Pill } from "@mini/kit";
 import * as api from "../portal";
-import { Note, toast } from "../kitx";
+import { Failed, Note, toast } from "../kitx";
 import { toPortalError } from "../host";
 import { CHANGE_LABEL, FRESHNESS_TEXT, canPublishThrough, describeDecision, describeDeciding, isStale, publishFailure, recheckSummary, summarize, viewOf, type Change, type ImpactCase, type ImpactGroup, type Preview } from "../policyImpact";
 
@@ -75,8 +75,8 @@ function Review({ account, person, org, onClose, onPublished }: Props) {
       </>}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }} aria-busy={busy}>
         {busy && !preview && <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Running the preview…</div>}
-        {error && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
-        {notice && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{notice}</div>}
+        <Failed error={error} />
+        <Failed error={notice} />
         {preview && stale && <Note icon="warn">{FRESHNESS_TEXT[preview.preview.freshness === "fresh" ? "draft_changed" : preview.preview.freshness]}</Note>}
         {view && preview && <>
           <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-medium)" }}>{summarize(view)}</div>

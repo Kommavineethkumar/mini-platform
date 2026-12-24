@@ -8,7 +8,7 @@ import { Button, Checkbox, Dialog, Field, FilePicker, Pill, Section, Select } fr
 import * as api from "../portal";
 import { toPortalError } from "../host";
 import { bare } from "../util";
-import { Async, Avatar, Note, downloadText, run, useBusy, useResource } from "../kitx";
+import { Async, Avatar, downloadText, Failed, Note, run, useBusy, useResource } from "../kitx";
 import {
   bundleFileName, countsText, eligibleArtifacts, identityMap, initialChoice, parseBundle, receiptSummary,
   mustBeMapped, sharedTargets, undecided, usedAsText,
@@ -290,9 +290,7 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
               placeholder={bundle.manifest.source.projectName} />
             <Section title="Who is who here" sub="Source access never carries over. Leave someone behind and their assignments are reported, not applied.">
               {ids.length > 0 && people.loading && <p role="status">Checking destination people…</p>}
-              {ids.length > 0 && people.error && <div role="alert">
-                Could not load the people you can map to in this organisation. <Button size="sm" disabled={editingBlocked} onClick={() => void retryPeople()}>Retry people list</Button>
-              </div>}
+              {ids.length > 0 && people.error && <Failed error="Could not load the people you can map to in this organisation."><Button size="sm" disabled={editingBlocked} onClick={() => void retryPeople()}>Retry people list</Button></Failed>}
               {ids.map((i) => (
                 <Select key={i.sourceUserId} label={`${i.name} (${usedAsText(i.usedAs)})`} disabled={editingBlocked} value={choice[i.sourceUserId] === undefined ? "" : choice[i.sourceUserId] ?? "-"}
                   options={[{ value: "", label: "Choose…" }, { value: "-", label: "Leave behind" }, ...opts]}

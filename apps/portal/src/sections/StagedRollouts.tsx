@@ -3,7 +3,7 @@ import { Button, Dialog, ErrorNote, Pill, Section } from "@mini/kit";
 import { checkRecordedPromotion, getAccount, promoteReviewedRollout, promotionAttemptState, setRolloutPaused, stagedRollouts, withFreshPortalReads, type PromotionAttempt, type PromotionCheck, type StagedRollout } from "../portal";
 import { mini, toPortalError } from "../host";
 import { FitTable } from "../fitTable";
-import { Async, EmptyState, Note, useResource } from "../kitx";
+import { Async, EmptyState, Failed, Note, useResource } from "../kitx";
 import { PILOT_PILL, pilotGate, pilotState } from "../pilotGate";
 
 const STAGE: Record<string, string> = {
@@ -408,8 +408,8 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
           <p><strong>{choice.subject.id}</strong> · {choice.toVersion}</p>
           <p>{pause ? "The catalog will stop offering this version. Installed copies stay as they are."
             : "Only the pilot workspaces will be offered this version. Everyone else keeps their existing offer."}</p>
-          {res.error ? <p role="alert">Could not check the rollout. Close this dialog and refresh before continuing.</p>
-            : !stillCurrent && <p role="alert">This rollout changed. Close this dialog and check the new state before continuing.</p>}
+          {res.error ? <Failed error="Could not check the rollout. Close this dialog and refresh before continuing." />
+            : !stillCurrent && <Failed error="This rollout changed. Close this dialog and check the new state before continuing." />}
         </Dialog>
       )}
       {active() && closeReview && (
@@ -437,7 +437,7 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
           </li>)}</ul>}
           {checkedPilotReview === promotion && res.loading && <p role="status">Checking current pilot results…</p>}
           {checkedPilotReview === promotion && res.error && <p role="status">Could not verify current pilot results.</p>}
-          {(!hasFreshList || !currentPromotion || invalidated === promotion) && <p role="alert">Review the latest pilot checks before promoting.</p>}
+          {(!hasFreshList || !currentPromotion || invalidated === promotion) && <Failed error="Review the latest pilot checks before promoting." />}
         </Dialog>
       )}
     </Section>
