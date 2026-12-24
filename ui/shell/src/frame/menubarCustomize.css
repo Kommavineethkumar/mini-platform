@@ -1,8 +1,14 @@
-.mbc-sec { display: flex; flex-direction: column; gap: var(--sp-1); margin-bottom: var(--sp-35); }
-.mbc-sec:last-child { margin-bottom: 0; }
-.mbc-h { margin: 0; display: flex; align-items: baseline; gap: var(--sp-2); font-size: var(--fs-micro); font-weight: var(--fw-semibold); color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-.mbc-n { font-weight: var(--fw-regular); text-transform: none; letter-spacing: 0; }
-.mbc-none { margin: 0; padding: var(--sp-1) var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
+/* Three parts with a hairline between them, each under a heading like every other settings card's. */
+.mbc-sec { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-3) 0; border-top: 1px solid var(--hair); }
+.mbc-sec:first-child { border-top: 0; padding-top: 0; }
+.mbc-sec:last-child { padding-bottom: 0; }
+.mbc-h { margin: 0; display: flex; align-items: baseline; gap: var(--sp-2); font: inherit; font-size: var(--fs-body); font-weight: var(--fw-semibold); letter-spacing: inherit; color: var(--ink); }
+.mbc-n { font-size: var(--fs-sm); font-weight: var(--fw-regular); color: var(--muted); }
+.mbc-none { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+/* The rows start at the card's text edge; only their hover fill steps out past it. */
+.mbc-sec .tb-cust { margin: 0 calc(-1 * var(--sp-15)); }
+/* The app an item comes from, on the item's own line. */
+.mbc-from { margin-left: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 .mbc-app { gap: var(--sp-4); }
 .mbc-ico-gap { width: 15px; flex: none; } /* style-ok: matches the 15px action icon beside it */
 /* In Settings the card already holds the side inset; rows keep their own small inset so the hover fill has room. */

@@ -107,9 +107,9 @@ export function TabsSettings(props: PageProps) {
       <SettingGroup>
         <Setting id="tab-layout" title="Tab layout" sub={STRIP_HINTS[v.tabStrip]}
           control={<Select<TabStrip> ariaLabel="Tab layout" value={v.tabStrip} options={[...STRIP_CHOICES]} onChange={(x) => save("tabStrip", x)} />} />
-        <Setting id="tab-new-top" title="Open new tabs at the top"
+        <Setting id="tab-new-top" title="Open new tabs at the top" sub={v.newTabsOnTop ? "A new tab goes above your other tabs." : "A new tab goes below your other tabs."}
           control={<Toggle on={v.newTabsOnTop} label="Open new tabs at the top" onChange={(x) => save("newTabsOnTop", x)} />} />
-        <Setting id="tab-new-group" title="Open new tabs in the current group"
+        <Setting id="tab-new-group" title="Open new tabs in the current group" sub={v.newTabsInGroup ? "A new tab joins the group you are in." : "A new tab starts outside any group."}
           control={<Toggle on={v.newTabsInGroup} label="Open new tabs in the current group" onChange={(x) => save("newTabsInGroup", x)} />} />
         <Setting id="tab-sleep" title="Sleep idle tabs after" sub="Sleeping tabs free their memory and wake when you click them. 0 turns this off."
           control={count("sleepAfterMinutes", "Sleep idle tabs after", "minutes")} />

@@ -11,9 +11,9 @@ const off = app({ id: "x.off", enabled: false, manifest: { name: "Off", intents:
 const act = (over: Partial<LassoAction> = {}): LassoAction => ({ id: "custom-1", label: "Mine", icon: "wand", enabled: true, on: "text", run: { kind: "copy" }, ...over });
 
 it("sums up what a shortcut does in one line", () => {
-  expect(runSummary(act({ run: { kind: "prompt", template: "{text}" } }))).toBe("Asks the Agent · text");
-  expect(runSummary(act({ run: { kind: "url", template: "https://a.b/{text}" } }))).toBe("Opens a link");
-  expect(runSummary(act({ run: { kind: "intent", intent: "create.note" } }))).toBe("Sends to create a note");
+  expect(runSummary(act({ run: { kind: "prompt", template: "{text}" } }))).toBe("Asks the Agent about the selected text");
+  expect(runSummary(act({ run: { kind: "url", template: "https://a.b/{text}" } }))).toBe("Opens a.b with the selected text");
+  expect(runSummary(act({ run: { kind: "intent", intent: "create.note" } }))).toBe("Makes a note from the selection");
   expect(runSummary(act({ run: { kind: "action", action: "agent.ask.v1", input: "{}" } }))).toBe("Runs agent.ask.v1");
 });
 
@@ -58,4 +58,7 @@ it("finds owners only among the apps it is given (an MCP action or a turned-off 
 
 it("the built-ins all summarise", () => {
   for (const b of BUILTIN_ACTIONS) expect(runSummary(b)).not.toBe("");
+  const says = (id: string) => { const a = BUILTIN_ACTIONS.find((b) => b.id === id); return a ? runSummary(a, () => "Notes") : undefined; };
+  expect(says("search")).toBe("Opens duckduckgo.com with the selected text");
+  expect(says("save-note")).toBe("Sends the selected text to Notes");
 });
