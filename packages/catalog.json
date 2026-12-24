@@ -50409,8 +50409,8 @@
   {
     "packageId": "dev.mini.people",
     "version": "0.9.0",
-    "sha256": "9ce19105b60278c9104e3d6cd9cbe49e268eb4d877e7f345b80674a18f1c627f",
-    "size": 318630,
+    "sha256": "b62aa27e5a0764028342555dcce3853b1ab483256498dd6a6fbc45ae1d969be5",
+    "size": 318640,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
