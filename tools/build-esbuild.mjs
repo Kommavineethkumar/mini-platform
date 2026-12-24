@@ -11,6 +11,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 
 const req = createRequire(import.meta.url);
 const esbuild = createRequire(req.resolve("vite/package.json"))("esbuild");
+const kitRequire = createRequire(new URL("../ui/kit/package.json", import.meta.url));
 
 const SHARED_FONT_RE = /(?:\.\/)?fonts\/(GoogleSans(?:Code)?-Variable-Latin\.woff2)/g;
 const KIT_BASE_CSS_RE = /\/(?:ui\/kit|@mini\/kit)\/src\/(?:tokens|tactile|keyboard|flow|linux)\.css$/;
@@ -310,8 +311,8 @@ const appUiOptions = (outdir, plugins) => ({
 
 const RUNTIME_MODULES = ["@mini/kit", "@mini/sdk", "preact", "preact/hooks", "preact/jsx-runtime"];
 const RUNTIME_RE = /^(?:@mini\/kit|@mini\/sdk|preact|preact\/hooks|preact\/jsx-runtime)$/;
-/** `import { … } from "x"` statements of a source file; `import type` ones do not match. */
-const NAMED_IMPORT_RE = /\bimport\s+(?!type\b)([^;"'()]*?)\s*from\s*["']([^"']+)["']/g;
+/** `import { … } from "x"` statements of a source file, each at the start of a line (a comment may say "import"); `import type` ones do not match. */
+const NAMED_IMPORT_RE = /^[ \t]*import\s+(?!type\b)([^;"'()]*?)\s*from\s*["']([^"']+)["']/gm;
 
 const runtimeOf = (appDir) => JSON.parse(readFileSync(join(appDir, "package.json"), "utf8")).mini?.runtime ?? null;
 
@@ -319,6 +320,8 @@ const runtimeOf = (appDir) => JSON.parse(readFileSync(join(appDir, "package.json
 export function runtimeNames(appDirs) {
   const names = Object.fromEntries(RUNTIME_MODULES.map((m) => [m, new Set()]));
   for (const name of ["jsx", "jsxs", "Fragment"]) names["preact/jsx-runtime"].add(name); // the JSX transform's own imports
+  // A library an app uses (preact/compat) may ask for any name of Preact's: all of it is small, so all of it is there.
+  for (const m of ["preact", "preact/hooks"]) for (const name of Object.keys(kitRequire(m))) names[m].add(name);
   for (const dir of appDirs) {
     const src = join(dir, "src");
     for (const file of readdirSync(src, { recursive: true })) {
