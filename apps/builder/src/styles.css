@@ -643,8 +643,8 @@ select.inp { padding-right: var(--sp-2); }
 
 /* ---- draft with agent */
 .draftbar { background: var(--ground); border-radius: var(--c-card-r, var(--r-panel)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--pad); display: grid; gap: var(--sp-15); }
-.db-form { display: flex; align-items: center; gap: var(--sp-2); }
-.db-form .inp { flex: 1; min-width: 0; }
+.db-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.db-form .inp { flex: 1 1 160px; min-width: 0; }
 /* The kit field is --field-h (30px) and a button --hit (28px); in one row the Draft button matches the field. */
 .db-form .btn { min-height: var(--field-h); }
 .db-ico { width: 24px; height: 24px; flex: none; border-radius: var(--c-tile-r, var(--r-tile)); background: var(--fill2); color: var(--ink2); display: inline-flex; align-items: center; justify-content: center; }
