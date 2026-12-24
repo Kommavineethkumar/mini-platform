@@ -3,6 +3,7 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide, type LauncherChange, type LauncherSettings, type LauncherShownList } from "@mini/types";
 import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, newProject, projectPackages, projectRun, projectTry, reminderAgain, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen, type Again, shortenRequest, storeKey, storeValue, trialReady, webRequest } from "./core";
 import { logAnswer, logPlan, type LogAsk } from "./commits";
+import { notForOtherApps } from "./teamCallers";
 import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscussion, type TeamItems, type TeamQuestion } from "./team";
 import { readAbout, type ReminderAbout } from "@mini/types/reminderAbout";
 import { nextMoment } from "@mini/types/reminderDays";
@@ -180,7 +181,7 @@ async function program(ctx: WorkerCtx, op: "runClosed" | "runOnline" | "run", in
   return { ...ran(r), ...(r.putBack?.length ? { putBack: r.putBack, ...(r.note ? { note: r.note } : {}) } : {}) };
 }
 
-export default defineWorker<Actions>({
+export default defineWorker<Actions>(notForOtherApps({
   async "platform.guide.v1"(input) {
     if (input.capability == null || input.capability === "") return { capabilities: Object.values(CAPABILITY_GUIDE) };
     const one = capabilityGuide(input.capability);
@@ -453,4 +454,4 @@ export default defineWorker<Actions>({
   "platform.team.meeting.move.v1": (input, ctx) => moveMeeting(ctx, input),
   "platform.team.meeting.cancel.v1": (input, ctx) => callOffMeeting(ctx, input),
   "platform.team.status.clear.v1": (_input, ctx) => clearStatus(ctx),
-});
+}));
