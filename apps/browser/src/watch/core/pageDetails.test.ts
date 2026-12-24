@@ -35,6 +35,16 @@ describe("other booking pages", () => {
   it("a train's platform, in a row of a table", () => {
     expect(to(["10:15 Florence Platform 4 On time", "10:32 Siena Platform 2 On time"], ["10:15 Florence Platform 7 On time", "10:32 Siena Platform 2 On time"])).toEqual(["10:15 Florence Platform 4 On time > 10:15 Florence Platform 7 On time"]);
   });
+  it("a board of departures: each line stays itself, whatever leaves above it", () => {
+    const board = ["09:40 Pier 2 On time", "11:20 Pier 1 On time", "14:00 Pier 3 On time"];
+    expect(to(board, ["09:40 Pier 2 On time", "11:20 Pier 1 Delayed to 11:45", "14:00 Pier 3 On time"])).toEqual(["11:20 Pier 1 On time > 11:20 Pier 1 Delayed to 11:45"]);
+    expect(to(board, ["09:40 Pier 2 Departed", "11:20 Pier 1 On time", "14:00 Pier 3 On time"])).toEqual(["09:40 Pier 2 On time > 09:40 Pier 2 Departed"]);
+    expect(to(board, ["11:20 Pier 1 On time", "14:00 Pier 3 On time"])).toEqual([]);
+    expect(to(board, ["11:20 Pier 1 On time", "14:00 Pier 4 On time"])).toEqual(["14:00 Pier 3 On time > 14:00 Pier 4 On time"]);
+    // A new one at the end of the board is new, and not another one with everything changed.
+    expect(to(board, ["11:20 Pier 1 On time", "14:00 Pier 3 On time", "16:10 Pier 4 On time"])).toEqual([" > 16:10 Pier 4 On time"]);
+    expect(to(board, ["09:40 Pier 2 On time", "11:20 Pier 1 On time", "15:30 Pier 3 On time"])).toEqual(["14:00 Pier 3 On time > 15:30 Pier 3 On time"]);
+  });
   it("a museum's opening hours, and that it closed", () => {
     expect(to(["Opening hours", "Tuesday to Sunday 8:15 to 18:30", "Tickets from €25"], ["Opening hours", "Tuesday to Sunday 8:15 to 13:50", "Tickets from €25"])).toEqual(["Tuesday to Sunday 8:15 to 18:30 > Tuesday to Sunday 8:15 to 13:50"]);
     expect(to(["Welcome"], ["Welcome", "The gallery is closed on 14 May."])).toEqual([" > The gallery is closed on 14 May."]);

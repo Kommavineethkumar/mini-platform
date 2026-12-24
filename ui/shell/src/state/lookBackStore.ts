@@ -115,7 +115,7 @@ export async function startLook(scope: CollabScope, about: string, name: string,
     const entries = await fresh(scope), t = Date.now(), key = lookKey(id, me), had = entries.get(key);
     if (!had && looksOf(entries.values(), t).open.length >= LOOKS_MAX) throw new NotKept(FULL);
     // What nobody reads any more goes first. It is no reason not to start.
-    await writeAsked(scope, tidyLooks(entries.values(), t)).catch(() => {});
+    await writeAsked(scope, tidyLooks(entries.values(), t, me)).catch(() => {});
     return [{ op: "set", id: key, value: lookValue({ about: words, byName: name, asked: t, ...(until ? { until } : {}), ...(via ? { via } : {}) }), ifSeq: had?.seq ?? 0 }];
   });
   return id;

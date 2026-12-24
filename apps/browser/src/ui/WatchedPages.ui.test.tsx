@@ -93,7 +93,7 @@ describe("the list", () => {
     await show();
     await act(async () => { await add("Tickets", { ask: "when it says “Book now”", every: "day", at: "08:00" }); });
     await settle();
-    expect(rows()[0]?.textContent).toContain("It says “Book now” · every day at 08:00");
+    expect(rows()[0]?.textContent).toContain("It says “Book now” · every day at 8:00 AM");
     expect(page().querySelector(".wp-groups > section:not(.wp-visited) h2")).toBeNull();
     expect(page().querySelector("[role=searchbox]")).toBeNull();
   });
@@ -108,7 +108,7 @@ describe("the list", () => {
     expect(opened.mock.calls[0]?.[0]).toMatchObject({ url: "https://hall.example/page", lastMatch: { quote: "Book now for Friday" } });
     await press("Watch again: Hall");
     expect(watched.value).toMatchObject([{ status: "on" }]);
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Pause: Hall");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Changes over time: Hall");
   });
   it("goes on with the keyboard from where all of the finished ones begin", async () => {
     await show();
@@ -144,11 +144,13 @@ describe("the list", () => {
 describe("one row", () => {
   beforeEach(async () => { for (const n of ["A", "B", "C"]) await add(n); await show(); });
   it("pauses and goes on, and the keyboard goes along to the row's new place", async () => {
-    await press("Pause: B");
+    // A page that stands still has nothing standing beside it but its menu.
+    expect([...page().querySelectorAll(".wp-row .row-acts button")].map((b) => b.getAttribute("aria-label")).sort()).toEqual(["More for A", "More for B", "More for C"]);
+    await press("More for B"); await press("Pause");
     expect([...page().querySelectorAll("section:not(.wp-visited) > h2")].map((x) => x.textContent)).toEqual(["Watching", "Paused"]);
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Resume: B");
     await press("Resume: B");
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Pause: B");
+    expect(document.activeElement?.querySelector(".ti")?.textContent).toBe("B");
   });
   it("is removed with an Undo that brings back the same watch, its checks included", async () => {
     await host.now.mini.call("browser.watch.check.v1", { id: watched.value.find((w) => w.title === "B")?.id });
@@ -215,7 +217,7 @@ describe("one row", () => {
   });
   it("keeps its place when a press did not work, and says so", async () => {
     host.now.state.fail.add("browser.watch.pause.v1");
-    await press("Pause: B");
+    await press("More for B"); await press("Pause");
     expect(host.now.errors).toEqual(["Couldn’t pause that. Try again."]);
     expect(watched.value.every((w) => w.status === "on")).toBe(true);
   });
@@ -322,14 +324,17 @@ describe("how a page changed over time", () => {
 
   it("is one press from its row, newest first, with the newest open and the keyboard on its name", async () => {
     await kept(three);
-    expect(says()).toEqual(["“Buy tickets” became “Few tickets left”, and 1 more change", "“Sold out” became “Buy tickets”", "How the page was at first"]);
+    // One thing that changed is there to read already: said in words to a screen reader, and shown in one line, the old struck through.
+    expect(says()).toEqual(["“Buy tickets” became “Few tickets left”, and 1 more change", "“Sold out” became “Buy tickets”Sold out Buy tickets", "How the page was at first"]);
+    expect([...view().querySelectorAll(".wh-say [aria-hidden] > *")].map((x) => `${x.tagName} ${x.textContent}`)).toEqual(["DEL Sold out", "INS Buy tickets"]);
     expect([...view().querySelectorAll("h2")].map((x) => x.textContent?.split(" ")[0])).toEqual(["Today", "Yesterday", expect.any(String)]);
     expect(document.activeElement?.textContent).toBe("hall");
     expect([...view().querySelectorAll(".wh-changes li")].map((x) => x.textContent)).toEqual(["ChangedBuy Few tickets left", "NewThere is now a second evening in March as well"]);
-    const [first, second] = [...view().querySelectorAll<HTMLButtonElement>("button.wh-line")];
-    expect([first?.getAttribute("aria-expanded"), second?.getAttribute("aria-expanded")]).toEqual(["true", "false"]);
-    await act(async () => { second?.click(); });
-    expect(view().querySelectorAll(".wh-changes")).toHaveLength(2);
+    // Only a change of several things opens.
+    const opens = [...view().querySelectorAll<HTMLButtonElement>("button.wh-line")];
+    expect(opens.map((b) => b.getAttribute("aria-expanded"))).toEqual(["true"]);
+    await act(async () => { opens[0]?.click(); });
+    expect(view().querySelectorAll(".wh-changes")).toHaveLength(0);
     await press("Watched pages");
     expect(document.activeElement?.querySelector(".ti")?.textContent).toBe("hall");
   });
@@ -406,7 +411,7 @@ describe("how a page changed over time", () => {
     host.now.state.site = { body: pageHtml("<p>Buy tickets</p>") };
     await host.now.mini.call("browser.watch.check.v1", { id: watched.value[0]!.id });
     await settle(30);
-    expect(says()[0]).toBe("“Sold out” became “Buy tickets”");
+    expect(says()[0]).toContain("“Sold out” became “Buy tickets”");
     expect(watched.value[0]?.url).toBe(URL_);
   });
 });

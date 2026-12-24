@@ -99,7 +99,7 @@ export async function askPoll(scope: CollabScope, d: Pick<PollDraft, "text" | "a
     const entries = await fresh(scope), t = Date.now(), key = pollKey(id, me), had = entries.get(key);
     if (!had && pollsOf(entries.values(), t).open.length >= POLLS_MAX) throw new NotKept(`${POLLS_MAX} polls are the most at one time. One has to close first.`);
     // What nobody reads any more goes first. It is no reason not to ask.
-    await writeAsked(scope, tidyPolls(entries.values(), t)).catch(() => {});
+    await writeAsked(scope, tidyPolls(entries.values(), t, me)).catch(() => {});
     if (!(await writeAsked(scope, [{ op: "set", id: key, value: pollValue({ question: ready.question, byName: name, asked: t, ...(until ? { until } : {}), ...(via ? { via } : {}) }), ifSeq: had?.seq ?? 0 }])).size) throw new NotKept(AWAY);
     return key;
   } catch (e) { throw whyNotKept(e, scope); }
