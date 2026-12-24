@@ -5,6 +5,7 @@ import { MoreMenu, type MoreItem } from "./MoreMenu";
 import { DryGhost, type DryMark } from "./BarDryRun";
 import { filterCounts, matchesFilter, matchesTitle, QUEUE_FILTERS, type QueueFilter, timeAgo } from "./agentQueueFilters";
 import { isTyping } from "./backlogFind";
+import { useRowStops } from "./rowStops";
 import { useShownRow } from "./showRow";
 import "./BacklogFind.css";
 import "./agentQueue.css";
@@ -26,6 +27,7 @@ export function AgentQueueView({dryMark = null, showRow = null, tasks, act, onEr
   }, []);
   const shown = tasks.filter(task => matchesFilter(task, filter) && matchesTitle(task, query));
   const list = useRef<HTMLElement>(null);
+  useRowStops(list);
   useShownRow(list, showRow, shown, () => { setFilter("all"); setQuery(""); });
   const searching = query.trim() !== "";
   // Chips only once there is something to sort; a group with nothing in it stays out unless it is the one chosen.
