@@ -330,6 +330,20 @@ describe("the reminder tick", () => {
     expect(h.cards()).toHaveLength(1);
   });
 
+  it("tells Recipes once for each event about to start, a private one with no more than its card says", async () => {
+    clock(NOW);
+    const sent: unknown[] = [];
+    const h = harness({ context: teamContext, kv: { [ME_KEY]: ["me-1"], [`${teamPrefix()}/e/t`]: saved({ ...SOON, title: "Plan the week", attendees: [me] }), [`${ONLY_ME}/e/a`]: saved({ ...SOON, start: SOON.start + MIN, title: "Hidden diagnosis" }) } });
+    const plain = h.ctx as unknown as { cap: (c: string, op: string, a: Record<string, unknown>) => Promise<unknown> };
+    h.ctx = { ...plain, actor: { kind: "app", appId: "dev.mini.schedule" }, cap: async (c: string, op: string, a: Record<string, unknown>) => (c === "actions.invoke" ? { actions: [{ id: "recipes.trigger.event.v1" }] } : plain.cap(c, op, a)), invoke: async (_: string, i: unknown) => { sent.push(i); } } as never;
+    await tick(h);
+    await tick(h);
+    expect(sent).toEqual([
+      { event: "schedule.event.starting", payload: { eventId: "t", title: "Plan the week", startsAt: SOON.start } },
+      { event: "schedule.event.starting", payload: { title: "A private event", startsAt: SOON.start + MIN } },
+    ]);
+  });
+
   it("PRIVACY: an Only me event puts no title or name in the island, the log or anything it writes", async () => {
     clock(NOW);
     const h = harness({ kv: { [`${ONLY_ME}/e/a`]: saved({ ...SOON, title: "Hidden diagnosis", host: { id: "u7", name: "Dr Quill" }, attendees: [{ id: "u8", name: "Pat Ient" }] }) } });

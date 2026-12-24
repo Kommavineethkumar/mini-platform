@@ -135,7 +135,7 @@ const STATUS_OPTIONS: { value: HandoffConditionDraft["status"]; label: string }[
 export function HandoffConditions({ draft, on, limits, onChange }: { draft: HandoffConditionDraft; on: BotHandoffRule["on"]; limits: { template: number }; onChange: (d: HandoffConditionDraft) => void }) {
   const set = (p: Partial<HandoffConditionDraft>) => onChange({ ...draft, ...p });
   return (
-    <details class="bsx-conditions">
+    <details class="ag-fold bsx-conditions">
       <summary><Icon name="filter" size={12} />Conditions and prompt template (optional)</summary>
       <div class="bs-fields">
         {on === "always" && <Select label="Run outcome" value={draft.status} options={STATUS_OPTIONS} onChange={(v) => set({ status: v })} />}

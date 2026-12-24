@@ -52,6 +52,8 @@ export interface Bill {
   manual?: string;
   /** By payment date: the day it was marked paid, and what it really came to. */
   log: Record<string, { paid?: string; amount?: number }>;
+  /** Each payment is written into Spending, from this day on. Only for a bill that pays itself. */
+  spend?: string;
   /** The payment the person decided to let come, so nothing asks about cancelling before it any more. */
   kept?: string;
   /** Goes up with every change. */
@@ -59,7 +61,7 @@ export interface Bill {
 }
 
 /** A sentence for the person; the worker's errors are all of these. */
-export const problem = (message: string, code: "invalid_input" | "not_found" | "conflict" = "invalid_input"): Error => Object.assign(new Error(message), { code });
+export const problem = (message: string, code: "invalid_input" | "not_found" | "conflict" | "forbidden" = "invalid_input"): Error => Object.assign(new Error(message), { code });
 
 // ---------------------------------------------------------------- what is stored
 
@@ -86,12 +88,12 @@ export function readBill(v: unknown, cash: Cash): Bill | null {
   for (const [day, e] of Object.entries(isObj(v.log) ? v.log : {})) {
     if (isDay(day) && isObj(e)) log[day] = { ...(isDay(e.paid) ? { paid: e.paid } : {}), ...(isAmount(e.amount) ? { amount: e.amount * grow } : {}) };
   }
-  const day = (k: "ends" | "trial" | "manual" | "kept") => (isDay(v[k]) ? { [k]: v[k] } : {});
+  const day = (k: "ends" | "trial" | "manual" | "spend" | "kept") => (isDay(v[k]) ? { [k]: v[k] } : {});
   const paidWith = text(v.paidWith), note = text(v.note);
   return {
     v: 1, id: v.id, name: v.name as string, kind: isKind(v.kind) ? v.kind : "Other", scale: cash.scale, terms, log, rev: isAmount(v.rev) ? v.rev : 0,
     ...(v.varies === true ? { varies: true } : {}), ...(paidWith ? { paidWith } : {}), ...(note ? { note } : {}),
-    ...(isAmount(v.cancelDays) && v.cancelDays <= CANCEL_DAYS_MAX ? { cancelDays: v.cancelDays } : {}), ...day("ends"), ...day("trial"), ...day("manual"), ...day("kept"),
+    ...(isAmount(v.cancelDays) && v.cancelDays <= CANCEL_DAYS_MAX ? { cancelDays: v.cancelDays } : {}), ...day("ends"), ...day("trial"), ...day("manual"), ...day("spend"), ...day("kept"),
   };
 }
 
@@ -195,7 +197,7 @@ export function prices(b: Bill): { from: string; amount: number }[] {
 /** What the actions take. All of it is optional for a change; a new bill needs a name, an amount and how often. */
 export interface BillInput {
   name?: string; amount?: number | string; changesEachTime?: boolean; howOften?: string; next?: string; lastDayOfMonth?: boolean;
-  kind?: string; paidWith?: string; payMyself?: boolean; freeTrial?: boolean; cancelDaysBefore?: number | null; ends?: string | null; note?: string;
+  kind?: string; paidWith?: string; payMyself?: boolean; freeTrial?: boolean; cancelDaysBefore?: number | null; ends?: string | null; note?: string; /** Write each payment into Spending by itself. */ intoSpending?: boolean;
 }
 export interface PriceInput { /** The first day of a new price. */ priceFrom?: string; /** The old amount was a mistake: no price change is kept. */ correction?: boolean }
 
@@ -359,7 +361,14 @@ export function newBill(id: string, i: BillInput, cash: Cash, today: string): Bi
     const past = paymentsIn(bill, start, today), latest = past[past.length - 1]?.date;
     bill = { ...bill, manual: latest ?? today };
   }
-  return checked(withTrial(bill, i, today), today);
+  return checked(withTrial(withSpending(bill, i, today), i, today), today);
+}
+
+/** The switch for Spending counts from the day it is turned on, so nothing older goes there. A bill paid by hand has none: “Paid” offers it. */
+function withSpending(b: Bill, i: BillInput, today: string): Bill {
+  const { spend, ...rest } = b, on = i.intoSpending === undefined ? spend !== undefined : flag(i.intoSpending, "“intoSpending”");
+  if (on && i.intoSpending && b.manual !== undefined) throw problem(`“${b.name}” is paid by hand. Mark a payment as paid, then add that one to Spending.`, "conflict");
+  return on && b.manual === undefined ? { ...rest, spend: spend ?? today } : rest;
 }
 
 function withTrial(b: Bill, i: BillInput, today: string): Bill {
@@ -397,7 +406,7 @@ export function changeBill(was: Bill, i: BillInput & PriceInput, cash: Cash, tod
     const { manual: _was, ...rest } = b;
     b = i.payMyself ? { ...rest, manual: today } : rest;
   }
-  b = withTrial(b, i, today);
+  b = withTrial(withSpending(b, i, today), i, today);
   return i.ends !== undefined || i.next !== undefined || i.howOften !== undefined ? checked(b, today) : b;
 }
 

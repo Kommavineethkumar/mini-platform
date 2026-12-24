@@ -16,6 +16,14 @@ describe("normalizeWidgetData", () => {
     expect(d.items![0]).toEqual({ title: "T0", tint: "warn", open: { app: "a" } });
     expect(d.items![1].tint).toBeUndefined();
   });
+  it("keeps the widget's own buttons and its box, also when there is nothing to list", () => {
+    const go = { id: "a.b.v1", label: "Go", icon: "check", done: "Done", undo: { id: "a.c.v1", input: { id: 1 } } };
+    const add = { id: "a.b.v1", label: "Add", field: "title", input: { due: "today" }, evil: 1 };
+    const d = normalizeWidgetData({ kind: "list", items: [], actions: [go, { id: "x" }, go, go], add });
+    expect(d.actions).toEqual([go, go]);
+    expect(d.add).toEqual({ id: "a.b.v1", label: "Add", field: "title", input: { due: "today" } });
+    expect(normalizeWidgetData({ kind: "metric", value: 1, add: { id: "x", label: "y" } }).add).toBeUndefined();
+  });
   it("a list with no usable items shows its empty text and action", () => {
     const d = normalizeWidgetData({ kind: "list", title: "Due soon", items: [], empty: { text: "Nothing due", action: { id: "x.add.v1", label: "Add" } } });
     expect(d).toMatchObject({ kind: "empty", title: "Due soon", empty: { text: "Nothing due", action: { id: "x.add.v1", label: "Add" } } });

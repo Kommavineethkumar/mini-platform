@@ -27,6 +27,21 @@ const ADDED_RULES: readonly string[] = [
   ".wg[data-split] .wg-chip{height: auto;min-height: 24px;border-radius: var(--r-lg);}",
   ".wg[data-split] .wg-chip-t{display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;white-space: normal;line-height: 1.25;padding-block: var(--sp-05);overflow-wrap: anywhere;}",
   ".wv-pdetail .wv-sub{white-space: normal;display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;}",
+  // Widgets that act in place: the tick box of a row, the widget's own buttons and its one-line box (widgets.css).
+  ".wv-act{display: inline-flex;align-items: center;gap: var(--sp-1);}",
+  ".wv-tick{position: relative;flex: none;width: 17px;height: 17px;padding: 0;border: 1.5px solid color-mix(in srgb, var(--wv-ink-2) 80%, transparent);border-radius: var(--r-round);display: grid;place-items: center;background: none;color: transparent;transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);}",
+  'button.wv-tick::after{content: "";position: absolute;inset: -5px;}',
+  "button.wv-tick:hover, button.wv-tick:focus-visible{color: var(--ok-ink, var(--ok));border-color: var(--ok);}",
+  "button.wv-tick:focus-visible{outline: 2px solid var(--focus-ring, var(--accent));outline-offset: 2px;}",
+  "button.wv-tick[data-busy], button.wv-tick:active{color: var(--raised);background: var(--ok);border-color: var(--ok);}",
+  ".wv-acts{flex: none;display: flex;flex-direction: column;gap: var(--sp-15);margin-top: var(--sp-15);min-width: 0;}",
+  ".wv-acts-row{display: flex;flex-wrap: wrap;gap: var(--sp-15);}",
+  ".wv-add{display: flex;align-items: center;gap: var(--sp-15);min-width: 0;min-height: 30px;padding: 0 var(--sp-1) 0 var(--sp-2);border-radius: var(--r-pill);background: var(--fill2);color: var(--wv-ink-2);}",
+  ".wv-add:focus-within{outline: 2px solid var(--focus-ring, var(--accent));outline-offset: -1px;}",
+  ".wv-add input{flex: 1;min-width: 0;min-height: 26px;padding: 0;border: 0;outline: 0;background: none;color: var(--wv-ink);font: inherit;font-size: var(--fs-sm);}",
+  ".wv-add input::placeholder{color: var(--wv-ink-2);opacity: 1;}",
+  ".wv-s .wv-ptext .wv-cap{white-space: normal;}",
+  ".wv.wv-empty{flex-wrap: nowrap;align-items: stretch;}",
   // The switch thumb stretches toward the side it would go to while pressed (affectUI-inspired press feel).
   ".mini-switch:not(:disabled):active .thumb{width: 18px;}",
   '.mini-switch[aria-checked="true"]:not(:disabled):active .thumb{transform: translateX(8px);}',
@@ -177,6 +192,28 @@ const ADDED_RULES: readonly string[] = [
   "button.mini-trail-chip:not([data-here]):active{background: color-mix(in srgb, var(--fill2), var(--ink) 14%);}",
   // Long names wrap in the workspace pop-over (tokens.css).
   ".collab-pop{overflow-wrap: anywhere;}",
+  // Droplet's glass is solid where nothing blurs what is behind it (droplet.css).
+  ':root:where([data-platform="linux"]) .droplet{--droplet-glass: var(--x-droplet, var(--mat-regular));}',
+  '@media (max-resolution: 1.49dppx){:root:where([data-platform="windows"]:not([data-material="liquid"], [data-transparency="full"])) .droplet{--droplet-glass: var(--x-droplet, var(--mat-regular));}}',
+  // The parts of a widget that scroll are as wide as a row's hover wash (widgets.css).
+  ".wg-body, .wv-main{margin-inline: calc(-1 * var(--sp-15));padding-inline: var(--sp-15);}",
+  // A plain <details> has Mini's chevron where the browser draws its triangle (tokens.css).
+  `@media (forced-colors: none){:where(details > summary){--fold-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10' fill='none' stroke='%237b7b7b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.25 2 6.75 5.5 3.25 9'/%3E%3C/svg%3E");list-style-image: var(--fold-arrow);}}`,
+  `@media (forced-colors: none){:where([dir="rtl"] details > summary){--fold-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10' fill='none' stroke='%237b7b7b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.75 2 3.25 5.5 6.75 9'/%3E%3C/svg%3E");}}`,
+  `@media (forced-colors: none){:where(details[open] > summary){--fold-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10' fill='none' stroke='%237b7b7b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 3.75 5 7.25 8.5 3.75'/%3E%3C/svg%3E");}}`,
+  `@media (forced-colors: none){:where(details > summary)::-webkit-details-marker{width: 10px;height: 10px;color: transparent;background: var(--muted);-webkit-mask: var(--fold-arrow) center / contain no-repeat;mask: var(--fold-arrow) center / contain no-repeat;}}`,
+  // An app's long action leaves its row's title, and an empty widget's words, room to be read (widgets.css).
+  ".wv-empty > .wv-empty-t{flex-basis: calc(var(--sp-10) * 2.5);}",
+  ".wv-li > :is(.wv-act, .wv-act-t){max-width: 50%;overflow: hidden;text-overflow: ellipsis;white-space: nowrap;}",
+  // The chosen model keeps its fill under the pointer, and the small words are read (tactile.css).
+  '.mk-effort-model[aria-checked="true"]:hover:not(:disabled){background: var(--raised);}',
+  ".mk-effort-model .s, .mk-effort-group-h{color: var(--muted);}",
+  // The agent's offer keeps a readable width in a narrow pane (failureCard.css).
+  ".mini-fail-offer > .mini-fail-offer-text{flex-basis: calc(var(--sp-10) * 4);}",
+  // Small buttons that had a hover answer a press too (tokens.css, controls.css, trailStory.css).
+  ".live-react:active{background: var(--press);}",
+  ".mini-num-steps button:active:not(:disabled){background: var(--press);}",
+  ".mini-trail-story-toggle:active{background: var(--press);}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

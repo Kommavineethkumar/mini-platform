@@ -134,6 +134,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   copilot: "Suggests how to finish a command, and warns before risky ones.",
   termdrop: "Drop files on Terminal to paste where they are.",
   capitalwords: "Tells you in plain sentences how your hours changed from last week.",
+  plandayhours: "Tick what today is for and get it laid into your free hours, ready to plan at once.",
   river: "See your day as a flowing line, with free time in between.",
   findtime: "Offers times when nobody on an event is busy on this schedule, and says who is.",
   holdfocus: "Shows the open stretches in your week, and holds one for you with a press.",
@@ -247,6 +248,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   blockplan: "Lines up a few focus blocks with breaks and shows when each would end.",
   quietdial: "Shows minutes only, or just the ring, while a focus block runs.",
   siteswait: "Pages on sites you choose wait until your focus block ends, and Focus keeps them for you.",
+  plannednext: "Starts a focus block from what you planned for now or next, with its length.",
   // Board
   walkboard: "Go through the board one person at a time in a stand-up, then copy a summary.",
   whohasroom: "See how open tasks are spread, and hand a task nobody has to someone.",
@@ -256,6 +258,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   columnroom: "Shows when a column holds more cards than you want in it.",
   severaltasks: "Move, hand over or date a few tasks in one go, with an undo.",
   dueahead: "A strip of the next 14 days with how many tasks are due on each.",
+  plantoday: "Pick today's tasks, see if they fit, and move the ones that slipped in one press.",
   messagesbrief: "Portal's Messages show whose turn it is, and what each conversation still asks.",
   inboxbrief: "The Inbox shows whose turn it is, and what each conversation still asks.",
   // Check-ins
@@ -266,6 +269,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   whosin: "Says how many people have checked in, and who has not yet.",
   sayitshort: "Shows each check-in as short lists instead of one block of text.",
   whatholds: "Release gates lists the tasks and sign-offs that stand in the way, not only how many.",
+  saidanddone: "See which of the things you planned last time are done, and carry on with the rest.",
+  nexttotasks: "Puts what you said is next on the board as your own tasks, in one press.",
   // Notes
   todos: "Every open to-do from all your notes on one page, ready to tick.",
   todaynote: "One note for each day, with yesterday's open to-dos brought over in one press.",
@@ -299,6 +304,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   stickycmd: "Shows which command printed what you are reading while you scroll back.",
   // Reader
   pdfreferences: "Rest on Table 3 or [12] in a PDF to see what it points to.",
+  pdfreviewmarks: "See on the page where a review's comments are.",
+  teammarks: "Share your PDF highlights with teammates who have the same file.",
   pagebeside: "Keep one page of a PDF in view while you read on.",
   copytable: "Copy a table from a PDF into a spreadsheet as real cells.",
   pdfchanges: "Compare two versions of a PDF and go to each change.",
@@ -337,6 +344,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   findnames: "Press a name in code to go to where it is defined, or see everywhere it is used.",
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
+  fittasks: "Finds time in your week for each Board task you tick, before it is due.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */

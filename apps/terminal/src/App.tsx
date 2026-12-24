@@ -35,6 +35,7 @@ import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./se
 import { resolvePath, type FileLink } from "./shellint";
 import { useSayIt, type SayIt } from "./sayit/useSayIt";
 import { useSetups, type PaneStart, type Setups } from "./setupsLab";
+import { useTeamShare } from "./teamShare";
 import { terminalAsks } from "./openTerminal";
 import { SCHEME_IDS, followPackGround, type SchemeId } from "./theme";
 import { SEAM_UNDO, SEAM_UPDATE, createTermLandings, placeSeams, reportPaste, seamSession, termSeamUndo, termSeamUpdate, type ShellNow, type TermSeamDeps } from "./seams";
@@ -1655,9 +1656,14 @@ export function App() {
     else if (was && run && was.id === activeId && was.since === run.since) setCmdSaid(commandSaid(run));
   }, [activeId, run]);
   const pill = run ? cmdPill(run, Math.max(clock, run.since)) : null;
+  const showTerminal = (id: string) => { if (chatPanesRef.current.has(id)) setChat(id, false); };
+  const broadcasting = () => !!(activeRef.current && tabOf(tabsRef.current, activeRef.current)?.broadcast);
+  const team = useTeamShare({
+    session: activeLive, activeId, over: compact, shellIntegration: () => settingsRef.current.shellIntegration, broadcasting, showTerminal, opening: () => commandLabs.current?.hide(),
+  });
   const lists = useCommandLabs({
     activeId, session: activeLive, settings: () => settingsRef.current, over: compact, snippets, openSnippet: (draft) => { snipForm.current++; openSnippets(draft); }, openFile: openFileLink, openLink,
-    showTerminal: (id) => { if (chatPanesRef.current.has(id)) setChat(id, false); },
+    showTerminal, broadcasting, share: team.canShare ? team.shareEntry : undefined, opening: team.hide,
   });
   commandLabs.current = lists;
   const setupsLab = useSetups({
@@ -1682,6 +1688,7 @@ export function App() {
       )}
       {say.button}
       {lists.button}
+      {team.button}
       {tab?.broadcast && <span class="bcast" title="Typing goes to every pane of this tab">Broadcast</span>}
       {copyCall && selCall && <IconButton icon="term" label="Open in Mini's bar" title="Nothing runs until you confirm there" onClick={openSelectedCall} />}
       {/* Terminal or Chat: offered once a coding agent runs in this pane, and kept while Chat is showing. */}
@@ -1864,8 +1871,9 @@ export function App() {
       </main>
 
       {lists.panel}
+      {team.panel}
       {/* One column at a time: an open list stands where the sessions are, which the tabs still reach. */}
-      {!compact && !lists.open && (
+      {!compact && !lists.open && !team.open && (
         <aside class="side" aria-label="Sessions" data-mini-region="sessions" data-mini-region-label="Sessions">
           <div class="head" data-mini-region="sessions/header" data-mini-region-label="Sessions header"><span>Sessions</span>{!!sessions?.length && <span class="count"><RollingTally value={sessions.length} /></span>}</div>
           <div class="list" ref={sideListRef} data-mini-region="sessions/list" data-mini-region-label="Session list">
@@ -1919,6 +1927,7 @@ export function App() {
           </Dialog>)}
 
       {setupsLab.dialog}
+      {team.dialog}
 
       {newMenu && (
         <ProfileMenu x={newMenu.x} y={newMenu.y} profiles={profiles} onClose={() => setNewMenu(null)}
@@ -1984,6 +1993,8 @@ export function App() {
           find={() => { setMenu(null); openFind(); }}
           ask={() => { setMenu(null); askAgent(); }}
           saveSnippet={() => { setMenu(null); openSnippets(selectionRef.current.trim()); }}
+          share={!team.canShare ? undefined : selectionRef.current.trim() ? () => { setMenu(null); team.shareText(selectionRef.current); }
+            : activeLive()?.last.entry ? () => { setMenu(null); team.shareLast(); } : undefined}
           copyOutput={activeId && cmdRuns[activeId]?.took !== undefined ? () => { setMenu(null); void copyLastOutput(); } : undefined}
           runAgain={activeId && cmdRuns[activeId]?.took !== undefined ? () => { setMenu(null); void runAgain(); } : undefined}
           clear={() => { setMenu(null); activeLive()?.clear(); activeLive()?.focus(); }}
@@ -2064,6 +2075,8 @@ function TerminalMenu(p: {
   copyOutput?: () => void;
   /** Run that command again; beside it, "Ask the Agent" is about it. */
   runAgain?: () => void;
+  /** Share the selection with the workspace, or the last command when nothing is selected; absent where there is nothing to share or no team. */
+  share?: () => void;
   clear: () => void; history: () => void; snippets: () => void; splitRight: () => void; splitDown: () => void; exportOutput: () => void;
   /** Out of the terminal to the row of tabs: Tab is the shell's, so the row shows the key that leaves. */
   leave: () => void;
@@ -2082,11 +2095,13 @@ function TerminalMenu(p: {
         <MenuItem icon="refresh" onClick={p.runAgain} shortcut={sk("runAgain")}>Run the last command again</MenuItem>
         <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the Agent about it</MenuItem>
       </>}
+      {!p.selected && p.share && <MenuItem icon="share" onClick={p.share}>Share the last command…</MenuItem>}
       <MenuItem icon="doc" onClick={p.paste} shortcut={OS === "mac" ? "⌘V" : OS === "win" ? "Ctrl+V" : "Ctrl+Shift+V"}>Paste</MenuItem>
       <MenuItem icon="search" onClick={p.find} shortcut={`${MOD}F`}>Find…</MenuItem>
       {p.selected && <>
         <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the agent</MenuItem>
         <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>
+        {p.share && <MenuItem icon="share" onClick={p.share}>Share selection…</MenuItem>}
       </>}
       {p.openCall && <MenuItem icon="term" onClick={p.openCall} sub="Nothing runs until you confirm there">Open in Mini's bar</MenuItem>}
       {!more ? <MenuItem icon="more" onClick={() => setMore(true)}>More…</MenuItem> : <>

@@ -1,5 +1,5 @@
 // A thing's photos: the row of small pictures on its page, how one is added, and one shown large.
-import { Button, Dialog, FilePicker, IconButton, Skeleton } from "@mini/kit";
+import { Button, Dialog, FilePicker, IconButton, SETTLE_SM, Skeleton, useSettle } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { saveFile } from "./api";
 import { ACCEPT, jpegOf, pastedPictures } from "./image";
@@ -36,7 +36,7 @@ export function PhotoRow({ name, count, photos, onOpen }: { name: string; count:
   return (
     <div class="bl-photos">
       {!photos ? Array.from({ length: count }, (_, i) => <Skeleton key={i} height={88} />)
-        : photos.map((p, i) => <button key={p.id} type="button" class="bl-photo" aria-label={`Open photo ${i + 1} of ${name}`} aria-haspopup="dialog" onClick={() => onOpen(i)}><img src={p.url} alt="" /></button>)}
+        : photos.map((p, i) => <button key={p.id} data-flip-key={p.id} type="button" class="bl-photo" aria-label={`Open photo ${i + 1} of ${name}`} aria-haspopup="dialog" onClick={() => onOpen(i)}><img src={p.url} alt="" /></button>)}
     </div>
   );
 }
@@ -49,6 +49,7 @@ export function PhotoDialog({ name, photos, start, onFirst, onRemove, onClose }:
   const [large, setLarge] = useState(0);
   const box = useRef<HTMLElement>(null);
   const index = Math.max(0, photos.findIndex((p) => p.id === shown)), photo = photos[index];
+  useSettle(box, photo?.id, SETTLE_SM);
   if (!photo) return null;
   const go = (by: 1 | -1) => { setShown(photos[(index + by + photos.length) % photos.length]?.id); setLarge(0); };
   const keys = (e: KeyboardEvent) => {

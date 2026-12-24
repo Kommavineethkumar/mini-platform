@@ -6,7 +6,7 @@ import {
   type LinkTarget, type LinkValue, type LinksValue, type RoomEntry, type TeamLink,
 } from "./core/teamLinks";
 import type { Store } from "./store";
-import { TeamRoom, codeOf, type Room, type Said } from "./teamRoom";
+import { TeamRoom, codeOf, perStore, type Room, type Said } from "./teamRoom";
 
 const GONE = "Someone removed this link.";
 export interface Removed { key: string; title: string; /** Where it stood. */ at: number; value: LinkValue }
@@ -132,19 +132,8 @@ export class TeamLinks extends TeamRoom<LinksValue> {
   }
 
   /** With a change of the person's own, clear what is left of links removed long ago, so the room does not grow for ever. */
-  private tidy(r: Room<LinksValue>): void {
-    if (r.status !== "live") return;
-    const old = leftovers(r.entries(), this.now());
-    if (!old.length) return;
-    this.busy++;
-    void r.batch(old.map((e) => ({ op: "del" as const, id: e.id, ifSeq: e.seq }))).catch(() => {}).then(() => { this.busy--; });
-  }
+  private tidy(r: Room<LinksValue>): void { this.sweep(leftovers(r.entries(), this.now())); }
 }
 
-const made = new WeakMap<Store, TeamLinks>();
 /** The Dashboard's one Team links. Nothing opens until something holds it. */
-export function teamLinks(store: Store): TeamLinks {
-  const t = made.get(store) ?? new TeamLinks(store);
-  made.set(store, t);
-  return t;
-}
+export const teamLinks = perStore((store) => new TeamLinks(store));

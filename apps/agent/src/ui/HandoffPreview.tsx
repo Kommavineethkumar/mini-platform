@@ -416,7 +416,7 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
     : startPhase === "unconfirmed" || preparation?.state === "unconfirmed" ? "The outcome of this start is unconfirmed."
     : closedAttempt ? "Nothing starts automatically." : "Nothing is running.";
   return (
-    <main ref={page} tabIndex={-1} aria-label="Accepted handoff" style={{ padding: "var(--sp-5)", display: "flex", flexDirection: "column", gap: "var(--sp-35)", overflowY: "auto" }}>
+    <main ref={page} tabIndex={-1} class="ag-doc" aria-label="Accepted handoff" style={{ padding: "var(--sp-5)", display: "flex", flexDirection: "column", gap: "var(--sp-35)", overflowY: "auto" }}>
       {!p && instruction && viewIsCurrent.current() && (
         <div>
           <p>Portal has not confirmed the preparation. You can copy your instruction while checking again.</p>

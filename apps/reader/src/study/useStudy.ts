@@ -68,6 +68,8 @@ export interface StudyDeps {
 
 export interface StudyApi {
   on: boolean;
+  /** Study's own switch, whatever else needs the excerpts. */
+  lab: boolean;
   /** This PDF can keep excerpts: it has a workspace path, and the workspace is known. */
   keeps: boolean;
   study: Study;
@@ -86,6 +88,10 @@ export interface StudyApi {
   change(fn: (s: Study) => Study): void;
   /** Go to an excerpt's passage and light it. */
   go(id: string): void;
+  /** The same for a passage that is not in the study (a teammate's). */
+  goTo(e: Excerpt): void;
+  /** Where this PDF's study is kept, once it has been read; null before, or when it keeps none. */
+  storedAt: { key: string; workspace: string } | null;
   /** Open Canvas beside the Reader with this study's map. */
   mapInCanvas(): void;
   /** A hand-off from Canvas's "Open in Reader": go to this excerpt once the study of `path` is read. */
@@ -97,8 +103,9 @@ export interface StudyApi {
 /** How long a card keeps its arrival motion. */
 const FRESH_MS = 900;
 
-export function useStudy(deps: StudyDeps, s: { path: string; pages: number; generation: number; status: string; rotation: Rotation; outline: OutlineItem[]; title: string; name: string }): StudyApi {
-  const on = useStudyLab();
+/** `also`: another lab that is on needs the excerpts (Team highlights), whatever Study's own switch says. */
+export function useStudy(deps: StudyDeps, s: { path: string; pages: number; generation: number; status: string; rotation: Rotation; outline: OutlineItem[]; title: string; name: string }, also = false): StudyApi {
+  const lab = useStudyLab(), on = lab || also;
   const workspace = workspaceNow();
   const key = on && s.status === "ready" && s.path && workspace ? studyKey(workspace, s.path) : null;
   const [loaded, setLoaded] = useState<{ key: string; study: Study } | null>(null);
@@ -117,11 +124,9 @@ export function useStudy(deps: StudyDeps, s: { path: string; pages: number; gene
   const sRef = useRef(s);
   sRef.current = s;
 
-  const go = useCallback((id: string) => {
-    const e = studyRef.current.excerpts.find((x) => x.id === id);
+  const goTo = useCallback((e: Excerpt) => {
     const d = depsRef.current, handle = d.pages.current;
-    if (!e) return;
-    setFocus(id);
+    setFocus(e.id);
     if (d.view() !== "page" || !handle) { d.session.goto(e.page); d.seek?.(e.quote, e.page, sRef.current.path); return; }
     const lit = excerptLight(e, sRef.current.rotation);
     handle.scrollToPage(e.page, lit ? { y: Math.max(0, lit.y - 0.08) } : undefined);
@@ -130,6 +135,10 @@ export function useStudy(deps: StudyDeps, s: { path: string; pages: number; gene
       lightPlace(lit, handle.light, () => sRef.current.generation === generation);
     }
   }, []);
+  const go = useCallback((id: string) => {
+    const e = studyRef.current.excerpts.find((x) => x.id === id);
+    if (e) goTo(e);
+  }, [goTo]);
 
   // Read the study of the PDF that is open; nothing is read with the lab off.
   useEffect(() => {
@@ -228,7 +237,10 @@ export function useStudy(deps: StudyDeps, s: { path: string; pages: number; gene
     };
   }, [key, study, rot, focus]);
 
+  const storedAt = useMemo(() => (key && workspace && ready ? { key, workspace } : null), [key, workspace, ready]);
+
   return {
+    goTo, storedAt, lab,
     on, keeps: !!key, study, loaded: ready, map, open: on && open, setOpen, focus, setFocus, fresh, excerpt, change, go, mapInCanvas, arrive, scroller,
   };
 }

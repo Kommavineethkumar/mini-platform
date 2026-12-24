@@ -2,9 +2,9 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.terminal",
   "name": "Terminal",
-  "version": "1.15.0",
+  "version": "1.16.0",
   "publisher": { "id": "mini", "name": "Mini" },
-  "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat.",
+  "description": "Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. Sessions keep running when you close the view, you can hand a selection to the agent, and a coding agent such as Claude Code can be shown as a chat. In a team workspace, share a command and what it printed for others to read; nothing goes before you see it and press Share.",
   "icon": "icon.svg",
   "category": "developer",
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
@@ -323,9 +323,80 @@
   "intents": [{ "intent": "open.terminal", "title": "Open in Terminal", "view": "main" }],
   "widgets": [
     {
-      "id": "sessions", "title": "Running sessions", "description": "The shells that are running now and the folder each one is in",
+      "id": "sessions", "title": "Terminals", "description": "What each terminal is doing and for how long, the ones that wait for you first",
       "action": "terminal.widget.sessions.v1", "sizes": ["s", "m"], "defaultSize": "s", "refreshSec": 30, "placements": ["sidebar", "dashboard"],
-      "preview": { "kind": "list", "title": "Running sessions", "items": [{ "title": "zsh · mini", "subtitle": "~/projects/mini", "icon": "term", "badge": "running" }, { "title": "bash · server", "subtitle": "~/projects/server", "icon": "term", "badge": "running" }] }
+      "preview": {
+        "kind": "list",
+        "title": "Terminals",
+        "value": 1,
+        "subtitle": "needs you",
+        "items": [
+          {
+            "id": "s1",
+            "title": "Fix the login test",
+            "subtitle": "Waiting for permission: Bash · 4 min · ~/projects/mini",
+            "icon": "agent",
+            "badge": "Needs you",
+            "tint": "warn",
+            "open": {
+              "app": "dev.mini.terminal",
+              "view": "main",
+              "params": {
+                "sessionId": "s1"
+              }
+            }
+          },
+          {
+            "id": "s2",
+            "title": "node · server",
+            "subtitle": "Running node · open 2 h · ~/projects/server",
+            "icon": "term",
+            "badge": "Running",
+            "tint": "ok",
+            "open": {
+              "app": "dev.mini.terminal",
+              "view": "main",
+              "params": {
+                "sessionId": "s2"
+              }
+            }
+          },
+          {
+            "id": "s3",
+            "title": "zsh · notes",
+            "subtitle": "Ready · open 3 h · ~/notes",
+            "icon": "term",
+            "open": {
+              "app": "dev.mini.terminal",
+              "view": "main",
+              "params": {
+                "sessionId": "s3"
+              }
+            }
+          }
+        ],
+        "actions": [
+          {
+            "id": "terminal.start.v1",
+            "label": "New session",
+            "icon": "plus",
+            "input": {},
+            "done": "Session started"
+          }
+        ],
+        "footer": {
+          "text": "Open Terminal",
+          "open": {
+            "app": "dev.mini.terminal",
+            "view": "main"
+          }
+        },
+        "glance": {
+          "text": "1 needs you",
+          "icon": "term",
+          "tint": "warn"
+        }
+      }
     }
   ],
   "capabilities": [

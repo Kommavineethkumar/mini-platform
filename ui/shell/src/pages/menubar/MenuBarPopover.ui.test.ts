@@ -318,6 +318,33 @@ describe("the menu bar popover", () => {
     expect(send).toHaveBeenLastCalledWith({ kind: "open", target: { appId: "dev.mini.notes" } });
   });
 
+  it("offers a widget's one button on its row, works while it is answered, and says why it did not", async () => {
+    const row = { appId: "dev.mini.focus", widget: "active", title: "Focus", text: "12 min left", button: { id: "focus.pause.v1", label: "Pause" } };
+    await show(model({ widgets: [row] }));
+    await tap(named("Pause: Focus"));
+    expect(send).toHaveBeenCalledExactlyOnceWith({ kind: "widget", appId: "dev.mini.focus", widget: "active", id: "focus.pause.v1", label: "Pause" });
+    expect(must(named("Pause: Focus")).disabled).toBe(true);
+    await act(async () => { answer({ ok: false, message: "No session is running." }); });
+    expect(root.querySelector("[aria-label='Status'] [role=alert]")?.textContent).toBe("No session is running.");
+    expect(must(named("Pause: Focus")).disabled).toBe(false);
+    // The row itself still opens the app.
+    await tap(root.querySelector<HTMLElement>("[aria-label='Status'] .mini-lr-main"));
+    expect(send).toHaveBeenLastCalledWith({ kind: "open", target: { appId: "dev.mini.focus" } });
+  });
+
+  it("lets go of the second click of a double click once the button has become another one", async () => {
+    const row = { appId: "dev.mini.focus", widget: "active", title: "Focus", text: "12 min left", button: { id: "focus.pause.v1", label: "Pause" } };
+    await show(model({ widgets: [row] }));
+    await tap(named("Pause: Focus"));
+    await show(model({ widgets: [{ ...row, text: "Paused", button: { id: "focus.resume.v1", label: "Resume" } }] }));
+    await act(async () => { answer({ ok: true }); });
+    await tap(named("Resume: Focus"));
+    expect(send).toHaveBeenCalledTimes(1);
+    await armed();
+    await tap(named("Resume: Focus"));
+    expect(send).toHaveBeenLastCalledWith({ kind: "widget", appId: "dev.mini.focus", widget: "active", id: "focus.resume.v1", label: "Resume" });
+  });
+
   it("says a running focus session once: its row on home, its line where there is no row", async () => {
     const entry = { key: "dev.mini.focus/@island", appId: "dev.mini.focus", appName: "Focus", title: "Focus · 25m left", actions: [] };
     const row = { appId: "dev.mini.focus", widget: "active", title: "Focus", text: "12 min left" };

@@ -7,7 +7,8 @@ import { readRecent } from "./recent";
 
 export const APP_ID = "dev.mini.editor";
 const LIMIT = 6;
-const DAY = 24 * 60 * 60 * 1000;
+/** The start of the person's own day `ago` days back: "today" is since midnight, not the last 24 hours. */
+const dayStart = (now: number, ago = 0): number => { const d = new Date(now); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - ago).getTime(); };
 /** The walk reads at most this many folders and entries, and goes this deep: a widget must stay cheap. */
 export const WALK = { dirs: 60, entries: 3000, depth: 6 } as const;
 
@@ -52,11 +53,11 @@ export async function scanChanged(list: (dir: string) => Promise<FsListEntry[]>)
 
 export const iconOf = (name: string) => { const l = langOf(name); return l === "markdown" ? "doc" : l ? "code" : "file"; };
 
-/** The project widget: folder name, how many files changed in the last day, and the files changed most recently. */
+/** The project widget: folder name, how many files changed today (or this week, when none did), and the files changed most recently. */
 export function projectWidget(o: { name?: string | null; files: Changed[]; truncated?: boolean; now?: number; noWorkspace?: boolean }) {
   const now = o.now ?? Date.now();
   if (o.noWorkspace) {
-    return { kind: "empty" as const, title: "Project", updatedAt: now, empty: { text: "No workspace folder yet. Set one in Settings, then open it in the Editor." }, glance: { text: "No folder", icon: "folder" } };
+    return { kind: "empty" as const, title: "Project", updatedAt: now, empty: { text: "No workspace folder yet. Choose one in Settings, under Workspaces, and its files show here." }, glance: { text: "No folder", icon: "folder" } };
   }
   const name = clip(clean(o.name) || "Workspace", 60);
   const files = o.files.filter((f) => f && typeof f.path === "string" && f.path && Number.isFinite(f.mtime));
@@ -64,7 +65,8 @@ export function projectWidget(o: { name?: string | null; files: Changed[]; trunc
     return { kind: "empty" as const, title: name, updatedAt: now, empty: { text: "No files in this folder yet. Create one in the Editor." }, glance: { text: "No files", icon: "folder" } };
   }
   const recent = [...files].sort((a, b) => b.mtime - a.mtime || a.path.localeCompare(b.path));
-  const today = recent.filter((f) => now - f.mtime < DAY).length;
+  const since = (ago: number) => { const from = dayStart(now, ago); return recent.filter((f) => f.mtime >= from).length; };
+  const today = since(0), week = since(6);
   const more = o.truncated ? "+" : "";
   const items = recent.slice(0, LIMIT).map((f) => {
     const dir = dirname(f.path);
@@ -73,11 +75,12 @@ export function projectWidget(o: { name?: string | null; files: Changed[]; trunc
       private: true as const, open: { app: APP_ID, view: "main", params: { path: f.path } },
     };
   });
-  const text = today ? `${today}${more} ${today === 1 && !more ? "file" : "files"} changed today` : "Nothing changed today";
+  // The figure and its words read as one line: "4 changed today", "9 this week", "182 files".
+  const head = today ? { value: today, subtitle: more ? "or more today" : "changed today" } : week ? { value: week, subtitle: more ? "or more this week" : "this week" } : { value: files.length, subtitle: files.length === 1 ? "file" : "files" };
   return {
-    kind: "list" as const, title: name, subtitle: text, updatedAt: now, items,
-    footer: { text: o.truncated ? "Large folder: newest of what was scanned" : `${files.length} ${files.length === 1 ? "file" : "files"}`, open: { app: APP_ID, view: "main" } },
-    glance: { text: clip(today ? `${today}${more} changed today` : "No changes today", 24), icon: "code" },
+    kind: "list" as const, title: name, ...head, updatedAt: now, items,
+    footer: { text: o.truncated ? "Large folder, so only part of it was looked at" : `${files.length} ${files.length === 1 ? "file" : "files"}`, open: { app: APP_ID, view: "main" } },
+    glance: { text: clip(today ? `${today}${more} changed today` : week ? `${week}${more} changed this week` : "No changes this week", 24), icon: "code" },
   };
 }
 
@@ -97,7 +100,7 @@ export function recentWidget(o: { stored: unknown; now?: number }) {
   });
   const more = files.length - items.length;
   return {
-    kind: "list" as const, title: "Recent files", updatedAt: now, items,
+    kind: "list" as const, title: "Recent files", value: files.length, subtitle: files.length === 1 ? "recent file" : "recent files", updatedAt: now, items,
     footer: { text: more > 0 ? `${more} more in the Editor` : "Open the Editor", open: { app: APP_ID, view: "main" } },
     glance: { text: `${files.length} recent ${files.length === 1 ? "file" : "files"}`, icon: "code" },
   };
