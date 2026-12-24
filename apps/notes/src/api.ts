@@ -19,6 +19,9 @@ export const api = {
   update: (id: string, patch: { text?: string; pinned?: boolean; kind?: NoteKind; agentAccess?: AgentAccess }, expectedWorkspace?: string, expectedUpdatedAt?: number) => notes.call("notes.update.v1", { id, ...patch, expectedWorkspace, ...(expectedUpdatedAt !== undefined ? { expectedUpdatedAt } : {}) }).then((r) => r.note),
   /** Moves the note to Trash; `permanent` deletes it for good. */
   remove: (id: string, expectedWorkspace?: string, permanent = false, expectedTrashedAt?: number) => notes.call("notes.delete.v1", { id, expectedWorkspace, ...(permanent ? { permanent: true, expectedTrashedAt } : {}) }).then((r) => r.deleted),
+  /** To Trash and back for a job over many notes (picknotes/): only while the note is as it was then. `toTrash` answers when it went, which `fromTrash` names. */
+  toTrash: (id: string, expectedWorkspace: string | undefined, expectedUpdatedAt: number) => notes.call("notes.delete.v1", { id, expectedWorkspace, expectedUpdatedAt }).then((r) => ({ deleted: r.deleted, trashedAt: r.undo?.input.expectedTrashedAt })),
+  fromTrash: (id: string, expectedWorkspace: string | undefined, expectedTrashedAt: number) => notes.call("notes.restore.v1", { id, expectedWorkspace, expectedTrashedAt }).then((r) => r.note),
   restore: (id: string, expectedWorkspace?: string) => notes.call("notes.restore.v1", { id, expectedWorkspace }).then((r) => r.note),
   trash: (kind?: NoteKind) => notes.call("notes.trash.list.v1", kind ? { kind } : {}).then((r) => r.notes),
   revisions: (id: string) => notes.call("notes.revisions.list.v1", { id }).then((r) => r.revisions),

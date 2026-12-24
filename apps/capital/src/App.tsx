@@ -13,7 +13,7 @@ import { PromoteDialog } from "./PromoteDialog";
 import { isTyping } from "./shortcuts";
 import { ShortcutsSheet, useShortcutKeys } from "./ShortcutsSheet";
 import { capitalWordsOn, plainSentences, twoWeeks } from "./sentences";
-import { TodayView } from "./TodayView";
+import { type TodaySpan, TodayView } from "./TodayView";
 
 const inShell = () => typeof window !== "undefined" && window.parent !== window;
 
@@ -49,6 +49,8 @@ export function App() {
   const [tab, setTab] = useState<string>("Today"), [hours, setHours] = useState<Row[]>([]), [backlog, setBacklog] = useState<Row[]>([]), [tasks, setTasks] = useState<Row[]>([]), [loaded, setLoaded] = useState(false), [error, setError] = useState("");
   const [intention, setIntention] = useState(""), [expectedOutput, setExpected] = useState(""), [category, setCategory] = useState<string>(categories[0]), [energy, setEnergy] = useState("Medium"), [promotion, setPromotion] = useState<Row | null>(null);
   const [said, setSaid] = useState("");
+  // Today keeps showing the day or the week while the person looks at another section.
+  const [span, setSpan] = useState<TodaySpan>("day");
   const [closeHourId, setCloseHourId] = useState<{ id: string } | null>(null);
   // The backlog item or task Mini's launcher opened Capital at (showRow.ts).
   const [shownRow, setShownRow] = useState<ShownRow | null>(null);
@@ -171,7 +173,7 @@ export function App() {
     <p class="sr-only" role="status">{said}</p>
     {error && <p role="alert" class="error">{error}</p>}
     <div ref={page} class="section-page">
-    {tab === "Today" && <TodayView key={place} dryMark={dryMark} closeHourId={closeHourId} hours={hours} backlog={backlog} act={act} actAll={actAll} planDay={planDay} fill={fill} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
+    {tab === "Today" && <TodayView key={place} span={span} setSpan={setSpan} dryMark={dryMark} closeHourId={closeHourId} hours={hours} backlog={backlog} act={act} actAll={actAll} planDay={planDay} fill={fill} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
     {tab === "7-day patterns" && weekly && <PatternsView weekly={weekly} sentences={sentences} hours={hours} />}
     {tab === "Backlog" && <BacklogView dryMark={dryMark} showRow={shownRow?.list === "Backlog" ? shownRow : null} backlog={backlog} act={act} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} expectedOutput={expectedOutput} setExpected={setExpected} setIntention={setIntention} setTab={setTab} setPromotion={setPromotion} />}
     {tab === "Agent queue" && <AgentQueueView dryMark={dryMark} showRow={shownRow?.list === "Agent queue" ? shownRow : null} tasks={tasks} act={act} onError={setError} />}
