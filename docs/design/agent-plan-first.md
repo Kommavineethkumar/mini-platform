@@ -67,5 +67,5 @@ tools, which Mini cannot hold before they happen, so the switch is not shown for
 
 ## Cost
 
-A small request pays for about 330 more tokens of instructions and tool description, the same at every step, so the provider's
+A small request pays for about 350 more tokens (1,400 characters) of instructions and tool description, the same at every step, so the provider's
 cache holds them. A big job pays one more start of a run. The check is one more call at most.

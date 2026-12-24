@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { runTurn } from "../src/core/loop";
 import { closeUnchecked, checkWords, parsePlanCheck, restOf } from "../src/core/plan-check";
 import { changeKey, editedSteps, mayStart, planFirstFor } from "../src/core/plan-first";
-import { AgentStore } from "../src/core/store";
+import { findInterruptedRuns, OWNER_TIMEOUT_MS, resumeRun } from "../src/core/resume";
+import { AgentStore, MemoryKv } from "../src/core/store";
 import type { CompleteRequest, PlanArtifact, RunOptions } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool, type Script } from "./fake";
 
@@ -32,6 +33,19 @@ describe("a small request goes straight ahead", () => {
     expect(p.requests).toHaveLength(2);
     expect(r.run.plan).toBeUndefined();
     expect(r.run.planning).toBeUndefined();
+  });
+  it("costs a small request little: a short rule and one tool, the same at every step", async () => {
+    const size = async (planFirst: boolean) => {
+      const p = platform([[change("a"), next], [text("Changed."), done()]]);
+      await runTurn(p, { text: "fix a note", options: on({ planFirst }) });
+      const each = p.requests.map((r) => r.system.length + JSON.stringify(r.tools).length);
+      expect(each[0]).toBe(each[1]);
+      return each[0]!;
+    };
+    const more = (await size(true)) - (await size(false));
+    if (process.env.EVAL_REPORT) console.log(`plan before big jobs: ${more} more characters a step`);
+    expect(more).toBeGreaterThan(0);
+    expect(more).toBeLessThan(1800);
   });
   it("adds ten things to one list: many calls, one simple step", async () => {
     const p = platform([[...Array.from({ length: 10 }, (_, i) => tool(`c${i}`, "notes__create__v1", { text: `Item ${i}` })), next], [text("Added."), done()]]);
@@ -106,6 +120,31 @@ describe("a big job shows its plan and changes nothing", () => {
     await runTurn(p, { text: "tidy all my notes", options: on() });
     expect(p.invocations).toEqual([]);
     expect(p.requests).toHaveLength(4); // the helper never started
+  });
+  it("is still held when Mini closed meanwhile and the run goes on later", async () => {
+    const p = platform([[list(5), next], [change("a"), next]]);
+    const script = p.complete.bind(p), disk = new MemoryKv();
+    p.complete = async function* (req, signal) {
+      if (p.requests.length < 2) { yield* script(req, signal); return; }
+      disk.data = structuredClone(p.store.data); // Mini closes here
+      throw new Error("Connection lost");
+    };
+    await runTurn(p, { text: "tidy all my notes", options: on() });
+    const again = platform([[change("b"), next], [submit(), next]]);
+    again.store = disk;
+    again.answerWith(() => ({ status: "answered", choiceId: "retry" })); // the reply that was lost is asked for once more
+    const [lost] = await findInterruptedRuns(new AgentStore(disk), Date.now() + OWNER_TIMEOUT_MS + 1000);
+    expect(lost?.planning?.why).toBe("list");
+    const r = await resumeRun(again, lost!.id);
+    expect(again.invocations).toEqual([]);
+    expect(r.run.plan?.status).toBe("draft");
+  });
+  it("replaces the checklist: the person sees one list, not two", async () => {
+    const p = platform([[list(5), next], [change("a"), next], [submit(), next]]);
+    const r = await runTurn(p, { text: "tidy all my notes", options: on() });
+    expect(r.run.plan?.steps).toHaveLength(2);
+    expect(r.run.todo).toBeUndefined();
+    expect(r.conversation.todo).toBeUndefined();
   });
   it("asks once for a plan that was not shown, then makes one from the checklist", async () => {
     const p = platform([[list(4), next], [change("a"), next], [text("I would do four things."), done()], (req) => { expect(JSON.stringify(req.messages.at(-1))).toContain("without showing the plan"); return [text("As I said."), done()]; }]);
