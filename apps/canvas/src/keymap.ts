@@ -143,10 +143,11 @@ export function useBoardKeys(host: KeyHost): void {
       if (mod && e.shiftKey && !e.altKey && dir && selRef.current.length) { e.preventDefault(); if (writes) a.resize?.(dir); return; }
       if (mod || e.altKey) return;
       if (dir && onStage && !selRef.current.length && a.pan) { e.preventDefault(); a.pan(dir, e.shiftKey); return; }
-      // Enter on one selected sticky, text box or session board card types into it, as a double-click does, with the caret after its words.
+      // Enter on one selected sticky, text box or session board card types into it, as a double-click does, with the caret after
+      // its words; on a frame it types the frame's name.
       if (e.key === "Enter" && !e.shiftKey && onStage && writes && selRef.current.length === 1) {
         const id = selRef.current[0]!, s = store.current.doc.get(id);
-        if (s && (s.kind === "sticky" || s.kind === "text" || cardOf(s))) { e.preventDefault(); a.dispatch({ type: "edit", id }); return; }
+        if (s && (s.kind === "sticky" || s.kind === "text" || s.kind === "frame" || cardOf(s))) { e.preventDefault(); a.dispatch({ type: "edit", id }); return; }
       }
       const by = e.shiftKey ? 10 : 1;
       const arrows: Record<string, [number, number]> = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] };

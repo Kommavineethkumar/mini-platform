@@ -36,7 +36,7 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
       { label: "Paste", keys: ["Mod+V"] },
       { label: "Duplicate", keys: ["Mod+D"] },
       { label: "Delete", keys: ["Delete", "Backspace"] },
-      { label: "Type in a sticky note or text", keys: ["Enter"] },
+      { label: "Type in a sticky note or text, or name a frame", keys: ["Enter"] },
       { label: "Place the picked tool's shape in the middle of the view", keys: ["Enter"] },
       { label: "Join two selected shapes, with the Connector tool", keys: ["Enter"] },
     ] });

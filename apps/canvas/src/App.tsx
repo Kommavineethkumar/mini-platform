@@ -1098,6 +1098,14 @@ export function App() {
         .finally(() => setInlineTextWrites(writes => writes.filter(write => write !== attempt)));
     },
   });
+  // Name a frame (frameLabel.ts): the command beside Enter on the frame and a double-click on its name.
+  useEffect(() => {
+    const oneFrame = (ctx: CommandContext) => (ctx.selection.length === 1 && ctx.doc.get(ctx.selection[0] as ShapeId)?.kind === "frame" ? ctx.selection[0] : undefined);
+    return commands.register({
+      id: "frame.name", label: "Name this frame", shortcut: "Enter", keywords: ["rename", "title", "label"],
+      enabled: (ctx) => !ctx.presenting && needsEditable(ctx) && !!oneFrame(ctx), run: (ctx) => { const id = oneFrame(ctx); if (id) dispatch({ type: "edit", id }); },
+    });
+  }, []);
   // Follow along (Labs): my view rides in presence while the switch is on, so whoever follows me sees what I see.
   // Spotlight shares it too, so its riders see what I see.
   useEffect(() => {

@@ -61,6 +61,7 @@ import { revealLayerRow } from "./deleteNotice";
 import { NOTICE_EXIT_MS, PANE_EXIT_MS, leavingProps, useLeaving, useLeavingValue } from "./useLeaving";
 import { BoardOverview, type OverviewApi } from "./Overview";
 import { ColourBar } from "./ColourBar";
+import { FRAME_NAME_MAX, frameNameField } from "./frameLabel";
 import { SelectionDroplet } from "./SelectionDroplet";
 import { takeAim, caretAt, editorLayout, endGrow, fontOf, grownFor, grows, growTo, heightFor, measureFor, setEditorField } from "./textFit";
 import { BoardLoading } from "./BoardLoading";
@@ -393,6 +394,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   // shorter, and the editor's words sit where the board draws them, so nothing jumps as the editor opens or closes.
   const editingShape = editing ? store.current.doc.get(editing) : undefined;
   const editBox = isBox(editingShape) && editingShape.kind !== "frame" ? editingShape : undefined;
+  // A frame's name is typed in a field of one line, above the frame where the name is drawn (frameLabel.ts).
+  const naming = editingShape?.kind === "frame";
   const textMeasure = measureFor(palette.current?.font ?? fontOf(stageRef.current));
   useLayoutEffect(() => {
     const s = editing ? store.current.doc.get(editing) : undefined;
@@ -924,11 +927,14 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {p.boardDock}
           {p.cardEditor}
           {editing && editShape && (
-            <textarea class="text-edit" aria-label="Text" data-shape={editing} value={draft}
-              placeholder={typeHere(store.current.doc.get(editing)?.kind)} ref={(el) => {
+            <textarea class="text-edit" aria-label={naming ? "Frame name" : "Text"} data-shape={editing} value={draft} data-frame-name={naming ? "" : undefined}
+              rows={naming ? 1 : undefined} maxLength={naming ? FRAME_NAME_MAX : undefined}
+              placeholder={naming ? "Name this frame" : typeHere(store.current.doc.get(editing)?.kind)} ref={(el) => {
                 setEditorField(el);
                 if (!el || document.activeElement === el) return;
                 el.focus();
+                // A name is mostly replaced whole: the old one is picked, so typing takes its place.
+                if (naming) { el.select(); return; }
                 // A double-click puts the caret where it pressed; Enter, or a box just made, puts it after the words.
                 const at = takeAim(editing);
                 const caret = at && editBox
@@ -936,9 +942,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
                   : el.value.length;
                 el.setSelectionRange(caret, caret);
               }}
-              style={editBox ? editorStyle(editBox.kind, draft, editShape, grownFor(editing, draft) ?? editShape.h, vp, textMeasure)
+              style={naming ? frameNameField(editShape, vp) : editBox ? editorStyle(editBox.kind, draft, editShape, grownFor(editing, draft) ?? editShape.h, vp, textMeasure)
                 : { left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y - vp.y) * vp.zoom, width: Math.max(40, editShape.w * vp.zoom), minHeight: editShape.h * vp.zoom, fontSize: TEXT_SIZE * vp.zoom }}
-              onInput={(e) => setDraft(e.currentTarget.value)}
+              onInput={(e) => setDraft(naming ? e.currentTarget.value.replace(/\s*\n\s*/g, " ") : e.currentTarget.value)}
               onCompositionStart={(e) => { composingText.current = e.currentTarget; }}
               onCompositionEnd={(e) => {
                 if (composingText.current === e.currentTarget) composingText.current = null;
@@ -952,7 +958,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
                   const stage = canvasRef.current;
                   if (field.ownerDocument.activeElement === field && stage?.isConnected && !stage.hidden) stage.focus({ preventScroll: true });
                 };
-                if (e.key === "Escape") {
+                if (e.key === "Escape" || (naming && e.key === "Enter")) {
                   e.preventDefault();
                   focusBoard();
                   field.blur();

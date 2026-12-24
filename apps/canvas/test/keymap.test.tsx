@@ -227,6 +227,16 @@ describe("the board's keys", () => {
     expect(did()).toHaveLength(2);
   });
 
+  it("Enter on the one selected frame types its name", () => {
+    const F = "a:3" as ShapeId;
+    host.store.current.update(new Map<ShapeId, Shape>([[F, rect({ kind: "frame" })]]) as Doc);
+    host.selRef.current = [F];
+    expect(press({ key: "Enter" })).toBe(true);
+    expect(did()).toEqual([`dispatch(${JSON.stringify({ type: "edit", id: F })})`]);
+    room.readOnly = true;
+    expect(press({ key: "Enter" })).toBe(false);
+  });
+
   it("Alt+arrow adds nothing with two selected, or on a read-only board", () => {
     host.selRef.current = [A, B];
     press({ key: "ArrowRight", alt: true });
