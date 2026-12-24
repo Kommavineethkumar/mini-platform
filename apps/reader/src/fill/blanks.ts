@@ -92,7 +92,7 @@ function chunkAt(words: readonly Words[], seed: Words): string {
 }
 /** A label as said aloud: one line, no colon, no star, not a paragraph. */
 export const tidyLabel = (s: string): string => {
-  const t = s.replace(NOT_WORDS, " ").replace(/\s+/g, " ").replace(/^[\s\d.)(]+(?=\p{L})/u, "").replace(/[\s:*.;,]+$/, "").trim();
+  const t = s.replace(NOT_WORDS, " ").replace(/\s+/g, " ").replace(/^[\s(]*(?:\d+[a-z]?[\s.)]+)*(?=\p{L})/u, "").replace(/[\s:*.;,]+$/, "").trim();
   return [...t].length > 90 ? `${[...t].slice(-88).join("").replace(/^\S*\s/, "")}` : t;
 };
 

@@ -174,6 +174,13 @@ function BlankBox({ desk, b, page, style }: { desk: FillDesk; b: Blank; page: nu
         desk.press({ page, x: b.x + b.w / 2, y: b.y + b.h / 2, blank: desk.tool === "tick" && b.kind !== "square" ? undefined : b });
         if (!r.width) return;
         if (b.kind === "square") desk.focus = { id };
+      }}
+      onKeyDown={(e) => {
+        // A letter pressed on a line is the first letter written there.
+        if (b.kind === "square" || sign || [...e.key].length !== 1 || e.key === " " || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+        e.preventDefault();
+        desk.press({ page, x: b.x + b.w / 2, y: b.y + b.h / 2, blank: b });
+        desk.type(e.key);
       }}>
       {sign && <span aria-hidden="true">Sign here</span>}
     </button>
@@ -189,6 +196,7 @@ function Typing({ desk, t, k, room, blanks }: { desk: FillDesk; t: TextItem; k: 
   // Seen as it will stand: a long name gets smaller as it is typed, on its line.
   const now = line ? fitted(t, line.x + line.w - t.x, measure) : t, size = extent(now, measure), cell = t.cells ? ((t.cells.at(-1)?.x ?? 0) + (t.cells.at(-1)?.w ?? 0) - (t.cells[0]?.x ?? 0)) / t.cells.length * k : 0;
   const even = !!t.cells && t.cells.every((c, i) => i === 0 || Math.abs(c.x - (t.cells?.[i - 1]?.x ?? 0) - c.w) < 1.5);
+  const next = t.cells?.[[...t.text].length];
   const single = !!line || !!t.cells || (now.w > 0 && t.h < 2 * t.size * LEAD);
   const w = t.cells ? t.w : now.w || Math.min(room, Math.max(line ? line.x + line.w - t.x : 60, size.w + t.size));
   const done = (back?: boolean) => {
@@ -197,7 +205,7 @@ function Typing({ desk, t, k, room, blanks }: { desk: FillDesk; t: TextItem; k: 
   };
   return (
     <>
-      {t.cells && !even && <svg class="fill-ink" viewBox={`${t.x} ${t.y} ${t.w} ${t.h}`} style={{ left: `${t.x * k}px`, top: `${t.y * k}px` }} width={t.w * k} height={t.h * k} aria-hidden="true"><Ink i={t} /></svg>}
+      {t.cells && !even && <svg class="fill-ink" viewBox={`${t.x} ${t.y} ${t.w} ${t.h}`} style={{ left: `${t.x * k}px`, top: `${t.y * k}px` }} width={t.w * k} height={t.h * k} aria-hidden="true">{next && <rect class="fill-next" x={t.x + next.x - (t.cells[0]?.x ?? 0)} y={t.y - 1} width={next.w} height={t.h + 2} />}<Ink i={t} /></svg>}
       <textarea ref={el} class={`fill-typing${t.cells ? " comb" : ""}`} data-fill={t.id} data-gaps={t.cells && !even ? "" : undefined} rows={1} spellcheck={false} aria-label={t.label ? `Write: ${t.label}` : "Write here"} value={t.text}
         style={{ left: `${t.x * k}px`, top: `${now.y * k}px`, width: `${w * k}px`, height: `${Math.max(size.h, now.w && !single ? t.h : 0, now.size * LEAD) * k}px`, fontSize: `${now.size * k}px`, whiteSpace: now.w && !t.cells ? "pre-wrap" : "pre", ...(even ? { letterSpacing: `calc(${cell}px - 1ch)`, paddingLeft: `calc(${cell / 2}px - .5ch)` } : {}) }}
         onInput={(e) => desk.type(e.currentTarget.value)}
@@ -260,12 +268,14 @@ function ItemBox({ desk, i, k, blanks, point, sheet }: { desk: FillDesk; i: Item
 /** Smaller, bigger, take it off: beside whatever is picked up or being typed. */
 function Tools({ desk, i, k }: { desk: FillDesk; i: Item; k: number }) {
   const typing = desk.typing?.id === i.id, hold = (e: Event) => e.preventDefault(), size = i.kind === "text" ? extent(i, measure) : i;
+  // While a line is written on, they stand over its far end, clear of the answer above.
+  const end = typing && i.kind === "text" && (i.cells || desk.pages.get(i.page)?.blanks.find((b) => b.kind === "line" && Math.abs(b.y + b.h - 2.4 - i.y - BASE * i.size) < 1 && i.x >= b.x - 1 && i.x < b.x + b.w)), far = !end ? 0 : Array.isArray(end) ? i.x + i.w : end.x + end.w;
   const step = (dir: 1 | -1) => () => { if (typing && desk.typing) { const t = desk.typing, s = Math.min(48, Math.max(5, t.size + dir)); desk.typing = { ...t, size: s, y: t.y + BASE * (t.size - s) }; desk.tell(); } else desk.resize(i.id, dir); };
   const above = i.y * k > 44;
   const what = i.kind === "text" ? "text" : i.kind === "mark" ? "mark" : i.as;
   if (typing && !desk.typing?.text) return null;
   return (
-    <div class="fill-tools" role="group" aria-label={`Change this ${what}`} data-below={above ? undefined : ""} style={{ left: `${i.x * k}px`, top: `${above ? i.y * k : (i.y + size.h) * k}px` }} onPointerDown={(e) => { hold(e); e.stopPropagation(); }}>
+    <div class="fill-tools" role="group" aria-label={`Change this ${what}`} data-below={above ? undefined : ""} data-end={end && above ? "" : undefined} style={{ left: `${(end && above ? far : i.x) * k}px`, top: `${above ? i.y * k : (i.y + size.h) * k}px` }} onPointerDown={(e) => { hold(e); e.stopPropagation(); }}>
       <Small icon="minus" label={`Smaller ${what}`} onClick={step(-1)} /><Small icon="plus" label={`Bigger ${what}`} onClick={step(1)} />
       <Small icon="trash" label={`Remove this ${what}`} onClick={() => { if (typing) { desk.type(""); desk.commit(); } else desk.remove(i.id); }} />
     </div>

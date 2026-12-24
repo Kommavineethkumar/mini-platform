@@ -42,8 +42,10 @@ textarea.fill-field { overflow: auto; }
 .fill-corner { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; box-sizing: border-box; border: 2px solid var(--page-bg); border-radius: var(--r-round); background: var(--link-read); pointer-events: auto; cursor: nwse-resize; touch-action: none; /* style-ok: centred on the corner it drags */ }
 .fill-typing { position: absolute; box-sizing: border-box; margin: 0; padding: 0; border: 0; border-radius: var(--r-2xs); background: transparent; color: var(--ink-read); caret-color: var(--link-read); font-family: inherit; line-height: 1.15; resize: none; overflow: hidden; pointer-events: auto; outline: 1px solid var(--fill-line); outline-offset: 2px; }
 .fill-typing.comb { font-family: var(--mono); }
-.fill-typing[data-gaps] { color: transparent; }
+.fill-typing[data-gaps] { color: transparent; caret-color: transparent; }
+.fill-next { fill: color-mix(in srgb, var(--link-read) 22%, transparent); }
 .fill-tools { position: absolute; display: flex; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-md); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); pointer-events: auto; transform: translateY(calc(-100% - 8px)); }
+.fill-tools[data-end] { transform: translate(-100%, calc(-100% - 8px)); }
 .fill-tools[data-below] { transform: translateY(8px); }
 .fill-small { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); cursor: pointer; }
 .fill-small:hover { background: var(--hover); }
@@ -93,7 +95,7 @@ textarea.fill-field { overflow: auto; }
 .fill-details b { font-weight: var(--fw-medium); overflow-wrap: anywhere; white-space: pre-line; }
 .fill-none { font-size: var(--fs-sm); }
 .sign-paper { position: relative; display: grid; place-items: center; height: 180px; border-radius: var(--r-md); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); overflow: hidden; }
-.sign-look { max-width: 82%; max-height: 74%; width: auto; height: 74%; fill: var(--ink); }
+.sign-look { width: 82%; height: 74%; object-fit: contain; fill: var(--ink); }
 .dark img.sign-look { filter: invert(1); }
 .sign-pad { position: absolute; inset: 0; width: 100%; height: 100%; fill: var(--ink); cursor: crosshair; touch-action: none; }
 .sign-rule { stroke: var(--hair2); stroke-width: 1; vector-effect: non-scaling-stroke; }

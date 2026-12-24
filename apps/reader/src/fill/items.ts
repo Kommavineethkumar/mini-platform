@@ -67,7 +67,7 @@ export function markFor(b: Blank | null, x: number, y: number, page: number, mar
 /** A signature for a blank: standing on the line, as tall as there is room for; or where the press was. */
 export function signFor(b: Blank | { x: number; y: number; w: number; h: number; kind?: string } | null, at: { x: number; y: number }, page: number, look: Look, as: "signature" | "initials", sheet: Page): SignItem {
   const ratio = look.w / look.h || 3, most = as === "initials" ? 60 : 190;
-  let h = as === "initials" ? 26 : 40, w = h * ratio;
+  let h = as === "initials" ? 26 : look.how === "typed" ? 26 : 40, w = h * ratio;
   if (b) {
     const room = b.kind === "line" || b.kind === undefined ? Math.max(b.h * 1.25, as === "initials" ? 20 : 30) : b.h * 0.94;
     h = Math.min(h * 1.15, room);
@@ -77,7 +77,7 @@ export function signFor(b: Blank | { x: number; y: number; w: number; h: number;
   if (w > wide) { w = wide; h = w / ratio; }
   const x = b ? Math.min(b.x + Math.min(8, (b.w - w) / 2), sheet.width - w) : at.x - w / 2;
   // Ink crosses the line it stands on a little.
-  const y = b ? (b.kind === "line" ? b.y + b.h - h * 0.86 : b.y + (b.h - h) / 2) : at.y - h / 2;
+  const y = b ? (b.kind === "line" ? b.y + b.h - h * (look.how === "typed" ? 0.94 : 0.86) : b.y + (b.h - h) / 2) : at.y - h / 2;
   return { id: newId(), page, kind: "sign", as, look, ...kept({ x, y, w, h }, sheet) };
 }
 
@@ -114,8 +114,8 @@ export function stretched(i: Item, dx: number, dy: number, sheet: Page): Item {
 /** Text that has to fit where it stands: smaller when it runs past the end of its line. */
 export const fitted = (t: TextItem, room: number, measure?: Measure): TextItem => {
   if (t.cells || t.w || !t.text) return t;
-  const size = sizeThatFits(t.text, { w: room, h: t.size * LEAD }, t.size, measure);
-  return size === t.size || size < 7 ? t : { ...t, size, y: t.y + BASE * (t.size - size), h: size * LEAD };
+  const size = Math.min(t.size, Math.max(7, sizeThatFits(t.text, { w: room, h: t.size * LEAD }, t.size, measure))); // smaller than 7 nobody reads
+  return size === t.size ? t : { ...t, size, y: t.y + BASE * (t.size - size), h: size * LEAD };
 };
 
 // ---------------------------------------------------------------- undo

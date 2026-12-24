@@ -36,6 +36,9 @@ export interface FillApi {
   layer: ComponentChildren;
 }
 
+/** In a narrow pane a whole page is too small to write on, so it is shown at a size its words can be read at, and only while it is filled in. */
+export const readable = <P extends { fit: string; zoom: number }>(on: boolean, width: number, prefs: P): P => (on && width > 0 && width < 560 && prefs.fit !== "actual" ? { ...prefs, fit: "actual", zoom: 0.8 * prefs.zoom } : prefs);
+
 /** How long a PDF is left alone before it is looked at, so turning through files reads nothing. */
 const LOOK_MS = 900;
 
@@ -75,7 +78,7 @@ export function useFill(d: FillDeps, s: DocState): FillApi {
     setFound(null); setOpening(true);
     try {
       const m = await import("./open");
-      const next = await m.openDesk(session, { say: (t) => deps.current.say(t), show: (page, y) => { deps.current.pages.current?.scrollToPage(page, { y }); session.observe(page); } });
+      const next = await m.openDesk(session, { say: (t) => deps.current.say(t), show: (page, y, x) => { deps.current.pages.current?.scrollToPage(page, { x, y }); session.observe(page); } });
       if (session.state.generation !== generation) return;
       if (typeof next === "string") { deps.current.problem(next); return; }
       setHeld({ generation, desk: next.desk });

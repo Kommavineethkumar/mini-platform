@@ -27,7 +27,7 @@ export interface DeskDeps {
   measure: Measure;
   say(text: string): void;
   /** Bring a place on a page into view, and put the keyboard on what was asked for once it is there. */
-  show(page: number, y: number): void;
+  show(page: number, y: number, x: number): void;
 }
 export interface DeskStart { fields: Field[]; filled?: Filled; signatures: Signatures; details: Detail[]; permits: Permits; signed: boolean }
 
@@ -279,8 +279,10 @@ export class FillDesk {
   goTo(g: Gap): void {
     this.commit();
     this.chosen = null;
-    this.focus = { id: "field" in g ? g.field.id : blankId(g.page, g.blank) };
-    this.deps.show(g.page, g.y);
+    // A line to write on opens with the caret in it, as a form's own box does; a place to sign waits for its press.
+    if ("blank" in g && g.blank.kind !== "square" && !wantsSign(g.blank.label)) this.typing = textFor(g.blank, g.page);
+    else this.focus = { id: "field" in g ? g.field.id : blankId(g.page, g.blank) };
+    this.deps.show(g.page, g.y, g.x);
     this.tell();
   }
 

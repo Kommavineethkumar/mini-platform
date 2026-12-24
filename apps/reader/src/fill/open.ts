@@ -40,7 +40,7 @@ export async function lookFor(session: ReaderSession, stop: () => boolean): Prom
 export const hush = (session: ReaderSession): Promise<void> => FillStore.here().hush(keyOf(session));
 
 /** A desk with everything this PDF asks for on it; or, in words, why it cannot be filled in. */
-export async function openDesk(session: ReaderSession, to: { say(t: string): void; show(page: number, y: number): void }): Promise<{ desk: FillDesk; note: string } | string> {
+export async function openDesk(session: ReaderSession, to: { say(t: string): void; show(page: number, y: number, x: number): void }): Promise<{ desk: FillDesk; note: string } | string> {
   const { doc } = session;
   if (!doc) return "Open a PDF first.";
   const store = FillStore.here(), key = keyOf(session), whole = session.wholeBytes();
@@ -51,7 +51,7 @@ export async function openDesk(session: ReaderSession, to: { say(t: string): voi
   if (standing?.problem) return "This PDF is damaged in a way that would stop a filled copy from being saved.";
   if (!permits.place && !fields.some((f) => !f.locked)) return "Whoever made this PDF allows only its own boxes to be filled in, and it has none.";
   const draft: Draft | null = await store.draft(key, signatures);
-  const desk = new FillDesk({ doc, store, key, measure, read: (n) => pageRead(doc, n), say: to.say, show: (page, y) => { const h = desk.pages.get(page)?.height ?? 842; to.show(page, Math.max(0, (y - 90) / h)); } },
+  const desk = new FillDesk({ doc, store, key, measure, read: (n) => pageRead(doc, n), say: to.say, show: (page, y, x) => { const p = desk.pages.get(page); to.show(page, Math.max(0, (y - 90) / (p?.height ?? 842)), Math.max(0, (x - 70) / (p?.width ?? 595))); } },
     { fields, filled: draft?.filled, signatures, details, permits, signed: !!standing?.signed });
   const note = draft?.unsigned ? "Your signature was not kept, so put it on the page again." : !permits.place ? "This PDF only allows its own boxes to be filled in." : "";
   return { desk, note };
