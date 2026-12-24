@@ -3,7 +3,7 @@
 // goes when the control it came from is gone.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, type ComponentChildren } from "preact";
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { Chip, Dialog, IconButton, Listbox, MenuItem, Popover, Segmented, Sheet, Tabs, ToastStack, focusToast, rovingNext, useKeepFocus, type StackToast } from "./index";
 
@@ -44,6 +44,24 @@ describe("where a sheet starts", () => {
   it("still starts in the body when a sheet to read has nothing in its footer", () => {
     sheet("footer", <span>Installed</span>);
     expect(at()?.id).toBe("far");
+  });
+});
+
+describe("Escape in a dialog", () => {
+  it("closes with what was typed last, and asks the last drawn whether it may", () => {
+    const closed = vi.fn();
+    const Draft = ({ held }: { held: boolean }) => {
+      const [text, setText] = useState("");
+      return <Dialog title="T" canEscape={() => !held} onClose={() => closed(text)}><input id="t" value={text} onInput={(e) => setText(e.currentTarget.value)} /></Dialog>;
+    };
+    draw(<Draft held={false} />);
+    act(() => { el<HTMLInputElement>("#t").value = "Friday"; el("#t").dispatchEvent(new Event("input", { bubbles: true })); });
+    draw(<Draft held />);
+    press("Escape");
+    expect(closed).not.toHaveBeenCalled();
+    draw(<Draft held={false} />);
+    press("Escape");
+    expect(closed.mock.calls).toEqual([["Friday"]]);
   });
 });
 
@@ -279,6 +297,23 @@ describe("focus after the opener has gone", () => {
     await settle();
     draw(<Notes items={[]} />); await settle();
     expect(at()).toBe(document.body);
+  });
+
+  it("a part inside that looks after the keyboard itself says where it goes, whichever of the two began first", async () => {
+    function Panel({ older }: { older: boolean }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useKeepFocus(ref);
+      useEffect(() => {
+        const seen = new MutationObserver(() => { if (at() === document.body) el("#earlier").focus(); });
+        seen.observe(el("#in"), { childList: true });
+        return () => seen.disconnect();
+      }, []);
+      return <div ref={ref}><div id="in">{older ? <button type="button" key="back" id="back">Back</button> : <><button type="button" key="update">Update</button><button type="button" key="earlier" id="earlier">Earlier versions</button></>}</div></div>;
+    }
+    draw(<Panel older />);
+    act(() => el("#back").focus());
+    draw(<Panel older={false} />); await settle();
+    expect(at()?.id).toBe("earlier");
   });
 
   it("a chip that only leaves once the server agreed hands the keyboard to the next chip", async () => {

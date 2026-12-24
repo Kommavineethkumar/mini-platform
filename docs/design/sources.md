@@ -7,6 +7,7 @@ at its passage has to be searched for by hand, so the apps share one shape for t
 |---|---|---|
 | `page` | `url`, `title?`, `quote?` | the Browser at the page; at the passage when `quote` is given (`{ url, quote }`) |
 | `document` | `path` (in the workspace), `page?`, `title?`, `quote?` | the Reader at the page, with the words lit (`{ path, page, quote }`) |
+| `file` | `path` (in the workspace), `title?` | Files, at the file: a picture, a table, plain text. An app older than this kind reads it as no source |
 | `note` | `id`, `title?` | the note |
 | `chat` | `id`, `title?` | the chat |
 
@@ -14,7 +15,7 @@ at its passage has to be searched for by hand, so the apps share one shape for t
   its user name, password, fragment, and the query fields that can carry a session or a campaign.
 * **Open it with `sourceView`**, on the person's own press, and name it with `sourceLabel` and `sourceOpenLabel`.
 * **A private tab has no source.** The Browser refuses before it reads the tab (cross-app-flow.md).
-* **A PDF's path is about this computer.** It never goes onto a board, a session or a page other people can see. A page's
+* **A file's or a PDF's path is about this computer.** It never goes onto a board, a session or a page other people can see. A page's
   address may.
 * **A quote is a hint, not a promise.** The page may have changed. The app that opens it looks for the words, and when they
   are not there it says so and shows the page anyway.

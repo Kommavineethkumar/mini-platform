@@ -1,12 +1,12 @@
 // Pair a phone through a connected or custom portal, or a direct link, then show
 // the QR code, link and code, rotate or stop sharing, and revoke paired phones.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, ConnectionPill, Icon, Pill, Spinner, ago, encodeQr, qrPath, useFocusScope } from "@mini/kit";
+import { Button, Checkbox, ConnectionPill, Icon, Pill, Spinner, encodeQr, qrPath, useFocusScope } from "@mini/kit";
 import type { PairingStatus, StartPairingRequest } from "../protocol";
 import { fmtCountdown, friendlyError } from "../model";
 import { phoneEnds, untilWords } from "../phones";
 import type { PhoneItem } from "../tophone";
-import { useNow } from "./bits";
+import { agoWithin, useNow } from "./bits";
 import type { RemoteCtl } from "./state";
 
 export function QrCodeSvg({ text, size = 200 }: { text: string; size?: number }) {
@@ -148,14 +148,14 @@ export function PairingModal({ ctl, onClose, waiting }: { ctl: RemoteCtl; onClos
         <header class="modal-head">
           <Icon name="qr" size={16} />
           <div><strong>Pair a phone</strong><span class="muted">See and control Mini from your phone, and send things to it.</span></div>
-          <button type="button" class="tb-btn icon" aria-label="Close" onClick={close}><Icon name="x" size={14} /></button>
+          <button type="button" class="tb-btn icon" aria-label="Close" title="Close" onClick={close}><Icon name="x" size={14} /></button>
         </header>
         <div class="modal-body">
           {!api && <p class="muted">This Mini does not support phone pairing yet.</p>}
           {error && <p class="field-err" role="alert">{error}</p>}
           {joined ? (
             <div class="pair-joined" role="status">
-              <span class="pair-joined-ic"><Icon name="check" size={15} /></span>
+              <span class="pair-joined-ic"><Icon name="check" size={16} /></span>
               <span class="pair-joined-text">{joined.name} is paired.{kept && shows(p?.scope) ? ` ${kept.what} ${kept.many ? "are" : "is"} ${kept.seen ? "on it now" : `on ${kept.many ? "their" : "its"} way to it`}.` : " You can close this and use Mini from your phone."}</span>
               <Button size="sm" kind="primary" onClick={close}>Done</Button>
             </div>
@@ -240,8 +240,8 @@ export function PairingModal({ ctl, onClose, waiting }: { ctl: RemoteCtl; onClos
                 <ul>
                   {p.devices.map((d) => (
                     <li key={d.id} class="dev-row">
-                      <Icon name="phone" size={14} />
-                      <span class="dev-text"><strong>{d.name}</strong><span class="muted">{d.via === "relay" ? "Another network" : "Same network"} · seen {ago(d.lastSeenAt)}{endOf(d)}</span></span>
+                      <Icon name="mobile" size={14} />
+                      <span class="dev-text"><strong>{d.name}</strong><span class="muted">{d.via === "relay" ? "Another network" : "Same network"} · seen {agoWithin(d.lastSeenAt)}{endOf(d)}</span></span>
                       <Button size="sm" kind="danger" label={`Revoke ${d.name}`} onClick={() => void act(`revoke:${d.id}`, () => api.revoke(d.id))} disabled={!!busy}>Revoke</Button>
                     </li>
                   ))}

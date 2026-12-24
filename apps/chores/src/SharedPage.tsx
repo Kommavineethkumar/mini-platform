@@ -1,18 +1,21 @@
 // One shared chore: whose turn it is and who takes turns, and who did it when, with a quiet way to say thank you.
-import { Avatar, Button, IconButton, ListRow, MenuItem, Popover, useKeepFocus, useListMotion } from "@mini/kit";
+import { Avatar, Button, Checkbox, IconButton, ListRow, MenuItem, Popover, useKeepFocus, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
+import { moveRows } from "./ChoreList";
 import { menuAt, type MenuAt } from "./ChoreMenu";
 import { capital, dateText, fullDate } from "./days";
 import { useSettled } from "./motion";
+import { useRowStops } from "./rowStops";
 import { doneWhen, helping, mayThank, namesText, turnText, type SharedChore, type SharedDone } from "./shared";
 import type { Back, Shared } from "./useShared";
 
 const SHOWN = 12;
 
-export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onMenu, onEntry, onTell }: {
+export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onMenu, onEntry, onTell, onTick }: {
   c: SharedChore; shared: Shared; today: string; onDone: () => void; onDoneOn: () => void; onAskHand: () => void; onMenu: (at: MenuAt) => void; onEntry: (e: SharedDone) => void;
   /** Makes a change and says it with a way back. */
   onTell: (text: string, work: () => Promise<Back>) => void;
+  onTick: (part: string, yes: boolean) => void;
 }) {
   const [all, setAll] = useState(false);
   const [passing, setPassing] = useState<{ x: number; y: number } | null>(null);
@@ -21,7 +24,7 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onMe
   const { row, line, turn, passedBy, asks, helps } = c, { me, mayWrite } = shared, name = row.name;
   const inLine = line.some((p) => p.id === me.id), mine = turn?.id === me.id, others = line.filter((p) => p.id !== me.id && !c.back.has(p.id));
   const doneByMe = c.history.some((h) => h.mine && h.day === today);
-  const lastBy = (id: string) => c.history.find((h) => h.by?.id === id)?.day;
+  const lastBy = (id: string) => c.history.find((h) => h.by?.id === id || h.with?.some((p) => p.id === id))?.day;
   const facts = [
     ["How often", capital(row.rhythm) + (row.season ? `, only ${row.season}` : "")],
     ["Really done", row.usually ? `Usually ${row.usually}` : ""],
@@ -33,6 +36,7 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onMe
   const shown = all ? c.history : c.history.slice(0, SHOWN), keyOf = (h: SharedDone) => `${h.day}:${h.by?.id ?? ""}`;
   useSettled(state, `${row.when} ${whose}`);
   useListMotion(takers, line.map((p) => p.id));
+  useRowStops(times);
   useListMotion(times, shown.map(keyOf));
   return (
     <div ref={page} class="ch-page">
@@ -50,6 +54,14 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onMe
           : asks ? <Button size="sm" label={`I’ll do it, for ${asks.by.name}`} onClick={() => onTell(helping(c), () => shared.help(c, true))}>I’ll do it</Button>
           : iHelp && <Button size="sm" onClick={() => onTell(`You do not do it after all: ${name}`, () => shared.help(c, false))}>I can’t after all</Button>)}
       </div>}
+      {c.parts.length > 0 && <section>
+        <h3 class="ch-group">Parts</h3>
+        {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+        <ul class="ch-parts" role="list">{c.parts.map((p) => { const mineToo = p.by.some((x) => x.id === me.id); return (
+          // Done today, all of it is: the boxes stay ticked until the next time begins. What someone else did is theirs to untick.
+          <li key={p.name}><Checkbox checked={row.doneToday || p.by.length > 0} disabled={!mayWrite || row.doneToday || (p.by.length > 0 && !mineToo)} label={p.name} sub={p.by.length && !row.doneToday ? capital(namesText(p.by, me.id)) : undefined} onChange={(yes) => onTick(p.name, yes)} /></li>
+        ); })}</ul>
+      </section>}
       <section>
         <h3 class="ch-group">Taking turns</h3>
         {line.length === 0 ? <p class="muted ch-none">Nobody takes turns on this yet. Whoever joins and did it longest ago is next.</p>
@@ -71,7 +83,7 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onMe
         <h3 class="ch-group">History</h3>
         {c.history.length === 0 ? <p class="muted ch-none">No dates yet.</p>
           // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
-          : <ul class="ch-history" role="list">{shown.map((h) => <Entry key={keyOf(h)} id={keyOf(h)} h={h} mayChange={mayWrite} me={me.id} onEntry={onEntry}
+          : <ul class="ch-history" role="list" onKeyDown={moveRows}>{shown.map((h) => <Entry key={keyOf(h)} id={keyOf(h)} h={h} mayChange={mayWrite} me={me.id} onEntry={onEntry}
               onThank={mayWrite && mayThank(h, c, me.id, today) ? () => onTell(`You thanked ${h.by?.name}`, () => shared.thank(c, h.day)) : undefined} />)}</ul>}
         {c.history.length > SHOWN && !all && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show all ${c.history.length}`}</Button>}
       </section>
@@ -83,8 +95,8 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onMe
 }
 
 function Entry({ id, h, me, mayChange, onEntry, onThank }: { id: string; h: SharedDone; me: string; mayChange: boolean; onEntry: (e: SharedDone) => void; onThank?: () => void }) {
-  const who = !h.by ? "Before it was shared" : h.mine ? "You" : h.by.name;
+  const who = !h.by ? "Before it was shared" : `${h.mine ? "You" : h.by.name}${h.with ? `, with ${namesText(h.with, me)}` : ""}`;
   const sub = [who, h.note, h.thanks.length > 0 && `Thanks from ${namesText(h.thanks, me)}`].filter(Boolean).join(" · ");
-  if (h.mine && mayChange) return <li data-flip-key={id}><ListRow wrap title={fullDate(h.day)} sub={sub} meta="Change" aria-label={`Change ${fullDate(h.day)}, ${sub.replaceAll(" · ", ", ")}`} onClick={() => onEntry(h)} /></li>;
-  return <li data-flip-key={id}><ListRow wrap title={fullDate(h.day)} sub={sub} actions={onThank && <Button size="sm" label={`Say thanks to ${h.by?.name}`} onClick={onThank}>Say thanks</Button>} /></li>;
+  if (h.mine && mayChange) return <li data-flip-key={id}><ListRow wrap data-col="open" title={fullDate(h.day)} sub={sub} meta="Change" aria-label={`Change ${fullDate(h.day)}, ${sub.replaceAll(" · ", ", ")}`} onClick={() => onEntry(h)} /></li>;
+  return <li data-flip-key={id}><ListRow wrap title={fullDate(h.day)} sub={sub} actions={onThank && <span data-col="act"><Button size="sm" label={`Say thanks to ${h.by?.name}`} onClick={onThank}>Say thanks</Button></span>} /></li>;
 }

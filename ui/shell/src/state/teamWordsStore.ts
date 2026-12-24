@@ -8,7 +8,7 @@ import type { CoreOp } from "@mini/types/coreRoom";
 import { HostError } from "../api/client";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { NotKept, whyNotKept } from "./firstStepsStore";
-import { eventIn } from "./itemDiscussions";
+import { bareId, eventIn } from "./itemDiscussions";
 import { CORE } from "./layout";
 import { PREVIEW } from "./packPreview";
 import { randomWord } from "./starterValues";
@@ -83,6 +83,23 @@ function tellOf(scope: CollabScope, place: string, all: readonly TeamWord[]): vo
   else if (asks.length) say(`${countWords(asks.length)} wait for somebody to explain them`, "See them", () => openWords(scope));
 }
 
+// ------------------------------------------------------------------ where they are used
+
+const MARK_KEY = "mini.words.mark.v1";
+/** Whether words are marked where somebody has used them. Kept on this computer: who knows them all may not want the marks. */
+export const marksWords = signal(((): boolean => { try { return ls?.getItem(MARK_KEY) !== "off"; } catch { return true; } })());
+export function setMarksWords(on: boolean): void {
+  marksWords.value = on;
+  try { if (on) ls?.removeItem(MARK_KEY); else ls?.setItem(MARK_KEY, "off"); } catch { /* kept for this window */ }
+}
+/** The words to mark in something that was written in `scope`: another workspace may mean something else by the same word. */
+export function wordsIn(scope: CollabScope | null | undefined): readonly TeamWord[] | null {
+  const here = wordsScope.value;
+  return marksWords.value && scope && here && scope.account === here.account && scope.orgId === here.orgId && bareId(scope.workspaceId) === bareId(here.workspaceId) ? teamWords.value : null;
+}
+/** A marked word was pressed: the list, at that word. */
+export const openWord = (w: { word: string }): void => openWords(undefined, { find: w.word });
+
 // ------------------------------------------------------------------ the list
 
 /** Whose words the dialog shows; null when it is closed. `find`: what is looked for. `explain`: the word to write a meaning for. */
@@ -154,4 +171,4 @@ export async function undoWords(scope: CollabScope, made: readonly Changed[]): P
 }
 
 /** For tests: forget everything this window holds. */
-export function resetWordsForTests(): void { for (const s of stops ?? []) s(); stops = null; read.value = null; wordsSheet.value = null; wordsFailed.value = false; held = []; askedAt = 0; turn++; clearTimeout(soon); soon = undefined; }
+export function resetWordsForTests(): void { for (const s of stops ?? []) s(); stops = null; read.value = null; wordsSheet.value = null; wordsFailed.value = false; marksWords.value = true; held = []; askedAt = 0; turn++; clearTimeout(soon); soon = undefined; }

@@ -105,7 +105,7 @@ function SuggestForm(p: SuggestActs & { onDone(): void }) {
       <ErrorNote error={error} />
       <div class="suggestfoot">
         <Button onClick={done}>Cancel</Button>
-        <Button kind="primary" icon="share" busy={busy} disabled={busy || asks || !!wrong || !tidySuggestion(draft).command} onClick={share}>Share with {p.team}</Button>
+        <Button kind="primary" icon="users" busy={busy} disabled={busy || asks || !!wrong || !tidySuggestion(draft).command} onClick={share}>Share with {p.team}</Button>
       </div>
     </div>
   );

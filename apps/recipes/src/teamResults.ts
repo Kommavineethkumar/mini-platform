@@ -5,6 +5,7 @@
 // Whose it is goes by the portal's word (`entry.by`). What comes back was written by others: it is plain text, checked, cut to
 // size and never pressed or run. Pure: nothing here is stored or sent.
 import type { CollabEntry } from "@mini/types";
+import { isQuestion } from "./question";
 import { type RunRecord, stepName } from "./core";
 import { type Readable, maskSecrets, readable } from "./readable";
 import { seen } from "./recipeFile";
@@ -49,7 +50,7 @@ function stepText(output: unknown): string {
 /** What there is to share of a run, or null when it did not finish or gave nothing to read. */
 export function madeBy(run: RunRecord): Made | null {
   if (run.status !== "ok" && run.status !== "partial") return null;
-  const steps = run.steps.flatMap((s) => { const text = s.status === "ok" ? cleanText(stepText(s.output)) : ""; return text ? [{ name: cleanLine(maskSecrets(stepName(s))), text }] : []; });
+  const steps = run.steps.flatMap((s) => { const text = s.status === "ok" && !isQuestion(s) /* the person’s own answer is nothing it made */ ? cleanText(stepText(s.output)) : ""; return text ? [{ name: cleanLine(maskSecrets(stepName(s))), text }] : []; });
   const text = cleanText(run.text) || steps.pop()?.text;
   return text ? { text, steps } : null;
 }
@@ -112,6 +113,9 @@ export function resultList(entries: readonly CollabEntry<unknown>[], me: string,
     return [{ ...rest, key: e.id, mine: e.by === me, at: e.pending ? now : e.at, ...(e.pending ? { waiting: true as const } : {}) }];
   }).sort((a, b) => b.at - a.at || a.key.localeCompare(b.key));
 }
+
+/** The results shared from one shared recipe, in the order of the list: newest first. */
+export const seriesOf = (results: readonly TeamResult[], from: string | undefined): TeamResult[] => (from ? results.filter((r) => r.from === from) : []);
 
 /** The person's own results that one more would take down: the oldest. */
 export const makingRoom = (results: readonly TeamResult[]): TeamResult[] => results.filter((r) => r.mine).slice(RESULTS_MOST - 1);

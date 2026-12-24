@@ -1,11 +1,12 @@
-// The one way the Agent app draws a bot: the kit's orb, from the bot's own look, in the state the bot is in now.
+// The one way the Agent app draws a bot: the kit's avatar, from the bot's own look, in the state the bot is in now.
 import { BOT_AVATAR_FLAT_MAX, BOT_AVATAR_SIZES, BotAvatar, botLook, type BotAvatarSize, type BotAvatarState } from "@mini/kit";
+import { botIconFor } from "@mini/types";
 import type { ComponentChildren } from "preact";
 import { botAvatarOf } from "./bot";
 import type { UiState } from "./uiState";
 
-/** What a bot's face is drawn from: its seed, hue, glyph and picture (the kit's avatar props, without the state). */
-export interface BotFaceLook { seed: string; hue?: number | undefined; glyph?: string | undefined; src?: string | undefined }
+/** What a bot's face is drawn from: its seed, hue, glyph, icon and picture (the kit's avatar props, without the state). */
+export interface BotFaceLook { seed: string; hue?: number | undefined; glyph?: string | undefined; icon?: string | undefined; src?: string | undefined; drawn?: boolean | undefined }
 
 /**
  * The shapes the kit leaves off a small face. From 28px the kit draws the seed's orb: three soft shapes over the bot's
@@ -28,14 +29,16 @@ export function smallOrbVars(look: BotFaceLook, size: BotAvatarSize): Record<str
 
 /**
  * A bot's face from its look, without a conversation record: the fleet's rows, the templates, the create flow, the
- * stream's companions and the night crew draw it this way, so every bot wears one orb on every surface. The same seed
- * (and hue) draws the same orb everywhere; a chosen glyph or picture stands in for it, as the kit draws them.
- * Round, where a sub-agent's helper is a square tile (agents/AgentFace.tsx).
+ * stream's companions and the night crew draw it this way, so every bot wears one face on every surface: one of Mini's bot icons, or
+ * the orb of its seed for someone on the Classic icons. A chosen glyph or picture stands in for it, as the kit draws them.
+ * A sub-agent's helper is a square tile (agents/AgentFace.tsx).
  */
 export function BotLookFace({ look, size = "sm", label, state }: { look: BotFaceLook; size?: BotAvatarSize; label?: string | undefined; state?: BotAvatarState | undefined }) {
   const small = smallOrbVars(look, size);
+  // A template or a night-shift colleague is only a seed here; its icon goes with it.
+  const icon = look.icon ?? botIconFor({ seed: look.seed });
   return (
-    <BotAvatar seed={look.seed} {...(look.hue !== undefined ? { hue: look.hue } : {})} {...(look.glyph ? { glyph: look.glyph } : {})} {...(look.src ? { src: look.src } : {})}
+    <BotAvatar seed={look.seed} {...(look.hue !== undefined ? { hue: look.hue } : {})} {...(look.glyph ? { glyph: look.glyph } : {})} {...(icon ? { icon } : {})} {...(look.src ? { src: look.src, drawn: look.drawn } : {})}
       {...(state ? { state } : {})} size={size} {...(label ? { label } : {})} class="ag-orb" {...(small ? { style: small } : {})} />
   );
 }

@@ -37,16 +37,23 @@ for them has a card for it above all of these, and no suggestion waits for that 
   before it starts until it ends, in any app, also while that app is closed: "Creative · Brainstorm · 12 min left" and "Join"
   while it is on, "In 5 min" before. It comes and goes by Mini's own half-minute clock. What is on stands before what is about to
   start, then the one that ends or starts first. A snoozed one is not shown, nor is the one open beside the page.
+* **What is over counts from its end.** In Pick up a row with a time sorts by when it ended ("1 h ago"), however long ago it was made,
+  and one that has not started is left out. The menu bar's list goes by the same rule (`leftOffAt`, `state/rowTime.ts`): one live
+  session at most, first while it is on ("On now · 12 min left").
 * **News is what was not seen here.** With your team keeps a mark for each workspace or project on this computer. A row is seen
   once it was in view for two seconds and the person still moved, typed or pressed after that; the mark is written when the page
   is left (something opens in its pane, the window is hidden or locked, another workspace), so nothing goes while it is being
   read, and a look away of under five minutes is the same look. "Show more" says how many there are, so those count as seen with
   the rest. A new message, or another notification about the same task, is news again. Pressing a row clears it at once. Without
   a mark, news goes back a week. The person's own messages, bots and team layout are never news to them.
+* **Their own come first.** Of the discussions with new messages, those of items the person wrote in, was handed or asked to hear about
+  stand before the others, and the last line names one of them ("What is yours" in
+  [collaboration-framework.md](collaboration-framework.md)).
 * **A teammate is live, not news.** Someone at a shared item is shown for as long as they are there, first, and in at most two of
   the four places while there is other news. The row goes there, so a teammate with nothing shared open has no row.
 * **What changed is one line, never a list.** It counts items, leaves out what the rows above it show ("4 other things"), and is not
-  one of the four places. It has the mark of the "What changed" sheet: looking at the page does not clear it, looking at the sheet
+  one of the four places. For somebody who is back from being away, it first says what came of the items they handed over: "While you
+  were away, Sam finished Launch plan". It has the mark of the "What changed" sheet: looking at the page does not clear it, looking at the sheet
   does. It comes in once the Portal has answered, at the end of the section. The person's own changes are never in it.
 * **The shelf is there from the start.** It is drawn from what this computer saw last, so the page does not move when the Portal
   answers. The first time in a workspace there is nothing to draw from, and it comes in once the Portal has answered. A viewer
