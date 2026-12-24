@@ -11,6 +11,7 @@ import { UNDO_GROUP_KEY } from "./barUndo";
 import { WORDS_GROUP_KEY, wordsReasons } from "./barWords";
 import { PASTED_GROUP_KEY } from "./pasteCall";
 import { PINNED_GROUP_KEY } from "./pins";
+import { QUICK_GROUP_KEY } from "./quickAdd";
 
 /** At most this many reasons are given, most telling first. */
 export const WHY_MAX = 3;
@@ -129,6 +130,9 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
       if (app) add(query ? `${app} offers it and you are in ${app}, so it gets a small lift.` : `${app} offers it, and ${app} is the pane you are in.`);
       if (query) add(...queryReasons(query, item));
       else if (used) add("You used it lately on this device, so it comes early among them.");
+      return out;
+    case QUICK_GROUP_KEY:
+      add("What you typed says what to make or when it is, so making it comes first.", "Nothing is made until you press it.");
       return out;
     default:
       break;
