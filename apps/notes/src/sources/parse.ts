@@ -7,10 +7,12 @@
 //   > — Source: Title · https://… · papers/a.pdf, page 3 · via Reader    (a PDF that came from the web: the file is the source)
 //   > — Source: Title · Home/Lease.docx · via Files    (any other file of the workspace, as Canvas and the Agent write it)
 //   > words / > / > [Title · site](https://…)                (seams.ts quoteBlock: the quote and its link in one block)
+//   > — Source: Title, by Author · page 12, location 170-172 · via Kindle    (books.ts: a book, which nothing here opens)
 //   ## Title / https://… / > (colour mark) words             (the Browser's highlights from several pages)
 // The words a source belongs to are the quotes right above its line. A line that names no place (`Source: Voice`, a chat, a PDF
 // picked from the computer) is not a source: it stays the plain text it is. Lines are numbered from 0, as the preview does.
 import { parseSource, type SourceRef } from "@mini/sdk/source";
+import { readBook, type BookCite } from "./books";
 
 /** One quote of a note: the lines it is on, both included, and its words as they were on the page. */
 export interface Quote { from: number; to: number; text: string }
@@ -91,10 +93,15 @@ const quoteOf = (from: number, lines: readonly string[]): Quote | null => {
   return text ? { from: from + a, to: from + b - 1, text } : null;
 };
 
-/** Every source a note names, in the order they stand. */
-export function citesOf(text: string): Cite[] {
+/** Every source a note names that can be opened, in the order they stand. */
+export const citesOf = (text: string): Cite[] => readAll(text).cites;
+/** The books a note quotes, each at its place: words that were read where nothing here can open them (books.ts). */
+export const booksOf = (text: string): BookCite[] => readAll(text).books;
+
+function readAll(text: string): { cites: Cite[]; books: BookCite[] } {
+  const books: BookCite[] = [];
   // Most notes name none: nothing more is looked at.
-  if (!/^\s{0,3}>/m.test(text)) return [];
+  if (!/^\s{0,3}>/m.test(text)) return { cites: [], books };
   const lines = text.split("\n").map((l) => (l.endsWith("\r") ? l.slice(0, -1) : l));
   const out: Cite[] = [];
   let fence: string | null = null;
@@ -134,6 +141,7 @@ export function citesOf(text: string): Cite[] {
       const near = above ? [above] : run;
       const all = read?.via === "Browser" && marked.length ? [...marked, ...near.filter((q) => !marked.includes(q))] : near;
       if (read) out.push({ line: from + k, form: "source", ...read, quotes: all });
+      else { const book = readBook(what); if (book) books.push({ line: from + k, ...book, quotes: near }); }
       run = []; marked = []; page = null; since = k + 1; named = true;
     });
     if (named) continue;
@@ -160,7 +168,7 @@ export function citesOf(text: string): Cite[] {
       if (colour) marked.push(whole);
     }
   }
-  return out.sort((a, b) => a.line - b.line);
+  return { cites: out.sort((a, b) => a.line - b.line), books };
 }
 
 /** A page's site: "github.com". */

@@ -7,7 +7,7 @@ import { amountFrom, type Content, dayFrom, needsBeforeSending, textOf, withCont
 import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { dayOf, daysBetween, shortDay, yearOf } from "./days";
 import { findScreen, waitingWidget } from "./glances";
-import { byUrgency, type Client, CLIENTS_MAX, type Details, DUE_DAYS_MAX, type Invoice, isOpen, leftOf, type Link, matcher, NAME_MAX, NO_DETAILS, type Row, rowOf, type State, stateOf, TEXT_MAX, waitingOf } from "./invoice";
+import { byUrgency, type Client, CLIENTS_MAX, type Details, DUE_DAYS_MAX, type Invoice, isOpen, leftOf, type Link, matcher, NAME_MAX, NO_DETAILS, paidOf, type Row, rowOf, type State, stateOf, TEXT_MAX, waitingOf } from "./invoice";
 import { plainMoney, toDecimal } from "./money";
 import { canCount, freeFrom, inYear, nextAfter, NUMBER_MAX, numberKey } from "./numbers";
 import { change, clients, type Draft, invoice, keepLogo, logo, read, refuse } from "./store";
@@ -125,6 +125,18 @@ async function unreplace(d: Draft, by: Invoice): Promise<void> {
   if (old?.over?.by?.id === by.id) { const { over: _over, ...rest } = old; d.put(rest); }
 }
 
+/** The one a corrected copy takes the place of as it goes out, unless that one counts no longer. What was paid on it moves along, so it has to be in the same currency. */
+async function replacedBy(d: Draft, inv: Invoice): Promise<Invoice | null> {
+  const old = inv.corrects && !inv.sent ? await d.get(inv.corrects.id) : null;
+  if (!old || old.over) return null;
+  if (old.payments.length && old.currency !== inv.currency) throw refuse(`${plainMoney(paidOf(old), old.currency)} is paid on ${old.number}, and ${inv.number} is in another currency. Remove what was paid from ${old.number}, then write it down on ${inv.number} in ${currencyOf(inv.currency).name}.`, "conflict");
+  return old;
+}
+function replace(d: Draft, old: Invoice, by: Invoice, on: string): string {
+  d.put({ ...old, over: { on, by: { id: by.id, number: by.number } } });
+  return `${old.number} no longer counts.${old.payments.length ? " Its payments moved here." : ""}`;
+}
+
 const clientOut = (c: Client): ClientOut => ({ id: c.id, name: c.name, address: c.address, taxNumber: c.taxNumber, currency: c.currency, taxes: ratesOut(c.taxes), pricesIncludeTax: c.inclusive });
 const ratesOut = (taxes: readonly Tax[]): { name: string; rate: number }[] => taxes.map((t) => ({ name: t.name, rate: t.rate / 1000 }));
 function setupOut(d: Pick<Draft, "book" | "clients">, invoices: number, now: string): SetupOut {
@@ -202,16 +214,16 @@ export default defineWorker<Actions>({
       if (missing) throw refuse(missing);
       if (date > now) throw refuse("Choose today or an earlier day.");
       if (was.sent) throw refuse(`${was.number} was marked as sent on ${shortDay(was.sent, now)} already.`, "conflict");
-      const old = was.corrects ? await d.get(was.corrects.id) : null, replaces = old && !old.over ? old : null;
+      const replaces = await replacedBy(d, was);
       const inv = d.put({ ...was, sent: date, from: d.book.details, payments: replaces ? replaces.payments : was.payments });
-      if (replaces) d.put({ ...replaces, over: { on: date, by: { id: inv.id, number: inv.number } } });
-      return { inv, message: `Marked ${inv.number} as sent.`, detail: replaces ? `${replaces.number} no longer counts.${replaces.payments.length ? " Its payments moved here." : ""}` : `Due ${shortDay(inv.due, now)}. Mini sent nothing itself.`, back: `Make ${inv.number} a draft again` };
+      return { inv, message: `Marked ${inv.number} as sent.`, detail: replaces ? replace(d, replaces, inv, date) : `Due ${shortDay(inv.due, now)}. Mini sent nothing itself.`, back: `Make ${inv.number} a draft again` };
     });
   },
 
   async "invoices.paid.v1"(input, ctx) {
-    return onOne(ctx, input, (d, was, now) => {
-      const row = rowOf(was), left = leftOf(row), missing = needsBeforeSending(was), date = input?.date === undefined ? now : dayFrom(input.date, "date");
+    return onOne(ctx, input, async (d, was, now) => {
+      const replaces = await replacedBy(d, was), before = replaces ? replaces.payments : was.payments;
+      const left = leftOf(rowOf({ ...was, payments: before })), missing = needsBeforeSending(was), date = input?.date === undefined ? now : dayFrom(input.date, "date");
       if (was.over) throw refuse(`${was.number} is ${was.over.by ? "replaced" : "cancelled"}, so nothing is paid on it.`, "conflict");
       if (missing) throw refuse(missing);
       if (date > now) throw refuse("Choose today or an earlier day.");
@@ -219,9 +231,9 @@ export default defineWorker<Actions>({
       const amount = input?.amount === undefined ? left : amountFrom(input.amount, "Amount", was.currency);
       if (amount === 0) throw refuse("Type an amount above 0.");
       if (amount > left) throw refuse(`Only ${plainMoney(left, was.currency)} is left to pay on ${was.number}.`);
-      const inv = d.put({ ...was, ...(was.sent ? {} : { sent: daysBetween(was.date, now) < 0 ? now : was.date, from: d.book.details }), payments: [...was.payments, { id: newId("p"), date, amount }] });
-      const all = amount === left, money = plainMoney(amount, was.currency);
-      return { inv, message: all ? `Marked ${inv.number} as paid.` : `Wrote down ${money} paid on ${inv.number}.`, detail: all ? `${money}, ${shortDay(date, now)}.` : `${plainMoney(left - amount, was.currency)} is still to pay.`, back: `Take back the payment on ${inv.number}` };
+      const inv = d.put({ ...was, ...(was.sent ? {} : { sent: daysBetween(was.date, now) < 0 ? now : was.date, from: d.book.details }), payments: [...before, { id: newId("p"), date, amount }] });
+      const all = amount === left, money = plainMoney(amount, was.currency), also = replaces ? ` ${replace(d, replaces, inv, inv.sent ?? now)}` : "";
+      return { inv, message: all ? `Marked ${inv.number} as paid.` : `Wrote down ${money} paid on ${inv.number}.`, detail: (all ? `${money}, ${shortDay(date, now)}.` : `${plainMoney(left - amount, was.currency)} is still to pay.`) + also, back: `Take back the payment on ${inv.number}` };
     });
   },
 
