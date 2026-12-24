@@ -1,9 +1,13 @@
 // Settings instant search (G4): each section's name plus the settings it holds, ranked by the palette's scorer.
 // Pure, so the filter and its keyboard model are tested without the page.
 import { scoreItem, type PaletteItem } from "../../state/rank";
-import { LAB_GROUP_WORDS } from "../../state/labPlaces";
+import { LAB_PLAIN_NAMES } from "../../state/labPlainNames";
+import { LAB_GROUP_WORDS as GROUP_WORDS } from "../../state/labPlaces";
 import { LAYOUTS } from "../../state/sidebarModel";
 import { navTabOf, sectionNames } from "./nav";
+
+/** The words that find a group of labs, and a lab by the plain name on its row. The older names are listed with the others below. */
+const LAB_GROUP_WORDS: Readonly<Record<string, string>> = { ...GROUP_WORDS, ...LAB_PLAIN_NAMES };
 
 export interface SettingsHit { value: string; label: string; icon: string; match?: string; /** The row to scroll to and light up once the section is open. */ row?: string; score: number }
 export interface SearchableSection { value: string; label: string; icon: string; keywords?: string[] }

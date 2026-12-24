@@ -23,7 +23,7 @@ async function session({ pair, viewport }) {
   await api(host)("PUT", "/api/v1/settings", { "browser.engine": "dev.mini.engine.chromium" });
   await page.reload();
   await page.getByRole("button", { name: "Settings", exact: true }).waitFor();
-  if (pair) await setLab(page, "Pair", true);
+  if (pair) await setLab(page, "Drag two apps together", true);
   await page.locator('[data-app-id="dev.mini.browser"]').first().click();
   await page.waitForTimeout(2500);
   const frames = () => page.frames().filter((f) => f.url().includes("/_grant/"));
