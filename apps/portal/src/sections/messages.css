@@ -31,6 +31,7 @@
 .msg-row[data-unread] .msg-row-title { font-weight: var(--fw-semibold); }
 .msg-row-time { flex: none; font-size: var(--fs-meta); color: var(--muted); }
 .msg-row-app { color: var(--muted); }
+.msg-row-draft { color: var(--ink); font-weight: var(--fw-medium); }
 .msg-row-line { font-size: var(--fs-sm); color: var(--muted); min-width: 0; }
 .msg-row[data-unread] .msg-row-line { color: var(--ink2); }
 /* Discussions of items, under the conversations people started. The line stays in sight at the foot of a long list, so what is unread there is never out of view. */

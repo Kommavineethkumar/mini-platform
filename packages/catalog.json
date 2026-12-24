@@ -15016,14 +15016,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.45.0",
+    "version": "1.46.0",
     "sha256": "469817f26fe13b3cd0373e63d882c9fc1a6f32a89fb0942f90a70b2825be669e",
     "size": 1258512,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.45.0",
+      "version": "1.46.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30314,14 +30314,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.30.0",
-    "sha256": "ea229bcbf4991629c8351f73b0d89209d8ef0f6f305345186e9d23fb9d754143",
-    "size": 832773,
+    "version": "0.31.0",
+    "sha256": "be1fc2f018aac4fc5b2e3ef84b1ce3713785277546cddd3aca1a4a8632b8c393",
+    "size": 838933,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.30.0",
+      "version": "0.31.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30559,14 +30559,18 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Ask Board which of its tasks the session you have open is on, to show them beside its title and in its recap, and where the tasks made from its cards stand. Ask Schedule which events you made from the session or its cards, to show when they are. Make a task on Board from a card when you press Create task, and read who is there to give it to.",
+          "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Ask Board which of its tasks the session you have open is on, to show them beside its title and in its recap, and where the tasks made from its cards stand. Ask Schedule which events you made from the session or its cards, to show when they are. Make a task on Board from a card when you press Create task, and read who is there to give it to. While Bring in is open in a session, list Board's tasks, your notes in Notes, and the open pages and bookmarks in Browser, to put the ones you pick on cards.",
           "actions": [
             "schedule.live.upcoming.v1",
             "schedule.origin.events.v1",
             "teamboard.work.tasks.v1",
             "teamboard.tasks.list.v1",
             "teamboard.project.people.v1",
-            "teamboard.task.create.v1"
+            "teamboard.task.create.v1",
+            "notes.list.v1",
+            "notes.search.v1",
+            "browser.tabs.list.v1",
+            "browser.bookmarks.list.v1"
           ]
         },
         {
@@ -50408,14 +50412,14 @@
   },
   {
     "packageId": "dev.mini.people",
-    "version": "0.8.0",
-    "sha256": "fbb27dc3d43dea40a21699ba40046c98169f5fa0a0fd50819c46de5e25a8dc7e",
-    "size": 314300,
+    "version": "0.9.0",
+    "sha256": "b62aa27e5a0764028342555dcce3853b1ab483256498dd6a6fbc45ae1d969be5",
+    "size": 318640,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.people",
       "name": "People",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -51627,6 +51631,7 @@
           "reason": "Show your meetings, notes, tasks and last talk with a person on their page, and when you press for it: add them to Keep in touch, note a talk there or take that back, or bring people in from it",
           "actions": [
             "schedule.events.list.v1",
+            "schedule.with.person.v1",
             "notes.search.v1",
             "notes.get.v1",
             "teamboard.tasks.list.v1",
@@ -62712,14 +62717,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.56.0",
-    "sha256": "f0e454c81da9f32be103a85a7c6745447026d1294e0db496bd8c9c8ed9bb7bdf",
-    "size": 480436,
+    "version": "0.57.0",
+    "sha256": "a77669c8121861f8a068d01f2d3c56f5f6e262c9a840d35d922449732051f693",
+    "size": 487996,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.56.0",
+      "version": "0.57.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -62741,6 +62746,16 @@
             "pane"
           ],
           "default": "full-page"
+        },
+        {
+          "id": "meeting",
+          "title": "Meeting",
+          "slots": [
+            "sidebar-panel",
+            "pane"
+          ],
+          "default": "sidebar-panel",
+          "unlisted": true
         }
       ],
       "capabilities": [
@@ -63337,7 +63352,7 @@
               },
               "about": {
                 "type": "object",
-                "description": "Optional, and only for an app setting time aside for one of its own tasks: its app id, the task's id there and the task's title. Refused from anyone else.",
+                "description": "Optional, and only for an app setting time aside for one of its own tasks: its app id, the task's id there, the task's title and, for Board, the id of the project it is in (empty for the workspace's own board). Refused from anyone else.",
                 "properties": {
                   "app": {
                     "type": "string"
@@ -63346,6 +63361,9 @@
                     "type": "string"
                   },
                   "title": {
+                    "type": "string"
+                  },
+                  "project": {
                     "type": "string"
                   }
                 },
@@ -63694,7 +63712,7 @@
         {
           "id": "schedule.about.list.v1",
           "title": "When an app's tasks are planned",
-          "description": "The coming Only me events set aside for an app's own tasks: the task's id, the event's id, and its start and end. Answered only to that app and to the person.",
+          "description": "The coming Only me events set aside for an app's own tasks: the task's id, the event's id, and its start and end. Board may also name to-dos in Notes it holds. Answered only to that app and to the person.",
           "input": {
             "type": "object",
             "properties": {
@@ -63708,6 +63726,29 @@
                   "type": "string"
                 },
                 "description": "The tasks' ids in that app, at most 100."
+              },
+              "todos": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "noteId": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "noteId",
+                    "text"
+                  ]
+                },
+                "description": "Only for Board: to-dos in Notes it holds, each with the id to answer it by, its note and its words, at most 100."
               }
             },
             "required": [
@@ -63791,6 +63832,35 @@
             },
             "required": [
               "tasks"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "schedule.page.links.v1",
+          "title": "Pages your events link to",
+          "description": "For the Browser's count of what links to the page in front: the events, coming or of the last 30 days, that name a web page, and which pages. Only me events are left out unless Chat may read them. Answers only the Browser acting for you; everyone else hears nothing.",
+          "input": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "more": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "items"
             ]
           },
           "sideEffect": "none",
@@ -64019,6 +64089,62 @@
             },
             "required": [
               "screen"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "schedule.with.person.v1",
+          "title": "Private events with someone",
+          "description": "The events only the person can see that name someone in their title, host or people, for that someone's page in People to show while it is open. Refused to every other app, to assistants and to guests, which read schedule.events.list.v1 instead. No notes or links, and nothing of an event that does not name them.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "who": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Full names and email addresses of one person, at most 6."
+              },
+              "from": {
+                "type": "string",
+                "description": "First day, YYYY-MM-DD, local."
+              },
+              "to": {
+                "type": "string",
+                "description": "Last day, YYYY-MM-DD, local, included. At most 200 days."
+              }
+            },
+            "required": [
+              "who",
+              "from",
+              "to"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "events": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "off": {
+                "type": "boolean",
+                "description": "true when the person keeps these titles in Schedule"
+              },
+              "incomplete": {
+                "type": "boolean"
+              },
+              "problem": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "events"
             ]
           },
           "sideEffect": "none",
@@ -64457,14 +64583,14 @@
           "key": "labsDateTime",
           "type": "boolean",
           "title": "Labs: Time for your dates",
-          "description": "Works with “Dates from your apps”. Press a trip, a bill or a chore in Schedule and pick one of a few open hours before it, or another time: it becomes an Only me event that says what it is for, with Undo. When the date moves in its app, Schedule says so and offers to move your time by as many days; it never moves it by itself, and it changes nothing in the other app. Trips, Bills and Chores then offer “Set aside time” too, and say when it is. Only you see these events. Off by default; also in Settings › Labs.",
+          "description": "Works with “Dates from your apps”. Press a trip, a bill or a chore in Schedule and pick one of a few open hours before it, or another time: it becomes an Only me event that says what it is for, with Undo. When the date moves in its app, Schedule says so and offers to move your time by as many days; it never moves it by itself, and it changes nothing in the other app. Pressing a trip also lists your events on its days and, in a schedule others see, offers to fill in an event called Away for those days: it says nothing of the trip, and nobody sees it until you create it. Trips, Bills and Chores then offer “Set aside time” too, and say when it is. Only you see the hours you set aside. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsAppDates",
           "type": "boolean",
           "title": "Labs: Dates from your apps",
-          "description": "Your other apps can show their dates beside your events: trips, the days bills are paid, chores, birthdays, planned dinners. Pick the apps under “Dates from your apps…” in the More menu; an app you did not pick is never asked. A press opens a date in its own app. The launcher names them too when you ask it about a day or a week, like “friday” or “next week”. Only you see them: nothing is added to this schedule, kept or sent to anyone, and assistants cannot read them through Schedule. Off by default; also in Settings › Labs.",
+          "description": "Your other apps can show their dates beside your events: trips, the days bills are paid, chores, birthdays, planned dinners. Pick the apps under “Dates from your apps…” in the More menu; an app you did not pick is never asked. A press opens a date in its own app. The launcher names them too when you ask it about a day or a week, like “friday” or “next week”, and an event you are on says when it falls on a trip. Only you see them: nothing is added to this schedule, kept or sent to anyone, and assistants cannot read them through Schedule. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -64498,14 +64624,14 @@
           "key": "labsAfterwards",
           "type": "boolean",
           "title": "Labs: After a meeting",
-          "description": "Adds “After it” to an event that is over. Plan a follow-up opens the New event form for the same weekday of a week still to come, or the next workday after a repeating one, with the same people and times, the next steps and what was not reached in its notes, and, with “Have things ready for a meeting” on, the same things ready. Nothing is made before you press Create event. With two or more next steps, one press makes tasks of all of them on the Board. Send what came of it hands the decisions and next steps to an app you pick. Off by default; also in Settings › Labs.",
+          "description": "Adds two buttons to an event that is over. Plan a follow-up opens the New event form for the same weekday of a week still to come, or the next workday after a repeating one, with the same people and times, the next steps and what was not reached in its notes, and, with “Have things ready for a meeting” on, the same things ready. Nothing is made before you press Create event. With two or more next steps, one press makes tasks of all of them on the Board. Send what came of it hands the decisions and next steps to an app you pick. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
           "key": "labsDuring",
           "type": "boolean",
           "title": "Labs: While a meeting is on",
-          "description": "While one of your meetings is on, its card in Up next also says which point it is at, about how many minutes each open point has, and what comes after it. Tick the point off, write down what came of it, or add a next step, without opening the event. In the last five minutes it says how many points are still open. Everyone on the schedule sees what is written, as they do in the event. Never for an Only me event or one longer than four hours. Off by default; also in Settings › Labs.",
+          "description": "While one of your meetings is on, its card in Up next also says which point it is at, about how many minutes each open point has, and what comes after it. Tick the point off, write down what came of it, or add a next step, without opening the event. In the last five minutes it says how many points are still open. Keep it beside opens the same card in the side panel, with what was written down and what you have ready, next to the call or the board. Everyone on the schedule sees what is written, as they do in the event. Never for an Only me event or one longer than four hours. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -64553,7 +64679,7 @@
         {
           "key": "titlesInApps",
           "type": "boolean",
-          "title": "Show my event titles in Focus, Capital, Check-ins and the Dashboard",
+          "title": "Show my event titles in Focus, Capital, Check-ins, People and the Dashboard",
           "description": "They stay on this device. When this is off, only the Up next widget and the Dashboard's Today card still name your Only me events.",
           "default": true
         },
@@ -64610,8 +64736,8 @@
   {
     "packageId": "dev.mini.sharedcosts",
     "version": "0.14.0",
-    "sha256": "1cc27f10d27122b031cde8c6dec0ce8c7782de3db582c5f9a5eefe0181ebe8ca",
-    "size": 327172,
+    "sha256": "2ef5ea28827d3e530f86f35ebd183ea6da77fd232df2b18ecc357ce248d25008",
+    "size": 327170,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",

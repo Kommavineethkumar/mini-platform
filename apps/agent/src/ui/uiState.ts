@@ -591,6 +591,8 @@ export interface UiState {
   /** The saved setups (core/setups.ts), the one the open chat has, and the sheet that lists them. */
   setups: Setup[];
   setup?: Setup;
+  /** The project folder picked for the new chat on screen; a chat that exists has its own (`Conversation.projectFolder`). */
+  projectFolder?: string;
   setupsSheet: { open: boolean; edit?: Setup; isNew?: boolean; saving?: boolean; error?: string; notice?: string };
   /** The Automatic checks sheet is open (ui/Hooks.tsx). It reads its own lists. */
   hooksOpen?: boolean;

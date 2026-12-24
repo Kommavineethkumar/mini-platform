@@ -107,7 +107,6 @@ export async function searchTeam(ctx: WorkerCtx, input: { query?: unknown; perso
   const talks = (talkDoc?.entries ?? []).map(parseEntry).filter((e): e is DiscussionEntry => e !== null);
   const byTitle = new Map(talks.map((e) => [discussionTitle(e.app, e.key), e]));
   const itemOf = (e: DiscussionEntry): FoundItem => ({ app: e.app, key: e.key, title: e.title, ...linkTo(at, e) });
-  const who = (a: { id: string; name: string }) => (a.id === me ? "You" : a.name);
 
   // An item's title counts too: "launch date" finds "Friday the 9th" decided on the Launch board, if it also says date.
   const decided = decidedRows(talks).flatMap((e) => e.decided.filter((d) => (!one || d.by.id === one.id) && holds(ws, d.text, e.title)).map((d) => ({ d, e }))).sort((a, b) => b.d.at - a.d.at);
