@@ -44,6 +44,8 @@ export interface Deck {
   days: Record<string, number>;
   /** New cards begun on `day`, and how many more than usual the person asked for. */
   begun: { day: number; count: number; extra: number };
+  /** How many answers were given on each of the last days, by the day. */
+  answers?: Record<string, number>;
   /** The workspace's deck this one is a copy of, when it is shared. */
   team?: TeamLink;
 }
@@ -125,13 +127,15 @@ export function cleanDeck(v: unknown): Deck | null {
   const days: Record<string, number> = {};
   // Plain loops here and below: a deck can have a few hundred days, and the widget goes through all of them in a few milliseconds.
   if (isObj(v.days)) for (const day in v.days) { const n = whole(v.days[day]); if (n > 0 && +day >= 0) days[day] = n; }
+  const answers: Record<string, number> = {};
+  if (isObj(v.answers)) for (const day in v.answers) { const n = whole(v.answers[day]); if (n > 0 && +day >= 0) answers[day] = n; }
   const begun = isObj(v.begun) ? v.begun : {}, team = cleanTeam(v.team);
   return {
     v: 1, id: v.id, name: v.name, createdAt: whole(v.createdAt), changedAt: whole(v.changedAt), seq: Math.max(1, whole(v.seq, 1)),
     chunks: (Array.isArray(v.chunks) ? v.chunks : []).filter((c): c is [number, number] => Array.isArray(c) && Number.isInteger(c[0]) && whole(c[1]) > 0).map(([n, c]) => [n, c]),
     total: whole(v.total), paused: whole(v.paused), fresh: whole(v.fresh),
     learn: (Array.isArray(v.learn) ? v.learn : []).filter((t): t is number => typeof t === "number" && Number.isFinite(t)),
-    days, begun: { day: whole(begun.day), count: whole(begun.count), extra: whole(begun.extra) }, ...(team ? { team } : {}),
+    days, begun: { day: whole(begun.day), count: whole(begun.count), extra: whole(begun.extra) }, ...(Object.keys(answers).length ? { answers } : {}), ...(team ? { team } : {}),
   };
 }
 
@@ -278,6 +282,15 @@ export function newLeft(deck: Deck, now: At, limit: number): number {
 export function begin(deck: Deck, now: At, by: 1 | -1): void {
   if (deck.begun.day !== now.day) deck.begun = { day: now.day, count: 0, extra: 0 };
   deck.begun.count = Math.max(0, deck.begun.count + by);
+}
+/** How many days back a deck still knows how much was answered. */
+export const ANSWER_DAYS = 7;
+/** A card was answered (1), or its last answer was taken back (-1). */
+export function countAnswer(deck: Deck, day: number, by: 1 | -1): void {
+  const kept = Object.fromEntries(Object.entries(deck.answers ?? {}).filter(([d]) => +d > day - ANSWER_DAYS && +d <= day)), n = Math.max(0, (kept[day] ?? 0) + by);
+  delete kept[day];
+  if (n) kept[day] = n;
+  if (Object.keys(kept).length) deck.answers = kept; else delete deck.answers;
 }
 /** Allow MORE_NEW more new cards today. */
 export function learnMore(deck: Deck, now: At, limit: number): void {
