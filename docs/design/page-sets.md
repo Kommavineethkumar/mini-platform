@@ -45,7 +45,7 @@ reading and no use here: a dashboard must be signed in, and must still be there.
 
 - one page at a time, 30 seconds each, as for every page loaded in the background (`core/backgroundLimits.ts`);
 - only places the page budget has free (`freePageSlots`), so no page the person has open is put to sleep for it, and fewer when the
-  computer is short of memory or busy;
+  computer is short of memory or busy. It asks again every 15 seconds, so a computer that just woke gets to them when it is calm;
 - silent, and no visit in History, until the person opens the tab (`unseen.ts`).
 
 With no Browser open at the time, the tabs are in the group unloaded, and load once a Browser is there.

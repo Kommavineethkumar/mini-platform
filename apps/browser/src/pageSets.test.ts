@@ -117,6 +117,16 @@ describe("a set gets ready", () => {
     expect(wv.close).not.toHaveBeenCalled();
   });
 
+  it("asks again when the computer was busy at first, as it is just after waking", async () => {
+    S.settings.value = { ...S.settings.value, maxLiveTabs: 1 };
+    begin([setOf(1)]); start();
+    await S.wakeSnoozed(PREP); await flush();
+    expect(opened()).toEqual(["https://work.example/"]);
+    S.settings.value = { ...S.settings.value, maxLiveTabs: 8 };
+    await vi.advanceTimersByTimeAsync(R.SET_WAIT_MS); await flush();
+    expect(opened()).toEqual(["https://work.example/", "https://site0.example/"]);
+  });
+
   it("stops loading in the background once the person opens the page", async () => {
     begin([setOf(1)]); start();
     await S.wakeSnoozed(NINE); await flush();

@@ -29,6 +29,9 @@ const find = (id: string) => (tabs.peek().sets ?? []).find((x) => x.id === id);
 /** What was tried already, so that a page that does not answer is asked twice at most: before the time, and at it. */
 const tried = new Set<string>();
 let loading = false;
+/** No place was free, or the computer was busy (it is, just after waking): asked again this much later. */
+export const SET_WAIT_MS = 15_000;
+let waiting: ReturnType<typeof setTimeout> | undefined;
 
 const nextLoad = (): SetLoad | undefined => {
   if (mode.peek() === "iframe") return undefined;
@@ -43,12 +46,14 @@ const nextLoad = (): SetLoad | undefined => {
 async function loadSets(): Promise<void> {
   if (loading) return;
   loading = true;
+  clearTimeout(waiting);
   try {
     for (let l = nextLoad(); l && (pages.peek()[l.tabId]?.wvId || freePageSlots() > 0); l = nextLoad()) {
       tried.add(l.key);
       await loadUnseen(l.tabId, l.url, l.again, SET_LOAD_MS).catch(() => "failed");
     }
   } finally { loading = false; }
+  if (nextLoad()) waiting = setTimeout(() => void loadSets(), SET_WAIT_MS);
 }
 
 /** The openings the person cleared from the new tab page. */
@@ -84,7 +89,7 @@ export function startPageSets(): () => void {
     });
     untracked(() => putStartUpdates("pageSets", rows));
   });
-  return () => { offLoads(); offSeen(); offClock(); offNews(); tried.clear(); };
+  return () => { offLoads(); offSeen(); offClock(); offNews(); clearTimeout(waiting); tried.clear(); };
 }
 
 // ---------------------------------------------------------------- what is said and done
