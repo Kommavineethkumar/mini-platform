@@ -6,17 +6,23 @@ import { BotFaceOf } from "./BotFace";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { BUILTIN_TEMPLATES, savedWords } from "../core/templates";
 import { sourceLabel, usable } from "../core/skills";
+import { SAVE_AS_SKILL } from "./MessageMenu";
 import { streamOn } from "../core/stream/gate";
 import { readLook } from "../core/look";
 import { nightCrewOn } from "../core/nightcrew";
+import { READY_HOOKS } from "../core/ready-hooks";
 import { CHAT_MODE_INFO, CHAT_MODES, chatModeOf } from "../core/chat-mode";
 import type { Mode } from "../core/types";
 import { modelKey } from "../platform/common";
 import { openView } from "./common";
+import { undoGoBackAloud } from "./GoBack";
+import { undoneLine } from "./Replay";
+import { undoable } from "./replayModel";
 import { pickRunPause, runPauseState, runPauseWords } from "./runPause";
 import { DICTATE_CHORD, dictationOffered, recognitionCtor, shadesOn } from "./shadesModel";
 import { keepMore, keepSpot, pinChat } from "./chatPlace";
 import type { ChatFilter, Controller, UiState } from "./controller";
+import { WAITING_KEYS } from "./waitingCard";
 
 export interface PaletteCommand {
   id: string;
@@ -52,10 +58,11 @@ export const SHORTCUTS: readonly { keys: string; label: string; group: string }[
   { keys: "mod+alt+down", label: "Next chat", group: "Chats" },
   { keys: "f2", label: "Rename the selected chat in the list (or double-click it)", group: "Chats" },
   { keys: "mod+shift+o", label: "New chat", group: "Chats" },
-  { keys: "mod+shift+w", label: "New chat with its own branch and folder", group: "Chats" },
+  { keys: "mod+shift+x", label: "New chat with its own branch and folder", group: "Chats" },
   { keys: "mod+shift+d", label: "Show the changed files", group: "Workspace" },
   { keys: "mod+shift+l", label: "Show this chat's timeline", group: "Workspace" },
   { keys: "mod+shift+enter", label: "Review the request the run is waiting on", group: "Run" },
+  { keys: WAITING_KEYS, label: "Go to the request or question the run is waiting on", group: "Run" },
   { keys: "mod+.", label: "Stop the run", group: "Run" },
   { keys: "enter", label: "Send, or queue or steer while a run is going", group: "Message box" },
   { keys: "alt+enter", label: "While a run is going, steer instead of queue, or the reverse", group: "Message box" },
@@ -123,11 +130,13 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     run: () => openView(c, { view: "nightcrew", slot: "full-page" }) });
   out.push({ id: "memory", label: "Open memory", group: "Workspace", icon: "note", keys: "mod+shift+m", run: () => c.openMemory() });
   out.push({ id: "memory.notes", label: "Show memory in Notes", group: "Workspace", icon: "note", words: "kept shelf notes memory", run: () => c.openMemoryInNotes() });
-  out.push({ id: "memory.import", label: "Import memories from another assistant", group: "Workspace", icon: "note", words: "chatgpt claude gemini paste memory import", run: () => void c.openMemoryImport() });
-  out.push({ id: "inspector", label: s.inspectorOpen && !c.leavePage ? "Hide details" : "Show details", group: "Workspace", icon: "sidebar", keys: "mod+i", words: "inspector run plan files context", run: () => c.toggleInspector() });
+  out.push({ id: "memory.import", label: "Import memories from another assistant", group: "Workspace", icon: "upload", words: "chatgpt claude gemini paste memory import", run: () => void c.openMemoryImport() });
+  out.push({ id: "inspector", label: s.inspectorOpen && !c.leavePage ? "Hide details" : "Show details", group: "Workspace", icon: "info", keys: "mod+i", words: "inspector run plan files context", run: () => c.toggleInspector() });
   out.push({ id: "inspector.changes", label: "Show the changes", group: "Workspace", icon: "branch", keys: "mod+shift+d", words: "git diff status stage commit files", run: () => c.toggleInspector(true, "files") });
-  out.push({ id: "inspector.timeline", label: "Show this chat's timeline", group: "Workspace", icon: "clock", keys: "mod+shift+l", words: "history events approvals", run: () => c.toggleInspector(true, "timeline") });
-  if (c.mini.git) out.push({ id: "chat.worktree", label: "New worktree thread…", group: "Chats", icon: "branch", keys: "mod+shift+w", words: "git branch isolated parallel", run: () => c.set({ worktreeDialog: true }) });
+  out.push({ id: "inspector.timeline", label: "Show this chat's timeline", group: "Workspace", icon: "history", keys: "mod+shift+l", words: "history events approvals", run: () => c.toggleInspector(true, "timeline") });
+  out.push({ id: "chats.import", label: "Import chats from ChatGPT or Claude", group: "Chats", icon: "download", words: "bring history conversations zip openai anthropic", run: () => c.set({ importChats: true }) });
+  out.push({ id: "chats.export", label: "Export all chats", group: "Chats", icon: "download", words: "save zip markdown backup download", run: () => c.set({ importChats: true }) });
+  if (c.mini.git) out.push({ id: "chat.worktree", label: "New worktree thread…", group: "Chats", icon: "branch", keys: "mod+shift+x", words: "git branch isolated parallel", run: () => c.set({ worktreeDialog: true }) });
   if (conv?.worktree || c.mini.git) out.push({ id: "terminal.here", label: conv?.worktree ? `Open a terminal in ${conv.worktree.branch}` : "Open a terminal in the workspace", group: "This chat", icon: "term", words: "shell worktree", run: () => c.openTerminalHere() });
   const waitingRequest = c.waitingRequest()?.request;
   if (waitingRequest) out.push({ id: "run.review", label: "Review the request the run is waiting on", group: "Run", icon: "shield", keys: "mod+shift+enter", words: "approve allow permission",
@@ -149,6 +158,8 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   for (const m of ["ask", "full", "read"] as Mode[]) {
     out.push({ id: `mode.${m}`, label: `Permissions: ${MODE_LABEL[m]}`, group: "Mode", icon: "shield", sub: s.mode === m ? "Current" : undefined, words: "permission mode", run: () => c.setMode(m) });
   }
+  const planFirst = c.planFirst?.();
+  if (planFirst !== undefined) out.push({ id: "plan.first", label: planFirst ? "Stop showing a plan before big jobs in this chat" : "Show a plan before big jobs in this chat", group: "Mode", icon: "list", words: "plan before big jobs first approve steps on off", run: () => void c.setPlanFirst(!planFirst) });
   const pause = runPauseState(s);
   if (pause) {
     const say = runPauseWords[pause.kind];
@@ -165,25 +176,26 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     if (!s.session.running) out.push({ id: "chat.compact", label: "Summarize older messages", group: "This chat", icon: "layers", words: "compact context", run: () => c.compact() });
     out.push({ id: "chat.fork", label: "Fork this chat", group: "This chat", icon: "split", words: "copy duplicate", run: () => c.forkChat() });
     if (typeof c.branchCompareChoices === "function" && c.branchCompareChoices().length) out.push({ id: "chat.compare", label: "Compare branches", group: "This chat", icon: "columns", words: "fork side by side diff versions", run: () => c.set({ branchCompare: true }) });
-    // AGT-22: the checkpoint picker, and naming the point the chat is at now so the picker lists it.
+    // Going back in the chat: the list to pick from, undoing the last going back, and saving the point the chat is at now.
     if (typeof c.toggleCheckpoints === "function") {
-      out.push({ id: "chat.checkpoints", label: s.checkpointsOpen ? "Hide checkpoints" : "Rewind to a turn…", group: "This chat", icon: "flag", words: "checkpoints rewind undo turn restore files go back", run: () => c.toggleCheckpoints() });
-      if (!s.session.running) out.push({ id: "chat.checkpoint.add", label: "Add a checkpoint", group: "This chat", icon: "flag", words: "checkpoint mark save point name rewind", run: () => c.addCheckpoint().then((r) => c.mini.ui.toast(r.ok ? `Checkpoint “${r.mark.label}” ${r.renamed ? "renamed" : "added"}` : r.error), (e: unknown) => c.mini.ui.toast(e instanceof Error ? e.message : String(e))) });
+      out.push({ id: "chat.checkpoints", label: s.checkpointsOpen ? "Close Go back" : "Go back in this chat…", group: "This chat", icon: "history", words: "checkpoints rewind undo revert earlier message turn restore files go back", run: () => c.toggleCheckpoints() });
+      if (undoable(s)) out.push({ id: "chat.goback.undo", label: "Undo going back", group: "This chat", icon: "history", words: "undo rewind come back restore messages", run: () => undoGoBackAloud(c, undoneLine) });
+      if (!s.session.running) out.push({ id: "chat.checkpoint.add", label: "Save this point in the chat", group: "This chat", icon: "flag", words: "checkpoint mark save point name rewind", run: () => c.addCheckpoint().then((r) => c.mini.ui.toast(r.ok ? `Saved “${r.mark.label}”. Find it under Go back` : r.error), (e: unknown) => c.mini.ui.toast(e instanceof Error ? e.message : String(e))) });
     }
     if (conv.lastRunId && typeof c.canRegenerate === "function" && c.canRegenerate(conv.lastRunId)) {
       const runId = conv.lastRunId;
-      out.push({ id: "chat.regenerate", label: "Regenerate the last answer", group: "This chat", icon: "sync", words: "retry again redo new answer rerun another version", run: () => { if (sameChat()) return c.regenerateAnswer(runId); } });
+      out.push({ id: "chat.regenerate", label: "Regenerate the last answer", group: "This chat", icon: "refresh", words: "retry again redo new answer rerun another version", run: () => { if (sameChat()) return c.regenerateAnswer(runId); } });
     }
     out.push({ id: "chat.export.copy", label: "Copy this chat as Markdown", group: "This chat", icon: "copy", keys: "mod+shift+e", words: "export share", run: () => exportChat(c, "copy") });
     out.push({ id: "chat.link.copy", label: "Copy link to this chat", group: "This chat", icon: "link", words: "url address share ai://", run: () => copyChatLink(c, conv.id) });
-    out.push({ id: "chat.export.file", label: "Save this chat as a Markdown file", group: "This chat", icon: "doc", words: "export download with steps", run: () => exportChat(c, "file") });
+    out.push({ id: "chat.export.file", label: "Save this chat as a Markdown file", group: "This chat", icon: "download", words: "export download with steps", run: () => exportChat(c, "file") });
     out.push({ id: "chat.rename", label: "Rename this chat", group: "This chat", icon: "edit", run: () => c.startRename(conv.id) });
     out.push({ id: "chat.pin", label: conv.pinned ? "Unpin this chat" : "Pin this chat", group: "This chat", icon: "pin", run: () => pinChat(c, conv.id, !conv.pinned) });
     // Pins as places: keep the message being read in a pinned chat, so its sidebar row can bring you back to it.
     if (conv.pinned) out.push({ id: "chat.spot", label: "Remember this spot", group: "This chat", icon: "pin", words: "place bookmark where I was", run: () => keepSpot(c, conv.id).then(() => c.mini.ui.toast(`Mini will bring you back to this message in ${conv.title || "this chat"}`), (e: unknown) => c.mini.ui.toast(e instanceof Error ? e.message : String(e))) });
     // More places in one chat: another place where you are reading, once the first spot is kept (the chat's sidebar row lists it).
     if (conv.pinned) out.push({ id: "chat.place.more", label: "Keep another place in this chat", group: "This chat", icon: "pin", words: "place bookmark second spot", run: () => keepMore(c, conv.id).then(({ name }) => c.mini.ui.toast(`Mini will bring you back here too, as ${name}`), (e: unknown) => c.mini.ui.toast(e instanceof Error ? e.message : String(e))) });
-    if (conv.bot) out.push({ id: "bot.studio", label: `Open settings for ${conv.title}`, words: "bot studio", group: "Bots", icon: "wand", keys: "mod+shift+b", run: () => c.openBotStudio(conv.id) });
+    if (conv.bot) out.push({ id: "bot.studio", label: `Open settings for ${conv.title}`, words: "bot studio", group: "Bots", icon: "gear", keys: "mod+shift+b", run: () => c.openBotStudio(conv.id) });
     for (const b of conv.branches ?? []) {
       if (b.id !== conv.activeBranchId) out.push({ id: `branch.${b.id}`, label: `Switch to branch: ${b.label}`, group: "This chat", icon: "branch", run: () => c.switchChatBranch(b.id) });
     }
@@ -200,6 +212,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     if (!s.session.running) for (const x of s.setups ?? []) out.push({ id: `setup.${x.id}`, label: `Use setup: ${x.name}`, group: "Setups", icon: "gear", sub: x.id === s.setup?.id ? "Current" : undefined, words: "profile preset harness", run: () => c.setups.choose(x.id) });
     out.push({ id: "setups.open", label: "Setups…", group: "Setups", icon: "gear", sub: "Saved choices for one kind of work", words: "profile preset harness model limits apps save", run: () => c.setups.open() });
   }
+  if (c.hooks) out.push({ id: "hooks.open", label: "Automatic checks…", group: "Workspace", icon: "shield", sub: "Ask before deleting or sending, and more", words: `hooks rules guard safety log automation ${READY_HOOKS.map((h) => h.words).join(" ")}`, run: () => c.hooks.open() });
   if (conv && !conv.bot && conv.lastRunId && !s.session.running && s.models.length > 1 && typeof c.openModelCheck === "function") out.push({ id: "model.move", label: "Move to another model…", group: "Models", icon: "columns", sub: "Try your last messages on it first", words: "compare check migrate switch upgrade test", run: () => c.openModelCheck() });
   const seen = new Set<string>();
   for (const t of [...(s.templates ?? []), ...BUILTIN_TEMPLATES]) {
@@ -212,7 +225,8 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     out.push({ id: `tpl.${t.name}`, label: `Template: /${t.name}`, group: "Templates", icon: "doc", sub: t.description, run: () => c.set({ prefill: { text: `/${t.name} `, n: (c.state.prefill?.n ?? 0) + 1 } }) });
   }
   // Skills (SRC-21): what "/" lists, each with its description and where it comes from; picking one starts it the same way.
-  out.push({ id: "skills.browse", label: "Browse skills", group: "Skills", icon: "wand", sub: "Try a skill on the page you're viewing", words: "skills try gallery browse edit change customise customize reset", run: () => void c.openSkills() });
+  out.push({ id: "skills.browse", label: "Browse skills", group: "Skills", icon: "wand", sub: "Try, read, change or turn off a skill", words: "skills try gallery browse edit change customise customize reset read turn off remove delete", run: () => void c.openSkills() });
+  if (c.canSaveChatSkill?.()) out.push({ id: "skills.save", label: SAVE_AS_SKILL, group: "Skills", icon: "wand", sub: "Keeps how you wanted this chat's task done, to use again", words: "save skill reuse again teach learn", run: () => void c.saveChatAsSkill() });
   for (const sk of usable(s.skills ?? [])) {
     out.push({ id: `skill.${sk.name}`, label: `Skill: /${sk.name}`, group: "Skills", icon: "wand", sub: [sk.description.replace(/\s+/g, " ").trim().slice(0, 140), `from ${sourceLabel(sk.source, sk.scope)}`].filter(Boolean).join(" · "), words: "skill run slash",
       run: () => { const r = c.startSkill(sk.name); if (!r.ok) c.set({ error: r.reason }); } });
@@ -289,7 +303,7 @@ function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?:
               <>
                 {head && <div class="menu-head" aria-hidden="true">{head}</div>}
                 <button key={cmd.id} id={`ag-pal-${i}`} type="button" role="option" aria-selected={i === active} tabIndex={-1} class="ag-palette-item" onMouseMove={() => { if (currentQuery()) setSel(cmd.id); }} onClick={() => run(cmd)}>
-                  <BotFaceOf s={s} id={cmd.botId} otherwise={<Icon name={cmd.icon} size={13} />} />
+                  <BotFaceOf s={s} id={cmd.botId} otherwise={<Icon name={cmd.icon} size={14} />} />
                   <span class="t" title={cmd.label} style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "left" }}>{cmd.label}</span>
                   {cmd.sub && <span class="muted" title={cmd.sub} style={{ fontSize: "var(--fs-meta)", maxWidth: "40%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cmd.sub}</span>}
                   {cmd.keys && <Kbd>{keyLabel(cmd.keys)}</Kbd>}
@@ -314,7 +328,7 @@ function ShortcutsDialog({ c }: { c: Controller }) {
         <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "var(--sp-25) var(--sp-3)" }}>
           <Icon name="keyboard" size={14} color="var(--agent)" />
           <b style={{ flex: 1, fontSize: "var(--fs-body)" }}>Keyboard shortcuts</b>
-          <IconButton icon="x" label="Close keyboard shortcuts" size={13} onClick={close} />
+          <IconButton icon="x" label="Close keyboard shortcuts" size={14} onClick={close} />
         </div>
         <div style={{ overflow: "auto", padding: "0 var(--sp-3) var(--sp-3)" }}>
           {groups.map((g) => (

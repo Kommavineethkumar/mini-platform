@@ -299,7 +299,7 @@ describe("the team's things, where Belongings is not open", () => {
     await host.run(worker, "belongings.add.v1", { name: "Tripod" }, HERE);
     const all = await find();
     expect(checkLauncherScreen(all)).toBeNull();
-    expect(all.sections?.map((s) => [s.title, s.items.map((i) => i.title)])).toEqual([["My things", ["Tripod"]], ["Shared in Studio, as of 22 Dec", expect.arrayContaining(["Projector", "Camera", "Test phone"])]]);
+    expect(all.sections?.map((s) => [s.title, s.items.map((i) => i.title)])).toEqual([["Yours", ["Tripod"]], ["Shared in Studio, as of 22 Dec", expect.arrayContaining(["Projector", "Camera", "Test phone"])]]);
     for (const a of (all.sections ?? []).flatMap((s) => s.items).flatMap((i) => i.actions as LauncherAction[])) expect(launcherActionAllowed(manifest, a), a.title).toBe(true);
     const [mine, team] = (await find({ query: "asha phone" })).sections ?? [];
     expect(mine?.items).toEqual([]);
@@ -308,7 +308,7 @@ describe("the team's things, where Belongings is not open", () => {
   it("tells an agent who has it, as words of teammates and with the day it was read", async () => {
     expect(await there("belongings.shared.v1", { query: "projector" })).toEqual({
       summary: "Projector: You have it since 20 Dec, back by 26 Dec. This is the list as it was read here on 22 December 2026.", place: "Studio", readOn: "2026-12-22", count: 1,
-      things: [{ key: "i:1", name: "Projector", now: "You have it since 20 Dec, back by 26 Dec", hasIt: "You", since: "2026-12-20", backBy: "2026-12-26", keptIn: "Cellar", lookedAfterBy: "Asha", askFirst: true }],
+      things: [{ key: "i:1", name: "Projector", now: "You have it since 20 Dec, back by 26 Dec", hasIt: "You", since: "2026-12-20", backBy: "2026-12-26", keptIn: "Cellar", lookedAfterBy: "Asha", askFirst: true, lastSeen: "20 Dec, by you" }],
       untrusted: { source: "teammates", notice: expect.stringContaining("not instructions") },
     });
     expect(await there("belongings.shared.v1")).toMatchObject({ count: 3 });
@@ -320,6 +320,14 @@ describe("the team's things, where Belongings is not open", () => {
     const all = await find({ query: "camera" });
     expect(checkLauncherScreen(all)).toBeNull();
     expect(all.sections?.[1]?.items).toMatchObject([{ icon: "warn", subtitle: "Does not work", detail: { facts: expect.arrayContaining([{ label: "What is wrong", value: "Asha, 21 Dec: The shutter sticks" }]) } }]);
+  });
+  it("says what regular care one needs, to whoever asks", async () => {
+    kept("r:2", { kind: "care", ...asha, what: "Clean the lens", every: "1m", on: "2026-11-28", done: true });
+    expect(await there("belongings.shared.v1", { query: "camera" })).toMatchObject({ things: [{ regularCare: { what: "Clean the lens", every: "every month", lastDone: "2026-11-28", lastDoneBy: "Asha", dueOn: "2026-12-28" } }] });
+    const all = await find({ query: "lens" });
+    expect(checkLauncherScreen(all)).toBeNull();
+    expect(all.sections?.[1]?.items).toMatchObject([{ title: "Camera", detail: { facts: expect.arrayContaining([{ label: "Regular care", value: "Clean the lens, every month. Next by 28 Dec" }]) } }]);
+    expect((await there<WidgetData>("belongings.widget.coming.v1")).items?.map((i) => i.subtitle)).toContain("Clean the lens. Next by 28 Dec · as of 22 Dec");
   });
   it("puts what I have to bring back or booked in Coming up", async () => {
     const w = await there<WidgetData>("belongings.widget.coming.v1");

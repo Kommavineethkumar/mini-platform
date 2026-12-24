@@ -1,12 +1,14 @@
 // The box a comment or a reply on the text is written in: "@" offers teammates in a small list worked from the keyboard,
 // ⌘↵ (Ctrl+Enter elsewhere) sends, and Escape puts a new comment away.
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, formatShortcut, useFieldId } from "@mini/kit";
 import { mentionQuery, suggest, type Person } from "@mini/sdk/conversations";
 import { MAX_TEXT, count, roomLeft, type Draft } from "./model";
 
-export function WordsBox({ label, placeholder, verb, draft, people, busy, blocked, rows, onDraft, onSend, onCancel }: {
-  label: string; placeholder: string; verb: string; draft: Draft; people: readonly Person[]; busy: boolean; blocked: boolean; rows: number;
+export function WordsBox({ label, placeholder, verb, draft, people, busy, blocked, rows, quiet, empty, focus, beside, onDraft, onSend, onCancel }: {
+  label: string; placeholder: string; verb: string; draft: Draft; people: readonly Person[]; busy: boolean; blocked: boolean; rows: number; /** Another button here is the main one. */ quiet?: boolean;
+  /** It may be sent without words. */ empty?: boolean; /** It takes the keyboard when it comes, with the caret after the words. */ focus?: boolean; /** Another button, on the same row. */ beside?: ComponentChildren;
   onDraft: (d: Draft) => void; onSend: () => void; onCancel?: () => void;
 }) {
   const id = useFieldId("nc"), box = useRef<HTMLTextAreaElement>(null), composing = useRef(false), put = useRef<number | null>(null);
@@ -14,12 +16,13 @@ export function WordsBox({ label, placeholder, verb, draft, people, busy, blocke
   /** Where the "@" is whose list was closed: it stays closed until another one is typed. */
   const [closed, setClosed] = useState<number | null>(null);
   const asked = caret === null ? null : mentionQuery(draft.text, caret), options = asked && asked.start !== closed ? suggest(people, asked.query) : [];
-  const at = Math.min(active, options.length - 1), left = roomLeft(draft), ready = !!draft.text.trim() && left >= 0 && !busy && !blocked;
+  const at = Math.min(active, options.length - 1), left = roomLeft(draft), ready = (empty || !!draft.text.trim()) && left >= 0 && !busy && !blocked;
   useLayoutEffect(() => {
     if (put.current === null) return;
     box.current?.setSelectionRange(put.current, put.current);
     put.current = null;
   });
+  useEffect(() => { if (focus) { box.current?.focus(); box.current?.setSelectionRange(draft.text.length, draft.text.length); } }, []);
   const look = (el: HTMLTextAreaElement) => {
     const now = composing.current || el.selectionStart !== el.selectionEnd ? null : el.selectionStart;
     if (now === caret) return;
@@ -62,8 +65,9 @@ export function WordsBox({ label, placeholder, verb, draft, people, busy, blocke
       </div>
       {left < 200 && <p class="nc-note" role="status">{left < 0 ? `${count(-left, "letter")} too many` : `${count(left, "letter")} left`}</p>}
       <div class="nc-acts">
+        {beside}
         {onCancel && <Button size="sm" kind="ghost" onClick={onCancel}>Cancel</Button>}
-        <Button size="sm" kind="primary" disabled={!ready} title={formatShortcut("Mod+Enter")} onClick={onSend}>{busy ? "Sending…" : verb}</Button>
+        <Button size="sm" {...(quiet ? {} : { kind: "primary" as const })} disabled={!ready} title={formatShortcut("Mod+Enter")} onClick={onSend}>{busy ? "Sending…" : verb}</Button>
       </div>
     </div>
   );

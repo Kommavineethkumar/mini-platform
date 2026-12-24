@@ -101,6 +101,10 @@ export class Engine {
   constructor(private readonly port: Port, private readonly screen: Screen, private readonly clock: Clock, readonly me: string, seen: Record<string, number> = {}, private readonly told: () => void = () => {}) { this.seen = { ...seen }; }
 
   stop(): void { this.stopped = true; this.timer?.stop(); this.timer = null; }
+  /** How many steps this person began: the last of them may still be on its way. */
+  get steps(): number { return this.count; }
+  /** The last try went unanswered or was refused. */
+  get failing(): boolean { return this.wait.tries + this.wait.refused > 0; }
   /** Two tries in a row went unanswered. */
   get stalled(): boolean { return this.wait.tries > 1; }
 
@@ -152,7 +156,7 @@ export class Engine {
   }
   private take(copy: Copy, step: Step): void {
     const set = changeOf(step.d, copy.base), mine = step.c === this.me && !!copy.sent && step.i === this.count && JSON.stringify(step.d) === this.onWay;
-    if (mine) { this.screen.put(arrived(copy), null, this.me); this.wait = { until: 0, tries: 0, refused: 0 }; }
+    if (mine) { this.screen.put(arrived(copy), null, this.me); this.wait = { until: 0, tries: 0, refused: 0 }; if (this.problem === "refused") this.problem = null; }
     else if (set) { const r = received(copy, set); this.screen.put(r.copy, r.changes, step.c); }
     else this.screen.put({ ...copy, v: copy.v + 1 }, null, step.c);
     this.past.push({ v: copy.v, by: step.c, step: set?.desc ?? null });

@@ -90,6 +90,8 @@ const dialog = () => document.querySelector<HTMLElement>('[role="dialog"], [role
 const button = (label: string, within: ParentNode = document) => need([...within.querySelectorAll<HTMLButtonElement>('button, [role="menuitem"]')].find((b) => b.getAttribute("aria-label") === label || b.textContent?.trim() === label), label);
 const press = async (label: string, within?: ParentNode) => { await act(async () => { const b = button(label, within); b.focus(); b.click(); await wait(); }); };
 const type = async (el: HTMLInputElement | HTMLTextAreaElement | null, text: string) => { await act(async () => { const e = need(el); e.value = text; e.dispatchEvent(new Event("input", { bubbles: true })); await wait(10); }); };
+/** A day so many days from today, as the box for a day holds it. */
+const dayFrom = (days: number) => { const d = new Date(); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const note = () => root.querySelector<HTMLElement>(".tp-note");
 const inRoom = () => [...entries.values()].map((e) => e.value);
 const toScope = async (s: CollabScope) => { await act(async () => { scope = s; for (const l of [...scopeListeners]) l(s); await wait(); }); };
@@ -129,6 +131,23 @@ describe("adding a page", () => {
     expect(toast).toHaveBeenLastCalledWith("Added to the team reading list.");
     expect(note()).toBeNull();
     expect(names).toEqual([]);
+  });
+
+  it("can say the day it is needed by, and refuses one that is over", async () => {
+    await item("menu:teamPage");
+    const d = need(dialog()), day = () => d.querySelector<HTMLInputElement>("[name=needed]");
+    await type(day(), "2020-01-01");
+    await press("Add", d);
+    expect(d.textContent).toContain("Pick today or a later day.");
+    expect(document.activeElement).toBe(day());
+    expect(entries.size).toBe(0);
+    await type(day(), dayFrom(1));
+    expect(d.textContent).toContain("Needed by tomorrow.");
+    await press("Clear the day", d);
+    expect(day()?.value).toBe("");
+    await type(day(), dayFrom(0));
+    await press("Add", d);
+    expect(inRoom()).toEqual([expect.objectContaining({ needed: dayFrom(0) })]);
   });
 
   it("sends nothing when the person cancels", async () => {
@@ -326,6 +345,22 @@ describe("the list", () => {
     await type(need(dialog()).querySelector("textarea"), "Newer reason");
     await press("Save", need(dialog()));
     expect(entries.get("p:mine")?.value).toMatchObject({ title: "Mine", why: "Newer reason" });
+  });
+
+  it("puts a page needed by a day first until it is read, there, over the page and on the new tab page", async () => {
+    write("u_ben", "p:tide", bens());
+    write("u_ben", "p:soon", bens({ url: "https://soon.example/", title: "Soon", at: Date.now() - 9_000, needed: dayFrom(1) }));
+    await open("n", { url: "mini://newtab" });
+    expect(need(root.querySelector(".start-new-item")).textContent).toContain("“Soon” from Ben, needed by tomorrow, and 1 more from the team");
+    await open("u", { url: "https://soon.example/", title: "Soon" });
+    expect(need(note()).textContent).toContain("Needed by tomorrow.");
+    await show();
+    const titles = () => [...root.querySelectorAll('[aria-label="Team reading list"] .ti')].map((x) => x.textContent?.replace(/^New: /, ""));
+    expect(titles()).toEqual(["Soon", "Tide tables"]);
+    expect(need(root.querySelector(".tp-row .ho")).textContent).toMatch(/^Needed by tomorrow · Ben/);
+    await press("Mark as read: Soon");
+    expect(titles()).toEqual(["Tide tables", "Soon"]);
+    expect(root.textContent).not.toContain("Needed by");
   });
 
   it("gives a viewer the list and no way to change it", async () => {
@@ -682,5 +717,36 @@ describe("a short link", () => {
     await item("menu:teamLink");
     expect(dialog()).toBeNull();
     expect(toast).toHaveBeenLastCalledWith("Pages in private tabs are not shared.");
+  });
+});
+
+describe("the search on the Team side", () => {
+  it("looks through pages, tab groups, short links and notes on sites, and opens a group at the pages it found", async () => {
+    const by = people.ben, at = Date.now() - 1_000;
+    write("u_ben", "p:tides1", bens());
+    write("u_ben", "g:trip1", { v: 1, name: "Whale trip", at, by } as never);
+    for (const [i, title] of ["Boats", "Weather for sailing", "Lunch"].entries()) write("u_ben", `t:trip1:page${i}`, { v: 1, url: `https://trip${i}.example/`, title, at: at + i, by } as never);
+    write("u_ben", "l:rota", { v: 1, url: "https://rota.example/", title: "Sailing rota", at, by });
+    write("u_ben", "s:harbour1", { v: 1, site: "https://harbour.example", text: "Ask Asha for the gate code", at, by });
+    for (let i = 0; i < 5; i++) write("u_ben", `l:other${i}`, { v: 1, url: `https://other${i}.example/`, title: `Other ${i}`, at, by });
+    await open("l", { url: "mini://readlater" });
+    await press("Team");
+    const field = () => root.querySelector<HTMLInputElement>('input[aria-label="Search the team’s list"]');
+    const names = () => [...root.querySelectorAll('.hist-rows .ti')].map((el) => el.textContent);
+    await type(field(), "sailing");
+    expect(names()).toEqual(["Whale trip", "Weather for sailing", "New: Tide tables", "go/rota"]);
+    expect(root.textContent).toContain("3 found");
+    expect(root.textContent).toContain("1 of 3 pages");
+    // Folded by the person, it stays so for this search.
+    await act(async () => { need(root.querySelector<HTMLButtonElement>(".tg-item .lnk")).click(); await wait(); });
+    expect(names()).not.toContain("Weather for sailing");
+    await type(field(), "gate");
+    expect(names()).toEqual(["harbour.example"]);
+    await type(field(), "whale");
+    expect(names()).toEqual(["Whale trip"]);
+    await type(field(), "nowhere");
+    expect(root.textContent).toContain("Nothing matches");
+    await press("Show everything");
+    expect(names()).toHaveLength(9);
   });
 });

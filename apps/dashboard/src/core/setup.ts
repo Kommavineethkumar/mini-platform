@@ -1,6 +1,7 @@
 // The Dashboard's setup steps (flow ONB-14, under "What do you want to do first?") and its pulse strip, as pure functions of
 // what the Dashboard already reads (its own saved flags, the workspace context, the Agent's runs and whether it has a model,
 // recent activity). No extra capability: nothing here asks the host for more.
+import { isDone } from "./recent";
 import type { ActivityRow, OpenArgs, RequestsResult } from "../client";
 import type { Doc } from "./types";
 import { runsNeedingYou } from "./needs";
@@ -85,7 +86,7 @@ export function pulseMetrics(doc: Doc, pulse: PulseData | null, now: number): Pu
     out.push({
       id: "needs", label: "Needs you", value: total, status: high ? "danger" : total ? "warn" : "ok",
       parts: total ? parts([["Approvals", list.length - questions], ["Questions", questions], ["Agent runs", runs], ["High risk", high]], total) : [],
-      note: total ? (runs && !list.length ? "Agent runs waiting for you." : "Requests and runs waiting for you.") : "Nothing is waiting for you.",
+      note: total ? (runs && !list.length ? "Agent runs waiting for you." : "Requests and runs waiting for you.") : "No requests to decide.",
     });
   } else {
     out.push({ id: "needs", label: "Needs you", value: null, status: "neutral", parts: [], note: req && !req.ok ? req.message : "Loading requests…" });
@@ -102,14 +103,13 @@ export function pulseMetrics(doc: Doc, pulse: PulseData | null, now: number): Pu
   const act = pulse?.activity;
   if (act) {
     const midnight = new Date(now); midnight.setHours(0, 0, 0, 0);
-    const today = act.filter((a) => a.at >= midnight.getTime());
+    const today = act.filter((a) => isDone(a) && a.at >= midnight.getTime()); // not what apps read and do by themselves
     const n = today.length;
-    const who = (k: string) => today.filter((a) => a.actorKind === k).length;
-    const you = who("user"), agents = who("agent");
+    const agents = today.filter((a) => a.actorKind === "agent" || a.actorKind === "external").length;
     const failed = today.filter((a) => a.result === "denied" || a.result === "error").length;
     out.push({
       id: "activity", label: "Activity", value: n, status: failed ? "warn" : agents ? "agent" : "neutral",
-      parts: n ? [...parts([["You", you], ["Agents", agents], ["Apps", n - you - agents]], n, true), ...parts([["Denied or failed", failed]], n)] : [],
+      parts: n ? [...parts([["You", n - agents], ["Agents", agents]], n, true), ...parts([["Denied or failed", failed]], n)] : [],
       note: act.length >= ACTIVITY_CAP ? `Since midnight, from the latest ${ACTIVITY_CAP} events.` : "Since midnight.",
     });
   } else {

@@ -2,6 +2,7 @@
 import { Button, Dialog, Field, Icon, IconButton, MenuItem, MenuSep, Toggle } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { PAGE_CHANGED } from "../core/net";
+import { KINDS, kindOfAll } from "../core/plays";
 import type { Post, Site } from "../core/types";
 import { openAddress } from "../api";
 import { Filter, has, LONG } from "./Filter";
@@ -23,6 +24,13 @@ export function problemWords(site: Site): string | null {
 }
 const Problem = ({ site }: { site: Site }) => { const why = problemWords(site); return why ? <p class="problem"><Icon name="warn" size={13} /><span>{why}</span></p> : null; };
 
+const KindOf = ({ posts }: { posts: Post[] | undefined }) => { const kind = kindOfAll(posts); return kind ? <span>{KINDS[kind]}</span> : null; };
+const OFFLINE = {
+  read: "Their text and pictures stay on this device.",
+  watch: "Their descriptions and pictures stay on this device. Watching needs a connection.",
+  hear: "Their notes and pictures stay on this device. Listening needs a connection.",
+} as const;
+
 export function SitesTab({ store, state, onSite }: { store: Store; state: State; onSite: (s: Site) => void }) {
   const [query, setQuery] = useState("");
   const sites = [...state.sites].sort((a, b) => a.title.localeCompare(b.title)).filter((s) => !query.trim() || has(query, s.title, hostOf(s.home)));
@@ -36,7 +44,7 @@ export function SitesTab({ store, state, onSite }: { store: Store; state: State;
         <ul role="list" class="group sites">
           {sites.map((s) => (
             <Row key={s.id} id={`site:${s.id}`} title={s.title} side={<Rhythm posts={state.bySite[s.id]} />} onOpen={() => onSite(s)}>
-              <p class="row-facts"><span>{rhythmWords(s, state.bySite[s.id])}</span>{s.offline && <span>Ready offline</span>}</p>
+              <p class="row-facts"><KindOf posts={state.bySite[s.id]} /><span>{rhythmWords(s, state.bySite[s.id])}</span>{s.offline && <span>Ready offline</span>}</p>
               <Problem site={s} />
             </Row>
           ))}
@@ -51,7 +59,7 @@ function Rename({ site, onClose, onSave }: { site: Site; onClose: () => void; on
   const [title, setTitle] = useState(site.title);
   const save = () => { const t = title.trim(); if (t) onSave(t); };
   return (
-    <Dialog title="Rename site" width={380} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!title.trim()} onClick={save}>Save name</Button></>}>
+    <Dialog title="Rename site" width={380} typed={[title]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!title.trim()} onClick={save}>Save name</Button></>}>
       <Field label="Name" value={title} onInput={setTitle} onEnter={save} autoFocus />
     </Dialog>
   );
@@ -71,7 +79,7 @@ export function SitePage({ store, state, site, reading, onOpen, onBack }: { stor
           <MenuItem icon="refresh" onClick={() => { close(); void store.checkSite(site); }}>Look for new posts</MenuItem>
           <MenuItem icon="globe" onClick={() => { close(); void openAddress(site.home); }}>Open the site</MenuItem>
           <MenuItem icon="edit" onClick={() => { close(); setRenaming(true); }}>Rename</MenuItem>
-          <MenuItem icon="search" onClick={() => { close(); store.go({ at: "words", siteId: site.id }); }}>Choose posts by words</MenuItem>
+          <MenuItem icon="filter" onClick={() => { close(); store.go({ at: "words", siteId: site.id }); }}>Choose posts by words</MenuItem>
           <MenuSep />
           <MenuItem icon="x" onClick={() => { close(); onBack(); void store.unfollow(site); }}>Unfollow</MenuItem>
         </>}</MoreMenu>
@@ -80,12 +88,12 @@ export function SitePage({ store, state, site, reading, onOpen, onBack }: { stor
         <div class="head-side"><Rhythm posts={posts} /></div>
         <div>
           <h2 class="site-title" dir="auto">{site.title}</h2>
-          <p class="row-facts"><span>{hostOf(site.home)}</span><span>{rhythmWords(site, posts)}</span></p>
+          <p class="row-facts"><KindOf posts={posts} /><span>{hostOf(site.home)}</span><span>{rhythmWords(site, posts)}</span></p>
           <Problem site={site} />
           {site.via === "page" && !site.problem && <p class="muted">{FROM_PAGE}</p>}
           {says && <p class="site-words">{says} <Button kind="ghost" size="sm" class="to-words words-link" onClick={() => store.go({ at: "words", siteId: site.id })}>Change the words</Button></p>}
           <div class="site-set">
-            <div><div>Keep new posts ready offline</div><div class="muted">Their text and pictures stay on this device.</div></div>
+            <div><div>Keep new posts ready offline</div><div class="muted">{OFFLINE[kindOfAll(posts) ?? "read"]}</div></div>
             <Toggle on={!!site.offline} label="Keep new posts ready offline" onChange={(offline) => void store.updateSite(site.id, { offline })} />
           </div>
         </div>

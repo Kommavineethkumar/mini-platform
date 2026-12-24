@@ -1,31 +1,45 @@
-// Shared items in the command bar: "Discuss <title>", "Hand <title> to a teammate…" and "Copy link to <title>" for the pane in front
-// when it shows something its team can open too, and "Discussions" for the list of the workspace's. commands.ts lists these with the
-// other rows of the moment and hands the first three names to `runDiscussionCommand`. Run by name when they do not apply, they do nothing.
-import { activeTeamScope, openDiscussion, openDiscussionList } from "../state/itemDiscussions";
+// Shared items in the command bar: "Discuss <title>", "Hand <title> to a teammate…", "Ask for a look at <title>…" and "Copy link to
+// <title>" for the pane in front when it shows something its team can open too, and "Discussions" for the list of the workspace's.
+// commands.ts lists these with the other rows of the moment and hands the first four names to `runDiscussionCommand`. Run by name when
+// they do not apply, they do nothing.
+import { activeTeamScope, openDiscussion, openDiscussionList, yoursIn } from "../state/itemDiscussions";
 import { copyItemLink, linkOf } from "../state/itemLinks";
 import { sharedInfoOf, sharedViews, type SharedView } from "../state/sharedItems";
 import { focused, paletteOpen } from "../state/store";
+import { alone, hasDiscussions } from "../state/teamSize";
 
 export const DISCUSS = "discuss.item";
 export const HAND_OVER = "discuss.handOver";
+export const LOOK = "discuss.look";
 export const COPY_LINK = "discuss.copyLink";
-export const DISCUSSION_NAMES: readonly string[] = [DISCUSS, HAND_OVER, COPY_LINK];
+export const DISCUSSION_NAMES: readonly string[] = [DISCUSS, HAND_OVER, LOOK, COPY_LINK];
 
-/** What the pane in front shows, when its team can discuss it. */
-export function discussable(itemId: string | undefined): SharedView | null {
+const nobodyFor = (v: SharedView): boolean => alone.value && v.scope.key === activeTeamScope.value?.key;
+/** What a pane shows, when its team can open it too and there is somebody in the team. */
+export function shareable(itemId: string | undefined): SharedView | null {
   const v = itemId ? sharedViews.value.get(itemId) : undefined;
-  return v && sharedInfoOf(v).available ? v : null;
+  return v && !nobodyFor(v) ? v : null;
+}
+/** The same, when its team can discuss it. Comments that are there already can be read by somebody alone too. */
+export function discussable(itemId: string | undefined): SharedView | null {
+  const v = itemId ? sharedViews.value.get(itemId) : undefined, info = v && sharedInfoOf(v);
+  return v && info?.available && (info.comments || !nobodyFor(v)) ? v : null;
 }
 const front = () => discussable(focused.value?.id);
 /** The same, for a link: someone who may only look can pass an item on too. */
-const linkable = (): SharedView | null => { const v = sharedViews.value.get(focused.value?.id ?? ""); return v && linkOf(v) ? v : null; };
+const linkable = (): SharedView | null => { const v = shareable(focused.value?.id); return v && linkOf(v) ? v : null; };
 
 type Row = { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean };
 /** Always a command, so a person can give it a key of their own in Settings. */
 export const DISCUSSION_COMMANDS: Record<string, () => void> = { openDiscussions: openDiscussionList };
 export const DISCUSSION_PALETTE_COMMANDS: Row[] = [{
-  name: "openDiscussions", title: "Discussions", sub: "What your team is talking about here, and what was decided",
-  keywords: ["discussions", "comments", "threads", "talk", "team", "unread", "handed", "with me", "decisions", "decided", "agreed"], icon: "chat", available: () => !!activeTeamScope.value,
+  name: "openDiscussions", title: "Discussions",
+  // What waits in "Yours" is said here, and nowhere louder.
+  get sub() {
+    const scope = activeTeamScope.value, n = scope ? yoursIn(scope).fresh : 0;
+    return n ? `${n} of yours ${n === 1 ? "has" : "have"} new comments` : "What your team is talking about here, and what was decided";
+  },
+  keywords: ["discussions", "comments", "threads", "talk", "team", "unread", "handed", "with me", "decisions", "decided", "agreed", "yours", "tell me", "new comments"], icon: "chat", available: () => hasDiscussions.value,
 }];
 
 export function discussionPaletteCommands(): Row[] {
@@ -38,12 +52,15 @@ export function discussionPaletteCommands(): Row[] {
     ...(v.scope.capabilities.canWrite ? [{
       name: HAND_OVER, title: `Hand ${v.title} to a teammate…`, sub: "Pick someone, who gets a notification",
       keywords: ["hand", "hand over", "give", "pass", "assign", "teammate", ...words], icon: "users", available: () => !!front()?.scope.capabilities.canWrite,
+    }, {
+      name: LOOK, title: `Ask for a look at ${v.title}…`, sub: "See who says it looks good and who has not looked",
+      keywords: ["ask", "look", "review", "check", "approve", "approval", "sign off", "sign-off", "feedback", "teammate", ...words], icon: "eye", available: () => !!front()?.scope.capabilities.canWrite,
     }] : []),
     ...link,
   ];
 }
 
-/** Run one of the three names above. True when it did something. */
+/** Run one of the four names above. True when it did something. */
 export function runDiscussionCommand(name: string): boolean {
   if (name === COPY_LINK) {
     const l = linkable();
@@ -53,8 +70,8 @@ export function runDiscussionCommand(name: string): boolean {
     return true;
   }
   const v = front();
-  if (!v || !DISCUSSION_NAMES.includes(name) || (name === HAND_OVER && !v.scope.capabilities.canWrite)) return false;
+  if (!v || !DISCUSSION_NAMES.includes(name) || ((name === HAND_OVER || name === LOOK) && !v.scope.capabilities.canWrite)) return false;
   paletteOpen.value = false;
-  openDiscussion(v, name === HAND_OVER ? { hand: true } : {});
+  openDiscussion(v, name === HAND_OVER ? { hand: true } : name === LOOK ? { look: true } : {});
   return true;
 }

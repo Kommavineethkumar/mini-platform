@@ -40,7 +40,7 @@ describe("offeredPlaces", () => {
     expect(offer("in ")).toHaveLength(PLACE_OFFERS);
     expect(offer("in ")[0]).toBe("notes");
     expect(offer("in no")).toEqual(["notes"]);
-    expect(offer("in t")).toEqual(["tabs", "tasks"]);
+    expect(offer("in t")).toEqual(["tabs", "tasks", "team"]);
     expect(offer("in notes")).toEqual(["notes"]);
   });
   it("offers nothing for words that become none", () => {
@@ -57,8 +57,8 @@ describe("offeredPlaces", () => {
 it("says what a place has not got, and only once it has looked", () => {
   const notes = must(all[0], "Notes");
   expect(placeSays(notes, "", false)).toBe("Only in Notes. Type what to look for.");
-  expect(placeSays(notes, "budget", true)).toBe('Looking for "budget" in Notes…');
-  expect(placeSays(notes, "budget", false)).toBe('Nothing in Notes matches "budget".');
+  expect(placeSays(notes, "budget", true)).toBe('Looking for “budget” in Notes…');
+  expect(placeSays(notes, "budget", false)).toBe('Nothing in Notes matches “budget”.');
 });
 
 it("has one place for each word, and a name for each", () => {

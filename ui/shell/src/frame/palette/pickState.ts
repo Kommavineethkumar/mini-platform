@@ -9,13 +9,13 @@ import { MORE_KINDS } from "./moreKinds";
 
 /** The most that can be held at once. */
 export const PICKS_MAX = 50;
-const FOUND: ReadonlySet<string> = new Set(["tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot", ...MORE_KINDS]);
+const FOUND: ReadonlySet<string> = new Set(["tab", "bookmark", "teampage", "history", "recent", "chat", "note", "file", "folder", "task", "recipe", "bot", ...MORE_KINDS]);
 
-/** The found thing a row stands for, or null for a row that is something else (a command, an app, a setting). */
+/** The found thing a row stands for, or null for a row that is something else (a command, an app, a setting, one line of a file). */
 export function foundOf(it: PaletteItem | undefined): CrossHit | null {
   if (!it || !FOUND.has(it.kind)) return null;
   const h = it.data as Partial<CrossHit> | undefined;
-  return h && typeof h.id === "string" && typeof h.appId === "string" && h.kind === it.kind ? (h as CrossHit) : null;
+  return h && typeof h.id === "string" && typeof h.appId === "string" && h.kind === it.kind && !h.phrase ? (h as CrossHit) : null;
 }
 
 /** A range being drawn with Shift: where it began, where it is now, and what was held before it. */

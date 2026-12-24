@@ -206,7 +206,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
         {clips !== undefined && !p.readOnly && (
           <Section title="Frame">
             <div class="review-clip" title="When clipped, what reaches past the frame's edge is not drawn and cannot be clicked on the board. It is still listed in Layers.">
-              <Segmented label={clips === "mixed" ? "Contents, mixed" : "Contents"} items={CLIP_CHOICES} value={clips}
+              <Segmented kind="choice" label={clips === "mixed" ? "Contents, mixed" : "Contents"} items={CLIP_CHOICES} value={clips}
                 onChange={(choice) => { if (canCommit() && choice !== "mixed") { setProblem(null); p.onWrite(clipOps(p.doc, p.selection, choice === "on")); } }} />
             </div>
           </Section>
@@ -467,10 +467,10 @@ function LineEdit(p: { lines: Connector[]; disabled: boolean; onWrite(patch: Sha
   const style = lineChoice(p.lines);
   return (
     <Section title="Line">
-      {one && <Segmented label="Route" items={ROUTES} value={one.route} onChange={(route) => set({ route })} />}
-      {one && <Segmented label="Start" items={HEADS} value={one.fromHead} onChange={(fromHead) => set({ fromHead })} />}
-      {one && <Segmented label="End" items={HEADS} value={one.toHead} onChange={(toHead) => set({ toHead })} />}
-      <Segmented label={style === "mixed" ? "Line style, mixed" : "Line style"} items={LINE_CHOICES} value={style ?? "plain"} onChange={(choice) => { if (choice !== "mixed") set(linePatch(choice)); }} />
+      {one && <Segmented kind="choice" label="Route" items={ROUTES} value={one.route} onChange={(route) => set({ route })} />}
+      {one && <Segmented kind="choice" label="Start" items={HEADS} value={one.fromHead} onChange={(fromHead) => set({ fromHead })} />}
+      {one && <Segmented kind="choice" label="End" items={HEADS} value={one.toHead} onChange={(toHead) => set({ toHead })} />}
+      <Segmented kind="choice" label={style === "mixed" ? "Line style, mixed" : "Line style"} items={LINE_CHOICES} value={style ?? "plain"} onChange={(choice) => { if (choice !== "mixed") set(linePatch(choice)); }} />
     </Section>
   );
 }
@@ -562,7 +562,7 @@ function PinnedComments(p: ReviewPanelProps & {
           {p.threads.map((v) => (
             <li key={v.id} class="chat-msg" data-resolved={v.value.resolved && !v.pending ? "" : undefined}>
               <div class="chat-meta">{v.value.author ? <span class="chat-who">{v.value.author.id === p.me.id ? "You" : v.value.author.name || "Someone"}</span> : <QuestionFrom />}
-                {v.pending ? <Pill kind="warn">Awaiting confirmation</Pill> : v.value.resolved ? <Pill kind="ok" icon="check">Resolved</Pill> : v.replies.length > 0 && <span>{plural(v.replies.length, "reply")}</span>}</div>
+                {v.pending ? <Pill kind="warn">Awaiting confirmation</Pill> : v.value.resolved ? <Pill kind="ok" icon="check">Resolved</Pill> : v.replies.length > 0 && <span>{v.replies.length === 1 ? "1 reply" : `${v.replies.length} replies`}</span>}</div>
               <p class="chat-body">{v.value.text}</p>
             </li>
           ))}

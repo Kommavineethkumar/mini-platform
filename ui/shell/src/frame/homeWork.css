@@ -1,0 +1,19 @@
+/* "Work on these" on a project's home page (HomeWork.tsx). Its rows are home.css's; its own mark is the thin line in the head, a piece for
+   each task: filled when it is done, hollow while it is open, so it reads without colour. How the
+   sections of `.home-ahead` come in and wrap is here for "Coming up" (homeComing.css) as well. */
+.home-ahead > .home-sec { animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+.home-sec[data-home="work"] .home-sec-head { flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); }
+.home-ahead :is(.home-row-title, .home-row-sub) { white-space: normal; overflow-wrap: anywhere; }
+.hw-mark { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.hw-line { --hw-ink: var(--ink2); flex: 0 1 auto; display: flex; gap: var(--sp-05); width: min(calc(var(--n) * var(--sp-5)), calc(var(--sp-12) * 4)); min-width: 0; height: var(--sp-15); }
+.hw-line > i { flex: 1; min-width: 0; box-sizing: border-box; border: var(--bw) solid var(--hw-ink); border-radius: var(--r-pill); }
+.hw-line > i[data-done] { background: var(--hw-ink); }
+.hw-line[data-one] > i { overflow: hidden; }
+.hw-line[data-one] > i::before { content: ""; display: block; width: var(--done); height: 100%; background: var(--hw-ink); }
+.home-sec .btn.hw-more { align-self: flex-start; }
+
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .home-ahead > .home-sec { animation: none; } }
+:root[data-motion="reduced"] .home-ahead > .home-sec { animation: none; }
+@media (prefers-contrast: more) { .hw-line { --hw-ink: var(--ink); } }
+:root[data-contrast="more"] .hw-line { --hw-ink: var(--ink); }
+@media (forced-colors: active) { .hw-line { --hw-ink: CanvasText; forced-color-adjust: none; } }

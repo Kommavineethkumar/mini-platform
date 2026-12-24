@@ -5,6 +5,8 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ASKS_ROOM } from "../src/core/team/asks";
 import { GUIDE_ID, GUIDE_ROOM, type Guide } from "../src/core/team/guide";
+import { NEXT_ROOM } from "../src/core/team/next";
+import { type Part, PARTS_ROOM } from "../src/core/team/parts";
 import { PROMPTS_ROOM, type TeamPrompt } from "../src/core/team/prompts";
 import { CHATS_ROOM, type SharedChat } from "../src/core/team/shared";
 import type { Conversation, ConvItem, Run } from "../src/core/types";
@@ -191,6 +193,123 @@ describe("going on with a teammate's chat", () => {
     await until(() => dialog()?.querySelector(".tc-stands"));
     expect(dialog()?.querySelector<HTMLInputElement>("[aria-label='Where it stands'] input")?.checked).toBe(false);
   });
+
+  it("lets Ben take a line on, start it in his own chat and tell Amy it is done, and shows both who does what", async () => {
+    const amy = await shareWith();
+    await opens();
+    // Her own list has nothing to take, and a line that is done has nothing for anyone.
+    expect(pane()?.querySelector(".tc-part")).toBeNull();
+    await amy.hide();
+    const ben = await agent(team.person("usr_ben", "Ben"));
+    const line = () => pane()?.querySelector(".tc-part")?.textContent ?? "";
+    await opens();
+    expect(pane()?.querySelectorAll(".tc-part")).toHaveLength(1);
+    await until(() => button("I'll do this: Book the hall", pane())?.disabled === false);
+    button("I'll do this: Book the hall", pane())?.focus();
+    await press("I'll do this: Book the hall", pane());
+    await until(() => line().includes("You are on this"));
+    expect(document.activeElement?.textContent).toBe("Start in my own chat");
+    expect(JSON.stringify(team.held(PARTS_ROOM))).not.toContain("hall");
+
+    await press("Start in my own chat", pane());
+    await until(() => document.querySelector<HTMLTextAreaElement>("#ag-input")?.value.includes("Book the hall"));
+    expect(ben.c.state.attachments).toMatchObject([{ kind: "chat", label: "Launch plan" }]);
+    expect(ben.c.state.convs).toEqual([]);
+    await opens();
+    await until(() => button("It's done…", pane())?.disabled === false);
+    await press("It's done…", pane());
+    const area = dialog()?.querySelector("textarea");
+    await act(() => { if (!area) throw new Error("no box"); area.value = "The small hall, for Tuesday."; area.dispatchEvent(new Event("input", { bubbles: true })); });
+    await press("Tell Amy", dialog());
+    await until(() => !dialog() && line().includes("You did this"));
+    await ben.hide();
+
+    await amy.show();
+    await until(() => document.querySelector(".tc-tipline")?.textContent?.includes("Ben suggests: “Book the hall” is done."));
+    await opens();
+    await until(() => line().includes("Ben did this"));
+    await press("Clear", pane());
+    await until(() => !pane()?.querySelector(".tc-part"));
+    expect(team.held(PARTS_ROOM) as { value: unknown }[]).toEqual([] satisfies { value: Part }[]);
+  });
+
+  /** Ben goes on with Amy's chat, writes in it and shares it back. */
+  const benCarriesOn = async (link = true) => {
+    const ben = await agent(team.person("usr_ben", "Ben"));
+    await opens();
+    await press("Continue in my own chat", pane());
+    await until(() => ben.c.state.attachments.length === 1);
+    await act(async () => { await ben.c.send("Book Wednesday then"); });
+    await until(() => ben.c.state.conv?.items.length === 2 && Object.values(ben.c.state.runs).every((r) => r.status !== "running"));
+    await pickMore("Share with Design…");
+    await until(() => dialog()?.querySelector("[aria-label='What it continues']"));
+    expect(dialog()?.querySelector("[aria-label='What it continues']")?.textContent).toContain("Continues “Launch plan”Shared by Amy");
+    const tick = dialog()?.querySelector<HTMLInputElement>("[aria-label='What it continues'] input");
+    expect(tick?.checked).toBe(true);
+    if (!link) await act(() => { tick?.click(); });
+    team.room(NEXT_ROOM).clock = Date.now() + 1000;
+    await type(dialog()?.querySelector<HTMLInputElement>("input:not([type=checkbox])"), "Booking");
+    await press("Share chat", dialog());
+    await until(() => !dialog());
+    return ben;
+  };
+  const row = (title: string) => [...document.querySelectorAll<HTMLElement>(".tc-row")].find((r) => r.querySelector("strong")?.textContent === title);
+
+  it("shows Amy where it went once Ben shares his, and puts it back in her own chat without sending it", async () => {
+    const amy = await shareWith();
+    await amy.hide();
+    const ben = await benCarriesOn();
+    expect(team.held(NEXT_ROOM)).toMatchObject([{ by: "usr_ben", value: { after: list().find((c) => c.title === "Launch plan")?.id, id: list().find((c) => c.title === "Booking")?.id } }]);
+    // Nothing of either chat is in it.
+    expect(JSON.stringify(team.held(NEXT_ROOM))).not.toMatch(/Launch|Booking|Wednesday/);
+    await ben.hide();
+
+    await amy.show();
+    await pickMore("Shared chats");
+    await until(() => row("Launch plan")?.textContent?.includes("Continued by Ben"));
+    await act(async () => { row("Launch plan")?.click(); });
+    await until(() => pane()?.querySelector("[aria-label='Continued by']"));
+    await press("Booking", pane());
+    await until(() => button("Add to my chat", pane())?.disabled === false);
+    // The link that was pressed is gone, so the keyboard goes with the chat it opened.
+    expect(document.activeElement).toBe(pane());
+    expect(pane()?.textContent).toContain("Continues a chat you shared: Launch plan");
+    expect(button("Continue in a new chat", pane())).toBeDefined();
+    const before = team.everything();
+    await press("Add to my chat", pane());
+    await until(() => !pane() && amy.c.state.attachments.length === 1);
+    expect(amy.c.state.conv?.id).toBe("c1");
+    expect(amy.c.state.attachments[0]).toMatchObject({ kind: "chat", label: "Booking", untrusted: true });
+    expect(amy.c.state.attachments[0]?.text).toContain("Ben: Book Wednesday then");
+    expect(team.everything()).toBe(before);
+    expect((await amy.c.store.getConversation("c1"))?.items).toHaveLength(4);
+  });
+
+  it("says nothing of it when Ben unticks that, and forgets it when he stops sharing", async () => {
+    const amy = await shareWith();
+    await amy.hide();
+    const ben = await benCarriesOn(false);
+    expect(team.held(NEXT_ROOM)).toEqual([]);
+    await pickMore("Shared chats");
+    await until(() => row("Booking"));
+    expect(row("Launch plan")?.textContent).not.toContain("Continued");
+    await act(async () => { row("Booking")?.click(); });
+    await until(() => button("Update…", pane())?.disabled === false);
+    await press("Update…", pane());
+    await until(() => dialog()?.querySelector("[aria-label='What it continues'] input"));
+    const tick = dialog()?.querySelector<HTMLInputElement>("[aria-label='What it continues'] input");
+    expect(tick?.checked).toBe(false);
+    // Said later, with nothing else changed.
+    await act(() => { tick?.click(); });
+    await press("Update shared chat", dialog());
+    await until(() => team.held(NEXT_ROOM).length === 1);
+    await until(() => pane()?.textContent?.includes("Continues a chat from Amy: Launch plan"));
+    await press("Stop sharing…", pane());
+    await press("Stop sharing", dialog());
+    await until(() => list().length === 1);
+    await until(() => team.held(NEXT_ROOM).length === 0);
+    expect(ben.c.state.conv?.items).toHaveLength(2);
+  });
 });
 
 describe("whether a shared chat is being worked on", () => {
@@ -317,6 +436,161 @@ describe("suggesting a message", () => {
     await agent(cy, PLAN, RUNS);
     await settle();
     expect(cy.opened).toEqual([]);
+  });
+});
+
+describe("what a team keeps at the top", () => {
+  it("lets Ben put an older chat over the newer ones for everyone, and Amy take it off", async () => {
+    const amy = await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS));
+    await amy.c.store.saveConversation(chatOf([said("u-v", "The hall is booked")], { id: "c2", title: "Venue" }));
+    await act(async () => { await amy.c.load(); await amy.c.open("c2"); });
+    await amyShares(amy);
+    await amy.hide();
+    const heads = () => [...document.querySelectorAll(".tc-rows-head")].map((e) => e.textContent);
+    const pin = () => button("Keep at the top for Design", pane());
+    const ben = await agent(team.person("usr_ben", "Ben"));
+    await pickMore("Shared chats");
+    await until(() => names().join() === "Venue,Launch plan");
+    expect(heads()).toEqual([]);
+    await act(async () => { [...document.querySelectorAll<HTMLElement>(".tc-row")].at(-1)?.click(); });
+    await until(() => pin()?.disabled === false);
+    expect(pin()?.getAttribute("aria-pressed")).toBe("false");
+    pin()?.focus();
+    await act(async () => { pin()?.click(); });
+    await until(() => names().join() === "Launch plan,Venue");
+    expect(heads()).toEqual(["At the top", "Chats"]);
+    expect(pane()?.textContent).toContain("kept at the top by you");
+    expect(pin()?.getAttribute("aria-pressed")).toBe("true");
+    expect(document.activeElement).toBe(pin());
+    await ben.hide();
+    // Zoe can only look: she sees it there, and has nothing to press.
+    const zoe = await agent(team.person("usr_zoe", "Zoe", "viewer"));
+    await pickMore("Shared chats");
+    await until(() => heads().length === 2);
+    await act(async () => { document.querySelector<HTMLElement>(".tc-row")?.click(); });
+    await until(() => pane()?.textContent?.includes("kept at the top by Ben"));
+    expect(pin()).toBeUndefined();
+    await zoe.hide();
+    await amy.show();
+    await pickMore("Shared chats");
+    await until(() => heads().length === 2);
+    await act(async () => { document.querySelector<HTMLElement>(".tc-row")?.click(); });
+    await until(() => pin()?.disabled === false);
+    await act(async () => { pin()?.click(); });
+    await until(() => names().join() === "Venue,Launch plan");
+    expect(heads()).toEqual([]);
+    expect(list()).toHaveLength(2);
+  });
+});
+
+describe("how far a team can read in the owner's own chat", () => {
+  const line = () => document.querySelector<HTMLElement>(".tc-reach");
+  const order = () => [...document.querySelectorAll<HTMLElement>("[data-item], .tc-reach")].map((e) => e.dataset.item ?? "line");
+  const more = async (c: Controller) => {
+    await c.store.saveRun(run("r3", "Friday, then."));
+    const now = c.state.conv;
+    if (!now) throw new Error("no chat");
+    await c.store.saveConversation({ ...structuredClone(now), items: [...now.items, said("u3", "And Friday?"), answered("i3", "r3")] });
+    await act(async () => { await c.load(); await c.open("c1"); });
+  };
+
+  it("stands under the last shared message once there is a newer one, and goes with the update or the share", async () => {
+    const amy = await agent(team.person("usr_amy", "Amy"), PLAN, RUNS);
+    await pickMore("Share with Design…");
+    await until(() => dialog()?.querySelectorAll(".tc-choice input").length);
+    await act(() => { [...(dialog()?.querySelectorAll<HTMLInputElement>(".tc-choice input") ?? [])].at(-2)?.click(); });
+    await press("Share chat", dialog());
+    await until(() => !dialog());
+    await settle();
+    expect(line()).toBeNull();
+    const shown = document.querySelector("[data-item=i2]");
+    await more(amy.c);
+    await until(line);
+    expect(order()).toEqual(["u1", "i1", "u2", "i2", "line", "u3", "i3"]);
+    expect(document.querySelector("[data-item=i2]")).toBe(shown);
+    expect(line()?.textContent).toBe("Shared with Design up to here, without one messageUpdate…");
+    await press("Update…", line());
+    await until(() => button("Update shared chat", dialog())?.disabled === false);
+    await press("Update shared chat", dialog());
+    await until(() => !dialog() && !line());
+    expect(list()[0]?.version).toBe(2);
+  });
+
+  it("is not there once the chat is no longer shared, whoever stopped it", async () => {
+    const amy = await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS));
+    await more(amy.c);
+    await until(line);
+    await amy.hide();
+    const zed = await agent(team.person("usr_zed", "Zed", "admin"));
+    await pickMore("Shared chats");
+    await until(() => names().length === 1);
+    await act(async () => { document.querySelector<HTMLElement>(".tc-row")?.click(); });
+    await until(() => button("Stop sharing…", pane())?.disabled === false);
+    await press("Stop sharing…", pane());
+    await press("Stop sharing", dialog());
+    await until(() => !names().length);
+    await zed.hide();
+    await amy.show();
+    await settle();
+    expect(line()).toBeNull();
+  });
+});
+
+describe("typing what a teammate already shared a chat about", () => {
+  const box = () => document.querySelector<HTMLTextAreaElement>("#ag-input");
+  const line = () => document.querySelector<HTMLElement>("[aria-label='A chat your team shared']");
+  const benStarts = async () => {
+    await (await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS))).hide();
+    const ben = team.person("usr_ben", "Ben");
+    return { ben, ...await agent(ben) };
+  };
+
+  it("shows Ben the chat, tells no one what he typed, and adds it only when he presses", async () => {
+    const { ben, c } = await benStarts();
+    const before = JSON.stringify(team.everything());
+    await type(box() as never, "Hello there");
+    await settle();
+    expect(ben.opened).toEqual([]);
+    await type(box() as never, "What was the launch plan?");
+    await until(line);
+    expect(line()?.textContent).toContain("Amy shared “Launch plan”");
+    expect(c.state.attachments).toEqual([]);
+    expect(ben.opened).toEqual([CHATS_ROOM]);
+    await press("Add to this chat", line());
+    await until(() => c.state.attachments.length === 1 && !line());
+    expect(c.state.attachments[0]).toMatchObject({ kind: "chat", label: "Launch plan", untrusted: true });
+    expect(box()?.value).toBe("What was the launch plan?");
+    expect(c.state.conv).toBeUndefined();
+    expect(JSON.stringify(team.everything())).toBe(before);
+  });
+
+  it("opens it in Shared chats, and what Ben typed is still there when he comes back", async () => {
+    await benStarts();
+    await type(box() as never, "Tell me the launch plan");
+    await until(line);
+    await act(async () => { line()?.querySelector<HTMLElement>(".tc-tipline-text")?.click(); });
+    await until(() => pane()?.querySelectorAll(".tc-turn").length === 4);
+    await pickMore("Shared chats");
+    await until(() => box()?.value === "Tell me the launch plan");
+  });
+
+  it("stays away once Ben puts it away, in a chat that began, and in a personal workspace", async () => {
+    const { ben, c } = await benStarts();
+    const { kind, key } = ben.scope;
+    await act(() => { ben.move({ kind: "personal", key: "personal:ws_1" }); });
+    await type(box() as never, "What was the launch plan?");
+    await settle(70);
+    expect(line()).toBeNull();
+    expect(ben.opened).toEqual([]);
+    await act(() => { ben.move({ kind, key }); });
+    await type(box() as never, "What was the launch plan again?");
+    await until(line);
+    await press("Don't show this chat here", line());
+    expect(line()).toBeNull();
+    await type(box() as never, "So what was the launch plan?");
+    await settle(70);
+    expect(line()).toBeNull();
+    expect(c.state.attachments).toEqual([]);
   });
 });
 
@@ -585,6 +859,84 @@ describe("shared chats", () => {
     expect(ben.shared.show).toHaveBeenLastCalledWith(null);
   });
 
+  it("finds words inside the messages, opens the chat where they are, and leaves its mark until it is read", async () => {
+    const amy = await agent(team.person("usr_amy", "Amy"));
+    const topics: [string, string][] = [["Hall for the offsite", "The **hall** by the lake is free on Tuesday."], ["Price page", "Three plans, billed yearly."], ["Support notes", "Nothing on halls."], ["Launch plan", "Send the notes by 7:30."]];
+    for (const [i, [title, answer]] of topics.entries()) {
+      const id = `t${i}`;
+      await amy.c.store.saveRun(run(`rt${i}`, answer, { conversationId: id }));
+      await amy.c.store.saveConversation(chatOf([said(`ut${i}`, "What do we know?"), answered(`it${i}`, `rt${i}`)], { id, title }));
+      await act(async () => { await amy.c.open(id); });
+      await pickMore("Share with Design…");
+      await until(() => button("Share chat", dialog())?.disabled === false);
+      await press("Share chat", dialog());
+      await until(() => !dialog() && list().length === i + 1);
+    }
+    await amy.hide();
+    const reader = team.person("usr_ben", "Ben"), ben = await agent(reader);
+    await pickMore("Shared chats");
+    await until(() => names().length === 4);
+    const box = () => document.querySelector<HTMLInputElement>(".tc-side input"), heads = () => [...document.querySelectorAll(".tc-rows-head")].map((e) => e.textContent), says = () => document.querySelector(".tc-side [role=status]")?.textContent;
+    // Nothing is read until something is typed.
+    expect(reader.opened.filter((n) => n.startsWith("chat-copy-"))).toEqual([]);
+    await type(box(), "hall");
+    expect(names()).toEqual(["Hall for the offsite"]);
+    await until(() => names().length === 2);
+    expect(names()).toEqual(["Hall for the offsite", "Support notes"]);
+    expect(heads()).toEqual(["Chats", "In messages"]);
+    expect(document.querySelector(".tc-row-hit")?.textContent).toBe("Nothing on halls.");
+    expect(document.querySelector(".tc-row-hit mark")?.textContent).toBe("hall");
+    // Looking through a chat is not reading it.
+    expect([...document.querySelectorAll(".tc-row .tc-mark")].map((e) => e.textContent)).toEqual(["New", "New"]);
+    expect((await ben.c.mini.kv.list("")).filter((k: string) => k.includes("chat-copy-"))).toEqual([]);
+    await act(() => { box()?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+    expect(document.activeElement?.querySelector("strong")?.textContent).toBe("Hall for the offsite");
+    await type(box(), "yearly billed");
+    await until(() => names().join() === "Price page");
+    await act(async () => { document.querySelector<HTMLElement>(".tc-row")?.click(); });
+    await until(() => pane()?.querySelector(".tc-turn.found"));
+    expect(pane()?.querySelectorAll(".tc-turn.found")).toHaveLength(1);
+    expect(pane()?.querySelector(".tc-turn.found")?.textContent).toMatch(/Agent.*Found here.*Three plans, billed yearly\./);
+    await type(box(), "nowhere at all");
+    await until(() => says() === "No shared chat matches “nowhere at all”.");
+    expect(pane()?.querySelector(".tc-turn.found")).toBeNull();
+    await act(() => { box()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(names()).toHaveLength(4);
+    expect(says()).toBe("");
+  });
+
+  it("catches Ben up on everything new at once, in a new chat of his own that he sends himself", async () => {
+    const amy = await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS));
+    const more = async (id: string, title: string, words: string) => {
+      await amy.c.store.saveConversation(chatOf([said(`u-${id}`, words)], { id, title }));
+      await amy.c.load();
+      await act(async () => { await amy.c.open(id); });
+      await amyShares(amy);
+    };
+    // Amy's own are never news to her.
+    await pickMore("Shared chats");
+    await until(() => names().length === 1);
+    expect(document.querySelector(".tc-catch")).toBeNull();
+    await more("c2", "Venue", "The hall is booked for Tuesday");
+    await amy.hide();
+    const ben = await agent(team.person("usr_ben", "Ben"), chatOf([said("u9", "My own chat")], { id: "b1", title: "Mine" }));
+    await pickMore("Shared chats");
+    await until(() => button("Catch up on 2 new chats"));
+    const before = JSON.stringify(team.everything());
+    await press("Catch up on 2 new chats");
+    await until(() => !document.querySelector(".tc-page") && document.querySelector("#ag-input"));
+    expect(ben.c.state.conv).toBeUndefined();
+    expect(ben.c.state.attachments).toMatchObject([{ kind: "chat", label: "Venue", untrusted: true }, { kind: "chat", label: "Launch plan", untrusted: true }]);
+    expect(ben.c.state.attachments[0]?.text).toContain("The hall is booked for Tuesday");
+    expect(document.querySelector("#ag-input")?.textContent || document.querySelector<HTMLTextAreaElement>("#ag-input")?.value).toMatch(/^Catch me up on these chats my team shared/);
+    expect(JSON.stringify(team.everything())).toBe(before);
+    expect((await ben.c.store.getConversation("b1"))?.items).toHaveLength(1);
+    // They have been read, so there is nothing to catch up on.
+    await pickMore("Shared chats");
+    await until(() => names().length === 2);
+    expect(document.querySelector(".tc-catch")).toBeNull();
+  });
+
   it("offers Amy an update with only the new messages marked, and Ben sees the new words", async () => {
     const amy = await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS));
     const longer = chatOf([...PLAN.items, said("u3", "And the price?")], { updatedAt: AT + 5 });
@@ -602,6 +954,41 @@ describe("shared chats", () => {
     await until(() => !dialog() && pane()?.textContent?.includes("And the price?"));
     expect(list()).toMatchObject([{ version: 2, turns: 5 }]);
     expect(pane()?.textContent).not.toContain("newer message");
+  });
+
+  it("shows Ben which messages came since he read it, and nothing of the kind the next time", async () => {
+    const amy = await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS));
+    await amy.hide();
+    const ben = await agent(team.person("usr_ben", "Ben"));
+    const id = list()[0]?.id ?? "", since = () => pane()?.querySelector(".tc-since");
+    await act(() => { ben.link(id); });
+    await until(() => pane()?.querySelectorAll(".tc-turn").length === 4);
+    expect(since()).toBeNull();
+    await ben.hide();
+    await amy.show();
+    const held = await amy.c.store.getConversation("c1");
+    await amy.c.store.saveConversation({ ...(held as Conversation), items: [...PLAN.items, said("u3", "And the price?"), said("u4", "Is it 12?")] });
+    await act(() => { amy.link(id); });
+    await until(() => button("Update…", pane()));
+    await press("Update…", pane());
+    await until(() => button("Update shared chat", dialog()) && !button("Update shared chat", dialog())?.disabled);
+    await press("Update shared chat", dialog());
+    await until(() => pane()?.textContent?.includes("Is it 12?"));
+    // Her own messages are no news to Amy.
+    expect(since()).toBeNull();
+    await amy.hide();
+    await ben.show();
+    await act(() => { ben.link(id); });
+    await until(() => since());
+    expect(since()?.nextElementSibling?.textContent).toContain("And the price?");
+    expect(pane()?.textContent).toContain("2 new messages since you read it");
+    await press("Show what's new", pane());
+    expect(document.activeElement).toBe(since());
+    await ben.hide();
+    await ben.show();
+    await act(() => { ben.link(id); });
+    await until(() => pane()?.querySelectorAll(".tc-turn").length === 6);
+    expect(since()).toBeNull();
   });
 
   it("asks before it stops, then says to a reader that the chat is gone", async () => {

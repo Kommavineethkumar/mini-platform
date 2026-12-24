@@ -27,6 +27,9 @@ import { OPEN_USE } from "./links";
 import { openRecordBootSource, recordWords } from "./openRecord";
 import { LAUNCH_LIMITS, type LaunchWorkerConfig, launcherActionId, launcherManifest, launcherNote, recordScreens } from "./launch";
 import { SEND_USE } from "./sends";
+import { pagelessSource } from "./sources";
+import { SHOW_USE } from "./shows";
+import { WATCH_USE } from "./watch";
 import {
   kvRecordStore, RECORD_LIMITS, recordActions, recordBootSource, recordManifestActions, recordNotes, recordTools, recordWorkerConfig, sharedManifestActions,
   type RecordWorkerConfig, TABLE_USE, type TableSpec, tablesOf,
@@ -82,6 +85,10 @@ export interface AppSurfaces {
   links?: true;
   /** The app hands things to other apps with `mini.send` (sends.ts). Absent when it does not. Nothing in the manifest either. */
   sends?: true;
+  /** The app opens a note, a task, an event or a file in its own app with `mini.show` (shows.ts). Absent when it does not. Nothing in the manifest either. */
+  shows?: true;
+  /** The app keeps other apps' data up to date with `mini.watch` (watch.ts). Absent when it does not. The manifest names what it reads (crossApp.ts). */
+  watches?: true;
 }
 
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
@@ -127,6 +134,8 @@ export function surfacesOf(html: string): AppSurfaces {
     ...(tables.length > 0 ? { tables } : {}),
     ...(OPEN_USE.test(script) ? { links: true as const } : {}),
     ...(SEND_USE.test(script) ? { sends: true as const } : {}),
+    ...(SHOW_USE.test(script) ? { shows: true as const } : {}),
+    ...(WATCH_USE.test(script) ? { watches: true as const } : {}),
   };
 }
 
@@ -572,10 +581,11 @@ export function surfaceNotes(app: Pick<AppDraft, "html">): string[] {
   if (uses.widget) out.push("It has a widget you can put on the Dashboard or in the sidebar.");
   out.push(...recordNotes(uses.tables ?? []), ...launcherNote(uses.tables ?? []));
   if (uses.inbox) out.push("The Agent, search and shortcuts can add to it. The Agent asks you first.");
-  if (uses.reminders) out.push("Its reminders show while it is open. To get them while it is closed, turn it on in Settings, under Background tasks: Mini leaves background work off until you do.");
+  if (uses.reminders) out.push("Its reminders show while it is open. To get them while it is closed, turn them on: Mini offers it right after the app is added.");
   out.push(...toolNotes(app.html));
   if (uses.links) out.push("It can open websites in your browser when you press a link.");
   if (uses.sends) out.push("It can hand a task, a note or an event to another app. Mini asks you each time.");
+  if (uses.shows) out.push("It can open a note, a task, an event or a file in its own app when you press it.");
   return out;
 }
 
@@ -597,8 +607,8 @@ interface WorkerCtx {
 /** The package's `worker.js` for the conventions `app` uses, or null when it uses none. One file, no imports. `sites` are the manifest's, for a job that reads from the internet. */
 export function appWorkerSource(d: Pick<Draft, "id" | "name" | "teamKey">, app: Pick<AppDraft, "html">, sites: readonly string[] = []): string | null {
   const uses = surfacesOf(app.html);
-  const jobs = jobWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites);
-  const tools = toolWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites);
+  const jobs = jobWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites, pagelessSource(app.html));
+  const tools = toolWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites, pagelessSource(app.html));
   const extra = [jobs, tools].filter((s): s is string => s !== null);
   if (!usesAnySurface(uses) && extra.length === 0) return null;
   const ids = surfaceActionIds(d.id);

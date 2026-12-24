@@ -4,9 +4,9 @@
 // No circles, three times over: a save that would close one is refused in words; a run carries the routines that ran before it
 // and none of them starts again; and at most `MAX_IN_A_ROW` run one after another. Only a run the person began (or a time they
 // set, or something that happened to them) is followed: a recipe's own step, an agent or another app that runs one starts nothing.
-import { type Recipe, type Routine, type RunRecord, allowed, isHeartbeat, runFailed } from "./core";
+import { type Recipe, type RecipeInput, type Routine, type RunRecord, allowed, isHeartbeat, runFailed } from "./core";
 import { type AfterRef, waitsFor } from "./chainWords";
-import { type KnownEvent, knownEvent } from "./events";
+import { FINISHED, type KnownEvent, isOutside, knownEvent } from "./events";
 import { madeOf, rootOf } from "./runHints";
 
 export { type AfterRef, afterWords, waitsFor } from "./chainWords";
@@ -104,23 +104,36 @@ export function givesOf(r: Pick<Recipe, "inputs" | "steps">): string[] {
   return [...out];
 }
 
-const COMMAND = /^(platform\.command\.run|terminal\.(run|start|input|task\.run))\b/;
-/**
- * Why an answer can't come from another recipe's run, or null: what that one found may be a web page's words or a file's name, and
- * in a command, straight or by way of a step before it, those would be run. The person can still write that answer themselves.
- */
-export function intoCommand(r: Pick<Recipe, "inputs" | "steps">, fill: Readonly<Record<string, string>>): string | null {
+const COMMAND = /^(platform\.(command\.\w+|project\.run)|moldable\.eval|terminal\.(run|start|input|task\.run))\b/;
+/** The first of these inputs that goes into a command, straight or by way of a step before it: somebody else's words would be run there. */
+export function runAsCommand(r: Pick<Recipe, "inputs" | "steps">, names: readonly string[]): RecipeInput | undefined {
   for (const i of r.inputs) {
-    if (fill[i.name] === undefined) continue;
+    if (!names.includes(i.name)) continue;
     const from = [new RegExp(`\\{\\{\\s*(inputs\\.)?${i.name}\\b`)];
     for (const [n, s] of r.steps.entries()) {
       const uses = JSON.stringify([s.input ?? {}, s.each ?? ""]);
       if (!from.some((x) => x.test(uses))) continue;
-      if (COMMAND.test(s.action)) return `“${i.label}” goes into a command, so it can’t come from another recipe. Write it here instead.`;
+      if (COMMAND.test(s.action)) return i;
       from.push(new RegExp(`\\bsteps\\.${n}\\b`), ...(s.each ? [/\{\{\s*item\b/] : []));
     }
   }
-  return null;
+  return undefined;
+}
+/**
+ * Why an answer can't come from another recipe's run, or null: what that one found may be a web page's words or a file's name.
+ * The person can still write that answer themselves.
+ */
+export function intoCommand(r: Pick<Recipe, "inputs" | "steps">, fill: Readonly<Record<string, string>>, from = "another recipe"): string | null {
+  const i = runAsCommand(r, Object.keys(fill).filter((name) => fill[name] !== undefined));
+  return i ? `“${i.label}” goes into a command, so it can’t come from ${from}. Write it here instead.` : null;
+}
+
+/** The same for whatever starts it: another recipe, or something somebody outside Mini wrote (events.ts `outside`), also straight from the event. */
+export function commandProblem(event: string | undefined, r: Pick<Recipe, "inputs" | "steps">, fill: Readonly<Record<string, string>>): string | null {
+  if (event === FINISHED) return intoCommand(r, fill);
+  if (!isOutside(event)) return null;
+  const straight = r.steps.some((s) => COMMAND.test(s.action) && /\{\{\s*event\b/.test(JSON.stringify([s.input ?? {}, s.each ?? ""])));
+  return straight ? "This recipe puts what a web page says into a command, so a page can’t start it. Take that out of the command, or pick something else to wait for." : intoCommand(r, fill, "a web page");
 }
 
 export const RESULT_MAX = 4000;
@@ -144,9 +157,9 @@ export function gaveOf(run: RunRecord, r: Pick<Recipe, "inputs">, values: Readon
   return out;
 }
 
-/** Did it finish, and did it work? A run handed to the Agent, stopped or left out has not finished: nothing follows it. */
+/** Did it finish, and did it work? A run handed to the Agent, stopped or left out has not finished, nor one that waits for an answer: nothing follows it. */
 export function finishedHow(run: RunRecord): "worked" | "failed" | null {
-  if (run.stopped || run.status === "handoff" || run.status === "skipped") return null;
+  if (run.stopped || run.status === "handoff" || run.status === "skipped" || run.status === "waiting") return null;
   if (run.status === "ok") return "worked";
   // One that went on without a step, as it was told to, did finish, as its own message says.
   return !runFailed(run) && run.steps.some((s) => s.passedOver || s.times) ? "worked" : "failed";

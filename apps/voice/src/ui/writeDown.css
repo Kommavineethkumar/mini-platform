@@ -1,7 +1,7 @@
 /* Type it, and Keep it as (WriteDown.tsx): one quiet box under the talk card. What it can become shows once there are words in it. */
-.voice .wd { flex: none; display: flex; flex-direction: column; border: 1px solid var(--hair2); border-radius: var(--r-lg); background: var(--raised); transition: border-color var(--dur-base) var(--ease); }
+.voice .wd { flex: none; display: flex; flex-direction: column; border: 1px solid var(--field-line); border-radius: var(--r-lg); background: var(--raised); transition: border-color var(--dur-base) var(--ease); }
 .voice .wd:focus-within { border-color: var(--focus-ring); box-shadow: 0 0 0 1px var(--focus-ring); }
-.voice .wd-in { display: block; width: 100%; max-height: 9lh; padding: var(--sp-3); border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-body); line-height: 1.5; resize: none; overflow-y: auto; box-sizing: border-box; }
+.voice .wd-in { display: block; width: 100%; max-height: 9lh; padding: var(--sp-3); border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-body); line-height: var(--lh); resize: none; overflow-y: auto; box-sizing: border-box; }
 .voice .wd-in::placeholder { color: var(--muted); opacity: 1; }
 .voice .wd-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: 0 var(--sp-25) var(--sp-25); }
 .voice .wd-to { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); min-width: 0; margin: 0; padding: 0; border: 0; }

@@ -7,6 +7,7 @@ import { routeEnv } from "../frame/voice/routeEnv";
 import { audienceContext as audience, lockedNow, presenting, setPresenting } from "./audience";
 import { activityNow, activityState, buildPresented, routeAct, withoutShellActivities } from "./islandActivities";
 import { TIMER_OWNER } from "./reminderTimersModel";
+import { STOPWATCH_OWNER } from "./stopwatchModel";
 import { buildRemoteState, parseShellRemoteCommand, remoteStateSignature, sharedOnShow } from "./remoteSyncModel";
 import { SAYLAND_VIEW } from "../../../../apps/remote/src/sayland";
 import { sayDigest, takeFromPhone, wireSayLand } from "./saylandStore";
@@ -22,7 +23,13 @@ import { PHONEPAD_VIEW } from "../../../../apps/remote/src/phonepad";
 import { TEAM_VIEW } from "../../../../apps/remote/src/teamcard";
 import { phoneTeamDigest, takeTeamFromPhone } from "./phoneTeam";
 import { MYSTATUS_VIEW } from "../../../../apps/remote/src/mystatus";
+import { CHECKIN_VIEW } from "../../../../apps/remote/src/checkinpad";
+import { CHANGES_VIEW } from "../../../../apps/remote/src/changes";
+import { MATES_VIEW } from "../../../../apps/remote/src/mates";
 import { phoneStatusDigest, takeStatusFromPhone } from "./phoneStatus";
+import { phoneCheckinDigest, takeCheckinFromPhone } from "./phoneCheckin";
+import { phoneChangesDigest, takeChangesFromPhone } from "./phoneChanges";
+import { phoneMatesDigest, takeMatesFromPhone } from "./phoneMates";
 import { phonePadDigest, takePadFromPhone } from "./phonePadStore";
 import { innerIdOf, isOtherItem } from "./otherWorkspaceModel";
 import { viewsOnShow } from "./sharedItems";
@@ -109,11 +116,11 @@ export function wireRemoteSync(): void {
       titles: titles.value,
       // A timer is for whoever left the computer, so a paired phone counts it down too. A phone paired with chosen apps only is not
       // sent it: the host drops what no chosen app owns.
-      activities: buildPresented(withoutShellActivities(activityState.value, [TIMER_OWNER]), Object.values(islands.value), (id) => (id === TIMER_OWNER ? "Timer" : nameOf(id)), activityNow.value, audience.value),
+      activities: buildPresented(withoutShellActivities(activityState.value, [TIMER_OWNER, STOPWATCH_OWNER]), Object.values(islands.value), (id) => (id === TIMER_OWNER ? "Timer" : id === STOPWATCH_OWNER ? "Stopwatch" : nameOf(id)), activityNow.value, audience.value),
       statusItems: [...statusView.value.shown, ...statusView.value.more],
       nameOf, locked: lockedNow.value, widgetsWhenLocked: audience.value.widgetsWhenLocked,
       presenting: presenting.value, shared: onShow.shared,
-      ...(myRelay ? { followHostApps: relayFollowHostApps.value } : { sayland: sayDigest.value, remotehand: handDigest.value, runcard: runCardDigest.value, phonepad: phonePadDigest.value, team: phoneTeamDigest.value, mystatus: phoneStatusDigest.value, tophone: toPhoneDigest.value, today: phoneTodayDigest.value }),
+      ...(myRelay ? { followHostApps: relayFollowHostApps.value } : { sayland: sayDigest.value, remotehand: handDigest.value, runcard: runCardDigest.value, phonepad: phonePadDigest.value, team: phoneTeamDigest.value, mystatus: phoneStatusDigest.value, mates: phoneMatesDigest.value, checkin: phoneCheckinDigest.value, changes: phoneChangesDigest.value, tophone: toPhoneDigest.value, today: phoneTodayDigest.value }),
     }, lastActiveAppId);
     lastActiveAppId = payload.activeAppId;
     pending = payload;
@@ -176,6 +183,21 @@ export function wireRemoteSync(): void {
         // What the person says to their team of how things are with them ("Your status" on the phone), on the same terms.
         if (cmd.appId === CORE && cmd.viewId === MYSTATUS_VIEW) {
           if (myRelay === null && !cmd.targetRelaySession && cmd.via === "paired") void takeStatusFromPhone(cmd.params);
+          break;
+        }
+        // A check-in for the project in front ("Check-in" on the phone), on the same terms.
+        if (cmd.appId === CORE && cmd.viewId === CHECKIN_VIEW) {
+          if (myRelay === null && !cmd.targetRelaySession && cmd.via === "paired") void takeCheckinFromPhone(cmd.params);
+          break;
+        }
+        // A thing teammates changed, opened here ("What your team did" on the phone), on the same terms.
+        if (cmd.appId === CORE && cmd.viewId === CHANGES_VIEW) {
+          if (myRelay === null && !cmd.targetRelaySession && cmd.via === "paired") takeChangesFromPhone(cmd.params);
+          break;
+        }
+        // A message to a teammate ("Your team" on the phone), on the same terms.
+        if (cmd.appId === CORE && cmd.viewId === MATES_VIEW) {
+          if (myRelay === null && !cmd.targetRelaySession && cmd.via === "paired") void takeMatesFromPhone(cmd.params);
           break;
         }
         if (!shouldHandleViewCmd(cmd.targetRelaySession)) break;

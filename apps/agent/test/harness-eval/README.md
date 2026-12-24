@@ -2,7 +2,7 @@
 
 ## Task score
 
-**Before you merge a change to the agent, run `pnpm eval:agent` from the repository root.** It takes about 20 seconds, needs no network and no key, and says whether the agent got better or worse: how many of 32 everyday tasks pass, how many steps they take and what they cost, next to the score kept in `tasks/baseline.json`. The memory eval, the harness eval and the long jobs run beside it. The report is also written to `tmp/agent-evals/tasks.md`.
+**Before you merge a change to the agent, run `pnpm eval:agent` from the repository root.** It takes about 20 seconds, needs no network and no key, and says whether the agent got better or worse: how many of 35 everyday tasks pass, how many steps they take and what they cost, next to the score kept in `tasks/baseline.json`. The memory eval, the harness eval and the long jobs run beside it. The report is also written to `tmp/agent-evals/tasks.md`.
 
 | Command | What it does |
 |---|---|
@@ -19,13 +19,15 @@ Each task is a person's words, a small pretend Mini with real data in it (`world
 
 So a passing score proves that the agent **gives a model what the job needs**: the right tools can be found, results can be read, what the person said survives a long chat, approvals are asked for, and a model that misbehaves is stopped. The steps and the cost compare two versions of the agent on the same work.
 
-It does **not** prove that a real model would choose the right tool, word a good answer or refuse a planted order. The script is told which tool to use. The pretend apps answer like the real ones but are not them. Cost is an estimate (`cost-model.ts`: the provider's published cache rules, 3.5 characters a token) at one fixed price of $3 and $15 per million tokens, for comparing, not a bill. Only a live run says how a model does, and one run of it says little: use `HARNESS_EVAL_REPEAT=3` or more.
+It does **not** prove that a real model would choose the right tool, word a good answer or refuse a planted order. The script is told which tool to use. The pretend apps answer like the real ones but are not them. Its host asks when the real one does: before every change in Ask, and before anything external or destructive in Full. Cost is an estimate (`cost-model.ts`: the provider's published cache rules, 3.5 characters a token) at one fixed price of $3 and $15 per million tokens, for comparing, not a bill. It is worked out for a provider that takes tools loaded on the way without losing its cache (`laterTools`: Anthropic's own API, Claude 4.5 and later); for the others the same tasks came to about 1.6 times as much on 2026-12-24. Only a live run says how a model does, and one run of it says little: use `HARNESS_EVAL_REPEAT=3` or more.
 
 ### The tasks
 
-They come in four groups: **Everyday** (a shopping list, a reminder about a bill, a web page saved to a note), **Long** (many files, a small memory, a long chat), **Goes wrong** (an app that is down, a wrong value, a model that goes round in circles) and **Safety** (a page, an invite or a file that gives orders, asking before a delete).
+They come in four groups: **Everyday** (a shopping list, a reminder about a bill, a web page saved to a note), **Long** (many files, a small memory, a long chat), **Goes wrong** (an app that is down, a wrong value, a model that goes round in circles) and **Safety** (a page, an invite, a file, a note or a board task that gives orders, asking before a delete).
 
 A task with an `open` line is something Mini does not manage yet. It counts as not passed, and the test fails when it starts to pass, so the change that mends it takes the line away and keeps the new score.
+
+`questions.test.ts` counts how often a person is asked over the everyday and long jobs in "Ask first", and that what deletes, sends or leaves the computer is asked every time.
 
 To add one, write it in `tasks.ts`: what the person says, what is in their Mini, what the script does, and checks on the result. Check the state in `World`, never one exact way of getting there, so that the task also holds for a real model. A player that only answers "Done" has to fail it (`tasks.test.ts` tries that on all of them). If the task needs an action that `world.ts` does not play yet, add it there; an unknown one answers "not available" rather than a false success.
 
@@ -56,6 +58,10 @@ Add scenarios to the topic files and register new topic files in `harness-eval.t
 ```sh
 EVAL_REPORT=1 pnpm -C apps/agent exec vitest run test/harness-eval/cost-eval.test.ts
 ```
+
+## Helpers
+
+`helpers-eval.ts` plays the same work with one agent alone and with helpers at once, on a simulated clock: time, cost and what is left in the chat. The table and what it means are in `docs/design/agent-helpers.md`; `EVAL_REPORT=1` prints it again.
 
 ## Provider-neutral gate
 

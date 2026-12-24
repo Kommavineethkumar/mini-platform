@@ -4,8 +4,10 @@
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Empty, IconButton, MenuItem, useDelayed, useListMotion } from "@mini/kit";
+import { isNeeded, neededFirst, neededNow, neededWords } from "../core/teamNeeded";
 import { isNew, readersWords, teamPageName, type TeamRow } from "../core/teamPages";
 import { shortQuote, type TeamPassageRow } from "../core/teamPassages";
+import { searchTeam, searchWords } from "../core/teamSearch";
 import { stillOn } from "../core/teamSites";
 import { useOcclusion } from "../tabActions";
 import { discussTeamPage, editTeamPage, markTeamPage, openTeamPages, removeTeamPage, restoreTeamPage, teamGroups, teamLinks, teamPages, teamPagesStatus, teamPassages, teamPlace, teamSites } from "../teamPages";
@@ -13,14 +15,14 @@ import { newPassages, openTeamPassage, readTeamPage, removeTeamPassage } from ".
 import { Found, Popup, SiteTile, anchorBelow, placeOf } from "./common";
 import { focusFell } from "./focusFell";
 import { ListFilterField } from "./ListFilterField";
-import { ROW_MENU_WIDTH, bookmarkSearchText, copyAddress, middleOpens, openPage, pageRowTitle, type OpenWays } from "./Pages";
+import { ROW_MENU_WIDTH, copyAddress, middleOpens, openPage, pageRowTitle, type OpenWays } from "./Pages";
 import { TeamGroups } from "./TeamGroups";
 import { TeamLinks } from "./TeamLinks";
 import { TeamSites } from "./TeamSites";
 import { addedWords } from "./teamWords";
 import "./TeamPages.css";
 
-/** With more rows than this the list has a search. */
+/** With more than this on it, of every kind, the list has a search. */
 const SEARCH_FROM = 8;
 /** With more passages than this on a page, the rest wait behind a press. */
 const PASSAGES_SHOWN = 2;
@@ -31,11 +33,10 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
 }) {
   const all = teamPages.value, passages = teamPassages.value, status = teamPagesStatus.value, { readOnly, name: place } = teamPlace.value;
   const [search, setSearch] = useState("");
-  const words = useMemo(() => bookmarkSearchText(search).split(/\s+/).filter(Boolean), [search]);
-  const rows = useMemo(() => (words.length ? all.filter((x) => {
-    const text = bookmarkSearchText(`${teamPageName(x)} ${x.url} ${x.why ?? ""} ${x.by.name} ${(passages[x.id] ?? []).map((p) => `${p.quote} ${p.say ?? ""} ${p.by.name}`).join(" ")}`);
-    return words.every((w) => text.includes(w));
-  }) : all), [all, passages, words]);
+  const words = useMemo(() => searchWords(search), [search]), now = Date.now();
+  const lists = { pages: all, passages, groups: teamGroups.value, links: teamLinks.value, sites: teamSites.value.filter((s) => stillOn(s, now)) };
+  const total = all.length + lists.groups.length + lists.links.length + lists.sites.length;
+  const found = words.length ? searchTeam(lists, words) : { ...lists, count: total, only: undefined }, rows = neededFirst(found.pages, now);
   const [said, setSaid] = useState<{ text: string; undo(): Promise<string | null> } | null>(null);
   const [problem, setProblem] = useState("");
   const [menu, setMenu] = useState<{ id: string; x: number; y: number; opener: HTMLElement } | null>(null);
@@ -98,24 +99,23 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
     e.preventDefault();
     links[at + (e.key === "ArrowDown" ? 1 : -1)]?.focus();
   };
-  const now = Date.now(), slow = useDelayed(status === "loading");
-  const groups = teamGroups.value.length > 0, sites = teamSites.value.some((s) => stillOn(s, now)), short = teamLinks.value.length > 0;
+  const slow = useDelayed(status === "loading");
+  const others = found.count > rows.length;
   return (
     <>
-      {!search && <TeamGroups key={place} viewerId={viewerId} heading={heading} />}
-      {(groups || sites || short) && !search && all.length > 0 && <h2 class="sec-title tp-sec">Pages</h2>}
       {slow && <p role="status">Loading the team’s list…</p>}
       {status === "unavailable" && <div><p role="alert">Couldn’t open the team’s reading list.</p><Button size="sm" onClick={() => { heading.current?.focus({ preventScroll: true }); void openTeamPages(); }}>Try again</Button></div>}
-      {(all.length > SEARCH_FROM || search) && <div class="rl-tools"><ListFilterField value={search} onInput={setSearch} label="Search the team’s list" placeholder="Search pages, people and notes" count={words.length ? `${rows.length} found` : undefined} /></div>}
+      {(total > SEARCH_FROM || search) && <div class="rl-tools"><ListFilterField value={search} onInput={setSearch} label="Search the team’s list" placeholder="Search pages, people and notes" count={words.length ? `${found.count} found` : undefined} /></div>}
+      <TeamGroups key={place} viewerId={viewerId} heading={heading} rows={found.groups} only={found.only} words={words} />
       <div class="rl-said" role="status">{said && <>{said.text}<Button size="sm" kind="ghost" onClick={() => void undo()}>Undo</Button></>}</div>
       {problem && <p role="alert">{problem}</p>}
-      {status === "ready" && !rows.length && !((groups || sites || short) && !words.length) && (words.length
-        ? <Empty icon="search" title="No matching pages" sub="Try fewer words." action={<Button size="sm" onClick={() => setSearch("")}>Show all pages</Button>} />
+      {status === "ready" && !found.count && (words.length
+        ? <Empty icon="search" title="Nothing matches" sub="Try fewer words." action={<Button size="sm" onClick={() => setSearch("")}>Show everything</Button>} />
         : <Empty icon="users" title="Nothing for the team to read yet" sub={readOnly ? `Pages that people in ${place} add show here.` : `Open a page and choose “Add to team reading list” in More, then say why it’s worth reading. Everyone in ${place} sees it here.`} />)}
       {menu && menuRow && (
         <Popup x={menu.x} y={menu.y} width={ROW_MENU_WIDTH} label="Page actions" onClose={closeMenu}>
           <MenuItem icon="plus" onClick={() => { closeMenu(); onOpenBackground(menuRow.url); }}>Open in new tab</MenuItem>
-          {onOpenBeside && <MenuItem icon="split" onClick={() => { closeMenu(); onOpenBeside(menuRow.url); }}>Open beside this tab</MenuItem>}
+          {onOpenBeside && <MenuItem icon="beside" onClick={() => { closeMenu(); onOpenBeside(menuRow.url); }}>Open beside this tab</MenuItem>}
           <MenuItem icon="copy" onClick={() => { closeMenu(); void copyAddress(menuRow.url); }}>Copy address</MenuItem>
           <MenuItem icon="chat" onClick={() => { closeMenu(); void discussTeamPage(menuRow); }}>Open and discuss</MenuItem>
           {!readOnly && <MenuItem icon="users" onClick={() => { closeMenu(); void discussTeamPage(menuRow, "handOver"); }}>Send to a teammate…</MenuItem>}
@@ -123,6 +123,7 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
           {!readOnly && <MenuItem icon="trash" onClick={() => { closeMenu(); remove(menuRow); }}>{menuRow.mine ? "Remove for everyone" : "Remove for everyone…"}</MenuItem>}
         </Popup>
       )}
+      {others && rows.length > 0 && <h2 class="sec-title tp-sec">Pages</h2>}
       {rows.length > 0 && (
         <ul ref={list} class="hist-rows" aria-label="Team reading list">
           {rows.map((x) => {
@@ -139,13 +140,13 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
                   onContextMenu={(e) => { e.preventDefault(); setMenu({ id: x.id, x: e.clientX, y: e.clientY, opener: e.currentTarget }); }}>
                   <span class="ti" dir="auto">{news && <span class="sr-only">New: </span>}<Found text={name} words={words} /></span>
                   {x.why && <span class="tp-why" dir="auto"><Found text={x.why} words={words} /></span>}
-                  <span class="ho">{about}</span>
+                  <span class="ho">{isNeeded(x, now) && <><span class={`tp-needed${!x.mine && neededNow(x.needed, now) ? " now" : ""}`}>{neededWords(x.needed, now)}</span>{" · "}</>}{about}</span>
                 </button>
                 <span class="row-acts">
                   <IconButton icon="more" label={`More for ${name}`} size={13} haspopup="menu" expanded={menu?.id === x.id}
                     onClick={(e) => { const opener = e.currentTarget as HTMLElement; setMenu(menu?.id === x.id ? null : { id: x.id, ...anchorBelow(opener, ROW_MENU_WIDTH), opener }); }} />
                 </span>
-                {!readOnly && (news || !x.mine) && <span class="row-acts rl-done"><Button size="sm" kind="ghost" icon={news ? "check" : "rotate-left"} label={`${news ? "Mark as read" : "Mark as unread"}: ${name}`} title={news ? "Mark as read" : "Mark as unread"} onClick={() => mark(x, news)}><span class="rl-word">{news ? "Mark as read" : "Mark as unread"}</span></Button></span>}
+                {!readOnly && (news || !x.mine) && <span class="row-acts rl-done"><Button size="sm" kind="ghost" icon={news ? "check" : "undo"} label={`${news ? "Mark as read" : "Mark as unread"}: ${name}`} title={news ? "Mark as read" : "Mark as unread"} onClick={() => mark(x, news)}><span class="rl-word">{news ? "Mark as read" : "Mark as unread"}</span></Button></span>}
                 </div>
                 {on.length > 0 && <Passages row={x} list={on} name={name} words={words} readOnly={readOnly} onRemove={(p) => void act(() => removeTeamPassage(p.id), () => null)} />}
               </li>
@@ -153,8 +154,8 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
           })}
         </ul>
       )}
-      {!search && <TeamLinks key={`${place} links`} heading={heading} onOpen={onOpen} />}
-      {!search && <TeamSites key={`${place} sites`} heading={heading} onOpen={onOpen} />}
+      <TeamLinks key={`${place} links`} heading={heading} onOpen={onOpen} rows={found.links} words={words} />
+      <TeamSites key={`${place} sites`} heading={heading} onOpen={onOpen} rows={found.sites} words={words} />
       {dropping && <DropDialog row={dropping} onClose={() => setDropping(null)} onDrop={() => { setDropping(null); void drop(dropping); }} />}
     </>
   );

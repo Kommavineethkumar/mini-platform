@@ -87,7 +87,7 @@ describe("what has a time", () => {
   it("comes, changes its words and goes with the clock, and is in one list at a time", () => {
     const e = live("a", 20, 50);
     const at = (m: number) => { const t = NOW + m * MIN, list = nowRows([e], [], t); return [list.rows.map((r) => ("words" in r ? r.words : "")), recentRows([e], [], list.covers, t, name).length]; };
-    expect([0, 5, 19.5, 20, 49.5, 50].map(at)).toEqual([[[], 1], [["In 15 min"], 0], [["In 1 min"], 0], [["30 min left"], 0], [["1 min left"], 0], [[], 1]]);
+    expect([0, 5, 19.5, 20, 49.5, 50].map(at)).toEqual([[[], 0], [["In 15 min"], 0], [["In 1 min"], 0], [["30 min left"], 0], [["1 min left"], 0], [[], 1]]);
   });
   it("is never a private, hidden or snoozed one, or one whose times make no sense", () => {
     expect(shown([live("p", -1, 5, { private: true }), live("h", -1, 5, { redacted: true }), live("z", -1, 5, { snoozedUntil: NOW + MIN }), live("x", 5, 5), live("y", -1, Number.NaN)])).toEqual([]);
@@ -105,6 +105,21 @@ describe("pick up where you left off", () => {
   it("lists the most recent places first, with the site for a tab and the app for the rest", () => {
     const rows = recent([row({ id: "old", lastActiveAt: NOW - 90 * MIN, url: "https://www.example.com/a" }), row({ id: "note", appId: NOTES, kind: "item", lastActiveAt: NOW - 2 * MIN })]);
     expect(rows.map((r) => [r.title, r.kind === "entry" && r.where])).toEqual([["note", "Notes"], ["old", "example.com"]]);
+  });
+
+  it("says what a row came to, when its app does", () => {
+    const rows = recent([row({ id: "a", kind: "item", lastActiveAt: NOW - MIN, about: { line: "3 decided, 5 actions", points: ["Blue"] } }), row({ id: "b", kind: "item", lastActiveAt: NOW - 2 * MIN, about: { points: ["Blue"] } })]);
+    expect(rows.map((r) => r.kind === "entry" && r.came)).toEqual(["3 decided, 5 actions", undefined]);
+  });
+
+  it("counts what had a set time from its end, and leaves it out until it starts", () => {
+    const WEEK = 7 * 24 * 60 * MIN;
+    const session = (id: string, start: number, end: number, over: Partial<SbEntry> = {}) => row({ id, appId: "dev.mini.creative", kind: "item", lastActiveAt: NOW - WEEK, time: { start: NOW + start * MIN, end: NOW + end * MIN }, ...over });
+    const rows = recent([
+      row({ id: "two hours", lastActiveAt: NOW - 120 * MIN }), session("an hour", -90, -60), session("just over", -30, 0), row({ id: "a minute" }),
+      session("to come", 60, 90, { lastActiveAt: NOW }), session("hidden", -30, -1, { redacted: true }), session("private", -30, -1, { private: true }), session("no time", 5, 5),
+    ]);
+    expect(rows.map((r) => [r.title, r.kind === "entry" && r.at])).toEqual([["just over", NOW], ["a minute", NOW - MIN], ["an hour", NOW - 60 * MIN], ["two hours", NOW - 120 * MIN], ["no time", NOW - WEEK]]);
   });
 
   it("leaves out runs, private, hidden, snoozed, untitled and undated rows, and what Right now stands for", () => {

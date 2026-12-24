@@ -9,6 +9,7 @@ import worker from "../src/worker";
 
 type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({
+  handled: {} as Record<string, (input: unknown) => unknown>,
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
   listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
   settings: {} as Record<string, unknown>, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(), apps: [] as { id: string; enabled?: boolean }[],
@@ -16,12 +17,12 @@ const shell = vi.hoisted(() => ({
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
-    app: { id: "dev.mini.bills" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle, selectionFrom: () => () => {} },
+    handle: (name: string, fn: (input: unknown) => unknown) => { shell.handled[name] = fn; return () => { delete shell.handled[name]; }; }, app: { id: "dev.mini.bills" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle, selectionFrom: () => () => {} },
     typed: () => ({ call }), call, request: () => Promise.resolve(shell.apps),
     get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
-    activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
+    activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; }, onActive: () => () => {},
   } };
 });
 import { App } from "../src/App";
@@ -90,12 +91,47 @@ describe("first run", () => {
     await press("Undo");
     expect(text()).toContain("See your bills before they are due");
   });
+  /** Types a line on the empty screen, or over the list, and presses Enter. */
+  const line = async (words: string) => { const el = await type("A bill in one line", words); await act(async () => { el.form?.requestSubmit(); }); await settle(); return el; };
+  it("makes the first bills from one line each, with the reading in sight", async () => {
+    await mount();
+    await type("A bill in one line", "Netflix 649 monthly on the 5th");
+    expect(root.querySelector("#bi-line-says")?.textContent).toBe("Netflix, ₹649 every month, next on 5 January 2027");
+    await line("Netflix 649 monthly on the 5th");
+    expect(group("Next month and after")).toContain("NetflixIn 12 days, 5 Jan · every month ₹649");
+    expect(text()).toContain("On average ₹649 a month, ₹7,788 a year");
+    // The line stays for the next one until it is put away, and is not there another time.
+    await line("Rent 12,000 on the 1st");
+    expect(await stored()).toMatchObject([{ name: "Rent", kind: "Home" }, { name: "Netflix", kind: "Subscription" }]);
+    await press("Close the line");
+    expect(root.querySelector(".bi-line")).toBeNull();
+  });
+  it("says what a line lacks, and keeps it", async () => {
+    await mount();
+    const el = await line("Rent");
+    expect(root.querySelector('[role="alert"]')?.textContent).toBe("Add the amount, like Music 119 monthly on the 5th.");
+    expect(el.value).toBe("Rent"); expect(await stored()).toEqual([]);
+  });
   it("starts from a common bill, with the amount left to type", async () => {
     await mount();
     await press("Electricity");
     await act(async () => { await new Promise((r) => requestAnimationFrame(r)); });
-    expect((document.activeElement as HTMLInputElement).labels?.[0]?.textContent).toBe("Last amount (₹)");
-    expect(dialog()?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(true);
+    const el = document.activeElement as HTMLInputElement;
+    expect([el.value, el.selectionStart]).toEqual(["Electricity about  monthly on the 15th", 18]);
+    await line("Electricity about 800 monthly on the 15th");
+    expect(await stored()).toMatchObject([{ name: "Electricity", changesEachTime: true, amount: 800, next: "2027-01-15" }]);
+  });
+  it("has the line ready when Mini asks for the first step, and leaves a list with bills alone", async () => {
+    shell.view.params = { startWith: "first" };
+    await mount();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("A bill in one line");
+    (document.activeElement as HTMLElement).blur();
+    await act(async () => { send("params", { startWith: "first" }); }); await settle();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("A bill in one line");
+    await add("Music", 119); await act(async () => { send("events.lagged", null); }); await settle(100);
+    const was = root.innerHTML;
+    await act(async () => { send("params", { startWith: "first" }); }); await settle();
+    expect(root.innerHTML).toBe(was); expect(root.querySelector(".bi-line")).toBeNull();
   });
   it("takes a bill that comes once, which the person marks themselves", async () => {
     await mount();
@@ -308,6 +344,51 @@ describe("the list", () => {
     await press("Mark Rent as paid");
     expect(text()).toContain("Try again in a moment.");
     expect(has("Mark Rent as paid")).toBe(true);
+  });
+});
+
+describe("bringing in a file", () => {
+  const choose = async (name: string, content: string) => {
+    const input = document.querySelector<HTMLInputElement>("input[type=file]");
+    Object.defineProperty(input, "files", { configurable: true, value: [new File([content], name)] });
+    await act(async () => { input?.dispatchEvent(new Event("change", { bubbles: true })); });
+    await settle(20);
+  };
+  const words = () => dialog()?.textContent ?? "";
+  it("shows a file brought in from Mini in the same window, adds nothing by itself, and is turned away while a window is open", async () => {
+    await mount();
+    const bring = async (id: string): Promise<unknown> => { let said: unknown; await act(async () => { said = shell.handled["file.bring"]?.({ id, file: new File(["name,amount,due\nRent,800,2027-02-03\n"], "list.csv") }); }); await settle(20); return said; };
+    expect(await bring("1")).toEqual({ taken: true });
+    const shown = (document.querySelector('[role="dialog"]')?.textContent ?? "").replace(/\s+/g, " ");
+    expect(shown).toContain("1 bill to add.");
+    expect(await bring("2")).toEqual({ taken: false, why: "Finish or close what is open in Bills first." });
+  });
+  it("starts on the empty screen, shows what it would add, adds it and takes it back from the window later", async () => {
+    await mount();
+    await press("Import it");
+    await choose("list.csv", "name,amount,due\nRent,800,03/02/2027\nGift,x,\n");
+    expect(words()).toContain("1 bill to add.");
+    expect(words()).toContain("1 left out1 row has an amount that was not understood.");
+    expect(words()).toContain("03/02/2027 is read as");
+    await confirm();
+    expect(text()).toContain("Rent");
+    expect(document.body.textContent).toContain("Added 1 bill from list.csv.");
+    await press("Undo");
+    expect(document.body.textContent).toContain("Took back 1 bill from list.csv.");
+    await press("Import it"); await choose("list.csv", "name,amount,due\nRent,800,03/02/2027\n"); await confirm();
+    await press("More"); await press("Import bills");
+    expect(words()).toContain("Last import: 1 bill from list.csv, 24 Dec.");
+    await press("Take them back");
+    expect(await stored()).toEqual([]);
+  });
+  it("says why a file cannot be read, and asks for a column it did not find", async () => {
+    await mount();
+    await press("Import it");
+    await choose("a.png", "\u0000\u0001");
+    expect(words()).toContain("This is not a text file.");
+    await choose("list.csv", "Wer,Zahl\nRent,8\n");
+    expect(words()).toContain("Choose which columns hold the name and the amount.");
+    expect(dialog()?.querySelectorAll("select, [role=combobox]").length).toBeGreaterThanOrEqual(4);
   });
 });
 

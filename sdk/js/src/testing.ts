@@ -4,7 +4,7 @@
 // allowed, fails in a test with the code and the words it fails with in Mini.
 //
 // For tests only. Nothing in the SDK's runtime entries imports this file, so it never reaches an app's `worker.js` or view.
-import type { Actor, Context } from "@mini/types";
+import { notAllowedText, type Actor, type Context } from "@mini/types";
 import { MiniApiError } from "./errors";
 import type { WorkerCtx } from "./worker";
 
@@ -91,6 +91,7 @@ const invalid = (message: string, detail?: unknown) => new MiniApiError("invalid
 const bytes = (s: string) => new TextEncoder().encode(s).byteLength;
 /** A value as the host keeps it: JSON, with `undefined` stored as null. */
 const asJson = (v: unknown): string => JSON.stringify(v === undefined ? null : v) ?? "null";
+const isMap = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const copy = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 /** Equality as the host has it: parsed JSON, where the order of an object's keys says nothing. */
 const canon = (v: unknown): string =>
@@ -269,7 +270,7 @@ export function createTestHost(options: TestHostOptions = {}): TestHost {
   const check = (capability: string) => {
     if (!declared.has(capability)) return new MiniApiError("capability_not_declared", `${appName} did not declare ${capability} in its manifest.`, 403);
     if (AUTO_GRANTED.includes(capability) || granted.has(capability)) return null;
-    return new MiniApiError("capability_not_granted", `${appName} has not been allowed to use ${capability}.`, 403);
+    return new MiniApiError("capability_not_granted", notAllowedText(appName, capability), 403, { capability });
   };
 
   /** Another app's action needs `actions.invoke`, and one it lists when it lists `actions` (dispatch.rs `check_invoke_scope`). */
@@ -328,4 +329,29 @@ export function createTestHost(options: TestHostOptions = {}): TestHost {
     allows: (capability) => check(capability) === null,
     clock,
   };
+}
+
+/**
+ * What an action answered against the `output` its manifest declares: a needed field that is missing, or a value of another
+ * type. `[]` when it keeps its word. Mini does not check answers, but other apps, Mini's agent and Builder read the schema to
+ * know what they will get, so a test should:
+ *
+ * ```ts
+ * const def = manifest.actions.find((a) => a.id === "water.log.v1");
+ * expect(answerProblems(def.output, await host.run(worker, "water.log.v1", { ml: 250 }))).toEqual([]);
+ * ```
+ */
+export function answerProblems(schema: unknown, answer: unknown, at = "answer"): string[] {
+  if (!isMap(schema)) return [];
+  const value = answer === undefined ? undefined : copy(answer); // as it arrives: JSON, without what is undefined
+  const types = (Array.isArray(schema.type) ? schema.type : [schema.type]).filter((t): t is string => typeof t === "string");
+  const is = value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
+  const fits = (t: string) => t === is || (t === "integer" && Number.isInteger(value)) || (t === "number" && is === "number");
+  if (types.length && !types.some(fits)) return [`${at} is ${is}, not ${types.join(" or ")}`];
+  if (Array.isArray(schema.enum) && !schema.enum.includes(value)) return [`${at} is ${JSON.stringify(value)}, which the schema does not list`];
+  if (Array.isArray(value)) return value.flatMap((v, i) => answerProblems(schema.items, v, `${at}[${i}]`));
+  if (!isMap(value)) return [];
+  const missing = (Array.isArray(schema.required) ? schema.required : []).filter((k) => !Object.hasOwn(value, String(k))).map((k) => `${at}.${String(k)} is missing`);
+  const inside = Object.entries(isMap(schema.properties) ? schema.properties : {}).flatMap(([k, s]) => (Object.hasOwn(value, k) ? answerProblems(s, value[k], `${at}.${k}`) : []));
+  return [...missing, ...inside];
 }

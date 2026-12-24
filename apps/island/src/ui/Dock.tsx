@@ -36,7 +36,7 @@ function Face({ a, now }: { a: PresentedActivity; now: number }) {
   const dot = a.kind === "recording" || a.kind === "call";
   return (
     <>
-      {dot && p.live ? <span class="d-rec" aria-hidden="true" /> : <span class="d-ic" style={{ color: tintVar(p.tint) }}><Icon name={p.ended ? (a.icon ?? "check") : icon} size={13} /></span>}
+      {dot && p.live ? <span class="d-rec" aria-hidden="true" /> : <span class="d-ic" style={{ color: tintVar(p.tint) }}><Icon name={p.ended ? (a.icon ?? "check") : icon} size={14} /></span>}
       <span class="d-title" data-stale={p.stale ? "1" : undefined}>{p.title}</span>
       {p.trailing && <span class="d-num" style={{ color: tintVar(p.tint) }}>{p.trailing}</span>}
       {p.progress !== undefined && !percentOnly(p) && <span class="d-line" aria-hidden="true"><i style={{ width: `${Math.round(p.progress * 100)}%` }} /></span>}
@@ -99,7 +99,8 @@ export function Dock(p: DockProps) {
     return () => { ro.disconnect(); if (raf) cancelAnimationFrame(raf); };
   }, [empty, open]);
 
-  const act = (op: "action" | "open" | "dismiss", a: PresentedActivity, action?: string) => { if (op !== "dismiss") setOpen(false); mini.island.act(op, a.key, action); };
+  // A timer's own buttons (five more minutes, a lap, pause) are pressed again and again: the card stays, and shows what they did.
+  const act = (op: "action" | "open" | "dismiss", a: PresentedActivity, action?: string) => { if (op === "open" || (op === "action" && a.kind !== "timer")) setOpen(false); mini.island.act(op, a.key, action); };
 
   // Press and hold (only while the shell says it opens its controls): the shell is told how the press goes, a gesture only, and
   // the click that ends a held (or dragged) press does not also open the card. Losing focus (the controls take it) lets go.
@@ -172,7 +173,7 @@ export function Dock(p: DockProps) {
               <Face a={top} now={now} />
               {(rest.length > 0 || more > 0) && (
                 <span class="d-more" aria-hidden="true">
-                  {rest.map((x) => <span key={x.key} class="d-dot" title={x.title}><Icon name={iconFor(x)} size={11} /></span>)}
+                  {rest.map((x) => <span key={x.key} class="d-dot" title={x.title}><Icon name={iconFor(x)} size={12} /></span>)}
                   {more > 0 && <span class="d-n">+{more}</span>}
                 </span>
               )}
@@ -182,16 +183,17 @@ export function Dock(p: DockProps) {
               // Idle, the pill is still the island: with the shell's controls on it is a button whose only press is the hold.
               ? <button type="button" ref={(el) => { face.current = el; }} class="pill idle" aria-haspopup={offers ? "dialog" : undefined} aria-expanded={offers ? open : undefined}
                   aria-label={["Mini is idle", ...(offers ? ["Start a timer"] : []), ...(holdOn ? [HOLD_HINT] : [])].join(". ")} title={[...(offers ? ["Click to start a timer"] : []), ...(holdOn ? [HOLD_HINT] : [])].join(". ")}
-                  data-hold={holdOn ? "1" : undefined} {...holdProps} onClick={offers || holdOn ? onPill : undefined}><Icon name="agent" size={13} /><span class="d-title">Mini</span></button>
-              : <span ref={(el) => { face.current = el; }} class="pill idle" aria-label="Mini is idle"><Icon name="agent" size={13} /><span class="d-title">Mini</span></span>
+                  data-hold={holdOn ? "1" : undefined} {...holdProps} onClick={offers || holdOn ? onPill : undefined}><Icon name="agent" size={14} /><span class="d-title">Mini</span></button>
+              : <span ref={(el) => { face.current = el; }} class="pill idle" aria-label="Mini is idle"><Icon name="agent" size={14} /><span class="d-title">Mini</span></span>
           )}
-          {p.voiceButton && p.voiceUp && <button type="button" class="vbtn" aria-label="Start voice" title={top ? "Start voice" : undefined} data-mini-region="voice-button" data-mini-region-label="Voice button" onClick={p.onStartVoice}><Icon name="mic" size={13} />{!top && <span>Voice</span>}</button>}
+          {p.voiceButton && p.voiceUp && <button type="button" class="vbtn" aria-label="Start voice" title={top ? "Start voice" : undefined} data-mini-region="voice-button" data-mini-region-label="Voice button" onClick={p.onStartVoice}><Icon name="mic" size={14} />{!top && <span>Voice</span>}</button>}
         </div>
         {open && offers && (
           <div class="card start" role="dialog" aria-label="Start a timer">
             <span class="start-t">Start a timer</span>
             {ISLAND_TIMER.minutes.map((m) => <button key={m} type="button" class="act" onClick={() => { setOpen(false); mini.island.act("action", ISLAND_TIMER.key, String(m)); }}>{m} min</button>)}
-            <button type="button" class="act quiet" onClick={() => { setOpen(false); mini.island.act("open", ISLAND_TIMER.key); }}>Reminders</button>
+            <button type="button" class="act" onClick={() => { setOpen(false); mini.island.act("action", ISLAND_TIMER.key, ISLAND_TIMER.stopwatch); }}>Stopwatch</button>
+            <button type="button" class="act quiet" aria-label="Reminders" title="Reminders" onClick={() => { setOpen(false); mini.island.act("open", ISLAND_TIMER.key); }}><Icon name="bell" size={14} /></button>
           </div>
         )}
         {open && all.length > 0 && (
@@ -199,7 +201,7 @@ export function Dock(p: DockProps) {
             {card.rows.map((a, i) => {
               const pl = pill(a, now);
               const actions = a.endedAt ? [] : a.actions ?? [];
-              // At rest a row shows itself and its first two actions; the rest (more actions, Dismiss, the details toggle) appear on
+              // At rest a row shows itself and its first two actions (all of a timer's); the rest (more actions, Dismiss, the details toggle) appear on
               // hover or keyboard focus (styles.css). Detail is open on the first row; the others open theirs in place.
               const hasDetail = !!(a.expanded?.body || a.expanded?.rows?.length);
               const detail = i === 0 || openDetail.has(a.key);
@@ -211,7 +213,7 @@ export function Dock(p: DockProps) {
                     <span class="row-end">{rowEnd(pl)}</span>
                   </button>
                   {pl.progress !== undefined && <span class="row-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pl.progress * 100)} aria-label="Progress"><i style={{ width: `${Math.round(pl.progress * 100)}%` }} /></span>}
-                  {actions.map((x, j) => <button key={x.id} type="button" class={j < 2 ? "act" : "act act-more"} disabled={x.disabled} onClick={() => act("action", a, x.id)}>{x.label}</button>)}
+                  {actions.map((x, j) => <button key={x.id} type="button" class={j < 2 || a.kind === "timer" ? "act" : "act act-more"} disabled={x.disabled} onClick={() => act("action", a, x.id)}>{x.label}</button>)}
                   {hasDetail && i > 0 && (
                     <button type="button" class="row-more" aria-expanded={detail} aria-label={`${detail ? "Hide" : "Show"} details for ${a.title}`} title={detail ? "Hide details" : "Show details"} onClick={() => toggleDetail(a.key)}><Icon name="down" size={12} /></button>
                   )}

@@ -159,7 +159,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shares when she is busy: Ben sees 
     // She lets them see when she is busy, from the same place.
     await press("New event", a);
     await press("Only me");
-    await press("Share when I’m busy");
+    await press("Share when I’m busy, Off");
+    (await until("the choice", () => document.querySelector<HTMLElement>('.busy-choice :is(input[type="checkbox"], [role="checkbox"])'))).click();
     const got = await until("Ben to hear of it", () => forBen.entries()[0]);
     await until("the words to follow", () => document.querySelector('[role="dialog"]')?.textContent?.includes("Others here see only that you are busy then."));
     expect(got.by).toBe(asha.id);
@@ -467,7 +468,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Ben writes what came of it and who does
 
     // She makes the first a task: a real one on the project's board, his to do, and he sees that it is there.
     await press("Make it a task");
-    await until("the task's place in her page", () => find("On the Board"));
+    await until("the task's place in her page", () => [...talk().querySelectorAll("button")].some((b) => b.textContent?.startsWith("On the Board: ")));
     const board = await t.admin("GET", `/projects/${t.project}/board`) as { tasks: { id: string; title: string; notes?: string }[] };
     const task = need(board.tasks.find((x) => x.title === "Send the notes"), "the task");
     expect(board.tasks).toHaveLength(1);
@@ -476,12 +477,21 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Ben writes what came of it and who does
     await until("the link, at Ben's", () => (forBen.get(`k${stepId.slice(1)}`)?.value as { task?: string } | undefined)?.task === task.id);
     await a.close();
 
+    // Ben finishes it on the Board. Asha opens the meeting: the step is done, and nobody had to say it here too.
+    const { columns } = (await ben.action("teamboard.tasks.list.v1", {})).board as { columns: { id: string; name: string }[] };
+    const last = need(columns.at(-1), "the last column");
+    await ben.action("teamboard.task.update.v1", { id: task.id, column: last.id });
+    await a.open();
+    await until("done, in Asha's page", () => find("Done on the Board"));
+    expect(document.querySelector(".talk-step-words.done")?.textContent).toContain("Send the notes");
+    await a.close();
+
     // Vic reads all of it, and changes none.
     const v = await show(mv);
     await v.open();
     await until("it all, in Vic's page", () => all(".talk-came") === "What came of it: Ship on Monday · Ben" && all(".talk-step-words") === "Send the notes · Ben,Book the room · Asha");
     expect(talk().querySelectorAll("input, textarea, select")).toHaveLength(0);
-    expect([...talk().querySelectorAll("button")].map((x) => x.textContent)).toEqual(["On the Board", "Copy as text"]);
+    await until("what Vic may press", () => [...talk().querySelectorAll("button")].map((x) => x.textContent).join() === "Done on the Board,Copy as text");
     const forVic = await mv.collab.room<Record<string, unknown>>("schedule-talk");
     await expect(forVic.update(`s~44444444-0000-0000-0000-000000000000~${vic.id}`, { ...step })).rejects.toThrow();
   } finally {

@@ -15,7 +15,7 @@
 .bd-pub:has(.bd-hero-band) { --bd-pub-name-top: calc(124px + var(--sp-2) + var(--sp-3)); }
 .bd-pub > .bd-pub-name { top: var(--bd-pub-name-top, calc(var(--sp-2) + var(--sp-3))); right: calc(var(--sp-2) + var(--sp-2)); }
 .bd-pub:has(> .bd-pub-name) .bd-pub-head { padding-right: 76px; /* style-ok: room for the button placed over this corner */ }
-.bd-pub > :is(p, .bd-pub-since, .bd-about-rows, .bd-pub-older) { margin-inline: var(--sp-1); }
+.bd-pub > :is(p, .bd-pub-since, .bd-about-rows, .bd-pub-older, .bd-pub-settle) { margin-inline: var(--sp-1); }
 
 /* About this app. */
 .bd-about-hero { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-4); }
@@ -27,6 +27,7 @@
 .bd-about-kept > div:has(.bd-about-fields) > dd { display: contents; }
 .bd-about-kept > div:has(.bd-about-fields) .btn { grid-area: 1 / 2; margin: 0 calc(-1 * var(--sp-15)) 0 0; }
 .bd .bd-about-fields { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.bd-about-fields > li::first-letter { text-transform: uppercase; }
 .bd-about-fields > li { padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--sel); color: var(--ink2); }
 .bd-about-offers > .btn { border-radius: var(--r-pill); }
 .bd-about-acts { width: 100%; box-sizing: border-box; padding: 0 var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-panel); }

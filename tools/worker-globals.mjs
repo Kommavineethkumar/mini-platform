@@ -22,8 +22,11 @@ export const MISSING = [
 
 /** Files that may name one: the file, then the names. */
 export const ALLOWED = {
-  // Asks first (`typeof performance`) and has another way.
+  // They ask first (`typeof performance`) and have another way.
   "apps/moldable/src/core/clock.ts": ["performance"],
+  "ui/tables/src/file/work.ts": ["performance", "MessageChannel"],
+  // Tries it, and keeps the value in memory where there is none; inside Mini it uses the app's own storage.
+  "apps/creative/src/kept.ts": ["localStorage"],
   // Never run by the worker: Builder writes this function's text into the page of the app it makes.
   "apps/builder/src/core/visualRuntime.ts": ["FormData", "document"],
 };

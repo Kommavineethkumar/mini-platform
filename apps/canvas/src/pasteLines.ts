@@ -31,15 +31,20 @@ export function withoutPaste(words: string, pasted: string): string | null {
 
 const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-/** Turns the pasted lines in note `id` into notes of their own; null when the note is gone or no longer holds them. */
-export function splitNoteOps(l: Pick<Layout, "doc" | "tree" | "bounds">, id: ShapeId, pasted: string, nextId: () => ShapeId): { ops: DocOp[]; top: ShapeId[] } | null {
+/**
+ * Turns the pasted lines in note `id` into notes of their own, in its colour and its size; null when the note is gone or no
+ * longer holds them. `tall` is how tall the note was before the lines made it grow.
+ */
+export function splitNoteOps(l: Pick<Layout, "doc" | "tree" | "bounds">, id: ShapeId, pasted: string, nextId: () => ShapeId, tall = Infinity): { ops: DocOp[]; top: ShapeId[] } | null {
   const s = l.doc.get(id), parent = l.tree.parents.get(id), read = linesPasted(pasted);
   if (!isBox(s) || s.kind !== "sticky" || parent === undefined || !read) return null;
   const rest = withoutPaste(s.text ?? "", pasted);
   if (rest === null) return null;
+  // As Tab does for the next note: a note that grew for a lot of words does not hand its height on.
+  const size = { w: s.w, h: Math.min(s.h, tall, Math.max(s.w, 160)), ...(s.textSize ? { textSize: s.textSize } : {}) };
   const others = (into: ParentId): Rect[] => (l.tree.children.get(into) ?? []).flatMap((o) => { const b = l.doc.get(o); return isBox(b) && (o !== id || !!rest) ? [boxBounds(localMatrix(b), b.w, b.h)] : []; });
   const lay = (into: ParentId, x: number, y: number) => {
-    const placed = listNotesOps(read, { doc: l.doc as Doc, tree: l.tree, parent: into, anchor: { x: 0, y: 0 }, nextId, base: s.fill });
+    const placed = listNotesOps(read, { doc: l.doc as Doc, tree: l.tree, parent: into, anchor: { x: 0, y: 0 }, nextId, base: s.fill, size });
     const tops = placed.ops.flatMap((op) => (op.op === "create" && isBox(op.shape) && placed.top.includes(op.id) ? [op.shape] : []));
     const x0 = Math.min(...tops.map((b) => b.x)), y0 = Math.min(...tops.map((b) => b.y));
     const block = { x, y, w: Math.max(...tops.map((b) => b.x + b.w)) - x0, h: Math.max(...tops.map((b) => b.y + b.h)) - y0 };

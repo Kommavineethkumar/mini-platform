@@ -3,46 +3,75 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Dialog, EmptyPanel, IconButton, Segmented, Spinner, ago, formatShortcut } from "@mini/kit";
 import type { Ref } from "../ui/types";
+import { Change } from "./Change";
+import { SuggestBox } from "./SuggestBox";
+import { WHY, inWords, type Fit } from "./suggest";
 import { WordsBox } from "./WordsBox";
-import { count, countWords, forMe, nameOf, notesOf, piecesOf, shortQuote, wordsOf, type Draft, type Here, type Note, type Thread } from "./model";
+import { count, countWords, forMe, nameOf, notesOf, piecesOf, shortQuote, draftOf, wordsOf, type Draft, type Here, type Note, type Thread } from "./model";
 import { COMMENT_KEY, NEXT_KEY, PREVIOUS_KEY, type TextComments } from "./useTextComments";
 import "./comments.css";
 
-function Said({ c, note, onDelete }: { c: TextComments; note: Note; onDelete: () => void }) {
+function Said({ c, note, why, open, onDelete }: { c: TextComments; note: Note; /** The reason of a suggestion, which may be left out. */ why: boolean; /** Its thread is not resolved. */ open: boolean; onDelete: () => void }) {
+  const own = note.mine && c.canWrite, draft = own ? c.editing(note) : null, row = useRef<HTMLLIElement>(null), was = useRef(false);
+  // The keyboard goes back to where it came from.
+  useEffect(() => { if (was.current && !draft) row.current?.querySelector<HTMLElement>(".nc-own button")?.focus({ preventScroll: true }); was.current = !!draft; }, [!!draft]);
   return (
-    <li class="nc-said">
+    <li ref={row} class="nc-said">
       <div class="nc-by">
         <b>{note.mine ? "You" : nameOf(note.by)}</b>
         <time dateTime={new Date(note.at).toISOString()} title={new Date(note.at).toLocaleString()}>{ago(note.at)}</time>
+        {note.edited && <span title={`Edited ${new Date(note.edited).toLocaleString()}`}>edited</span>}
         {note.pending && <span>Not sent yet</span>}
-        {note.mine && c.canWrite && <span class="nc-own"><IconButton icon="trash" size={13} label="Delete" onClick={onDelete} /></span>}
+        {own && !draft && <span class="nc-own">
+          {open && <IconButton icon="edit" size={13} label={why ? "Edit your reason" : "Edit"} onClick={() => c.edit(note, draftOf(note))} />}
+          <IconButton icon="trash" size={13} label="Delete" onClick={onDelete} />
+        </span>}
       </div>
-      <p class="nc-words">{piecesOf(note, c.me).map((p, i) => ("text" in p ? p.text : <span key={i} class="nc-name" data-me={p.me ? "" : undefined}>@{p.name}</span>))}</p>
+      {draft ? <WordsBox label={why ? "Your reason" : "Your words"} placeholder={why ? "Why (optional)" : "Write something"} verb="Save" rows={2} focus empty={why} draft={draft} people={c.people} busy={c.busy} blocked={false}
+        onDraft={(d) => c.edit(note, d)} onSend={() => void c.saveEdit(note)} onCancel={() => c.edit(note, null)} />
+        : note.text && <p class="nc-words">{piecesOf(note, c.me).map((p, i) => ("text" in p ? p.text : <span key={i} class="nc-name" data-me={p.me ? "" : undefined}>@{p.name}</span>))}</p>}
     </li>
   );
 }
 
-function ThreadCard({ c, here: { thread: t, at }, onDelete }: { c: TextComments; here: Here; onDelete: (note: Note) => void }) {
-  const on = c.active === t.id, id = useId(), [reply, setReply] = useState<Draft>(() => c.kept(t.id));
-  const write = (d: Draft) => { setReply(d); c.keep(t.id, d); };
-  const mine = forMe(t, c.me);
+/** How it ended, and by whom. */
+function settledWords({ by, at, how }: NonNullable<Thread["resolved"]>, fit: Fit | undefined): string {
+  // Accepting it was begun and never said to be done: the note itself tells whether the words went in.
+  if (how === "accepting" && fit?.can) return `${nameOf(by)} began to accept this, ${ago(at)}, but the words are not in the note.`;
+  return `${how === "declined" ? "Declined" : how ? "Accepted" : "Resolved"} by ${nameOf(by)}, ${ago(at)}`;
+}
+
+function ThreadCard({ c, here: { thread: t, at, fit }, onDelete }: { c: TextComments; here: Here; onDelete: (note: Note) => void }) {
+  const on = c.active === t.id, id = useId(), reply = c.kept(t.id);
+  const write = (d: Draft) => c.keep(t.id, d);
+  const mine = forMe(t, c.me), asks = t.suggest !== undefined;
+  const typed = !!reply.text.trim(), settled = t.resolved && settledWords(t.resolved, fit);
+  /** Something of mine here is being changed, and its Save is the main button. */
+  const changing = notesOf(t).some((n) => c.editing(n)), settle = <Button size="sm" icon={t.resolved ? "refresh" : "check"} disabled={c.busy} onClick={() => void c.resolve(t, !t.resolved)}>{t.resolved ? "Reopen" : "Resolve"}</Button>;
+  const decide = (accept: boolean) => void c.decide(t, accept, reply);
   return (
     <li class="nc-thread" data-on={on ? "" : undefined} data-thread={t.id}>
       <button type="button" class="nc-head" aria-expanded={on} aria-controls={on ? id : undefined} onClick={() => c.show(on ? null : t.id)}>
-        <span class="nc-quote">{shortQuote(t.about.quote, on ? 240 : 90)}</span>
+        {t.suggest !== undefined ? <><span class="nc-kind">Suggested change</span><Change was={t.about.quote} now={t.suggest} whole={on} /></> : <span class="nc-quote">{shortQuote(t.about.quote, on ? 240 : 90)}</span>}
         {!on && <span class="nc-peek"><b>{t.first?.mine ? "You" : nameOf(t.by)}</b> {t.first ? wordsOf(t.first, c.me) : "deleted the first comment"}</span>}
         {!on && (t.replies.length > 0 || mine) && <span class="nc-more">{t.replies.length > 0 && <span>{count(t.replies.length, "reply", "replies")}</span>}{mine && <span class="nc-tag">For you</span>}</span>}
       </button>
       {on && <div id={id} class="nc-open">
-        {at?.changed && <p class="nc-note">These words were edited after the comment.</p>}
+        {at?.changed && !asks && <p class="nc-note">These words were edited after the comment.</p>}
         <ol class="nc-notes">
           {!t.first && <li class="nc-said"><p class="nc-note">{nameOf(t.by)} deleted the first comment.</p></li>}
-          {notesOf(t).map((n) => <Said key={n.key} c={c} note={n} onDelete={() => onDelete(n)} />)}
+          {notesOf(t).map((n) => <Said key={n.key} c={c} note={n} why={asks && n === t.first} open={!t.resolved} onDelete={() => onDelete(n)} />)}
         </ol>
-        {t.resolved && <p class="nc-note">Resolved by {nameOf(t.resolved.by)}, {ago(t.resolved.at)}</p>}
-        {c.canWrite && !t.resolved && <WordsBox label="Your reply" placeholder="Write a reply, @ to mention" verb="Reply" rows={2} draft={reply} people={c.people} busy={c.busy} blocked={c.space.full}
+        {settled && <p class="nc-note">{settled}</p>}
+        {asks && !t.resolved && c.canWrite && fit && !fit.can && <p class="nc-note">{WHY[fit.why]}</p>}
+        {c.canWrite && !t.resolved && <WordsBox label="Your reply" placeholder="Write a reply, @ to mention" verb="Reply" quiet={asks || changing} beside={!asks && settle} rows={2} draft={reply} people={c.people} busy={c.busy} blocked={c.space.full}
           onDraft={write} onSend={() => void c.reply(t, reply).then((ok) => { if (ok) write({ text: "", picked: [] }); })} />}
-        {c.canWrite && <div class="nc-acts nc-end"><Button size="sm" icon={t.resolved ? "refresh" : "check"} disabled={c.busy} onClick={() => void c.resolve(t, !t.resolved)}>{t.resolved ? "Reopen" : "Resolve"}</Button></div>}
+        {c.canWrite && asks && !t.resolved && <div class="nc-acts nc-end">
+          <Button size="sm" icon="x" disabled={c.busy} onClick={() => decide(false)}>{typed ? "Reply and decline" : "Decline"}</Button>
+          {c.canChange && fit?.can && <Button size="sm" kind="primary" icon="check" disabled={c.busy} title={inWords(t.about.quote, t.suggest ?? "", 90)} onClick={() => decide(true)}>{typed ? "Reply and accept" : "Accept"}</Button>}
+        </div>}
+        {/* What was accepted is opened again only where the words it was about stand in the note as they did. */}
+        {c.canWrite && t.resolved && (!asks || !t.resolved.how || t.resolved.how === "declined" || fit?.can) && <div class="nc-acts nc-end">{settle}</div>}
       </div>}
     </li>
   );
@@ -72,7 +101,8 @@ export function CommentsPanel({ comments: c, taRef, previewRef }: { comments: Te
   const activeDone = resolved.some((h) => h.thread.id === c.active);
   useEffect(() => { if (c.active) setDone(activeDone); }, [c.active, activeDone, c.asked.times]);
   useEffect(() => { if (c.compose) setDone(false); }, [!!c.compose]);
-  const shown = done && resolved.length ? resolved : open, placed = shown.filter((h) => h.at), removed = shown.filter((h) => !h.at);
+  // Words that a suggestion took out were not lost.
+  const shown = done && resolved.length ? resolved : open, lost = (h: Here) => !h.at && !h.thread.resolved?.how, placed = shown.filter((h) => !lost(h)), removed = shown.filter(lost);
   // Asked for by a key or a button: the keyboard goes to what was asked for, and only then.
   useLayoutEffect(() => {
     const what = c.asked.focus;
@@ -88,7 +118,7 @@ export function CommentsPanel({ comments: c, taRef, previewRef }: { comments: Te
   const back = () => (taRef.current ?? previewRef.current)?.focus({ preventScroll: true });
   const close = () => { c.close(); back(); };
   const list = (hs: Here[], label: string) => <ul class="nc-list" aria-label={label}>{hs.map((h) => <ThreadCard key={h.thread.id} c={c} here={h} onDelete={(note) => setAsk({ thread: h.thread, note })} />)}</ul>;
-  const how = `Choose words in the note and press ${formatShortcut(COMMENT_KEY)}.`;
+  const how = `Choose words in the note and press ${formatShortcut(COMMENT_KEY)} to comment on them or suggest a change.`;
   return (
     <aside ref={root} class="note-comments" aria-label="Comments on the text" data-mini-region="editor/comments" data-mini-region-label="Comments on the text"
       onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) { e.preventDefault(); e.stopPropagation(); close(); } }}>
@@ -111,11 +141,13 @@ export function CommentsPanel({ comments: c, taRef, previewRef }: { comments: Te
             {c.canWrite && c.space.near && <Banner tone="warn" role="note" {...(c.space.old ? { action: <Button size="sm" onClick={() => setAsk("clear")}>Clear old ones</Button> } : {})}>
               {c.space.full ? "There is no room for more comments." : "The space for comments is almost used up."} {c.space.old ? "" : "Comments can be cleared a month after they are resolved."}
             </Banner>}
-            {c.compose && c.canWrite && <section class="nc-new" aria-label="New comment">
+            {c.compose && c.canWrite && <section class="nc-new" aria-label={c.compose.suggest ? "New suggestion" : "New comment"}>
+              <Segmented kind="choice" label="What to write" items={[{ value: "comment", label: "Comment" }, { value: "suggest", label: "Suggest a change" }]} value={c.compose.suggest ? "suggest" : "comment"} onChange={(v) => c.turn(v === "suggest")} />
               <p class="nc-quote">{shortQuote(c.compose.about.quote, 240)}</p>
+              {c.compose.suggest ? <SuggestBox compose={c.compose} there={!!c.composeAt && !c.composeAt.changed} busy={c.busy} blocked={c.space.full} onWording={c.reword} onWhy={(text) => { if (c.compose) c.write({ ...c.compose.draft, text }); }} onSend={() => void c.post()} onCancel={() => { c.cancel(); back(); }} /> : <>
               {!c.composeAt && <p class="nc-note">These words are no longer in the note. The comment will say what they were.</p>}
               <WordsBox label="Your comment" placeholder="Write a comment, @ to mention" verb="Post comment" rows={3} draft={c.compose.draft} people={c.people} busy={c.busy} blocked={c.space.full}
-                onDraft={c.write} onSend={() => void c.post()} onCancel={() => { c.cancel(); back(); }} />
+                onDraft={c.write} onSend={() => void c.post()} onCancel={() => { c.cancel(); back(); }} /></>}
               <p class="nc-note">Everyone in {c.team} can read it.</p>
             </section>}
             <NotSent c={c} />
@@ -125,7 +157,7 @@ export function CommentsPanel({ comments: c, taRef, previewRef }: { comments: Te
             {!shown.length && !c.compose && <EmptyPanel size="inline" icon="chat" title={resolved.length ? "No open comments" : "No comments on the text"} {...(c.canWrite ? { body: how } : {})} />}
           </>}
       </div>
-      {ask && ask !== "clear" && <Dialog title={ask.note === ask.thread.first ? "Delete this comment?" : "Delete this reply?"} width={380} onClose={() => setAsk(null)}
+      {ask && ask !== "clear" && <Dialog title={ask.note === ask.thread.first ? ask.thread.suggest !== undefined ? "Delete this suggestion?" : "Delete this comment?" : "Delete this reply?"} width={380} onClose={() => setAsk(null)}
         sub={ask.note === ask.thread.first && ask.thread.replies.length ? "Your words go for everyone. The replies stay." : "It goes for everyone. This can't be undone."}
         footer={<><Button onClick={() => setAsk(null)}>Cancel</Button><Button kind="danger" onClick={() => { const { thread, note } = ask; setAsk(null); void c.remove(thread, note); }}>Delete</Button></>} />}
       {ask === "clear" && <Dialog title="Clear old comments?" width={400} onClose={() => setAsk(null)}
@@ -138,5 +170,5 @@ export function CommentsPanel({ comments: c, taRef, previewRef }: { comments: Te
 /** "3 comments, 1 for you" in the status bar, which opens the panel. */
 export function CommentCount({ comments: c }: { comments: TextComments }) {
   if (!c.open) return null;
-  return <button type="button" class="nc-count" aria-expanded={c.shown} title={c.shown ? "Close comments on the text" : "Show comments on the text"} onClick={c.toggle}>{countWords(c.open, c.mine)}</button>;
+  return <button type="button" class="nc-count" aria-expanded={c.shown} title={c.shown ? "Close comments on the text" : "Show comments on the text"} onClick={c.toggle}>{countWords(c.open, c.mine, c.suggested)}</button>;
 }

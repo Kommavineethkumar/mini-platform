@@ -6,7 +6,7 @@ For a short answer to "which capability, when, and how do I call it", read the g
 
 Three rules apply to all of them:
 
-1. Declare it with a `reason` the person will understand. Without a declaration the call fails with `capability_not_declared`; without a grant, `capability_not_granted`.
+1. Declare it with a `reason` the person will understand. Without a declaration the call fails with `capability_not_declared`; without a grant, `capability_not_granted`. The person can allow what they declined or revoked at any time, on your app's page in the Library; nothing in your app can.
 2. Ask for the least that works: one folder, one host, one command.
 3. Expect refusal. A rule, an agent mode or an organisation policy can stop any call with `denied_by_rule`, or turn it into a request. Show the message; it is written for people.
 
@@ -60,7 +60,7 @@ Read and write files inside folders you name. Every path is resolved by the oper
 { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Write a small file into your workspace folder" }
 ```
 
-`roots` accepts `${workspace}` (the workspace's folder), `${home}` or `~`, and absolute paths. `mode` is `"r"` (default) or `"rw"`. A relative path starts at the first root. Ops: `read`, `write`, `list`, `stat`, `mkdir`, `remove`. Files over 10 MB are refused; `write` takes `createDirs` and `append`; `watch` is not supported yet. A workspace with no folder gives `invalid_input` ("this workspace has no folder"). The review reads "Read and change files in [...]" and shows your folders.
+`roots` accepts `${workspace}` (the workspace's folder), `${home}` or `~`, and absolute paths. `mode` is `"r"` (default) or `"rw"`. A relative path starts at the first root. Ops: `read`, `write`, `list`, `stat`, `mkdir`, `remove`, and the ones for [a SQLite file](#a-sqlite-file). Files over 10 MB are refused; `write` takes `createDirs` and `append`; `watch` is not supported yet. A workspace with no folder gives `invalid_input` ("this workspace has no folder"). The review reads "Read and change files in [...]" and shows your folders.
 
 ```ts file=examples/cap-tour/src/worker.ts region=fs
 // host.fs: paths must stay inside the roots the manifest declared. A relative path starts at the first root,
@@ -73,6 +73,20 @@ async "captour.fs.v1"(input, ctx) {
   return { path, content: read.content, entries: list.entries.map((e) => e.name) };
 },
 ```
+
+### A SQLite file
+
+`mini.db` reads a SQLite database inside your roots, while the program that owns it goes on working: Mini takes no lock and makes no file beside it. It only reads. `mode: "r"` is enough. An agent is refused, also when it runs one of your actions, so call these from your UI.
+
+```ts
+const { tables } = await mini.db.tables("shop.db");                      // names, columns, row counts, foreign keys
+const page = await mini.db.rows("shop.db", { table: "orders", where: [{ column: "customer_id", is: "equals", value: 7 }], sort: { column: "id", down: true }, count: true });
+const some = await mini.db.query("shop.db", "SELECT city, count(*) FROM customers GROUP BY city");
+const mark = await mini.db.mark("shop.db");                              // … the program does something …
+const what = await mini.db.changes("shop.db", mark.markId);              // rows added, changed and removed, table by table
+```
+
+A cell is null, a number, a text, or an object for what JSON cannot hold: `{ text, size }` for a long text that was cut, `{ blob, type?, data? }` for bytes, `{ int }` for a very large whole number. `mini.db.cell` gets all of one cell, up to 5 MB. A page has at most 500 rows, a query 10 seconds. The error's `detail.reason` says what is wrong with the file (`encrypted`, `damaged`, `busy`, …) or with the SQL (`sql`, with `detail.at`).
 
 ## host.process
 
@@ -89,6 +103,8 @@ async "captour.process.v1"(input, ctx) {
   return { stdout: r.stdout.trim(), code: r.code };
 },
 ```
+
+`runClosed` and `runOnline` take the same arguments and hold the program in: it changes files only in the granted folder (`roots`, the workspace folder when left out), and has no internet (`runClosed`) or only web addresses (`runOnline`). Prefer them for anything an agent or a project's own files decide. They are refused, never run openly, on a computer that cannot enforce the limits (Windows today); ask `limits` first if you want to say so yourself. `run` reaches everything the person can.
 
 Name commands exactly; `["git"]` allows `git`, not `/usr/bin/git`. Prefer a specific command over a shell: a `sh` entry lets the app run anything. The review reads "Run programs on this computer".
 
@@ -225,6 +241,24 @@ export function usePanelState(host: HelperHost, options: HelperOptions): { helpe
 
 `examples/hello-panel` is the whole pane: a manifest with one `host.service` command, the three screens (starting, failed with the program's output and Restart, ready), and a test for each.
 
+### A language server
+
+A program that talks over stdin and stdout (a language server, a debug adapter) has no port. Use `createStdioHelper` from `@mini/sdk/helper`: each message you send is one whole JSON body, and each one you get back is too, because Mini adds and removes the `Content-Length` framing.
+
+```ts
+const ls = createStdioHelper(mini, { id: "ts", command: "typescript-language-server", args: ["--stdio"], workspace: true, unusedStopMs: 60_000 });
+ls.onMessage((text) => receive(JSON.parse(text)));
+ls.onState((s) => render(s)); // starting, ready { workspace }, reconnecting, or failed { message, logTail, reason }
+await ls.start();
+ls.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params }));
+```
+
+- **`workspace: true`** starts the program in the workspace's folder; `state().workspace` is its absolute path, for `rootUri`. You cannot name a folder. Your app must also hold `host.fs` with a `${workspace}` root; without it, or in a workspace with no folder, the start fails with a sentence that says so.
+- **`unusedStopMs`** (5,000 to 600,000) stops the program once no view has been connected for that long, so a pane that closes leaves nothing running.
+- **One view at a time** can be connected to a helper. If the connection drops while the program runs, it reconnects once by itself; a message that was on its way can be lost.
+- **`dispose()`** closes the connection; **`stop()`** ends the program.
+- Mini does not install programs. `failed` with `reason: "command_missing"` means that it is not on this computer.
+
 ## vault
 
 Access to saved logins without ever seeing a secret. `list` returns metadata; `fill` puts a credential into one of your own native pages, and only on the login's own site. Accepting the capability does not allow silent use: **every** `list` and `fill` raises a request, unless the person set an "always allow" rule. Show a waiting state, because the call can take up to two minutes.
@@ -322,7 +356,7 @@ async "captour.invoke.v1"(_input, ctx) {
 
 From a view, `mini.invoke`, `mini.call` and `mini.invokeOrWait` use the same path (a view does not need to declare `actions.invoke` to call its **own** actions). The Agent app alone may declare `{"id": "actions.invoke", "as": "agent"}` to run calls as an agent.
 
-When you call other apps' actions for one purpose, say which with `actions`, and the app can call nothing else, whatever happens to its code. Each entry is an exact action id or `*.` and the tail every provider's id shares. The install review lists them ("Can use only these actions of other apps: …"), and any other call is `forbidden` with `detail.reason: "action_not_declared"`:
+When you call other apps' actions for one purpose, say which with `actions`, and the app can call nothing else, whatever happens to its code. Each entry is an exact action id or `*.` and the tail every provider's id shares. The install review names them by their titles ("Can use only these actions of other apps: Spending (add spending, …)"), and any other call is `forbidden` with `detail.reason: "action_not_declared"`:
 
 ```json
 { "id": "actions.invoke", "reason": "Show what your other apps keep about a page", "actions": ["*.kept.list.v1", "*.kept.about.v1"] }
@@ -348,6 +382,8 @@ The view-side helpers (`mini.ui.toast`, `mini.ui.island`, `mini.status`) wrap th
 Run one of your own **worker** actions on a timer while Mini is open: `every` (`"15m"`, `"2h"`, `"1d"`), `daily: "HH:MM"` with `days` or `weekdays`, or a `cron` expression. Up to 50 per app per workspace. The host wakes at each minute boundary and invokes due entries through the normal dispatcher as your app; runs that need a decision raise a request, and every run is written to activity. Runs missed while Mini was closed fire once at the next tick.
 
 Only your app's own code manages its schedules: a **view** (with its app token), or your **worker** while it runs any of your actions, whoever called the action (your app, the person, an agent, or another app the person uses, such as Notes asking Recipes to put a recipe note on a schedule). The entries are always your app's and always fire as your app, so a caller gains nothing it could not already ask your action for. Decide in the action who may cause a schedule. A shell or agent token calling the `schedule` capability over HTTP, with no app code behind it, gets `forbidden` ("Only the app itself can manage its schedules."). The usual pattern is a view that sets the schedule when the person turns a feature on.
+
+If the person revokes `schedule`, what you set stays but does not run, and it runs again if they allow it later: you have nothing to set up a second time.
 
 ```ts file=examples/cap-tour/src/views.ts region=schedule
 // schedule: ask the host to run one of your own worker actions on a timer. Call it from your view (the app itself).
@@ -425,6 +461,31 @@ Chat channels: the chat apps (Telegram, Discord, Slack, WhatsApp and iMessage) t
 - **No change event.** `channels.changed` is not delivered to apps; call `list()` when you need the current state.
 - **Not in a remote session.** An app opened through a Mini Relay session is refused on both routes.
 
+## net.listen
+
+Answers other programs on this computer in the place of a server, for a person who tests a program of their own. Your app hands over a table of answers; Mini gives them at `http://127.0.0.1:PORT` and tells your view of each call.
+
+```json
+{ "id": "net.listen", "reason": "Answer your own program in the place of a server you test against, when you press Start" }
+```
+
+```ts
+const stop = new AbortController();
+const answers = [{ id: "teas", method: "GET", path: ["teas", { any: "id" }], status: 200, headers: [["Content-Type", "application/json"]], body: '{"id":"{{id}}"}' }];
+for await (const e of mini.capStream("net.listen", "serve", { answers }, { signal: stop.signal })) {
+  if (e.type === "listening") show(e.url);          // http://127.0.0.1:52011
+  else if (e.type === "call") add(e.method, e.target, e.how);
+}
+```
+
+- **Not granted automatically,** and shown as sensitive.
+- **Only from a view, and only as long as it.** The server ends when the stream does: `stop.abort()`, the view closing, Mini quitting. A worker, a routine, a remote session and every agent are refused. Start it from a press.
+- **Only this computer.** Other devices cannot reach it, web pages are turned away, and it gives nothing but the answers you handed over.
+- **It can misbehave on purpose.** `mood` makes an answer slow, failing, too busy, signed out, broken or dropped; `times: 2` does so for the first two calls only.
+- **Cover what you show.** A call carries the headers the program sent, with its keys.
+
+The table's fields, the matching and the limits are in CONTRACT § 3.0.5.
+
 ## skills.write
 
 Saving a skill to the person's own skills folder. Reserved for Mini's own Agent app: it lets the person turn a task they keep repeating into a skill, after they have read it.
@@ -434,7 +495,7 @@ Saving a skill to the person's own skills folder. Reserved for Mini's own Agent 
 ```
 
 - **Not granted automatically.** The person allows it at install, and it is shown as sensitive because skill text steers the Agent.
-- **Four ops: `check`, `save`, `update` and `reset`.** `check` takes no arguments and answers `{ ok: true }` when the caller may save, and refuses otherwise; it does not look at a draft. `save` takes `{ name, description, body }` and creates `<profile>/skills/<name>/SKILL.md`. `update` takes the same three fields and rewrites the person's own skill (for a starter skill it saves their own copy and answers `copied: true`; an unknown name is `not_found`). `reset` takes `{ name }` and removes the person's copy of a starter skill; it is refused with `no_original` when no starter skill has that name and `has_other_files` when the folder holds more than `SKILL.md`.
+- **Five ops: `check`, `save`, `update`, `reset` and `remove`.** `remove` takes `{ name }`, deletes a skill the person saved and answers with its description and body, so it can be put back. `check` takes no arguments and answers `{ ok: true }` when the caller may save, and refuses otherwise; it does not look at a draft. `save` takes `{ name, description, body }` and creates `<profile>/skills/<name>/SKILL.md`. `update` takes the same three fields and rewrites the person's own skill (for a starter skill it saves their own copy and answers `copied: true`; an unknown name is `not_found`). `reset` takes `{ name }` and removes the person's copy of a starter skill; it is refused with `no_original` when no starter skill has that name and `has_other_files` when the folder holds more than `SKILL.md`.
 - **`save` never overwrites.** A name that is taken (in any letter case) is refused, and so is a 101st skill. The same name, description (one line, up to 300 characters) and size (64 KB) rules apply as for any skill.
 - **First party only.** Another app that declares and is granted `skills.write` still gets `forbidden`, as does a run, a remote session and any organisation context. Third-party apps should not plan around it.
 
@@ -563,7 +624,7 @@ Models come from a fixed list in each Mini release, and each download is checked
 | Code | Typical cause | What to show |
 | --- | --- | --- |
 | `capability_not_declared` | You forgot the manifest entry | A bug in your app: fix the manifest |
-| `capability_not_granted` | The person declined, or revoked it later | "<App> is not allowed to ... Allow it in the app's settings." |
+| `capability_not_granted` | The person declined, or revoked it later | The message itself: it says what your app may not use, in plain words, and that the person can allow it on your app's page in the Library. `detail.capability` has the id. Your app cannot ask again by itself |
 | `denied_by_rule` / `request_denied` | A rule or a person said no | "That was not allowed." Do not retry in a loop |
 | `request_expired` | Nobody answered in time | "Nobody answered the approval request in time." |
 | `forbidden` | A path outside the roots, a host or command not on the list | The message already names the problem |

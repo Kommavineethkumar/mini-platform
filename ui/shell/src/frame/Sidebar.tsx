@@ -42,8 +42,9 @@ import { ThreadHeader, ThreadList } from "./sidebar/Thread";
 import { RoomsList } from "./sidebar/Rooms";
 import { JournalList } from "./sidebar/Journal";
 import { BROWSER_APP, labJournal, labTape } from "../state/labs";
-import { labSiteCards } from "../state/labSignals";
+import { labPieces, labSiteCards } from "../state/labSignals";
 import { CardOffer } from "./sidebar/CardOffer";
+import { SidebarPieces } from "./sidebar/Pieces";
 import { TapeList, TimeRibbon } from "./sidebar/Tape";
 import { InboxList } from "./sidebar/Inbox";
 import { sidebarLayoutEntries as entries, lensFor, lensIsAuto, now, rowShow } from "../state/sidebar";
@@ -138,7 +139,7 @@ function LayoutMenu({ x, y, onClose, scope }: { x: number; y: number; onClose: (
           <MenuSep />
         </>
       ) : <MenuItem icon={ICON[current.id]} onClick={showLayouts}>{`Layout: ${current.label}…`}</MenuItem>}
-      <MenuItem icon="layers" onClick={() => { onClose(); openCore("widgets"); }}>Add a widget…</MenuItem>
+      <MenuItem icon="plus" onClick={() => { onClose(); openCore("widgets"); }}>Add a widget…</MenuItem>
       {scope && (
         <MenuItem icon={scope.scoped ? "window" : "layers"} sub={scope.scoped ? "Choose to show everything" : "Choose to show this window's apps only"} onClick={() => { onClose(); scope.toggle(); }}>
           {scope.scoped ? "Show: This window's apps" : "Show: Everything"}
@@ -226,7 +227,7 @@ function PendingAppButton({ a, big, tab }: { a: SetupApp; big?: boolean; tab?: 0
         <AppIcon src={a.icon ?? ""} size={big ? 28 : 18} fallback={a.glyph ?? "box"} />
       </button>
       <span class="upd-btn upd-corner sb-pending-mark" data-state={busy ? "busy" : undefined} aria-hidden="true">
-        {busy ? <Spinner size={10} /> : <Icon name="download" size={11} stroke={1.8} />}
+        {busy ? <Spinner size={10} /> : <Icon name="download" size={12} />}
       </span>
     </span>
   );
@@ -458,7 +459,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         {!rail && (
           <>
             <button type="button" class="ctx-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "ctx"} aria-label={`Workspace: ${workspaceName}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any) })}>
-              {team?.logoSvg || team?.color ? <TeamMark org={team} /> : <WorkspaceMosaic seed={t?.active?.workspace || label.workspace} />}<span class="t">{workspaceName}</span><Icon name="down" size={11} color="var(--sb-label3)" />
+              {team?.logoSvg || team?.color ? <TeamMark org={team} /> : <WorkspaceMosaic seed={t?.active?.workspace || label.workspace} />}<span class="t">{workspaceName}</span><Icon name="down" size={12} color="var(--sb-label3)" />
             </button>
             <span class="grow window-drag-space" />
             <SidebarMenuButton open={menu?.kind === "layout"} onClick={(e) => setMenu({ kind: "layout", ...at(e as any, -230) })} />
@@ -552,6 +553,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         </div>
       )}
       {!rail && !tabScope && <SidebarWidgets />}
+      {!rail && !locked && !detached && labPieces.value && <SidebarPieces />}
       {!rail && <SidePanel />}
       {!rail && <RunCard />}
 
@@ -590,7 +592,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         <button type="button" class="acct-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "acct"} aria-label={`Account and organisation: ${acctLabel}`} title={t?.active?.account ? undefined : "You"} onClick={(e) => setMenu({ kind: "acct", ...upAt(e as any, 290) })}>
           <Avatar name={userName} size={20} />
           {/* The workspace is named at the top: with no organisation the avatar alone stands for the person, never a second "Personal". */}
-          {!rail && t?.active?.account && <><span class="t">{acctLabel}</span><Icon name="down" size={11} color="var(--sb-label3)" /></>}
+          {!rail && t?.active?.account && <><span class="t">{acctLabel}</span><Icon name="down" size={12} color="var(--sb-label3)" /></>}
         </button>
       </div>
 

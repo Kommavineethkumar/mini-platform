@@ -39,6 +39,18 @@ The match is `src/core/whereFrom.ts` (pure; figures as in `src/core/figures.ts`,
 
 The code of the rest is `apps/agent/src/core/sources.ts`, `src/ui/AnswerSources.tsx`, `src/ui/notesFromChat.ts` and `src/ui/noteMentions.ts`; the tests are `test/sources.test.ts`, `test/answer-sources.test.tsx`, `test/note-mentions.test.tsx` and `test/research-report.test.tsx`.
 
+## Skills: saving, using and deciding
+
+A skill is a way of working that went well, kept as plain steps so the Agent can do it that way again. (A recipe is different: it runs its steps on a schedule or on a press. A setup only picks the model and the limits of a chat.)
+
+**Save one from a chat.** When an answer is what you wanted, open the menu under it and choose **Save as a skill…** (also the last row of the "/" list, `/skill` with nothing after it, and ⌘K). Mini writes the steps from what you asked in the chat, including what you corrected on the way, and shows them to read and change. Nothing is saved until you press Save. It uses your own messages and the names of the actions that worked: never an answer, a page, a file or what an action returned. Lines you copied from a page the chat read, and lines that give orders to an AI, are left out. A message with a password or key is not used at all. Email addresses, phone numbers and long numbers become blanks such as `{{email}}`, which Mini asks for each time the skill runs. The card says what was left out; it can't recognise people's names, so it asks you to look for those. A skill offered for a task you repeat is written with the same care.
+
+**Use one.** The Agent sees one line for each skill (its name and what it does) and reads the steps only when a job fits. Typing `/` and its name uses it at once. A line costs about 30 tokens a request; past about 700 tokens for all of them the descriptions get shorter, and up to 100 skills are named (`pnpm --filter @mini-app/agent exec vitest run test/harness-eval/skill-cost.test.ts` with `EVAL_REPORT=1` prints the figures).
+
+**Decide.** **Skills** (the Agent's More menu, or ⌘K) lists them. Try starts one; its ⋯ holds Edit or Read, Turn off, Reset to original and Remove. A skill that is off is not told to the Agent and not listed under "/". Remove asks first, and Undo brings it back.
+
+**Somebody else's skill waits for you.** What came with Mini works at once. A skill from another app or from your team, and a file that turns up in your skills folder without being saved here, is listed under "Waiting for you to read". The Agent does not see its name or its words, and typing its name opens it to be read instead of running it. **Use this skill** is a yes to the words on screen: when they change, it waits again. A bot that is set to work with a skill you have not read does not start, and says which one. No skill gives the Agent more access than the chat has: every action is still allowed or asked for as in any chat.
+
 ## Adding a skill from a file
 
 Drop a `SKILL.md`, the folder it is in, or a package (`.skill` or `.zip`) on the message box or on the Skills sheet (⌘K, Browse skills), or press Add a skill in the sheet. Mini shows the skill's name and its whole text to read and change; nothing is saved, listed or run until Save skill. A name you already use asks before it replaces yours. Other files in the folder and other header lines (`allowed-tools`, `model`) are not taken, and the review says so. Skills are kept in your own skills folder on this computer, so an organisation's workspace or a remote session cannot save one.
@@ -52,6 +64,12 @@ A skill's text can carry steps, stops and details. A list under `## Steps` is sh
 ## Setups
 
 A setup is the model, effort and mode for one kind of work, saved under a name: `Setups…` in the Mode menu, then `Save this chat's choices…`. It can also hold the most steps, the most to spend and the only apps the Agent may change things in. Use one from the same sheet or from ⌘K; the Mode button then names it. It stays with that chat, and the choices from before come back in the next one. Its limits are kept on the chat and applied by the run loop, so they hold for schedules and Remote too; reading stays open in every app. It is not offered in a bot's chat, where Bot Studio has the same settings. The code is `apps/agent/src/core/setups.ts` and `src/ui/controllerSetups.ts`; the tests are `test/setups.test.ts` and `test/setups-controller.test.ts`.
+
+## A plan before a big job
+
+In Work mode a small request goes straight ahead. For a big one the Agent looks around first and shows a short plan, and nothing changes until you press `Start`. `Change steps` lets you reword, remove or add steps, and the menu beside it asks for a different plan or drops it. At the end the same card says what came of each step: done, partly or not done, with the reason, and `Do what is left` starts a plan of only those. `Plan before big jobs` in the Mode menu turns it on or off for one chat; the setting of the same name is for new chats. Vibe starts with it off.
+
+The loop holds the run itself: from the moment a job turns out to be big, the run may only look, and Mini's host refuses a change too. How big is big, what "done" is checked against, and where none of this applies: [A plan before a big job](../design/agent-plan-first.md). The code is `apps/agent/src/core/plan-first.ts`, `src/core/plan-check.ts` and `src/ui/PlanCard.tsx`; the tests are `test/plan-first.test.ts`, `test/plan-first.ui.test.tsx` and `test/plan-card.test.tsx`.
 
 ## Moving to another model
 
@@ -81,11 +99,13 @@ Every step of a run sends the whole request again: the tools, the system prompt,
 
 - **Nothing that changes stands before something that stays.** The checklist, a bot's notes, the goal, a reminder to check the work and the corrections go in `tail`, after the conversation and after the cache mark (`crates/mini-caps/src/model/wire.rs`). Put inside the last message they made the provider's cache useless for the whole history. The list of apps with more tools is part of the system prompt and always names every app.
 - **The tool list stays the same during a run.** `todo_update` and `read_output` are offered from the first step. A new tool of the loop should be too: one that joins later changes the start of every request that follows.
-- **Only the tools that fit are loaded.** With more than 48 actions installed, `find_tools` takes a few words ("add an event to the calendar") and loads up to five tools (`core/find-tools.ts`, on this device, no model call). `activate_tools` still loads all of an app's. A tool the model calls by name before it is loaded is loaded on the spot, and nothing runs until it calls again.
+- **Only the tools that fit are loaded.** With more than 48 actions installed, `find_tools` takes a few words for each thing the job needs ("read a note", "add an event to the calendar") and loads the best tools for each (`core/find-tools.ts`, on this device, no model call). `activate_tools` still loads all of an app's. A tool the model calls by name before it is loaded is loaded on the spot, and nothing runs until it calls again.
+- **Loading a tool does not change the start.** Every request names all tools that may be loaded (`laterTools`, always the same list) and each result says which it loaded (`tools`). Anthropic's own API on Claude 4.5 and later gets them with `defer_loading` and a `tool_reference` where they were loaded, so the cache holds. Other providers get the loaded tools at the front as before, and pay for the history once more when one is added.
+- **How to use a kind of tool is said when it is loaded** (`toolGuides` in `core/prompt.ts`): the browser's rules, the launcher's, git's. A tool whose words are no longer in the history has them in the system prompt. With 48 actions or fewer the system prompt says all of it.
 - **Results are short to read.** A list has one line per item. A file's or note's text comes as it is, after the other fields, not as an escaped string. A web page's result stays JSON, which the marking of page text relies on.
 - **Nothing long is sent twice.** The same result word for word is answered with a line that points to the first. An older result that is cut to save room is kept whole (`core/old-results.ts`), and the cut says how to read it back with `read_output`, which is offered from the first step.
 
-`EVAL_REPORT=1 pnpm -C apps/agent exec vitest run test/harness-eval/cost-eval.test.ts` prices six jobs with the provider's published cache rules. Tests: `test/cheaper-runs.test.ts`, `test/find-tools.test.ts`.
+`EVAL_REPORT=1 pnpm -C apps/agent exec vitest run test/harness-eval/cost-eval.test.ts` prices six jobs with the provider's published cache rules, as if the model were one that takes `laterTools`. Tests: `test/cheaper-runs.test.ts`, `test/find-tools.test.ts`.
 
 ## A bot that introduces itself
 
@@ -93,7 +113,7 @@ When a task you type again and again also happens at about the same time on thre
 
 ### A bot that looks around by itself
 
-A bot does nothing by itself until its person starts it. Then it compares what is in the apps they chose every 15 minutes inside their hours, which costs no AI. When something changed it asks one small model whether that is worth a closer look, and only then runs, reading only. What it finds comes as an update: one matter, why, and what it got ready. It is kept with the bot and shown once, never outside the hours or on Do Not Disturb. Every AI call fits the daily limit for background AI first, which all bots share. Nothing it does this way can send, change or delete anything. How it works: [the design](../superpowers/specs/2026-12-24-bots-come-to-you-design.md).
+A bot does nothing by itself until its person starts it. Then it compares what is in the apps they chose every 15 minutes inside their hours, which costs no AI. When something changed it asks one small model whether that is worth a closer look, and only then runs, reading only. What it finds comes as an update: one matter, why, and what it got ready. It is kept with the bot and shown once, never outside the hours or on Do Not Disturb. Every AI call fits the daily limit for background AI first, which all bots share. Nothing it does this way can send, change or delete anything. In a new bot's chat a card says what it would look at, when, and what it may cost; `Start` lets it, `Only when I ask` keeps it as it is, and nothing runs before that press. The line beside the bot's name opens `How <bot> works for you`: quiet it for an hour, until tomorrow or until you say, choose how far it goes, its apps and hours, and what you've told it. `More options` has the model, a number of times a day, and the one daily limit. What it found is at the end of its chat, with what it got ready, and under `For you` on the Bots page and in the Dashboard's Needs you. An answer button sends those words as your message, so anything that must ask still asks. The code is `apps/agent/src/core/bot-look*.ts`, `core/bot-updates.ts`, `src/ui/controllerLooks.ts` and `src/ui/bots/Looks.tsx`; the tests are `test/bot-looks.test.ts` and `test/bot-looks-ui.test.tsx`. Ask a started bot for something that takes days and it keeps the job (`keep_job`, `core/bot-jobs.ts`): its steps, whose turn each is, and the day it has to be finished. The steps are in its chat, with `Stop`. It goes on by itself when something changed, when the day it chose came, or when its own step is next (at most four times a day when nothing changed), inside the same hours and daily limit. A step that sends, pays or changes something is the person's: it gets it ready and asks. The tests are `test/bot-jobs.test.ts`. How it works: [the design](../superpowers/specs/2026-12-24-bots-come-to-you-design.md).
 
 ### A bot your team already has
 
@@ -113,6 +133,7 @@ The Memory sheet (⌘⇧M, or Memory in the chat's menu) shows what the agent re
 - **Changing a note:** Edit and Forget on the row; Pin, Stop using and where it applies under More. Each has Undo until the sheet closes.
 - **Forgetting** takes the words out of the notes, their change log, their history, the written summary and any suggestion that quoted them. A one-way mark stays so the agent does not save the same thing again on its own for a year. The chat it came from keeps its words; deleting the chat is separate.
 - **To check** gathers suggestions, notes that disagree, notes that are not the person's words (from a page, a file or an app) and notes that may be out of date. The rules are in D162 and `core/memory/upkeep.ts`.
+- **How a task ended, when it read a web page**, may be the page's words. A later chat is told that there is an outcome, not what it says; `agent.memory.recall.v1` gives it, marked `unconfirmed` (`pageTask` in `core/memory/upkeep.ts`). Pinning the task lets it through.
 
 ## What the Agent lists in Notes
 

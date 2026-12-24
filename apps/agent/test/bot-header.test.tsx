@@ -104,7 +104,7 @@ describe("The bot's header: who it is and what it is doing", () => {
     expect(head?.querySelector(".mini-bot")?.getAttribute("data-state")).toBe("idle");
     expect(head?.querySelector(".bot-presence-name")?.textContent).toBe("Scout");
     expect(head?.querySelector(".bot-presence-tagline")?.textContent).toBe("Researcher");
-    expect(head?.querySelector(".bot-presence-state")?.textContent).toBe("No runs yet");
+    expect(head?.querySelector(".bot-presence-state")?.textContent).toBe("New");
   });
 
   it("shows the bot's own tagline once it has one", async () => {

@@ -7,6 +7,7 @@ import type { Picture } from "./annotate";
 import type { Rect, ShapeId } from "./model";
 import { draw, type Palette } from "./render";
 import type { Layout } from "./spatial";
+import type { ThingsNow } from "./thingDraw";
 import type { Viewport } from "./tools";
 
 /** The longest side of the picture, in pixels: enough to read a board's text, small enough to send quickly. */
@@ -66,9 +67,10 @@ export interface PictureFrame { vp: Viewport; w: number; h: number; dpr?: number
  * A new canvas with the board drawn on it the way the canvas draws itself (render.ts `draw`), shapes only: no cursors,
  * selections, handles or shapes in mid-drag. `ground` "solid" paints `pictureGround` under the shapes; "none" leaves
  * the picture see-through where nothing is drawn. Null when this engine has no 2D canvas. Shared by the picture sent to
- * the Agent and by PNG export (exportImage.ts).
+ * the Agent and by PNG export (exportImage.ts). `things`, how cards of other apps' things are now, is for the person's own export
+ * only: the Agent's picture shows what the board itself holds (docs/design/canvas-things.md).
  */
-export function paintBoard(layout: Layout, pal: Palette, frame: PictureFrame, ground: "solid" | "none" = "solid"): { canvas: HTMLCanvasElement; g: CanvasRenderingContext2D; ground: string } | null {
+export function paintBoard(layout: Layout, pal: Palette, frame: PictureFrame, ground: "solid" | "none" = "solid", things: ThingsNow | null = null): { canvas: HTMLCanvasElement; g: CanvasRenderingContext2D; ground: string } | null {
   if (typeof document === "undefined") return null;
   const dpr = frame.dpr ?? 1;
   const canvas = document.createElement("canvas");
@@ -77,7 +79,7 @@ export function paintBoard(layout: Layout, pal: Palette, frame: PictureFrame, gr
   const g = canvas.getContext("2d");
   if (!g) return null;
   const under = ground === "none" ? "transparent" : pictureGround(g, pal);
-  draw(g, { layout, moved: new Map(), selection: [], peers: [], marquee: null, draft: null, editing: null, handles: false }, frame.vp, { w: frame.w, h: frame.h, dpr }, { ...pal, ground: under });
+  draw(g, { layout, moved: new Map(), selection: [], peers: [], marquee: null, draft: null, editing: null, handles: false, things }, frame.vp, { w: frame.w, h: frame.h, dpr }, { ...pal, stage: under, ground: under });
   return { canvas, g, ground: under };
 }
 

@@ -2,7 +2,6 @@
 /* One height across the bar: the search box and the sort list come down to the buttons' and the switch's height. */
 .tl-bar { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-2) 0; --field-h: var(--hit); }
 .tl-bar > :nth-child(2) { flex: 1; min-width: 160px; }
-.tl-bar[data-bare] > :nth-child(2) { flex: none; min-width: 0; margin-left: auto; }
 .tl-summary-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding-bottom: var(--sp-2); }
 /* Export stands at the end of the line that counts what it saves: in the bar above it took a row of its own. */
 .tl-export { margin-inline-start: auto; }
@@ -10,13 +9,13 @@
 .tl-banner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); background: var(--warn-wash); color: var(--warn-ink); margin-bottom: var(--sp-2); }
 .tl-banner > span { flex: 1; min-width: 200px; }
 .tl-groups { display: flex; flex-direction: column; gap: var(--sp-3); padding-bottom: var(--sp-2); }
-.tl-who { margin: 0 0 var(--sp-15); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.tl-who { margin: 0 0 var(--sp-15); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .tl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
 /* The words keep at least 200px, as in a Settings row: buttons that do not fit beside them go under them, at the end. */
 .tl-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-row-r, var(--r-md)); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
 .tl-row.locked { background: var(--fill); }
 .tl-main { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
-.tl-sentence { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.tl-sentence { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .tl-row.revoked .tl-sentence { text-decoration: line-through; color: var(--muted); }
 .tl-row.expired .tl-sentence { color: var(--muted); }
 .tl-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
@@ -31,7 +30,7 @@
 .tl-elsewhere > span { overflow-wrap: anywhere; }
 /* Add a line (TRUST-SPEC.md 6.8): every field typed out, the sentence typed back. */
 /* A block, not a flex column: a floated legend stays inside the frame only in a block; in a flex box it sat across the top edge. */
-.tl-add { min-width: 0; margin: 0 0 var(--sp-3); padding: var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-md)); box-shadow: inset 0 0 0 var(--bw) var(--hair); background: var(--fill); }
+.tl-add { min-width: 0; margin: 0 0 var(--sp-3); padding: var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--fill); }
 .tl-add-head { float: left; width: 100%; padding: 0; font-weight: var(--fw-semibold); }
 .tl-add-sub { font-size: var(--fs-sm); }
 .tl-add > .tl-add-sub { clear: both; padding-top: var(--sp-1); }
@@ -43,7 +42,9 @@
 .tl-pick { border: 0; padding: var(--sp-1) var(--sp-25); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--c-chip-c, var(--raised)); color: var(--ink); box-shadow: inset 0 0 0 var(--bw) var(--hair); font: inherit; font-size: var(--fs-sm); cursor: default; }
 .tl-pick:hover:not(.on) { background-image: linear-gradient(var(--hover), var(--hover)); }
 .tl-pick.on { box-shadow: 0 0 0 var(--bw-md) var(--sys-accent); font-weight: var(--fw-semibold); }
-.tl-add-sentence { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.tl-add-sentence { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+/* Before there is a sentence: what is still needed, said quietly. */
+.tl-add-hint { font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .tl-add-err { font-size: var(--fs-sm); color: var(--danger-ink); }
 .tl-add-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: flex-end; }
 .tl-add-row .btn.primary { max-width: 100%; white-space: normal; text-align: left; }
@@ -93,8 +94,11 @@ button.tl-tick::before { content: ""; position: absolute; inset: calc((var(--tic
 /* Forced colours drop fills and shadows: the ticks would vanish (a red one and a forgiven one alike), and so would the ring on the
    line a mark opened. */
 @media (forced-colors: active) {
+  .tl-add { border: 1px solid CanvasText; }
   .tl-tick { forced-color-adjust: none; background: CanvasText; }
   .tl-tick.forgiven { background: none; box-shadow: none; border: 2px solid CanvasText; }
   .tl-row { border: 1px solid CanvasText; }
   .tl-row.lit { border: 2px solid Highlight; }
 }
+/* Nothing in the list: no controls to show, so no gap where they would be. */
+.tl-bar:empty { padding: 0; }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { sectionEntries } from "./nav";
-import { closeness, markRange, nearSettings, ROW_IDS, SECTION_KEYWORDS, searchSettings, slips, stepIndex } from "./search";
+import { closeness, markRange, nearSettings, noSettingFor, ROW_IDS, SECTION_KEYWORDS, searchSettings, slips, stepIndex } from "./search";
 
 const SECTIONS = [
   { value: "appearance", label: "Appearance", icon: "eye" },
@@ -29,7 +29,8 @@ describe("searchSettings", () => {
     expect(searchSettings(all, "relay running")[0]).toMatchObject({ value: "appearance", row: "topbar-relay" });
     expect(searchSettings(all, "remote access button")[0]).toMatchObject({ value: "appearance", row: "topbar-relay" });
     expect(searchSettings(all, "account settings")[0]).toMatchObject({ value: "accounts", row: "account" });
-    expect(searchSettings(all, "join an organisation")[0]).toMatchObject({ value: "accounts", row: "account" });
+    for (const w of ["join an organisation", "join an organization"]) expect(searchSettings(all, w)[0], w).toMatchObject({ value: "accounts", row: "connect-portal" });
+    expect(searchSettings(all, "connect a portal")[0]).toMatchObject({ value: "accounts", row: "connect-portal", match: "Join an organisation" });
     expect(searchSettings(all, "engine options")[0]).toMatchObject({ value: "engine", row: "engines-list" });
     expect(searchSettings(all, "how mini browses")[0]).toMatchObject({ value: "engine", row: "engines-list" });
     for (const w of ["Clear caches", "Open cache folder", "Show as table", "Measure disk", "Technical details", "Event loop lag"]) expect(searchSettings(all, w)[0], w).toMatchObject({ value: "diagnostics", row: "system-monitor" });
@@ -85,7 +86,8 @@ describe("searchSettings", () => {
   });
   it("jumps to the global Trust ledger in Agent access", () => {
     const agent = [{ value: "agent", label: "Agent › Access", icon: "agent" }];
-    expect(searchSettings(agent, "trust ledger")[0]).toMatchObject({ value: "agent", row: "trust" });
+    expect(searchSettings(agent, "trust ledger")[0]).toMatchObject({ value: "agent", row: "trust", match: "What you've allowed" });
+    for (const w of ["what you've allowed", "strike a yes", "remove a permission", "add a line", "blocks"]) expect(searchSettings(agent, w)[0], w).toMatchObject({ value: "agent", row: "trust" });
   });
   it("only names rows that exist: every ROW_IDS key is one of its section's keywords", () => {
     for (const [section, rows] of Object.entries(ROW_IDS)) for (const k of Object.keys(rows)) expect(SECTION_KEYWORDS[section]!.map((x) => x.toLowerCase()), `${section}: ${k}`).toContain(k);
@@ -130,19 +132,33 @@ describe("searchSettings", () => {
   });
 });
 
+describe("words people try first", () => {
+  const all = sectionEntries({ cairn: false }).map((e) => ({ value: e.section, label: e.path, icon: e.icon }));
+  it("open the setting they mean", () => {
+    const want: [string, string, string][] = [["zoom", "appearance", "text-size"], ["cookies", "privacy", "delete-history-kinds"], ["export", "privacy", "export-data"], ["import", "general", "move-in"], ["reset", "general", "changed-settings"], ["factory reset", "general", "changed-settings"], ["sign out", "accounts", "account-leave"]];
+    for (const [q, value, row] of want) expect(searchSettings(all, q)[0], q).toMatchObject({ value, row });
+    expect(searchSettings(all, "import").slice(0, 2).map((h) => h.row)).toContain("backup-restore");
+  });
+  it("say kindly where to look when Mini has no such setting", () => {
+    expect(noSettingFor(all, "Proxy")).toEqual({ say: "Mini has no setting for this. Your computer's own settings have it.", hits: [] });
+    expect(noSettingFor(all, "download")?.say).toContain("Downloads folder");
+    expect(noSettingFor(all, "time zone")).toMatchObject({ say: expect.stringContaining("your computer's time zone"), hits: [{ value: "labs", row: "lab-secondclock" }] });
+  });
+});
+
 // Every section's rows are indexed: each literal row id in a section's files is reachable from search, and every id search names
 // exists in those files. Rows whose ids are built from data (`release-${key}`) are listed by hand.
 const FILES: Record<string, string[]> = {
-  appearance: ["Appearance", "AccessibilityPreview", "../../frame/AutoLookSettings", "AppLooks", "LiquidGlass", "ThemePacks"], general: ["General", "ChangedSettings", "Background", "PalettePins", "YourLauncher", "LinkApps", "TipsSoFar"], shortcuts: ["Shortcuts", "Gestures"], notifications: ["Notifications", "TopbarAlerts", "InboxBell", "AgentSound"], voice: ["Voice"], tabs: ["Tabs"], menubar: ["MenuBar", "../../frame/MenubarCustomize"], lasso: ["Lasso"], handoff: ["Handoff"], relay: ["../relay/index", "../relay/Pairing", "../relay/PersistentLink", "../relay/FollowHostApps", "../relay/Devices"],
+  appearance: ["Appearance", "AccessibilityPreview", "../../frame/AutoLookSettings", "AppLooks", "LiquidGlass", "ThemePacks"], general: ["General", "ChangedSettings", "Background", "PalettePins", "YourLauncher", "LinkApps", "TipsSoFar"], shortcuts: ["Shortcuts", "Gestures"], notifications: ["Notifications", "DoNotDisturb", "NotificationApps", "InboxBell", "AgentSound"], voice: ["Voice"], tabs: ["Tabs"], menubar: ["MenuBar", "../../frame/MenubarCustomize"], lasso: ["Lasso"], handoff: ["Handoff"], relay: ["../relay/index", "../relay/Pairing", "../relay/PersistentLink", "../relay/FollowHostApps", "../relay/Devices"],
   workspaces: ["Workspaces"], engine: ["engine"], diagnostics: ["Diagnostics", "DiagnosticsSummary", "SlowMomentRow", "LogActions"], running: ["Running"], about: ["About", "AboutData"], agent: ["AgentAccess", "TrustLedger"],
-  models: ["Models", "AgentHarness"], agents: ["Agents", "PlatformTools"], "mcp-servers": ["McpServers", "AgentIds"], vault: ["Vault"], accounts: ["Accounts"], developer: ["Developer"],
-  privacy: ["Privacy", "PrivacyLock", "PrivacyWidgets", "PrivacyBackup", "PrivacyJournal", "PrivacyReceipt", "PrivacyTape", "PrivacyGlance", "PrivacyClipboard", "PrivacyRecall", "PrivacyTeam"],
+  models: ["Models", "RunCosts", "AgentHarness"], agents: ["Agents", "PlatformTools"], "mcp-servers": ["McpServers", "AgentIds"], vault: ["Vault"], accounts: ["Accounts"], developer: ["Developer"],
+  privacy: ["Privacy", "PrivacyLock", "PrivacyWidgets", "PrivacyBackup", "PrivacyJournal", "PrivacyReceipt", "PrivacyTape", "PrivacyGlance", "PrivacyClipboard", "PrivacyRecall", "PrivacyTeam", "PrivacyTouch"],
 };
 const BUILT: Record<string, string[]> = {
   agent: ["trust"], // Only the global TrustLedger sets this id; trustLedgerForApp.ui.test.ts checks both variants.
   models: ["routing-chat", "routing-agent", "routing-code", "routing-private"],
   privacy: ["release-cli", "release-mcp", "release-integration", "retention-transcripts", "retention-audit", "retention-history"],
-  accounts: ["account", "account-status", "account-password", "account-sessions", "org-sharing", "org-rules", "org-apps", "org-activity"],
+  accounts: ["account", "account-status", "account-password", "account-sessions", "account-leave", "org-sharing", "org-decides"],
 };
 describe("the row index matches the section files", () => {
   const read = (names: string[]) => names.map((n) => readFileSync(join(import.meta.dirname, `${n}.tsx`), "utf8")).join("\n");
@@ -169,6 +185,7 @@ const ROW_ALIASES: Record<string, string[]> = {
   engine: [],
   // Stands in for the whole group where Agent is not installed.
   models: ["agent-harness-missing"],
+  relay: ["relay-pair-joined"], // there for a minute after a device pairs; "pair" finds the card it is in
   diagnostics: [],
   agents: [],
   about: [],
@@ -222,7 +239,7 @@ describe("close matches", () => {
     expect(closeness("bluetooth", "slate")).toBe(0);
   });
   it("offers the setting that was meant", () => {
-    for (const [q, value, row] of [["passwrod", "accounts", "account-password"], ["micorphone", "voice", "voice-input"], ["wallpapper", "appearance", "look"], ["speek replies", "voice", "voice-speak"], ["turn off notifications", "notifications", undefined]] as const) {
+    for (const [q, value, row] of [["passwrod", "accounts", "account-password"], ["micorphone", "voice", "voice-input"], ["wallpapper", "appearance", "look"], ["speek replies", "voice", "voice-speak"]] as const) {
       expect(searchSettings(all, q), q).toEqual([]);
       const first = nearSettings(all, q)[0];
       expect([first?.value, first?.row], q).toEqual([value, row]);
@@ -239,7 +256,7 @@ describe("close matches", () => {
     expect(near.slice(0, 3)).not.toContain("labs");
   });
   it("finds everyday words for settings that go by another name", () => {
-    for (const [q, value, row] of [["dark theme", "appearance", "theme"], ["night mode", "appearance", "theme"], ["bigger text", "appearance", "text-size"], ["startup", "general", "login-start"], ["voice speed", "voice", "voice-rate"], ["log out", "accounts", "account-status"], ["cookies", "privacy", "delete-history-kinds"], ["mute notifications", "notifications", "dnd"]] as const) {
+    for (const [q, value, row] of [["dark theme", "appearance", "theme"], ["night mode", "appearance", "theme"], ["bigger text", "appearance", "text-size"], ["startup", "general", "login-start"], ["voice speed", "voice", "voice-rate"], ["log out", "accounts", "account-leave"], ["cookies", "privacy", "delete-history-kinds"], ["mute notifications", "notifications", "dnd"], ["turn off notifications", "notifications", "show-notifications"]] as const) {
       expect(searchSettings(all, q)[0], q).toMatchObject({ value, row });
     }
   });

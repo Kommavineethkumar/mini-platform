@@ -283,6 +283,30 @@ async fn an_apps_own_reads_do_not_fill_the_activity_log() {
     t.host.stop().await.unwrap();
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn listing_what_a_widget_can_show_is_not_something_the_person_did() {
+    let t = T::start().await;
+    let mut lists = app("dev.test.lists", "Lists", json!([
+        {"id": "lists.widget.v1", "title": "Lists widget", "sideEffect": "none", "handler": "worker"},
+        {"id": "lists.widget.choices.v1", "title": "Lists a widget can show", "sideEffect": "none", "handler": "worker"},
+        {"id": "lists.all.v1", "title": "All lists", "sideEffect": "none", "handler": "worker"}
+    ]), json!([]));
+    lists["widgets"] = json!([{"id": "one", "title": "One list", "action": "lists.widget.v1", "options": [
+        {"id": "list", "label": "List", "kind": "choice", "choices": [{"value": "", "label": "Every list"}], "from": "lists.widget.choices.v1"}
+    ]}]);
+    t.install(lists, &[]).await;
+    // The sheet asks when it opens and after each change; none of it is a press.
+    for _ in 0..3 {
+        let (st, r) = t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "lists.widget.choices.v1", "input": {}}))).await;
+        assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
+    }
+    assert!(t.rows("lists.widget.choices.v1").await.is_empty(), "choosing what a widget shows must not fill the log");
+    // The app's other reads by the person are recorded as before.
+    t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "lists.all.v1", "input": {}}))).await;
+    assert_eq!(t.rows("lists.all.v1").await.len(), 1);
+    t.host.stop().await.unwrap();
+}
+
 // ---------------------------------------------------------------- fake portal
 
 #[derive(Default)]

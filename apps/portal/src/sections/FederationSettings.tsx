@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
+import type { RenderableProps } from "preact";
 import { Button, KV, Pill, Section, Select, Table, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, run, SearchBox, useBusy, useResource } from "../kitx";
@@ -62,13 +63,15 @@ function Peers({ v }: { v: OrgFederation }) {
   );
 }
 
-const Problem = ({ text }: { text?: string }) => (text ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{text}</span> : undefined);
+/** Not an alert: it names what was typed, so it would be read out again for every key. The field and Save carry it instead. */
+const Problem = ({ id, text }: { id: string; text: string }) => <div class="hint" id={id}><span style={{ color: "var(--danger-ink)" }}>{text}</span></div>;
 
 function PolicyForm({ v, onSaved }: { v: OrgFederation; onSaved: (v: OrgFederation) => void }) {
   const s = useSession();
   const org = bare(s.org.id);
   const [d, paintDraft] = useState<PolicyDraft>(() => draftFromPolicy(v.policy));
   const latestDraft = useRef(d);
+  const allowId = useId(), denyId = useId();
   const writing = useRef(false);
   const [busy, wrap] = useBusy();
   const setDraft = (next: PolicyDraft) => { latestDraft.current = next; paintDraft(next); };
@@ -92,16 +95,17 @@ function PolicyForm({ v, onSaved }: { v: OrgFederation; onSaved: (v: OrgFederati
   };
   return (
     <Section title="Mail outside the organisation" sub={v.portal.host ? `this portal is ${v.portal.host}` : "only this portal's own organisations"}
-      right={<Button disabled={busy || !dirty || !!errors.allow || !!errors.deny} onClick={save}>Save federation settings</Button>}>
+      right={<Button disabled={busy || !dirty || !!errors.allow || !!errors.deny} describedBy={[errors.allow && allowId, errors.deny && denyId].filter(Boolean).join(" ") || undefined} onClick={save}>Save federation settings</Button>}>
       <Toggle label="Exchange mail and direct messages with the portals and organisations below" on={d.enabled} disabled={busy} onChange={(x) => set("enabled", x)} />
       <div style={{ maxWidth: 560, display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
         <div>
-          <TextArea label="Allow" rows={3} mono value={d.allow} disabled={busy} onInput={(x) => set("allow", x)} placeholder={"partner.example.com\nlocal/research"} />
-          <div class="hint">{errors.allow ? <Problem text={errors.allow} /> : ENTRY_HINT}</div>
+          <TextArea label="Allow" rows={3} mono value={d.allow} disabled={busy} onInput={(x) => set("allow", x)} placeholder={"partner.example.com\nlocal/research"}
+            {...(errors.allow ? { invalid: true, describedBy: allowId } : { hint: ENTRY_HINT })} />
+          {errors.allow && <Problem id={allowId} text={errors.allow} />}
         </div>
         <div>
-          <TextArea label="Deny (wins over allow)" rows={2} mono value={d.deny} disabled={busy} onInput={(x) => set("deny", x)} placeholder="partner.example.com/sales" />
-          {errors.deny && <div class="hint"><Problem text={errors.deny} /></div>}
+          <TextArea label="Deny (wins over allow)" rows={2} mono value={d.deny} disabled={busy} onInput={(x) => set("deny", x)} placeholder="partner.example.com/sales" invalid={!!errors.deny} describedBy={denyId} />
+          {errors.deny && <Problem id={denyId} text={errors.deny} />}
         </div>
         <Note icon="info">Both sides have to allow each other. Mail from another portal never starts a bot on its own: it waits for the bot's owner. Channels stay inside the organisation.</Note>
       </div>
@@ -120,9 +124,12 @@ function ReadOnly({ v }: { v: OrgFederation }) {
 }
 
 /** Where the signed-in person's mail from outside their organisations arrives, and their address for other portals. */
-export function OutsideMail() {
+/** `onThere` hears whether there is anything to show, for the page that holds it. */
+export function OutsideMail({ onThere }: RenderableProps<{ onThere?: (there: boolean) => void }>) {
   const s = useSession();
   const res = useResource(() => api.myFederation(), [s.me.orgs.length], false, ["tree"]);
+  const there = !!res.error || !!res.data?.portal.enabled;
+  useEffect(() => { onThere?.(there); }, [there]);
   return <Async res={res} rows={1}>{(v) => (v && v.portal.enabled ? <OutsideMailForm v={v} onSaved={(n) => res.set(n)} /> : null)}</Async>;
 }
 

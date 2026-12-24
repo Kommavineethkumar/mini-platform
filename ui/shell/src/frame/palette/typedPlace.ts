@@ -32,6 +32,7 @@ export const TYPED_PLACES: readonly TypedPlace[] = [
   { word: "tasks", label: "Tasks", icon: "kanban", kinds: ["task"], asks: [/^teamboard\.tasks\.list\.v/] },
   { word: "history", label: "History", icon: "history", kinds: ["history"], asks: [/^browser\.history\.search\.v/] },
   { word: "bookmarks", label: "Bookmarks", icon: "bookmark", kinds: ["bookmark"], asks: [/^browser\.bookmarks\.list\.v/] },
+  { word: "team", label: "Team pages", icon: "users", kinds: ["teampage"], asks: [/^browser\.team\.pages\.v/] },
   { word: "events", label: "Events", icon: "cal", kinds: ["event"], asks: [/^schedule\.events\.list\.v/] },
   { word: "sessions", also: "creative", label: "Creative sessions", icon: "users", kinds: ["live"], app: "dev.mini.creative" },
   { word: "settings", label: "Settings", icon: "gear", scope: "settings" },
@@ -84,5 +85,5 @@ export function placeSays(p: Pick<TypedPlace, "label">, query: string, looking: 
   const q = query.trim();
   if (q.length < CROSS_MIN_CHARS) return `${onlyIn(p)}. Type what to look for.`;
   const short = q.length > 60 ? `${q.slice(0, 60)}…` : q;
-  return looking ? `Looking for "${short}" in ${p.label}…` : `Nothing in ${p.label} matches "${short}".`;
+  return looking ? `Looking for “${short}” in ${p.label}…` : `Nothing in ${p.label} matches “${short}”.`;
 }

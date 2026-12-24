@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.capital",
   "name": "Capital",
-  "version": "0.10.0",
+  "version": "0.14.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -38,7 +38,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Read your events from Schedule, finished blocks from Focus and your tasks from Board to suggest an open hour, what to plan, which hours are not here yet and what to write when you close one, share a follow-up to Board when you choose, and put an hour on your schedule, or take it off, when you choose"
+      "reason": "Read your events and working hours from Schedule, finished blocks from Focus and your tasks from Board to suggest an open hour, what to plan, which hours are not here yet and what to write when you close one, share a follow-up to Board when you choose, and put an hour on your schedule, or take it off, when you choose"
     },
     {
       "id": "shell.views",
@@ -66,6 +66,13 @@
       "title": "Labs: Fill in hours from your day",
       "description": "A quiet line on Today says which hours of today are not here yet, and in the morning those of yesterday: your meetings from Schedule, your finished blocks from Focus and the tasks you finished on the Board. It opens a short list, one line for each hour, with its category guessed from what you chose before. Tick, change or leave out, give a value if you like, then add them with one press and one Undo. Private events come without their name and stay out unless you tick them. Nothing is added without your press, and the other apps are only read. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsHourTargets",
+      "type": "boolean",
+      "title": "Labs: Where you want your hours to go",
+      "description": "Set roughly how many hours a week you want for the categories you care about, filled in from your last weeks. 7-day patterns then shows this week beside it, a bar for each category with what went, what is planned and what you wanted, and the difference in words. When you plan an hour or the day, the category that is furthest from it is offered first, with its reason. Kept on this device; nothing is planned by itself. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "actions": [
@@ -82,7 +89,7 @@
           },
           "category": {
             "type": "string",
-            "description": "The category for this action."
+            "description": "What the time is for, exactly one of: Learning, Artifact Creation (shown to the person as Making things), Opportunity Development (Finding new work), Automation & Leverage (Saving time later), Work & Domain Depth (Main work), Reflection & Optimization (Thinking and improving)."
           },
           "workMode": {
             "type": "string",
@@ -276,8 +283,8 @@
     },
     {
       "id": "capital.backlog.add.v1",
-      "title": "Add an opportunity",
-      "description": "Save an opportunity with its category, energy, and estimated time.",
+      "title": "Add a backlog item",
+      "description": "Save something to do later on the backlog, with its category, energy, and estimated time.",
       "input": {
         "type": "object",
         "properties": {
@@ -287,7 +294,7 @@
           },
           "category": {
             "type": "string",
-            "description": "The category for this action."
+            "description": "What the time is for, exactly one of: Learning, Artifact Creation (shown to the person as Making things), Opportunity Development (Finding new work), Automation & Leverage (Saving time later), Work & Domain Depth (Main work), Reflection & Optimization (Thinking and improving)."
           },
           "energy": {
             "type": "string",
@@ -319,15 +326,15 @@
       },
       "preview": {
         "kind": "text",
-        "template": "Adds {title} to the backlog as a {minutes}-minute opportunity"
+        "template": "Adds {title} to the backlog as a {minutes}-minute item"
       },
       "sideEffect": "local",
       "handler": "worker"
     },
     {
       "id": "capital.backlog.list.v1",
-      "title": "List opportunities",
-      "description": "List opportunities in the backlog.",
+      "title": "List backlog items",
+      "description": "List the items on the backlog.",
       "input": {
         "type": "object",
         "properties": {
@@ -346,8 +353,8 @@
     },
     {
       "id": "capital.backlog.complete.v1",
-      "title": "Complete an opportunity",
-      "description": "Mark a backlog opportunity as completed.",
+      "title": "Complete a backlog item",
+      "description": "Mark a backlog item as completed.",
       "input": {
         "type": "object",
         "properties": {
@@ -370,7 +377,7 @@
       },
       "preview": {
         "kind": "text",
-        "template": "Marks the opportunity {id} completed and takes it off the open backlog"
+        "template": "Marks the backlog item {id} completed and takes it off the open backlog"
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -581,6 +588,14 @@
             "type": "object",
             "description": "The backup for this action."
           },
+          "batch": {
+            "type": "string",
+            "description": "The same id on each part of one import. With it, the whole import can be taken back."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name of the file, shown beside the way to take the import back."
+          },
           "expectedWorkspace": {
             "type": "string",
             "description": "The workspace that must still be active when saving."
@@ -588,6 +603,53 @@
         },
         "required": [
           "backup"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.backup.last.v1",
+      "title": "Read the last backup import",
+      "description": "What the last imported backup added and when, or null when there is none to take back.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.backup.undo.v1",
+      "title": "Take back an imported backup",
+      "description": "Remove the records that the last imported backup added. Records changed since stay.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The import, from capital.backup.last.v1."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        },
+        "required": [
+          "id"
         ]
       },
       "output": {
@@ -665,7 +727,7 @@
     },
     {
       "id": "capital.backlog.delete.v1",
-      "title": "Delete an opportunity",
+      "title": "Delete a backlog item",
       "description": "Delete the selected record.",
       "input": {
         "type": "object",
@@ -693,21 +755,21 @@
       },
       "preview": {
         "kind": "text",
-        "template": "Deletes the opportunity {id} from the backlog; for 10 minutes Undo in the bar can put it back"
+        "template": "Deletes the item {id} from the backlog; for 10 minutes Undo in the bar can put it back"
       },
       "sideEffect": "local",
       "handler": "worker"
     },
     {
       "id": "capital.backlog.restore.v1",
-      "title": "Put an opportunity back",
-      "description": "Put back a backlog opportunity as an earlier change or delete left it. Refused when it changed since.",
+      "title": "Put a backlog item back",
+      "description": "Put back a backlog item as an earlier change or delete left it. Refused when it changed since.",
       "input": {
         "type": "object",
         "properties": {
           "item": {
             "type": "object",
-            "description": "The opportunity as it was, with its id, from an earlier answer's way back."
+            "description": "The backlog item as it was, with its id, from an earlier answer's way back."
           },
           "expectedUpdatedAt": {
             "type": "string",
@@ -731,8 +793,8 @@
     },
     {
       "id": "capital.backlog.update.v1",
-      "title": "Update an opportunity",
-      "description": "Update selected fields on a backlog opportunity.",
+      "title": "Update a backlog item",
+      "description": "Update selected fields on a backlog item.",
       "input": {
         "type": "object",
         "properties": {
@@ -750,7 +812,7 @@
           },
           "category": {
             "type": "string",
-            "description": "The updated category."
+            "description": "The updated category. What the time is for, exactly one of: Learning, Artifact Creation (shown to the person as Making things), Opportunity Development (Finding new work), Automation & Leverage (Saving time later), Work & Domain Depth (Main work), Reflection & Optimization (Thinking and improving)."
           },
           "energy": {
             "type": "string",
@@ -779,7 +841,7 @@
       },
       "preview": {
         "kind": "text",
-        "template": "Changes only the fields you give on the opportunity {id}"
+        "template": "Changes only the fields you give on the backlog item {id}"
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -851,7 +913,7 @@
           {
             "id": "h1",
             "title": "Draft the launch note",
-            "subtitle": "Now, until 15:00",
+            "subtitle": "Now to 15:00",
             "tint": "accent",
             "action": {
               "id": "capital.hour.done.v1",
@@ -883,13 +945,16 @@
             "icon": "clock",
             "open": {
               "app": "dev.mini.capital",
-              "view": "main"
+              "view": "main",
+              "params": {
+                "hourId": "h2"
+              }
             }
           },
           {
             "id": "h3",
             "title": "Review the test plan",
-            "subtitle": "09:00 · Over, not closed yet",
+            "subtitle": "09:00 · Not closed",
             "tint": "warn",
             "action": {
               "id": "capital.hour.done.v1",
@@ -932,7 +997,10 @@
           "text": "Open Capital",
           "open": {
             "app": "dev.mini.capital",
-            "view": "main"
+            "view": "main",
+            "params": {
+              "section": "Today"
+            }
           }
         },
         "glance": {
@@ -1009,7 +1077,10 @@
           "text": "Open Capital",
           "open": {
             "app": "dev.mini.capital",
-            "view": "main"
+            "view": "main",
+            "params": {
+              "section": "7-day patterns"
+            }
           }
         },
         "glance": {

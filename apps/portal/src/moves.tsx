@@ -57,12 +57,18 @@ export function Rows({ as = "ul", keys, view, layout, rows = ":scope > *", ...re
   const ref = useRef<HTMLElement>(null);
   useListMotion(ref, keys, { selector: rows, view, layout });
   const Tag = as as "div";
-  return <Tag {...(rest as JSX.HTMLAttributes<HTMLDivElement>)} ref={ref as RefObject<HTMLDivElement>} />;
+  return <Tag role={as === "ul" ? "list" : undefined} {...(rest as JSX.HTMLAttributes<HTMLDivElement>)} ref={ref as RefObject<HTMLDivElement>} />;
 }
 
-/** `Rows` around a kit Table. */
-export function TableRows({ keys, view, children }: { keys: readonly string[]; view?: string; children?: ComponentChildren }) {
-  return <Rows as="div" class="portal-tablerows" rows="tbody > tr" keys={keys} view={view}>{children}</Rows>;
+/** A plain list drawn without its bullets: WebKit no longer calls that a list, so it says so itself. `Rows` does too. */
+export function List(props: JSX.HTMLAttributes<HTMLUListElement>) {
+  // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+  return <ul role="list" {...props} />;
+}
+
+/** `Rows` around a kit Table. `lead`: the first column takes the room the others leave, and cuts a long name with an ellipsis. */
+export function TableRows({ keys, view, lead, children }: { keys: readonly string[]; view?: string; lead?: boolean; children?: ComponentChildren }) {
+  return <Rows as="div" class={`portal-tablerows${lead ? " pt-lead-col" : ""}`} rows="tbody > tr" keys={keys} view={view}>{children}</Rows>;
 }
 
 /** `ref` settles when the person's press put something else in it. `shows` is empty while nothing is there yet: the first thing to arrive is not a change. */

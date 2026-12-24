@@ -6,7 +6,7 @@
 // with its state line where its detail line goes. Folded, nothing is asked for, as for a sidebar that is not shown.
 // "Show one at a time" in a card's menu keeps the block to one open card, chosen by what matters now (WidgetStack.tsx).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Icon, MenuItem, MenuSep, Popover, Sheet, useCountdown, useScrollEdges, widgetThemeAttrs } from "@mini/kit";
+import { AppIcon, Icon, localKeys, MenuItem, MenuSep, Popover, Sheet, useCountdown, useScrollEdges, widgetThemeAttrs } from "@mini/kit";
 import { normalizeWidgetStyle, widgetPreset, type WidgetStyleMode } from "@mini/types";
 import type { WidgetData } from "@mini/types";
 import { api, explain } from "../../api/client";
@@ -17,8 +17,11 @@ import {
 } from "../../state/widgets";
 import { SIDEBAR_WIDGETS_MAX, type GalleryWidget } from "../../state/widgetsModel";
 import { recordWidgetUse } from "../../state/usage";
-import { runWidgetButton } from "../../state/widgetButton";
+import { runWidgetButton, runWidgetMany } from "../../state/widgetButton";
+import { isKept, keepOffered, keepToggle } from "../../state/keptWidgets";
 import { fixWidget, widgetLine } from "../../state/widgetLine";
+import { homeWidgetMenu } from "../../state/homeWidgetsStore";
+import { restLine } from "../../state/widgetRest";
 import { canChoose, choiceAsk, openChoices, titleWithChoice } from "../../state/widgetOptions";
 import { instanceKey, pausedByAppOff, type SidebarWidget } from "../../state/widgetsModel";
 import { WIDGETS_FOLD } from "../../state/sidebar";
@@ -30,7 +33,8 @@ import { setsApply, watchSetTimes } from "../../state/mySetsStore";
 
 const HOLDER = "sidebar";
 
-function Detail({ w, title, onClose }: { w: SidebarWidget; title: string; onClose: () => void }) {
+/** What a widget's `detailAction` answers, in a sheet. Home's cards open it too (frame/HomeWidgets.tsx). */
+export function Detail({ w, title, onClose }: { w: SidebarWidget; title: string; onClose: () => void }) {
   const [st, setSt] = useState<{ data: unknown } | null>(null);
   const [err, setErr] = useState("");
   useEffect(() => { api.widgetDetail(w.app, w.widget, w.input).then(setSt, (e) => setErr(explain(e))); }, [w.app, w.widget]);
@@ -66,23 +70,22 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
   const drawn = f?.level === "glance" ? f.glance : null;
   const data = f?.level === "full" && st?.status !== "off" ? f.data as unknown as WidgetData | undefined : undefined;
   const paused = pausedByAppOff(st);
-  // A list at rest says its counts in full ("3 open, 1 overdue"): its subtitle is only the word beside the number, which a folded card does not draw.
-  const counts = data && ["list", "timeline", "empty"].includes(data.kind) ? data.glance?.text : undefined;
-  // A list that counts more than it shows says the number with its words ("20" and "tabs"), as its card does.
-  const counted = data?.subtitle && typeof data.value === "number" && (data.kind === "list" || data.kind === "timeline") ? `${data.value} ${data.subtitle}` : data?.subtitle;
-  const subtitle = paused ? "Paused" : counts ?? counted ?? (data?.kind === "metric" && data.value != null ? `${data.value}${data.unit ? ` ${data.unit}` : ""}${data.caption ? ` · ${data.caption}` : ""}` : undefined) ?? drawn?.text ?? (f?.level === "hidden" || f?.level === "redacted" ? "Hidden for privacy" : undefined);
+  const subtitle = paused ? "Paused" : (data && restLine(data)) ?? (drawn?.text && localKeys(drawn.text)) ?? (f?.level === "hidden" || f?.level === "redacted" ? "Hidden for privacy" : undefined);
   const size = w.size ?? "s";
   // At rest the state line takes the detail line's place, so a card stays one row high: in full when there is something to do about
-  // it, after the detail when it only says how fresh that is. A line about a taken area is a sentence to read, so it keeps its own row.
+  // it, after what the card last said when there is something it said (then it only says how old that is, or that it is paused). A line
+  // about a taken area is a sentence to read, so it keeps its own row.
   const inline = !expanded && !taken ? line : null;
-  const detailText = inline?.action && !paused ? undefined : one?.why ?? subtitle;
-  const lineText = inline && !paused ? inline.text : undefined;
+  const last = one?.why ?? subtitle;
+  const detailText = inline?.action && !inline.brief && !paused ? undefined : last;
+  const lineText = inline && !paused ? (last && inline.brief) || inline.text : undefined;
   const click = () => {
     if (def?.detail) openWidgetTarget({ app: w.app, view: def.detail.view, params: def.detail.params });
     else if (def?.detailAction) { recordWidgetUse(w.app); setDetail(true); }
     else if (app) openWidgetTarget({ app: w.app });
   };
   const fix = () => fixWidget(w, state);
+  const home = menu && homeWidgetMenu(w);
   const style = normalizeWidgetStyle(w.style);
   const theme = widgetThemeAttrs(style, widgetPreset(style.preset));
   const heading = (
@@ -111,7 +114,7 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
               <Icon name={expanded ? "up" : "down"} size={12} />
             </button>
           )}
-          <button type="button" class="sw-more" aria-haspopup="menu" aria-expanded={!!menu} aria-label={`${title} options`} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - 200), y: r.bottom + 4 }); }}><Icon name="more" size={14} /></button>
+          <button type="button" class="sw-more" aria-haspopup="menu" aria-expanded={!!menu} aria-label={`${title} options`} title={`${title} options`} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - 200), y: r.bottom + 4 }); }}><Icon name="more" size={14} /></button>
         </div>
         {inline && <span class="sr-only" role="status">{inline.text}</span>}
         {inline?.action && <button type="button" class="sw-fix" onClick={fix}>{inline.actionLabel}</button>}
@@ -129,22 +132,25 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
           <RedactedView data={f.data} limitedBy={f.limitedBy} rows={size === "s" ? 2 : 4} />
         ) : f?.data ? (
           <WidgetView data={f.data as unknown as WidgetData} rows={size === "s" ? 2 : 4} interactive={f.interactive} app={w.app} onOpen={openWidgetTarget} unfold={{ open: all, toggle: () => setAll(!all) }}
-            onAction={(a) => { if (data?.add?.id === a.id && data.add.label === a.label) setAll(true); return runWidgetButton(w.app, a, () => void readWidget(w, true)); }} />
+            onAction={(a) => { if (data?.add?.id === a.id && data.add.label === a.label) setAll(true); return runWidgetButton(w.app, a, () => void readWidget(w, true)); }}
+            onMany={(list) => { setAll(true); return runWidgetMany(w.app, list, () => void readWidget(w, true)); }} />
         ) : (
-          <div class="wv wv-empty">Loading</div>
+          <div class="wv wv-empty">{st.status === "error" || st.status === "paused" ? "Nothing to show yet." : "Loading"}</div>
         )}
-        {app && interactive && !(data?.footer?.open && !def?.detail && !def?.detailAction) && <button type="button" class="sw-open" onClick={click}>{def?.detail || def?.detailAction ? "Details" : `Open ${app.manifest.name}`}</button>}
+        {app && interactive && !paused && (def?.detail || def?.detailAction || (!data?.footer?.open && !!app.manifest.views?.length)) && <button type="button" class="sw-open" onClick={click}>{def?.detail || def?.detailAction ? "Details" : `Open ${app.manifest.name}`}</button>}
       </div>}
       {line && !inline && (
-        <div class={`sw-status ${line.tone}${taken ? " sw-status-wrap" : ""}`} role="status" data-widget-taken={taken ? "" : undefined}>
-          <span class="t">{line.text}</span>
+        <div class={`sw-status ${line.tone}`} role="status" data-widget-taken={taken ? "" : undefined}>
+          {/* A program's own message is left out of the words, and kept here for whoever looks for it. */}
+          <span class="t" title={st?.status === "error" ? st.error : undefined}>{line.said ? "" : line.text}</span>
           {line.action && <button type="button" onClick={fix}>{line.actionLabel}</button>}
         </div>
       )}
       {menu?.sets && <Popover x={menu.x} y={menu.y} width={240} onClose={() => setMenu(null)} label="My sets"><WidgetSetRows onDone={() => setMenu(null)} /></Popover>}
       {menu && !menu.sets && (
         <Popover x={menu.x} y={menu.y} width={200} onClose={() => setMenu(null)} label={`${title} options`}>
-          {canChoose(w) && <><MenuItem icon="sliders" onClick={() => { setMenu(null); openChoices("sidebar", w.id); }}>Choose what it shows…</MenuItem><MenuSep /></>}
+          {canChoose(w) && <><MenuItem icon="sliders" onClick={() => { setMenu(null); openChoices("sidebar", w.id); }}>Choose what it shows…</MenuItem>{!keepOffered.value && <MenuSep />}</>}
+          {keepOffered.value && <><MenuItem icon="pin" check={isKept(w)} onClick={() => { setMenu(null); keepToggle(w); }}>Keep on screen</MenuItem><MenuSep /></>}
           {index > 0 && <MenuItem icon="up" onClick={() => { setMenu(null); moveInSidebar(w.id, -1); }}>Move up</MenuItem>}
           {index < count - 1 && <MenuItem icon="down" onClick={() => { setMenu(null); moveInSidebar(w.id, 1); }}>Move down</MenuItem>}
           <MenuItem icon="list" check={size === "s"} onClick={() => { setMenu(null); resizeInSidebar(w.id, "s"); }}>Compact</MenuItem>
@@ -156,6 +162,7 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
             <MenuItem key={m} icon={m === "auto" ? "sunmoon" : m === "light" ? "sun" : "moon"} check={style.mode === m} onClick={() => { setMenu(null); styleInSidebar(w.id, { mode: m }); }}>{m === "auto" ? "Theme: Auto" : m === "light" ? "Theme: Light" : "Theme: Dark"}</MenuItem>
           ))}
           <MenuSep />
+          {home && <MenuItem icon="star" disabled={!!home.why} sub={home.why} onClick={() => { setMenu(null); home.run(); }}>{home.words}</MenuItem>}
           <MenuItem icon="trash" onClick={() => { setMenu(null); removeFromSidebar(w.id); }}>Remove from sidebar</MenuItem>
         </Popover>
       )}

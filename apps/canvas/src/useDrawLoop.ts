@@ -12,6 +12,7 @@ import { connectorPath, type ConnectorPath } from "./connector";
 import { connectorBetween, reattachOps } from "./connectorOps";
 import { copyInHand } from "./leaveCopy";
 import { tellGlide } from "./glideSignal";
+import type { ThingsNow } from "./thingDraw";
 import { isLocked } from "./layerFlags";
 import { groupNow, groupPatches } from "./groupResize";
 import { fingerOf, hoverOf, shapeUnder } from "./handleHover";
@@ -32,9 +33,12 @@ import type { VoteMark } from "./vote";
 import { draw, selectionBounds, type Departed, type FlowLook, type Ghost, type Palette, type Scene } from "./render";
 import type { Guide, createSnapper } from "./snap";
 import { placedBounds, type Layout, type Placed } from "./spatial";
+import { onPicture } from "./pictures";
 import { onGrow, shownHeight, sizeEditor } from "./textFit";
 import { FIND_DIM, FIND_MS, findAmount, findRings, type FindLook } from "./find";
 import { CLICK_SLOP, angleTo, drawnTo, keptBox, rectFrom, squareTo, type Handle, type Mode, type Pt, type Tip, type Viewport } from "./tools";
+import { todayKey } from "./timeline";
+import { aimNow, stretchPreview } from "./timelineAim";
 import { applyLinear, invert, turnOf } from "./transform";
 
 /** How long a board that is not on screen waits after the last change before it is drawn. */
@@ -72,12 +76,19 @@ export interface DrawLoopHost {
   studyPinsRef?: { current: HTMLDivElement | null };
   /** Tasks made from the board (TaskMark.tsx): where each stands, placed below its shape's bottom-right corner. */
   taskPinsRef?: { current: HTMLDivElement | null };
+  /** Marks of the frames that are a note too (Labs; CopyMark.tsx): just below a frame's bottom-left corner. */
+  copyPinsRef?: { current: HTMLDivElement | null };
   /** The times this person set aside for shapes (PlanTime.tsx), placed as the task marks are, one row lower where both show. */
   planPinsRef?: { current: HTMLDivElement | null };
   /** Where a shape came from (useShapeSources.tsx): the button under the one selected shape, placed the same way. */
   sourcePinsRef?: { current: HTMLDivElement | null };
+  /** Things of other apps (useThings.tsx): how each card's thing is now. */
+  thingsRef?: { current: ThingsNow | null };
   /** The marks of meetings above their frames (MeetingBoard.tsx): placed on the top-left corner, clear of the frame's name. */
   meetingPinsRef?: { current: HTMLDivElement | null };
+  /** Where a frame stands (FrameState.tsx): on the line of the frame's name, after it. `marked`: the frames that have one. */
+  statePinsRef?: { current: HTMLDivElement | null };
+  markedRef?: { current: ReadonlySet<ShapeId> };
   /** The theme's colours as last read; null to read them again at the next paint. */
   palette: { current: Palette | null };
   /** Where the canvas is on screen, as last measured; forgotten when the stage or the window moves. */
@@ -140,9 +151,10 @@ export interface DrawLoopApi {
    * These shapes are about to be moved by Align, Distribute or Tidy: call it before the change, while the store still
    * has them where they were. The doc moves at once; only the picture glides them from there over the next few frames
    * (not with reduced motion, nor for more than a couple of hundred shapes), and the connectors they hold follow. An undo
-   * or a redo glides what it moves too; `over` are the ones that change frame, drawn above the frames they cross.
+   * or a redo glides what it moves too; `over` are the ones that change frame, drawn above the frames they cross. `at` is where a
+   * hand let go of them, for shapes that settle from there rather than from where the store has them.
    */
-  glide(ids: readonly ShapeId[], over?: readonly ShapeId[]): void;
+  glide(ids: readonly ShapeId[], over?: readonly ShapeId[], at?: ReadonlyMap<ShapeId, Pt>): void;
   /** A connector I just drew: its line grows from its start to its end over the next few frames (not with reduced motion). */
   grow(id: ShapeId): void;
   /**
@@ -197,6 +209,8 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     if (m.kind === "resizing" && m.group) {
       for (const [id, patch] of groupPatches(layout, m.group, resized ?? m.rect)) { const s = doc.get(id); if (s) changes.set(id, { ...s, ...patch } as Shape); }
     } else if (m.kind === "resizing") { const s = doc.get(m.id); if (isBox(s)) changes.set(m.id, { ...s, ...localRect(m.id, resized ?? m.rect) }); }
+    // A line's label slid along it: the line with its label where the hand has it.
+    if (m.kind === "labelling" && m.moved) { const s = doc.get(m.id); if (isConnector(s)) changes.set(m.id, { ...s, labelAt: m.spot }); }
     // Turning by a corner (Turn, Labs): the shape at the angle in hand, which is on the canvas; its own is under its frame's.
     if (m.kind === "turning") { const s = doc.get(m.id); if (isBox(s)) changes.set(m.id, { ...s, rot: wrap(m.rot - turnOf(layout.space(s.parent.id))) }); }
     // Borrow a look (Labs): the selection wearing the look of the shape under the pointer, before the click keeps it.
@@ -210,6 +224,8 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     if (extra) for (const [id, o] of extra) shift([id], o.dx, o.dy, true);
     // A sticky or text box growing to hold what is being typed into it (textFit.ts).
     if (tall && m.kind === "editingText" && m.id === tall.id) { const s = doc.get(tall.id); if (isBox(s) && s.h !== tall.h) changes.set(tall.id, { ...s, h: tall.h }); }
+    // A timeline pulled wider takes what stands on it along (timelineAim.ts).
+    if (m.kind === "resizing") stretchPreview(layout, changes);
     return changes.size ? layout.preview(changes) : new Map();
   };
   const moved = (): Map<ShapeId, Placed> => placedWith();
@@ -226,7 +242,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const focused = typeof document !== "undefined" ? document.activeElement : null;
     // Comment markers on a frame's top-right corner; Comments to the Agent pins (Labs) on any shape's top-left one.
     // "Made in Builder" marks (Labs) just below a frame's bottom-left one, and task marks below any shape's bottom-right one.
-    for (const [box, corner] of [[pinsRef.current, "tr"], [annotPinsRef.current, "tl"], [host.madePinsRef?.current ?? null, "bl"], [host.studyPinsRef?.current ?? null, "bl"], [host.sourcePinsRef?.current ?? null, "bl"], [host.taskPinsRef?.current ?? null, "br"], [host.planPinsRef?.current ?? null, "br"], [host.meetingPinsRef?.current ?? null, "above"]] as const) {
+    for (const [box, corner] of [[pinsRef.current, "tr"], [annotPinsRef.current, "tl"], [host.madePinsRef?.current ?? null, "bl"], [host.studyPinsRef?.current ?? null, "bl"], [host.sourcePinsRef?.current ?? null, "bl"], [host.taskPinsRef?.current ?? null, "br"], [host.planPinsRef?.current ?? null, "br"], [host.copyPinsRef?.current ?? null, "bl"], [host.meetingPinsRef?.current ?? null, "above"], [host.statePinsRef?.current ?? null, "above"]] as const) {
       for (const el of Array.from(box?.children ?? []) as HTMLElement[]) {
         const id = (el.dataset.frame ?? el.dataset.shape) as ShapeId, p = placed.get(id);
         const b = hidden.has(id) ? undefined : p ? placedBounds(p) : layout.bounds(id);
@@ -339,12 +355,14 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     }
     return out;
   };
-  const glide = (ids: readonly ShapeId[], over: readonly ShapeId[] = []) => {
+  const glide = (ids: readonly ShapeId[], over: readonly ShapeId[] = [], at?: ReadonlyMap<ShapeId, Pt>) => {
     if (!ids.length || ids.length > MAX_GLIDES || reducedMotion() || mode.current.kind !== "idle") return;
     const layout = store.current, { doc, tree } = layout, t = now(), still = gliding(t, true), from = new Map<ShapeId, { x: number; y: number }>();
     for (const id of topLevel(tree, ids.filter((i) => doc.has(i)))) {
       const b = layout.bounds(id), o = still?.get(id);
-      if (b && !isConnector(doc.get(id))) from.set(id, { x: b.x + (o?.dx ?? 0), y: b.y + (o?.dy ?? 0) });
+      const hand = at?.get(id);
+      if (hand) from.set(id, hand);
+      else if (b && !isConnector(doc.get(id))) from.set(id, { x: b.x + (o?.dx ?? 0), y: b.y + (o?.dy ?? 0) });
     }
     glides.current = from.size ? { t0: t, from, over: new Set(over.flatMap((id) => [id, ...descendants(tree, id)])) } : null;
     if (!from.size) return;
@@ -760,12 +778,15 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const ringed = finding && fd ? findRings(haloed.lit, fd, findAt) : haloed.lit;
     const sprouting = flat || !host.sproutRef?.current || m.kind !== "idle" || roomRef.current?.readOnly ? null : sproutFor(layout, selRef.current, shown().zoom);
     const sproutHot = sprouting && host.sproutHot?.current && sprouting.buttons.some((b) => b.dir === host.sproutHot?.current) ? host.sproutHot.current : null;
+    // A thing in hand over a timeline: its columns and its date, which then stands in for its size.
+    const aim = flat ? null : aimNow(layout, m, localRect, todayKey());
+    if (aim) lastReadout.current = null;
     const drafted = m.kind === "connecting" && !m.id ? draftLine(m.fixed, inFlight.tip ?? m.tip) : null;
     // Kept for `grow`, which comes as the gesture lets go, before the next paint; any other paint forgets it.
     lastDraft.current = drafted;
     const scene: Scene = {
       // The outline belongs to what the hand moves; while that is a copy, the shapes left behind go without.
-      layout, moved: placed, selection: picked,
+      layout, moved: placed, selection: picked, things: host.thingsRef?.current ?? null,
       peers: peers().map((p) => ({ hue: p.hue, name: p.name, selection: (p.selection ?? []).filter((id): id is ShapeId => doc.has(id as ShapeId)) })),
       marquee: m.kind === "selecting" ? rectFrom(m.from, m.to) : null,
       draft: inFlight.draft,
@@ -786,6 +807,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(docking.list?.length ? { ports: docking.list } : {}),
       ...(looping?.size ? { loops: looping } : {}),
       ...(counting.list?.size ? { tallies: counting.list } : {}),
+      ...(host.markedRef?.current.size ? { marked: host.markedRef.current } : {}),
       ...(turnHint ? { turnHint } : {}),
       ...(lendBox ? { lender: lendBox } : {}),
       ...(measuring?.guides.length ? { measure: measuring.guides } : {}),
@@ -800,7 +822,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(ringed?.size ? { lit: ringed } : {}),
       ...(fadingIn.size ? { selectionAlpha: fadingIn } : {}),
       ...(growingNow.size ? { growing: growingNow } : {}),
-      ...(readout ? { readout } : {}),
+      ...(aim ? { aim } : readout ? { readout } : {}),
       ...(look.look ? { handleLook: look.look } : {}),
       ...(group.box ? { groupBox: group.box } : {}),
       ...(!flat && m.kind === "idle" && shapeUnder(mode) && !host.plain?.() ? { under: shapeUnder(mode) } : {}),
@@ -848,10 +870,10 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     // The theme lives in classes and attributes on <html>: read its colours again when they change.
     const mo = new MutationObserver(() => { palette.current = null; invalidate(); });
     mo.observe(document.documentElement, { attributes: true });
-    const offGrow = onGrow(invalidate);
+    const offGrow = onGrow(invalidate), offPicture = onPicture(invalidate);
     invalidate();
     return () => {
-      offGrow();
+      offGrow(); offPicture();
       ro?.disconnect();
       offScale();
       mo.disconnect();

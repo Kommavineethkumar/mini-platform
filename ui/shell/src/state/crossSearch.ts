@@ -17,9 +17,10 @@ import { fileKind } from "./intents";
 import { hitsFromLiveRows, liveParams, liveStillThere } from "./liveSessions";
 import { titleMatch } from "./rank";
 import type { SbEntry } from "./sidebarModel";
+import { TEAM_PAGES, hitsFromTeamPages } from "./teamPageHits";
 import { findKindly, hasWords } from "./words";
 
-export type CrossKind = "tab" | "bookmark" | "history" | "chat" | "note" | "file" | "recent" | "task" | "recipe" | "bot" | "folder" | "live" | MoreKind;
+export type CrossKind = "tab" | "bookmark" | "history" | "chat" | "note" | "file" | "recent" | "task" | "recipe" | "bot" | "folder" | "live" | "teampage" | MoreKind;
 /** What an app says of a thing beyond its words: what decides which actions fit it (frame/palette/hitActions.ts). Absent: not said. */
 export interface HitFacts {
   /** A note is pinned. */
@@ -48,8 +49,12 @@ export interface CrossHit {
   params?: Record<string, unknown>;
   /** A file hit: the line the text was found on, when the app says. */
   line?: number;
+  /** One matching line of a file or a note (state/fileLines.ts): the exact words it was found by. `line` is its number, `hay` the line. */
+  phrase?: string;
   /** Text the app matched that is not on the row (a note's body, a task's notes), so a stale answer can still be filtered. */
   hay?: string;
+  /** A live session: what it came to, in its app's words (its row's `about`), shown beside the list. */
+  about?: { line?: string; points: readonly string[] };
   facts?: HitFacts;
   /** Found but for a slip in what was typed ("budgte"): the words it was found by. Listed only when nothing has the words themselves. */
   close?: string;
@@ -109,6 +114,8 @@ export function hitsFromConversations(out: unknown, q: string, appId: string, ma
 }
 
 const clip = (s: string, n = 120) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+/** A note's words without the signs they are written with, for one line of them ("## Plan", "- [x] Call", "**now**"). */
+export const unmarked = (s: string): string => s.replace(/^[ \t]*(?:#{1,6}|>|[-*+](?:[ \t]+\[[ xX]\])?)[ \t]+/gm, "").replace(/(\s)(?:#{2,6}|[-*+] \[[ xX]\])(?=\s)/g, "$1").replace(/\*\*/g, "").replace(/[ \t]{2,}/g, " ");
 const firstLine = (s: string) => s.split("\n").find((l) => l.trim())?.trim() ?? "";
 
 const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
@@ -117,7 +124,7 @@ const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 export function hitsFromNotes(out: unknown, q: string, appId: string, max = PER_KIND): CrossHit[] {
   return best(arr((out as { notes?: unknown })?.notes).filter((n) => str(n.id)), q, (n) => str(n.title) || firstLine(str(n.text)), max).map((n) => {
     const title = clip(str(n.title) || firstLine(str(n.text)), 80) || "Untitled note";
-    const snippet = clip(str(n.snippet) || str(n.text));
+    const snippet = clip(unmarked(str(n.snippet) || str(n.text)));
     return { id: `note:${appId}:${str(n.id)}`, kind: "note" as const, title, sub: snippet && snippet !== title ? snippet : "Note", appId, ref: str(n.id), hay: clip(str(n.text), 4000), ...(typeof n.pinned === "boolean" ? { facts: { pinned: n.pinned } } : {}) };
   });
 }
@@ -160,10 +167,10 @@ export function hitsFromTasks(out: unknown, _q: string, appId: string, max = PER
   }));
 }
 
-/** Can a recipe run from its row? The rule Recipes' own launcher screen has (apps/recipes `runsAsIs`): one with a part for the agent, a box to fill or a step that asks first is opened instead. */
+/** Can a recipe run from its row? The rule Recipes' own launcher screen has (apps/recipes `runsAsIs`): one with a part for the agent, a box to fill or a step that asks (first, or a question) is opened instead. */
 const runsAsIs = (r: Record<string, unknown>): boolean => {
   const steps = arr(r.steps);
-  return steps.length > 0 && !str(r.prompt).trim() && !steps.some((s) => s.ask) && arr(r.inputs).every((i) => !i.required || !!i.default);
+  return steps.length > 0 && !str(r.prompt).trim() && !steps.some((s) => s.ask || s.action === "recipes.question.v1") && arr(r.inputs).every((i) => !i.required || !!i.default);
 };
 
 /** `recipes.list.v1` → `{ recipes: [{ id, title, description, category, steps?, inputs?, prompt? }] }`. */
@@ -202,8 +209,15 @@ export function hitsFromBots(out: unknown, q: string, appId: string, max = PER_K
   });
 }
 
+/** The file or note a matching line stands in, for what is remembered or named by the whole of it. Any other hit as it is. */
+export function wholeHit(h: CrossHit): CrossHit {
+  if (!h.phrase) return h;
+  const { phrase: _phrase, line: _line, hay: _hay, ...rest } = h;
+  return { ...rest, id: `${h.kind}:${h.appId}:${h.ref ?? ""}` };
+}
+
 export interface HitTarget { appId: string; params: Record<string, unknown>; viewId?: string }
-/** Where selecting a hit goes: the owning app and the view params it reads. Null for kinds the palette opens by URL (bookmarks, history). */
+/** Where selecting a hit goes: the owning app and the view params it reads. Null for kinds the palette opens by URL (bookmarks, history, team pages). */
 export function hitTarget(h: CrossHit, installed: (appId: string) => boolean): HitTarget | null {
   switch (h.kind) {
     // The Browser view brings an open tab to the front by id (it never opens a new tab for an id it does not have).
@@ -230,12 +244,14 @@ export function botTriggerInput(action: Pick<ActionInfo, "input"> | undefined, b
   return { conversationId: botId, kind: "event", payload: props.payload?.type === "object" ? {} : "{}" };
 }
 
-/** Drop history and bookmark rows for pages that are already open as tabs. */
+/** Drop the other rows for pages that are already open as tabs, and a visit to a page that the team shares: that row says who shared it. */
 export function dedupe(hits: CrossHit[]): CrossHit[] {
   const open = new Set(hits.filter((h) => h.kind === "tab" && h.url).map((h) => h.url));
+  const shared = new Set(hits.filter((h) => h.kind === "teampage").map((h) => h.url));
   const seen = new Set<string>();
   return hits.filter((h) => {
     if (h.kind !== "tab" && h.url && open.has(h.url)) return false;
+    if (h.kind === "history" && shared.has(h.url)) return false;
     if (seen.has(h.id)) return false;
     seen.add(h.id);
     return true;
@@ -287,6 +303,7 @@ export async function searchWorkspace(q: string, actions: readonly ActionInfo[],
     Promise.resolve(!kinds || kinds.has("live") ? hitsFromLiveRows(rows, query, now, more).map(here) : []),
     call(want("tab", byId.get("browser.tabs.list.v1")), {}, hitsFromTabs),
     call(want("bookmark", byId.get("browser.bookmarks.list.v1")), {}, hitsFromBookmarks),
+    call(want("teampage", read(TEAM_PAGES)), {}, hitsFromTeamPages),
     call(want("history", byId.get("browser.history.search.v1")), { q: query, limit: Math.max(10, perKind) }, hitsFromHistory),
     call(want("recent", read("editor.files.recent.v1")), {}, hitsFromRecentFiles),
     chatSearch ? call(want("chat", chatSearch), { q: query, limit: Math.max(10, perKind) }, hitsFromConversations) : call(want("chat", byId.get("agent.conversations.list.v1")), { limit: 100 }, hitsFromConversations),

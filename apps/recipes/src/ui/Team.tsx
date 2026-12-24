@@ -7,11 +7,14 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Recipe, BOT_TRIGGER, BUILTIN } from "../core";
 import { makeRecipeFile, readRecipeFile, recipeToAdd } from "../recipeFile";
 import { type Suggestion, hasChanges } from "../suggestions";
+import type { ReadyResult } from "../teamReady";
 import { type Standing, type TeamRecipe, changesIn, recipeDigest, standing, withNotesOf } from "../teamRecipes";
 import { type RoutineRow, api } from "./api";
 import { whenWords } from "./fresh";
+import { AskedOfTeam, askMatches } from "./Asks";
 import { AppTiles, type CatalogueStatus, DiscussButton } from "./parts";
-import { ResultCards, resultMatches } from "./Results";
+import { ReadyLines, type ShareRun } from "./Ready";
+import { RecipeResults, ResultCards, resultMatches } from "./Results";
 import { type CameIn, FilledIn, LeftOut, ReviewBody, WhatGoes, useReview } from "./RecipeFile";
 import { WhoRuns, tellable, useOwnLine } from "./Runners";
 import type { Discuss } from "./sharedItem";
@@ -29,16 +32,17 @@ const YOURS: CameIn = { it: "The recipe", any: "A shared recipe", waits: "shared
 /** With this many or fewer there is nothing to search. */
 const FEW = 8;
 
-export function SharedTab({ team, recipes, installed, catalogue, compact, bar, onOpen, onMine }: {
-  team: Team; recipes: readonly Recipe[] | null; installed: Set<string>; catalogue?: CatalogueStatus; compact: boolean;
+export function SharedTab({ team, ready, recipes, installed, catalogue, compact, bar, onOpen, onAsk, onShareRun, onMine }: {
+  team: Team; /** Results of this person that they could share. */ ready: readonly ReadyResult[]; recipes: readonly Recipe[] | null; installed: Set<string>; catalogue?: CatalogueStatus; compact: boolean;
   /** Where the search field is, for the "/" key. */
-  bar: RefObject<HTMLDivElement>; onOpen: (key: string) => void; onMine: () => void;
+  bar: RefObject<HTMLDivElement>; onOpen: (key: string) => void; /** Look at a question, or answer it. */ onAsk: (key: string, answer?: boolean) => void; onShareRun: ShareRun; onMine: () => void;
 }) {
   const [q, setQ] = useState("");
   const s = q.trim().toLowerCase();
   const shown = team.items.filter((t) => !s || `${t.opened.recipe.title} ${t.opened.recipe.description} ${t.by}`.toLowerCase().includes(s));
   const results = team.results.filter((r) => !s || resultMatches(r, s));
-  const found = shown.length + results.length, some = team.results.length > 0;
+  const asks = team.asks.filter((a) => !s || askMatches(a, s));
+  const found = shown.length + results.length + asks.length, some = team.results.length + team.asks.length > 0;
   const clear = () => { setQ(""); bar.current?.querySelector("input")?.focus({ preventScroll: true }); };
   const grid = useRovingGrid(shown.length);
   useListMotion(grid.props.ref, shown.map((t) => t.key), { view: q });
@@ -47,7 +51,7 @@ export function SharedTab({ team, recipes, installed, catalogue, compact, bar, o
   if (team.phase === "opening" || recipes === null) {
     return <Waiting class="rc-grid" aria-busy="true" aria-label="Loading shared recipes">{[0, 1, 2].map((i) => <Card key={i}><Skeleton width="40%" height={12} /><div style={{ height: 10 }} /><Skeleton height={9} /><div style={{ height: 6 }} /><Skeleton width="70%" height={9} /></Card>)}</Waiting>;
   }
-  const away = team.offline && <div class="rf-note quiet" role="status"><Icon name="cloudoff" size={13} /><span>You are offline, so the latest changes may be missing.</span></div>;
+  const away = team.offline && <div class="rf-note quiet" role="status"><Icon name="cloudoff" size={14} /><span>You are offline, so the latest changes may be missing.</span></div>;
   if (!some && team.items.length === 0) {
     return <>
       {away}
@@ -61,7 +65,7 @@ export function SharedTab({ team, recipes, installed, catalogue, compact, bar, o
     <>
       <div ref={bar} class="rc-bar">
         <p class="rt-lead">Shared with everyone in {team.name}.{team.items.length > 0 && ` Open ${some ? "a recipe" : "one"} to see what it does before you add a copy.`}</p>
-        {(q || team.items.length + team.results.length > FEW) && (
+        {(q || team.items.length + team.results.length + team.asks.length > FEW) && (
           <div class="rc-search">
             <Field value={q} onInput={setQ} placeholder={some ? "Search what is shared" : "Search shared recipes"} icon="search" width={compact ? "100%" : 220}
               trailing={q ? <IconButton icon="x" size={12} label="Clear search" onClick={clear} /> : <span aria-hidden="true"><Kbd>/</Kbd></span>} />
@@ -70,6 +74,8 @@ export function SharedTab({ team, recipes, installed, catalogue, compact, bar, o
       </div>
       {away}
       <div class="sr-only" role="status">{s && found ? `${found} shared ${found === 1 ? (some ? "item" : "recipe") : some ? "items" : "recipes"} found` : ""}</div>
+      {!s && <ReadyLines onTab team={team} ready={ready} onShare={onShareRun} />}
+      <AskedOfTeam team={team} asks={asks} view={s} onOpen={onAsk} />
       {results.length > 0 && <ResultCards results={results} offline={team.offline} view={s} onOpen={onOpen} />}
       {some && shown.length > 0 && <div class="rc-sec-h"><h2>Recipes</h2></div>}
       {found === 0 ? <Empty icon="search" title="No matches" sub={`Nothing shared mentions “${q.trim()}”.`} action={<Button icon="x" onClick={clear}>Clear search</Button>} /> : shown.length > 0 && (
@@ -99,8 +105,8 @@ function SharedCard({ t, is, asks, waiting, installed, catalogue, tabIndex, onOp
       <div class="title" dir="auto">{recipe.title}</div>
       {recipe.description && <div class="desc" dir="auto">{recipe.description}</div>}
       <div class="meta" id={id}>
-        <span class="rt-who"><Icon name="users" size={11} /><span title={t.by}>{sharedBy(t)}</span></span>
-        {waiting && <span><Icon name="cloudoff" size={11} />Waiting for a connection</span>}
+        <span class="rt-who"><Icon name="users" size={12} /><span title={t.by}>{sharedBy(t)}</span></span>
+        {waiting && <span><Icon name="cloudoff" size={12} />Waiting for a connection</span>}
       </div>
     </div>
   );
@@ -112,12 +118,12 @@ function SharedCard({ t, is, asks, waiting, installed, catalogue, tabIndex, onOp
 const CHANGES = 8;
 
 /** A shared recipe: what it would do, and the one step that makes sense for this person next. */
-export function TeamSheet({ itemKey, suggest, team, discuss, recipes, routines, onHeld, onSay, onChanged, onClose, onOpen, onResult, onAdded, onUpdated }: {
-  itemKey: string; /** Opened to suggest the changes this person made to their copy. */ suggest?: boolean; team: Team; discuss?: Discuss; recipes: readonly Recipe[]; /** Null until they are read. */ routines: readonly RoutineRow[] | null; onClose: () => void;
+export function TeamSheet({ itemKey, suggest, team, discuss, recipes, routines, ready, onHeld, onSay, onChanged, onClose, onOpen, onResult, onShareRun, onAdded, onUpdated }: {
+  itemKey: string; /** Opened to suggest the changes this person made to their copy. */ suggest?: boolean; team: Team; discuss?: Discuss; recipes: readonly Recipe[]; /** Null until they are read. */ routines: readonly RoutineRow[] | null; ready: readonly ReadyResult[]; onClose: () => void;
   /** The view holds words that are not sent yet. */
   onHeld?: (held: boolean) => void; onSay: Say; onChanged: () => unknown;
   /** Open one of the person's own recipes. */
-  onOpen: (id: string) => void; /** Look at a result a teammate shared. */ onResult: (key: string) => void; onAdded: (r: Recipe) => void;
+  onOpen: (id: string) => void; /** Look at a result a teammate shared. */ onResult: (key: string) => void; onShareRun: ShareRun; onAdded: (r: Recipe) => void;
   /** A copy now holds the newer version. `back` puts the earlier one there again. */
   onUpdated: (r: Recipe, back?: () => Promise<void>) => void;
 }) {
@@ -133,10 +139,10 @@ export function TeamSheet({ itemKey, suggest, team, discuss, recipes, routines, 
   }, [live, recipes]);
   if (!shown) return null;
   return <SharedSheet key={shown.digest} now={live ?? shown} item={live ? { ...live, opened: shown.opened, digest: shown.digest } : shown} gone={!live && team.phase === "open"} next={live && live.digest !== shown.digest ? () => setShown(live) : undefined}
-    suggest={suggest && shown.digest === first} {...{ team, discuss, recipes, routines, onHeld, onSay, onChanged, onClose, onOpen, onResult, onAdded, onUpdated }} />;
+    suggest={suggest && shown.digest === first} {...{ team, discuss, recipes, routines, ready, onHeld, onSay, onChanged, onClose, onOpen, onResult, onShareRun, onAdded, onUpdated }} />;
 }
 
-function SharedSheet({ item, now, gone, next, suggest, team, discuss, recipes, routines, onHeld, onSay, onChanged, onClose, onOpen, onResult, onAdded, onUpdated }: Omit<Parameters<typeof TeamSheet>[0], "itemKey"> & { item: TeamRecipe; /** As it is shared now, for what is compared with it. */ now: TeamRecipe; gone: boolean; next?: () => void }) {
+function SharedSheet({ item, now, gone, next, suggest, team, discuss, recipes, routines, ready, onHeld, onSay, onChanged, onClose, onOpen, onResult, onShareRun, onAdded, onUpdated }: Omit<Parameters<typeof TeamSheet>[0], "itemKey"> & { item: TeamRecipe; /** As it is shared now, for what is compared with it. */ now: TeamRecipe; gone: boolean; next?: () => void }) {
   const { opened } = item;
   const is = standing(item, recipes, team.links);
   const copy = is.is === "added" ? is.recipe : undefined;
@@ -180,7 +186,7 @@ function SharedSheet({ item, now, gone, next, suggest, team, discuss, recipes, r
   const main = is.is === "other"
     ? <><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" icon="plus" onClick={() => void take()} disabled={busy || gone || typeof review === "string"}>{busy ? "Adding…" : "Add to my recipes"}</Button></>
     : is.is === "yours"
-      ? <><Button kind={is.changed ? undefined : "primary"} onClick={() => onOpen(is.recipe.id)}>Open my recipe</Button>{is.changed && team.canWrite && !gone && <Button kind="primary" icon="upload" onClick={() => setAsk("share")}>Share the changes…</Button>}</>
+      ? <><Button kind={is.changed ? undefined : "primary"} onClick={() => onOpen(is.recipe.id)}>Open my recipe</Button>{is.changed && team.canWrite && !gone && <Button kind="primary" icon="share" onClick={() => setAsk("share")}>Share the changes…</Button>}</>
       : <>{suggests && <Button onClick={() => setSuggesting(true)} disabled={busy}>Suggest changes…</Button>}<Button kind={newer ? undefined : "primary"} onClick={() => onOpen(is.recipe.id)} disabled={busy}>Open my copy</Button>{newer && <Button kind="primary" icon="refresh" onClick={() => void take()} disabled={busy || gone || typeof review === "string"}>{busy ? "Updating…" : "Update my copy"}</Button>}</>;
   return (
     <>
@@ -191,11 +197,12 @@ function SharedSheet({ item, now, gone, next, suggest, team, discuss, recipes, r
         </div></div>}>
         <div class="rf">
           {opened.recipe.description && <div class="rv-text" dir="auto">{opened.recipe.description}</div>}
-          {gone && <div class="rf-note" role="status"><Icon name="warn" size={13} /><span class="rt-say">{by} stopped sharing this.{copy ? " Your copy stays yours." : ""}</span></div>}
-          {next && !gone && <div class="rf-note" role="status"><Icon name="warn" size={13} /><span class="rt-say">{by} shared a newer version while you were looking.</span><Button size="sm" onClick={next}>Show it</Button></div>}
+          {gone && <div class="rf-note" role="status"><Icon name="warn" size={14} /><span class="rt-say">{by} stopped sharing this.{copy ? " Your copy stays yours." : ""}</span></div>}
+          {next && !gone && <div class="rf-note" role="status"><Icon name="warn" size={14} /><span class="rt-say">{by} shared a newer version while you were looking.</span><Button size="sm" onClick={next}>Show it</Button></div>}
           {is.is === "other" && !gone && <div class="rc-sub">Nothing is kept or run until you add it.{twin ? " You already have a recipe with this name. This one is added beside it." : ""}</div>}
-          {copy && !newer && <div class="rf-note ok"><Icon name="check" size={13} /><span>You have this in your recipes{is.is === "added" && is.edited ? ", with changes of your own" : ""}.</span></div>}
-          {!gone && <WhoRuns team={team} item={item} recipes={recipes} routines={routines} onResult={onResult} />}
+          {copy && !newer && <div class="rf-note ok"><Icon name="check" size={14} /><span>You have this in your recipes{is.is === "added" && is.edited ? ", with changes of your own" : ""}.</span></div>}
+          {!gone && <WhoRuns team={team} item={item} recipes={recipes} routines={routines} ready={ready.filter((r) => r.item.key === item.key)} onShareRun={onShareRun} />}
+          {!gone && <RecipeResults team={team} from={item.key} onOpen={onResult} />}
           {!gone && <Suggested team={team} item={item} onRead={setReading} onClear={(s) => void trying(async () => {
             // Taken just as it was sent: from here on the copy is one of what is shared now.
             if (s.answer?.did === "taken" && copy && !hasChanges(copy, now.opened.recipe)) await team.added(now, copy);
@@ -252,7 +259,7 @@ function ShareDialog({ team, recipe, item, onDone }: { team: Team; recipe: Recip
   return (
     <Dialog title={item ? `Share the changes to “${recipe.title}”` : `Share “${recipe.title}” with ${team.name}`} label="Share a recipe" width={540} onClose={cancel}
       sub={`Everyone in ${team.name} can see it with your name and add a copy. Your routines, past runs and what you typed are not shared.`}
-      footer={<><Button onClick={cancel} disabled={busy}>Cancel</Button><Button kind="primary" icon="users" onClick={() => void share()} disabled={busy || !ready}>{busy ? "Sharing…" : item ? "Share the changes" : "Share recipe"}</Button></>}>
+      footer={<><Button onClick={cancel} disabled={busy}>Cancel</Button><Button kind="primary" icon="share" onClick={() => void share()} disabled={busy || !ready}>{busy ? "Sharing…" : item ? "Share the changes" : "Share recipe"}</Button></>}>
       <div class="rf">
         <FilledIn recipe={recipe} keep={keep} onKeep={setKeep} label="Share these values too" sub={`Everyone in ${team.name} can read them.`} />
         <LeftOut left={file.left} />
@@ -288,10 +295,10 @@ export function useSharing(recipe: Recipe, team: Team | null | undefined, routin
   const runs = item ? tellable(team, item, [recipe], routines) : "";
   const row = (icon: string, label: string, next: Ask) => (done: () => void) => <MenuItem icon={icon} onClick={() => { done(); setAsk(next); }}>{label}</MenuItem>;
   return {
-    rows: (done) => <>{item && runs && <MenuItem icon="clock" onClick={() => { done(); own.ask(item, runs); }}>Tell the team I run this…</MenuItem>}{mine && team.canWrite ? row("users", "Stop sharing…", "stop")(done) : shares && row("users", `Share with ${team.name}…`, "share")(done)}</>,
+    rows: (done) => <>{item && runs && <MenuItem icon="clock" onClick={() => { done(); own.ask(item, runs); }}>Tell the team I run this…</MenuItem>}{mine && team.canWrite ? row("lock", "Stop sharing…", "stop")(done) : shares && row("share", `Share with ${team.name}…`, "share")(done)}</>,
     line: item && (
       <div class="rt-line">
-        <Icon name="users" size={13} />
+        <Icon name="users" size={14} />
         <span class="rt-say">{asks[0] ? (asks.length === 1 ? suggestionLine(asks[0], item, team) : `${asks.length} teammates suggested changes.`)
           : mine ? (mine.waiting && team.offline ? `Shared with ${team.name} once you are back online.` : changed ? `Shared with ${team.name}, without your latest changes.` : `Shared with ${team.name}.`)
           : sent ? suggestionLine(sent, item, team) : newer ? `${item.by} shared a newer version of this.` : `Added from ${item.by}’s shared recipe${suggests ? ", with changes of your own" : ""}.`}</span>

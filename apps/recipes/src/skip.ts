@@ -5,7 +5,7 @@
 // Pure: no DOM, no storage.
 import { type Routine, type ScheduleForm, localParts, nextRuns, runsFrom, validZone, wallToInstant, zonedParts } from "./core";
 
-export type SkipRoutine = Pick<Routine, "enabled" | "schedule" | "tzOffsetMinutes" | "skipUntil"> & { host?: { nextAt?: number | null } };
+export type SkipRoutine = Pick<Routine, "enabled" | "schedule" | "tzOffsetMinutes" | "skipUntil"> & { host?: { nextAt?: number | null }; /** All routines are paused (pauseAll.ts). */ held?: { until?: number } };
 
 /** This device's clock, for the days the person chooses by: its zone when it can tell, else its offset. */
 export interface Clock { zone?: string; tz: number }
@@ -33,8 +33,13 @@ export function runAt(r: SkipRoutine, from: number, now: number): number | undef
   return nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom({ skipUntil: from }, now), 1)[0];
 }
 
-/** When the routine runs next, past what is being skipped; undefined when it is not known. */
+/** When the routine runs next, past what is being skipped and a pause of all routines; undefined when it is not known. */
 export function nextRunOf(r: SkipRoutine, now: number): number | undefined {
+  if (r.held && r.enabled && (r.held.until === undefined || r.held.until > now)) {
+    return r.held.until === undefined ? undefined : runAt(r, Math.max(r.held.until, r.skipUntil ?? 0), now);
+  }
+  // Its one date over, the host still wakes a one-time routine now and then, which is no run.
+  if (r.schedule.kind === "once") return nextRuns(r.schedule, r.tzOffsetMinutes, now, 1)[0];
   if (r.schedule.kind === "event") return undefined; // nobody knows when something will happen
   const until = skipping(r, now);
   return until === undefined ? known(r.host?.nextAt) : runAt(r, until, now);

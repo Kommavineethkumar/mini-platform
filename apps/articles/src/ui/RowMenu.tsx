@@ -4,6 +4,7 @@ import { Icon, MenuItem, Popover } from "@mini/kit";
 import { useState } from "preact/hooks";
 import type { Post } from "../core/types";
 import type { Store } from "./store";
+import { markWords } from "./words";
 
 const WIDTH = 200;
 export function RowMenu({ store, post }: { store: Store; post: Post }) {
@@ -14,8 +15,8 @@ export function RowMenu({ store, post }: { store: Store; post: Post }) {
       <button type="button" class="ib mini-ib" tabIndex={-1} aria-label={`More for ${post.title}`} title="More" aria-haspopup="menu" aria-expanded={!!at}
         onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt({ x: Math.max(8, r.right - WIDTH), y: r.bottom + 4 }); }}><Icon name="more" size={14} /></button>
       {at && <Popover x={at.x} y={at.y} width={WIDTH} label="More for this post" onClose={close}>
-        <MenuItem icon="minus" shortcut="F" onClick={() => { close(); store.set({ fewer: post }); }}>Fewer like this</MenuItem>
-        <MenuItem icon="mail" onClick={() => { close(); void store.mark([post], !post.readAt); }}>{post.readAt ? "Mark as unread" : "Mark as read"}</MenuItem>
+        <MenuItem icon="filter" shortcut="F" onClick={() => { close(); store.set({ fewer: post }); }}>Fewer like this</MenuItem>
+        <MenuItem icon="mail" onClick={() => { close(); void store.mark([post], !post.readAt); }}>{markWords(post)}</MenuItem>
       </Popover>}
     </div>
   );

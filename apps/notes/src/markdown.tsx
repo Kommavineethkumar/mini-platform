@@ -22,6 +22,8 @@ export interface MarkdownProps {
   /** Whether a note with this title exists: links to missing notes are shown as such. */
   hasNote?: (title: string) => boolean;
   readOnly?: boolean;
+  /** Drawn at the end of the task on this 0-based line: its task on Board (board/useLineTasks.tsx). Keep it the same function between renders. */
+  lineEnd?: (line: number) => ComponentChildren;
   /**
    * A link to `url` was pressed. Answer true when it was handled (Kin: opened in Mini's Browser naming the note), and the
    * link does not also open as a plain link. Without it, or answering false, a link opens as it always did.
@@ -44,6 +46,8 @@ export interface MarkdownProps {
   folds?: FoldView;
   /** Draws a table of the note in place of `plain`, the way it is drawn without this (tablecard/). Tables inside a quote stay plain. */
   table?: (t: MarkdownTable) => ComponentChildren;
+  /** Draws the words of a to-do that name a teammate (who/). Keep it the same object between renders. */
+  names?: (words: string) => ComponentChildren;
   /** The text is a whole note: its first line is the note's title and is drawn as one, also when written without a "#". */
   note?: boolean;
   /**
@@ -131,7 +135,7 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
       if (!c.onWikiLink) { out.push(<span>{(m[4] ?? title).trim()}</span>); continue; }
       const missing = c.hasNote ? !c.hasNote(title) : false;
       out.push(
-        <button type="button" class={`md-wiki${missing ? " missing" : ""}`} title={missing ? `Create “${title}”` : `Open “${title}”`} onClick={() => c.onWikiLink?.(title)}>
+        <button type="button" class={`md-wiki${missing ? " missing" : ""}`} data-to={title} title={missing ? `Create “${title}”` : `Open “${title}”`} onClick={() => c.onWikiLink?.(title)}>
           {(m[4] ?? title).trim()}
         </button>,
       );
@@ -163,6 +167,9 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
   if (at < text.length) out.push(marked(text.slice(at), c));
   return out;
 }
+
+/** The words of one line, a to-do's say, with their links and marks, and none of what the start of a line can mean. */
+export const MarkdownLine = ({ text, ...c }: MarkdownProps) => <>{inline(text, c)}</>;
 
 /** A ticked task's words, for the line through them: it ends with the words and never runs on over the space beside a tag's pill. */
 function doneWords(kids: ComponentChildren[]): ComponentChildren[] {
@@ -248,7 +255,7 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       while (i < lines.length && QUOTE.test(lines[i]!.text)) { inner.push({ text: lines[i]!.text.match(QUOTE)![1]!, n: lines[i]!.n }); i++; }
       // Tasks inside a quote are shown, but the line they came from starts with `>`, so they are not tickable here.
       const own = c.onSource && at !== undefined ? c.sources?.quotes.get(at) : undefined;
-      out.push(<blockquote class={own && "md-quote-from"} data-block-line={at}>{blocks(inner, { ...c, readOnly: true, note: false, table: undefined })}{own && c.onSource && <QuoteOpen {...own} onOpen={c.onSource} />}</blockquote>);
+      out.push(<blockquote class={own && "md-quote-from"} data-block-line={at}>{blocks(inner, { ...c, readOnly: true, note: false, table: undefined, lineEnd: undefined })}{own && c.onSource && <QuoteOpen {...own} onOpen={c.onSource} />}</blockquote>);
       continue;
     }
 
@@ -292,9 +299,11 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
         if (task) {
           const done = task[2] !== " ";
           const body = task[3]!.slice(1).trim();
+          const kids = c.names ? inline(body, c).map((k) => (typeof k === "string" ? c.names?.(k) : k)) : inline(body, c);
           items.push(
             <li class={`md-task${done ? " done" : ""}`} style={style} data-line={line.n} data-block-line={line.n}>
-              <Checkbox checked={done} disabled={c.readOnly || !c.onToggleTask} onChange={(v) => c.onToggleTask?.(line.n, v)} label={<span class="md-task-text">{body ? (done ? doneWords(inline(body, c)) : inline(body, c)) : <span class="md-faint">Empty task</span>}</span>} />
+              <Checkbox checked={done} disabled={c.readOnly || !c.onToggleTask} onChange={(v) => c.onToggleTask?.(line.n, v)} label={<span class="md-task-text">{body ? (done ? doneWords(kids) : kids) : <span class="md-faint">Empty task</span>}</span>} />
+              {body && c.lineEnd?.(line.n)}
             </li>,
           );
         } else {
@@ -343,12 +352,14 @@ export class Markdown extends Component<MarkdownProps> {
       next.onTag !== p.onTag ||
       next.hasNote !== p.hasNote ||
       next.readOnly !== p.readOnly ||
+      next.lineEnd !== p.lineEnd ||
       next.onLink !== p.onLink ||
       next.onSource !== p.onSource ||
       next.stain !== p.stain ||
       next.table !== p.table ||
       next.pictures !== p.pictures ||
       next.folds !== p.folds ||
+      next.names !== p.names ||
       next.note !== p.note ||
       next.block !== p.block
     );

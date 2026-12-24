@@ -1,0 +1,15 @@
+/* "Ask how it's going" (AskProgress.tsx): the line beside the person in the task sheet, on a card, and under a quiet card. */
+.hg { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); min-width: 0; outline: none; }
+/* The button's words, not its padding, stand in line with the fields and the button under it. */
+.hg > .btn { margin-left: calc(-1 * var(--sp-2)); }
+.hg-line { margin: 0; display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.hg-line > svg { flex: none; }
+.hg-line > span { min-width: 0; overflow-wrap: anywhere; }
+.hg-words { display: block; color: var(--ink); }
+.hg-when { margin-left: auto; flex: none; font-size: var(--fs-sm); }
+.t-how { display: flex; align-items: flex-start; gap: var(--sp-1); min-width: 0; color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.t-how > svg { flex: none; margin-top: var(--sp-05); }
+/* As tall as the button it takes the place of, so the cards under it stay where they are. */
+.t-ask-said { outline: none; min-height: var(--hit-sm); margin: var(--sp-1) 0 0; padding: 0 var(--sp-2); display: flex; align-items: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
+.t-ask-said > svg { flex: none; }
+.t-ask { margin-top: var(--sp-1); }

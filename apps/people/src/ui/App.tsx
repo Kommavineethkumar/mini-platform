@@ -3,7 +3,8 @@
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, Icon, IconButton, Kbd, LinkButton, MenuItem, MenuSep, Popover, Skeleton, type StackToast, ToastStack } from "@mini/kit";
+import { startWithOf } from "@mini/sdk/startWith";
+import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, MenuSep, Popover, Skeleton, type StackToast, ToastStack } from "@mini/kit";
 import { call, explain } from "../client";
 import { anyoneThere, readEveryone } from "../keepintouch-client";
 import { coming } from "../core/days";
@@ -23,6 +24,7 @@ import { copyText, saveFile } from "./device";
 import { saysPicture } from "./drawPhoto";
 import { isoDay } from "./days";
 import { partFrom, settleInto } from "./flight";
+import { focusBox } from "./First";
 import { covered, typing } from "./focus";
 import { ImportLook } from "./ImportLook";
 import { keepLeftAt, type LeftAt, readLeftAt } from "./leftAt";
@@ -113,6 +115,8 @@ export function App() {
   const follow = (p: unknown) => {
     const { person, add, card } = (p ?? {}) as { person?: unknown; add?: unknown; card?: unknown };
     if (add === true) open({ at: "add" });
+    // The first step is on the page already while nobody is here; with people there is nothing to start.
+    else if (startWithOf(p) === "first") { if (!now.current.people.length && now.current.place.at !== "import") focusBox(root.current); }
     else if (card === true) {
       const own = now.current.people.find((c) => c.id === now.current.me?.id);
       if (own) setShowing(own.id); else { setAsking(true); setPlace({ at: "none" }); }
@@ -266,8 +270,10 @@ export function App() {
   };
   const agentRow = useAgentRow(() => setMenu(null), say);
   const planOf = (read: FileRead): ImportPlan => planImport(read.drafts, now.current.people, (id) => now.current.connected(id).map((c) => c.name));
+  /** The box to type someone in is on screen: on its own page, or as the first page while nobody is here. */
+  const onBox = place.at === "add" || (place.at === "none" && !asking && people?.length === 0);
   const sent = useArrivals({
-    ready: ready && people !== null, onAdd: place.at === "add" && !picks.on && !showing, held: place.at === "import" && place.plan.add.length + place.plan.fill.length > 0, adding, setAdding, today,
+    ready: ready && people !== null, onAdd: onBox && !picks.on && !showing, held: place.at === "import" && place.plan.add.length + place.plan.fill.length > 0, adding, setAdding, today,
     openList: (list, kept) => lookOver(list, kept), openAdd: () => open({ at: "add" }), openFile: (fileName, read) => open({ at: "import", fileName, read, plan: planOf(read) }),
     warn: (text) => say(text, { kind: "warn" }), startedOver: (undone) => say("Started over with the new text", { actions: [{ label: "Undo", run: undone }] }),
   });
@@ -468,7 +474,7 @@ export function App() {
   const over = useRef(0);
   /** Whose page a picture goes to: it is open, and in sight. */
   const photoOn = contact && !forms[contact.id] && !picks.on && !showing ? contact : undefined;
-  const takesPicture = !!photoOn || (place.at === "add" && !picks.on && !showing);
+  const takesPicture = !!photoOn || (onBox && !picks.on && !showing);
   const drag = {
     onDragEnter: (e: DragEvent) => { if (hasFiles(e)) { e.preventDefault(); over.current++; setDropping(takesPicture && holdsPicture(e) ? "picture" : "file"); } },
     onDragOver: (e: DragEvent) => { if (hasFiles(e)) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; } },
@@ -504,9 +510,11 @@ export function App() {
 
   const back = narrow && place.at !== "none" ? <span class="pp-back"><IconButton icon="left" label="Back to the list" onClick={() => close(true)} /></span>
     : place.at === "add" || place.at === "import" || place.at === "same" || place.at === "complete" || (place.at === "coming" && all.length) ? <span class="pp-back"><IconButton icon="x" label="Close" onClick={() => close()} /></span> : undefined;
-  const empty = all.length === 0 && place.at !== "add" && place.at !== "import";
+  /** Nobody is here: the box for the first one is the page, unless a file is looked over or the person's own card was asked for. */
+  const first = all.length === 0 && place.at !== "import" && !asking;
+  const empty = all.length === 0 && place.at !== "add" && place.at !== "import" && !first;
   const showList = all.length > 0 && !single;
-  const showPage = !empty && !(narrow && place.at === "none");
+  const showPage = first || (!empty && !(narrow && place.at === "none"));
   const inSight = tagsInSight(tags);
   const shownTags = allTags ? tags : tags.slice(0, inSight);
   if (tagNow && !shownTags.some((t) => t.tag === tagNow)) shownTags.push(tags.find((t) => t.tag === tagNow) as (typeof tags)[number]);
@@ -515,9 +523,10 @@ export function App() {
   const hiddenBy = [wanted && "your search", tagNow && "the tag you chose", onlyNow && "what you chose to see"].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1");
 
   let page: ComponentChildren = null;
-  if (place.at === "add") page = <AddSomeone key={sent.box} note={sent.note} adding={adding} onAdding={setAdding} people={all} today={today} tags={tags.map((t) => t.tag)} onSave={add} onOpen={openPerson} onFill={fill} back={back}
+  if (place.at === "add" || first) page = <AddSomeone key={sent.box} note={sent.note} adding={adding} onAdding={setAdding} people={all} today={today} tags={tags.map((t) => t.tag)} onSave={add} onOpen={openPerson} onFill={fill} back={back}
     onList={(list) => lookOver(list, () => setAdding(({ photo }) => ({ ...NOTHING_TYPED, ...(photo ? { photo } : {}) })))}
-    picture={{ over: dropping === "picture", busy: drawing > 0, onFiles: (files) => void addPhoto(files), onRemove: () => setAdding(({ photo: _gone, ...was }) => was) }} />;
+    picture={{ over: dropping === "picture", busy: drawing > 0, onFiles: (files) => void addPhoto(files), onRemove: () => setAdding(({ photo: _gone, ...was }) => was) }}
+    first={first ? { ways: <><Button kind="ghost" onClick={choose}>Import a contacts file</Button>{inTouch && <Button kind="ghost" onClick={() => void bringIn()}>Bring in from Keep in touch</Button>}</> } : undefined} />;
   else if (place.at === "import") page = <ImportLook key={place.fileName} fileName={place.fileName} read={place.read} plan={place.plan} there={place.there} list={place.list?.count} back={back} onImport={(a, f) => importAll(place.fileName, a, f, place.list?.kept)} onClose={() => close()} onOther={choose}
     onDone={place.list && (() => { place.list?.kept(); close(true); })} />;
   else if (place.at === "same") page = <SamePeople pairs={pairs} people={all} back={back} onDone={(last) => (last ? openPerson(last) : close())}
@@ -544,9 +553,8 @@ export function App() {
       <input ref={file} type="file" hidden multiple accept=".vcf,.vcard,.csv,text/vcard,text/csv" aria-hidden="true" tabIndex={-1} onChange={(e) => { const el = e.currentTarget, files = [...(el.files ?? [])]; el.value = ""; void readFiles(files); }} />
       {empty && (
         <div class="pp-center">
-          <EmptyPanel level={1} icon={asking ? "user" : "users"} title={asking ? "Add your own card first" : "Keep the people you know in one place"} body={asking ? "Type your name and how to reach you. It stays on this device, and you choose what a code shows." : "Type what you know about someone, or bring the contacts you already have. They stay on this device, and the Agent looks someone up only when you ask."}
-            action={{ label: asking ? "Add yourself" : "Add someone", onClick: () => open({ at: "add" }) }} secondary={{ label: "Import a contacts file", onClick: choose }}
-            actions={inTouch && !asking ? <LinkButton onClick={() => void bringIn()}>Bring in from Keep in touch</LinkButton> : undefined} />
+          <EmptyPanel level={1} icon="user" title="Add your own card first" body="Type your name and how to reach you. It stays on this device, and you choose what a code shows."
+            action={{ label: "Add yourself", onClick: () => open({ at: "add" }) }} secondary={{ label: "Import a contacts file", onClick: choose }} />
         </div>
       )}
       {showList && (
@@ -558,13 +566,13 @@ export function App() {
               else if (e.key === "Escape" && query) { e.preventDefault(); e.stopPropagation(); setQuery(""); }
             }}>
               <Field type="search" value={query} onInput={setQuery} placeholder="Search" ariaLabel="Search people" icon="search" onEnter={() => { const first = found[0]; if (wanted && first) { if (picks.on) picks.toggle(first.id); else openPerson(first.id); } }}
-                trailing={query ? <IconButton icon="x" size={13} label="Clear the search" onClick={() => { setQuery(""); search.current?.querySelector("input")?.focus(); }} /> : <span class="pp-search-key" aria-hidden="true"><Kbd>/</Kbd></span>} />
+                trailing={query ? <IconButton icon="x" size={14} label="Clear the search" onClick={() => { setQuery(""); search.current?.querySelector("input")?.focus(); }} /> : <span class="pp-search-key" aria-hidden="true"><Kbd>/</Kbd></span>} />
             </div>
             <Button kind={picks.on ? undefined : "primary"} onClick={() => open({ at: "add" })}>{hasTyped(adding) && place.at !== "add" ? "Go on adding" : "Add someone"}</Button>
             <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4 }); }} />
           </div>
           {failed && <div class="pp-note"><ErrorNote error={`${failed} This is how your contacts were a moment ago.`} /><Button size="sm" onClick={() => void load()}>Try again</Button></div>}
-          {asking && !mine && <div class="pp-lines"><div class="pp-line pp-line-same"><Icon name="user" size={14} /><span class="pp-line-text" role="status">Pick your own card, or add it.</span><IconButton icon="x" size={13} label="Not now" onClick={() => setAsking(false)} /></div></div>}
+          {asking && !mine && <div class="pp-lines"><div class="pp-line pp-line-same"><Icon name="user" size={14} /><span class="pp-line-text" role="status">Pick your own card, or add it.</span><IconButton icon="x" size={14} label="Not now" onClick={() => setAsking(false)} /></div></div>}
           {onlyNow && <OnlyChip only={onlyNow} company={onlyNow.kind === "company" ? companies.get(onlyNow.key)?.name : undefined} count={onlyCount} onEnd={endOnly} />}
           {!wanted && tags.length > 0 && (
             <div class="pp-filter"><ChipGroup label="Show one tag">
@@ -600,7 +608,7 @@ export function App() {
           <MenuItem icon="download" onClick={() => { setMenu(null); saveAs(all, "contacts.vcf"); }}>Save all as a file…</MenuItem>
           {all.length > 1 && <MenuItem icon="check" onClick={() => { setMenu(null); if (picks.on) stopPicking(); else { picks.begin(); requestAnimationFrame(() => list.current?.focus()); } }}>{picks.on ? "Stop selecting" : "Select people"}</MenuItem>}
           <MenuSep />
-          {all.length > 1 && <MenuItem icon="list" sub={orderSaid(sorting)} onClick={() => setMenu({ ...menu, order: true })}>Order…</MenuItem>}
+          {all.length > 1 && <MenuItem icon="sliders" sub={orderSaid(sorting)} onClick={() => setMenu({ ...menu, order: true })}>Order…</MenuItem>}
           <MenuItem icon="edit" onClick={() => { setMenu(null); open({ at: "complete" }); }}>Find cards to complete…</MenuItem>
           <MenuSep />
           <MenuItem icon="history" onClick={() => { setMenu(null); setToasts([]); setChangesOpen(true); }}>Recent changes…</MenuItem>

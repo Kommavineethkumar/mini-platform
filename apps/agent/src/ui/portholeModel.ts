@@ -57,7 +57,7 @@ export function statusLine(run: Run): string {
   if (run.status === "interrupted") return "Interrupted";
   if (p === "failed") return run.error ? `Ended: ${run.error.replace(/\s+/g, " ").slice(0, 80)}` : "Ended with an error";
   if (run.takenOver) return "You have the tab; it waits until you hand it back";
-  if (run.pause) return "Paused at its token budget";
+  if (run.pause) return run.pause.money ? "Paused at its spending limit" : "Paused at its token budget";
   if (run.paused) return "Paused";
   const waiting = [...steps].reverse().find((s) => s.status === "waiting");
   if (waiting) return waiting.virtual === "ask" ? "Asking you something" : `Asking to ${stepName(waiting).replace(/^./, (x) => x.toLowerCase())}`;
@@ -67,9 +67,9 @@ export function statusLine(run: Run): string {
     const kids = going.children ?? [];
     if (kids.length) {
       const done = kids.filter((k) => k.status !== "running" && k.status !== "waiting").length;
-      return `${kids.length} sub-agents at work${done ? `, ${done} done` : ""}`;
+      return `${kids.length} helpers at work${done ? `, ${done} done` : ""}`;
     }
-    return "A sub-agent is working on it";
+    return "A helper is working on it";
   }
   if (going) return verbFor(going);
   return "Thinking";

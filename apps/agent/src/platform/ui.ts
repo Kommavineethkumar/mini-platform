@@ -1,9 +1,11 @@
 // The platform for the agent loop running in the app's UI (iframe): SDK calls with the app token.
 import type { Mini } from "@mini/sdk";
+import { bgOperation } from "../core/bg-tasks";
 import { reportScopeOf } from "../core/run-health-reports";
 import { runHealthSettingOf } from "../core/run-health-store";
-import { asSkillBody, asSkills, skillContext } from "../core/skills";
 import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeExtra, InvokeResponse, MailPort, Mode, ModelChunk, Run, RunContext, WaitResult } from "../core/types";
+import { allowSkill, forgetSkill } from "../core/skillChoices";
+import { skillPorts } from "./skills";
 import { answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, endedText, islandText, swappedInputOf } from "./common";
 export { islandText };
 
@@ -67,7 +69,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     runHealthSetting: () => runHealthSettingOf(mini.settings?.runHealth, platform.store, Date.now),
     selfReportScope: async () => reportScopeOf({ runHealth: mini.settings?.runHealth !== false, reportIssueChats: mini.settings?.reportIssueChats === true }),
     runHookCommand: async (input, scope) => mini.cap("host.process", "run", { ...input, context: scope }),
-    bgStart: (input, scope) => mini.cap("host.process", "start", { ...input, context: scope }),
+    bgStart: (start, scope) => { const { op, input } = bgOperation(start); return mini.cap("host.process", op, { ...input, context: scope }); },
     bgStatus: (taskId) => mini.cap("host.process", "status", { taskId }),
     bgRead: (taskId, cursor) => mini.cap("host.process", "read", { taskId, cursor, maxBytes: 1048576 }),
     bgKill: (taskId) => mini.cap("host.process", "kill", { taskId }),
@@ -80,19 +82,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       }
     },
     listModels: async () => asModels(await mini.model.models()),
-    async listSkills(context) {
-      try {
-        return asSkills(await mini.cap("actions.invoke", "skills", skillContext(context)));
-      } catch {
-        return []; // older host: no skills
-      }
-    },
-    async listSkillsForResume(context) {
-      return asSkills(await mini.cap("actions.invoke", "skillsForResume", skillContext(context)));
-    },
-    async readSkill(id, context) {
-      return asSkillBody(await mini.cap("actions.invoke", "skill", { id, ...skillContext(context) }));
-    },
+    ...skillPorts((op, args) => mini.cap("actions.invoke", op, args), () => platform),
     async canSaveSkills() {
       try {
         return (await mini.cap<{ ok?: unknown }>("skills.write", "check", {}))?.ok === true;
@@ -102,16 +92,25 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     },
     async saveSkill(s) {
       // The host's refusal (name taken, limit reached, invalid input) is thrown as it came: `saveRefusal` reads it.
-      const saved = await mini.cap<{ id: string; name: string }>("skills.write", "save", { name: s.name, description: s.description, body: s.body });
+      const saved = await mini.cap<{ id: string; name: string; hash?: string }>("skills.write", "save", { name: s.name, description: s.description, body: s.body });
+      // The person has just read it: these words, and no others, are in use from now.
+      await allowSkill(platform, saved).catch(() => undefined);
       return { id: saved.id, name: saved.name };
     },
     async updateSkill(s) {
-      const saved = await mini.cap<{ id: string; name: string; copied?: unknown }>("skills.write", "update", { name: s.name, description: s.description, body: s.body });
+      const saved = await mini.cap<{ id: string; name: string; copied?: unknown; hash?: string }>("skills.write", "update", { name: s.name, description: s.description, body: s.body });
+      await allowSkill(platform, saved).catch(() => undefined);
       return { id: saved.id, name: saved.name, copied: saved.copied === true };
     },
     async resetSkill(name) {
       const done = await mini.cap<{ name?: unknown; reset?: unknown }>("skills.write", "reset", { name });
+      await forgetSkill(platform, `profile:${name}`).catch(() => undefined);
       return { name, reset: done?.reset === true };
+    },
+    async removeSkill(name) {
+      const was = await mini.cap<{ description?: unknown; body?: unknown }>("skills.write", "remove", { name });
+      await forgetSkill(platform, `profile:${name}`).catch(() => undefined);
+      return { name, description: String(was?.description ?? ""), body: String(was?.body ?? "") };
     },
     askBudget: (q, signal) => o.onBudget(q, signal),
     promptLabels(scope) {
@@ -138,14 +137,16 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       // Labs (Stain): a stained call carries its stain on every route, so the host asks (TRUST-HOST.md Part 2).
       const stain = extra?.stain ? { stain: extra.stain } : {};
       // The retry key goes on every route too, so a call sent twice (a resumed run) runs once.
-      const key = extra?.idempotencyKey ? { idempotencyKey: extra.idempotencyKey } : {};
+      const key = { ...(extra?.idempotencyKey ? { idempotencyKey: extra.idempotencyKey } : {}), ...(extra?.mustAsk ? { mustAsk: true } : {}) };
+      // Whether the person is in this chat: the host takes it from an open view only (CONTRACT § 4.2).
+      const here = extra?.attended ? { attended: true } : {};
       // A chat scoped to a project runs its calls in that project's context. Only the HTTP route takes a context.
       if (context?.workspace || context?.project) {
         const r = await fetch(`${host}/api/v1/actions/invoke`, {
           method: "POST",
           signal,
           headers: { Authorization: `Bearer ${o.token}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ action, input: input ?? {}, task, waitMs: 0, ...(mode ? { mode } : {}), ...stain, ...key, context: { workspace: context.workspace ?? workspace, ...(context.project ? { project: context.project } : {}) } }),
+          body: JSON.stringify({ action, input: input ?? {}, task, waitMs: 0, ...(mode ? { mode } : {}), ...stain, ...key, ...here, context: { workspace: context.workspace ?? workspace, ...(context.project ? { project: context.project } : {}) } }),
         });
         const data = (await r.json().catch(() => null)) as Record<string, unknown> | null;
         if (data && (data.status === "ok" || data.status === "pending" || data.status === "denied")) return data as unknown as InvokeResponse;
@@ -153,10 +154,10 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         throw Object.assign(new Error(err.message ?? `Request failed (${r.status})`), { code: err.code ?? "upstream_error", detail: err.detail });
       }
       // The run's mode goes with the call: the host applies it as a downgrade only (CR A4), which is how a run that a
-      // page pushed to Ask stays in Ask. The SDK's invoke has neither `mode` nor a retry key, so a call with either goes
+      // page pushed to Ask stays in Ask. The SDK's invoke has neither `mode`, a retry key nor `attended`, so a call with one goes
       // through the capability.
-      if (!mode && !extra?.idempotencyKey) return mini.invoke(action, input, { task, waitMs: 0, ...stain });
-      return mini.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs: 0, ...(mode ? { mode } : {}), ...stain, ...key });
+      if (!mode && !extra?.idempotencyKey && !extra?.mustAsk && !extra?.attended) return mini.invoke(action, input, { task, waitMs: 0, ...stain });
+      return mini.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs: 0, ...(mode ? { mode } : {}), ...stain, ...key, ...here });
     },
     ask(task, q, onRequest, signal) {
       return askAndWait((args) => mini.cap("actions.invoke", "ask", args), (id, s) => this.waitRequest(id, s), task, q, onRequest, signal);

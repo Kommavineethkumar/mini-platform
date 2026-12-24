@@ -3,7 +3,7 @@
 .creative-app .dz-panel {
   margin: var(--sp-2) var(--sp-4) var(--sp-3);
   padding: var(--sp-3) var(--sp-4) var(--sp-4);
-  border: 1px solid var(--hair);
+  border: 1px solid transparent;
   border-radius: var(--r-xl);
   background: var(--raised);
   box-shadow: var(--card-shadow);
@@ -228,7 +228,7 @@
 .creative-app .dz-waiting-q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-app .dz-error { margin: var(--sp-1) var(--sp-4) 0; font-size: var(--fs-sm); color: var(--danger); }
 .dz-count { margin-inline-end: auto; font-size: var(--fs-sm); color: var(--muted); }
-.dz-pick { border: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-3); margin-top: var(--sp-3); max-height: 320px; overflow: auto; }
+.dz-pick { border: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-3); margin-top: var(--sp-3); max-height: 320px; overflow: hidden auto; overflow-wrap: anywhere; }
 .dz-pick-lane { display: flex; flex-direction: column; gap: var(--sp-15); }
 .dz-pick-title { margin: 0; font-size: var(--fs-micro); font-weight: var(--fw-semibold); text-transform: uppercase; color: var(--muted); }
 

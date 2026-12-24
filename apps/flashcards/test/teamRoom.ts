@@ -9,7 +9,7 @@ export function createTeam() {
   const places = new Map<string, Map<string, Entry>>();
   const rooms = new Set<{ key: string; emit: (type: string, e?: unknown) => void }>();
   const heard = new Set<(s: CollabScope) => void>();
-  const start = { scope: undefined as CollabScope | undefined, opened: 0, writes: [] as Op[], refuse: undefined as Error | undefined, status: "live", unreachable: false };
+  const start = { scope: undefined as CollabScope | undefined, opened: 0, writes: [] as Op[], refuse: undefined as Error | undefined, first: undefined as (() => void) | undefined, status: "live", unreachable: false };
   const state = { ...start };
   let seq = 0;
   const at = (key: string) => { const m = places.get(key) ?? new Map<string, Entry>(); places.set(key, m); return m; };
@@ -35,6 +35,9 @@ export function createTeam() {
       const batch = async (ops: Op[]) => {
         if (closed) throw new Error("closed");
         if (state.refuse) throw state.refuse;
+        // A teammate's write that reaches the Portal first.
+        const { first } = state; state.first = undefined; first?.();
+        if (ops.some((op) => { const { ifSeq } = op as { ifSeq?: number }; return ifSeq !== undefined && ifSeq !== (at(key).get(op.id)?.seq ?? 0); })) throw Object.assign(new Error("conflict"), { collabCode: "collab_conflict" });
         for (const op of ops) { state.writes.push(op); apply(key, op, scope.self?.id ?? "me", me); }
       };
       return {
@@ -43,7 +46,7 @@ export function createTeam() {
         get status() { return closed ? "closed" : state.status; },
         entries: good, arrangement: () => ({}), presence: () => (here.get(key) ?? []).filter((p) => p.session !== "own"),
         setPresence: ({ live }: { live: object | null }) => { sit(key, live ? [{ id: scope.self?.id ?? "", name: scope.self?.name ?? "", role: scope.role, session: "own", hue: 0, live }] : [], "own"); }, get: (id: string) => good().find((e) => e.id === id),
-        batch, update: (id: string, value: unknown) => batch([{ op: "set", id, value }]), remove: (id: string) => batch([{ op: "del", id }]),
+        batch, update: async (id: string, value: unknown) => { await batch([{ op: "set", id, value }]); return at(key).get(id); }, remove: (id: string, o: { ifSeq?: number } = {}) => batch([{ op: "del", id, ...o }]),
         subscribe: (type: string, cb: (e: unknown) => void) => { const s = subs.get(type) ?? new Set(); subs.set(type, s.add(cb)); return () => { s.delete(cb); }; },
         close: () => { if (closed) return; closed = true; rooms.delete(me); me.emit("status", { status: "closed" }); },
       };

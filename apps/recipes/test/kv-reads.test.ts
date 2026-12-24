@@ -63,8 +63,8 @@ describe("recipes worker: bulk KV reads", () => {
     const { a, b } = await both((ctx) => worker["recipes.routines.list.v1"](undefined as never, ctx));
     expect(a.out).toEqual(b.out);
     expect(a.out.routines.every((r) => r.history.length === 10)).toBe(true);
-    expect(a.kv).toBe(2);
-    expect(b.kv).toBe(3 + 2 * ROUTINES); // failed getPrefix + list + get each, failed getMany + history get each
+    expect(a.kv).toBe(4); // and the marks of runs that were cut off (cutOff.ts)
+    expect(b.kv).toBe(8 + 2 * ROUTINES); // failed getPrefix + list + get each, failed getMany + history get each and the runs that wait
   });
 
   it("recipes.widget.next.v1 costs 5 capability calls instead of 24 with 10 recipes and 5 routines", async () => {

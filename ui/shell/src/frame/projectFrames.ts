@@ -6,12 +6,14 @@
 // Beside that, the Browser hears the ids of its own tabs that are in any project (`labs.projectPages`), so what it keeps of a page that
 // closes is there when the project is opened again. Ids it made itself, with no name, address or project, and nothing it shows: so
 // they are said while presenting too, when a tab closes like at any other time.
-// Files hears one thing more: the folder the project's work is in, when that is inside the workspace's own (`projectFolder`).
+// Files and the Browser hear one thing more: the folder the project's work is in, when that is inside the workspace's own
+// (`projectFolder`): Files for its tray, the Browser to say where a copy of a download would go. Files hears it with nothing in the project.
+// Schedule hears of its events the same way, the ones on the schedule it shows (`onSchedule`), while events have a place in projects at all.
 // The Agent is not told: it looks names up when it needs them (frame/projectNamesFrames.ts, D158).
 import { effect } from "@preact/signals";
 import { labProjects } from "../state/labSignals";
 import { liveFrames } from "../state/liveFrames";
-import { FILES_APP, projectColor, type Project, teamId } from "../state/projects";
+import { FILES_APP, projectColor, type Project, SCHEDULE_APP, teamId } from "../state/projects";
 import { currentProject, onlyYou, projects } from "../state/projectsStore";
 import { activeWorkspaceId, contexts } from "../state/store";
 import { allFrames, onFrameReady, post, type FrameCtx } from "./bridge";
@@ -20,7 +22,7 @@ import { wireProjectMoves } from "./projectMoves";
 
 /** The command the apps listen for (ui/kit/src/projectHere.ts `PROJECT_COMMAND`). */
 export const PROJECT_COMMAND = "labs.project";
-const TOLD: ReadonlySet<string> = new Set([BROWSER_APP, "dev.mini.notes", "dev.mini.builder", "dev.mini.creative", "dev.mini.editor", "dev.mini.reader", FILES_APP]);
+const TOLD: ReadonlySet<string> = new Set([BROWSER_APP, "dev.mini.notes", "dev.mini.builder", "dev.mini.creative", "dev.mini.editor", "dev.mini.reader", "dev.mini.teamboard", FILES_APP, SCHEDULE_APP]);
 
 /** The project's lasting id: a team's project keeps the team's own, before and after the person puts the first thing in it. */
 export const projectKey = (p: Pick<Project, "id" | "team">): string => (p.team ? teamId(p.team) : p.id);
@@ -36,7 +38,7 @@ export function projectFolder(folder: string | undefined, workspaceFolder: strin
   return root && f.startsWith(`${root}/`) ? f.slice(root.length + 1) : "";
 }
 /** The folder the active workspace has on this computer, when the host said it. */
-function workspaceFolder(): string | undefined {
+export function workspaceFolder(): string | undefined {
   const tree = contexts.value, ws = activeWorkspaceId.value;
   return [...(tree?.local ?? []), ...(tree?.accounts ?? []).flatMap((a) => a.orgs).flatMap((o) => o.workspaces)].find((w) => w.id === ws)?.folder;
 }
@@ -44,13 +46,19 @@ function workspaceFolder(): string | undefined {
 /** What `appId` is told of `p`. An app with nothing in the project is told nothing, its name included. `root`: the workspace's folder. */
 export function projectWord(p: Project | null, appId: string, root?: string): Record<string, unknown> {
   const mine = p && TOLD.has(appId) ? p.items.filter((i) => i.appId === appId) : [];
-  const folder = p && appId === FILES_APP ? projectFolder(p.env?.folder, root) : "";
+  const folder = p && (appId === FILES_APP || (appId === BROWSER_APP && mine.length)) ? projectFolder(p.env?.folder, root) : "";
   if (!p || (!mine.length && !folder)) return {};
   return {
     name: p.name, color: projectColor(p), ids: mine.map((i) => i.id),
     ...(appId === BROWSER_APP ? { key: projectKey(p), pages: mine.flatMap((i) => (i.url ? [{ id: i.id, title: i.title, url: i.url }] : [])) } : {}),
     ...(folder ? { folder } : {}),
   };
+}
+
+/** The project with only the events that a Schedule on `context` has: its own, and in every one the person's Only me events. Null in another workspace. */
+export function onSchedule<P extends Pick<Project, "items">>(p: P | null, context: { workspace: string; project?: string } | null | undefined, workspace: string): P | null {
+  if (!p || !context || context.workspace !== workspace) return null;
+  return { ...p, items: p.items.filter((i) => i.appId === SCHEDULE_APP && (i.id.startsWith("me:") || (i.place ?? "") === (context.project ?? ""))) };
 }
 
 /** The command only the Browser hears (ui/kit/src/projectHere.ts `PROJECT_PAGES_COMMAND`, `MAX_PROJECT_PAGES`). */
@@ -76,7 +84,8 @@ function tellAllPages(only?: FrameCtx): void {
 const told = new WeakMap<FrameCtx, string>();
 function tell(ctx: FrameCtx): void {
   if (!ctx.ready || !TOLD.has(ctx.appId)) return;
-  const word = projectWord(onlyYou.peek() ? currentProject.peek() : null, ctx.appId, workspaceFolder());
+  const p = onlyYou.peek() ? currentProject.peek() : null;
+  const word = projectWord(ctx.appId === SCHEDULE_APP ? onSchedule(p, ctx.context, activeWorkspaceId.peek()) : p, ctx.appId, workspaceFolder());
   const sig = JSON.stringify(word);
   if ((told.get(ctx) ?? EMPTY) === sig) return;
   told.set(ctx, sig);

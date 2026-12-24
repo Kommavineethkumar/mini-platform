@@ -4,13 +4,16 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Icon, Segmented, useTooltip } from "@mini/kit";
+import type { Person } from "@mini/sdk/conversations";
 import type { Message } from "@mini/types";
 import { announce } from "../state/announce";
-import { ANSWERS_MAX, ANSWER_MAX, QUESTION_MAX, answerWords, myPicks, namesOf, pressed, questionLine, readyQuestion, resultWords, tallyOf, winnerOf, withMine, type Question } from "../state/itemQuestionLogic";
+import { ANSWERS_MAX, ANSWER_MAX, QUESTION_MAX, answerWords, askedOf, isLook, myPicks, namesOf, pressed, questionLine, readyQuestion, resultWords, tallyOf, winnerOf, withMine, withoutPeople, type Question } from "../state/itemQuestionLogic";
 import { ask, askDraft, closeQuestion, findAsked, keepAsk, loadPicks, making, pick, picks, reopenQuestion, toLookFor, waitingFor, type AskDraft } from "../state/itemQuestions";
 import { draftOf, keepDraft, learnNames, nameFor, type Thread } from "../state/itemThread";
 import { toast } from "../state/store";
 import { placeOf, setDecided, type NameOf } from "./ItemOutcomes";
+import { useMentions } from "./MentionList";
+import { StatusHint } from "./StatusHint";
 
 // ---------------------------------------------------------------- at the top, while it waits
 
@@ -24,7 +27,7 @@ export function WaitingQuestion({ t, nameOf, onGo }: { t: Thread; nameOf: NameOf
     <div class="idisc-decs">
       <button type="button" class="idisc-dec" onClick={() => onGo(first.m)}>
         <Icon name="chat" size={13} />
-        <span><span class="idisc-decl">{`${nameOf(first.m.from)} asks: ${questionLine(first.m, first.q, nameOf)}`}</span>{more > 0 && <> <span class="idisc-quiet">{`${more} more ${more === 1 ? "question waits" : "questions wait"} for you.`}</span></>}</span>
+        <span><span class="idisc-decl">{`${nameOf(first.m.from)} asks: ${questionLine(first.m, isLook(first.m, first.q) ? { ...first.q, text: withoutPeople(first.q.text) } : first.q, nameOf)}`}</span>{more > 0 && <> <span class="idisc-quiet">{`${more} more ${more === 1 ? "question waits" : "questions wait"} for you.`}</span></>}</span>
       </button>
     </div>
   );
@@ -32,7 +35,7 @@ export function WaitingQuestion({ t, nameOf, onGo }: { t: Thread; nameOf: NameOf
 
 // ---------------------------------------------------------------- among the comments
 
-export function QuestionCard({ m, q, t, decided, nameOf, children }: { m: Message; q: Question; t: Thread; decided: boolean; nameOf: NameOf; children: ComponentChildren }) {
+export function QuestionCard({ m, q, t, decided, nameOf, onWrite, children }: { m: Message; q: Question; t: Thread; decided: boolean; nameOf: NameOf; /** Write a comment that mentions these people. */ onWrite: (people: readonly Person[]) => void; children: ComponentChildren }) {
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -42,7 +45,9 @@ export function QuestionCard({ m, q, t, decided, nameOf, children }: { m: Messag
   const told = tallyOf(m, q, room?.entries.values() ?? [], Date.now()), tally = me && pressedNow && told.open ? withMine(told, me, pressedNow) : told;
   const mine = myPicks(tally, me), can = known && t.canWrite && !!me && tally.open;
   const mineToClose = t.canWrite && m.from === `user:${me}`;
-  const strangers = [...new Set(tally.picked.flat())].filter((who) => who !== me).map((who) => `user:${who}`).filter((a) => !nameFor(t.names, a)).join(" ");
+  // Who was asked by name and has not answered. A question that names nobody waits for nobody.
+  const left = tally.open ? askedOf(m).filter((who) => who !== me && !myPicks(tally, who).length) : [];
+  const strangers = [...new Set([...tally.picked.flat(), ...left])].filter((who) => who !== me).map((who) => `user:${who}`).filter((a) => !nameFor(t.names, a)).join(" ");
   useEffect(() => { if (strangers) void learnNames(t.ref, strangers.split(" ")); }, [t.ref, strangers]);
 
   const press = async (n: number) => {
@@ -74,7 +79,7 @@ export function QuestionCard({ m, q, t, decided, nameOf, children }: { m: Messag
       <p class="idisc-text" id={`${id}-q`}>{children}</p>
       <ul>
         {q.answers.map((answer, i) => {
-          const who = tally.picked[i], names = namesOf(who, me, nameOf), share = tally.people ? who.length / tally.people : 0;
+          const who = tally.picked[i], names = namesOf(who, me, nameOf, tally.via), share = tally.people ? who.length / tally.people : 0;
           return <li key={answer}>{can
             ? <AnswerButton answer={answer} who={who} names={names} share={share} on={mine.includes(i)} onPress={() => void press(i)} />
             : <div class="idisc-ans">
@@ -85,6 +90,8 @@ export function QuestionCard({ m, q, t, decided, nameOf, children }: { m: Messag
         })}
       </ul>
       {can && !mine.length && <p class="idisc-quiet">{`${q.several ? "Pick one or several." : "Pick one."} Everyone in ${placeOf(t)} sees who picked what.`}</p>}
+      {known && left.length > 0 && <p class="idisc-quiet">{`Waiting for ${namesOf(left, me, nameOf)}.`}</p>}
+      {can && isLook(m, q) && mine.includes(1) && !mineToClose && <Button size="sm" onClick={() => onWrite([{ address: m.from as Person["address"], name: nameOf(m.from) }])}>Say what to change</Button>}
       {room?.status === "failed" && <p class="idisc-quiet" role="status">{known ? "What people picked may not be up to date." : "Mini cannot show what people picked right now."} <Button size="sm" kind="ghost" onClick={() => void loadPicks(scope)}>Try again</Button></p>}
       {known && !tally.open && <p class="idisc-quiet">{resultWords(q, tally)}</p>}
       {failed && <ErrorNote error={failed} />}
@@ -121,8 +128,10 @@ export function AskForm({ t, title, onDone }: { t: Thread; title: string; onDone
   const [failed, setFailed] = useState<string | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const id = useId();
-  useEffect(() => { const el = field.current; el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); }, []);
+  // After the menu that opened this has given the keyboard back.
+  useEffect(() => { const wait = setTimeout(() => { const el = field.current; el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); }, 0); return () => clearTimeout(wait); }, []);
   const change = (d: Partial<AskDraft>) => { const next = { ...draft, ...d }; setDraft(next); keepAsk(t.ref, next); };
+  const at = useMentions({ t, item: t.item, field, words: { text: draft.text, picked: draft.people }, change: (d) => change({ text: d.text, people: d.picked }) });
   const ready = readyQuestion(draft.text, draft.answers, draft.several);
   const cancel = () => {
     // Only a question so far is a comment again, unless another one was begun.
@@ -140,6 +149,7 @@ export function AskForm({ t, title, onDone }: { t: Thread; title: string; onDone
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.isComposing || e.keyCode === 229) return;
+    if (e.target === field.current && at.key(e)) return;
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancel(); }
     // A question is one line, so Enter goes on to the first answer.
     if (e.key === "Enter" && e.target === field.current) { e.preventDefault(); field.current?.form?.querySelector<HTMLInputElement>(".idisc-answers input")?.focus(); }
@@ -147,13 +157,17 @@ export function AskForm({ t, title, onDone }: { t: Thread; title: string; onDone
   return (
     <form class="idisc-foot idisc-hand idisc-task" aria-labelledby={`${id}-t`} onSubmit={(e) => { e.preventDefault(); void go(); }} onKeyDown={onKey}>
       <h3 id={`${id}-t`}>Ask with answers</h3>
-      <textarea ref={field} class="inp" rows={2} aria-label="Question" placeholder="Your question" maxLength={QUESTION_MAX} value={draft.text} readOnly={busy} onInput={(e) => change({ text: e.currentTarget.value })} />
+      <div class="idisc-write">
+        {at.list}
+        <textarea ref={field} class="inp" rows={2} aria-label="Question" placeholder="Your question. Type @ to ask a teammate." maxLength={QUESTION_MAX} value={draft.text} readOnly={busy} onInput={(e) => { change({ text: e.currentTarget.value }); at.look(e.currentTarget); }} {...at.field} />
+      </div>
       <div class="idisc-answers">
         {fields(draft.answers).map((a, i, all) => <input key={i} class="inp" aria-label={`Answer ${i + 1}`} placeholder={i < 2 ? `Answer ${i + 1}` : "Another answer (optional)"} maxLength={ANSWER_MAX} value={a} readOnly={busy}
           onInput={(e) => change({ answers: all.map((x, n) => (n === i ? e.currentTarget.value : x)) })} />)}
       </div>
       <Segmented kind="choice" label="How many answers a person can pick" value={draft.several ? "several" : "one"} onChange={(v) => change({ several: v === "several" })} items={[{ value: "one", label: "One answer" }, { value: "several", label: "Several" }]} />
       <p class="idisc-quiet" role="status">{"why" in ready && ready.why ? ready.why : `Everyone in ${placeOf(t)} sees who picked what.`}</p>
+      <StatusHint scope={t.item.scope} people={draft.people.filter((p) => draft.text.includes(`@${p.name}`)).map((p) => ({ id: p.address.slice(5), name: p.name }))} />
       {failed && <ErrorNote error={`Not asked. ${failed}`} />}
       <div class="idisc-send">
         <Button size="sm" onClick={cancel}>Cancel</Button>

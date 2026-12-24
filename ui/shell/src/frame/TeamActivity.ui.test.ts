@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { closeDiscussions, openDiscussion, resetDiscussionsForTests, wireDiscussions, discussionSheet } from "../state/itemDiscussions";
+import { closeDiscussions, openDiscussion, resetDiscussionsForTests, tellMe, wireDiscussions, discussionSheet } from "../state/itemDiscussions";
 import { showOpen } from "../state/peopleHere";
 import { sharedDid, sharedForgot, sharedSaid } from "../state/sharedItems";
 import { apps, connection, contexts, eventTaps, layout, toasts } from "../state/store";
@@ -17,7 +17,7 @@ import { TeamActivity } from "./TeamActivity";
 
 type Op = { op: string; id: string; value: Record<string, unknown>; ifSeq?: number };
 type Stored = { value: Record<string, unknown>; seq: number; by: string; at: number };
-const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Map<string, Stored>>, head: 0, writes: [] as { room: string; ops: Op[] }[], down: false, viewer: false, race: null as null | (() => void) }));
+const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Map<string, Stored>>, head: 0, writes: [] as { room: string; ops: Op[] }[], down: false, viewer: false, holds: Infinity, race: null as null | (() => void) }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const json = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
@@ -33,6 +33,7 @@ vi.mock("../api/client", async (orig) => {
     portal.writes.push({ room: name, ops: json(ops) });
     if (portal.viewer) throw new m.HostError(403, { code: "forbidden", message: "You have read-only access to this room." } as never);
     portal.race?.(); portal.race = null;
+    if (room.size + ops.filter((o) => o.op !== "del" && !room.has(o.id)).length > portal.holds) throw new m.HostError(413, { code: "too_large", message: "The room is full." } as never);
     const applied: object[] = [], rejected: object[] = [];
     ops.forEach((op, i) => {
       const now = room.get(op.id);
@@ -83,7 +84,7 @@ const news = () => activityNews(() => false);
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   vi.setSystemTime(NOW);
-  Object.assign(portal, { rooms: {}, head: 0, writes: [], down: false, viewer: false, race: null });
+  Object.assign(portal, { rooms: {}, head: 0, writes: [], down: false, viewer: false, holds: Infinity, race: null });
   localStorage.clear(); resetActivityForTests(); showOpen.value = true; connection.value = "online"; toasts.value = [];
   root = document.createElement("div"); document.body.appendChild(root);
   layout.value = { mode: 1, items: [] } as never;
@@ -181,6 +182,37 @@ describe("telling the team", () => {
   });
 });
 
+describe("an app that never stops, and a room with no place left", () => {
+  const row = (appId: string, key: string) => sharedDid("p", "changed it", { appId, viewId: "main", key, title: key, bound: team as never });
+  it("one app fills a part of the list at most, and takes no other app's place in it", async () => {
+    await start();
+    // A new item every second for five minutes.
+    for (let i = 0; i < 300; i++) { act(() => row(CANVAS, `k${i}`)); await pass(1000); }
+    act(() => row(NOTES, "spec"));
+    await pass(SETTLE_MS);
+    const by = (app: string) => wrote().filter((o) => o.value?.app === app).length;
+    expect(by(CANVAS)).toBeLessThanOrEqual(40);
+    expect(by(NOTES)).toBe(1);
+    // One it told of already is still told of, and a quarter of an hour later it may go on.
+    act(() => row(CANVAS, "k1")); await pass(SETTLE_MS);
+    await pass(15 * MIN); act(() => row(CANVAS, "later")); await pass(SETTLE_MS);
+    expect(wrote().slice(-2).map((o) => o.value.key)).toEqual(["k1", "later"]);
+  });
+  it("many at once from one app do not hold up another", async () => {
+    await start();
+    act(() => { for (let i = 0; i < 60; i++) row(CANVAS, `k${i}`); row(NOTES, "spec"); });
+    await pass(SETTLE_MS);
+    expect(wrote().filter((o) => o.value?.app === NOTES)).toHaveLength(1);
+  });
+  it("a room that somebody filled is made short, and then takes the change", async () => {
+    for (let i = 0; i < 400; i++) mate(`k${i}`, "u_priya");
+    portal.holds = 400;
+    await start(); showing(); did("renamed it");
+    await pass(SETTLE_MS);
+    expect(room().get(activityId(CANVAS, "launch", "u_me"))?.value.did).toEqual(["renamed it"]);
+  });
+});
+
 describe("reading it", () => {
   /** The person looked, went away, and this happened. */
   const away = async () => {
@@ -217,6 +249,15 @@ describe("reading it", () => {
     expect(must(seen).hasAttribute("data-line")).toBe(true);
   });
 
+  it("puts what the person hears about first among the new, and says so", async () => {
+    await start(); await pass();
+    await heard(mate("launch", "u_priya", ["added a task"], { title: "Launch plan" })); await heard(mate("budget", "u_leo", [], { title: "Budget" }));
+    act(() => tellMe({ scope: must(activeScope()), appId: CANVAS, key: "launch" }, true));
+    expect(news()).toBe("Leo and Priya changed Launch plan and 1 other thing since you were here");
+    await open();
+    expect(rows().map((r) => r[0])).toEqual(["Launch plan · Canvas", "Budget · Canvas"]);
+    expect([...sheet().querySelectorAll(".team-list li")].map((l) => l.querySelector(".activity-yours")?.textContent)).toEqual(["Yours", undefined]);
+  });
   it("the line stays while it is read, and the mark moves when the list goes", async () => {
     await away(); await open();
     await heard(mate("old", "u_leo", ["renamed it"], { title: "Older board" }));

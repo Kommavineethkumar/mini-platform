@@ -68,7 +68,7 @@ Say an app named Feeds declares `net.fetch` in its manifest:
 const host = createTestHost({ manifest, grants: [] });
 await expect(host.ctx.cap("net.fetch", "request", { url })).rejects.toMatchObject({
   code: "capability_not_granted",
-  message: "Feeds has not been allowed to use net.fetch.",
+  message: "Feeds is not allowed to use the network. You can allow it on Feeds' page in the Library.",
 });
 host.grant("net.fetch");   // now the call goes through
 ```
@@ -81,6 +81,17 @@ await expect(host.run(worker, "standup.today.v1")).resolves.toMatchObject({ meet
 ```
 
 `storage.kv`, `storage.docs`, `notify` and `shell.sidebar` need no grant once they are declared, here and in Mini.
+
+## What your actions answer
+
+Other apps, Mini's agent and Builder read the `output` schema of your action to know what they will get, and Mini does not check it. `answerProblems(schema, answer)` does, in your test: it names a needed field that is missing and a value of another type.
+
+```ts
+import { answerProblems } from "@mini/sdk/testing";
+
+const def = manifest.actions.find((a) => a.id === "water.log.v1");
+expect(answerProblems(def.output, await host.run(worker, "water.log.v1", { ml: 250 }))).toEqual([]);
+```
 
 ## Time
 

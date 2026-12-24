@@ -2,7 +2,7 @@
 // meanwhile, and writes down what the other should know; the one who is away says "I am back" and then reads it. Work, not a guess of
 // Mini's, and up for days, so it is quiet and nothing waits behind it.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Avatar, Button, ErrorNote, TextArea, ago } from "@mini/kit";
+import { AppIcon, Avatar, Button, ErrorNote, TextArea, ago, markWords } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { api } from "../api/client";
 import { BACK_MAX, type Back } from "../state/cover";
@@ -11,8 +11,9 @@ import { teamPlace } from "../state/homeTeamStore";
 import { STARTER_APPS } from "../state/starterApps";
 import { dayFromKey } from "../state/starterSets";
 import { connection, eventTaps } from "../state/store";
-import { statusClock } from "../state/teamStatus";
+import { statusClock, statusScope } from "../state/teamStatus";
 import { statusWords, untilWords } from "../state/teamStatusLogic";
+import { openWord, wordsIn } from "../state/teamWordsStore";
 import { canWriteTo, writeTo } from "../state/whoToAskStore";
 import { focusFrontView } from "./focusReturn";
 import { keepHomeFocus } from "./NextThingCard";
@@ -55,9 +56,9 @@ function Said({ scope, back }: { scope: CollabScope; back: Back }) {
     <section class="cover" aria-labelledby={title}>
       <div class="cover-top">
         <Avatar name={back.by.name} size={28} />
-        <div class="cover-head"><h2 id={title}>{back.by.name} covered for you</h2><p>Written {ago(back.at)}</p></div>
+        <div class="cover-head"><h2 id={title}>{back.by.name} covered for you</h2><p>Written {ago(back.at)}{back.via && ` via ${back.via}`}</p></div>
       </div>
-      <p class="cover-words">{back.words}</p>
+      <p class="cover-words">{markWords(back.words, wordsIn(scope), openWord)}</p>
       <div class="cover-acts">
         {canWriteTo.value && <Button size="sm" label={`Write to ${back.by.name}`} onClick={() => { if (writeTo(back.by)) focusFrontView(); }}>Write a message</Button>}
         <Button size="sm" kind="ghost" disabled={busy} label={`Got it: what ${back.by.name} wrote`} onClick={() => { setBusy(true); void gotBack(scope, back).then((ok) => { if (ok) keepHomeFocus(); else setBusy(false); }); }}>Got it</Button>
@@ -77,7 +78,7 @@ function Cover({ a }: { a: Covering }) {
         <Avatar name={a.name} size={28} />
         <div class="cover-head"><h2 id={title}>{coverTitle(a, statusClock.value)}</h2><p>{a.due.length ? `${a.due.length === 1 ? "1 task is" : `${a.due.length} tasks are`} due before then` : until ? "Nothing of theirs is due before then" : a.status.text}</p></div>
       </div>
-      {note && <p class="cover-words">{note}</p>}
+      {note && <p class="cover-words">{markWords(note, wordsIn(statusScope.value), openWord)}</p>}
       {!!a.due.length && (
         <ul class="home-list cover-things" aria-label={`Due while ${a.name} is away`}>
           {shown.map((t) => (
@@ -91,7 +92,7 @@ function Cover({ a }: { a: Covering }) {
         </ul>
       )}
       {open ? <Write a={a} onDone={() => setOpen(false)} /> : <>
-        {a.said && <div class="cover-words"><small>For {a.name} when they are back</small>{a.said.words}</div>}
+        {a.said && <div class="cover-words"><small>For {a.name} when they are back{a.said.via && `, written via ${a.said.via}`}</small>{a.said.words}</div>}
         <div class="cover-acts">
           {a.due.length > SHOWN && <Button size="sm" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${a.due.length}`}</Button>}
           <Button size="sm" onClick={() => setOpen(true)}>{a.said ? "Add to your note…" : `Note something for ${a.name}…`}</Button>

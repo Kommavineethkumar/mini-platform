@@ -15,7 +15,7 @@ import { api, explain } from "../../api/client";
 import { paletteSession } from "../../state/desktopBridge";
 import { protection, showsLock } from "../../state/lock";
 import { coerceInput, type Field, type FormValues } from "../../state/schema";
-import { scoreItem } from "../../state/rank";
+import { findIn } from "./findIn";
 import { FieldInput } from "../PaneField";
 import { lazyComponent } from "../lazy";
 import type { AnswerWays, Exchange } from "../palette/answerOpen";
@@ -43,7 +43,7 @@ export interface PlaceHost {
   /** The full action (with its input schema), or null when no app offers it now. */
   action(appId: string, id: string): Promise<ActionInfo | null>;
   /** Runs as the person; the launcher is still open. Answers whether it was done. */
-  run(a: ActionInfo, input: Record<string, unknown>, asked: boolean): Promise<boolean>;
+  run(a: ActionInfo, input: Record<string, unknown>, asked: boolean, what?: string): Promise<boolean>;
   open(appId: string, view: string, params?: Record<string, unknown>): void;
   copy(text: string): void;
   insert(text: string): void;
@@ -323,7 +323,7 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
   const empty = listed && !listed.sections.length ? listed.empty : undefined;
   const offered = (screen?.screen === "detail" ? screen.actions : empty?.action ? [empty.action] : cur?.actions) ?? [];
   now.current.main = offered.slice(0, 2);
-  const actions = rowActions(offered);
+  const actions = rowActions(offered, cur?.title);
 
   const openMenu = (it: LauncherItem | undefined, of: RowAction[]) => { if (of.length) setMenu({ title: it?.title ?? title, actions: of }); };
   const title = screen?.title ?? place.title;
@@ -344,7 +344,7 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
     if (keyIs("Mod+Enter", e)) { stop(); if (!stale) actions[1]?.run(); return; }
     if (e.key === "Enter") { stop(); if (!stale) actions[0]?.run(); return; }
     const digit = /^[1-9]$/.test(e.key) && keyIs(`Mod+${e.key}`, e) ? Number(e.key) - 1 : -1;
-    if (digit >= 0) { stop(); const it = behind || slipped("ids") ? undefined : items[digit]; if (it) { select(digit); if (it.actions?.[0]) void press(it.actions[0]); } return; }
+    if (digit >= 0) { stop(); const it = behind || slipped("ids") ? undefined : items[digit]; if (it) { select(digit); if (it.actions?.[0]) void press(it.actions[0], it.title); } return; }
     const to = moveBy(e.key, at, items.length, grid ? columns(list.current) : 1);
     if (to !== null && !(q && (e.key === "ArrowLeft" || e.key === "ArrowRight"))) { stop(); go(to); return; }
     const own = actions.find((a) => a.key && keyIs(a.key, e));
@@ -370,7 +370,7 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
             {sections.map((s, i) => (
               <div key={i} role="group" aria-label={s.title ?? title} class="lp-sec">
                 {s.title && <div class="pal-sec" aria-hidden="true">{s.title}</div>}
-                {s.items.map((it) => <Row key={it.id} id={itemId(it)} it={it} grid={grid} selected={it === cur} onHover={() => { if (it !== cur) select(items.indexOf(it)); }} onPress={() => { select(items.indexOf(it)); if (it.actions?.[0] && !slipped("ids")) void press(it.actions[0]); }} onMenu={() => { select(items.indexOf(it)); openMenu(it, rowActions(it.actions ?? [])); }} />)}
+                {s.items.map((it) => <Row key={it.id} id={itemId(it)} it={it} grid={grid} selected={it === cur} onHover={() => { if (it !== cur) select(items.indexOf(it)); }} onPress={() => { select(items.indexOf(it)); if (it.actions?.[0] && !slipped("ids")) void press(it.actions[0], it.title); }} onMenu={() => { select(items.indexOf(it)); openMenu(it, rowActions(it.actions ?? [])); }} />)}
               </div>
             ))}
             {!shown && !error && <Waiting />}
@@ -396,10 +396,8 @@ const columns = (el: HTMLElement | null): number => {
 };
 
 export function filtered(l: LauncherListScreen, q: string): LauncherListScreen["sections"] {
-  return l.sections.map((s) => ({
-    ...s,
-    items: s.items.map((it) => ({ it, n: scoreItem({ id: it.id, kind: "view", title: it.title, sub: it.subtitle, keywords: [...(it.keywords ?? []), ...(it.tags ?? []).map((t) => t.text)] }, q) })).filter((x) => x.n > 0).sort((x, y) => y.n - x.n).map((x) => x.it),
-  })).filter((s) => s.items.length);
+  const found = findIn(l.sections.map((s) => s.items), q, (it) => ({ id: it.id, title: it.title, sub: it.subtitle, keywords: [...(it.keywords ?? []), ...(it.tags ?? []).map((t) => t.text)] }));
+  return l.sections.map((s, i) => ({ ...s, items: found[i] ?? [] })).filter((s) => s.items.length);
 }
 
 export function Row({ id, it, grid, selected, onHover, onPress, onMenu }: { id: string; it: LauncherItem; grid: boolean; selected: boolean; onHover: () => void; onPress: () => void; onMenu: () => void }) {
@@ -408,7 +406,7 @@ export function Row({ id, it, grid, selected, onHover, onPress, onMenu }: { id: 
       onMouseMove={onHover} onClick={onPress} onContextMenu={(e) => { e.preventDefault(); onMenu(); }}>
       <Mark it={it} grid={grid} />
       <span class="tl"><span class="a">{it.title}</span>{it.subtitle && !grid && <span class="b">{it.subtitle}</span>}</span>
-      {!grid && it.tags?.map((t, i) => <span key={i} class="lp-row-tag"><Pill kind={TONE[t.tone ?? "neutral"]}>{t.icon && <Icon name={t.icon} size={11} />}{t.text}</Pill></span>)}
+      {!grid && it.tags?.map((t, i) => <span key={i} class="lp-row-tag"><Pill kind={TONE[t.tone ?? "neutral"]}>{t.icon && <Icon name={t.icon} size={12} />}{t.text}</Pill></span>)}
     </button>
   );
 }
@@ -418,7 +416,7 @@ export function Foot({ name, main, actions }: { name?: string; main?: { label: s
   return (
     <div class="pal-foot">
       <span class="lp-foot-name">{name}</span>
-      {main && <button type="button" class="pal-foot-main" tabIndex={-1} disabled={main.busy} onMouseDown={(e) => e.preventDefault()} onClick={main.run}><span class="pal-foot-word">{main.label}</span> <Kbd>{main.key === "Enter" ? "↵" : formatShortcut(main.key)}</Kbd></button>}
+      {main && <button type="button" class="pal-foot-main" tabIndex={-1} disabled={main.busy} onMouseDown={(e) => e.preventDefault()} onClick={main.run}><span class="pal-foot-word">{main.label}</span> <Kbd>{formatShortcut(main.key)}</Kbd></button>}
       {actions && <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={actions}>Actions <Kbd>{formatShortcut("Mod+K")}</Kbd></button>}
     </div>
   );

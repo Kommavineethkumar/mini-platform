@@ -95,7 +95,7 @@ export interface TabsState {
  * One visit. `run` / `runName` say which agent run opened it (agent visits only; `runName` is the task's name when the
  * Agent sent one). `id` is the host history entry's id, set on entries that came from the host's history API (data-protection.md DP12).
  */
-export interface HistoryEntry { url: string; title: string; visitedAt: number; by: "you" | "agent"; run?: string; runName?: string; id?: string; /** `project-<key>` (core/identity.ts); absent = personal. */ profile?: string }
+export interface HistoryEntry { url: string; title: string; visitedAt: number; by: "you" | "agent"; run?: string; runName?: string; id?: string; /** `project-<key>` (core/identity.ts); absent = personal. */ profile?: string; /** The workspace of a visit from the host, when it says one (Labs: History by workspace). Never in the Browser's own list, which is one workspace's. */ workspace?: string }
 
 export interface BookmarkFolder { id: string; name: string }
 export interface Bookmark {
@@ -172,6 +172,8 @@ export interface Settings {
   labsFrameRefused: boolean;
   /** Labs, Page checks (pagecheck/): record what you do on a page and run it again later as a check that passes or fails. Off by default. */
   labsPageChecks: boolean;
+  /** Labs, Calls this page makes (pagecalls/): what a page asks its server for, which failed or were slow, and what one press caused. Off by default. */
+  labsPageCalls: boolean;
   /** Labs, Controls for what's playing (player.ts, core/player.ts): the shell's top bar shows what plays in a tab that is not in front, with its controls. Off by default. */
   labsPlayer: boolean;
   /** Labs, Translate a page (translateLab.ts, pageTranslate.ts): the page's own words change into another language in place, through the person's model, when they press Translate. Off by default. */
@@ -186,6 +188,12 @@ export interface Settings {
   labsDarkPages: boolean;
   /** Labs, Fill in your details (detailsGate.ts, details.ts): a form's name, address, phone and email fields filled in one press. Off by default. */
   labsDetails: boolean;
+  /** Labs, What links to this page (pageLinks.ts, core/pageLinks.ts): the bar counts the person's own things in other apps that link to the page in front. Off by default; off = no app is asked. */
+  labsPageLinks: boolean;
+  /** Labs, A link goes to the page you already have open (sameTab.ts, core/sameTab.ts): a link from another app shows the tab already on that page. Off by default. */
+  labsSameTab: boolean;
+  /** Labs, History by workspace (historyWhere.ts): History opens on the pages of this workspace, with every workspace one choice away. Off by default. */
+  labsWorkspaceHistory: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -222,6 +230,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsCollect: false,
   labsFrameRefused: false,
   labsPageChecks: false,
+  labsPageCalls: false,
   labsPlayer: false,
   labsTranslate: false,
   translateTo: "",
@@ -229,6 +238,9 @@ export const DEFAULT_SETTINGS: Settings = {
   labsNotices: false,
   labsDarkPages: false,
   labsDetails: false,
+  labsPageLinks: false,
+  labsSameTab: false,
+  labsWorkspaceHistory: false,
 };
 
 export const KV = {
@@ -243,6 +255,10 @@ export const KV = {
   readLater: "browser.readLater",
   /** Read later: whether saving a page closes its tab, and the order of the page. */
   readLaterPrefs: "browser.readLaterPrefs",
+  /** Collections (core/collections.ts): one row for each collection, one for each card's small picture, and the one used last. Never from private or agents' tabs, and no agent action reads them. */
+  collection: "browser.collections/c/",
+  collectionPicture: "browser.collections/p/",
+  collectionPrefs: "browser.collectionsPrefs",
   /** Site searches (core/siteSearch.ts): the sites the address field can search, and the hosts taken off the list. Never from private tabs. */
   siteSearches: "browser.siteSearches",
   settings: "browser.settings",
@@ -309,8 +325,12 @@ export const KV = {
   plainSites: "browser.plainSites",
   /** Labs, Live cards for websites (siteCards.ts): the person's cards (sites, names and places on a page, never what was read) and the ready-made ones turned off. */
   siteCards: "browser.siteCards",
+  /** Labs, Live pieces (pieces/pieces.ts): the parts of pages in the sidebar or on a site's page (addresses and places, never what a page says). */
+  pieces: "browser.pieces",
   /** Labs, Live cards for websites (cardOffer.ts): when Mini last suggested a card, how that went, and marks of the pages it was turned down for. No address. */
   cardOffers: "browser.cardOffers",
+  /** Offers to watch a page (core/watchOffer.ts): when Mini last asked, how many in a row nobody took, whether it is off, and marks of pages not to ask about. No address. */
+  watchOffers: "browser.watchOffers",
   /** Labs, Compare pages (comparePages.ts): the comparisons the person made, with the pages' addresses and the values read last. Never from private or agent tabs. */
   comparePages: "browser.comparePages",
   /** Labs, Fill in your details (details.ts): the person's own name, address, phone and email, by set. Read only while they look at them; no agent action, widget or message reads it. */
@@ -326,6 +346,8 @@ export const KV = {
   projectTrailPrefix: "browser.projectTrail.",
   /** Labs, Projects: whether the person's lists last showed only the project they were in. */
   projectOnly: "browser.projectOnly",
+  /** Labs, History by workspace: whether History last showed every workspace, for this one. */
+  historyEverywhere: "browser.historyEverywhere",
 } as const;
 
 export const HISTORY_CAP = 5000;

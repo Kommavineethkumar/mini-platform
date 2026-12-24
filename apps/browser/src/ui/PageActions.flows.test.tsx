@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
+import { makeAppSwitch } from "@mini/kit";
 
 const pages = signal<Record<string, unknown>>({ a: { adapter: "system", wvId: "wv1", loadCompletion: 1 } });
 const tabs = signal<{ activeId: string; tabs: Record<string, unknown>[] }>({ activeId: "a", tabs: [] });
@@ -20,6 +21,7 @@ vi.mock("./common", () => ({ Popup: ({ children }: { children: preact.ComponentC
 const { PageActions } = await import("./PageActions");
 const { PageContextMenu } = await import("./PageContextMenu");
 const { capturePageActionSource } = await import("../integrations");
+await import("../makeAppThis"); // loaded on the press, which a test does not wait for
 
 const tab = (over: Record<string, unknown> = {}) => ({ id: "a", url: "https://harbourline.example/news", title: "Harbour", private: false, agent: false, ...over });
 let root: HTMLDivElement;
@@ -163,8 +165,23 @@ it("offers the two copies that keep the source with a selection only, and with R
     act(() => { render(null, root); render(h(PageActions, { tabId: "a", onDone: vi.fn() }), root); });
     expect(labels()).toContain("Save page to Notes");
     expect(labels()).not.toContain("Copy with source");
+    expect(root.querySelector(".sec-title")).toBeNull();
     document.getSelection()?.selectAllChildren(reader.querySelector("p") as Element);
     act(() => { render(null, root); render(h(PageActions, { tabId: "a", onDone: vi.fn() }), root); });
     expect(labels()).toContain("Copy with source");
+    expect(root.querySelector(".sec-title")?.textContent).toBe("Text you selected");
   } finally { reader.remove(); document.getSelection()?.removeAllRanges(); }
+});
+
+it("offers Make an app from this after the recipe row while the lab is on, and hands over the selection", async () => {
+  contextMenu("The ferry taught the town to wait.");
+  expect(labels()).not.toContain("Make an app from this…");
+  act(() => { makeAppSwitch.set(true); });
+  try {
+    const all = labels();
+    expect(all[all.indexOf("Run a recipe on this page…") + 1]).toBe("Make an app from this…");
+    await act(async () => { item("Make an app from this…").click(); });
+    await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+    expect(send.mock.calls[0]?.[0]).toMatchObject({ intent: "make.app", data: { kind: "page", title: "Harbour", text: "The ferry taught the town to wait." } });
+  } finally { act(() => { makeAppSwitch.set(false); }); }
 });

@@ -6,15 +6,18 @@ import type { Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { formatShortcut } from "@mini/kit";
 import { type CollabRoom, type CollabScope, type CollabUnsentWrite, type MiniCollab, mini } from "@mini/sdk";
+import { copyText } from "../clipboard";
 import { basename } from "../paths";
-import { nameShared } from "../sharedItem";
+import { didShared, nameShared } from "../sharedItem";
 import { textHash } from "../undo";
 import { type Anchor, capture, locateAll, type Place, stillSays } from "./anchor";
 import { type Placed, placedNow, showComments, showLines } from "./commentsField";
+import { type Named, mentionsIn } from "./mentions";
 import * as m from "./model";
 import { mayHaveComments, mayHoldSecret, pathKey } from "./policy";
 import { fileHere, NO_FILE, notHere, openPlainly, sharedFileOf } from "./sharedFile";
 import * as sg from "./suggest";
+import * as task from "./task";
 import { NEXT_NEW_KEY } from "./useComments";
 import "./comments.css";
 
@@ -31,7 +34,7 @@ export interface EditorHost {
 }
 
 export interface Here { thread: m.Thread; /** Its lines in this copy now; null when they are not here. */ line: number | null; to: number; /** Its lines say something else than they did. */ changed: boolean; fresh: number; /** Words after this were new when the thread was opened. */ upTo: number; /** For the open thread: whether its suggestion can go into this copy. */ fit: sg.Fit | null }
-export interface Elsewhere { path: string; open: number; fresh: number; threads: m.Thread[] }
+export interface Elsewhere { path: string; open: number; fresh: number; /** How many of them are for this person. */ mine: number; threads: m.Thread[] }
 export interface Compose { path: string; anchor: Anchor; text: string; /** The lines suggested in place of the quoted ones; null when none are. */ suggest: string | null; /** A quoted line looks like a password or a key. */ secret: boolean }
 export interface Unsent { key: string; words: string; what: string }
 /** Everything the panel draws, made again on each change. */
@@ -46,8 +49,10 @@ export interface Snap {
   canWrite: boolean;
   front: string | null;
   here: Here[];
-  /** Those with something new first. */
+  /** Those with something for this person first, then those with something new. */
   others: Elsewhere[];
+  /** How many comments, here and in other files, name this person and wait for them. */
+  forMe: number;
   /** How many new words are in them. */
   elsewhere: number;
   /** A file with comments that is not in this copy of the project, being read. */
@@ -58,6 +63,10 @@ export interface Snap {
   compose: Compose | null;
   busy: boolean;
   readers: m.Reader[];
+  /** Whom a comment can name: the people of the workspace or project, and those in the comments. */
+  people: Named[];
+  /** The Board app is here, so a comment can become a task. */
+  board: boolean;
   near: boolean;
   full: boolean;
   clearable: number;
@@ -71,6 +80,8 @@ export interface Snap {
 type Room = CollabRoom<m.Value, unknown>;
 const EDIT_MS = 250, PRESENCE_MS = 450, NEWS_MS = 1_500, SEEN_MS = 400, ROOM_LIMITS = { entries: 2_000, bytes: 4 * 1024 * 1024 };
 const SEEN_KEY = "mini.editor.comments.seen.v1:";
+/** The list of people is asked for again after this long. */
+const PEOPLE_MS = 5 * 60_000;
 const api = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
 /** What was typed and not posted, for this session: by workspace or project, then by what it answers. */
 const drafts = new Map<string, string>();
@@ -104,6 +115,10 @@ export class Desk {
   private heard: Set<string> | null = null;
   private news: string[] = [];
   private awayPath: string | null = null;
+  /** A link to a comment, until the comments are here. */
+  private linked: string | null = null;
+  private members: { list: task.Member[]; at: number; asking: Promise<task.Member[]> | null } = { list: [], at: 0, asking: null };
+  private board = false;
   private wanted: { path: string; id: string | null } | null = null;
   private timers: Record<string, ReturnType<typeof setTimeout> | undefined> = {};
   private told = "null";
@@ -147,7 +162,7 @@ export class Desk {
     if (room && room.status !== "closed") { try { if (this.told !== "null") room.setPresence({ live: null }); } catch { /* it is closing */ } room.close(); }
     this.told = "null";
     this.threads = []; this.files = new Map(); this.space = { near: false, full: false, clearable: 0 }; this.seen = null; this.heard = null; this.news = []; this.opened.clear();
-    this.awayPath = null; this.wanted = null; this.last = null;
+    this.awayPath = null; this.wanted = null; this.last = null; this.linked = null; this.board = false; this.members = { list: [], at: 0, asking: null };
     this.ui = { ...this.ui, open: false, active: null, compose: null, busy: false, said: "", tab: "open" };
   }
 
@@ -170,12 +185,15 @@ export class Desk {
       this.seen = m.readSeen(raw, Date.now());
       if (!raw) this.keepSeen(); // from now on, what arrives is new
       this.room = room;
+      this.keepMe();
+      this.lookForBoard();
       const again = () => { if (this.room === room) this.arrived(); };
       this.offs = [room.subscribe("change", again), room.subscribe("access", again), room.subscribe("status", again), room.subscribe("unsent", again), room.subscribe("presence", () => { if (this.room === room) this.changed(); })];
       this.arrived();
     } catch {
       if (gen !== this.gen) return;
       this.error = "Comments could not be opened. Check your connection, then try again.";
+      if (this.linked) { this.linked = null; this.ui.open = true; }
       this.changed();
     }
   }
@@ -196,7 +214,11 @@ export class Desk {
     if (this.heard) for (const [key, { n }] of words) if (!this.heard.has(key) && !n.mine) this.news.push(key);
     if (this.heard || room.status !== "loading") this.heard = new Set(words.keys());
     if (this.news.length) this.later("news", NEWS_MS, () => this.tellNews());
+    // A task somebody began and never finished: its place is free again then.
+    const making = this.threads.flatMap((t) => (t.task?.state === "making" && !task.abandoned(t.task, Date.now()) ? [t.task.at] : []));
+    if (making.length) this.later("making", Math.max(1_000, Math.min(...making) + task.MAKING_MS - Date.now() + 500), () => this.arrived());
     this.place();
+    if (this.linked && room.status !== "loading") this.openLinked();
   }
 
   private tellNews(): void {
@@ -205,7 +227,7 @@ export class Desk {
       const x = all.get(key);
       if (!x) return [];
       const at = this.placeOf(x.t.id);
-      return [{ name: m.nameOf(x.n.by), file: m.drawn(basename(x.t.path)), line: at?.line ?? null, reply: x.n !== x.t.first }];
+      return [{ name: m.nameOf(x.n.by), toMe: x.n.toMe, file: m.drawn(basename(x.t.path)), line: at?.line ?? null, reply: x.n !== x.t.first }];
     });
     if (news.length) { this.ui.said = m.newsWords(news); this.changed(); }
   }
@@ -300,6 +322,12 @@ export class Desk {
     // Best effort: without it, what is new is only remembered until Mini closes.
     try { void Promise.resolve(mini.kv?.set(SEEN_KEY + encodeURIComponent(s.key), seen, s.workspaceId)).catch(() => {}); } catch { /* no storage */ }
   }
+  /** Who the person is here, for the agent action: a worker reads the kept comments, which do not say it (agentRead.ts). */
+  private keepMe(): void {
+    const s = this.scope;
+    if (!s) return;
+    try { void Promise.resolve(mini.kv?.set(m.ME_KEY + encodeURIComponent(s.key), { v: 1, id: s.self?.id ?? "", in: this.snap.team ?? "", at: Date.now() }, s.workspaceId)).catch(() => {}); } catch { /* no storage */ }
+  }
 
   // ---------------------------------------------------------------- who else has this file open
 
@@ -327,6 +355,12 @@ export class Desk {
 
   // ---------------------------------------------------------------- the panel
 
+  /** Asked again as a comment's menu opens: the Board app may have been added or taken away since. */
+  lookForBoard(): void {
+    const room = this.room;
+    if (room) void task.boardHere().then((here) => { if (this.room === room && here !== null && here !== this.board) { this.board = here; this.changed(); } });
+  }
+
   private later(name: string, ms: number, fn: () => void): void {
     clearTimeout(this.timers[name]);
     this.timers[name] = setTimeout(() => { if (!this.stopped) fn(); }, ms);
@@ -353,17 +387,17 @@ export class Desk {
   private make(): Snap {
     const room = this.room, s = this.scope, front = this.front(), team = s && s.kind !== "personal" ? s.label.project || s.label.workspace || "this workspace" : null;
     const others = [...this.files].filter(([key]) => !front || key !== pathKey(front)).map(([, threads]): Elsewhere => ({
-      path: threads[0]?.path ?? "", threads, open: threads.filter((t) => !t.resolved).length, fresh: threads.reduce((n, t) => n + this.freshIn(t), 0),
-    })).filter((o) => o.open || o.fresh).sort((a, b) => Number(b.fresh > 0) - Number(a.fresh > 0) || a.path.localeCompare(b.path));
+      path: threads[0]?.path ?? "", threads, open: threads.filter((t) => !t.resolved).length, fresh: threads.reduce((n, t) => n + this.freshIn(t), 0), mine: threads.filter((t) => t.forMe).length,
+    })).filter((o) => o.open || o.fresh).sort((a, b) => Number(b.mine > 0) - Number(a.mine > 0) || Number(b.fresh > 0) - Number(a.fresh > 0) || a.path.localeCompare(b.path));
     const { open, tab, active, compose, busy, said, asked, focus } = this.ui;
     return {
       team: team && m.drawn(team), loading: !!team && !room && !this.error, error: this.error, offline: room?.status === "offline", shut: room?.status === "access-removed",
       canWrite: room ? !room.readOnly && this.readable() : false,
-      front, here: this.ordered(), others, elsewhere: others.reduce((n, o) => n + o.fresh, 0), away: this.awayPath ? { path: this.awayPath, list: (this.files.get(pathKey(this.awayPath)) ?? []).map((t) => ({ ...this.hereOf(t), line: null, changed: false })) } : null,
+      front, here: this.ordered(), others, forMe: this.threads.filter((t) => t.forMe).length, people: this.people(), board: this.board, elsewhere: others.reduce((n, o) => n + o.fresh, 0), away: this.awayPath ? { path: this.awayPath, list: (this.files.get(pathKey(this.awayPath)) ?? []).map((t) => ({ ...this.hereOf(t), line: null, changed: false })) } : null,
       open, tab, active, compose, busy, said, asked, focus,
       readers: room && this.readable() ? m.readersOf(room.freshPresence?.() ?? room.presence(), this.threadsIn(front), room.scope.self?.id ?? "") : [],
       ...this.space,
-      unsent: room ? room.unsent().map(unsentOf) : [],
+      unsent: room ? room.unsent().filter((w) => !w.id.startsWith("k.")).map(unsentOf) : [],
     };
   }
   /** The window is in sight again: what it shows counts as read now. */
@@ -433,15 +467,16 @@ export class Desk {
   }
 
   /** Open another file that has comments, at the first new one or else the first; one that is not in this copy is read here instead. */
-  async goOther(of: string, toNew = false): Promise<void> {
+  async goOther(of: string, toNew = false, id: string | null = null): Promise<void> {
     const gen = this.gen, path = await fileHere(of);
     if (gen !== this.gen || this.stopped) return;
-    if (path === null) { this.readAway(of, toNew); return; }
+    if (path === null) { this.readAway(of, toNew, id); return; }
     this.awayPath = null;
-    this.wanted = { path, id: null };
+    // One that is for this person comes before one that is only new.
+    const all = this.threadsIn(path), to = (id ? all.find((t) => t.id === id) : toNew ? undefined : all.find((t) => t.forMe)) ?? null;
+    this.wanted = { path, id: to?.id ?? null };
     try {
-      const all = this.threadsIn(path);
-      await this.host.open(path, (all.find((t) => this.freshIn(t) > 0) ?? all.find((t) => !t.resolved))?.anchor.line ?? 1);
+      await this.host.open(path, (to ?? all.find((t) => this.freshIn(t) > 0) ?? all.find((t) => !t.resolved))?.anchor.line ?? 1);
       this.frontChanged();
       // The focus is in another file now, which nothing else says.
       if (toNew && gen === this.gen) { this.ui.said = `New comment in ${m.drawn(basename(path))}`; this.changed(); }
@@ -450,10 +485,10 @@ export class Desk {
     } catch { if (gen === this.gen) this.wanted = null; }
   }
   /** The comments of a file that is not in this copy, in the panel. */
-  private readAway(path: string, toNew = false): void {
+  private readAway(path: string, toNew = false, one: string | null = null): void {
     this.cancelCompose();
     this.awayPath = path;
-    const id = toNew ? this.threadsIn(path).find((t) => this.freshIn(t) > 0)?.id ?? null : null;
+    const id = one ?? (toNew ? this.threadsIn(path).find((t) => this.freshIn(t) > 0)?.id ?? null : null);
     this.ui = { ...this.ui, open: true, active: id, focus: id ? "thread" : "panel", asked: this.ui.asked + 1 };
     this.changed();
   }
@@ -461,7 +496,15 @@ export class Desk {
   private asked: string | null = null;
   /** A teammate's link to a file, through Mini: open it here with its comments beside it. It waits until the workspace is known. */
   async openShared(key: string): Promise<void> {
-    if (!mayHaveComments(key)) { mini.ui.toast(NO_FILE); return; }
+    const one = m.linkedComment(key);
+    if (one && this.scope) {
+      if (this.scope.kind === "personal") { mini.ui.toast("That comment is in a team workspace. Go there, then open the link again."); return; }
+      this.linked = one;
+      if (this.error) { this.linked = null; this.openPanel(); }
+      else if (this.room && this.room.status !== "loading") this.openLinked();
+      return;
+    }
+    if (!one && !mayHaveComments(key)) { mini.ui.toast(NO_FILE); return; }
     if (!this.scope && api()) { this.asked = key; return; }
     const gen = this.gen, current = () => gen === this.gen && !this.stopped;
     if (!this.scope || this.scope.kind === "personal") { await openPlainly(key, (p) => this.host.open(p), current); return; }
@@ -478,6 +521,14 @@ export class Desk {
     this.changed();
     // At the line they were on: nothing is counted as read that they have not chosen to read.
     await this.host.open(path).then(() => this.frontChanged(), () => { /* the Editor has said why */ });
+  }
+  /** The comment a link leads to, now that the comments are here. */
+  private openLinked(): void {
+    const id = this.linked, t = this.threads.find((x) => x.id === id);
+    this.linked = null;
+    if (t) void this.goOther(t.path, false, t.id);
+    else if (!this.readable()) this.openPanel(); // it says why
+    else mini.ui.toast("That comment is not here any more");
   }
   back(): void { this.awayPath = null; this.ui = { ...this.ui, active: null, focus: "panel", asked: this.ui.asked + 1 }; this.changed(); }
 
@@ -497,6 +548,12 @@ export class Desk {
     const key = this.draftKey(kind, of), text = raw === null ? null : sg.cleaned(raw, quote);
     if (text === null || text === quote) suggested.delete(key); else suggested.set(key, { quote, text });
     return text;
+  }
+  /** Some words have arrived. Those typed after them while they were on their way were not sent: they stay as the draft, and come back. */
+  private sent(kind: "new" | "reply", of: string, words: string): string {
+    const now = this.draft(kind, of), more = now.startsWith(words) ? now.slice(words.length).trimStart() : now;
+    this.keepDraft(kind, of, more);
+    return more;
   }
   private draftKey(kind: string, of: string): string { return `${this.scope?.key ?? ""}\n${kind}\n${of}`; }
 
@@ -544,11 +601,11 @@ export class Desk {
     return same;
   }
 
-  private me(): m.Author | null { const s = this.room?.scope.self; return s ? { id: s.id, name: s.name.slice(0, 200) } : null; }
+  get me(): m.Author | null { const s = this.room?.scope.self; return s ? { id: s.id, name: s.name.slice(0, 200) } : null; }
 
   /** Every change to the shared comments goes through here: one at a time, only where the person still is, and a failure is said. */
   private async write(what: (room: Room, me: m.Author) => Promise<unknown>): Promise<boolean> {
-    const room = this.room, me = this.me(), gen = this.gen;
+    const room = this.room, me = this.me, gen = this.gen;
     if (!room || !me || room.readOnly || !this.readable() || this.ui.busy) return false;
     this.ui.busy = true; this.changed();
     try { await what(room, me); return gen === this.gen; }
@@ -567,17 +624,25 @@ export class Desk {
     if (!text || text.length > m.MAX_TEXT || (c.suggest !== null && sg.noteOn(c.suggest, c.anchor)?.stops)) return;
     if (this.snap.full) { mini.ui.toastError("There is no room for more comments here. Clear old resolved ones, then try again."); return; }
     const id = m.newId();
-    const value = { t: "thread" as const, v: 1 as const, path: c.path, ...c.anchor, text, ...(suggest === undefined ? {} : { suggest }), at: Date.now() };
+    const to = this.named("new", c.path, text), value = { t: "thread" as const, v: 1 as const, path: c.path, ...c.anchor, text, ...(suggest === undefined ? {} : { suggest }), ...(to.length ? { people: to } : {}), at: Date.now() };
     if (!this.fits(value)) return;
     const ok = await this.write((room, by) => room.update(m.threadKey(id), { ...value, by }));
     if (!ok) return;
-    this.keepDraft("new", c.path, "");
+    const more = this.sent("new", c.path, c.text);
     this.keepSuggest("new", c.path, "", null);
     this.ui.said = "Comment posted";
+    this.did(m.threadKey(id), c.path, suggest === undefined ? "added a comment" : "suggested a change");
     // Sending can take a while. Who has gone on to another file, perhaps to write there, is left alone.
     if (this.front() !== c.path) { this.changed(); return; }
+    // Still writing: the next comment on the same lines is under way.
+    if (more && this.ui.compose) { this.ui.compose = { ...this.ui.compose, text: more, suggest: null }; this.changed(); return; }
     this.ui.compose = null;
     this.show(id, "thread");
+  }
+  /** For "What changed": only a change that is saved, to the file that is in front. */
+  private did(key: string, path: string, words: string): void {
+    const e = this.room?.get(key), front = this.front();
+    if (e && !e.pending && front && pathKey(front) === pathKey(path)) didShared("comments", words);
   }
   private fits(value: unknown): boolean {
     if (sg.fitsEntry(value)) return true;
@@ -588,23 +653,26 @@ export class Desk {
     const text = words.trim();
     if (!text || text.length > m.MAX_TEXT || !this.threads.some((t) => t.id === id)) return false;
     if (this.snap.full) { mini.ui.toastError("There is no room for more comments here. Clear old resolved ones, then try again."); return false; }
-    const ok = await this.write((room, by) => room.update(m.replyKey(id, m.newId()), { t: "reply", on: id, text, by, at: Date.now() }));
-    if (ok) { this.keepDraft("reply", id, ""); this.ui.said = "Reply posted"; this.changed(); }
+    const to = this.named("reply", id, text);
+    const ok = await this.write((room, by) => room.update(m.replyKey(id, m.newId()), { t: "reply", on: id, text, ...(to.length ? { people: to } : {}), by, at: Date.now() }));
+    if (ok) { this.sent("reply", id, words); this.ui.said = "Reply posted"; this.changed(); }
     return ok;
   }
   /** Change one's own words, and for a first comment what it suggests: null takes that back, and leaving it out leaves it. */
   async edit(note: m.Note, words: string, suggest?: string | null): Promise<boolean> {
     const v = this.room?.get(note.key)?.value;
     if (!v || (v.t !== "thread" && v.t !== "reply") || !note.mine) return false;
-    let next: m.ThreadValue | m.ReplyValue = { ...v, text: words.trim(), edited: Date.now() };
+    const { people: _, ...kept } = v, to = this.named("edit", note.key, words, note.to);
+    let next: m.ThreadValue | m.ReplyValue = { ...kept, text: words.trim(), ...(to.length ? { people: to } : {}), edited: Date.now() };
     if (next.t === "thread" && suggest !== undefined) {
-      const { suggest: _, ...rest } = next, to = sg.toSend(suggest, next.quote);
-      next = to === undefined ? rest : { ...rest, suggest: to };
+      const { suggest: _, ...rest } = next, lines = sg.toSend(suggest, next.quote);
+      next = lines === undefined ? rest : { ...rest, suggest: lines };
     }
     if (!next.text && next.t === "thread" && next.suggest !== undefined) next.text = sg.ONLY_SUGGESTED;
     if (!next.text || next.text.length > m.MAX_TEXT || !this.fits(next)) return false;
     const ok = await this.write((room) => room.update(note.key, next));
-    if (ok) { this.keepDraft("edit", note.key, ""); this.keepSuggest("edit", note.key, "", null); this.ui.said = "Changes saved"; this.changed(); }
+    // Changed again while it was on its way: that stays, still to be saved.
+    if (ok) { if (this.draft("edit", note.key) === words) this.keepDraft("edit", note.key, ""); this.keepSuggest("edit", note.key, "", null); this.ui.said = "Changes saved"; this.changed(); }
     return ok;
   }
   /** Delete one's own words. A first comment with replies leaves its place, so the replies still say what they are about. */
@@ -613,8 +681,8 @@ export class Desk {
     const first = note === t.first || note.key === m.threadKey(t.id), left = t.replies.filter((r) => r.key !== note.key).length;
     const ok = await this.write(async (room, by) => {
       const head = room.get(m.threadKey(t.id));
-      if (first && t.replies.length && head?.value.t === "thread") { const { suggest: _, ...rest } = head.value; await room.update(head.id, { ...rest, text: "", gone: true, by, edited: Date.now() }); return; }
-      const keys = [note.key, ...(first || (!t.first && !left) ? [m.threadKey(t.id), m.stateKey(t.id), ...room.entries().map((e) => e.id).filter((k) => k.startsWith(m.appliedKey(t.id, "")))] : [])];
+      if (first && t.replies.length && head?.value.t === "thread") { const { suggest: _, people: __, ...rest } = head.value; await room.update(head.id, { ...rest, text: "", gone: true, by, edited: Date.now() }); return; }
+      const keys = [note.key, ...(first || (!t.first && !left) ? [m.threadKey(t.id), m.stateKey(t.id), m.taskKey(t.id), ...room.entries().map((e) => e.id).filter((k) => k.startsWith(m.appliedKey(t.id, "")))] : [])];
       await room.batch([...new Set(keys)].filter((k) => room.get(k)).map((id) => ({ op: "del" as const, id })));
     });
     if (ok) { this.ui.said = "Deleted"; this.ui.focus = "panel"; this.ui.asked++; this.changed(); }
@@ -623,8 +691,65 @@ export class Desk {
     const ok = await this.write((room, by) => room.update(m.stateKey(t.id), { t: "state", on: t.id, resolved, by, at: Date.now() }));
     if (!ok) return;
     this.ui.said = resolved ? "Resolved" : "Reopened";
+    if (resolved) this.did(m.stateKey(t.id), t.path, "resolved a comment");
     if (resolved) { this.ui = { ...this.ui, active: null, focus: "panel", asked: this.ui.asked + 1 }; this.place(); }
     else this.show(t.id, "thread");
+  }
+
+  // ---------------------------------------------------------------- people, and tasks
+
+  /** Whom the words can name, once each: those in the comments are there before the list is, and without it. */
+  private people(): Named[] {
+    const out = new Map<string, Named>(this.members.list.map((p) => [p.id, { id: p.id, name: p.name }]));
+    const add = (p: m.Author) => { const name = m.nameOf(p); if (!out.has(p.id) && p.name.trim()) out.set(p.id, { id: p.id, name }); };
+    for (const t of this.threads) for (const n of m.notesOf(t)) add(n.by);
+    if (this.room && this.readable()) for (const p of this.room.presence()) add(p);
+    out.delete(this.room?.scope.self?.id ?? "");
+    return [...out.values()];
+  }
+  /** The people of this workspace or project, asked for when they are first needed and then kept for a while. */
+  async loadPeople(): Promise<task.Member[]> {
+    const scope = this.scope, gen = this.gen, had = this.members;
+    if (!scope || (had.at && Date.now() - had.at < PEOPLE_MS)) return had.list;
+    had.asking ??= task.membersOf(scope);
+    try {
+      const list = await had.asking;
+      if (gen === this.gen) { this.members = { list, at: Date.now(), asking: null }; this.changed(); }
+      return list;
+    } catch (e) { had.asking = null; throw e; }
+  }
+  /** The people chosen from the list while writing, by what is written: two may have one name. */
+  private picked = new Map<string, Named[]>();
+  pick(kind: "new" | "reply" | "edit", of: string, p: Named): void { const key = this.draftKey(kind, of); this.picked.set(key, [p, ...(this.picked.get(key) ?? []).filter((x) => x.name !== p.name)]); }
+  /** Who the words name. `had`: those they named before. */
+  named(kind: "new" | "reply" | "edit", of: string, text: string, had: readonly Named[] = []): Named[] {
+    const me = this.room?.scope.self?.id;
+    return mentionsIn(text, [...(this.picked.get(this.draftKey(kind, of)) ?? []), ...had], this.people()).filter((p) => p.id !== me);
+  }
+
+  /** The task of a thread; one that somebody began and never finished is none. */
+  taskOf(t: m.Thread): m.TaskOf | null { return t.task && !task.abandoned(t.task, Date.now()) ? t.task : null; }
+  /** Make the task the form describes. */
+  async makeTask(id: string, title: string, who: string, withLines: boolean): Promise<task.Outcome> {
+    const room = this.room, by = this.me, scope = this.scope, t = this.threads.find((x) => x.id === id);
+    const current = () => this.room === room && this.readable() && this.threads.some((x) => x.id === id);
+    if (!room || !by || !scope || !t || room.readOnly || !this.readable()) return { is: "gone" };
+    const notes = task.notesFor(t, this.placeOf(id)?.line ?? null, withLines, task.commentLink(scope, id));
+    const out = await task.makeTask({ room: room as unknown as task.TaskRoom, thread: id, by, input: { title, notes, ...(who ? { assignee: `user:${who}` } : {}) }, read: () => task.boardNow(scope), create: task.createOn(scope), current });
+    if (this.room !== room) return { is: "gone" };
+    if (out.is === "made") this.ui.said = "Task made";
+    this.arrived();
+    return out;
+  }
+  openTask(id: string): void {
+    const scope = this.scope;
+    if (task.MAY_OPEN) { if (!task.openTask(id)) mini.ui.toastError("The Board could not be opened"); return; }
+    this.copyLink(scope && task.taskLink(scope, id), "Link copied. Paste it in Mini's search to open the task.");
+  }
+  copyCommentLink(id: string): void { this.copyLink(this.scope && task.commentLink(this.scope, id)); }
+  private copyLink(link: string | null, said = "Link copied"): void {
+    if (!link) { mini.ui.toastError("Couldn't copy the link"); return; }
+    void copyText(link).then((ok) => { if (ok) mini.ui.toast(said); else mini.ui.toastError("Couldn't copy the link"); });
   }
 
   // ---------------------------------------------------------------- a suggestion, into this copy
@@ -643,7 +768,7 @@ export class Desk {
     this.ui = { ...this.ui, said: "Applied to your copy", focus: "resolve", asked: this.ui.asked + 1 };
     this.place();
     mini.ui.toast(fit.after.length ? `Applied to ${m.linesWords(at.line, at.line + fit.after.length - 1).toLowerCase()}` : `Deleted ${m.count(fit.before.length, "line")}`, UNDO_CHANGE);
-    const by = this.me();
+    const by = this.me;
     if (!by) return;
     try { await room.update(key, { t: "applied", on: t.id, of: textHash(t.suggest), by, at: Date.now() }); }
     catch { if (this.room === room) mini.ui.toastError("It is in your copy, but your teammates could not be told"); }

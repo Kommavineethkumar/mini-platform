@@ -2,7 +2,8 @@
 // the widget, the hourly check and the Browser's "Save to read later" all go through these actions; storage is `storage.kv` (core/store.ts).
 //
 // Who may call (`allowed`): the person, Articles' own code, and for finding, following and saving also the Browser, which offers them on
-// the page in front of you. Notes may read what they saved and highlighted (`allowedKept`, core/kept.ts). No agent, inside Mini or
+// the page in front of you. Notes may read what they saved and highlighted (`allowedKept`, core/kept.ts), and Recipes a little of it once
+// the person turned that on (`allowedRecipes`, core/recipes.ts). No agent, inside Mini or
 // outside it, may use or read any of this yet: what a person reads is theirs, and whether an agent may see it is a question for them.
 import { isNotesActor, keptLimit, parseKeptItemInput, parseKeptSubject, type KeptActions, type KeptItemActions } from "@mini/sdk/kept";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
@@ -14,6 +15,7 @@ import { findFeeds } from "./core/find";
 import { addHighlight, changeHighlight, markedArticles, removeHighlight, restoreHighlight, sweepHighlights } from "./core/keptHighlights";
 import { askedOf, keptAbout, keptItem, keptList } from "./core/kept";
 import { fail } from "./core/net";
+import { askerOf, markedLately, mayAsk, recipesReadSaved, unread, type MarkedList, type UnreadList } from "./core/recipes";
 import { refresh } from "./core/refresh";
 import { dropAuto, fetchMissing, waits, finishPage, getPage, putPage, putPicture, listPages, readTo, removePage, restorePage } from "./core/saved";
 import { catchUp, getReady, search } from "./core/search";
@@ -22,13 +24,17 @@ import { follow, restoreSite, syncSchedule, unfollow, updateSite } from "./core/
 import { change, chosenNow, eachPosts, followedBy, FRESH, get, postsOf, publicPage, publicSite, siteList, sweep, syncFresh, type FreshSite, type StoredPage, type StoredPost } from "./core/store";
 import { ARTICLES_APP, BROWSER_APP, KEYS, LIMITS, type Actions, type Post, type PostBody, type SavedPage } from "./core/types";
 import { newWidget } from "./core/widgets";
-import { foundPages, LAUNCHER_ROWS, newScreen, savedScreen } from "./launcherScreen";
+import { findScreen, foundPages, LAUNCHER_ROWS, newScreen, savedScreen } from "./launcherScreen";
 import { undoFollow, undoHighlight, undoRemove, undoUnfollow, undoWord, undoWordGone } from "./undo";
 
 type All = { [K in keyof Actions]: Actions[K] } & KeptActions<"articles"> & KeptItemActions<"articles"> & {
   "articles.widget.new.v1": { input: { limit?: number }; output: WidgetData };
   "articles.launcher.new.v1": { input: Record<string, never>; output: LauncherAnswer };
   "articles.launcher.saved.v1": { input: { query?: string }; output: LauncherAnswer };
+  "articles.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
+  "articles.recipes.allowed.v1": { input: Record<string, never>; output: { on: boolean } };
+  "articles.recipes.unread.v1": { input: { limit?: number; startedBy?: string }; output: UnreadList };
+  "articles.recipes.highlights.v1": { input: { days?: number; startedBy?: string }; output: MarkedList };
 };
 
 export const NO_AGENTS = "Only you can use Articles. Agents cannot read or change it yet.";
@@ -44,6 +50,12 @@ function allowed(ctx: WorkerCtx, browser = false): void {
 /** The same callers, and Notes acting for the person with no agent run behind it. */
 function allowedKept(ctx: WorkerCtx): void {
   if (!isNotesActor(ctx.actor as { kind?: string; appId?: string }, ctx.task)) allowed(ctx);
+}
+/** The person, and Recipes for a run the person started, once they turned that on (core/recipes.ts). Before anything is read. */
+function allowedRecipes(ctx: WorkerCtx, input: unknown): void {
+  const no = mayAsk(ctx, input);
+  if (no === "other") throw fail("forbidden", ctx.actor.kind === "app" && !ctx.task ? NOT_THIS_APP : NO_AGENTS);
+  if (no) throw Object.assign(fail(no.code, no.message), { detail: { reason: no.reason } });
 }
 const isBrowser = (ctx: WorkerCtx): boolean => ctx.actor.kind === "app" && ctx.actor.appId === BROWSER_APP;
 
@@ -97,8 +109,8 @@ async function newPosts(ctx: WorkerCtx, siteIds: string[], keep: ReadonlySet<str
 export default defineWorker<All>({
   async "articles.site.find.v1"(input, ctx) {
     allowed(ctx, true);
-    const { feeds, note } = await findFeeds(ctx, String(input?.url ?? ""), followedBy(await siteList(ctx)));
-    return { feeds, ...(note ? { note } : {}) };
+    const { feeds, note, closed } = await findFeeds(ctx, String(input?.url ?? ""), followedBy(await siteList(ctx)));
+    return { feeds, ...(note ? { note } : {}), ...(closed ? { closed } : {}) };
   },
 
   async "articles.site.follow.v1"(input, ctx) {
@@ -368,6 +380,21 @@ export default defineWorker<All>({
     return keptItem(asked, pages, marked);
   },
 
+  async "articles.recipes.allowed.v1"(_input, ctx) {
+    if (askerOf(ctx) !== "recipes") allowedRecipes(ctx, undefined);
+    return { on: recipesReadSaved(ctx.settings) };
+  },
+
+  async "articles.recipes.unread.v1"(input, ctx) {
+    allowedRecipes(ctx, input);
+    return unread((await listPages(ctx)).pages, input);
+  },
+
+  async "articles.recipes.highlights.v1"(input, ctx) {
+    allowedRecipes(ctx, input);
+    return markedLately(await markedArticles(ctx), input, Date.now());
+  },
+
   async "articles.widget.new.v1"(input, ctx) {
     allowed(ctx);
     const fresh = (await get<Record<string, FreshSite>>(ctx, FRESH)) ?? {};
@@ -385,5 +412,12 @@ export default defineWorker<All>({
     allowed(ctx);
     const query = typeof input?.query === "string" ? input.query : "";
     return query.trim() ? foundPages(await searchSaved(ctx, query), query) : savedScreen((await listPages(ctx)).pages.filter((p) => !p.auto));
+  },
+
+  // For the launcher's search, asked as the person types: by name alone. The words inside a page are for "Search saved pages".
+  async "articles.launcher.find.v1"(input, ctx) {
+    allowed(ctx);
+    const [sites, { pages }] = await Promise.all([siteList(ctx), listPages(ctx)]);
+    return findScreen(sites, pages.filter((p) => !p.auto), typeof input?.query === "string" ? input.query : "");
   },
 });

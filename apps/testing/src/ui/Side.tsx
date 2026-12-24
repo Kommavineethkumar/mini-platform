@@ -55,7 +55,7 @@ export function Side({ m, onOpen, dialogs }: { m: Tests; onOpen: () => void; dia
               <div class="ts-set-head">
                 {naming === c.id ? <NameBox value={c.name} label="Collection name" onDone={(name) => { setNaming(null); if (name) m.changeSet(c.id, (s) => ({ ...s, name })); }} /> : (
                   <button type="button" class="ts-set-name" aria-expanded={open} onClick={() => setShut((s) => { const x = new Set(s); if (!x.delete(c.id)) x.add(c.id); return x; })}>
-                    <Icon name={open ? "down" : "right"} size={12} /><span class="ell" title={c.name}>{c.name}</span>{m.state.labs.watch && watches[c.id] && !watches[c.id]?.stopped && <><Icon name="clock" size={12} /><span class="sr-only">, runs by itself</span></>}
+                    <Icon name={open ? "down" : "right"} size={12} /><span class="ell" title={c.name}>{c.name}</span>{m.state.labs.watch && watches[c.id] && !watches[c.id]?.stopped && <><Icon name="clock" size={12} /><span class="sr-only">, runs by itself</span></>}{m.pretend.at(c.id)?.state === "on" && <><Icon name="server" size={12} /><span class="sr-only">, pretends to be its server</span></>}
                   </button>
                 )}
                 {!draft && c.requests.length > 0 && <Button size="sm" kind="ghost" icon="play" label={`Run all in ${c.name}`} disabled={m.busy()} onClick={() => { void m.runAll(c.id); onOpen(); }}>Run all</Button>}
@@ -100,7 +100,7 @@ function Row({ m, c, r, i, book, busy, naming, setNaming, onOpen }: { m: Tests; 
       <button type="button" class="ts-req-open" aria-current={here ? "page" : undefined} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" onClick={() => { m.show(r.id); onOpen(); }}
         onKeyDown={(e) => { if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return; e.preventDefault(); const el = e.currentTarget; nudge(e.key === "ArrowUp" ? -1 : 1); requestAnimationFrame(() => el.focus()); }}>
         <Mark tone={tone} />
-        <span class="ts-req-words"><span class="ell" title={name}>{name}</span><span class="ts-req-sub">{r.page ? <Icon name="globe" size={11} /> : <span class="ts-verb">{r.method}</span>}<span data-tone={tone}>{text}</span>{r.page && <span class="ell" title={sayPage(r.page)}>{sayPage(r.page)}</span>}</span></span>
+        <span class="ts-req-words"><span class="ell" title={name}>{name}</span><span class="ts-req-sub">{r.page ? <Icon name="globe" size={12} /> : <span class="ts-verb">{r.method}</span>}<span data-tone={tone}>{text}</span>{r.page && <span class="ell" title={sayPage(r.page)}>{sayPage(r.page)}</span>}</span></span>
       </button>
       {!draft && <More label={`More for ${name}`}>{(close) => <>
         <MenuItem icon="edit" onClick={() => { close(); setNaming(r.id); }}>Rename</MenuItem>

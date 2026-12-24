@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.recipes",
   "name": "Recipes",
-  "version": "1.20.0",
+  "version": "1.27.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open. In a team workspace, share the ones that work well, add copies of your teammates’, suggest changes to theirs, share what a run made and say who runs what.",
+  "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open. In a team workspace, share the ones that work well, add copies of your teammates’, suggest changes to theirs, share what a run made, say who runs what and ask the team for their part before a run.",
   "icon": "icon.svg",
   "category": "agent",
   "entry": {
@@ -86,7 +86,7 @@
     {
       "id": "recipes.find.v1",
       "title": "Find a ready-made recipe",
-      "description": "The recipes that do what is asked for in plain words, best first, with what each needs filled in, a schedule that suits it and what it could start on. Say what should be done, not when: 'put my week in one note', 'tidy my downloads', 'add it to my log'. Look here before building something new or setting up a chore that repeats. match is all when the recipe holds every word that matters and some when only part fits: read its description before offering it. Reads and changes nothing.",
+      "description": "The recipes that do what is asked for in plain words, best first, with what each needs filled in, a schedule that suits it and what it could start on. Say what should be done, not when: 'put my week in one note', 'tidy my downloads', 'add it to my log'. Look here before building something new or setting up a chore that repeats. match is all when the recipe holds every word that matters and some when only part fits: read its description before offering it. Asked in general what Mini can do by itself ('what can you automate', 'set up my week'), it answers with setUp instead: one sheet that offers a few routines to choose from. Reads and changes nothing.",
       "input": {
         "type": "object",
         "properties": {
@@ -150,6 +150,24 @@
                 }
               }
             }
+          },
+          "setUp": {
+            "type": "object",
+            "description": "Only for a general question: Set up my week, with text to pass on, examples and open, the view that shows it",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "examples": {
+                "type": "array"
+              },
+              "open": {
+                "type": "object"
+              }
+            }
           }
         },
         "required": [
@@ -203,6 +221,28 @@
           "weekdays": {
             "type": "boolean"
           },
+          "monthly": {
+            "type": "string",
+            "description": "Once a month at at: a date like 15 (the last day in shorter months), or last day, first monday, last friday, first working day, last working day."
+          },
+          "weeks": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 52,
+            "description": "Every N weeks at at, counted from the day from, on that weekday."
+          },
+          "from": {
+            "type": "string",
+            "description": "The day weeks counts from, like 2027-01-04."
+          },
+          "once": {
+            "type": "string",
+            "description": "One day like 2027-01-04, at at. The routine turns itself off after it ran."
+          },
+          "at": {
+            "type": "string",
+            "description": "Time of day like 09:00 for monthly, weeks and once. 09:00 if left out."
+          },
           "cron": {
             "type": "string",
             "description": "Five fields, only for a time the others can't say"
@@ -211,7 +251,7 @@
             "type": "string",
             "description": "Start when this happens, one of the recipe's events from recipes.find.v1"
           },
-          "eventInputs": {
+          "watch": {"type": "object", "description": "With triggerOnEvent browser.page.changed: only this page of the ones the person watches. Left out, any page they set up to watch themselves.", "properties": {"id": {"type": "string", "description": "The watch's id in the Browser"}, "title": {"type": "string", "description": "Its name, for the sentence that says what the routine waits for"}}, "required": ["id"]}, "eventInputs": {
             "type": "object",
             "description": "Inputs to fill from what happened, by input name. What fits is filled when left out",
             "additionalProperties": {
@@ -272,7 +312,7 @@
     {
       "id": "recipes.run.v1",
       "title": "Run a recipe",
-      "description": "Runs a recipe's steps with the given inputs. If it has a prompt, returns it as a hand-off for Mini's agent (or, with headless: true, runs the agent in the background).",
+      "description": "Runs a recipe's steps with the given inputs. If it has a prompt, returns it as a hand-off for Mini's agent (or, with headless: true, runs the agent in the background). A recipe with a question to the person comes back with status waiting: only the person can answer it, in Recipes, and the run goes on from there.",
       "input": {
         "type": "object",
         "properties": {
@@ -302,10 +342,211 @@
               "type": "integer"
             },
             "description": "Indexes of the steps that ask first which the person said yes to for this run (taken only from the person or Recipes' own view)"
+          },
+          "list": {
+            "type": "object",
+            "description": "The list this run is one of, so that all of its runs are kept to undo together (taken only from the person or Recipes' own view)",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "n": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Its place in the list, from 0"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "What this run is for, by name"
+              },
+              "again": {
+                "type": "boolean",
+                "description": "The person said to run this thing again, though its last run may have finished"
+              }
+            },
+            "required": [
+              "id",
+              "n",
+              "name"
+            ]
+          },
+          "next": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The id of an earlier run of this recipe that left out part of a long list: this run does the ones that one did not come to (taken only from the person or Recipes' own view)"
+          },
+          "fromTeam": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of the inputs that hold what teammates answered. The agent is told that these are data, and its part runs no looser than Ask."
           }
         },
         "required": [
           "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "the run's id"
+          },
+          "recipeId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "handoff: the Agent part waits in handoff",
+            "enum": [
+              "ok",
+              "partial",
+              "error",
+              "handoff",
+              "skipped"
+            ]
+          },
+          "summary": {
+            "type": "string",
+            "description": "what happened, in a line"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string",
+                  "description": "the step in words"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "error",
+                    "skipped",
+                    "denied"
+                  ]
+                },
+                "output": {
+                  "description": "what the action answered"
+                },
+                "error": {
+                  "type": "string",
+                  "description": "why it failed"
+                },
+                "note": {
+                  "type": "string",
+                  "description": "what happened, when status does not say"
+                }
+              },
+              "required": [
+                "action",
+                "status"
+              ]
+            }
+          },
+          "at": {
+            "type": "number",
+            "description": "ms time"
+          },
+          "durationMs": {
+            "type": "number"
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "schedule",
+              "manual",
+              "agent"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "the agent's answer, with headless"
+          },
+          "prompt": {
+            "type": "string",
+            "description": "what the agent is asked"
+          },
+          "error": {
+            "type": "string"
+          },
+          "handoff": {
+            "type": "object",
+            "description": "The view that takes the Agent part over: mini.ui.openView takes it",
+            "properties": {
+              "app": {
+                "type": "string"
+              },
+              "view": {
+                "type": "string"
+              },
+              "params": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "required": [
+          "id",
+          "recipeId",
+          "status",
+          "summary",
+          "steps",
+          "at"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Runs the recipe {id} now: its steps in order, skipping any that ask first, then returns its prompt for the agent"
+      },
+      "handler": "worker",
+      "timeoutMs": 600000
+    },
+    {
+      "id": "recipes.run.answer.v1",
+      "title": "Answer a run's question",
+      "description": "The person's answer to a run that stopped to ask them something (status waiting): the run goes on from the next step with the recipe and the inputs it began with, and no step runs twice. Only for the person, from Mini or Recipes; never for an agent, a routine or another app. A run waits for a day, and does not go on if its recipe changed meanwhile.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "description": "The run's id"
+          },
+          "step": {
+            "type": "integer",
+            "description": "The question's step, by index from 0 (waiting.step of the run)"
+          },
+          "text": {
+            "type": "string",
+            "description": "The answer in words"
+          },
+          "choice": {
+            "type": "integer",
+            "description": "The place of the chosen one, from 0, in waiting.choices"
+          },
+          "yes": {
+            "type": "boolean",
+            "description": "Yes or no"
+          },
+          "stop": {
+            "type": "boolean",
+            "description": "End the run at the question instead"
+          }
+        },
+        "required": [
+          "runId",
+          "step"
         ]
       },
       "output": {
@@ -320,8 +561,8 @@
           "steps": {
             "type": "array"
           },
-          "prompt": {
-            "type": "string"
+          "waiting": {
+            "type": "object"
           },
           "text": {
             "type": "string"
@@ -329,10 +570,6 @@
         }
       },
       "sideEffect": "local",
-      "preview": {
-        "kind": "text",
-        "template": "Runs the recipe {id} now: its steps in order, skipping any that ask first, then returns its prompt for the agent"
-      },
       "handler": "worker",
       "timeoutMs": 600000
     },
@@ -510,7 +747,7 @@
         "properties": {
           "recipe": {
             "type": "object",
-            "description": "A recipe. A step with action agent.bot.trigger.v1 triggers a Bot: its input is { botId, botTitle?, event?: 'recipes.step', payload? } (botId is used, botTitle is display only; payload strings may use {{input}} templates). Each firing gets a stable dedupeKey, so a repeated wake of the same scheduled slot does not trigger twice. A step may also have each: '{{steps.0.output.files}}' (runs once for each thing in a list a step before it found, at most 50, with {{item}}, {{item.name}} and {{itemNumber}} in its input; one that sends something outside Mini needs ask: true), when: { value: '{{steps.0.output.count}}', is: 'some' | 'none' | 'above' | 'below', than? } (left out quietly when it doesn't fit) and ask: true (asks the person first)."
+            "description": "A recipe. A step with action agent.bot.trigger.v1 triggers a Bot: its input is { botId, botTitle?, event?: 'recipes.step', payload? } (botId is used, botTitle is display only; payload strings may use {{input}} templates). Each firing gets a stable dedupeKey, so a repeated wake of the same scheduled slot does not trigger twice. A step may also have each: '{{steps.0.output.files}}' (runs once for each thing in a list a step before it found, at most 50, with {{item}}, {{item.name}} and {{itemNumber}} in its input; one that sends something outside Mini needs ask: true), when: { value: '{{steps.0.output.count}}', is: 'some' | 'none' | 'above' | 'below', than? } (left out quietly when it doesn't fit) and ask: true (asks the person first). A step with action recipes.question.v1 stops the run and asks the person something, for up to a day: its input is { question, kind: 'words' | 'yesno' | 'choice' | 'list', options? (for choice), from?: '{{steps.0.output.files}}' (for list: what to choose from), start? (words to begin with) }, and later steps use {{steps.1.output.answer}}, {{steps.1.output.picked.id}} (a thing chosen from a list) and {{steps.1.output.yes}}. Only the person can answer."
           }
         },
         "required": [
@@ -656,6 +893,8 @@
         "properties": {
           "day": {
             "type": "string",
+            "title": "Which day",
+            "description": "The day to sum up. Today when left out",
             "enum": [
               "today",
               "yesterday"
@@ -692,27 +931,33 @@
         "type": "object",
         "properties": {
           "items": {
+            "title": "What to list",
             "description": "The list, or the JSON text of one. In a recipe's step: {{steps.0.output.todos}}"
           },
           "line": {
+            "title": "How a line reads",
             "type": "string",
             "description": "How a line reads, with {{item}}, {{item.title}} (any field) and {{itemNumber}}. Left out: \"- {{item}}\", the thing's title or name"
           },
           "groupBy": {
             "type": "string",
-            "description": "A field to put the things under headings by"
+            "title": "Put under headings by",
+            "description": "A detail (a field) of each thing to group them by, like note"
           },
           "sortBy": {
             "type": "string",
-            "description": "A field to sort by, smallest, earliest or A first"
+            "title": "Sort by",
+            "description": "A detail (a field) of each thing to sort by, like title or date: smallest, earliest or A first"
           },
           "newestFirst": {
             "type": "boolean",
-            "description": "The other way round: newest, latest or biggest first. Without sortBy, by the field that says when"
+            "title": "Turn the order round",
+            "description": "Newest, latest or biggest first. Without a detail to sort by, by the one that says when"
           },
           "limit": {
             "type": "integer",
-            "description": "The most lines, 1 to 1000. 100 when left out, and then a last line says how many more there are"
+            "title": "At most this many lines",
+            "description": "From 1 to 1000. 100 when left out, and then a last line says how many more there are"
           },
           "where": {
             "description": "Only the things whose field fits, or a list of these that must all fit",
@@ -744,14 +989,16 @@
           },
           "empty": {
             "type": "string",
-            "description": "The text when nothing is left. Nothing when left out"
+            "title": "If there is nothing",
+            "description": "What to write when the list is empty. Nothing when left out"
           },
           "dateFields": {
             "type": "array",
+            "title": "Write these as dates",
             "items": {
               "type": "string"
             },
-            "description": "Fields that hold a date or a time, to write as 24 Dec or 24 Dec 14:30"
+            "description": "Details (fields) that hold a date or a time, to write as 24 Dec or 24 Dec 14:30"
           },
           "tzOffsetMinutes": {
             "type": "integer",
@@ -795,18 +1042,21 @@
         "properties": {
           "text": {
             "type": "string",
-            "description": "The text, one thing on each line. Empty lines and lines that are there twice are left out, and a \"- \" at the start of one is taken off"
+            "title": "Text to split",
+            "description": "One thing on each line. Empty lines and lines that are there twice are left out, and a \"- \" at the start of one is taken off"
           },
           "kind": {
             "type": "string",
+            "title": "What each line is",
             "enum": [
               "text",
               "web address"
             ],
-            "description": "What each line is. text when left out: every line is kept"
+            "description": "text keeps every line, and is the usual"
           },
           "limit": {
             "type": "integer",
+            "title": "At most this many lines",
             "minimum": 1,
             "maximum": 1000,
             "description": "The most lines to keep. 50 when left out"
@@ -898,7 +1148,8 @@
           },
           "empty": {
             "type": "string",
-            "description": "The text when every part is empty. Nothing when left out"
+            "title": "If there is nothing",
+            "description": "What to write when every part is empty. Nothing when left out"
           }
         },
         "required": [
@@ -955,7 +1206,7 @@
     {
       "id": "recipes.routine.create.v1",
       "title": "Create a routine",
-      "description": "Schedules a routine. Give a recipeId to run a recipe, or a conversationId and prompt to send a heartbeat into a chat. Give exactly one of every, daily or cron, or triggerOnEvent alone for one that runs only when something happens. A routine made by the agent starts in Ask mode at most.",
+      "description": "Schedules a routine. Give a recipeId to run a recipe, or a conversationId and prompt to send a heartbeat into a chat. Give exactly one of every, daily, monthly, weeks, once or cron, or triggerOnEvent alone for one that runs only when something happens. A routine made by the agent starts in Ask mode at most.",
       "input": {
         "type": "object",
         "properties": {
@@ -1003,6 +1254,28 @@
             "type": "boolean",
             "description": "Run once after waking if a scheduled run was missed."
           },
+          "monthly": {
+            "type": "string",
+            "description": "Once a month at at: a date like 15 (the last day in shorter months), or last day, first monday, last friday, first working day, last working day."
+          },
+          "weeks": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 52,
+            "description": "Every N weeks at at, counted from the day from, on that weekday."
+          },
+          "from": {
+            "type": "string",
+            "description": "The day weeks counts from, like 2027-01-04."
+          },
+          "once": {
+            "type": "string",
+            "description": "One day like 2027-01-04, at at. The routine turns itself off after it ran."
+          },
+          "at": {
+            "type": "string",
+            "description": "Time of day like 09:00 for monthly, weeks and once. 09:00 if left out."
+          },
           "cron": {
             "type": "string"
           },
@@ -1033,7 +1306,7 @@
           },
           "triggerOnEvent": {
             "type": "string",
-            "description": "Run when this happens, with or without a schedule: browser.bookmarked, focus.session.ended, schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after."
+            "description": "Run when this happens, with or without a schedule: browser.bookmarked, focus.session.ended, browser.page.changed (a page the person watches has the news they asked for; with watch for one page), schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after."
           },
           "after": {
             "type": "object",
@@ -1051,15 +1324,15 @@
               }
             }
           },
-          "eventInputs": {
+          "watch": {"type": "object", "description": "With triggerOnEvent browser.page.changed: only this page of the ones the person watches. Left out, any page they set up to watch themselves.", "properties": {"id": {"type": "string", "description": "The watch's id in the Browser"}, "title": {"type": "string", "description": "Its name, for the sentence that says what the routine waits for"}}, "required": ["id"]}, "eventInputs": {
             "type": "object",
-            "description": "Recipe inputs to fill from what happened, by input name: url or title (browser.bookmarked), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved), and folder, file, note, page or text (recipes.recipe.finished: what the first one worked on, and its result).",
+            "description": "Recipe inputs to fill from what happened, by input name: url or title (browser.bookmarked and browser.page.changed), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved), and folder, file, note, page or text (recipes.recipe.finished: what the first one worked on, and its result).",
             "additionalProperties": {
               "type": "string"
             }
           },
           "cooldownSec": {
-            "description": "Seconds to leave between two runs the event starts. Left out, 10 to 60 depending on the event.",
+            "description": "Seconds to leave between two runs the event starts. Left out, 10 to 600 depending on the event. For browser.page.changed it counts for each page.",
             "type": "number",
             "minimum": 0
           },
@@ -1284,9 +1557,105 @@
       "handler": "worker"
     },
     {
+      "id": "recipes.routines.pause.v1",
+      "title": "Pause all routines",
+      "description": "Pauses every routine at once: nothing starts by itself, on its schedule or because something happened, until recipes.routines.resume.v1 or until a time you give, when it ends by itself. No routine is changed, times that pass meanwhile are not made up for, and the person's Run now still works. Used again while they are paused, it changes when the pause ends.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "until": {
+            "type": "number",
+            "description": "When routines run again by themselves, in milliseconds, at most a year ahead. Leave it out to pause until they are turned back on"
+          },
+          "expected": {
+            "type": "string",
+            "description": "For an undo: the pause as the change left it. The action refuses if it has changed since."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "paused": {
+            "type": "object",
+            "description": "Since when they are paused, and until when if a time was given (milliseconds)",
+            "properties": {
+              "since": {
+                "type": "number"
+              },
+              "until": {
+                "type": "number"
+              }
+            }
+          },
+          "on": {
+            "type": "number",
+            "description": "How many routines are on and wait for the end of the pause"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.routines.resume.v1",
+      "title": "Turn all routines back on",
+      "description": "Ends the pause of all routines now. Only the ones that were on run again: one that was switched off by itself, by the person or after failed runs, stays off. A pause the person made can only be ended by the person.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "expected": {
+            "type": "string",
+            "description": "For an undo: the pause as the change left it. The action refuses if it has changed since."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "number",
+            "description": "How many routines are on"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "recipes.routine.list.v1",
       "title": "List routines",
-      "description": "The routines, with their schedule, next run, whether the host paused them and why, and recent history.",
+      "description": "The routines, with their schedule, next run, whether the host paused them and why, and recent history. While all routines are paused, paused says since and until when.",
       "input": {
         "type": "object",
         "properties": {}
@@ -1298,6 +1667,18 @@
             "type": "array",
             "items": {
               "type": "object"
+            }
+          },
+          "paused": {
+            "type": "object",
+            "description": "Only while all routines are paused (recipes.routines.pause.v1): since when, and until when if a time was given",
+            "properties": {
+              "since": {
+                "type": "number"
+              },
+              "until": {
+                "type": "number"
+              }
             }
           }
         },
@@ -1850,6 +2231,35 @@
       "handler": "worker"
     },
     {
+      "id": "recipes.page.links.v1",
+      "title": "Pages your recipes link to",
+      "description": "Which of your recipes and routines name a web page, for the Browser's count of what links to the page in front. Answers only the Browser acting for you; everyone else hears nothing.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "recipes.launcher.recipes.v1",
       "title": "Search recipes in the launcher",
       "description": "The recipes as a screen of Mini's launcher. To read them, use recipes.list.v1.",
@@ -1905,6 +2315,50 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "recipes.widget.run.v1",
+      "title": "Run a recipe widget",
+      "description": "The one recipe a person chose, whether it is running and how its last run went, as a widget.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.widget.recipes.v1",
+      "title": "Recipes a widget can show",
+      "description": "The recipes to choose one from for the Run a recipe widget. To find a recipe, use recipes.find.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "launcher": {
@@ -1935,6 +2389,24 @@
         ],
         "mode": "screen",
         "action": "recipes.launcher.routines.v1"
+      },
+      {
+        "id": "set-up",
+        "title": "Set up my week",
+        "subtitle": "Choose a few things Mini does by itself",
+        "icon": "cal",
+        "keywords": [
+          "routine",
+          "automatic",
+          "automation",
+          "by itself",
+          "get started"
+        ],
+        "mode": "open",
+        "view": "main",
+        "input": {
+          "setUp": true
+        }
       }
     ]
   },
@@ -2046,7 +2518,7 @@
               {
                 "id": "recipes.routine.skip.v1",
                 "label": "Skip the next run",
-                "icon": "right",
+                "icon": "clock",
                 "input": {
                   "id": "r2"
                 },
@@ -2109,6 +2581,94 @@
           "text": "1 needs a look",
           "icon": "warn",
           "tint": "danger"
+        }
+      }
+    },
+    {
+      "id": "run",
+      "title": "Run a recipe",
+      "description": "One recipe you choose, with a button that runs it, Stop while it runs, and how the last run went",
+      "action": "recipes.widget.run.v1",
+      "sizes": [
+        "s",
+        "m"
+      ],
+      "defaultSize": "s",
+      "refreshSec": 60,
+      "placements": [
+        "sidebar",
+        "topbar"
+      ],
+      "privacy": "private",
+      "options": [
+        {
+          "id": "recipe",
+          "label": "Recipe",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "None yet"
+            }
+          ],
+          "from": "recipes.widget.recipes.v1"
+        }
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "Run a recipe",
+        "value": "",
+        "subtitle": "Last run worked",
+        "updatedAt": 1794400000000,
+        "items": [
+          {
+            "id": "tidy",
+            "title": "Tidy the downloads",
+            "subtitle": "Moves old files into folders by month",
+            "icon": "folder",
+            "private": true,
+            "open": {
+              "app": "dev.mini.recipes",
+              "view": "main",
+              "params": {
+                "recipeId": "tidy"
+              }
+            }
+          },
+          {
+            "id": "run_1",
+            "title": "Every step worked",
+            "subtitle": "Last run",
+            "icon": "check",
+            "tint": "ok",
+            "time": 1794396400000,
+            "private": true,
+            "open": {
+              "app": "dev.mini.recipes",
+              "view": "main",
+              "params": {
+                "recipeId": "tidy"
+              }
+            }
+          }
+        ],
+        "actions": [
+          {
+            "id": "recipes.run.v1",
+            "label": "Run",
+            "icon": "play",
+            "input": {
+              "id": "tidy"
+            }
+          }
+        ],
+        "chosen": {
+          "text": "Tidy the downloads"
+        },
+        "glance": {
+          "text": "Last run worked",
+          "icon": "check",
+          "tint": "ok"
         }
       }
     }

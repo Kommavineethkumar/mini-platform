@@ -72,6 +72,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a chat is shared, read, updated and tak
         area.dispatchEvent(new Event("input", { bubbles: true }));
         await press("Suggest");
         await until("his suggestion", () => all(".tc-tip").some((e) => e.textContent?.includes("Is Wednesday cheaper?")));
+        // He takes on what is left, and the shared room holds who, never what.
+        await until("a part to take", () => all("button").some((b) => b.textContent === "I'll do this" && !(b as HTMLButtonElement).disabled));
+        await press("I'll do this");
+        await until("his part", () => all(".tc-part").some((e) => e.textContent?.includes("You are on this")));
       }
       // Going on with it is a chat of their own: a chip there, and nothing sent.
       await press("Continue in my own chat");
@@ -109,6 +113,39 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a chat is shared, read, updated and tak
     await until("its words in his box", () => document.querySelector<HTMLTextAreaElement>("#ag-input")?.value === "Write our weekly update.");
     expect(his.c.state.conv).toBeUndefined();
     await his.close();
+
+    // Ben shares the chat he went on with. Asha finds it from hers, and puts it back in her own chat. Vic sees where it went.
+    const first = list.entries()[0]?.id as string;
+    let ben = await openAgent(mb);
+    await ben.c.store.saveRun({ ...run, id: "r5", conversationId: "b1", segments: [{ type: "text", text: "Wednesday is cheaper." }] } as unknown as Run);
+    await ben.c.store.saveConversation({ ...conv, id: "b1", title: "Which day is cheaper", todo: undefined, items: [{ kind: "user", id: "u5", text: "Compare the two days", at: AT, attachments: [{ kind: "chat", label: "Launch plan", refId: `shared:${first}` }] }, { kind: "run", id: "i5", runId: "r5", at: AT }] } as unknown as Conversation);
+    await ben.close();
+    ben = await openAgent(mb, "b1");
+    await ben.pick("Share with Studio…");
+    await until("what it continues", () => all(".tc-choice").some((e) => e.textContent?.includes("Continues “Launch plan”Shared by Asha")));
+    await press("Share chat");
+    const next = await mv.collab.room("chat-next", { presenceMs: 0 });
+    await until("the link, at Vic", () => next.entries().length === 1);
+    expect(next.entries()[0]).toMatchObject({ by: t.of("Ben").id, value: { after: first } });
+    await ben.close();
+    asha = await openAgent(ma, "c1");
+    await asha.pick("Shared chats");
+    (await until("her row", () => all(".tc-row").find((e) => e.querySelector("strong")?.textContent === "Launch plan"))).click();
+    await press("Which day is cheaper");
+    await press("Add to my chat");
+    await until("it in her chat", () => asha.c.state.attachments.length === 1);
+    expect(asha.c.state.conv?.id).toBe("c1");
+    expect(asha.c.state.attachments[0]).toMatchObject({ label: "Which day is cheaper", untrusted: true });
+    await asha.close();
+    ben = await openAgent(mb);
+    await ben.pick("Shared chats");
+    (await until("his row", () => all(".tc-row").find((e) => e.querySelector("strong")?.textContent === "Which day is cheaper"))).click();
+    await press("Stop sharing…");
+    await press("Stop sharing");
+    await until("only hers", () => list.entries().length === 1);
+    await until("no link left", () => next.entries().length === 0);
+    next.close();
+    await ben.close();
 
     // Ben's suggestion waits over her message box. Used, it is there to send, and nothing was sent.
     asha = await openAgent(ma, "c1");

@@ -1,17 +1,20 @@
 // The colour bar: a small row of colours just above the selection, so recolouring is one press away without opening
-// Inspect. It shows only when something that has a colour is selected, and steps aside while the board is moving
+// Inspect. Beside the colours, for shapes with words, is how large the words are. It shows only when something that has a colour or words is selected (not for cards of other apps' things alone), and steps aside while the board is moving
 // (a drag, a resize, a pan, a zoom, or shapes gliding to where Align, Distribute or Tidy put them), while text is being typed, while presenting and for people who can only read.
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
-import { isBox, type Doc, type DocOp, type Rect, type ShapeId } from "./model";
+import { Icon, MenuItem, Popover } from "@mini/kit";
+import { isBox, isConnector, type Doc, type DocOp, type Rect, type ShapeId } from "./model";
+import { isLocked } from "./layerFlags";
 import type { Viewport } from "./tools";
 import { FILL_LABEL } from "./review";
 import { ZOOM_EASE_MS } from "./motion";
 import { onGlide } from "./glideSignal";
 import { FRAME_LABEL } from "./textLayout";
+import { thingOf } from "./things";
 import { rememberStickyColour } from "./stickyColour";
-import { BAR_FILLS, BAR_SIZE, BAR_TOUCH_SIZE, colourOps, colourable, currentColour, fingerSized, overAdd, placeBar, screenBounds, type BarFill, type ScreenRect } from "./recolour";
+import { sizableIn, sizeNow, TEXT_SIZES, type SizeChoice } from "./textSize";
+import { BAR_FILLS, barSize, colourOps, colourable, currentColour, dockRoom, fingerSized, inSight, overAdd, placeBar, screenBounds, type BarFill, type ScreenRect } from "./recolour";
 
 /** How tall a frame's name is above the frame, with the space round it, and about how wide its words are, in screen pixels at any zoom. */
 const TITLE = FRAME_LABEL.size + 2 * FRAME_LABEL.gap;
@@ -31,6 +34,8 @@ export interface ColourBarProps {
   off: boolean;
   /** Writes the ops as one undoable step; false when nothing was written. */
   commit(ops: DocOp[]): boolean;
+  /** Draws the words of the selected shapes at this size; absent, the size is not offered. */
+  setTextSize?(size: SizeChoice): void;
   /** Says what happened to screen readers. */
   say?(text: string): void;
   /** The shapes whose boxes may meet a board rect (the board's spatial index), so the bar can keep clear of them. */
@@ -79,34 +84,58 @@ export function useBoardMoving(stageRef: RefObject<HTMLDivElement>, vp: Viewport
 }
 
 /**
- * Whether a place for the bar (stage pixels) leaves the shapes beside the selection uncovered: no shape that is not
+ * How much a place for the bar (stage pixels) hides of the shapes beside the selection, 0 when no shape that is not
  * selected meets it, leaving out a frame the selection sits in (the bar is over its empty inside, not its content). No
  * frame's name is covered either, that one's included: it stands just above the frame's top left corner.
  */
-function clearOf(p: ColourBarProps, picked: readonly Rect[]): (r: ScreenRect) => boolean {
+function coveredBy(p: ColourBarProps, picked: readonly Rect[]): (r: ScreenRect) => number {
   const mine = new Set(p.selection);
   const within = (o: Rect) => picked.every((r) => r.x >= o.x && r.y >= o.y && r.x + r.w <= o.x + o.w && r.y + r.h <= o.y + o.h);
   return (r) => {
     const z = p.vp.zoom || 1;
     const b: Rect = { x: p.vp.x + r.x / z, y: p.vp.y + r.y / z, w: r.w / z, h: r.h / z };
     const high = TITLE / z;
+    let sum = 0;
+    // One that only touches the bar counts a little too: a place that touches nothing is better still.
+    const hide = (o: Rect) => { sum += Math.max(1, (Math.min(o.x + o.w, b.x + b.w) - Math.max(o.x, b.x)) * z * (Math.min(o.y + o.h, b.y + b.h) - Math.max(o.y, b.y)) * z); };
     for (const id of p.near?.({ ...b, h: b.h + high }) ?? []) {
       if (mine.has(id)) continue;
       const o = p.bounds(id);
       const at = p.doc.get(id);
-      if (o && isBox(at) && at.kind === "frame" && o.x <= b.x + b.w && o.x + Math.min(o.w, nameWidth(at.text) / z) >= b.x && o.y - high <= b.y + b.h && o.y >= b.y) return false;
+      if (o && isBox(at) && at.kind === "frame" && o.x <= b.x + b.w && o.x + Math.min(o.w, nameWidth(at.text) / z) >= b.x && o.y - high <= b.y + b.h && o.y >= b.y) hide({ x: o.x, y: o.y - high, w: Math.min(o.w, nameWidth(at.text) / z), h: high });
       if (!o || o.x > b.x + b.w || o.x + o.w < b.x || o.y > b.y + b.h || o.y + o.h < b.y) continue;
       if (p.doc.get(id)?.kind === "frame" && within(o)) continue;
-      return false;
+      // A line is thin: its box is mostly empty ground.
+      if (isConnector(at)) sum += 1; else hide(o);
     }
-    return true;
+    return sum;
   };
+}
+
+/** How large the words of the selection are: one button, and the sizes in a small menu over it. */
+function SizeButton({ now, set }: { now: SizeChoice | null; set: (size: SizeChoice) => void }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const name = TEXT_SIZES.find(([size]) => size === now)?.[1] ?? "mixed";
+  return (
+    <>
+      <button type="button" class="size-chip" title="Text size" aria-label={`Text size: ${name}`} aria-haspopup="menu" aria-expanded={at !== null}
+        onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }); }}>Aa</button>
+      {at && (
+        <Popover x={at.x} y={at.y} width={160} onClose={() => setAt(null)} label="Text size">
+          {TEXT_SIZES.map(([size, label]) => <MenuItem key={size} check={now === size} onClick={() => { setAt(null); set(size); }}>{label}</MenuItem>)}
+        </Popover>
+      )}
+    </>
+  );
 }
 
 export function ColourBar(p: ColourBarProps) {
   const moving = useBoardMoving(p.stageRef, p.vp);
-  const ids = p.selection.filter((id) => colourable(p.doc.get(id)));
-  if (p.off || moving || !ids.length) return null;
+  // A locked shape keeps its colour, so with nothing else selected there is no bar.
+  const ids = p.selection.filter((id) => colourable(p.doc.get(id)) && !isLocked(p.doc.get(id)));
+  const { setTextSize } = p, sized = setTextSize ? sizableIn(p.doc, p.selection) : [];
+  // Cards of other apps' things have a button of their own under them; their colour is in Inspect.
+  if (p.off || moving || !(ids.length || sized.length) || p.selection.every((id) => thingOf(p.doc.get(id), false))) return null;
   // The bar sits off the whole selection, not only the shapes it colours: a text shape selected with them stays in sight.
   const rects = p.selection.map((id) => p.bounds(id)).filter((r): r is Rect => !!r);
   const box = screenBounds(rects, p.vp);
@@ -114,9 +143,9 @@ export function ColourBar(p: ColourBarProps) {
   const title = p.selection.some((id) => p.doc.get(id)?.kind === "frame") ? TITLE : 0;
   const sel = box && title ? { ...box, y: box.y - title, h: box.h + title } : box;
   const stage = p.stageRef.current;
-  if (!sel || !stage) return null;
-  const size = fingerSized() ? BAR_TOUCH_SIZE : BAR_SIZE;
-  const at = placeBar(sel, size, { w: stage.clientWidth, h: stage.clientHeight }, p.near && clearOf(p, rects));
+  if (!sel || !stage || !inSight(sel, { w: stage.clientWidth, h: stage.clientHeight })) return null;
+  const size = barSize((ids.length ? BAR_FILLS.length : 0) + (sized.length ? 1 : 0), fingerSized());
+  const at = placeBar(sel, size, { w: stage.clientWidth, h: stage.clientHeight - dockRoom(stage) }, p.near && coveredBy(p, rects));
   const now = currentColour(p.doc, ids);
   const pick = (fill: BarFill) => {
     // The next sticky placed takes this colour too, so a run of stickies looks alike.
@@ -129,14 +158,15 @@ export function ColourBar(p: ColourBarProps) {
     // A group, not a toolbar: Tab reaches each chip, and a toolbar would promise arrow keys between them instead.
     // Keyed by the selection: a new one (Duplicate, Select all, an undo) brings the bar in afresh at its new place,
     // fading in with the selection outline, instead of jumping there.
-    <div key={ids.join(" ")} class="colour-bar" role="group" aria-label={ids.length === 1 ? "Colour" : `Colour of ${ids.length} shapes`}
+    <div key={p.selection.join(" ")} class="colour-bar" role="group" aria-label={!ids.length ? "Text size" : ids.length === 1 ? "Colour" : `Colour of ${ids.length} shapes`}
       data-below={at.below ? "" : undefined} data-over-add={overAdd(at.x, at.y, size.w, stage.clientWidth) ? "" : undefined} style={{ left: at.x, top: at.y }}>
-      {BAR_FILLS.map((f) => (
+      {ids.length > 0 && BAR_FILLS.map((f) => (
         <button key={f} type="button" class="colour-chip" data-fill={f} title={FILL_LABEL[f]} aria-label={FILL_LABEL[f]} aria-pressed={now === f}
           onClick={() => pick(f)}>
           {now === f && <Icon name="check" size={14} />}
         </button>
       ))}
+      {setTextSize && sized.length > 0 && <SizeButton now={sizeNow(p.doc, sized)} set={setTextSize} />}
     </div>
   );
 }

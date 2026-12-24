@@ -2,6 +2,7 @@
 // it could not finish, and leaves nothing half done on the list.
 import { clearRoom, type CopyRoom, OFFLINE, type OpenRoom, sendCopy, settle, ShelfProblem, withRoom } from "./copy";
 import type { Device } from "./device";
+import { type Opening, openedRoom } from "./opened";
 import { checkFile, copyRoom, MAX_SHARED_BYTES, newToken, type Person, piecesFor, sha256, type SharedFile, shelfRows, talkRoom } from "./shelf";
 import { checkStory, cleanNote, type Story, tidyOf, type Version, VERSIONS_ROOM, versionsIn, withNext } from "./versions";
 
@@ -89,6 +90,10 @@ export async function shareFile(desk: Desk, file: Bytes, why: string, onPart?: (
   try {
     must(desk);
     if (checkFile(id, value) !== null) throw new ShelfProblem("This file can't be shared.");
+    // Noted first: once it is on the list Files may be closed at any moment, and without this it could never be updated from here.
+    // What the device could not note is not worth calling it a failure.
+    // Words sent from another app have no file of the person's own behind them.
+    if (file.path) await desk.device.change("mine", (all) => { all[id] = { path: file.path, size: file.bytes.length, mtime: file.mtime }; }).catch(() => {});
     let stored = false;
     await desk.list.batch([{ op: "set", id, value }], { onApplied: () => { stored = true; } });
     if (!stored) {
@@ -96,9 +101,13 @@ export async function shareFile(desk: Desk, file: Bytes, why: string, onPart?: (
       await desk.list.batch([{ op: "del", id }]).catch(() => {});
       throw new ShelfProblem(OFFLINE);
     }
-  } catch (e) { await abandon(desk, copy); throw e; }
-  // It is shared from here on. What the device could not note is not worth calling it a failure.
-  await desk.device.change("mine", (all) => { all[id] = { path: file.path, size: file.bytes.length, mtime: file.mtime }; }).catch(() => {});
+  } catch (e) {
+    // A list that closed meanwhile can't say whether it arrived. A note about nothing does no harm.
+    if (file.path && desk.list.status !== "closed") await desk.device.change("mine", (all) => { delete all[id]; }).catch(() => {});
+    await abandon(desk, copy);
+    throw e;
+  }
+  // It is shared from here on.
   await settled(desk, [copyRoom(copy)]).catch(() => {});
   await desk.device.forget(copyRoom(copy)).catch(() => {});
   return value;
@@ -111,11 +120,15 @@ const withVersions = <T>(desk: Desk, work: (room: ListRoom) => Promise<T>): Prom
 }, checkStory);
 
 /** Say which versions there are: now, or not at all. */
-async function tell(desk: Desk, room: ListRoom, id: string, versions: Version[]): Promise<void> {
-  const value: Story = { v: 1, id, by: { id: desk.me.id, name: desk.me.name }, at: (desk.now ?? Date.now)(), versions }, row = room.get(id);
+const tell = (desk: Desk, room: ListRoom, id: string, versions: Version[]): Promise<void> =>
+  putNow(room, id, { v: 1, id, by: { id: desk.me.id, name: desk.me.name }, at: (desk.now ?? Date.now)(), versions } satisfies Story, () => !desk.signal.aborted);
+
+/** One entry of a room, new or in place of the one that is there: now, or not at all. */
+export async function putNow(room: ListRoom, id: string, value: unknown, current: () => boolean = () => true): Promise<void> {
+  const row = room.get(id);
   if (row?.seq && !row.pending) {
     if (!room.writeNow) throw new ShelfProblem(OLD_MINI);
-    await room.writeNow({ op: "set", id, value, ifSeq: row.seq }, () => !desk.signal.aborted);
+    await room.writeNow({ op: "set", id, value, ifSeq: row.seq }, current);
     return;
   }
   let stored = false;
@@ -123,6 +136,13 @@ async function tell(desk: Desk, room: ListRoom, id: string, versions: Version[])
   if (stored) return;
   await room.batch([{ op: "del", id }]).catch(() => {});
   throw new ShelfProblem(OFFLINE);
+}
+
+/** Take one entry out: now, or not at all. One that is not there is fine. */
+export async function dropNow(room: ListRoom, id: string, seq = room.get(id)?.seq): Promise<void> {
+  if (!seq) return;
+  if (!room.writeNow) throw new ShelfProblem(OLD_MINI);
+  await room.writeNow({ op: "del", id, ifSeq: seq }, () => true);
 }
 
 export interface UpdateOptions {
@@ -187,7 +207,17 @@ async function update(desk: Desk, told: ListRoom, id: string, file: Pick<Bytes, 
   return value;
 }
 
-/** Off the list first, so no one opens a copy that is half gone. Then its bytes, the version before and its comments. */
+/**
+ * Say that this person opened the version in use. The room is noted on this device first and stays noted while the file is shared:
+ * an older Files that stops sharing it knows nothing of this room, and then `sweep` clears it here.
+ */
+export async function sayOpened(device: Device, room: ListRoom, file: SharedFile, me: Person, now: number): Promise<void> {
+  const name = openedRoom(file.id);
+  await device.change("loose", (all) => { all[name] ??= { at: now }; });
+  await putNow(room, me.id, { v: 1, by: { id: me.id, name: me.name }, version: file.version, at: now } satisfies Opening);
+}
+
+/** Off the list first, so no one opens a copy that is half gone. Then its bytes, the version before, its comments and who opened it. */
 export async function stopSharing(desk: Desk, file: SharedFile): Promise<void> {
   must(desk);
   const row = desk.list.get(file.id);
@@ -196,7 +226,7 @@ export async function stopSharing(desk: Desk, file: SharedFile): Promise<void> {
   // When they can't be read, the file still goes, and `tidyVersions` clears the rest later.
   const used = usedCopies(desk, file.id), kept = await withVersions(desk, async (told) => versionsIn(told.get(file.id), file.by.id)).catch(() => []);
   must(desk);
-  const rooms = [...new Set([copy, ...kept.map((v) => v.copy).filter((c) => !used.has(c))].map(copyRoom)), talkRoom(file.id)];
+  const rooms = [...new Set([copy, ...kept.map((v) => v.copy).filter((c) => !used.has(c))].map(copyRoom)), talkRoom(file.id), openedRoom(file.id)];
   await loosen(desk, rooms, true).catch(() => {});
   if (row) await change(desk, { op: "del", id: file.id, ifSeq: row.seq ?? 0 });
   await desk.device.change("mine", (all) => { delete all[file.id]; }).catch(() => {});
@@ -230,10 +260,12 @@ export async function tidyVersions(desk: Desk): Promise<void> {
 /** Clear what earlier runs left: copies nothing on the list points at. */
 export async function sweep(desk: Desk): Promise<void> {
   if (desk.signal.aborted || desk.list.status !== "live" || desk.list.readOnly) return;
-  const listed = new Set([...desk.list.entries().map((row) => talkRoom(row.id)), ...[...usedCopies(desk)].map(copyRoom)]);
+  const opened = new Set(desk.list.entries().map((row) => openedRoom(row.id)));
+  const listed = new Set([...opened, ...desk.list.entries().map((row) => talkRoom(row.id)), ...[...usedCopies(desk)].map(copyRoom)]);
   const all = await desk.device.read("loose"), now = (desk.now ?? Date.now)();
   const due = Object.entries(all).filter(([room, note]) => !listed.has(room) && (note.drop || now - note.at > ABANDONED_MS)).map(([room]) => room);
-  const kept = Object.keys(all).filter((room) => listed.has(room));
+  // A room that says who opened a file stays noted for as long as the file is shared.
+  const kept = Object.keys(all).filter((room) => listed.has(room) && !opened.has(room));
   if (kept.length) await settled(desk, kept);
   await clear(desk, due.slice(0, 20));
 }

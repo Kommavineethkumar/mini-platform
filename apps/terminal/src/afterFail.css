@@ -10,6 +10,7 @@
 .term button.after-said { border: 0; padding: 0; background: none; font: inherit; cursor: pointer; }
 .term button.after-said:hover .after-words { text-decoration: underline; }
 .term button.after-said:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-strong); border-radius: var(--r-xs); }
+.term .after-said:has(> svg) { min-width: 14px; /* style-ok: the 14px sign is never slid under the button beside it */ }
 .term .after-said[data-kind="danger"] { color: var(--danger-ink); }
 .term .after-said[data-kind="ok"] { color: var(--ok-ink); }
 .term .after-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -19,6 +20,8 @@
 /* Beside the errors there is room for half of the words: the sign and the errors say it. */
 @container (max-width: 380px) { .term .after-said:has(+ .btn) .after-words { display: none; } }
 @container (max-width: 280px) { .term .after-words { display: none; } }
+/* Half of a phone: the same four buttons, a step closer, so the sign still has its own room. */
+@container (max-width: 220px) { .term .after-line { gap: var(--sp-1); padding-inline: var(--sp-2) var(--sp-05); } .term .after-acts { gap: 0; } .term .after-line .btn { padding-inline: var(--sp-2); } }
 @media (forced-colors: active) { .term .after-line { border-top-color: CanvasText; } }
 /* The tests that failed (testList.tsx), over the output and under the find bar, as tall as a few rows. */
 .term .after-tests { box-sizing: border-box; border-top: 1px solid var(--hair); background: var(--sheet); color: var(--ink); font-size: var(--fs-sm); }

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { dayInWords } from "./days";
 import { QUESTION_MAX } from "./group";
 import { type Desk, type EntryOut, type GroupFull, messageOf, minorOf, personCalled } from "./shared";
+import { useSaving } from "./useSaving";
 import { countWord, paymentWords, questionWords } from "./words";
 
 /** Asked at once. The others come up as these are answered. */
@@ -81,14 +82,14 @@ export function CameAgain(p: Props) {
 const USUAL = ["I was not part of this", "The amount is wrong", "This is here twice"];
 /** A cost someone else wrote down does not look right: who wrote it down or paid it is asked, with a few words if the person has any. */
 export function AskDialog({ desk, group: g, entry: e, onAsk, onClose }: { desk: Desk; group: GroupFull; entry: EntryOut; onAsk: (text: string) => Promise<void>; onClose: () => void }) {
-  const [text, setText] = useState(""), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const [text, setText] = useState(""), [error, setError] = useState<string | null>(null), { busy, begin, end } = useSaving();
   const me = g.people.find((p) => p.me)?.name, usual = USUAL.slice(e.shares?.some((s) => s.person === me) ? 0 : 1);
   async function ask(): Promise<void> {
-    setBusy(true);
-    try { await onAsk(text); } catch (err) { setError(messageOf(err)); setBusy(false); }
+    if (!begin()) return;
+    try { await onAsk(text); } catch (err) { setError(messageOf(err)); end(); }
   }
   return (
-    <Dialog title="Ask about this cost" sub={`${e.what}, ${desk.say(minorOf(e.value, g.currency), g.currency)}`} width={420} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Asking…" onClick={() => void ask()}>Ask</BusyButton></>}>
+    <Dialog title="Ask about this cost" sub={`${e.what}, ${desk.say(minorOf(e.value, g.currency), g.currency)}`} width={420} typed={[text]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Asking…" onClick={() => void ask()}>Ask</BusyButton></>}>
       <form class="fields" onSubmit={(ev) => { ev.preventDefault(); void ask(); }}>
         <ErrorNote error={error} />
         <Field label="What does not look right" value={text} placeholder="You can leave this empty" onInput={(v) => { setError(null); setText(v.slice(0, QUESTION_MAX)); }} />

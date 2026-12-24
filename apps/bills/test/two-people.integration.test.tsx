@@ -14,6 +14,10 @@ const words = (e: Element | null) => (e?.textContent ?? "").replace(/\u00a0/g, "
 /** Bills' own page, on this person's `mini`. Every page has its own copy of the app. */
 async function openApp(mini: Mini) {
   vi.resetModules();
+  // Nothing here puts another app in front of this one, so the test says when that is so.
+  let front = (_active: boolean) => {};
+  const notices = vi.spyOn(mini.notify, "toast");
+  vi.spyOn(mini, "onActive").mockImplementation((cb) => { front = cb; cb(true); return () => {}; });
   vi.doMock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini }));
   const [{ App }, { h, render }] = await Promise.all([import("../src/App"), import("preact")]);
   const root = document.createElement("div");
@@ -23,7 +27,8 @@ async function openApp(mini: Mini) {
   const find = (name: string, at: ParentNode = root) => [...at.querySelectorAll<HTMLButtonElement>("button,[role=menuitem]")].find((b) => (b.getAttribute("aria-label") ?? words(b)).trim().includes(name) && !b.disabled);
   const press = async (name: string, at?: ParentNode) => { (await until(`the button ${name}`, () => find(name, at))).click(); };
   return {
-    root, find, press,
+    root, find, press, front: (active: boolean) => front(active),
+    told: () => notices.mock.calls.map(([t]) => (typeof t === "string" ? t : t.text)),
     anywhere: (name: string) => press(name, document),
     fill: async (label: string, value: string) => {
       const input = await until(label, () => [...document.querySelectorAll<HTMLInputElement>("input,textarea")].find((i) => [...(i.labels ?? [])].some((l) => l.textContent === label)));
@@ -40,7 +45,7 @@ const day = (n: number) => new Date(Date.now() + n * 864e5).toLocaleDateString("
 it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it and decide about it", async () => {
   // Beside the list, so that both can be read.
   vi.stubGlobal("matchMedia", (q: string) => ({ matches: /min-width/.test(q), media: q, addEventListener() {}, removeEventListener() {} }));
-  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP] });
+  const t = await team({ people: [{ name: "Asha", role: "admin" }, "Ben", { name: "Vic", role: "viewer" }], apps: [APP] });
   try {
     const open = async (who: string) => { const mini = await t.of(who).mini(APP); return { mini, ...(await openApp(mini)) }; };
     for (const who of ["Asha", "Ben"]) await t.of(who).action("bills.currency.set.v1", { currency: "EUR" });
@@ -110,16 +115,56 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
     (await until("the choice", () => [...document.querySelectorAll<HTMLElement>("[role=radio]")].find((r) => words(r).includes("Ask for it first")))).click();
     await ben.fill("Name", "Figma");
     await ben.fill("Amount (€)", "15");
+    for (const p of [asha, vic]) p.front(false);
     await ben.anywhere("Ask Studio");
+    // Asha looks after the workspace and has another app in front: she is told, by the host of her own Mini. Vic is not.
+    await until("the notice", () => asha.told().includes("Ben asks the team to pay for Figma"));
+    asha.front(true); ben.front(false);
     for (const p of [asha, vic]) await p.says("Ben asked for it today · 1 would use it");
     expect(vic.find("I would use Figma")).toBeUndefined();
     await asha.press("I would use Figma");
     await ben.says("2 would use it");
     await asha.press("Figma, ");
     await asha.press("We pay for it now");
-    await asha.fill("Renews next", day(30));
+    // It is tried for free first, so whoever looks after it is asked about it before the first payment.
+    await asha.fill("Renews next", day(6));
+    [...document.querySelectorAll<HTMLElement>("label")].find((l) => words(l).includes("free trial"))?.click();
     await asha.anywhere("Add it");
+    for (const p of [asha, ben, vic]) await p.says("Keep or cancel Figma");
+    await vic.says("Free until");
     for (const p of [ben, vic]) await p.says("Asha looks after it · 2 use it");
+    await until("the notice for Ben", () => ben.told().length > 0);
+    expect([asha.told(), ben.told(), vic.told()]).toEqual([["Ben asks the team to pay for Figma"], ["The team pays for Figma now, which you asked for"], []]);
+
+    // Asha asks everyone whether they use what Ben added. Ben is asked on top of his list, and Vic, who may only look, is not.
+    await ben.press("Add a subscription");
+    await ben.fill("Name", "Miro");
+    await ben.fill("Amount (€)", "8");
+    await ben.fill("Renews next", day(25));
+    await ben.fill("Seats paid for", "3");
+    await ben.anywhere("Add it");
+    await asha.press("Miro, ");
+    asha.front(false);
+    await asha.press("Ask everyone if they use it");
+    await ben.says("Do you use this?");
+    expect(vic.find("I use Miro")).toBeUndefined();
+    await ben.press("I use Miro");
+    await asha.says("You asked everyone today. 1 has answered.");
+    for (const p of [asha, vic]) await p.says("3 seats, 1 uses it");
+    await until("answered", () => !words(ben.root).includes("Do you use this?"));
+
+    // Ben can not look after it any more: Asha sees that and takes it over, and he is told. Vic is offered nothing.
+    await ben.press("Miro, ");
+    await ben.press("More");
+    await ben.anywhere("Find someone to look after it");
+    await asha.says("Needs someone to look after it");
+    await vic.says("needs someone to look after it");
+    expect(vic.find("I'll look after Miro")).toBeUndefined();
+    ben.front(false);
+    await asha.press("I'll look after Miro");
+    await until("the notice for Ben", () => ben.told().includes("Asha looks after Miro now"));
+    await ben.says("Asha looks after it");
+    expect(room.entries().filter((e) => e.id.startsWith("o:"))).toEqual([]);
 
     // It is done: over for everyone, and no longer in what the team pays.
     await asha.press("Hosting is cancelled");

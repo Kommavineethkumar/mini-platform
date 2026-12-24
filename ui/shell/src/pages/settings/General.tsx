@@ -1,4 +1,4 @@
-// General: where Mini opens, how it lays out, the window (start in the strip), quicklinks, running in the background, first-run
+// General: where Mini opens, how it lays out (start in the strip), quicklinks, running in the background, first-run
 // tips, the welcome tour. (Look and feel: Appearance.)
 import { useState } from "preact/hooks";
 import { ErrorNote, Icon, Select, Toggle, formatShortcut, Button } from "@mini/kit";
@@ -10,7 +10,7 @@ import { useAction } from "../common/hooks";
 import { Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { useCoreSettings } from "./core";
-import { MoreOptions, Setting, SettingGroup, SectionHead } from "./SettingsUi";
+import { MoreOptions, Setting, SettingGroup, SectionHead, useWanted } from "./SettingsUi";
 import { palettePins } from "../../frame/palette/pins";
 import { launcherSettings } from "../../state/launcherSettings";
 import { parseQuicklinks } from "../../state/quicklinks";
@@ -19,13 +19,15 @@ import { ChangedSettings } from "./ChangedSettings";
 import { QuicklinksEditor } from "./Quicklinks";
 import { LinkApps } from "./LinkApps";
 import { TipsSoFar } from "./TipsSoFar";
+import { openBringIn } from "../../frame/bringIn/store";
+import { DEFAULTS_KEY, linkChoices } from "../../state/intents";
 import { labBar, labMoving, labSeasons } from "../../state/labSignals";
 import { YourLauncher, launcherSummary } from "./YourLauncher";
 import { foundWords } from "../../state/foundWords";
 import { seasonWhyNow } from "../../state/seasonsStore";
 import { setTipsOff, tipsOff } from "../../state/firstHints";
 import { hasSavedEdits, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit } from "../../state/layoutEdit";
-import { START_IN_STRIP_KEY, STRIP_WIDTH } from "../../state/stageModeModel";
+import { START_IN_STRIP_KEY } from "../../state/stageModeModel";
 import { startTour } from "../../state/welcomeTour";
 
 export function General(props: PageProps) {
@@ -51,7 +53,9 @@ export function General(props: PageProps) {
   const mode = LAYOUT_MODES.find((m) => m.id === layoutMode.value);
   const keys = `${formatShortcut("Mod+K")} and ${formatShortcut("Mod+\\")} still reach everything.`;
   const loading = cs.loading && !cs.data;
-  const moreSet = layoutMode.value !== "shell" || hasSavedEdits.value || parseQuicklinks(cs.get<unknown>("palette.quicklinks", [])).length > 0 || (labBar.value && palettePins.value.length > 0) || launcherSummary({ ...launcherSettings.value, pins: [] }, foundWords.value.length) !== "";
+  const stripOn = cs.get<unknown>(START_IN_STRIP_KEY, false) === true;
+  const linksAsked = useWanted("link-apps");
+  const moreSet = stripOn || layoutMode.value !== "shell" || hasSavedEdits.value || parseQuicklinks(cs.get<unknown>("palette.quicklinks", [])).length > 0 || (labBar.value && palettePins.value.length > 0) || launcherSummary({ ...launcherSettings.value, pins: [] }, foundWords.value.length) !== "";
   return (
     <>
       <SectionHead title="General" sub="Where Mini opens and how it is laid out." />
@@ -67,16 +71,19 @@ export function General(props: PageProps) {
           <Setting id="reopen-windows" title="Reopen windows and tabs" sub="Bring back what was open when you last closed Mini." control={
             <Toggle label="Reopen windows and tabs" on={cs.get("general.reopenWindowsAndTabs", true)} disabled={act.busy}
               onChange={(on) => void act.run(() => cs.save("general.reopenWindowsAndTabs", on))} />} />
+          <Setting id="bring-in" title="Bring your things from other apps" sub="Notes, tasks, calendars, contacts, passwords and more, from files those apps exported. Mini finds the app here for each."
+            control={<Button onClick={() => openBringIn()}>Choose files</Button>} />
           {labMoving.value && (
-            <Setting id="move-in" title="Move in from another browser" sub="Bring bookmarks from a file your old browser exported, one labelled box at a time, with an undo."
+            <Setting id="move-in" title="Move in from another browser" sub="Bring in the bookmarks your old browser exported."
               control={<Button onClick={() => props.navigate("moving")}>Start moving in</Button>} />
           )}
           {labSeasons.value && (
-            <Setting id="seasons" title="Seasons" sub={`${seasonWhyNow.value.title}. Name a few seasons of your week, each with its room, start page, quiet and schedule.`}
+            <Setting id="seasons" title="Seasons" sub={`${seasonWhyNow.value.title}.`} help="Name a few seasons of your week, like Work and Weekend. Each has its own room, start page, quiet and schedule."
               control={<Button onClick={() => props.navigate("seasons")}>Edit seasons</Button>} />
           )}
-          {/* Flow BRW-24: which app a link sent from another app opens in, per kind of link, as chosen in the link chooser. */}
-          <LinkApps get={cs.get} save={(k, v) => act.run(() => cs.save(k, v))} busy={act.busy} />
+          {/* Flow BRW-24: which app a link sent from another app opens in, per kind of link, as chosen in the link chooser. There is
+              nothing to change here until something was chosen there, so until then only a search or a link shows the row. */}
+          {(linksAsked || linkChoices(cs.get<unknown>(DEFAULTS_KEY, {})).length > 0) && <LinkApps get={cs.get} save={(k, v) => act.run(() => cs.save(k, v))} busy={act.busy} />}
           {/* Worded positively so on means tips show; the stored value stays `tipsOff` (and the id "tips"), so it is inverted here. */}
           <Setting id="tips" title="Show tips" sub="A key or a next step, the first time it is useful."
             help="A tip can show a key, or do something for you in one press, when it can help: one a day at most. In your first week the command bar also suggests a step or two."
@@ -87,21 +94,12 @@ export function General(props: PageProps) {
             control={<Button onClick={() => startTour()}>Replay tour</Button>} />
         </SettingGroup>
       )}
-      {!loading && (
-        // Flow SHL-25: the core setting the stage reads once, when the window starts (state/stageMode.ts), so the row says so.
-        <SettingGroup title="Window">
-          <Setting id="start-in-strip" title="Start with the sidebar only" sub={`Open Mini as a ${STRIP_WIDTH} px strip when it has no panes to restore. From the next start.`}
-            help="Only the sidebar shows; pick an app and the stage attaches to its right. A window that restores panes opens in full."
-            control={<Toggle label="Start with the sidebar only" on={cs.get<unknown>(START_IN_STRIP_KEY, false) === true} disabled={act.busy}
-              onChange={(on) => void act.run(() => cs.save(START_IN_STRIP_KEY, on))} />} />
-        </SettingGroup>
-      )}
       <Background key={putBack} toast={props.toast} />
       {!loading && <ChangedSettings navigate={props.navigate} onChanged={() => { void cs.reload(); setPutBack((n) => n + 1); }} />}
       {/* Simple first: the rows most people never change. Open by itself once one of them is in use (a layout mode other than
-          Workspace, an edited layout, a quicklink, a pin, a change to the launcher); search and links open it too (focusSetting). */}
+          Workspace, an edited layout, starting with the sidebar only, a quicklink, a pin, a change to the launcher); search and links open it too (focusSetting). */}
       {!loading && (
-        <MoreOptions groups name="general-more" summary={`More options · layout mode, my layout, quicklinks, your launcher${labBar.value ? ", pinned in the command bar" : ""}`} open={moreSet}>
+        <MoreOptions groups name="general-more" summary="More options · layout, quicklinks and your launcher" open={moreSet}>
           <SettingGroup title="Layout">
             <Setting id="layout-mode" title="Layout mode" sub={layoutMode.value === "shell" ? "Workspace shows everything." : `${mode?.hint ?? mode?.label}.`}
             help={layoutMode.value === "shell" ? `Workspace shows the sidebar, panes and every app. The others give one app the whole window; ${keys}` : `${mode?.hint}. ${keys}`}
@@ -115,6 +113,11 @@ export function General(props: PageProps) {
                 ? <Button kind="ghost" onClick={() => void revertToOriginal()}>Revert to original</Button>
                 : <Button kind="ghost" onClick={() => void setLayoutEnabled(true)}>Use my layout</Button>)}
             </span>} />
+            {/* Flow SHL-25: the core setting the stage reads once, when the window starts (state/stageMode.ts), so the row says so. */}
+            <Setting id="start-in-strip" title="Start with the sidebar only" sub="From the next start, when there is nothing to reopen."
+              help="Mini opens as a narrow window with only the sidebar. Pick an app and it opens to the right. When there are tabs to reopen, the full window opens."
+              control={<Toggle label="Start with the sidebar only" on={stripOn} disabled={act.busy}
+                onChange={(on) => void act.run(() => cs.save(START_IN_STRIP_KEY, on))} />} />
           </SettingGroup>
           <SettingGroup>
             <div class="set-row" data-setting="quicklinks" style={{ flexDirection: "column", alignItems: "stretch", gap: "var(--sp-25)", borderTop: 0 }}>

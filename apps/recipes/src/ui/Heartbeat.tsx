@@ -2,11 +2,13 @@
 import { Button, Field, LinkButton, Select, Sheet, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { type Mode, type Routine, type ScheduleForm, describeSchedule, defaultCatchUp, newId, parseSchedulePreset, validateSchedule } from "../core";
+import { type Mode, type Routine, type ScheduleForm, describeSchedule, defaultCatchUp, newId, parseSchedulePreset } from "../core";
+import { keepOnce, sheetProblem } from "../once";
 import { type RoutineRow, api, explain } from "./api";
 import { useHeld } from "./drafts";
 import { BurstLine, type WhenKind, WhenSwitch } from "./EventWhen";
 import { EventTrigger } from "./parts";
+import { PausedNote, pausedToast } from "./PauseAll";
 import { eventCooldown, eventWhen } from "../events";
 import { ScheduleFields, ScheduleMoreControls, useActiveSheet, useScheduleFields } from "./scheduleFields";
 
@@ -76,7 +78,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
   const startMode = routine?.mode ?? initialMode ?? (bot ? "read" : "ask");
   const [mode, setMode] = useState<Mode>(startMode === "full" ? "ask" : startMode);
   const [busy, setBusy] = useState(false);
-  const words = JSON.stringify([label, chat, prompt, kind, every, unit, at, days, cron, mode, catchUp, respectFocus, trigger, cooldown, when, botTitle, botRole, botInstructions]);
+  const words = JSON.stringify([label, chat, prompt, kind, every, unit, at, days, cron, sched.cal.words, mode, catchUp, respectFocus, trigger, cooldown, when, botTitle, botRole, botInstructions]);
   const [asOpened] = useState(words);
   useHeld(busy || botPending || words !== asOpened, onHeld);
   const saving = useRef(false);
@@ -98,14 +100,15 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
     if (!conversationId) { setError(unavailable ? "Enter the chat's ID. You can copy it from the chat's menu." : "Pick a Bot or chat to continue."); return; }
     if (!prompt.trim()) { setError("Write the message to send each time."); return; }
     if (onEvent && !trigger.trim()) { setError("Pick what the routine waits for."); return; }
-    const bad = onEvent ? null : validateSchedule(form);
-    if (bad) { setError(bad); return; }
     const now = Date.now();
+    const schedule: ScheduleForm = onEvent ? { kind: "event" } : form;
+    const bad = sheetProblem(routine, schedule, tz, now);
+    if (bad) { setError(bad); return; }
     const previous = routine?.heartbeat;
     const chatTitle = previous && previous.conversationId !== conversationId
       ? conversations?.find(c => c.id === conversationId)?.title
       : previous?.chatTitle;
-    const r: Routine = {
+    const r: Routine = keepOnce(routine, {
       ...(routine ?? {}),
       id: routine?.id ?? newId("rt", now),
       kind: "heartbeat",
@@ -115,7 +118,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
       createdBy: routine?.createdBy ?? "you",
       label: (label.trim() || prompt.trim()).slice(0, 80),
       inputs: {},
-      schedule: onEvent ? { kind: "event" } : form,
+      schedule,
       catchUp: catchUp ?? defaultCatchUp(form),
       tzOffsetMinutes: tz,
       respectFocus: respectFocus || undefined,
@@ -128,13 +131,13 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
       enabled: routine?.enabled ?? true,
       createdAt: routine?.createdAt ?? now,
       updatedAt: now,
-    };
+    }, now);
     saving.current = true;
     setBusy(true);
     try {
       await api.saveRoutine(r);
       if (!active.current) return;
-      mini.ui.toast(onEvent ? `Routine saved. It runs when ${eventWhen(trigger.trim())}` : `Routine saved · ${describeSchedule(form)}`);
+      mini.ui.toast(pausedToast() || (onEvent ? `Routine saved. It runs when ${eventWhen(trigger.trim())}` : `Routine saved · ${describeSchedule(form)}`));
       onSaved();
       close();
     } catch (e) { if (active.current) showError(explain(e)); }
@@ -162,6 +165,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
       <TextArea label="Message to send" value={prompt} onInput={setPrompt} rows={4} placeholder="Check what changed since yesterday and tell me." />
       <WhenSwitch value={when} onChange={pickWhen} />
       {onEvent ? <div class="rc-ev-in"><EventTrigger main value={trigger} onChange={pickEvent} /><BurstLine event={trigger} cooldown={cooldown} /></div> : <ScheduleFields s={sched} />}
+      <PausedNote />
       <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary>More options</summary>
         <div class="rc-more-body">

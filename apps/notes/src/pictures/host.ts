@@ -5,8 +5,8 @@ import { picturesOf, pictureTypeOf, type PictureType } from "./model";
 
 /** Why a picture was not kept or cannot be shown, in words for the person as they are. */
 export class PictureProblem extends Error {
-  /** `here: false`: the picture is not on this device, which is no fault. `retry`: another try may do. */
-  constructor(message: string, readonly retry = true, readonly here = true) { super(message); }
+  /** `here: false`: the picture is not on this device, which is no fault. `retry`: another try may do. `every`: no other picture would be kept either. */
+  constructor(message: string, readonly retry = true, readonly here = true, readonly every = false) { super(message); }
 }
 
 const NO_FILES = "Pictures are kept by the Files app, which is not installed or is switched off here. Add it in the Library, then try again.";
@@ -20,12 +20,12 @@ function problem(e: unknown, reading: boolean): PictureProblem {
   if (e instanceof PictureProblem) return e;
   const { code, message = "", detail } = (e ?? {}) as { code?: string; message?: string; detail?: { reason?: string } };
   // Two things are "not found": the action (no Files) and the picture.
-  if (code === "not_found" && /installed app/i.test(message)) return new PictureProblem(NO_FILES);
+  if (code === "not_found" && /installed app/i.test(message)) return new PictureProblem(NO_FILES, true, true, true);
   if (reading && (code === "not_found" || detail?.reason === "no_workspace_folder")) return new PictureProblem("This picture is not on this device", false, false);
-  if (detail?.reason === "no_workspace_folder") return new PictureProblem("This workspace has no folder on this computer to keep pictures in. Choose one in Settings, under Workspaces.");
-  if (code === "denied_by_rule") return new PictureProblem("One of your rules blocks this. You can change it in Settings, under Trust.");
-  if (code === "request_denied") return new PictureProblem("You said no, so nothing was kept.");
-  if (code === "request_expired" || code === "timeout") return new PictureProblem("Nobody answered in time. Try again.");
+  if (detail?.reason === "no_workspace_folder") return new PictureProblem("This workspace has no folder on this computer to keep pictures in. Choose one in Settings, under Workspaces.", true, true, true);
+  if (code === "denied_by_rule") return new PictureProblem("One of your rules blocks this. You can change it in Settings, under Trust.", true, true, true);
+  if (code === "request_denied") return new PictureProblem("You said no, so nothing was kept.", true, true, true);
+  if (code === "request_expired" || code === "timeout") return new PictureProblem("Nobody answered in time. Try again.", true, true, true);
   const said = message.replace(/^(Error|worker_error):\s*/i, "").trim();
   return new PictureProblem(said || "Something went wrong. Try again.");
 }
@@ -63,6 +63,9 @@ async function redrawn(file: Blob): Promise<Blob | null> {
     return await new Promise((ok) => canvas.toBlob(ok, "image/jpeg", 0.92));
   } catch { return null; }
 }
+
+/** Whether this window can make a kind Files keeps out of `file`. */
+export const canRedraw = async (file: Blob): Promise<boolean> => !!await redrawn(file);
 
 /** Keep `file` in the workspace's Pictures folder as `name`. Answers its path there, and what was kept. Throws a `PictureProblem`. */
 export async function keepPicture(file: Blob, name: string): Promise<{ path: string; blob: Blob }> {

@@ -16,11 +16,14 @@
 .onb-wrap .onb-desc { text-wrap: pretty; }
 /* Inside a card the column is narrow, and WebKit (the Mac and Linux apps) balances pretty text there into three short lines with room
    to spare: card text wraps the ordinary way and fills its column. */
-.onb-wrap :is(.onb-mode-tx, .onb-path-more) .onb-desc { text-wrap: wrap; }
+.onb-wrap :is(.onb-mode-tx, .onb-path-more) .onb-desc, .onb-wrap .onb-sum .onb-desc { text-wrap: wrap; }
+/* A note of two lines has its icon on the first, not between them. */
+.onb-wrap .onb-note:has(> svg) { align-items: flex-start; }
+.onb-wrap .onb-note > svg { flex: none; margin-top: calc((1lh - 13px) / 2); } /* style-ok: the icon is 13px */
 .onb-wrap .t-head { text-wrap: balance; }
 .onb-wrap .onb-count, .onb-wrap .onb-foot .num, .onb-dots { font-variant-numeric: tabular-nums; }
-.onb-eyebrow { font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-.onb-fine { font-size: var(--fs-sm); line-height: 1.45; display: inline-flex; gap: var(--sp-15); align-items: center; }
+.onb-eyebrow { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
+.onb-fine { font-size: var(--fs-sm); line-height: var(--lh); display: inline-flex; gap: var(--sp-15); align-items: center; }
 
 /* Tactile press physics: a small, quick press; release eases back. */
 .onb-press { transition: transform var(--t-release, 150ms) var(--onb-swap-ease), box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
@@ -40,7 +43,7 @@
 .onb-hello { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--sp-25); padding: 44px var(--sp-10) 36px; }
 .onb-hello > * { animation: mini-line-in var(--dur-enter) var(--ease) backwards; animation-delay: calc(var(--t-stagger, 40ms) * var(--i, 0) + 80ms); }
 .onb-hello > .t-head { --i: 1; margin: 0; }
-.onb-hello > p { --i: 2; margin: 0; max-width: 64ch; font-size: var(--fs-body); line-height: 1.45; }
+.onb-hello > p { --i: 2; margin: 0; max-width: 64ch; font-size: var(--fs-body); line-height: var(--lh); }
 .onb-hello-acts { --i: 3; display: flex; gap: var(--sp-2); flex-wrap: wrap; justify-content: center; margin-top: var(--sp-25); }
 .onb-hello > .onb-fine { --i: 4; max-width: 46ch; text-align: center; }
 :root[data-motion="reduced"] .onb-hello > * { animation-name: mini-fade; }
@@ -83,7 +86,7 @@
 .onb-mode-card:has(> .onb-mode-hit:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 .onb-mode-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .onb-mode-tx b { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
-.onb-mode-tx .muted { font-size: var(--fs-sm); line-height: 1.4; }
+.onb-mode-tx .muted { font-size: var(--fs-sm); line-height: var(--lh); }
 .onb-mode-card.on .onb-tile { background: var(--accent-fill); color: var(--on-accent); box-shadow: none; }
 /* Welcome's paths (flow ONB-02): For me is the lead card, two rows tall beside the two team paths where the card has room,
    one column when it is narrow. The chosen card opens in place below its own row. */
@@ -135,7 +138,8 @@
 .onb-more > summary { min-height: var(--onb-hit); padding: 0 var(--sp-35); display: flex; align-items: center; gap: var(--sp-2); cursor: default; font-size: var(--fs-body); font-weight: var(--fw-semibold); list-style: none; border-radius: var(--onb-r-outer); }
 .onb-more > summary::-webkit-details-marker { display: none; }
 .onb-more > summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform var(--dur-base) var(--onb-swap-ease); opacity: .6; }
-.onb-more[open] > summary::before { transform: rotate(45deg); }
+/* Pointing down, the angle hangs under the middle of its box: lifted, it stands level with the words again. */
+.onb-more[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
 .onb-more > summary:hover { background: var(--hover); }
 .onb-more > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .onb-more-body { padding: 0 var(--sp-35) var(--sp-35); display: flex; flex-direction: column; gap: var(--sp-25); }
@@ -192,25 +196,33 @@
 /* "Your look" (Labs, labs.backdrop): one swatch per theme, the theme's ground with its accent in the middle. */
 .onb-looks { display: flex; flex-direction: column; align-items: center; gap: var(--sp-15); margin-top: var(--sp-3); }
 .onb-looks-row { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); }
+/* On the first page everything starts at the left edge; the swatch in use keeps room for its ring there. */
+.onb-stage .onb-looks { align-items: flex-start; margin-top: var(--sp-4); }
+.onb-stage .onb-looks-row { justify-content: flex-start; padding: var(--sp-1); }
 .onb-look { width: max(28px, var(--hit-sm)); height: max(28px, var(--hit-sm)); border-radius: 50%; border: 1px solid var(--hair); padding: 0; cursor: default; /* style-ok: a round swatch the size of a hit target's core */
   background: radial-gradient(circle, var(--look-accent) 0 30%, var(--look-ground) 32%); }
 .onb-look:not([aria-checked="true"]):hover { box-shadow: 0 0 0 2px var(--ground), 0 0 0 4px var(--hair3); } /* style-ok: the selection ring, in a hairline ink */
 .onb-look[aria-checked="true"] { box-shadow: 0 0 0 2px var(--ground), 0 0 0 4px var(--accent); } /* style-ok: selection ring around the swatch */
 
 /* ---------------------------------------------------------------- Fifteen seconds (labs.fifteen): one sentence, its choices */
-.fif { --i: 5; width: min(100%, 560px); margin-top: var(--sp-4); padding: var(--sp-3); border-radius: var(--c-card-r, var(--onb-r-outer)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); display: flex; flex-direction: column; gap: var(--sp-25); text-align: left; }
+.fif { --i: 5; box-sizing: border-box; width: min(100%, 560px); margin-top: var(--sp-4); padding: var(--sp-3); border-radius: var(--c-card-r, var(--onb-r-outer)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); display: flex; flex-direction: column; gap: var(--sp-25); text-align: left; }
 .fif h2 { margin: 0; }
-.fif-sentence { margin: 0; font-size: var(--fs-body); line-height: 2; text-wrap: pretty; }
-.fif-sentence select { font: inherit; font-weight: var(--fw-semibold); color: var(--accent-text); background: color-mix(in srgb, var(--sys-accent) 8%, transparent); border: 0; border-bottom: 1.5px dashed var(--sys-accent); border-radius: var(--r-xs); padding: 0 var(--sp-1); margin: 0 var(--sp-05); cursor: default; }
+.fif-sentence { margin: 0; font-size: var(--fs-body); line-height: 2; text-wrap: wrap; }
+.fif-sentence select { font: inherit; font-weight: var(--fw-semibold); color: var(--accent-text); background-color: color-mix(in srgb, var(--sys-accent) 8%, transparent); border: 0; border-bottom: 1.5px dashed var(--sys-accent); border-radius: var(--r-xs); padding: 0 calc(var(--sp-4) + var(--sp-05)) 0 var(--sp-1); margin: 0 var(--sp-05); cursor: default; max-width: 100%; line-height: 1.5;
+  /* The kit's select chevron (controls.css): the browser's grey box and black triangle hid the dashed line that says a word can be changed. */
+  appearance: none; -webkit-appearance: none; background-repeat: no-repeat; background-size: 4px 4px, 4px 4px; background-position: calc(100% - 9px) 50%, calc(100% - 6px) 50%;
+  background-image: linear-gradient(45deg, transparent calc(50% - 1.1px), currentColor calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px)),
+    linear-gradient(135deg, transparent calc(50% - 1.1px), currentColor calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px)); }
+.fif-sentence select option { color: var(--ink); background: var(--raised); }
 .fif-sentence select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .fif-foot { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; justify-content: space-between; }
 .fif-sketch { display: grid; gap: var(--sp-1); min-height: 56px; padding: var(--sp-1); border-radius: var(--onb-r-inner); background: var(--ground); animation: mini-fade var(--dur-enter) var(--ease) both; }
 .fif-pane { display: flex; align-items: flex-end; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-xs); background: var(--raised); box-shadow: var(--pill-shadow); font-size: var(--fs-sm); color: var(--muted); }
 .fif-choices { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--sp-1); }
-.fif-choice { display: flex; gap: var(--sp-2); align-items: flex-start; justify-content: space-between; padding: var(--sp-15) var(--sp-2); border-radius: var(--onb-r-inner); background: var(--ground); font-size: var(--fs-sm); line-height: 1.45; animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+.fif-choice { display: flex; gap: var(--sp-2); align-items: flex-start; justify-content: space-between; padding: var(--sp-15) var(--sp-2); border-radius: var(--onb-r-inner); background: var(--ground); font-size: var(--fs-sm); line-height: var(--lh); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
 .fif-choice .btn { flex: none; }
 .fif-choice.off .fif-text { color: var(--muted); }
-.fif-text { text-wrap: pretty; }
+.fif-text { text-wrap: wrap; }
 .fif-fine { display: block; }
 :root[data-motion="reduced"] .fif-choice, :root[data-motion="reduced"] .fif-sketch { animation-name: mini-fade; }
 
@@ -225,7 +237,7 @@
 .shell.setup:has(.onb-stage:is([data-step="apps"], [data-step="done"])) > .sidebar :is(.sb-pins, .sb-apps) { background-color: color-mix(in srgb, var(--ink) 5%, transparent); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ink) 45%, transparent); animation: onb-side-lit 1.6s ease-in-out 3 alternate; } /* style-ok: the part this step is about breathes for a moment, then keeps a still ring (under Reduce Motion too) */
 @keyframes onb-side-lit { from { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ink) 20%, transparent), 0 0 0 0 color-mix(in srgb, var(--ink) 14%, transparent); } to { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ink) 45%, transparent), 0 0 0 6px color-mix(in srgb, var(--ink) 0%, transparent); } } /* style-ok: a ring drawn by the stage's own motion */
 /* An app still to come has a mark that stands over its corner, so the apps' ring goes round the marks too, not through them. */
-.shell.setup:has(.onb-stage:is([data-step="apps"], [data-step="done"])) > .sidebar :is(.sb-pins, .sb-apps) { background-color: transparent; box-shadow: none; outline: 1.5px solid color-mix(in srgb, var(--ink) 45%, transparent); outline-offset: 3px; animation-name: onb-side-lit-round; }
+.shell.setup:has(.onb-stage:is([data-step="apps"], [data-step="done"])) > .sidebar :is(.sb-pins, .sb-apps) { background-color: transparent; box-shadow: none; outline: 1.5px solid color-mix(in srgb, var(--ink) 45%, transparent); outline-offset: 5px; animation-name: onb-side-lit-round; }
 @keyframes onb-side-lit-round { from { outline-color: color-mix(in srgb, var(--ink) 15%, transparent); } to { outline-color: color-mix(in srgb, var(--ink) 45%, transparent); } }
 /* The name is being typed: a caret follows it in the header. */
 .shell.setup:has(.onb-stage[data-step="workspace"]) > .sidebar .ctx-btn .t::after { content: ""; display: inline-block; width: 1.5px; height: 1em; margin-left: 2px; vertical-align: -0.12em; background: var(--ink); animation: onb-caret 1s steps(2, jump-none) 5; } /* style-ok: a text caret; it blinks for 5 seconds, then stays */

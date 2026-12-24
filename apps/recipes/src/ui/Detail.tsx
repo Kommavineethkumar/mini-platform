@@ -1,24 +1,36 @@
 // "Use a recipe" (A6 card → M4 set-up): what it does, which apps it needs, its inputs, then Run or make it a routine.
 import { Button, Checkbox, Field, Icon, IconButton, MenuItem, Popover, Select, Sheet, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import { type ComponentChildren, Fragment } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Mode, type Recipe, type RunOutput, type RunRecord, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs, runFailed } from "../core";
+import { type Mode, type Recipe, type RecipeInput, type RunOutput, type RunRecord, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs, runFailed, stepName } from "../core";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { planSteps } from "../barPreview";
 import { changesSomething } from "../previewWords";
 import { needsModel } from "../needs";
+import { MAX_EACH } from "../stepEach";
+import { restOf } from "../eachRest";
 import { doesWithout } from "../stepFail";
+import { useSwitchesOff } from "./AskToRead";
 import { BeforeRun, Leaves } from "./Before";
 import { type ActionInfo, NOTES_APP, type RoutineRow, api, explain, handOff, openLibrary } from "./api";
-import { AppTiles, type CatalogueStatus, RunResult, StepsPreview, copyText, stepsText } from "./parts";
+import { isQuestion } from "../question";
+import { RunQuestion, useWaitingRun, waitingCaption } from "./RunQuestion";
+import { AppTiles, type CatalogueStatus, RunNext, RunResult, StepsPreview, copyText, stepsText } from "./parts";
+import { asAsked, fromTeamIn, teamNote } from "../teamAsks";
+import { useAsking } from "./Asks";
 import { BoardUpdateDraft } from "./BoardUpdateDraft";
-import { ThenLines } from "./After";
+import { MayDo } from "./MayDo";
+import { ThenLines, WhenLines } from "./After";
 import { EarlierRuns } from "./EarlierRuns";
 import { useHeld } from "./drafts";
 import { useLastAnswers, workspaceNow } from "./LastAnswers";
-import { RunListEntry, RunListFooter, RunListPanel, useRunList } from "./RunList";
+import { LastListLine, RunListEntry, RunListFooter, RunListPanel, useRunList } from "./RunList";
+import { PickedList, useTicks } from "./PickedList";
+import { type Picked, leftAfter, linesOf, wayFor, withMore } from "../forThings";
 import { watchesPage } from "../watchPage";
 import { bringIntoView, focusFell } from "./focus";
+import { Question } from "./Question";
 import { useLab } from "./useLab";
 import { useRecipeFileMore } from "./RecipeFile";
 import { PracticeButton, PracticePanel, usePractice } from "./Practice";
@@ -42,16 +54,22 @@ export function initialValues(recipe: Recipe, given?: Record<string, string>): R
   return Object.fromEntries(recipe.inputs.map((i) => [i.name, given?.[i.name] ?? i.default ?? ""]));
 }
 
-export function InputsForm({ recipe, values, onChange, onComposition, names }: {
+export function InputsForm({ recipe, values, onChange, onComposition, names, own, after }: {
+  /** Inputs drawn another way, by name. */ own?: Readonly<Record<string, ComponentChildren>>;
   recipe: Recipe; /** What a thing handed over by another app is called, by its value. */ names?: Readonly<Record<string, string>>; values: Record<string, string>; onChange: (v: Record<string, string>) => void;
   onComposition?: (name: string, composing: boolean) => void;
+  /** What stands under an input that takes text. */
+  after?: (i: RecipeInput) => ComponentChildren;
 }) {
+  /** Inputs of one line that hold several, as the team's answers are: they stay a box for as long as they are here. */
+  const tall = useRef(new Set<string>());
   const draft = useRef(values);
   draft.current = values;
   if (!recipe.inputs.length) return <div class="rc-sub">This recipe needs no inputs.</div>;
   return (
     <>
       {recipe.inputs.map((i) => {
+        if (own?.[i.name]) return <Fragment key={i.name}>{own[i.name]}</Fragment>;
         const set = (v: string) => { draft.current = { ...draft.current, [i.name]: v }; onChange(draft.current); };
         const label = `${i.label}${i.required ? "" : " (optional)"}`;
         if (i.type === "choice") return <Select key={i.name} label={label} value={values[i.name] ?? ""} options={[...(i.required ? [] : [{ value: "", label: "—" }]), ...(i.options ?? []).map((o) => ({ value: o, label: o }))]} onChange={set} />;
@@ -61,24 +79,28 @@ export function InputsForm({ recipe, values, onChange, onComposition, names }: {
           const Pick = i.type === "task" ? TaskField : EventField;
           return <Pick key={i.name} label={label} value={values[i.name] ?? ""} required={i.required} onChange={set} names={names} />;
         }
-        if (i.multiline) return (
-          <div key={i.name} class="rc-lines" onCompositionStart={onComposition && (() => onComposition(i.name, true))}
+        if (i.type === "text" && values[i.name]?.includes("\n")) tall.current.add(i.name);
+        const field = i.multiline || tall.current.has(i.name) ? (
+          <div class="rc-lines" onCompositionStart={onComposition && (() => onComposition(i.name, true))}
             onCompositionEnd={onComposition && ((e) => { if (e.target instanceof HTMLTextAreaElement) set(e.target.value); onComposition(i.name, false); })}>
-            <TextArea label={label} value={values[i.name] ?? ""} onInput={set} rows={5} placeholder={i.placeholder} required={i.required} />
+            <TextArea label={label} value={values[i.name] ?? ""} onInput={set} rows={5} mono={i.type === "path"} placeholder={i.placeholder ?? (i.type === "url" ? "https://example.com" : undefined)} required={i.required} hint={i.type === "text" ? undefined : "One on each line."} />
           </div>
-        );
-        return (
-          <Field key={i.name} label={label} value={values[i.name] ?? ""} onInput={set}
+        ) : (
+          <Field label={label} value={values[i.name] ?? ""} onInput={set}
             onCompositionStart={onComposition && (() => onComposition(i.name, true))}
             onCompositionEnd={onComposition && (value => { set(value); onComposition(i.name, false); })}
             placeholder={i.placeholder ?? (i.type === "url" ? "https://…" : "")}
-            type={i.type === "url" ? "url" : "text"} mono={i.type === "path"} icon={i.type === "url" ? "link" : i.type === "path" ? "file" : undefined}
+            type={i.type === "url" ? "url" : i.type === "day" ? "date" : "text"} mono={i.type === "path"} icon={i.type === "url" ? "link" : i.type === "path" ? "file" : undefined}
             hint={i.type === "path" ? "A path inside the workspace; ${workspace} is its folder." : undefined} />
         );
+        return after && i.type === "text" ? <div key={i.name} class="ta-in" data-input={i.name}>{field}{after(i)}</div> : <Fragment key={i.name}>{field}</Fragment>;
       })}
     </>
   );
 }
+
+/** The answers that are the person's own. */
+const withoutTeam = (values: Record<string, string>, theirs: readonly string[]) => Object.fromEntries(Object.entries(values).filter(([name]) => !theirs.includes(name)));
 
 function projectKey() {
   if (!mini.isReady) return null;
@@ -101,9 +123,14 @@ type BoardUpdate = { scope: string; attempt: number; recipe: Recipe; text: strin
 
 const NO_ROUTINES: RoutineRow[] = [];
 const NO_ACTIONS: ActionInfo[] = [];
+const NO_THINGS: Picked["things"] = [];
 
-export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, allRoutines = NO_ROUTINES, onThen, onOpenRoutine, actions = NO_ACTIONS, model = null, onRunsChanged, installed, catalogue = "pending", team, onShared, onShareResult, onClose, onEdit, onRoutine, onHeld }: { recipe: Recipe; presetInputs?: Record<string, string>; /** What a preset note or folder is called, by its value. */ names?: Readonly<Record<string, string>>; /** The routines that run this recipe, for what their runs gave. */ routines?: RoutineRow[]; /** Every routine, for what runs after this recipe. */ allRoutines?: RoutineRow[]; /** "Then do…": choose what runs after it. */ onThen?: () => void; onOpenRoutine?: (r: RoutineRow) => void; /** The host's list, for what a run changed. */ actions?: ActionInfo[]; /** Is there a model for the agent? Null: not known. */ model?: boolean | null; /** A kept run was undone. */ onRunsChanged?: () => unknown; installed: Set<string>; catalogue?: CatalogueStatus; /** The team's shared recipes, in a team's workspace. */ team?: Team | null; /** Look at the shared recipe that this one is, or came from. */ onShared?: (key: string, suggest?: boolean) => void; /** Look over what a run made before it goes to the team. */ onShareResult?: (recipe: Recipe, run: RunRecord) => void; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; onRoutine: (values: Record<string, string>) => void }) {
-  const [values, setValues] = useState(() => initialValues(recipe, presetInputs));
+export function Detail({ recipe, note, presetInputs, picked: handed, onOther, names, routines = NO_ROUTINES, allRoutines = NO_ROUTINES, onThen, onOpenRoutine, actions = NO_ACTIONS, model = null, onRunsChanged, installed, catalogue = "pending", team, onShared, onShareResult, onClose, onEdit, onOwn, onRoutine, onHeld }: { recipe: Recipe; /** What did not work when it was saved. */ note?: string | undefined; presetInputs?: Record<string, string>; /** What another app handed over to run it on (../forThings.ts). */ picked?: Picked; /** Choose another recipe for them. */ onOther?: () => void; /** What a preset note or folder is called, by its value. */ names?: Readonly<Record<string, string>>; /** The routines that run this recipe, for what their runs gave. */ routines?: RoutineRow[]; /** Every routine, for what runs after this recipe. */ allRoutines?: RoutineRow[]; /** "Then do…": choose what runs after it. */ onThen?: () => void; onOpenRoutine?: (r: RoutineRow) => void; /** The host's list, for what a run changed. */ actions?: ActionInfo[]; /** Is there a model for the agent? Null: not known. */ model?: boolean | null; /** A kept run was undone. */ onRunsChanged?: () => unknown; installed: Set<string>; catalogue?: CatalogueStatus; /** The team's shared recipes, in a team's workspace. */ team?: Team | null; /** Look at the shared recipe that this one is, or came from. */ onShared?: (key: string, suggest?: boolean) => void; /** Look over what a run made before it goes to the team. */ onShareResult?: (recipe: Recipe, run: RunRecord) => void; onHeld?: (held: boolean) => void; onClose: () => void; onEdit: () => void; /** "Make it my own": a copy to change. */ onOwn?: () => void; onRoutine: (values: Record<string, string>) => void }) {
+  // Several things handed over: a recipe with an input for several takes the ticked ones in one run, any other runs once for each.
+  const picked = useMemo(() => handed && withMore(recipe, handed), [handed, recipe]);
+  const way = picked ? wayFor(recipe, picked.things) : null, ticks = useTicks(picked?.things ?? NO_THINGS);
+  const together = picked && way?.how === "together" ? way.input : undefined;
+  const [values, setValues] = useState(() => initialValues(recipe, together ? { ...presetInputs, [together.name]: linesOf(ticks.ticked) } : presetInputs));
   const draft = useRef(values);
   const editValues = (next: Record<string, string>) => { draft.current = next; setValues(next); };
   // The inputs as they were given, to tell what the person typed.
@@ -136,15 +163,22 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
   }, []);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RunOutput | null>(null);
+  // A run that stopped to ask (RunQuestion.tsx): the one just run, or, when the sheet opens, one that still waits.
+  const waited = useWaitingRun(recipe.id, routines, `${place} ${result?.status}`);
+  const [answering, setAnswering] = useState(false);
   const last = useLastAnswers(recipe, values, editValues, busy !== null || inputComposing, place);
+  const asking = useAsking(recipe, values, team, (name, value) => editValues({ ...draft.current, [name]: value })); // "Ask the team…", under the text inputs
   // "Run for a list": the same recipe once for each pasted value, in place of the single run while it is open.
-  const list = useRunList(recipe, () => draft.current, () => !visible.current || composing.current.size > 0 || running.current || activeReview.current !== null || practiceNow.current);
+  const list = useRunList(recipe, () => draft.current, () => !visible.current || composing.current.size > 0 || running.current || activeReview.current !== null || practiceNow.current,
+    () => asking.filled(draft.current), actions, picked && way?.how === "each" ? { ticks, ...leftAfter(picked, recipe), onOther } : undefined);
   // A run going on is lost with this panel as typed inputs are, and an answer being read should not be swapped for something else.
-  useHeld(busy !== null || list.held || !!result?.text || recipe.inputs.some((i) => (values[i.name] ?? "") !== (given.current[i.name] ?? "")), onHeld);
+  useHeld(busy !== null || answering || list.held || asking.held || !!result?.text || recipe.inputs.some((i) => (values[i.name] ?? "") !== (given.current[i.name] ?? "")), onHeld);
   const [background, setBackground] = useState(false);
   const backgroundChoice = useRef(false);
   const missing = recipe.apps.filter((a) => installed.size > 0 && !installed.has(a) && !doesWithout(recipe, a));
-  const noModel = needsModel(recipe, model);
+  const noModel = needsModel(recipe, model), switches = useSwitchesOff(recipe);
+  /** One whose app is not here has its own row. */
+  const off = switches.filter((a) => !missing.includes(a.app));
   const agentMissing = !!recipe.prompt.trim() && installed.size > 0 && !installed.has(AGENT_APP);
   // Preserve the existing Get and run controls; the action list cannot establish installation status.
   const getApps = [...missing, ...(agentMissing && !missing.includes(AGENT_APP) ? [AGENT_APP] : [])];
@@ -155,27 +189,35 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
   const preview = useMemo(() => {
     if (!recipe.prompt.trim()) return "";
     const vars = { ...values, inputs: values, ...dateVars(Date.now(), deviceTzOffset()), steps: recipe.steps.map(() => ({ output: "…" })) };
-    return composePrompt(recipe, render(recipe.prompt, vars));
+    const theirs = fromTeamIn(recipe, asking.filled(values), values);
+    return composePrompt(asAsked(recipe, theirs), `${render(recipe.prompt, vars)}${teamNote(theirs)}`);
   }, [recipe, values]);
 
   // Steps that ask first (recorded from a press you confirmed): Run asks about them here, every time, before anything runs.
-  const asking = askSteps(recipe);
+  const asksFirst = askSteps(recipe);
   const [review, setReview] = useState<symbol | null>(null);
-  const activeReview = useRef<{ token: symbol; recipe: Recipe; inputs: Record<string, string>; background: boolean; context: number } | null>(null);
+  const activeReview = useRef<{ token: symbol; recipe: Recipe; inputs: Record<string, string>; background: boolean; context: number; next?: string } | null>(null);
   const closeReview = () => { activeReview.current = null; setReview(null); };
   // "Preview": go through the steps without changing anything. A run and a preview never overlap.
   const practice = usePractice(recipe, values, () => draft.current, () => !visible.current || composing.current.size > 0 || running.current || activeReview.current !== null);
   practiceNow.current = practice.running;
   const sharing = useSharing(recipe, team, routines, (key, suggest) => onShared?.(key, suggest)); // with a team: rows in More, and a line at the top
   const file = useRecipeFileMore(recipe); // Labs, "Share a recipe as a file": a row in More
+  /** The inputs of the run on screen: "Run the next 10" is for the same ones. */
+  const ranWith = useRef<Record<string, string> | null>(null);
+  const rest = result && ranWith.current && recipe.inputs.every((i) => (ranWith.current?.[i.name] ?? "") === (values[i.name] ?? "")) ? restOf(result, MAX_EACH) : 0;
   const share = (r: RunRecord) => <ShareResultButton run={r} team={team} onShare={onShareResult && ((x) => onShareResult(recipe, x))} />;
   const makeRoutine = () => {
     if (!visible.current || composing.current.size || running.current || activeReview.current) return;
     visible.current = false;
-    onRoutine(draft.current);
+    // What the team answered is for this run: a routine would send it again each time, with nobody to look.
+    const theirs = asking.filled(draft.current);
+    if (theirs.length) mini.ui.toast("The team’s answers stay out of the routine. They were for this run");
+    onRoutine(withoutTeam(draft.current, theirs));
   };
-  const run = async (confirmed?: number[], token?: symbol) => {
-    const pending = activeReview.current;
+  /** `from`: the run on screen, to go on from (../eachRest.ts). */
+  const run = async (confirmed?: number[], token?: symbol, from?: string) => {
+    const pending = activeReview.current, next = from ?? pending?.next, before = result;
     if (!visible.current || currentRecipe.current !== recipe || composing.current.size > 0 || running.current || practice.running || (confirmed ? !pending || token !== pending.token : pending !== null)) return;
     setError(null); setResult(null); retireBoardUpdate();
     const attempt = boardAttempt.current;
@@ -190,9 +232,9 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
       return;
     }
     try { resolveInputs(recipe, reviewed); } catch (e) { setError((e as Error).message); return; }
-    if (asking.length && !confirmed) {
+    if (asksFirst.length && !confirmed) {
       const token = Symbol();
-      activeReview.current = { token, recipe, inputs: reviewed, background, context };
+      activeReview.current = { token, recipe, inputs: reviewed, background, context, ...(next ? { next } : {}) };
       setReview(token);
       return;
     }
@@ -205,7 +247,9 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
       if (needsInventory) {
         const actions = await api.actions({ verified: true }).catch(() => null);
         if (!visible.current) return;
-        if (currentRecipe.current !== recipe || draft.current !== reviewed || backgroundChoice.current !== background || contextVersion.current !== context || composing.current.size > 0) {
+        // Read again meanwhile (the window came back to the front) and the same: that is no change.
+        const same = currentRecipe.current === recipe || JSON.stringify(currentRecipe.current) === JSON.stringify(recipe);
+        if (!same || draft.current !== reviewed || backgroundChoice.current !== background || contextVersion.current !== context || composing.current.size > 0) {
           setError("The recipe or its run settings changed. Review the run again.");
           return;
         }
@@ -214,9 +258,11 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
         if (missing) { setError(`“${missing.name}” isn’t available in this workspace. No steps ran.`); return; }
         setBusy("running");
       }
-      const out = confirmed?.length ? await api.run(recipe.id, reviewed, background, confirmed) : await api.run(recipe.id, reviewed, background);
-      if (!runFailed(out)) last.ran(recipe, reviewed, workspace);
-      if (!visible.current) return;
+      const theirs = asking.filled(reviewed);
+      const out = next ? await api.run(recipe.id, reviewed, background, confirmed ?? [], theirs, undefined, next) : theirs.length ? await api.run(recipe.id, reviewed, background, confirmed ?? [], theirs) : confirmed?.length ? await api.run(recipe.id, reviewed, background, confirmed) : await api.run(recipe.id, reviewed, background);
+      if (!runFailed(out)) last.ran(recipe, withoutTeam(reviewed, theirs), workspace);
+      if (!visible.current) { if (out.status === "waiting") api.tellWaiting(out, recipe.title); return; }
+      ranWith.current = reviewed;
       setResult(out);
       // The same project view that started this foreground call must still own the exact result.
       if (scope && mini.visible && attempt === boardAttempt.current && scope === projectKey() && currentRecipe.current === recipe) {
@@ -224,8 +270,9 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
         if (text) paintBoardUpdate({ scope, attempt, recipe, text });
       }
       if (out.handoff) { handOff(out); mini.ui.toast("Sent to the agent"); }
-      else if (out.status === "ok") mini.ui.toast(`${recipe.title}: ${out.summary}`);
-    } catch (e) { if (visible.current) setError(explain(e)); }
+      // Its result shows here: only someone who looks elsewhere meanwhile is told.
+      else if (out.status === "ok" && !mini.visible) mini.ui.toast(`${recipe.title}: ${out.summary}`);
+    } catch (e) { if (visible.current) { setError(explain(e)); if (next) setResult(before); } }
     finally { running.current = false; if (visible.current) setBusy(null); }
   };
 
@@ -243,10 +290,10 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
   }, [review, idle]);
   // What a run gave is what the person waits for: it comes into view, and the steps above it fold.
   const [stepsOpen, setStepsOpen] = useState(false);
-  useEffect(() => { if (result || error) { setStepsOpen(false); bringIntoView(outcome.current); } }, [result, error]);
+  useEffect(() => { if (result || error) { setStepsOpen(false); if (error || result?.status !== "waiting") bringIntoView(outcome.current); } }, [result, error]);
 
   // "Keep in Notes" (a copy the person makes, as a recipe note): offered when Notes is there, or when the list is unknown.
-  const notesThere = installed.size === 0 || installed.has(NOTES_APP);
+  const notesThere = !recipe.steps.some(isQuestion) && (installed.size === 0 || installed.has(NOTES_APP));
   const [keeping, setKeeping] = useState(false);
   const keep = async () => {
     setKeeping(true); setError(null);
@@ -259,6 +306,8 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const pick = (fn: () => void) => () => { setMenu(null); fn(); };
   const steps = stepsText(recipe);
+  const before = !result && busy === null && !list.on && practice.practice === null ? waited : null;
+  const asksNow = !!before || result?.status === "waiting";
   const pageWatch = useLab("labsPageWatch");
   const byHand = watchesPage(recipe) && !pageWatch;
   const footer = <div class="rc-foot">
@@ -269,11 +318,13 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
     <div>
       {practice.on && (practice.practice !== null || changesSomething(recipe, actions)) && <PracticeButton p={practice} disabled={inputComposing || busy !== null || review !== null} />}
       {!byHand && <Button icon="clock" onClick={makeRoutine} disabled={inputComposing || busy !== null || review !== null}>Make it a routine</Button>}
-      <Button kind={review === null && !noModel ? "primary" : ""} icon="play" onClick={() => void run()} disabled={busy !== null || review !== null || missing.length > 0 || practice.running}>{busy === "checking" ? "Checking steps…" : busy === "running" ? "Running…" : practice.ready ? "Run it now" : "Run"}</Button>
+      <Button kind={review === null && !asksNow && !noModel && !off.length ? "primary" : ""} icon="play" onClick={() => void run()} disabled={busy !== null || review !== null || missing.length > 0 || practice.running}>{busy === "checking" ? "Checking steps…" : busy === "running" ? "Running…" : practice.ready ? "Run it now" : "Run"}</Button>
     </div>
     {menu && (
       <Popover x={menu.x} y={menu.y} up width={MENU_WIDTH} label="More for this recipe" onClose={() => setMenu(null)}>
         <MenuItem icon="edit" onClick={pick(() => { retireBoardUpdate(); onEdit(); })}>Edit</MenuItem>
+        {onOwn && !recipe.builtin && <MenuItem icon="copy" onClick={pick(() => { retireBoardUpdate(); onOwn(); })}>Make a copy</MenuItem>}
+        {picked && onOther && <MenuItem icon="left" onClick={pick(onOther)}>Other recipes for these</MenuItem>}
         {onThen && <MenuItem icon="plus" onClick={pick(onThen)}>Then do…</MenuItem>}
         {sharing.rows?.(() => setMenu(null))}
         {notesThere && <MenuItem icon="note" onClick={pick(() => void keep())} disabled={keeping}>Keep in Notes</MenuItem>}
@@ -285,8 +336,10 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
   const does = <>
     <StepsPreview recipe={recipe} />
     <Leaves recipe={recipe} actions={actions} />
-    <div class="rc-sub rc-mode"><span title={`${MODE_INFO[recipe.mode].label} mode`}>{recipe.mode === "full" && <Icon name="shield" size={11} />}{MODE_WORDS[recipe.mode]}</span>{catalogue === "pending" ? " Checking the action list…" : catalogue === "unavailable" ? " Couldn’t check the action list." :
+    <div class="rc-sub rc-mode"><span title={`${MODE_INFO[recipe.mode].label} mode`}>{recipe.mode === "full" && <Icon name="shield" size={12} />}{MODE_WORDS[recipe.mode]}</span>{catalogue === "pending" ? " Checking the action list…" : catalogue === "unavailable" ? " Couldn’t check the action list." :
       installed.size === 0 ? " No actions are listed here." : ""}</div>
+    <MayDo recipe={recipe} actions={actions} values={values} />
+    {onOwn && recipe.builtin && <div class="rc-own"><Button size="sm" icon="edit" title="Opens a copy you can change. This one stays as it is" disabled={busy !== null || review !== null} onClick={() => { retireBoardUpdate(); onOwn(); }}>Make it my own</Button></div>}
     {byHand && <div class="rc-sub rc-mode">Press Run when you want to check the page. Checking it by itself, at set times, is still being tried out: turn on “Check a web page by itself” in Settings › Labs.</div>}
   </>;
   const tiles = <AppTiles recipe={recipe} installed={installed} catalogue={catalogue} size={20} />;
@@ -297,8 +350,9 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
     setInputComposing(composing.current.size > 0);
   };
   return (<>
-    <Sheet title={recipe.title} sub={recipe.description} width={460} onClose={() => { if (!list.keepOpen()) close(); }} label={`Recipe ${recipe.title}`}
+    <Sheet title={recipe.title} sub={recipe.description} width={460} start={!recipe.inputs.length && routines.length ? "footer" : undefined} onClose={() => { if (!list.keepOpen()) close(); }} label={`Recipe ${recipe.title}`}
       footer={list.on ? <RunListFooter list={list} disabled={inputComposing || missing.length > 0} /> : footer}>
+      {note && !result && <div class="rc-step-refs" role="alert">{note}</div>}
       {!list.on && sharing.line}
       {getApps.length > 0 && (
         <div class="rc-apps" aria-label="Apps this recipe uses">
@@ -307,7 +361,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
             const info = appInfo(a);
             return (
               <div class="rc-app" key={a}>
-                <span class="rc-tile"><Icon name={info.icon} size={13} /></span>
+                <span class="rc-tile"><Icon name={info.icon} size={14} /></span>
                 {/* One app: the row says it all, so its name is not on three lines. */}
                 {catalogue === "checked" && getApps.length === 1 ? <span class="say">{needs}</span> : <span class="grow">{info.name}</span>}
                 {/* While Run is off for want of it, this is the next step. */}
@@ -318,7 +372,8 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
         </div>
       )}
 
-      {!list.on && <BeforeRun recipe={recipe} noModel={noModel} actions={actions} installed={installed} />}
+      {before && <RunQuestion key={`${before.run.id} ${before.run.waiting?.step}`} run={before.run} caption={waitingCaption(before.run, before.routine)} onTyped={setAnswering} onRun={(out) => { setResult(out); void onRunsChanged?.(); }} />}
+      {!list.on && !before && <BeforeRun recipe={recipe} noModel={noModel} off={off} actions={actions} installed={installed} />}
 
       {/* A list that runs needs the room. */}
       {!list.rows && <div ref={body}>
@@ -333,12 +388,15 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
         </>}
       </div>}
 
+      {!list.rows && onOpenRoutine && <WhenLines rows={routines} onOpen={onOpenRoutine} />}
       {!list.rows && onOpenRoutine && <ThenLines recipe={recipe} routines={allRoutines} onOpen={onOpenRoutine} />}
-      {list.on ? <RunListPanel list={list} recipe={recipe} values={values} onChange={editValues} onComposition={compose} onClose={close} /> : <>
-        {last.row}
-        {recipe.inputs.length > 0 && <InputsForm recipe={recipe} values={values} names={names} onChange={editValues} onComposition={compose} />}
+      {list.on ? <RunListPanel list={list} recipe={recipe} values={values} actions={actions} onChange={editValues} onComposition={compose} onClose={close} after={asking.after} share={share} /> : <>
+        {!picked && last.row}
+        {recipe.inputs.length > 0 && <InputsForm recipe={recipe} values={values} names={names} onChange={editValues} onComposition={compose} after={asking.after}
+          own={together && picked && { [together.name]: <PickedList ticks={ticks} left={picked.left} disabled={busy !== null || practice.running} onChange={(on) => editValues({ ...draft.current, [together.name]: linesOf(on) })} /> }} />}
       </>}
-      <RunListEntry list={list} disabled={busy !== null || review !== null || practice.running || inputComposing} />
+      {!picked && <RunListEntry list={list} disabled={busy !== null || review !== null || practice.running || inputComposing} />}
+      <LastListLine list={list} recipeId={recipe.id} place={place} disabled={busy !== null || review !== null || practice.running || missing.length > 0} />
 
       {preview && (
         <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
@@ -356,22 +414,21 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
       )}
 
       {review !== null && (
-        <fieldset ref={ask} tabIndex={-1} class="rc-ask">
-          <legend class="lbl">{asking.length === 1 ? "This step asks you first" : "These steps ask you first"}</legend>
-          <ul>{asking.map((i) => <li key={i}>Step {i + 1}: {recipe.steps[i]?.label ?? recipe.steps[i]?.action}</li>)}</ul>
-          <div class="rc-sub">{recipe.builtin ? "Mini asks at every run." : `You confirmed ${asking.length === 1 ? "it" : "them"} when you did ${asking.length === 1 ? "it" : "them"}, so the recipe asks again each run.`} Run without {asking.length === 1 ? "it" : "them"} and {asking.length === 1 ? "it is" : "they are"} skipped.</div>
+        <Question box={ask} title={asksFirst.length === 1 ? "This step asks you first" : "These steps ask you first"} onNo={closeReview}>
+          <ul>{asksFirst.map((i) => <li key={i}>Step {i + 1}: {recipe.steps[i] ? stepName(recipe.steps[i]) : ""}</li>)}</ul>
+          <div class="rc-sub">{recipe.builtin ? "Mini asks at every run." : `You confirmed ${asksFirst.length === 1 ? "it" : "them"} when you did ${asksFirst.length === 1 ? "it" : "them"}, so the recipe asks again each run.`} Run without {asksFirst.length === 1 ? "it" : "them"} and {asksFirst.length === 1 ? "it is" : "they are"} skipped.</div>
           <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-            <Button kind="primary" onClick={() => void run(asking, review)}>{asking.length === 1 ? "Run it too" : "Run them too"}</Button>
-            <Button onClick={() => void run([], review)}>{asking.length === 1 ? "Run without it" : "Run without them"}</Button>
+            <Button kind="primary" onClick={() => void run(asksFirst, review)}>{asksFirst.length === 1 ? "Run it too" : "Run them too"}</Button>
+            <Button onClick={() => void run([], review)}>{asksFirst.length === 1 ? "Run without it" : "Run without them"}</Button>
             <Button kind="ghost" onClick={closeReview}>Cancel</Button>
           </div>
-        </fieldset>
+        </Question>
       )}
       {!list.on && <PracticePanel p={practice} names={names} />}
       {!list.on && (error || result) && (
         <section ref={outcome} class="rc-outcome" tabIndex={-1} aria-label={result ? "What the run gave" : "What went wrong"}>
           {error && <div class="rc-err" role="alert">{error}</div>}
-          {result && <RunResult run={result} actions={actions} onUndone={onRunsChanged} share={share(result)} />}
+          {result && (result.status === "waiting" ? <RunQuestion key={`${result.id} ${result.waiting?.step}`} run={result} onTyped={setAnswering} onRun={setResult} /> : <RunResult run={result} actions={actions} onUndone={onRunsChanged} share={share(result)} next={rest > 0 && <RunNext n={rest} disabled={busy !== null || review !== null || inputComposing} onRun={() => void run(undefined, undefined, result.id)} />} />)}
         </section>
       )}
       {!list.on && boardUpdate && currentUpdate(boardUpdate) &&
@@ -380,5 +437,6 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, al
     </Sheet>
     {file.dialog}
     {sharing.dialog}
+    {asking.dialog}
   </>);
 }

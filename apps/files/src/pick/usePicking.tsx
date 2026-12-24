@@ -40,8 +40,16 @@ export interface PickHost extends JobHost {
   papers?: (items: readonly PickRow[]) => (() => void) | undefined;
   /** "Add to project…" for the picked items, while that lab is on. */
   project?: (items: readonly PickRow[]) => MoreRow[];
+  /** Mark the picked items to come back to, while that lab is on. `done` runs once they are marked. */
+  mark?: (items: readonly PickRow[], done: () => void) => void;
   /** Put the pages of the picked PDFs together, while Labs' Arrange PDF pages is on and there is one. */
   pages?: (items: readonly PickRow[]) => { label: string; open: () => void } | undefined;
+  /** Make a table with one row for each picked file, while that lab is on and there are at least two papers. */
+  table?: (items: readonly PickRow[]) => (() => void) | undefined;
+  /** Make the picked PDFs smaller, while Labs' Make a PDF smaller is on and there is one. */
+  smaller?: (items: readonly PickRow[], started: () => void) => { label: string; open: () => void } | undefined;
+  /** The menu row that runs a recipe on the picked items (runOn.ts), or none. */
+  runOn?: (rows: readonly PickRow[]) => MoreRow[];
   /** Share the picked files with the team, while Labs' Shared files is on in a team workspace. `done` runs once all of them went. */
   share?: { label: string; open: (paths: string[], done: () => void) => void };
 }
@@ -130,8 +138,8 @@ export function usePicking(host: PickHost): Picking {
     const state = running ? <JobProgress job={running} onStop={jobs.stop} />
       : active ? <PickBar picks={picks} busy={busy} onMove={() => choose("Move")} onCopy={() => choose("Copy")}
         onRename={() => { if (host.available()) setRenaming({ items: picks.picked.map((row) => ({ path: row.path, name: leafName(row.path), kind: row.kind })), scope }); }}
-        onTrash={() => start("trash", topMost(picks.picked).map(({ path }) => ({ path })))} onCopyNames={copyNames} onSend={() => void sendNames()} onClear={clear} onCompare={pair} onReady={host.ready?.some(picks.picked) ? () => { if (host.available()) host.ready?.open(picks.picked, picks.clear); } : undefined}
-        onZip={zipping ? () => { if (host.available()) { startZip(jobs, topMost(picks.picked), host.folder); picks.clear(); } } : undefined} share={sharing} project={host.project?.(picks.picked)} pages={picks.picked.length ? host.pages?.(picks.picked) : undefined} onPapers={picks.picked.length ? host.papers?.(picks.picked) : undefined} />
+        onTrash={() => start("trash", topMost(picks.picked).map(({ path }) => ({ path })))} onCopyNames={copyNames} onSend={() => void sendNames()} runOn={host.runOn?.(picks.picked)} onClear={clear} onCompare={pair} onReady={host.ready?.some(picks.picked) ? () => { if (host.available()) host.ready?.open(picks.picked, picks.clear); } : undefined}
+        onZip={zipping ? () => { if (host.available()) { startZip(jobs, topMost(picks.picked), host.folder); picks.clear(); } } : undefined} share={sharing} project={host.project?.(picks.picked)} pages={picks.picked.length ? host.pages?.(picks.picked) : undefined} onTable={picks.picked.length ? host.table?.(picks.picked) : undefined} smaller={picks.picked.length ? host.smaller?.(picks.picked, clear) : undefined} onPapers={picks.picked.length ? host.papers?.(picks.picked) : undefined} onMark={host.mark && (() => { if (host.available()) host.mark?.(picks.picked, picks.clear); })} />
       : summary;
     // Said once per change: how many are picked, that a job began, and how it ended. Its steps are the progress bar's to say.
     const said = running ? "" : active ? `${countItems(picks.picked.length)} picked. ${picks.note}` : result ? resultWords(result) + (result.failed.length ? ` ${failedWords(result)}.` : "") : "";

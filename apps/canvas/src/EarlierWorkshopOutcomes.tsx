@@ -5,6 +5,7 @@ import { openTask, standing, taskPlace, useBoardReads } from "./boardTasks";
 import { TaskStand } from "./TaskMark";
 import { ownSession, readSession, sessionId, WORKSHOP_ROOM, type Session, type Stored, type TaskRef } from "./workshop";
 import type { WorkshopRoom } from "./panelHooks";
+import { isBeside } from "./teamBoards";
 
 const identity = (scope: CollabScope | undefined) => scope && scope.kind !== "personal" &&
   scope.account && scope.orgId && scope.self?.id && scope.capabilities.canRead
@@ -19,7 +20,7 @@ const publishedSession = (row: Stored<unknown> | undefined) => {
 
 /** An earlier outcome's follow-ups: where they stand on the Board now, or as they were published when that cannot be read. */
 function EarlierFollowUps({ scope, tasks, current }: { scope: CollabScope; tasks: readonly TaskRef[]; current(): boolean }) {
-  const place = useMemo(() => taskPlace(scope), [scope]), reads = useBoardReads(place, tasks.map(t => t.id));
+  const place = useMemo(() => taskPlace(scope), [scope]), reads = useBoardReads(place, tasks.map(t => t.id), true);
   const [problem, setProblem] = useState<string | null>(null);
   const stands = tasks.map(task => ({ task, standing: standing(reads.read, task.id) })), known = stands.filter(s => s.standing.is !== "unknown").length;
   return <>
@@ -56,7 +57,7 @@ export function EarlierWorkshopOutcomes({ room, active, me, isOpen, readScope }:
     return () => { currentBinding.current = undefined; offReplace(); offStatus(); offAccess(); };
   }, [room]);
   const current = () => currentBinding.current === binding && epoch.current === generation && isOpen() &&
-    !!scope && room.name === WORKSHOP_ROOM && room.status === "live" && room.capabilities.canRead &&
+    !!scope && isBeside(WORKSHOP_ROOM, room.name) && room.status === "live" && room.capabilities.canRead &&
     room.scope.self?.id === me && identity(room.scope) === scope && identity(readScope()) === scope;
 
   // Teammates can retire a published outcome while its exact choice owns keyboard focus.

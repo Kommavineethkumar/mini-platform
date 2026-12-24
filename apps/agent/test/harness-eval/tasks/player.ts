@@ -39,7 +39,7 @@ const LOOKING_FOR: Record<string, string> = {
   "files.list.v1": "list the files in a folder", "files.read.v1": "read a file", "files.move.v1": "move a file to another folder", "files.folder.create.v1": "make a folder",
   "files.trash.v1": "put a file in the trash", "files.write.v1": "write text to a file", "files.search.v1": "search files",
   "schedule.events.list.v1": "what is on my calendar", "schedule.event.create.v1": "add an event to my calendar",
-  "spending.add.v1": "write down money I spent", "spending.update.v1": "correct an amount I wrote down", "spending.search.v1": "find what I spent on something", "spending.month.v1": "what I spent this month",
+  "spending.add.v1": "write down money I spent", "spending.update.v1": "correct an amount I wrote down", "spending.search.v1": "find what I spent on something", "spending.month.v1": "what I spent this month", "spending.overview.v1": "what is left of my money this month after the bills",
   "bills.upcoming.v1": "bills that are due soon", "bills.paid.v1": "mark a bill as paid",
   "teamboard.tasks.list.v1": "list the tasks on the board", "teamboard.task.create.v1": "add a task to the board", "teamboard.task.update.v1": "change a task on the board",
   "platform.reminder.set.v1": "set a reminder", "browser.navigate.v1": "open a web page", "browser.read.v1": "read the text of a web page",
@@ -57,11 +57,12 @@ export class Moves {
   *all(calls: Call[]): Step<Shown[]> {
     const names = calls.map((c) => sanitizeToolName(c.action));
     let seen: Seen = yield { tools: [] };
-    for (const action of new Set(calls.map((c) => c.action))) {
-      const tool = sanitizeToolName(action);
-      if (seen.offers(tool)) continue;
+    const missing = () => [...new Set(calls.map((c) => c.action))].filter((action) => !seen.offers(sanitizeToolName(action)));
+    // Several things looked for at once, as the tool asks for; one that was not found is looked for alone.
+    if (missing().length > 1 && seen.offers("find_tools")) seen = yield { tools: [{ name: "find_tools", input: { queries: missing().map((action) => LOOKING_FOR[action] ?? action.replaceAll(".", " ")) } }] };
+    for (const action of missing()) {
       seen = yield* this.load(action, seen);
-      if (!seen.offers(tool)) throw new Stuck(`${action} was not offered after looking for it`);
+      if (!seen.offers(sanitizeToolName(action))) throw new Stuck(`${action} was not offered after looking for it`);
     }
     seen = yield { tools: calls.map((c, i): ReplyTool => ({ name: names[i], input: c.input })) };
     return this.lastId().map((id) => seen.result(id));
@@ -71,7 +72,7 @@ export class Moves {
     const app = action.split(".", 1)[0], tool = sanitizeToolName(action);
     if (seen.offers("find_tools")) {
       for (const query of [LOOKING_FOR[action] ?? action.replaceAll(".", " "), action]) {
-        seen = yield { tools: [{ name: "find_tools", input: { query } }] };
+        seen = yield { tools: [{ name: "find_tools", input: { queries: [query] } }] };
         if (seen.offers(tool)) return seen;
       }
     }

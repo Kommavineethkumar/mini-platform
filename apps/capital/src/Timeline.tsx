@@ -3,10 +3,10 @@ import { Icon } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { DryGhost, type DryMark } from "./BarDryRun";
-import type { Row } from "./core";
+import { categoryName, type Row } from "./core";
 import type { Busy } from "./day/around";
 import { EventRow, MoreEvents } from "./day/EventRow";
-import { clockAt, DAY, freeWords, type Gap, minutesOf, rangeWords, timeline, type TimelineRow, toMinutes } from "./dayTime";
+import { clockAt, DAY, freeWords, type Gap, minutesOf, rangeWords, timeline, type TimelineRow, toMinutes, type Work } from "./dayTime";
 import { clockWord } from "./planTimes";
 
 /** An hour's status in plain words; an unknown one shows as it is. */
@@ -21,8 +21,8 @@ function withGhost(rows: TimelineRow[], mark: DryMark | null): Drawn[] {
   return at < 0 ? [...rows, { kind: "ghost" }] : [...rows.slice(0, at), { kind: "ghost" }, ...rows.slice(at)];
 }
 
-export function Timeline({ hours, today, now, dryMark, events, onEvent, placed, actions, edit, onPlanAt }: {
-  hours: Row[]; today: string; now: Date; dryMark: DryMark | null;
+export function Timeline({ hours, today, now, work, dryMark, events, onEvent, placed, actions, edit, onPlanAt }: {
+  hours: Row[]; today: string; now: Date; /** The hours worked today. */ work: Work; dryMark: DryMark | null;
   /** The day's events, and what a press on one does. */
   events: readonly Busy[]; onEvent: () => void;
   /** Where an hour stands on the schedule, in a few words; "" for nowhere. */
@@ -34,7 +34,7 @@ export function Timeline({ hours, today, now, dryMark, events, onEvent, placed, 
   onPlanAt: (gap: Gap) => void;
 }) {
   const [all, setAll] = useState(false);
-  return <>{withGhost(timeline(hours, today, minutesOf(now), events, all), dryMark).map(r => {
+  return <>{withGhost(timeline(hours, today, minutesOf(now), events, all, work), dryMark).map(r => {
     if (r.kind === "ghost") return dryMark?.ghost && <DryGhost key="dry-ghost" ghost={dryMark.ghost}/>;
     if (r.kind === "now") return <p key="now" class="now-line"><span>Now, {clockAt(minutesOf(now))}</span></p>;
     if (r.kind === "gap") return <button key={`gap-${r.gap.start}`} type="button" class="free-gap" onClick={() => onPlanAt(r.gap)}>
@@ -45,7 +45,7 @@ export function Timeline({ hours, today, now, dryMark, events, onEvent, placed, 
     const h = r.hour, on = placed(h);
     return <article key={h.id} data-row={String(h.id)} class={`cap-row${h.status === "completed" ? " is-done" : ""}${dryMark?.id === h.id ? " dry-mark" : ""}`}>{edit(h) || <>
       <div class="row-main"><strong><span class="time">{clockWord(h.startTime)}</span> · {String(h.intention)}</strong>{r.now && <span class="badge-new">Now</span>}
-        <p>{HOUR_WORDS[String(h.status)] ?? String(h.status)} · {String(h.category)}{on && ` · ${on}`}{h.status === "completed" && typeof h.score === "number" && typeof h.focus === "number" ? ` · Value ${h.score} of 5, focus ${h.focus} of 5` : ""}</p></div>
+        <p>{HOUR_WORDS[String(h.status)] ?? String(h.status)} · {categoryName(h.category)}{on && ` · ${on}`}{h.status === "completed" && typeof h.score === "number" && typeof h.focus === "number" ? ` · Value ${h.score} of 5, focus ${h.focus} of 5` : ""}</p></div>
       {h.status !== "completed" && <div class="row-acts">{actions(h)}</div>}
     </>}</article>;
   })}</>;

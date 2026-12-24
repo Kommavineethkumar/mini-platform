@@ -16,7 +16,7 @@ All snippets below run in a view after `await mini.ready()`. They are type-check
 
 ## The sidebar
 
-Declare `shell.sidebar`, then publish a list of entries. Mini decides how they look (grouped, flat, as a rail) and sorts them; you provide an `id`, a `title`, and optionally a `subtitle`, `lastActiveAt` and a few context-menu `actions`. Entries are per workspace. Use `set` to replace your whole list, `upsert` to add or change a few, and `remove` to drop some. For something that takes place at a set time, send `time: {start, end}` (milliseconds) and leave the time out of the `subtitle`: Mini says "In 5 min" or "On now · 12 min left" before it and keeps that true while your app is closed.
+Declare `shell.sidebar`, then publish a list of entries. Mini decides how they look (grouped, flat, as a rail) and sorts them; you provide an `id`, a `title`, and optionally a `subtitle`, `lastActiveAt` and a few context-menu `actions`. Entries are per workspace. Use `set` to replace your whole list, `upsert` to add or change a few, and `remove` to drop some. For something that takes place at a set time, send `time: {start, end}` (milliseconds) and leave the time out of the `subtitle`: Mini says "In 5 min" or "On now · 12 min left" before it and keeps that true while your app is closed. When the thing has come to something, say it in `about: {line, points}` ("3 decided, 5 actions", and the decisions themselves): it stays off the row, and Mini's home page says the line.
 
 ```ts file=examples/cap-tour/src/integration.ts region=sidebar
 // Publish what the person may want to jump back to. Mini draws the sidebar; you only send entries.
@@ -100,6 +100,8 @@ void mini.intents.send({ intent: "share.url", data: { url: "https://example.com/
 mini.on("intent", ({ intent, data }) => { if (intent === "create.note") mini.ui.setTitle(String((data as { text?: string }).text ?? "")); });
 ```
 
+Add `beside: true` when the person will want both at once, such as a preview beside the text it comes from. After a press in your view, and when the window has room for one more pane, the view opens next to yours. Otherwise it opens as usual, and an older Mini ignores it.
+
 `mini.intents.send` resolves with `{ok, status, handler, output?, error?}`. `status` is `ok` (an action handler ran), `opened` (a view handler took it), `cancelled` (the person closed the chooser, which is not an error), `denied` (a rule or the person said no), `pending`, `error`, or `none` when nothing is installed that handles the intent. Handle `none` and `error` with a plain message. Delivery to an action runs as **your app** through the dispatcher, so the receiver's rules and approvals apply.
 
 ### Receiving
@@ -147,7 +149,7 @@ When an action makes something the person may want to see, say which view shows 
 | `open.url` | `{url}`. For a website, Mini shows the whole address and asks the person each time. `window.open` and `target="_blank"` open nothing in an app you add to Mini |
 | `create.note` | `{text, title?}` |
 | `create.task` | `{title, notes?, due?}` |
-| `create.event` | `{title, notes?, start?, end?, url?}` (`start` and `end`: unix ms or a local ISO string such as `2026-12-28T10:00`; `url` is http or https) |
+| `create.event` | `{title, notes?, start?, end?, url?}` (`start` and `end`: unix ms or a local ISO string such as `2026-12-28T10:00`, or `2026-12-28` for a whole day, with `end` the last day; `url` is http or https) |
 | `ask.agent` | `{prompt, attachments?: [{kind, title, text?, url?}]}` |
 
 ### The way back
@@ -179,6 +181,10 @@ await mini.intents.send(taskLink(row.name, { view: "main", params: { rowId: row.
 ```
 
 Send ids only, at most 1 KB of plain JSON: Board refuses more. The link is kept on this device and only the person who added it sees it. To show which tasks a thing is on, call `teamboard.work.tasks.v1` (with `actions.invoke`) with `{ back }`, the same `{view, params}`: it answers only for your own app's things.
+
+### Open a note, a task or an event
+
+**New.** Send `show.note`, `show.task` or `show.event` with `{ id }`, and Notes, Board or Schedule opens that very thing. You need no extra permission. For an event that repeats, the id is the event's id, an `@` and the day: `e12@2026-12-28`. If your app keeps notes, tasks or events, declare the same intent with a view and read the id with `shownId` from `@mini/sdk/showItem`.
 
 Your own intents use a vendor prefix: `acme.invoice.create`. The chooser lists handlers installed in the current context.
 
@@ -239,7 +245,7 @@ export function todayWidget(todayMl: number, yesterdayMl: number, goalMl: number
 | `subtitle?` | `string` | A short line under the title. |
 | `updatedAt?` | `number` | When the data was computed, in milliseconds since the epoch. |
 | `endsAt?` | `number` | When what this widget counts down to comes (ms): the end of what is running, or the start of what is next. Mini then keeps the time left in `subtitle`, `value`, `progress` and `glance.text` right by itself, from the clock, without running your action again. Still write them as of now ("12 min left", "8 min to go"): an older Mini shows them as they are. Leave it out while paused. |
-| `value?` | `string \| number` | metric. On a chart, `value` is the figure above it, like a week's total; without one it is the newest point. On a list, the whole count when `items` holds only the first rows ("+14 more"); with a `unit`, and on a timeline, a figure of its own instead ("12", "days to go" as the subtitle). |
+| `value?` | `string \| number` | metric. On a chart, `value` is the figure above it, like a week's total; without one it is the newest point. On a list, the whole count when `items` holds only the first rows ("+14 more"); with a `unit`, and on a timeline, a figure of its own instead ("12", "days to go" as the subtitle). An empty text ("") shows no figure, for rows that nobody counts (settings): the subtitle stands in its place. |
 | `unit?` | `string` | Unit shown next to a metric value, such as `ml`. |
 | `delta?` | `{ value: number; good?: boolean; }` | Change against a previous value; `good` says whether up is good news. |
 | `caption?` | `string` | A line under a metric. |
@@ -251,7 +257,7 @@ export function todayWidget(todayMl: number, yesterdayMl: number, goalMl: number
 | `markdown?` | `string` | markdown (no HTML) |
 | `progress?` | `{ value: number; max: number; label?: string; }` | Progress bar: `value` of `max`, with an optional `label`. |
 | `footer?` | `{ text: string; open?: WidgetOpen; }` | A line at the bottom; with `open` it is a link to a view. |
-| `empty?` | `{ text: string; action?: WidgetAction; }` | The text (and optional button) of an `empty` card. |
+| `empty?` | `{ text: string; icon?: string; action?: WidgetAction; }` | `icon`: what stands beside the words; without it, the glance's icon. Use `check` only when all is done ("Nothing due today"), never for "Connect an account". |
 | `actions?` | `WidgetAction[]` | Buttons for the widget as a whole, any kind, at most three: "Pause", "Lock now". The first is also offered in the menu bar. |
 | `add?` | `WidgetAdd` | A box to type one line into, any kind. |
 | `chosen?` | `WidgetChosen` | For a widget with `options`: what was chosen, in words for its title, or which chosen thing is not there any more. Only ever shown where the widget shows in full. |
@@ -271,6 +277,7 @@ Items and the clickable parts:
 | `badge?` | `string` | A short label at the right, such as a count. |
 | `time?` | `number` | Time the row refers to, in milliseconds since the epoch (used by `timeline`). |
 | `tint?` | `WidgetTint` | Colour meaning: `accent`, `agent`, `ok`, `warn` or `danger`. |
+| `clock?` | `string` | An IANA time zone ("Asia/Tokyo"): this row is a clock. Mini then keeps the time there in `badge`, how far it is from the reader's own in `subtitle` ("9 h ahead, tomorrow") and a sun or a moon where the row has no `icon`, without running your action again. When the first row is a clock its time is also the `value` (where you gave a text) and the glance. Still write them as of now for an older Mini. |
 | `avatar?` | `WidgetAvatar` | Drawn in place of `icon` when present. A reader that does not know it draws the icon, so send both. A row marked `private` loses it when the widget is redacted. |
 | `open?` | `WidgetOpen` | Click opens a view. |
 | `action?` | `WidgetAction` | Button runs an action (normal rules apply). |

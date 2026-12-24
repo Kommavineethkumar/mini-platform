@@ -10,9 +10,11 @@ import { lookOfTeam } from "@mini/deck/look";
 import type { TeamLook } from "@mini/types";
 import { slideDeck, slidesIn } from "./exportSlides";
 import { exportSvg } from "./exportSvg";
+import { openPictures, pictureOf } from "./pictures";
 import { buildTree, type Doc } from "./model";
 import type { Palette } from "./render";
 import type { TextMeasure } from "./textLayout";
+import type { ThingsNow } from "./thingDraw";
 
 /** How long a download's blob URL lives: the browser reads it when the download starts, well within this. */
 const REVOKE_AFTER_MS = 60_000;
@@ -48,14 +50,18 @@ export interface PngOptions {
   palette: Palette;
   /** Paint the theme's ground behind the shapes; without it the PNG is see-through where nothing is drawn. */
   background: boolean;
+  /** How the things of other apps are now, as the board shows them (thingDraw.ts). */
+  things?: ThingsNow | null;
 }
 
 /** The shapes in scope as a PNG at 2 pixels per canvas unit: null when there is nothing to draw, a rejection when the engine cannot make one. */
-export function exportPng(doc: Doc, scope: ExportScope, opts: PngOptions): Promise<Blob> | null {
+export function exportPng(doc: Doc, scope: ExportScope, opts: PngOptions, ready = false): Promise<Blob> | null {
   const scene = exportScene(doc, scope, canvasTextMeasure(opts.palette.font));
   if (!scene) return null;
+  // Pictures are opened first: one still on its way would be a patch of its colour.
+  if (!ready && [...doc.values()].some(pictureOf)) return openPictures(doc).then(() => exportPng(doc, scope, opts, true) ?? Promise.reject(new Error("nothing to draw")));
   const { bounds } = scene, size = pngSize(bounds);
-  const painted = paintBoard(scene.layout, opts.palette, { vp: { x: bounds.x, y: bounds.y, zoom: 1 }, w: bounds.w, h: bounds.h, dpr: size.scale }, opts.background ? "solid" : "none");
+  const painted = paintBoard(scene.layout, opts.palette, { vp: { x: bounds.x, y: bounds.y, zoom: 1 }, w: bounds.w, h: bounds.h, dpr: size.scale }, opts.background ? "solid" : "none", opts.things ?? null);
   if (!painted) return Promise.reject(new Error("no 2D canvas"));
   return new Promise((resolve, reject) => {
     try {
@@ -64,6 +70,32 @@ export function exportPng(doc: Doc, scope: ExportScope, opts: PngOptions): Promi
       reject(e instanceof Error ? e : new Error(String(e)));
     }
   });
+}
+
+/** The longest side of a preview, in pixels: sharp on a dense screen, and quick to paint. */
+const PREVIEW_SIDE = 640;
+/**
+ * A small picture of the scope as a `data:` address, for showing what an export will be. `slide`: the frame alone to its edges, as a
+ * slide has it. Null when there is nothing to draw or this engine cannot draw it.
+ */
+export function previewPng(doc: Doc, scope: ExportScope, palette: Palette, slide = false, things: ThingsNow | null = null): string | null {
+  try {
+    const scene = exportScene(doc, scope, canvasTextMeasure(palette.font)), b = (slide && scope.kind === "frame" ? scene?.layout.bounds(scope.id) : null) ?? scene?.bounds;
+    if (!scene || !b) return null;
+    const painted = paintBoard(scene.layout, palette, { vp: { x: b.x, y: b.y, zoom: 1 }, w: b.w, h: b.h, dpr: Math.min(pngSize(b).scale, PREVIEW_SIDE / Math.max(b.w, b.h, 1)) }, undefined, things);
+    const url = painted?.canvas.toDataURL("image/png");
+    return url?.startsWith("data:image/png") ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The size of that PNG in words, "1840 × 1400 px": null when there is nothing to draw. */
+export function pngSizeWords(doc: Doc, scope: ExportScope, font: string): string | null {
+  const scene = exportScene(doc, scope, canvasTextMeasure(font));
+  if (!scene) return null;
+  const { w, h } = pngSize(scene.bounds);
+  return `${w} × ${h} px`;
 }
 
 /** Starts a download of `blob` under `name`. False when the browser refuses. */
@@ -88,16 +120,22 @@ export function download(blob: Blob, name: string): boolean {
 }
 
 /**
- * Downloads the frames in scope as slides: a PowerPoint file whose shapes and text can be edited, with the look of the team
- * whose workspace this is. The board is read before anything is waited for, so the slides are the board as it was pressed.
+ * The frames in scope as slides: a PowerPoint file whose shapes and text can be edited, with the look of the team whose workspace
+ * this is. The board is read before anything is waited for, so the slides are the board as it was pressed. Null: no frame to show.
  */
+export async function slidesFile(doc: Doc, scope: ExportScope, palette: Palette, title: string, team?: TeamLook | null): Promise<Blob | null> {
+  const pal = plainPalette(palette), deck = slideDeck(doc, slidesIn(doc, buildTree(doc), scope), title, { palette: pal, text: canvasTextMeasure(pal.font) });
+  if (!deck) return null;
+  const look = await lookOfTeam(team);
+  return new Blob([pptx(look ? { ...deck, look } : deck)], { type: PPTX_TYPE });
+}
+
+/** Downloads the frames in scope as slides (`slidesFile`). */
 export async function downloadSlides(doc: Doc, scope: ExportScope, palette: Palette, title: string, name: string, team?: TeamLook | null, canDownload = () => true): Promise<ExportResult> {
   try {
-    const pal = plainPalette(palette), deck = slideDeck(doc, slidesIn(doc, buildTree(doc), scope), title, { palette: pal, text: canvasTextMeasure(pal.font) });
-    if (!deck) return "empty";
-    const look = await lookOfTeam(team);
-    if (!canDownload()) return "failed";
-    return download(new Blob([pptx(look ? { ...deck, look } : deck)], { type: PPTX_TYPE }), name) ? "ok" : "failed";
+    const file = await slidesFile(doc, scope, palette, title, team);
+    if (!file) return "empty";
+    return canDownload() && download(file, name) ? "ok" : "failed";
   } catch {
     return "failed";
   }
@@ -157,13 +195,13 @@ export function plainPalette(pal: Palette): Palette {
   };
   const fills = {} as Palette["fills"];
   for (const k of Object.keys(pal.fills) as (keyof Palette["fills"])[]) fills[k] = { fill: plain(pal.fills[k].fill), stroke: plain(pal.fills[k].stroke) };
-  return { ...pal, ground: plain(pal.ground), ink: plain(pal.ink), muted: plain(pal.muted), accent: plain(pal.accent), sel: plain(pal.sel), fills, peers: pal.peers.map(plain) };
+  return { ...pal, ground: plain(pal.ground), ink: plain(pal.ink), muted: plain(pal.muted), accent: plain(pal.accent), sel: plain(pal.sel), fills, peers: pal.peers.map(plain), ...(pal.danger ? { danger: plain(pal.danger) } : {}), ...(pal.hair ? { hair: plain(pal.hair) } : {}) };
 }
 
 /** Downloads the shapes in scope as an SVG file. */
 export function downloadSvg(doc: Doc, scope: ExportScope, opts: PngOptions, name: string): ExportResult {
   try {
-    const svg = exportSvg(doc, scope, { palette: plainPalette(opts.palette), text: canvasTextMeasure(opts.palette.font), background: opts.background });
+    const svg = exportSvg(doc, scope, { palette: plainPalette(opts.palette), text: canvasTextMeasure(opts.palette.font), background: opts.background, things: opts.things ?? null });
     if (svg === null) return "empty";
     return download(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }), name) ? "ok" : "failed";
   } catch {

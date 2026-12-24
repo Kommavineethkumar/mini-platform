@@ -1,25 +1,29 @@
 // "When" in the routine sheets: on a schedule, or when something happens; and, for a recipe, which of its answers come from
 // what happened (../events.ts).
 import { Checkbox, Segmented, Select } from "@mini/kit";
+import type { JSX } from "preact";
 import type { Recipe } from "../core";
 import { burstWords, fillFor, thingsFor } from "../events";
 import { InputsForm } from "./Detail";
 
 export type WhenKind = "schedule" | "event";
 
-export function WhenSwitch({ value, onChange }: { value: WhenKind; onChange: (v: WhenKind) => void }) {
+export function WhenSwitch({ value, onChange }: { value: WhenKind; onChange: (v: WhenKind) => void }): JSX.Element;
+/** `hand`: a recipe that may also only run when the person presses Run. */
+export function WhenSwitch({ value, onChange, hand }: { value: WhenKind | "hand"; onChange: (v: WhenKind | "hand") => void; hand: true }): JSX.Element;
+export function WhenSwitch({ value, onChange, hand }: { value: WhenKind | "hand"; onChange: (v: never) => void; hand?: true }) {
   return (
     <div>
-      <div class="lbl">When</div>
-      <Segmented<WhenKind> kind="choice" label="When" value={value} onChange={onChange}
-        items={[{ value: "schedule", label: "On a schedule" }, { value: "event", label: "When something happens" }]} />
+      {!hand && <div class="lbl">When</div>}
+      <Segmented<WhenKind | "hand"> kind="choice" label="When" value={value} onChange={(v) => onChange(v as never)}
+        items={[...(hand ? [{ value: "hand" as const, label: "By hand" }] : []), { value: "schedule", label: "At a time" }, { value: "event", label: "When something happens" }]} />
     </div>
   );
 }
 
 /** Said under the event that was picked, so a second one right after the first is no surprise. */
 export function BurstLine({ event, cooldown }: { event: string; cooldown: string }) {
-  const words = event ? burstWords(Number(cooldown) || 0) : "";
+  const words = event ? burstWords(Number(cooldown) || 0, event) : "";
   return words ? <div class="rc-sub">{words}</div> : null;
 }
 

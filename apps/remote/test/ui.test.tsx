@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import type { PairingStatus, RemoteCommand, RemoteSnapshot } from "../src/protocol";
+import type { PairingStatus, RemoteCommand, RemotePendingRequest, RemoteSnapshot } from "../src/protocol";
 import { REMOTE_BOOTSTRAP_META } from "../src/protocol";
 import { PINS_KEY, PREFS_KEY, RELAY_PREFS_KEY, deviceName } from "../src/model";
 import { digestItem, type SayDigest } from "../src/sayland";
@@ -168,6 +168,25 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(m.mini.handle).toHaveBeenCalledWith("remote.focus.v1", expect.any(Function));
   });
 
+  it("says what the bar is for, and offers a phone in words until one is paired", async () => {
+    m.mini.view.slot = "dock";
+    const setTitle = vi.fn();
+    (m.mini as any).ui.setTitle = setTitle;
+    m.state.pairing = { ...m.state.pairing, devices: [] };
+    await mountDesktop();
+    expect(setTitle).toHaveBeenLastCalledWith("Buttons for Notes");
+    expect(byLabel("Pair a phone").textContent).toBe("Pair a phone");
+  });
+
+  it("with no other app shows only what can work", async () => {
+    m.state.snap = snapshot({ apps: [REMOTE_APP], sessions: [], agentRuns: [], requests: [] });
+    await mountDesktop();
+    expect(host.textContent).toContain("Add another app to Mini, and its buttons appear here.");
+    expect(host.querySelector(".follow-toggle")).toBeNull();
+    expect(host.textContent).not.toMatch(/Ask the Agent|Actions/);
+    expect(byLabel("What the agent may do").textContent).toBe("Look onlyAsk firstMake changes");
+  });
+
   it("switches the focused app from the App Switcher and back to Follow Active", async () => {
     await mountDesktop();
     await click(host.querySelector(".app-pill")!);
@@ -288,7 +307,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     await mountDesktop();
     expect(btn("Needs you").querySelector(".num")?.textContent).toBe("1");
     expect(host.textContent).toContain("Needs you");
-    expect(host.textContent).toContain("high risk");
+    expect(host.textContent).toContain("High risk");
     // Inside Mini as on a phone: Don't allow and Allow once, nothing that lasts (TRUST-SPEC.md 5.11, S7).
     const card = host.querySelector(".deck .req")!;
     expect([...card.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Don't allow", "Allow once"]);
@@ -297,6 +316,14 @@ describe("desktop Touch Bar and Control Deck", () => {
     await click(btn("Allow once"));
     expect(acts("decide_request")).toEqual([{ op: "decide_request", requestId: "rq1", decision: "allow_once" }]);
     expect(host.textContent).not.toContain("Agent wants to empty the trash");
+  });
+
+  it("names the app that asks once, also one this device does not list", async () => {
+    const asks = (id: string, title: string): RemotePendingRequest => ({ id, kind: "action", appId: "dev.mini.notes", action: "notes.create.v1", summary: "Notes by Acme wants to create a note (Notes)", risk: "medium", actor: { kind: "app", appId: "com.acme.notes", name: "Notes by Acme" }, card: { title, what: { text: "Create a note", source: "mini" } }, createdAt: Date.now(), expiresAt: Date.now() + 120_000 });
+    m.state.snap = snapshot({ requests: [asks("rq1", "Create a note"), asks("rq2", "Create 'Plan'")] });
+    await mountDesktop();
+    expect([...host.querySelectorAll(".deck .req-title")].map((x) => x.textContent)).toEqual(["Notes by Acme wants to create a note (Notes)", "Create 'Plan'Notes by Acme"]);
+    expect(host.textContent).not.toContain("com.acme.notes");
   });
 
   it("answers an agent question with a choice or text", async () => {
@@ -797,7 +824,7 @@ describe("phone remote over a relay pairing link", () => {
       const cells = [...host.querySelectorAll(".m-body .req-cells dt")].map((d) => d.textContent);
       expect(cells).toEqual(["What", "Where", "Cost", "Undo"]);
       expect(host.querySelector(".m-body .req-cells")?.textContent).toContain("ada@studio.example");
-      expect(host.querySelector(".m-body .req")?.textContent).toContain("high risk");
+      expect(host.querySelector(".m-body .req")?.textContent).toContain("High risk");
     });
 
     it("asks for Face ID or a fingerprint on Allow once, and never on Don't allow", async () => {

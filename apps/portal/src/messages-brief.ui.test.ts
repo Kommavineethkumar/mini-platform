@@ -5,6 +5,7 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { forgetUnsent } from "./unsent";
 import type { Session } from "./session";
 
 const w = vi.hoisted(() => ({
@@ -76,6 +77,7 @@ async function mount(params: Record<string, string> = {}) {
 // The screen is large: loading it is not part of any one test's time.
 beforeAll(async () => { await import("./sections/Messages"); }, 60_000);
 beforeEach(() => {
+  forgetUnsent();
   const now = Date.now(), day = 864e5;
   w.sent = []; w.kv.clear(); w.on.clear(); w.refuse = false; w.asked = []; w.bots = []; w.tasks.clear(); w.calls = []; w.lose = null; w.answer = { ok: true, status: "ok" }; w.settings = { labsMessagesBrief: true };
   const m = (c: string, seq: number, from: string, body: string, at: number, o = {}) => ({ id: `${c}-m${seq}`, conversation: c, seq, from, body, mentions: [], hops: 0, at, ...o });
@@ -96,7 +98,7 @@ it("leaves no trace while it is off, and turns on and off in place", async () =>
   await mount();
   await open("c1");
   expect(root.querySelector('[class*="brief-"], [data-brief]')).toBeNull();
-  expect(root.querySelectorAll(".msg-items > li")).toHaveLength(3);
+  expect(root.querySelectorAll(".msg-items > .msg-item, .msg-items > .msg-notice")).toHaveLength(3);
   await act(async () => { w.settings = { labsMessagesBrief: true }; for (const f of w.on.get("settings") ?? []) f(w.settings); });
   await settle(20);
   expect(root.querySelector(".brief-letters")).not.toBeNull();

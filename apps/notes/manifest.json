@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.42.0",
+  "version": "1.57.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -57,13 +57,16 @@
         "properties": {
           "text": {
             "type": "string",
-            "description": "Note text (markdown-ish plain text)"
+            "description": "What the note says. Its first line becomes the title. Plain text or Markdown"
           },
           "pinned": {
-            "type": "boolean"
+            "type": "boolean",
+            "title": "Pin it",
+            "description": "Keeps the note at the top of the list"
           },
           "kind": {
             "type": "string",
+            "title": "Kind of note",
             "enum": [
               "note",
               "clip",
@@ -72,7 +75,7 @@
               "recipe",
               "notebook"
             ],
-            "description": "What this is: note, clip, bookmark, transcript, recipe or notebook. Left out, a capture with a web url or from a Browser tab is a clip, and anything else a plain note"
+            "description": "note, clip, bookmark, transcript, recipe or notebook. Left out, a text with a web url or from a Browser tab is a clip, and anything else a plain note"
           },
           "expectedWorkspace": {
             "type": "string",
@@ -80,15 +83,18 @@
           },
           "url": {
             "type": "string",
-            "description": "Where the captured text came from (http or https)"
+            "title": "Where it came from",
+            "description": "The web address (http or https) of the page the text is from, shown under the note"
           },
           "sourceTitle": {
             "type": "string",
-            "description": "Title of the page or document it came from"
+            "title": "Name of the page it came from",
+            "description": "The title of the page or document the text is from"
           },
           "app": {
             "type": "string",
-            "description": "App the capture was sent from"
+            "title": "App it came from",
+            "description": "The app the text was sent from"
           },
           "kinFrom": {
             "type": "string",
@@ -107,10 +113,60 @@
         "type": "object",
         "properties": {
           "id": {
-            "type": "string"
+            "type": "string",
+            "description": "the new note's id"
           },
           "note": {
-            "type": "object"
+            "type": "object",
+            "description": "The note as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string",
+                "description": "its first line"
+              },
+              "text": {
+                "type": "string",
+                "description": "all of it, as Markdown"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "note",
+                  "clip",
+                  "bookmark",
+                  "transcript",
+                  "recipe",
+                  "notebook"
+                ]
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "createdAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "updatedAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "agentAccess": {
+                "type": "string",
+                "description": "read when agents and apps may not change it. Left out otherwise"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "text",
+              "kind",
+              "pinned",
+              "createdAt",
+              "updatedAt"
+            ]
           },
           "undo": {
             "type": "object",
@@ -129,7 +185,8 @@
           }
         },
         "required": [
-          "id"
+          "id",
+          "note"
         ]
       },
       "sideEffect": "local",
@@ -148,10 +205,12 @@
         "properties": {
           "pinned": {
             "type": "boolean",
+            "title": "Only pinned notes",
             "description": "Only pinned notes"
           },
           "kind": {
             "type": "string",
+            "title": "Only this kind of note",
             "enum": [
               "note",
               "clip",
@@ -164,11 +223,14 @@
           },
           "limit": {
             "type": "integer",
+            "title": "At most this many",
+            "description": "The most notes to list, the newest ones",
             "minimum": 1,
             "maximum": 2000
           },
           "total": {
             "type": "boolean",
+            "title": "Say how many there are",
             "description": "Also say how many notes there are in all"
           }
         }
@@ -181,17 +243,55 @@
             "items": {
               "type": "object",
               "properties": {
-                "id": {"type": "string"},
-                "title": {"type": "string"},
-                "text": {"type": "string"},
-                "kind": {"type": "string"},
-                "pinned": {"type": "boolean"},
-                "createdAt": {"type": "number", "description": "ms time"},
-                "updatedAt": {"type": "number", "description": "ms time"}
-              }
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "its first line"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "all of it, as Markdown"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "note",
+                    "clip",
+                    "bookmark",
+                    "transcript",
+                    "recipe",
+                    "notebook"
+                  ]
+                },
+                "pinned": {
+                  "type": "boolean"
+                },
+                "createdAt": {
+                  "type": "number",
+                  "description": "ms time"
+                },
+                "updatedAt": {
+                  "type": "number",
+                  "description": "ms time"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "text",
+                "kind",
+                "pinned",
+                "createdAt",
+                "updatedAt"
+              ]
             }
           },
-          "total": {"type": "integer", "description": "How many notes there are in all, when asked for"}
+          "total": {
+            "type": "integer",
+            "description": "How many notes there are in all, when asked for"
+          }
         },
         "required": [
           "notes"
@@ -208,10 +308,13 @@
         "type": "object",
         "properties": {
           "query": {
-            "type": "string"
+            "type": "string",
+            "title": "Words to look for",
+            "description": "The words to look for in the title and the text"
           },
           "kind": {
             "type": "string",
+            "title": "Only this kind of note",
             "enum": [
               "note",
               "clip",
@@ -224,6 +327,8 @@
           },
           "limit": {
             "type": "integer",
+            "title": "At most this many",
+            "description": "The most notes to find",
             "minimum": 1,
             "maximum": 200
           }
@@ -240,15 +345,53 @@
             "items": {
               "type": "object",
               "properties": {
-                "id": {"type": "string"},
-                "title": {"type": "string"},
-                "text": {"type": "string"},
-                "kind": {"type": "string"},
-                "pinned": {"type": "boolean"},
-                "createdAt": {"type": "number", "description": "ms time"},
-                "updatedAt": {"type": "number", "description": "ms time"},
-                "snippet": {"type": "string", "description": "the words around the match"}
-              }
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "its first line"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "all of it, as Markdown"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "note",
+                    "clip",
+                    "bookmark",
+                    "transcript",
+                    "recipe",
+                    "notebook"
+                  ]
+                },
+                "pinned": {
+                  "type": "boolean"
+                },
+                "createdAt": {
+                  "type": "number",
+                  "description": "ms time"
+                },
+                "updatedAt": {
+                  "type": "number",
+                  "description": "ms time"
+                },
+                "snippet": {
+                  "type": "string",
+                  "description": "the words around the match"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "text",
+                "kind",
+                "pinned",
+                "createdAt",
+                "updatedAt"
+              ]
             }
           }
         },
@@ -287,15 +430,55 @@
         "properties": {
           "note": {
             "type": "object",
+            "description": "The note as it is now",
             "properties": {
-              "id": {"type": "string"},
-              "title": {"type": "string"},
-              "text": {"type": "string"},
-              "kind": {"type": "string"},
-              "pinned": {"type": "boolean"},
-              "createdAt": {"type": "number", "description": "ms time"},
-              "updatedAt": {"type": "number", "description": "ms time"}
-            }
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string",
+                "description": "its first line"
+              },
+              "text": {
+                "type": "string",
+                "description": "all of it, as Markdown"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "note",
+                  "clip",
+                  "bookmark",
+                  "transcript",
+                  "recipe",
+                  "notebook"
+                ]
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "createdAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "updatedAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "agentAccess": {
+                "type": "string",
+                "description": "read when agents and apps may not change it. Left out otherwise"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "text",
+              "kind",
+              "pinned",
+              "createdAt",
+              "updatedAt"
+            ]
           }
         },
         "required": [
@@ -314,15 +497,18 @@
         "properties": {
           "from": {
             "type": "string",
-            "description": "First day, YYYY-MM-DD"
+            "title": "From this day",
+            "description": "The first day, like 2026-12-24 (YYYY-MM-DD)"
           },
           "to": {
             "type": "string",
-            "description": "Last day, YYYY-MM-DD, included"
+            "title": "Until this day",
+            "description": "The last day, like 2026-12-31 (YYYY-MM-DD). It counts too"
           },
           "today": {
             "type": "string",
-            "description": "Optional. The person's day today, YYYY-MM-DD: a date written without a year is the nearest one to it"
+            "title": "Today’s date",
+            "description": "The day today, YYYY-MM-DD: a date written without a year is the nearest one to it. Without it, the date where Mini runs. Leave it out"
           }
         },
         "required": [
@@ -376,6 +562,56 @@
       "handler": "worker"
     },
     {
+      "id": "notes.todo.remove.v1",
+      "title": "Take a to-do out of a note",
+      "description": "Takes one open checkbox line out of a note, as the way back for one just added. The line is found by its words, nearest to the line number given; if the note no longer has it, nothing is changed. The rest of the note stays.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The note's id"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The line the to-do was on, 0 for the first"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The words after the box, exactly as written"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "id",
+          "line",
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "removed"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Takes the to-do “{text}” out of note {id}"
+      }
+    },
+    {
       "id": "notes.todo.reword.v1",
       "title": "Change the words of a to-do in a note",
       "description": "Changes what one open checkbox line of a note says, such as its date. The line is found by its words, nearest to the line number given; if the note no longer has it, nothing is changed.",
@@ -418,7 +654,56 @@
         "type": "object",
         "properties": {
           "note": {
-            "type": "object"
+            "type": "object",
+            "description": "The note as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string",
+                "description": "its first line"
+              },
+              "text": {
+                "type": "string",
+                "description": "all of it, as Markdown"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "note",
+                  "clip",
+                  "bookmark",
+                  "transcript",
+                  "recipe",
+                  "notebook"
+                ]
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "createdAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "updatedAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "agentAccess": {
+                "type": "string",
+                "description": "read when agents and apps may not change it. Left out otherwise"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "text",
+              "kind",
+              "pinned",
+              "createdAt",
+              "updatedAt"
+            ]
           },
           "undo": {
             "type": "object",
@@ -487,7 +772,56 @@
         "type": "object",
         "properties": {
           "note": {
-            "type": "object"
+            "type": "object",
+            "description": "The note as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string",
+                "description": "its first line"
+              },
+              "text": {
+                "type": "string",
+                "description": "all of it, as Markdown"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "note",
+                  "clip",
+                  "bookmark",
+                  "transcript",
+                  "recipe",
+                  "notebook"
+                ]
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "createdAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "updatedAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "agentAccess": {
+                "type": "string",
+                "description": "read when agents and apps may not change it. Left out otherwise"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "text",
+              "kind",
+              "pinned",
+              "createdAt",
+              "updatedAt"
+            ]
           },
           "undo": {
             "type": "object",
@@ -542,7 +876,56 @@
         "type": "object",
         "properties": {
           "note": {
-            "type": "object"
+            "type": "object",
+            "description": "The note as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string",
+                "description": "its first line"
+              },
+              "text": {
+                "type": "string",
+                "description": "all of it, as Markdown"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "note",
+                  "clip",
+                  "bookmark",
+                  "transcript",
+                  "recipe",
+                  "notebook"
+                ]
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "createdAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "updatedAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "agentAccess": {
+                "type": "string",
+                "description": "read when agents and apps may not change it. Left out otherwise"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "text",
+              "kind",
+              "pinned",
+              "createdAt",
+              "updatedAt"
+            ]
           },
           "undo": {
             "type": "object",
@@ -580,7 +963,8 @@
         "properties": {
           "since": {
             "type": "number",
-            "description": "The moment to look from, in milliseconds since 1 January 1970"
+            "title": "Finished since",
+            "description": "The to-dos ticked from this moment until now, in milliseconds since 1 January 1970"
           }
         },
         "required": [
@@ -936,22 +1320,26 @@
         "properties": {
           "olderThanDays": {
             "type": "integer",
+            "title": "Not changed for this many days",
             "minimum": 0,
             "description": "Only to-dos in notes nobody has changed for this many days"
           },
           "query": {
             "type": "string",
-            "description": "Only to-dos whose words or note title hold every word of this"
+            "title": "Only with these words",
+            "description": "Only to-dos that have every one of these words, in the to-do or in the title of its note"
           },
           "noteId": {
             "type": "string",
-            "description": "Only to-dos in this note"
+            "title": "Only in this note",
+            "description": "Only to-dos in this note, by its id"
           },
           "limit": {
             "type": "integer",
+            "title": "At most this many",
             "minimum": 1,
             "maximum": 500,
-            "description": "How many to-dos to answer, 200 unless you say"
+            "description": "The most to-dos to find. 200 when left out"
           }
         }
       },
@@ -1013,7 +1401,7 @@
     {
       "id": "notes.todos.about.v1",
       "title": "List to-dos for the people you meet",
-      "description": "Lists the open checkboxes in your notes that start with the name of one of these people, like Asha: send the slides or @Asha. A first name counts only while one of them has it. Answered only to Schedule and to you. Notes in Trash are left out.",
+      "description": "Lists the open checkboxes in your notes that start with the name of one of these people, like Asha: send the slides, or name them with an @ anywhere, like Send the slides to @Asha. A first name counts only while one of them has it. Answered only to Schedule and to you. Notes in Trash are left out.",
       "input": {
         "type": "object",
         "properties": {
@@ -1069,33 +1457,43 @@
         "properties": {
           "text": {
             "type": "string",
-            "description": "What to add, as Markdown"
+            "title": "What to add",
+            "description": "What to add, as plain text or Markdown"
           },
           "id": {
             "type": "string",
-            "description": "The note's id. Give this or title"
+            "title": "The note, by its id",
+            "description": "The note to add to, by its id. Give this or the title"
           },
           "title": {
             "type": "string",
+            "title": "Title of the note",
             "maxLength": 200,
-            "description": "The note's title, on one line. Capitals and extra spaces do not matter"
+            "description": "The title of the note to add to. Capitals and extra spaces do not matter"
           },
           "heading": {
             "type": "string",
+            "title": "Under which heading",
             "maxLength": 200,
-            "description": "The heading to put the text under, without its # marks"
+            "description": "The heading in the note to put the text under, without its # marks."
           },
           "at": {
             "type": "string",
+            "title": "Where in the note",
             "enum": [
               "end",
               "top"
             ],
-            "description": "end (the default) adds after what is there. top adds under the title, or first under the heading; a heading it makes goes before the others"
+            "description": "end adds after what is there, and is the usual. top adds under the title, or first under the heading; a heading it makes goes before the others"
           },
           "replace": {
             "type": "boolean",
-            "description": "Only with heading. true puts the text in place of all that is under that heading, for a list that is written again each time. The rest of the note stays, and the note as it was is kept in its history"
+            "title": "Replace what is under the heading",
+            "description": "Only with a heading. Yes (true) puts the text in place of all that is under it, for a list that is written again each time. The rest of the note stays, and the note as it was is kept in its history"
+          },
+          "once": {
+            "type": "boolean",
+            "description": "true leaves out lines the note has already, for a call that is made again"
           },
           "expectedWorkspace": {
             "type": "string",
@@ -1118,7 +1516,175 @@
             "description": "true when there was no such note and one was made"
           },
           "note": {
+            "type": "object",
+            "description": "The note as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string",
+                "description": "its first line"
+              },
+              "text": {
+                "type": "string",
+                "description": "all of it, as Markdown"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "note",
+                  "clip",
+                  "bookmark",
+                  "transcript",
+                  "recipe",
+                  "notebook"
+                ]
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "createdAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "updatedAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "agentAccess": {
+                "type": "string",
+                "description": "read when agents and apps may not change it. Left out otherwise"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "text",
+              "kind",
+              "pinned",
+              "createdAt",
+              "updatedAt"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. After an add it takes out only the lines that were added; a new note goes to Trash. Left out after a replace when no earlier version was kept.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "id",
+          "created",
+          "note"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds to a note: “{text}”"
+      }
+    },
+    {
+      "id": "notes.append.undo.v1",
+      "title": "Take back what was added to a note",
+      "description": "Takes out the lines that one Add to a note put in, with the undo that it answered with, and leaves the rest of the note as it is now. When those lines were edited, taken out or are there twice, or the note is in Trash, nothing changes and it says why.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The note's id"
+          },
+          "lines": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How many lines were added"
+          },
+          "chars": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Their characters in all"
+          },
+          "mark": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "A mark made from the lines, to know them by. It does not hold their words"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Where the first one was put, counted from 0"
+          },
+          "above": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Blank lines above them then"
+          },
+          "below": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Blank lines below them then"
+          },
+          "gap": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Blank lines there before them"
+          },
+          "last": {
+            "type": "boolean",
+            "description": "true when nothing came after them"
+          },
+          "head": {
+            "type": "boolean",
+            "description": "true when the first one is a heading made for the others"
+          },
+          "twice": {
+            "type": "boolean",
+            "description": "true when the same lines were in the note already"
+          },
+          "updatedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "When the note was saved with them"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "id",
+          "lines",
+          "chars",
+          "mark",
+          "line",
+          "above",
+          "below",
+          "gap",
+          "updatedAt"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "note": {
             "type": "object"
+          },
+          "removed": {
+            "type": "boolean",
+            "description": "true when the lines were taken out"
           },
           "undo": {
             "type": "object",
@@ -1137,15 +1703,15 @@
           }
         },
         "required": [
-          "id",
-          "created"
+          "note",
+          "removed"
         ]
       },
       "sideEffect": "local",
       "handler": "worker",
       "preview": {
         "kind": "text",
-        "template": "Adds to a note: “{text}”"
+        "template": "Takes back out of note {id} the lines that were added to it, if they are still as they were added"
       }
     },
     {
@@ -1190,7 +1756,56 @@
             "description": "The new note's id"
           },
           "note": {
-            "type": "object"
+            "type": "object",
+            "description": "The note as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string",
+                "description": "its first line"
+              },
+              "text": {
+                "type": "string",
+                "description": "all of it, as Markdown"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "note",
+                  "clip",
+                  "bookmark",
+                  "transcript",
+                  "recipe",
+                  "notebook"
+                ]
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "createdAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "updatedAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "agentAccess": {
+                "type": "string",
+                "description": "read when agents and apps may not change it. Left out otherwise"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "text",
+              "kind",
+              "pinned",
+              "createdAt",
+              "updatedAt"
+            ]
           },
           "undo": {
             "type": "object",
@@ -1209,7 +1824,8 @@
           }
         },
         "required": [
-          "id"
+          "id",
+          "note"
         ]
       },
       "sideEffect": "local",
@@ -1224,14 +1840,16 @@
         "properties": {
           "olderThanDays": {
             "type": "integer",
+            "title": "Not changed for this many days",
             "minimum": 1,
-            "description": "Not changed for this many days, 90 unless you say"
+            "description": "Notes nobody has changed for this many days. 90 when left out"
           },
           "limit": {
             "type": "integer",
+            "title": "At most this many",
             "minimum": 1,
             "maximum": 200,
-            "description": "How many notes to list, 50 unless you say"
+            "description": "The most notes to list. 50 when left out"
           }
         }
       },
@@ -1397,7 +2015,56 @@
         "type": "object",
         "properties": {
           "note": {
-            "type": "object"
+            "type": "object",
+            "description": "The note as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string",
+                "description": "its first line"
+              },
+              "text": {
+                "type": "string",
+                "description": "all of it, as Markdown"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "note",
+                  "clip",
+                  "bookmark",
+                  "transcript",
+                  "recipe",
+                  "notebook"
+                ]
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "createdAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "updatedAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "agentAccess": {
+                "type": "string",
+                "description": "read when agents and apps may not change it. Left out otherwise"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "text",
+              "kind",
+              "pinned",
+              "createdAt",
+              "updatedAt"
+            ]
           },
           "undo": {
             "type": "object",
@@ -1453,6 +2120,11 @@
             "type": "integer",
             "minimum": 0,
             "description": "Leave the note alone if it changed after this time (an undo's guard)"
+          },
+          "expectedMark": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "With expectedUpdatedAt, for a note that adding to a note made: also move it when it was changed since but reads exactly as it was made and is not pinned"
           }
         },
         "required": [
@@ -1516,14 +2188,80 @@
         "type": "object",
         "properties": {
           "note": {
-            "type": "object"
+            "type": "object",
+            "description": "The note as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string",
+                "description": "its first line"
+              },
+              "text": {
+                "type": "string",
+                "description": "all of it, as Markdown"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "note",
+                  "clip",
+                  "bookmark",
+                  "transcript",
+                  "recipe",
+                  "notebook"
+                ]
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "createdAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "updatedAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "agentAccess": {
+                "type": "string",
+                "description": "read when agents and apps may not change it. Left out otherwise"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "text",
+              "kind",
+              "pinned",
+              "createdAt",
+              "updatedAt"
+            ]
           },
           "restored": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "false when it was not in Trash"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
           }
         },
         "required": [
-          "note"
+          "note",
+          "restored"
         ]
       },
       "sideEffect": "local",
@@ -1565,7 +2303,55 @@
           "notes": {
             "type": "array",
             "items": {
-              "type": "object"
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "its first line"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "all of it, as Markdown"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "note",
+                    "clip",
+                    "bookmark",
+                    "transcript",
+                    "recipe",
+                    "notebook"
+                  ]
+                },
+                "pinned": {
+                  "type": "boolean"
+                },
+                "createdAt": {
+                  "type": "number",
+                  "description": "ms time"
+                },
+                "updatedAt": {
+                  "type": "number",
+                  "description": "ms time"
+                },
+                "trashedAt": {
+                  "type": "number",
+                  "description": "ms time"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "text",
+                "kind",
+                "pinned",
+                "createdAt",
+                "updatedAt"
+              ]
             }
           }
         },
@@ -1889,11 +2675,40 @@
             "items": {
               "type": "object"
             },
-            "description": "Only the sections that hold something: an id, a title, how many notes belong (total) and the most recently edited of them (notes: id, title, kind, a short snippet)"
+            "description": "Only the sections that hold something: an id, a title, how many notes belong (total) and the most recently edited of them (notes: id, title, kind, a short snippet). Only when the Reader app itself asks about a document, each note also has quotes: the words it quotes from that document, their page, and up to 300 characters written beside them"
           }
         },
         "required": [
           "sections"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.page.links.v1",
+      "title": "Pages your notes link to",
+      "description": "For the Browser's count of what links to the page in front: the notes that name web pages, and which pages. In a team workspace or project also the team's notes, as this device last had them. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Changes nothing; notes in Trash are left out.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
         ]
       },
       "sideEffect": "none",
@@ -2311,6 +3126,119 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "notes.widget.one.v1",
+      "title": "One note widget",
+      "description": "The first lines and the open to-dos of the one note a person chose, as a widget. To read a note, use notes.get.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.widget.notes.v1",
+      "title": "Notes to keep in view",
+      "description": "The notes edited last, to choose one from for the One note widget. To find notes, use notes.search.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "choices"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "notes.line.add.v1",
+      "title": "Add a line to a note",
+      "description": "Adds one line at the end of a note, written as the line before it: a to-do after a to-do, a list item after a list item. To add longer text, or to name the note by its title, use notes.append.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The note's id"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "description": "The line, without a bullet or box"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The note's id"
+          },
+          "created": {
+            "type": "boolean",
+            "description": "true when there was no such note and one was made"
+          },
+          "note": {
+            "type": "object"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. Left out when no earlier version was kept, as after another change to the note in the same minute.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "id",
+          "created"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds the line “{text}” to a note"
+      }
     }
   ],
   "widgets": [
@@ -2679,8 +3607,171 @@
           "id": "notes.todo.add.v1",
           "label": "Add a to-do",
           "field": "text",
+          "day": "day",
           "placeholder": "Add a to-do",
           "done": "Added to your To-dos note"
+        }
+      }
+    },
+    {
+      "id": "one",
+      "title": "One note",
+      "description": "A note you choose, always in view: its first lines, its to-dos to tick, and a line to add to it",
+      "action": "notes.widget.one.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 120,
+      "placements": [
+        "sidebar",
+        "topbar"
+      ],
+      "privacy": "private",
+      "options": [
+        {
+          "id": "note",
+          "label": "Note",
+          "kind": "choice",
+          "choices": [
+            {
+              "value": "",
+              "label": "None yet"
+            }
+          ],
+          "from": "notes.widget.notes.v1"
+        }
+      ],
+      "preview": {
+        "kind": "list",
+        "title": "One note",
+        "value": "",
+        "subtitle": "3 open to-dos",
+        "chosen": {
+          "text": "Moving house"
+        },
+        "glance": {
+          "text": "3 open to-dos",
+          "icon": "check"
+        },
+        "items": [
+          {
+            "id": "line-0",
+            "title": "Keys on Monday, van from nine",
+            "private": true,
+            "open": {
+              "app": "dev.mini.notes",
+              "view": "main",
+              "params": {
+                "noteId": "n_a"
+              }
+            }
+          },
+          {
+            "id": "n_a:3",
+            "title": "Label the boxes",
+            "subtitle": "Due today",
+            "icon": "note",
+            "private": true,
+            "tint": "warn",
+            "action": {
+              "id": "notes.todo.set.v1",
+              "label": "Mark done",
+              "icon": "check",
+              "input": {
+                "id": "n_a",
+                "line": 3,
+                "text": "Label the boxes",
+                "done": true
+              },
+              "done": "Marked done",
+              "undo": {
+                "id": "notes.todo.set.v1",
+                "input": {
+                  "id": "n_a",
+                  "line": 3,
+                  "text": "Label the boxes",
+                  "done": false
+                }
+              }
+            }
+          },
+          {
+            "id": "n_a:4",
+            "title": "Return the old keys",
+            "icon": "note",
+            "private": true,
+            "action": {
+              "id": "notes.todo.set.v1",
+              "label": "Mark done",
+              "icon": "check",
+              "input": {
+                "id": "n_a",
+                "line": 4,
+                "text": "Return the old keys",
+                "done": true
+              },
+              "done": "Marked done",
+              "undo": {
+                "id": "notes.todo.set.v1",
+                "input": {
+                  "id": "n_a",
+                  "line": 4,
+                  "text": "Return the old keys",
+                  "done": false
+                }
+              }
+            }
+          },
+          {
+            "id": "n_a:5",
+            "title": "Tell the bank the new address",
+            "icon": "note",
+            "private": true,
+            "action": {
+              "id": "notes.todo.set.v1",
+              "label": "Mark done",
+              "icon": "check",
+              "input": {
+                "id": "n_a",
+                "line": 5,
+                "text": "Tell the bank the new address",
+                "done": true
+              },
+              "done": "Marked done",
+              "undo": {
+                "id": "notes.todo.set.v1",
+                "input": {
+                  "id": "n_a",
+                  "line": 5,
+                  "text": "Tell the bank the new address",
+                  "done": false
+                }
+              }
+            }
+          }
+        ],
+        "add": {
+          "id": "notes.line.add.v1",
+          "label": "Add a line",
+          "field": "text",
+          "placeholder": "Add a line",
+          "input": {
+            "id": "n_a"
+          },
+          "done": "Added to the note"
+        },
+        "footer": {
+          "text": "Open the note",
+          "open": {
+            "app": "dev.mini.notes",
+            "view": "main",
+            "params": {
+              "noteId": "n_a"
+            }
+          }
         }
       }
     }
@@ -2757,6 +3848,11 @@
   },
   "intents": [
     {
+      "intent": "show.note",
+      "title": "Open the note",
+      "view": "main"
+    },
+    {
       "intent": "share.url",
       "title": "Save to Notes",
       "view": "capture"
@@ -2786,11 +3882,11 @@
   "capabilities": [
     {
       "id": "shell.views",
-      "reason": "Hand action items to the Agent, open Board, put a note on a board in Canvas, open the page or PDF a quote came from when you press it, and open Recipes with a note to run one on it or start its checklist again each week. Add to a task sends Board the note's title and a link back to it, and a session about a note opens Creative with its points"
+      "reason": "Hand action items to the Agent, open Board, put a note on a board in Canvas or open the board it is on, open the page or PDF a quote came from when you press it, and open Recipes with a note to run one on it or start its checklist again each week. Add to a task sends Board the note's title and a link back to it, and a session about a note opens Creative with its points"
     },
     {
       "id": "model",
-      "reason": "Labs, off unless you turn it on: Ask your notes (your question and the lines of your notes that may answer it go to the model you chose in Settings › Models, only when you press Ask)"
+      "reason": "Labs, off unless you turn it on: Ask your notes (your question and the lines of your notes that may answer it go to the model you chose in Settings › Models, only when you press Ask) and Reword what you choose (the words you chose in a note, and how to change them, go to the same model, only when you pick a way)"
     },
     {
       "id": "storage.kv",
@@ -2812,7 +3908,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Ask Reader for the authors and year of the PDFs a note quotes, when you open its reference list. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to Board from a note, and add its to-dos and decisions there only when you press Add. Ask Board which of its tasks the note you have open is on, to show them under the note. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note",
+      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Ask Reader for the authors and year of the PDFs a note quotes, when you open its reference list. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to Board from a note, and add its to-dos and decisions there only when you press Add or Make this a task. Ask Board which of its tasks the note you have open is on, to show them under the note and beside its to-dos, and move a task you ticked in the note to the board's last column, or back, only when you press for it. Ask Canvas which of your boards the note is on, to show that under the note too. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note",
       "actions": [
         "*.kept.list.v1",
         "*.kept.about.v1",
@@ -2829,11 +3925,13 @@
         "teamboard.project.people.v1",
         "teamboard.fields.list.v1",
         "teamboard.task.create.v1",
+        "teamboard.task.update.v1",
         "portal.page.publish.v1",
         "portal.page.takeDown.v1",
         "files.picture.keep.v1",
         "files.picture.read.v1",
-        "teamboard.work.tasks.v1"
+        "teamboard.work.tasks.v1",
+        "canvas.copies.where.v1"
       ]
     }
   ],
@@ -2908,7 +4006,7 @@
       "key": "labsConnections",
       "type": "boolean",
       "title": "Labs: How your notes connect",
-      "description": "Adds Connections to the notes list, and Show connections to a note's More menu. One note is in the middle, with the notes that link to it and the notes it links to on either side, each with the sentence the link is in. To tidy lists links that lead nowhere, notes with the same title, and notes on their own that belong with another, each with a fix in one press and Undo. After you change a title, it offers to update the links to the old one. Worked out on this device. Off by default; also in Settings › Labs.",
+      "description": "Adds Connections to the notes list, and Show connections to a note's More menu. One note is in the middle, with the notes that link to it and the notes it links to on either side, each with the sentence the link is in. To tidy lists links that lead nowhere, notes with the same title, and notes on their own that belong with another, each with a fix in one press and Undo. After you change a title, it offers to update the links to the old one. Rest on a link in Preview, or press Space on it, to read the note it leads to in a small card without leaving yours; while writing, Alt+Enter (⌥Enter on a Mac) does the same for the link at the caret. Worked out on this device. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -2947,10 +4045,17 @@
       "default": false
     },
     {
+      "key": "labsKeptLists",
+      "type": "boolean",
+      "title": "Labs: Lists you keep",
+      "description": "While a search, a tag, a kind or a quick filter is on, Keep this list keeps it under a name in the list of sources, with how many notes it finds. Also tagged… asks for a second tag. In a list for a tag, New note starts with that tag. When Tidy your tags gives a tag another name, your lists follow. Lists are kept on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsPictures",
       "type": "boolean",
       "title": "Labs: Pictures in notes",
-      "description": "Paste or drop a picture into a note and it shows there. The picture is kept in your Pictures folder, and the note holds one short line that names it, so the note stays plain text. Press a picture to see it large. Pictures on the web stay links, and nothing is fetched from there. Off by default; also in Settings › Labs.",
+      "description": "Paste or drop a picture into a note and it shows there. The picture is kept in your Pictures folder, and the note holds one short line that names it, so the note stays plain text. Press a picture to see it large. Pictures come along when you import notes from another app. Pictures on the web stay links, and nothing is fetched from there. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -2982,10 +4087,17 @@
       "default": false
     },
     {
+      "key": "labsReword",
+      "type": "boolean",
+      "title": "Labs: Reword what you choose",
+      "description": "Choose some words in an open note and press Reword, or Cmd+J (Ctrl+J on Windows and Linux). Pick Fix spelling and grammar, Shorter, Clearer, More formal, Friendlier or As a list, or say how in your own words. You see the change word by word in its place, and nothing in the note changes until you take it. Links, ticks and code are kept, and a number, date or name that is gone or new is pointed out. Only the words you chose go to the model you chose in Settings › Models, once you pick. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsNoteComments",
       "type": "boolean",
       "title": "Labs: Comments on the text",
-      "description": "In a team's shared note, choose some words and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they can reply, name each other with @, and resolve. A teammate you name is told in their inbox, and pressing it leads to the comment. A comment stays with its words while the text around them changes, and is kept with the words it was about when they are removed. Your own notes have none. Off by default; also in Settings › Labs.",
+      "description": "In a team's shared note, choose some words and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they can reply, name each other with @, and resolve. You can also suggest a change: write other words for the ones you chose, and a teammate accepts them into the note or declines, and you hear which. A teammate you name is told in their inbox, and pressing it leads to the comment. A comment stays with its words while the text around them changes, and is kept with the words it was about when they are removed. Your own notes have none. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -2996,10 +4108,52 @@
       "default": false
     },
     {
+      "key": "labsTodoWho",
+      "type": "boolean",
+      "title": "Labs: Give a to-do to a teammate",
+      "description": "In a team's shared note, type @ in a to-do and pick who does it. That person gets one message in their inbox when the note is saved, and pressing its link leads to the to-do. You are never told of your own, and pasted words tell nobody. Preview shows a small face by the name, and a line over the note says how many open to-dos are yours. The name is plain text in the note, so every app reads it. Your own notes have none. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsLiveWindow",
       "type": "boolean",
       "title": "Labs: Live windows",
       "description": "A Creative session's link on a line of its own in a note's preview becomes a small window on the session: its lanes filling up, new cards arriving as people write them, who is there, and Hop in to open it beside the note. Creative's Live windows switch must be on too. The note's text never changes. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLiveMarks",
+      "type": "boolean",
+      "title": "Labs: Text that looks like what it means",
+      "description": "While you write a note, headings stand out, bold looks bold, links and tags take their colours, ticked to-dos fade, and the marks around them step back. The note stays plain text, letters keep their place, and Preview is the same as before. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsBringBack",
+      "type": "boolean",
+      "title": "Labs: Bring a note back later",
+      "description": "Adds “Bring back…” to a note's More menu. Say tomorrow, next week or any day, and a few words on why if you like. That day the note stands at the top of the notes list until you press Done or choose another day. Nothing pops up and nothing leaves this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsMoveWords",
+      "type": "boolean",
+      "title": "Labs: Move words to another note",
+      "description": "Choose some lines in a note, then “Move to another note…” in the menu or by its key. Type to find the note, pick the heading to put them under or the end, and see how it will read. The words leave here and arrive there in one step, and one Undo puts both notes back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCards",
+      "type": "boolean",
+      "title": "Labs: See your notes as cards",
+      "description": "Adds a Cards view to the notes list. It lays your notes out as cards with their first lines, open to-dos and first picture, pinned ones first, grouped by day, tag or kind. Filters and search work as in the list. Press a card to open the note, and Back returns you to the same place. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsGoThrough",
+      "type": "boolean",
+      "title": "Labs: Go through a checklist",
+      "description": "Adds “Go through this list…” to a note with three or more to-dos. The list opens one step at a time, large, with what comes next in view. Press Done, Skip or Something's wrong, with a few words if you like, by mouse or by key. Leave when you want and go on at the same step later. At the end the result is written into a note of its own with the date, or under the list, and the list stays unticked for next time. A step that went wrong says so the next time you come to it. Where you are is kept on this device. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],
@@ -3008,6 +4162,13 @@
     "server"
   ],
   "minHost": "0.1.1-beta.2",
+  "provides": [
+    {
+      "id": "page.links",
+      "version": "1.0.0",
+      "features": []
+    }
+  ],
   "consumes": [
     {
       "id": "kept.items",

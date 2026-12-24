@@ -8,17 +8,29 @@
 .adm-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 124px), 1fr)); gap: var(--sp-3); }
 /* Two and two in a narrow pane, rather than three and one. */
 @container (max-width: 560px) { .adm-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Exactly three stand in one row at any width. */
+@container (max-width: 560px) { .adm-stats:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); } }
 .adm-stat { display: block; width: 100%; border: 0; margin: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; border-radius: var(--r-lg); }
 .adm-stat .card { transition: background-color var(--dur-fast) var(--ease); }
 button.adm-stat:hover .card { background: var(--hover); }
 button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 /* Server's counts: every tile the same width, four and four where there is room. */
-.adm-server-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); gap: var(--sp-3); }
+.adm-server-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 128px), 1fr)); gap: var(--sp-3); }
 
 /* Groups and roles: a permission's name is part of its row, so it takes the row's tint under the pointer. */
 .adm-roles .tbl tbody th { position: static; background: transparent; }
 .adm-roles .tbl tbody tr:hover th { background: var(--hover); }
+.adm-role-perm { min-width: 200px; }
+/* In a narrow pane the roles scroll sideways and the permission's name stays, so a tick always says what it is for. */
+@container (max-width: 640px) {
+  .adm-roles .tbl :is(tbody th, thead th:first-child) { position: sticky; left: 0; z-index: 1; background: var(--cover); } /* style-ok: one step over the ticks that pass under it in the same box */
+  .adm-roles .tbl thead th:first-child { z-index: 2; } /* style-ok: the corner stands over the names and the roles that pass under it */
+  .adm-roles .tbl td.cap { overflow: visible; }
+  .adm-roles .tbl td.cap > span { position: sticky; left: var(--sp-3); }
+  .adm-roles .tbl tbody tr:hover th { background: linear-gradient(var(--hover), var(--hover)), var(--cover); }
+  .adm-role-perm { min-width: 150px; }
+}
 /* Groups and roles: the permission table needs the whole pane; the memberships sit beside it only when there is room for both. */
 .adm-roles { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-8); align-items: start; }
 .adm-roles-main { min-width: 0; display: flex; flex-direction: column; }
@@ -27,8 +39,12 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 /* Workspaces: a short list of names beside the workspace being worked on, which gets the room. */
 .adm-list-detail { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--sp-6); align-items: start; }
 @container (max-width: 700px) { .adm-list-detail { grid-template-columns: minmax(0, 1fr); gap: var(--sp-5); } }
+/* One app setting: what it is beside its control, or above it when the pane has no room for both. */
+.adm-setting { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--sp-4); align-items: start; padding: var(--sp-35) 0; }
+@container (max-width: 560px) { .adm-setting { grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); } }
 .adm-title { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .adm-title-words { flex: 1; min-width: 0; }
+.adm-title-name { margin: 0; font-family: inherit; font-size: var(--pt-fs-title); font-weight: 650; letter-spacing: inherit; text-wrap: inherit; overflow-wrap: anywhere; }
 
 /* Add a person: the fields and the button share one baseline and fill the row. */
 .adm-add { display: flex; gap: var(--sp-2); align-items: flex-end; flex-wrap: wrap; }
@@ -41,12 +57,43 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 .adm-queue-head { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--pt-page-y) var(--sp-4) var(--sp-3) var(--pt-page-x); }
 /* A row's own inset keeps its words on the page's edge and its fill just outside it. */
 .adm-queue-rows { display: flex; flex-direction: column; padding: 0 var(--sp-2) var(--sp-3) calc(var(--pt-page-x) - var(--sp-25)); }
-.adm-queue-detail { display: flex; flex-direction: column; gap: var(--sp-4); min-height: 100%; box-sizing: border-box; padding: var(--pt-page-y) var(--pt-page-x); }
+.adm-queue-row, .adm-pick {
+  appearance: none; border: 0; margin: 0; width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-2) var(--sp-25);
+  border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--ink); font: inherit; text-align: left; transition: background-color var(--dur-fast) var(--ease);
+}
+.adm-pick { flex-direction: column; align-items: stretch; gap: var(--sp-05); }
+.adm-queue-row:hover, .adm-pick:hover { background: var(--c-row-hov-c, var(--hover)); }
+.adm-queue-row:active, .adm-pick:active { background: var(--press); }
+.adm-queue-row[aria-current="true"], .adm-pick[aria-current="true"] { background: var(--c-row-sel-c, var(--sel)); }
+.adm-queue-row:focus-visible, .adm-pick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* In the narrow list a decision's buttons go under its name rather than squeezing it to a word a line. */
+.adm-queue-list .decide-row { flex-wrap: wrap; }
+.adm-queue-list .decide-row > .mini-lr-main { flex: 1 1 200px; }
+.adm-queue-list .decide-row > .mini-lr-actions { margin-left: auto; }
+/* On a phone a request's two buttons go under its words, which then say in full who asks for what. */
+@container (max-width: 420px) {
+  .decide-row { flex-wrap: wrap; }
+  .decide-row > .mini-lr-main { flex: 1 1 200px; }
+  .decide-row > .mini-lr-actions { margin-left: auto; }
+}
+/* What is asked is the thing being decided on, so it may take a second line before it is cut. */
+.adm-queue-what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+/* The request's own name starts where its cards start, not one row inset further in. */
+.adm-queue-title { padding-inline: 0; }
+.adm-queue-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--sp-3); }
+.adm-queue-detail { display: flex; flex-direction: column; gap: var(--sp-4); flex: 1 0 auto; box-sizing: border-box; padding: var(--pt-page-y) var(--pt-page-x); }
 .adm-queue-find { display: flex; flex-direction: column; gap: var(--sp-15); padding: 0 var(--sp-4) var(--sp-3) var(--pt-page-x); }
 .adm-queue-find > p { margin: 0; font-size: var(--fs-sm); }
 .adm-queue-soon { display: block; font-size: var(--fs-meta); color: var(--warn-ink); }
-.adm-queue-main { flex: 1; min-width: 0; overflow: auto; container-type: inline-size; }
+.adm-queue-main { flex: 1; min-width: 0; overflow: auto; container-type: inline-size; display: flex; flex-direction: column; }
+/* Four cells in a row only where each has room for a few words. */
+.adm-queue-main .pt-card-cells { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container (min-width: 720px) { .adm-queue-main .pt-card-cells { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @container (min-width: 1000px) { .adm-queue-list { width: 360px; } }
+/* Nothing to show beside the list (it is empty, or its rows are decided where they stand): the list has the page to itself, with no blank half. */
+.adm-queue:has(> .adm-queue-main > .adm-queue-notes:empty:only-child) { display: block; height: auto; }
+.adm-queue:has(> .adm-queue-main > .adm-queue-notes:empty:only-child) > .adm-queue-list { width: auto; border: 0; }
+.adm-queue:has(> .adm-queue-main > .adm-queue-notes:empty:only-child) > .adm-queue-main { display: none; }
 @container (max-width: 640px) {
   .adm-queue { flex-direction: column; height: auto; }
   .adm-queue-list { width: auto; border-right: 0; border-bottom: 1px solid var(--hair); overflow: visible; }
@@ -57,26 +104,36 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 @container (min-width: 760px) { .adm-queue-main .pt-queue-split { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; } }
 
 /* Requests to join and blocked jobs come before the request; the box is only there when one of them is. */
-.adm-queue-notes { padding: var(--pt-page-y) var(--pt-page-x) 0; }
+.adm-queue-notes { display: flex; flex-direction: column; gap: var(--sp-5); padding: var(--pt-page-y) var(--pt-page-x) 0; }
 .adm-queue-notes:empty { display: none; }
 /* A long name takes a second line: a cut one ("Mini's resource u…") is the thing being decided on. */
-.adm-queue-main .pt-touch-name { white-space: normal; line-height: 1.25; }
+.adm-queue-main .pt-touch-name { white-space: normal; line-height: var(--lh-tight); }
 
-/* Catalog's view picker: never inside a scroller, which would cut the field's lower edge. */
-.adm-show { display: flex; }
+/* Devices: one that waits for an answer. Its two buttons go under its name when both do not fit beside it. */
+.adm-wait { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-25); padding: var(--sp-3); }
+.adm-wait-words { flex: 1 1 200px; min-width: 0; line-height: 1.35; font-size: var(--fs-body); overflow-wrap: anywhere; }
+.adm-wait-words > b { display: block; font-weight: var(--fw-semibold); }
+.adm-wait-words > .muted { font-size: var(--pt-fs-sm); }
+/* Several of one person: their name and Approve all on top, each device under it with its own answers. */
+.adm-wait + .adm-wait { border-top: 1px solid var(--hair); }
+.adm-wait-same { display: block; font-size: var(--pt-fs-sm); color: var(--warn-ink); }
+.adm-wait-acts { display: inline-flex; gap: var(--sp-15); margin-left: auto; }
+
+/* Catalog's view picker: as wide as its words, and never inside a scroller, which would cut the field's lower edge. */
+.adm-show { flex: none; max-width: 100%; }
 
 /* Activity: the count line sits inside the card, on the table's own left edge. */
 .adm-table-note { padding: var(--sp-25) var(--sp-3) 0; font-size: var(--fs-sm); }
 /* A heading for each day. The columns stay in line from one day's table to the next. */
 .adm-day + .adm-day { border-top: 1px solid var(--hair); }
-.adm-day-head { margin: 0; padding: var(--sp-3) var(--sp-3) var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.adm-day-head { margin: 0; padding: var(--sp-3) var(--sp-3) var(--sp-1); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .adm-day-head > .num { margin-left: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .portal-audit .adm-day-more .tbl th { position: static; height: 0; padding-block: 0; border: 0; font-size: 0; line-height: 0; }
 .portal-audit .tbl { table-layout: fixed; }
 /* The events of an open run sit in from its line. */
 .adm-run-in { padding-left: var(--sp-3); }
-/* Narrow: what it was about is a second line under what they did, and both take the room they need instead of being cut. */
-.portal-audit.narrow .tbl td { white-space: normal; overflow-wrap: anywhere; }
+/* What they did and what it was about take a second line instead of being cut; narrow, one is under the other. */
+.portal-audit .tbl td { white-space: normal; overflow-wrap: anywhere; }
 .adm-when { display: block; font-size: var(--fs-sm); }
 /* A name in the log is a button that looks like the name: the underline says so under the pointer and on focus. */
 .adm-person { all: unset; cursor: pointer; border-radius: var(--r-md); }
@@ -104,6 +161,6 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 
 /* Server, Advanced: each tool's heading, with its button on the same line. */
 .adm-sub-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
-.adm-sub-title { font-size: var(--pt-fs-lead); font-weight: var(--fw-semibold); }
+.adm-sub-title { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .adm-block-fields { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .adm-block-fields > * { flex: 1 1 180px; min-width: 0; }

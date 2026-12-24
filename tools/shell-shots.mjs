@@ -478,10 +478,10 @@ try {
   }
 
 
-  // First-time sign-up from Settings > Accounts > Connect a portal > Create an account (the demo portal is self-serve).
+  // First-time sign-up from Settings > Accounts > Join an organisation > Create an account (the demo portal is self-serve).
   await openCore("settings", { section: "accounts" });
-  // Exact: the row's "?" help button is labelled "About Connect a portal" and comes first on the page.
-  await page.getByRole("button", { name: "Connect a portal", exact: true }).first().click();
+  // Exact: the row's "?" help button is labelled "About Join an organisation" and comes first on the page.
+  await page.getByRole("button", { name: "Join an organisation", exact: true }).first().click();
   await page.getByRole("tab", { name: "Create an account" }).click({ timeout: 8000 });
   await page.getByLabel("Portal address").fill(P);
   await page.getByLabel("Your name").fill("Nia New");
@@ -879,7 +879,7 @@ try {
     const alertsCard = page.locator('[data-testid="topbar-alerts"]');
     await alertsCard.waitFor({ timeout: 8000 }).catch(() => {});
     const alertsText = await alertsCard.innerText().catch(() => "");
-    check(/Alerts in the top bar/.test(alertsText) && /Do Not Disturb/.test(alertsText) && /Terminal/.test(alertsText), "Settings > Notifications lists the alerts, Do Not Disturb and each app with a mute switch", alertsText.slice(0, 300));
+    check(/What each app may show/.test(alertsText) && /Terminal/.test(alertsText) && (await page.locator('[data-setting="dnd"]').count()) === 1, "Settings > Notifications has Do Not Disturb, and each app with a switch for its top bar alerts", alertsText.slice(0, 300));
     await snap("53-proactive-settings");
   }
 

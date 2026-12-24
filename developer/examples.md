@@ -68,14 +68,80 @@ The manifest describes every action for people and agents:
     "type": "object",
     "properties": {
       "note": {
-        "type": "object"
+        "type": "object",
+        "description": "The note as it is now",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "description": "its first line"
+          },
+          "text": {
+            "type": "string",
+            "description": "all of it, as Markdown"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "note",
+              "clip",
+              "bookmark",
+              "transcript",
+              "recipe",
+              "notebook"
+            ]
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "number",
+            "description": "ms time"
+          },
+          "updatedAt": {
+            "type": "number",
+            "description": "ms time"
+          },
+          "agentAccess": {
+            "type": "string",
+            "description": "read when agents and apps may not change it. Left out otherwise"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "text",
+          "kind",
+          "pinned",
+          "createdAt",
+          "updatedAt"
+        ]
       },
       "restored": {
-        "type": "boolean"
+        "type": "boolean",
+        "description": "false when it was not in Trash"
+      },
+      "undo": {
+        "type": "object",
+        "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line.",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "input": {
+            "type": "object"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
       }
     },
     "required": [
-      "note"
+      "note",
+      "restored"
     ]
   },
   "sideEffect": "local",
@@ -214,6 +280,11 @@ The view maps host error codes to sentences. Nothing the person sees is a code.
 
 ```json file=../apps/notes/manifest.json entry=intents
 [
+  {
+    "intent": "show.note",
+    "title": "Open the note",
+    "view": "main"
+  },
   {
     "intent": "share.url",
     "title": "Save to Notes",

@@ -57,7 +57,7 @@ describe("agents on the map, the data", () => {
     expect(at("Task", { source: "harness", kind: "other", who: { kind: "harness", name: "Codex" } })).toBeUndefined();
   });
 
-  it("counts only yeses that apply now and are given to an agent, a guest, a harness or anyone", () => {
+  it("counts only permissions that apply now and are given to an agent, a guest, a harness or anyone", () => {
     expect(lines().filter(isAgentYes).map((l) => l.id)).toEqual(["rule:r1", "rule:r2", "harness:h1:0", "rule:r3"]);
     const holds = agentHolds(lines());
     expect(Object.keys(holds).sort()).toEqual(["actions.invoke", "host.process", "net.fetch", "vault"]);
@@ -75,8 +75,8 @@ describe("agents on the map, the data", () => {
     expect(merged.map((l) => l.id)).toEqual(["net.fetch", "actions.invoke", "host.process", "vault"]);
     const lit = touchAreas(merged).flatMap((a) => a.tiles).filter((t) => t.state === "lit").map((t) => t.id);
     expect(lit).toContain("vault");
-    expect(agentSummary(holds)).toEqual(["Agents may use Run programs, Network, Vault and Other apps' actions without asking you first, from yeses you gave. Press a lit area to see them."]);
-    expect(agentSummary({ vault: holds.vault ?? [] })).toEqual(["Agent may use Vault without asking you first, from yeses you gave. Press a lit area to see them."]);
+    expect(agentSummary(holds)).toEqual(["Agents may use Run programs, Network, Vault and Other apps without asking you first, because you allowed it. Press a lit area to see them."]);
+    expect(agentSummary({ vault: holds.vault ?? [] })).toEqual(["Agent may use Vault without asking you first, because you allowed it. Press a lit area to see them."]);
     expect(agentSummary({})).toEqual([]);
     const vault = holds.vault?.[0];
     if (!vault) throw new Error("missing");
@@ -87,7 +87,7 @@ describe("agents on the map, the data", () => {
     expect(guest && holdNotes(guest, NOW)).toContain("Not used yet.");
     const harness = holds["host.process"]?.[0];
     expect(harness && holdNotes(harness, NOW)).toContain("Ends with the conversation.");
-    expect(harness && holdNotes(harness, NOW)).toContain("Trust ledger");
+    expect(harness && holdNotes(harness, NOW)).toContain("What you've allowed");
   });
 });
 
@@ -153,7 +153,7 @@ describe("What your apps can touch, with the agents", () => {
     expect(tile("host.git").getAttribute("data-state")).toBe("dim");
     const summary = must(q('[data-testid="touch-across-summary"]')).textContent ?? "";
     expect(summary).toMatch(/^Your app can reach 2 areas/);
-    expect(summary).toContain("Agents may use Run programs, Network, Vault and Other apps' actions without asking you first");
+    expect(summary).toContain("Agents may use Run programs, Network, Vault and Other apps without asking you first");
     expect(calls).toEqual([]);
   });
 
@@ -166,13 +166,13 @@ describe("What your apps can touch, with the agents", () => {
     const row = must(q('[data-testid="touch-agent"]'));
     expect(row.getAttribute("data-line")).toBe("rule:r1");
     expect(row.textContent).toContain("Can fill with Vault without asking.");
-    act(() => { byLabel("Revoke Agent's yes for Vault").click(); });
+    act(() => { byLabel("Revoke Agent's permission for Vault").click(); });
     await flush();
     expect(calls).toEqual(["strike rule:r1"]);
     expect(notify).toHaveBeenCalledWith("Agent will ask before it uses Vault again", expect.objectContaining({ action: "Undo" }));
     expect(q('[data-testid="touch-agent"]')).toBeNull();
     expect(q('[data-testid="touch-agent-revoked"]')?.textContent).toContain("Revoked. It will ask before it uses Vault again.");
-    act(() => { byLabel("Undo: put back Agent's yes for Vault").click(); });
+    act(() => { byLabel("Undo: put back Agent's permission for Vault").click(); });
     await flush();
     expect(calls).toEqual(["strike rule:r1", "restore rule:r1"]);
     expect(notify).toHaveBeenLastCalledWith("Put back. Agent can use Vault without asking");
@@ -192,7 +192,7 @@ describe("What your apps can touch, with the agents", () => {
     expect(row.textContent).toContain("Codex");
     expect(row.textContent).toContain("Ends with the conversation.");
     expect(row.querySelector('button[aria-label^="Revoke"]')).toBeNull();
-    act(() => { byLabel("Open Codex's yes for Run programs in the Trust ledger").click(); });
+    act(() => { byLabel("Open Codex's permission for Run programs in What you've allowed").click(); });
     expect(navigate).toHaveBeenCalledWith("settings", { section: "agent", row: "trust", line: "harness:h1:0" });
     act(() => { tile("net.fetch").click(); });
     const org = must(q('[data-testid="touch-agent"]'));
@@ -205,12 +205,12 @@ describe("What your apps can touch, with the agents", () => {
     const { api, calls } = fakeApi({ restoreFails: Object.assign(new Error("conflict"), { status: 409, detail: { reason: "expired_while_struck" } }) });
     await mount(api);
     act(() => { tile("vault").click(); });
-    act(() => { byLabel("Revoke Agent's yes for Vault").click(); });
+    act(() => { byLabel("Revoke Agent's permission for Vault").click(); });
     await flush();
-    act(() => { byLabel("Undo: put back Agent's yes for Vault").click(); });
+    act(() => { byLabel("Undo: put back Agent's permission for Vault").click(); });
     await flush();
     expect(calls).toEqual(["strike rule:r1", "restore rule:r1"]);
-    expect(root.textContent).toContain("reached its end while it was struck");
+    expect(root.textContent).toContain("reached its end after you removed it");
   });
 
   it("without the ledger (an older host or no read), the map is the apps' map; a failed read says so", async () => {
@@ -225,6 +225,6 @@ describe("What your apps can touch, with the agents", () => {
     await mount(api);
     expect(tile("vault").getAttribute("data-state")).toBe("dim");
     expect(tile("device.microphone").getAttribute("data-state")).toBe("lit");
-    expect(q('[data-testid="touch-agents-unread"]')?.textContent).toBe("Mini couldn't read the yeses you gave agents, so this map shows apps only.");
+    expect(q('[data-testid="touch-agents-unread"]')?.textContent).toBe("Mini couldn't read what you allowed agents to do, so this map shows apps only.");
   });
 });

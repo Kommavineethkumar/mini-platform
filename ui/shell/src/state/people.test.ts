@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keptHas, keptPeople, nameMatch, openTasks, readPerson, sharedEvents, teamPeople, threadWith, whoIsMeant } from "./people";
+import { contactsOf, keptHas, keptPeople, nameMatch, openTasks, readPerson, sharedEvents, teamPeople, threadWith, whoIsMeant, withContacts, withKept } from "./people";
 
 const board = { people: [{ id: "sam", name: "Sam Lee", email: "sam@acme.test" }, { id: "samira", name: "Samira Noor" }, { id: "me", name: "Vee" }, { id: "agent/x y", name: "A bot" }] };
 const team = teamPeople(board, [{ id: "sam", name: "Sam Lee", place: "In Canvas" }, { id: "priya", name: "Priya", place: "Online" }], "me");
@@ -16,6 +16,30 @@ describe("who the workspace holds", () => {
   it("keeps nothing of Keep in touch but a name and when you last talked", () => {
     expect(kept).toEqual([{ key: "kept:k1", id: "k1", from: "kept", name: "Sam Ortiz", here: false, state: "Last talked 5 weeks ago" }]);
     expect(keptHas({ person: { has: ["phone"], notes: [{ text: "secret" }], contact: { phone: "1" } } })).toEqual({ phone: true, email: false });
+  });
+});
+
+describe("the person's own contacts", () => {
+  const answer = { people: [
+    { id: "c1", name: "Sammy L", has: ["phone", "email"], is: "Sam@acme.test", about: "owes me money" }, { id: "c2", name: "sam ortiz", has: ["phone"] },
+    { id: "c3", name: "Sam Lee", has: [] }, { id: "c4", name: "Asha Rao", has: ["email"], phones: ["1"] }, { id: "", name: "Odd" },
+  ] };
+  it("join the teammate with their address, or whoever has exactly their name, and stand alone otherwise", () => {
+    const list = withContacts([...team, ...kept], contactsOf(answer));
+    expect(list.map((p) => [p.key, p.name, p.card?.id])).toEqual([["team:sam", "Sam Lee", "c1"], ["team:samira", "Samira Noor", undefined], ["team:priya", "Priya", undefined], ["kept:k1", "Sam Ortiz", "c2"], ["card:c3", "Sam Lee", "c3"], ["card:c4", "Asha Rao", "c4"]]);
+  });
+  it("keep nothing but a name and which details exist", () => {
+    expect(contactsOf(answer)[3]).toEqual({ id: "c4", name: "Asha Rao", phone: false, email: true });
+    expect(JSON.stringify(withContacts([], contactsOf(answer)))).not.toMatch(/money|"1"/);
+  });
+});
+
+describe("a teammate who is in Keep in touch too", () => {
+  const both = (is?: string, name = "sam lee") => withKept(team, keptPeople({ people: [{ id: "k7", name, ...(is ? { is } : {}) }] })).map((p) => [p.key, p.kept]).filter(([key, k]) => k || key === "kept:k7");
+  it("is one person when the name and the address are the same", () => expect(both("Sam@acme.test")).toEqual([["team:sam", "k7"]]));
+  it("stays somebody else when only one of the two is", () => {
+    expect(both()).toEqual([["kept:k7", undefined]]);
+    expect(both("sam@acme.test", "Sam Ortiz")).toEqual([["kept:k7", undefined]]);
   });
 });
 

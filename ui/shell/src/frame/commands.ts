@@ -8,6 +8,8 @@ import { windowBarKey } from "./palette/barPanes";
 import { RESUME_FOCUS_COMMANDS, RESUME_FOCUS_PALETTE_COMMANDS } from "./resumeFocusCommands";
 import { TOOLS_COMMANDS, TOOLS_PALETTE_COMMANDS } from "./toolsCommands";
 import { LASSO_COMMANDS, LASSO_PALETTE_COMMANDS } from "./lassoCommands";
+import { KEPT_COMMANDS, KEPT_PALETTE_COMMANDS } from "./homeKeptCommands";
+import { ACROSS_MOVE, acrossPaletteCommands, runAcrossCommand } from "./acrossCommands";
 import { PROJECT_OPEN, PROJECTS_COMMANDS, PROJECTS_PALETTE_COMMANDS, projectPaletteCommands, runProjectCommand } from "./projectsCommands";
 import { KIN_BESIDE_PREFIX, KIN_CLOSED_NOTE_PREFIX, KIN_FILE_PREFIX, KIN_LOOSE_PREFIX, KIN_NOTE_PREFIX, KIN_NOT_NOW_PREFIX, KIN_PAGE_PREFIX, KIN_REOPEN_PREFIX, KIN_WINDOW_PREFIX, ROOMS_COMMANDS, ROOMS_PALETTE_COMMANDS, kinFilePaletteCommands, kinLoosePaletteCommands, kinNotNowPaletteCommands, kinNotePaletteCommands, kinPagePaletteCommands, kinRelativePaletteCommands, runKinBesideCommand, runKinClosedCommand, runKinFileCommand, runKinLooseCommand, runKinNotNowCommand, runKinNoteCommand, runKinPageCommand, runKinWindowCommand } from "./roomsCommands";
 import { POINT_COMMANDS, POINT_PALETTE_COMMANDS } from "./layoutEdit/pointCommands";
@@ -40,7 +42,8 @@ import { CHROME_COMMANDS, CHROME_PALETTE_COMMANDS } from "./chromeCommands";
 import { CIRCLE_COMMANDS, CIRCLE_PALETTE_COMMANDS } from "./circleItCommands";
 import { TAIL_COMMANDS, TAIL_PALETTE_COMMANDS } from "./pointerTailCommands";
 import { CC_COMMANDS, CC_PALETTE_COMMANDS } from "./islandControlsCommands";
-import { WIDGET_GLANCE_COMMANDS, WIDGET_GLANCE_PALETTE_COMMANDS } from "./widgetGlanceCommands";
+import { runWidgetShow, WIDGET_GLANCE_COMMANDS, WIDGET_GLANCE_PALETTE_COMMANDS, WIDGET_SHOW_PREFIX, widgetPaletteCommands } from "./widgetGlanceCommands";
+import { KEEP_PREFIX, keptPaletteCommands, runKeptCommand, UNKEEP_PREFIX } from "./keptCommands";
 import { runWidgetSetCommand, WIDGET_SET_KEEP, WIDGET_SET_PREFIX, widgetSetPaletteCommands } from "./widgetSetCommands";
 
 import { REHEARSE_COMMANDS, REHEARSE_PALETTE_COMMANDS } from "./rehearseCommands";
@@ -101,6 +104,7 @@ import { askUnsaved } from "../state/store";
 import { PANE_COMMANDS, canRestorePairSplit, canUndoLayout, paneAvailable, paneRunners, restoreDefaultCommand, restorePairCommand, undoLayoutCommand } from "./paneCommands";
 import { RECALL_PREFIX, RECALL_THING_PREFIX, runRecallCommand, runRecallThingCommand } from "./recallCommands";
 import { canGlide, glideCommand } from "./glideCommands";
+import { pauseStopwatch, startStopwatch, stopStopwatch, stopwatch } from "../state/stopwatch";
 import { MISE_PREFIX, MISE_PUT_BACK, misePaletteCommands, runMiseCommand } from "./miseCommands";
 import { FIRST_WEEK_DO, FIRST_WEEK_SKIP, firstWeekPaletteCommands, runFirstWeekCommand } from "./firstWeekCommands";
 import { GOAL_PREFIX, runGoalCommand } from "./goalCommands";
@@ -166,7 +170,7 @@ function makeStackFromPicked() {
   makeStackAsk.value = askFor(first, list, pickedRows.peek());
 }
 
-/** "Save this workspace as a recipe": asks for its name first, starting from the suggested one (flow ACC-14, RecipeSaveDialog). */
+/** "Save this workspace as a template": asks for its name first, starting from the suggested one (flow ACC-14, RecipeSaveDialog). */
 function saveRecipeCommand() {
   openRecipeSave();
 }
@@ -297,6 +301,7 @@ export const COMMANDS: Record<string, () => void> = {
   "layout.undo": undoLayoutCommand,
   "layout.restorePair": restorePairCommand,
   "glide.open": glideCommand,
+  "stopwatch.start": startStopwatch, "stopwatch.pause": pauseStopwatch, "stopwatch.stop": stopStopwatch,
   ...paneRunners,
   // One "My layout" toggle. The two old names stay as aliases (menus and saved shortcuts may still send them).
   "layoutEdit.toggleMine": () => { void (layoutEditSaved.value.enabled ? revertToOriginal() : setLayoutEnabled(true)); },
@@ -317,6 +322,8 @@ export const COMMANDS: Record<string, () => void> = {
   ...ROOMS_COMMANDS,
   // Projects (labs.projects; frame/projectsCommands.ts).
   ...PROJECTS_COMMANDS,
+  // Keep things on Home (labs.keptOnHome; frame/homeKeptCommands.ts).
+  ...KEPT_COMMANDS,
   // "Change it by pointing" (labs.point; frame/layoutEdit/pointCommands.ts).
   ...POINT_COMMANDS,
   // Cairn: the stones list and "Leave a stone here" (labs.cairn; frame/cairnCommands.ts).
@@ -407,14 +414,14 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: MENUBAR_COMMAND, title: "Open the menu bar window", sub: "Chat, build or note from any app", keywords: ["menu bar", "tray", "quick", "small window", "popover", "chat", "ask", "note", "control panel"], icon: "dock", available: isDesktop },
   { name: "stageStrip", title: "Sidebar only", sub: "Opening an app brings the rest of the window back", keywords: ["strip", "launcher", "sidebar only", "compact", "stage"], icon: "sidebar", available: () => layoutMode.value === "shell" && shellStageMode.value === "full-shell" },
   { name: "stageFull", title: "Show full workspace", sub: "Leave the launcher strip", keywords: ["workspace", "attach", "stage", "strip", "expand"], icon: "lay1", available: () => shellStageMode.value === "launcher-strip" },
-  { name: "toggleSkin", title: "Fill window (Full skin)", sub: "The focused view takes the whole window", keywords: ["full", "skin", "fill", "fullscreen", "zoom", "maximize"], icon: "window", available: () => layoutMode.value === "shell" && shellStageMode.value !== "full-skin" && !!focused.value },
+  { name: "toggleSkin", title: "Fill the window", sub: "The focused view takes the whole window", keywords: ["full", "skin", "fill", "fullscreen", "zoom", "maximize"], icon: "window", available: () => layoutMode.value === "shell" && shellStageMode.value !== "full-skin" && !!focused.value },
   { name: "toggleSkin", title: "Exit full window", sub: "Bring the sidebar and panes back", keywords: ["exit", "full", "skin", "restore"], icon: "window", available: () => layoutMode.value === "shell" && shellStageMode.value === "full-skin" },
-  { name: "openWindows", title: "Windows & runtimes…", sub: "Switch, merge or detach windows", keywords: ["windows", "runtime", "switcher", "merge", "attach"], icon: "columns", available: () => true, shortcut: "Mod+Shift+M" },
+  { name: "openWindows", title: "Windows…", sub: "Go to another window, or bring it here", keywords: ["windows", "runtimes", "runtime", "detach", "switcher", "merge", "attach"], icon: "window", available: () => true, shortcut: "Mod+Shift+M" },
   { name: "closeWindow", title: "Close window", sub: "Close or hide this window", keywords: ["close", "hide", "main", "runtime", "window"], icon: "x", available: () => true, shortcut: "Mod+Shift+W" },
-  { name: "detachPane", title: "Detach focused pane to new window", sub: "Its own window and runtime", keywords: ["detach", "tear off", "pop out", "new window"], icon: "window", available: () => !!focused.value && !(isRuntimeWindow && layout.value.items.length <= 1) },
-  { name: "openAsApp", title: "Open focused pane as an app", sub: onLinux("Its own window and its own icon in the taskbar and app launcher", `Its own window and its own icon in ${dockName()}`), keywords: ["fledge", "open as an app", "own app", "standalone app", "dock icon", "taskbar", "launcher"], icon: "box", available: () => !isRuntimeWindow && !!focused.value && canOpenAsApp(focused.value) },
+  { name: "detachPane", title: "Open this pane in a new window", sub: "It leaves this window; bring it back from Windows…", keywords: ["detach", "pop out to its own window", "focused", "tear off", "pop out", "new window"], icon: "window", available: () => !!focused.value && !(isRuntimeWindow && layout.value.items.length <= 1) },
+  { name: "openAsApp", title: "Open this pane as an app", sub: onLinux("Its own window and its own icon in the taskbar and app launcher", `Its own window and its own icon in ${dockName()}`), keywords: ["fledge", "open as an app", "own app", "standalone app", "dock icon", "taskbar", "launcher"], icon: "box", available: () => !isRuntimeWindow && !!focused.value && canOpenAsApp(focused.value) },
   { name: "editShortcuts", title: "Change keyboard shortcuts…", sub: "Settings › Shortcuts: find an action and record its key", keywords: ["shortcuts", "keys", "keyboard", "hotkey", "chord", "bind", "rebind", "record", "hyper", "caps lock"], icon: "keyboard", available: () => true },
-  { name: "layoutLab", title: "Layout & Runtime Lab", sub: "Try magnetic layout and runtimes", keywords: ["layout", "lab", "magnet", "runtime", "tour"], icon: "columns", available: () => true },
+  { name: "layoutLab", title: "Try moving panes and windows", sub: "A practice page for layouts", keywords: ["layout & runtime lab", "runtimes", "practice", "layout", "lab", "magnet", "runtime", "tour"], icon: "columns", available: () => true },
   ...LAYOUT_MODES.map((m) => ({
     name: modeCommand(m.id),
     title: m.id === "shell" ? "Show the full workspace" : `Switch to ${m.label} mode`,
@@ -426,24 +433,30 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...ARRANGEMENT_PRESETS.map((p) => ({
     name: arrangeCommand(p.id),
     title: `Arrange: ${p.label}`,
-    sub: p.dock ? "Columns with a dock under them" : p.mode === 1 ? "One view on the stage" : `${p.mode} columns at ${p.short}`,
-    keywords: ["layout", "arrange", "split", "pane", "columns", p.short.toLowerCase(), ...(p.dock ? ["dock", "bottom"] : []), ...p.label.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)],
+    sub: p.dock ? "One view stays along the bottom" : p.mode === 1 ? "The view in front, on its own" : `${p.mode} views side by side`,
+    // The older names ("Focus left", "Single stage", "Main + bottom dock") still find these.
+    keywords: ["layout", "arrange", "split", "pane", "columns", "focus", "stage", "full", "main", p.short.toLowerCase(), ...(p.dock ? ["dock", "bottom"] : []), ...p.label.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)],
     icon: p.dock ? "dock" : p.mode === 1 ? "lay1" : "columns",
     available: () => layoutMode.value === "shell" && p.mode <= maxPanes.value,
   })),
   { name: "saveLayout", title: "Save current layout…", sub: "Keep this arrangement, with or without its apps", keywords: ["save", "layout", "arrangement", "workspace", "scene", "pin", "preset"], icon: "plus", available: () => layoutMode.value === "shell" },
-  { name: "saveRecipe", title: "Save this workspace as a recipe", sub: "Its apps and their arrangement, never their content, to start a new workspace from", keywords: ["save", "recipe", "workspace", "template", "setup", "review", "launch"], icon: "wand", available: () => layoutMode.value === "shell" && !isRuntimeWindow && layout.value.items.length > 0 },
+  { name: "saveRecipe", title: "Save this workspace as a template", sub: "Its apps and their arrangement, never their content, to start a new workspace from", keywords: ["save", "recipe", "workspace", "template", "setup", "review", "launch"], icon: "wand", available: () => layoutMode.value === "shell" && !isRuntimeWindow && layout.value.items.length > 0 },
   { name: "newFromKit", title: "New workspace from a team kit…", sub: "Preview what a kit your organisation published brings, then create a workspace from it", keywords: ["kit", "team", "starter", "template", "workspace", "new", "organisation", "org"], icon: "layers", available: () => !isRuntimeWindow && kitTeamInfo() !== null },
   { name: "publishKit", title: "Publish this workspace as a team kit…", sub: "Its apps, arrangement, links and instructions, never sessions, paths or secrets", keywords: ["kit", "team", "publish", "share", "template", "admin", "organisation", "org"], icon: "wand", available: () => !isRuntimeWindow && layoutMode.value === "shell" && kitTeamInfo()?.admin === true },
   { name: "reviewKitUpdate", title: "Review the kit update for this workspace…", sub: "See what a newer version of its kit would change, then adopt it or keep this one", keywords: ["kit", "update", "version", "adopt", "diff", "team", "workspace"], icon: "refresh", available: () => !isRuntimeWindow && !!activeWorkspaceId.value && !!kitAdoptions.value[activeWorkspaceId.value] },
   { name: "layoutEdit.start", title: "Edit layout", sub: "Spacing, sizes, order and visibility of the sidebar, top bar and panes", keywords: ["edit", "layout", "customise", "customize", "spacing", "padding", "margin", "hide", "reorder", "skeleton", "ghost", "design"], icon: "edit", available: () => layoutEditPhase.value === "off" && !isRuntimeWindow, shortcut: "Mod+Shift+E" },
-  { name: "quickStyle.toggle", title: "Appearance & layout…", sub: "Theme, accent, density, text size, sidebar and panes, from anywhere", keywords: ["look", "appearance", "theme", "accent", "colour", "color", "dark", "light", "density", "compact", "text size", "motion", "sidebar", "layout", "panes", "arrange", "customise", "customize", "style"], icon: "wand", available: () => !quickStyleBlocked(), shortcut: "Mod+Shift+L" },
+  { name: "quickStyle.toggle", title: "Appearance & layout…", sub: "Theme, accent, density, text size, sidebar and panes, from anywhere", keywords: ["look", "appearance", "theme", "accent", "colour", "color", "dark", "light", "density", "compact", "text size", "motion", "sidebar", "layout", "panes", "arrange", "customise", "customize", "style"], icon: "eye", available: () => !quickStyleBlocked(), shortcut: "Mod+Shift+L" },
   { name: "home.show", title: "Home", sub: "The page with what needs you, where you left off and your apps. Everything open stays open", keywords: ["home page", "dashboard", "go to", "start", "start page", "today", "overview", "new"], icon: "sun", available: () => !isRuntimeWindow && layout.value.items.some((i) => i.slot !== "sidebar-panel") },
   { name: "layout.restoreDefault", title: "Restore default layout", sub: "One pane, no dock; your other views stay open out of sight. Undo brings it back", keywords: ["restore", "reset", "default", "layout", "panes", "arrange", "original", "fresh", "one pane"], icon: "refresh", available: () => true },
+  { name: "stopwatch.start", title: "Start a stopwatch", sub: "Counts up in the top bar, with laps", keywords: ["stopwatch", "stop watch", "count up", "chronometer", "lap", "time", "timer", "how long"], icon: "clock", available: () => !stopwatch.value },
+  { name: "stopwatch.start", title: "Resume the stopwatch", sub: "It goes on from where it paused", keywords: ["stopwatch", "stop watch", "continue", "lap", "time"], icon: "clock", available: () => stopwatch.value?.from === null },
+  { name: "stopwatch.pause", title: "Pause the stopwatch", sub: "It keeps its time and laps", keywords: ["stopwatch", "stop watch", "hold", "time"], icon: "clock", available: () => typeof stopwatch.value?.from === "number" },
+  { name: "stopwatch.stop", title: "Stop the stopwatch", sub: "Says the time, with Copy", keywords: ["stopwatch", "stop watch", "end", "finish", "reset", "time"], icon: "stop", available: () => !!stopwatch.value },
   { name: "glide.open", title: "Glide between apps", sub: "Pull back to see every open view on one canvas, and glide to another", keywords: ["glide", "switch", "apps", "switcher", "views", "canvas", "overview", "mission control", "go to"], icon: "columns", available: canGlide },
-  { name: "layout.restorePair", title: "Restore Pair split", sub: "Put the two views a Pair drag opened side by side again", keywords: ["pair", "split", "restore", "side by side", "layout", "panes", "back"], icon: "columns", available: canRestorePairSplit },
-  { name: "layout.undo", title: "Undo layout change", sub: "Go back one arrangement change (restore, preset, move, swap, dock)", keywords: ["undo", "layout", "revert", "back", "arrange", "panes", "move"], icon: "refresh", available: canUndoLayout },
-  ...PANE_COMMANDS.map((c) => ({ name: c.name, title: c.title, sub: c.sub, keywords: c.keywords, icon: c.icon, available: paneAvailable(c) })),
+  { name: "layout.restorePair", title: "Restore Pair split", sub: "Put the two views a Pair drag opened side by side again", keywords: ["pair", "split", "restore", "side by side", "layout", "panes", "back"], icon: "split", available: canRestorePairSplit },
+  { name: "layout.undo", title: "Undo layout change", sub: "Go back one arrangement change (restore, preset, move, swap, dock)", keywords: ["undo", "layout", "revert", "back", "arrange", "panes", "move"], icon: "undo", available: canUndoLayout },
+  // "Open this pane in a new window" (detachPane) is the one row for it; `pane.popOut` still runs by name and by key.
+  ...PANE_COMMANDS.filter((c) => c.name !== "pane.popOut").map((c) => ({ name: c.name, title: c.title, sub: c.sub, keywords: c.keywords, icon: c.icon, available: paneAvailable(c) })),
   // One toggle whose title says what it does now (the getter reads the signal each time the palette builds its list).
   { name: "layoutEdit.toggleMine", get title() { return layoutEditSaved.value.enabled ? "My layout: on (turn off)" : "My layout: off (turn on)"; }, get sub() { return layoutEditSaved.value.enabled ? "Turn off your saved edits; they are kept" : "Turn your saved layout back on"; }, keywords: ["my layout", "layout", "custom", "restore", "edits", "revert", "original", "reset", "default", "toggle", "on", "off"], icon: "layers", available: () => hasSavedEdits.value },
   { name: "workspaceMenu", title: "Go to workspace…", sub: "Pick a workspace from the list", keywords: ["workspace", "profile", "space", "switch", "go", "jump", "1", "2", "3"], icon: "layers", available: () => workspaceMenuHost.value !== null && orderedWorkspaces(contexts.value).length > 1 },
@@ -464,6 +477,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...LASSO_PALETTE_COMMANDS,
   ...ROOMS_PALETTE_COMMANDS,
   ...PROJECTS_PALETTE_COMMANDS,
+  ...KEPT_PALETTE_COMMANDS,
   ...POINT_PALETTE_COMMANDS,
   ...CAIRN_PALETTE_COMMANDS,
   ...RECEIPT_PALETTE_COMMANDS,
@@ -522,6 +536,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...kinRelativePaletteCommands(kinFound),
     // Projects (labs.projects; frame/projectsCommands.ts): one row per project.
     ...projectPaletteCommands(),
+    // Pages across workspaces (labs.pagesacross; frame/acrossCommands.ts): one row per workspace the tab in front can move to.
+    ...acrossPaletteCommands(),
     // Mise en place (labs.mise; frame/miseCommands.ts): the desks of the moment and Put the panes back.
     ...misePaletteCommands(),
     // The next thing (labs.nextthing; frame/nextThingCommands.ts): the one suggestion of the moment, and Not now.
@@ -545,6 +561,10 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...shelfPaletteCommands(),
     // The person's sets of sidebar widgets (frame/widgetSetCommands.ts): show one, or keep the widgets there now.
     ...widgetSetPaletteCommands(),
+    // Each of the person's own widgets, its card beside the list (frame/widgetGlanceCommands.ts).
+    ...widgetPaletteCommands(),
+    // Keep a widget on screen (labs.keepwidget; frame/keptCommands.ts).
+    ...keptPaletteCommands(),
     // Taking a starter set out again (frame/starterCommands.ts).
     ...starterPaletteCommands(),
     // Tab for the desk (labs.desktab; frame/deskTabCommands.ts): finish or ignore the repeated move of the moment.
@@ -561,8 +581,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
       available: () => canSplitWorkspaces.value,
     })),
     ...savedLayouts.value.map((s) => ({
-      name: `${SAVED}${s.id}`, title: s.kind === "recipe" ? `New workspace from recipe: ${s.name}` : `Apply layout: ${s.name}`, sub: layoutHint(s), icon: s.kind === "structure" ? "columns" : "layers",
-      keywords: ["layout", "saved", "apply", "arrangement", ...(s.kind === "recipe" ? ["recipe", "workspace", "launch"] : []), ...(s.pinned ? ["pinned"] : []), ...s.name.toLowerCase().split(/\s+/)],
+      name: `${SAVED}${s.id}`, title: s.kind === "recipe" ? `New workspace from template: ${s.name}` : `Apply layout: ${s.name}`, sub: layoutHint(s), icon: s.kind === "structure" ? "columns" : "layers",
+      keywords: ["layout", "saved", "apply", "arrangement", ...(s.kind === "recipe" ? ["recipe", "template", "workspace", "launch"] : []), ...(s.pinned ? ["pinned"] : []), ...s.name.toLowerCase().split(/\s+/)],
       available: () => layoutMode.value === "shell",
     })),
   ];
@@ -572,6 +592,7 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
 export function runCommand(name: string): boolean {
   recordLabCommand(name);
   if (name.startsWith(PROJECT_OPEN)) return runProjectCommand(name);
+  if (name.startsWith(ACROSS_MOVE)) return runAcrossCommand(name);
   if (name.startsWith(SAVED)) {
     const id = name.slice(SAVED.length);
     if (!savedLayouts.value.some((s) => s.id === id)) return false;
@@ -627,6 +648,8 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(SHELF_PREFIX)) return runShelfCommand(name);
   // A team's item found in the launcher (frame/teamFindCommands.ts).
   if (name.startsWith(TEAM_PREFIX)) return runTeamCommand(name);
+  if (name.startsWith(WIDGET_SHOW_PREFIX)) return runWidgetShow(name);
+  if (name.startsWith(KEEP_PREFIX) || name.startsWith(UNKEEP_PREFIX)) return runKeptCommand(name);
   // Sets of sidebar widgets (frame/widgetSetCommands.ts).
   if (name.startsWith(WIDGET_SET_PREFIX) || name === WIDGET_SET_KEEP) return runWidgetSetCommand(name);
   if (name.startsWith(STARTER_PREFIX)) return runStarterCommand(name);
@@ -734,10 +757,14 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
   }
   // "Send to…" pressed there: the chooser is in this window (palette/sendTo.ts).
   if (kind === "send") { void import("./palette/sendTo").then((m) => m.runSendPayload(payload), failToast); return; }
+  // A question with things of the person's own in it, asked there with "@" (palette/mentionRun.ts).
+  if (kind === "about") { void import("./palette/mentionRun").then((m) => m.runMentionPayload(payload), failToast); return; }
   // A command of the person's own that does several things (picker/steps.ts).
   if (kind === "steps") { void import("./picker/stepsRun").then((m) => m.runStepsPayload(payload), failToast); return; }
   // Something new to make (palette/make.ts), picked in the floating launcher.
   if (kind === "make") { void import("./palette/makeRun").then((m) => m.runMakePayload(payload), failToast); return; }
+  // Something done with a reminder there (palette/reminders.ts): the toast and its Undo are in this window.
+  if (kind === "reminder") { void import("./palette/reminderRun").then((m) => m.runReminderPayload(payload), failToast); return; }
   // The same for several picked at once (palette/groupActions.ts).
   if (kind === "hits") {
     void import("./palette/groupRun").then((m) => m.runGroupPayload(payload), failToast);

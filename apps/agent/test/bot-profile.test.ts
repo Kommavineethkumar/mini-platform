@@ -62,9 +62,9 @@ describe("botProfile", () => {
   });
 
   it("names the apps it may use, or says any app", () => {
-    expect(profile({ botAllowedActions: ["notes.*", "teamboard.*"] }).can[1]).toBe("Works in Notes and Team Board.");
+    expect(profile({ botAllowedActions: ["notes.*", "teamboard.*"] }).can[1]).toBe("Works in Notes and Board.");
     expect(profile({ botAllowedActions: ["notes.*"] }).can[1]).toBe("Works in Notes.");
-    expect(profile({ botAllowedActions: ["notes.*", "teamboard.*", "files.*"] }).can[1]).toBe("Works in Notes, Team Board and Files.");
+    expect(profile({ botAllowedActions: ["notes.*", "teamboard.*", "files.*"] }).can[1]).toBe("Works in Notes, Board and Files.");
     expect(profile().can[1]).toBe("Works in any app.");
   });
 
@@ -100,7 +100,7 @@ describe("botProfile", () => {
   });
 
   it("leads how it is doing with the same state line its chat shows", () => {
-    expect(profile({ lastStatus: undefined }).doing).toEqual(["No runs yet"]);
+    expect(profile({ lastStatus: undefined }).doing).toEqual(["New"]);
     expect(profile({ lastStatus: "error" }).doing[0]).toBe("Last run failed");
     const working = botProfile(view({ b: { running: true, runId: "r", queue: [] } }, { r: { status: "running", steps: [] } }), bot(), { now: NOW });
     expect(working.doing[0]).toMatch(/^(Working|Thinking)/);

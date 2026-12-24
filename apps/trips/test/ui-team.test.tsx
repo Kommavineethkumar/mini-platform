@@ -5,9 +5,10 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
+import { addBring, updateBring } from "../src/bring";
 import { suggestDates } from "../src/dates";
 import { TeamTrips } from "../src/teamRooms";
-import worker from "../src/worker";
+import worker, { type TripOut } from "../src/worker";
 import { later, type Person, Team } from "./teamHarness";
 
 const shell = vi.hoisted(() => ({
@@ -156,6 +157,34 @@ describe("a teammate", () => {
     expect(names("[role=menuitem]")).toContain("I’m not going");
     expect(names("[role=menuitem]").join()).not.toMatch(/Stop sharing|Delete/);
   });
+  it("can leave what they do for the trip to the others when they do not go after all", async () => {
+    await run(asha.host, "todo.add", { trip: lisbon, text: "Change money" });
+    await ashaShares();
+    const host = await open(team.person("u2", "Ben"));
+    await act(async () => { shell.opener?.(lisbon); });
+    await press("I’m going");
+    const { trips } = asha, room = () => JSON.stringify([...team.room(`trip.${lisbon}`).values()]);
+    const { booking } = await trips.run(async (ctx) => worker["trips.booking.add.v1"]({ trip: lisbon, type: "car", title: "Small car", from: "2030-09-12", bookedBy: "" }, ctx));
+    await trips.run(async (ctx) => worker["trips.booking.update.v1"]({ trip: lisbon, item: booking.id, willBook: "Ben", instead: true }, ctx));
+    const { name } = await trips.run((ctx) => addBring(ctx, lisbon, "2 tents"));
+    const tents = (await run(host, "get", { trip: lisbon }) as unknown as TripOut).bring?.find((b) => b.name === name)?.id ?? "";
+    await trips.run((ctx) => updateBring(ctx, lisbon, tents, { who: "u2" }));
+    await press("Bookings"); await says("You will book it");
+    await press("Packing"); await until("tents of theirs", () => /Tents.*You/.test(text()));
+    await press("More"); await press("I’m not going");
+    await says("Not going to “Lisbon”?");
+    expect([...document.querySelectorAll(".tr-theirs li")].map((li) => li.textContent)).toEqual(["Bring Tents × 2", "Book Small car"]);
+    await says("They see that nobody does them yet.");
+    await press("Cancel");
+    await says("Asha are going");
+    await press("More"); await press("I’m not going"); await press("I’m not going");
+    await says("Left to the others: 2 things");
+    await until("the button I’m going", () => button("I’m going"));
+    expect(shell.did.at(-1)).toBe("changed who does what");
+    expect(room()).not.toMatch(/"brought":\["u2"|"open","u2"/);
+    await press("Undo");
+    await until("Ben in the room", async () => (await run(host, "get", { trip: lisbon }) as unknown as TripOut).bring?.[0]?.who === "u2");
+  });
   it("says which ideas they want, and no idea moves away while they do", async () => {
     await ashaShares();
     await open(team.person("u2", "Ben"));
@@ -255,12 +284,79 @@ describe("a teammate", () => {
     expect([...who.options].map((o) => o.textContent)).toEqual(["You", "Asha", "Nobody yet"]);
     await act(async () => { who.value = ""; who.dispatchEvent(new Event("change", { bubbles: true })); });
     await act(async () => { document.querySelector<HTMLElement>('[role="dialog"] .btn.primary')?.click(); });
-    await says("Not booked yet");
+    await says("Nobody will book it yet");
+    await press("I’ll book it: Ferry");
     await press("I booked it: Ferry");
     await until("the code field with the keyboard", () => (document.activeElement as HTMLInputElement | null)?.placeholder === "HX7K2P");
     await act(async () => { document.querySelector<HTMLElement>('[role="dialog"] .btn.primary')?.click(); });
     await says("You booked it");
-    expect(text()).not.toContain("Not booked yet");
+    expect(names().filter((n) => n.endsWith(": Ferry"))).toEqual([]);
+  });
+  it("says who will book what is left, and hands it back or over", async () => {
+    await run(asha.host, "booking.add", { trip: lisbon, title: "Train to Porto", type: "train", bookedBy: "" });
+    await ashaShares();
+    const { booking } = await worker["trips.booking.add.v1"]({ trip: lisbon, title: "Hotel in Porto", type: "stay", willBook: "me" }, asha.trips.ctx());
+    await open(team.person("u2", "Ben"));
+    await says("Also in Mini HQ");
+    await act(async () => { shell.opener?.(lisbon); });
+    await says("Shared with Mini HQ by Asha");
+    await press("Bookings");
+    await says("Asha will book it");
+    await says("1 thing without anyone");
+    // What Asha took has no button of its own: taking it over is meant, so it is in the menu.
+    expect(names().filter((n) => n.includes("Porto"))).toEqual(["I’ll book it: Train to Porto", "More for Train to Porto", "More for Hotel in Porto"]);
+    await press("I’ll book it: Train to Porto");
+    await says("All taken");
+    await press("More for Train to Porto");
+    await press("I can’t book it");
+    await says("1 thing without anyone");
+    await press("More for Hotel in Porto");
+    await press("I’ll book it instead");
+    await until("Ben on it", () => JSON.stringify(team.room(`trip.${lisbon}`).get(`b.${booking.id}`)?.value.booked).includes('"Ben"'));
+    await says("You will book it");
+  });
+  it("lets the first of two who say it at once book it, also from the menu", async () => {
+    const { booking } = await asha.host.run(worker, "trips.booking.add.v1", { trip: lisbon, title: "Train to Porto", type: "train", bookedBy: "" }) as { booking: { id: string } };
+    await ashaShares();
+    await open(team.person("u2", "Ben"));
+    await says("Also in Mini HQ");
+    await act(async () => { shell.opener?.(lisbon); });
+    await press("Bookings");
+    await press("More for Train to Porto");
+    // Asha's word gets to the Portal first, and Ben has not heard of it yet.
+    const room = team.room(`trip.${lisbon}`), id = `b.${booking.id}`;
+    team.before = () => { team.before = null; const e = room.get(id); if (e) room.set(id, { ...e, by: "u1", seq: e.seq + 0.5, value: { ...e.value, booked: ["open", { id: "u1", name: "Asha" }] } }); };
+    await press("I’ll book it");
+    await says("Asha will book it already.");
+    expect(JSON.stringify(room.get(id)?.value.booked)).not.toContain("Ben");
+  });
+  it("gives a phone number to whoever will book, and asks about a code typed beside it", async () => {
+    await run(asha.host, "booking.add", { trip: lisbon, title: "Hotel in Porto", type: "stay", bookedBy: "" });
+    await open(team.person("u1", "Asha"), asha.host, { trip: lisbon });
+    await press("More");
+    await press("Share with Mini HQ…");
+    await press("Share trip");
+    await says("Shared with Mini HQ: Lisbon");
+    const its = () => JSON.stringify([...team.room(`trip.${lisbon}`).values()].filter((e) => JSON.stringify(e).includes("Porto")));
+    const asks = () => [...document.querySelectorAll<HTMLInputElement>('.mini-dialog input[type="checkbox"]')].map((b) => [b.labels?.[0]?.textContent ?? b.getAttribute("aria-label"), b.checked]);
+    const save = () => act(async () => { document.querySelector<HTMLElement>('[role="dialog"] .btn.primary')?.click(); });
+    await press("Bookings");
+    await press("More for Hotel in Porto");
+    await press("Edit…");
+    expect(asks()).toEqual([]);
+    await press("More details");
+    await type("Phone", "+351 5");
+    expect(asks()).toEqual([["Keep the phone number to myself", false]]);
+    await save();
+    await until("the phone number in the room", () => its().includes("+351 5"));
+    await press("I’ll book it: Hotel in Porto");
+    await press("I booked it: Hotel in Porto");
+    await type("Booking code", "SECRET7");
+    expect(asks()).toEqual([["Keep the code to myself", true]]);
+    await save();
+    await says("You booked it");
+    expect(its()).toContain("+351 5");
+    expect(its()).not.toContain("SECRET7");
   });
   it("says whom a booking is for, leaves out what is not theirs, and joins in with one press", async () => {
     await ashaShares();
@@ -296,6 +392,34 @@ describe("a teammate", () => {
     await press("More for Ferry");
     await press("It is not for me");
     await until("Asha alone again", () => text().includes("For Asha"));
+  });
+  it("shows who gets there when, brings the booking into sight, and adds their own way there", async () => {
+    await ashaShares();
+    await open(team.person("u2", "Ben"));
+    await says("Also in Mini HQ");
+    await act(async () => { shell.opener?.(lisbon); });
+    await press("I’m going");
+    await press("Bookings");
+    await says("Hotel Alma");
+    expect(text()).not.toContain("Getting there");
+    await act(async () => { await worker["trips.booking.add.v1"]({ trip: lisbon, type: "flight", title: "TP 551", from: "2030-09-12", fromTime: "08:10", toTime: "10:05", for: ["me"] }, asha.trips.ctx()); });
+    await says("You have no way there yet.");
+    expect(text()).toContain("Getting there");
+    await until("Asha's row", () => names().some((n) => n.startsWith("AshaArrives Thu 12 Sep, 10:05")));
+    await act(async () => { document.querySelector<HTMLElement>(".tr-way button")?.click(); });
+    await until("her flight in sight", () => (document.activeElement as HTMLElement | null)?.getAttribute("aria-label") === "TP 551");
+    await press("Add how I get there");
+    expect([...document.querySelectorAll(".tr-for button[aria-pressed=true]")].map((b) => b.textContent)).toEqual(["You"]);
+    expect(document.querySelector<HTMLSelectElement>(".mini-dialog select")?.value).toBe("flight");
+    await type("Title", "Iberia 3100");
+    expect(document.querySelector<HTMLSelectElement>(".mini-dialog select")?.value).toBe("flight");
+    await type("Leaves, day", "2030-09-12");
+    await type("Leaves, time", "12:00");
+    await type("Arrives, time", "13:20");
+    await act(async () => { document.querySelector<HTMLElement>('[role="dialog"] .btn.primary')?.click(); });
+    await says("All there by Thu 12 Sep, 13:20");
+    expect(text()).not.toContain("no way there yet");
+    await says("For you");
   });
   it("starts the costs with those who go, and is told how everyone gets to add to them", async () => {
     await ashaShares();
@@ -437,6 +561,7 @@ describe("a teammate", () => {
     expect(names().filter((n) => /^(Suggest|I can|Use|More for|Set)/.test(n))).toEqual([]);
   });
   it("who may only look is offered nothing that would fail, and still packs", async () => {
+    await run(asha.host, "booking.add", { trip: lisbon, title: "Hotel in Porto", bookedBy: "" });
     await ashaShares();
     const tram = [...team.room(`trip.${lisbon}`).values()].find((e) => e.value.text === "Tram 28")?.id.slice(2) ?? "";
     await asha.trips.want(lisbon, tram, true);
@@ -449,7 +574,8 @@ describe("a teammate", () => {
     expect(names().filter((n) => /^(Add|More for|I’m going|I want)/.test(n))).toEqual([]);
     await press("Bookings");
     await says("Hotel Alma");
-    expect(names().filter((n) => /^(Add|Paste|More for)/.test(n))).toEqual([]);
+    await says("Nobody will book it yet");
+    expect(names().filter((n) => /^(Add|Paste|More for|I’ll|I booked)/.test(n))).toEqual([]);
     await press("Packing");
     await says("For everyone");
     expect(names().filter((n) => /everyone|bring/.test(n))).toEqual([]);

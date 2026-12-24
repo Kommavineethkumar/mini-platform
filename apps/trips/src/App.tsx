@@ -1,12 +1,17 @@
 // What is on screen: the list of trips, or one trip on one of its tabs. Every change goes through the worker's actions; App says what
 // was done and holds the way back. In a team it also holds the rooms of the trips that are shared there.
+import { useBrought, windowOpen } from "@mini/bring/brought";
+import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
-import { EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, useDelayed, useKeepFocus, type StackToast } from "@mini/kit";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { asksFirstStep, EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, useDelayed, useKeepFocus, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { PasteBooking } from "./BookingForm";
-import { isAhead, type TripRow } from "./core";
+import { isAhead, plural, type TripRow } from "./core";
 import { DeletedTrips, TripForm } from "./dialogs";
+import type { FirstTripValues } from "./FirstTrip";
+import { ImportTrip } from "./ImportTrip";
 import { useScreenSettles } from "./motion";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { attempt, explain, showing, trips, under, useTrips, type Desk, type Place, type Sharing, type Tab } from "./shared";
@@ -26,14 +31,19 @@ const TABS: readonly unknown[] = ["plan", "bookings", "packing", "costs"] satisf
 
 export function App() {
   const [place, setPlace] = useState<Place | null>(null);
-  const [adding, setAdding] = useState<{ name?: string } | null>(null);
+  const [adding, setAdding] = useState(false);
+  /** How often Mini asked for the first step (`startWith: "first"`). */
+  const [first, setFirst] = useState(0);
   const [deleted, setDeleted] = useState(false);
+  const [importing, setImporting] = useState<{ trip?: string; brought?: BroughtFile[] } | null>(null);
+  // A file chosen in Mini's "Bring something in" opens the import with it; something half written stays.
+  useBrought((take) => onBroughtFiles(mini, take), (brought) => (windowOpen() ? "Finish or close what is open in Trips first." : setImporting({ brought })));
   /** Text another app sent, for a booking, and which of them it is. */
   const [arrived, setArrived] = useState<{ text: string; n: number; /** Added for it just now. */ to?: TripRow } | null>(null);
   const [reminder, setReminder] = useReminder(), [reminding, setReminding] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [toasts, setToasts] = useState<StackToast[]>([]);
-  const page = useRef<HTMLElement>(null), toastId = useRef(0), came = useRef<string | null>(null);
+  const page = useRef<HTMLElement>(null), quiet = useRef(false), toastId = useRef(0), came = useRef<string | null>(null);
 
   const drop = (id: StackToast["id"]) => setToasts((all) => all.filter((t) => t.id !== id));
   const say = (t: Omit<StackToast, "id" | "duration">) => { const id = ++toastId.current; setToasts((all) => [...all, { ...t, id, duration: TOAST_MS }]); return id; };
@@ -41,7 +51,7 @@ export function App() {
   const again = useRef<() => void>(() => {});
   const team = useTeam(() => again.current(), (text) => { say({ text, kind: "warn" }); });
   // A trip that a team no longer shares says so itself.
-  const { list, trip, error, reload } = useTrips(place?.trip ?? null, () => !team || team.personal, (was) => { setPlace(null); if (!was?.trip.shared) fail("That trip is not there any more."); });
+  const { list, trip, error, reload } = useTrips(place?.trip ?? null, () => !team || team.personal, (was) => { setPlace(null); if (!was?.trip.shared && !quiet.current) fail("That trip is not there any more."); });
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     again.current = () => { clearTimeout(timer); timer = setTimeout(() => void reload(), GATHER_MS); };
@@ -56,18 +66,34 @@ export function App() {
   } : null;
 
   const desk: Desk = {
-    fail, reload, fixed: !!named && !sharing?.canWrite,
+    fail, reload, fixed: !!named && !sharing?.canWrite, 
+    takingBack: async (work) => {
+      quiet.current = true;
+      try {
+        const r = await work();
+        // Reads that are on their way still ask for the trip that went, so it stays no news until another one is opened.
+        if (r?.deletedTrip === undefined) quiet.current = false; else if (r.deletedTrip === place?.trip) setPlace(null);
+        return r;
+      } catch (e) { quiet.current = false; throw e; }
+    },
     tell: (text, undo, sub) => {
       const id: number = say({ text, ...(sub ? { sub } : {}), ...(undo ? { actions: [{ label: "Undo", run: async () => {
         drop(id);
         // The undone thing may be the trip on screen: a copy that goes away again.
         const leaving = undo.action === "trips.delete.v1" && undo.input.trip === place?.trip;
-        try { await trips.call(undo.action as "trips.remove.v1", undo.input as { items: string[] }, { undo: true }); if (leaving) setPlace(null); await reload(); } catch (e) { fail(e); }
+        try {
+          const r = await desk.takingBack(async (): Promise<{ message?: string; deletedTrip?: string } | null> => (await trips.call(undo.action as "trips.import.undo.v1", undo.input as { id: string }, { undo: true })) ?? null);
+          if (leaving) setPlace(null);
+          await reload();
+          // An import says what it left, because the person had changed it.
+          if (undo.action === "trips.import.undo.v1" && typeof r?.message === "string") say({ text: r.message });
+        } catch (e) { fail(e); }
       } }] } : {}) });
     },
   };
 
   useEffect(() => mini.onViewParams((p) => {
+    if (asksFirstStep(p)) setFirst((n) => n + 1);
     if (typeof p.trip === "string") setPlace({ trip: p.trip, tab: TABS.includes(p.tab) ? (p.tab as Tab) : "plan" });
   }), []);
   // A teammate's link to a trip, and which one is on screen for Mini to offer to others. A trip that is not shared is never named.
@@ -97,6 +123,7 @@ export function App() {
   const { screen, tab } = at.current;
   useKeepFocus(column);
   useScreenSettles(column, screen);
+  useEffect(() => { if (place) quiet.current = false; }, [place?.trip]);
   // Each page and each tab starts at its top.
   useEffect(() => page.current?.scrollTo?.(0, 0), [screen, tab]);
   // Back in the list, the keyboard is on the trip that was open.
@@ -110,8 +137,16 @@ export function App() {
   // Where a booking can go: not to a trip that can only be looked at.
   const mine = (list?.trips ?? []).filter((t) => !t.shared || sharing?.canWrite), into = arrived?.to ?? mine.find(isAhead);
   const open = (id: string, tab: Tab = "plan") => setPlace({ trip: id, tab });
-  if (!waiting) drawn.current = place && trip ? <TripPage key={place.trip} data={trip} tab={place.tab} desk={desk} sharing={sharing} onTab={(tab) => setPlace({ ...place, tab })} onBack={() => setPlace(null)} onOpen={open} />
-    : <><ErrorNote error={error} /><TripsPage list={list} column={column} onOpen={open} onAdd={(name) => setAdding({ ...(name ? { name } : {}) })} onMore={(e) => setMenu(under(e, MENU))} /></>;
+  /** The trip of the first line, with its packing list. One Undo takes both back. */
+  async function makeFirst({ pack, ...v }: FirstTripValues) {
+    const r = await trips.call("trips.add.v1", v);
+    // The trip is there either way: a list that did not come is said, and can be made on its tab.
+    const list = pack && await trips.call("trips.packing.start.v1", { trip: r.trip.id, from: "questions", ...pack }).catch((e) => { fail(e); return null; });
+    open(r.trip.id);
+    desk.tell(`Added: ${r.trip.name}`, r.undo, list ? `With ${plural(list.added, "thing")} to pack, on the Packing tab.` : undefined);
+  }
+  if (!waiting) drawn.current = place && trip ? <TripPage key={place.trip} data={trip} tab={place.tab} desk={desk} sharing={sharing} onImport={() => setImporting({ trip: place.trip })} onTab={(tab) => setPlace({ ...place, tab })} onBack={() => setPlace(null)} onOpen={open} />
+    : <><ErrorNote error={error} /><TripsPage list={list} column={column} onOpen={open} first={first} onFirst={makeFirst} onAdd={() => setAdding(true)} onImport={() => setImporting({})} onMore={(e) => setMenu(under(e, MENU))} /></>;
   return (
     <main ref={page} class="mini-root trips" data-page-scroll>
       <div ref={column} class="tr-column" aria-busy={waiting ? true : undefined}>
@@ -122,14 +157,16 @@ export function App() {
       </div>
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label="More" onClose={() => setMenu(null)}>
         {!!list?.trips.length && <MenuItem icon="bell" check={reminder.on} onClick={() => { setMenu(null); setReminding(true); }}>Remind me in the morning</MenuItem>}
+        <MenuItem icon="upload" onClick={() => { setMenu(null); setImporting({}); }}>Import a calendar file…</MenuItem>
         {!!list?.deleted.length && <MenuItem icon="trash" onClick={() => { setMenu(null); setDeleted(true); }}>Deleted trips…</MenuItem>}
       </Popover>}
-      {adding && <TripForm name={adding.name} onClose={() => setAdding(null)} onSave={async (v) => {
+      {adding && <TripForm onClose={() => setAdding(false)} onSave={async (v) => {
         const r = await trips.call("trips.add.v1", v);
-        setAdding(null);
+        setAdding(false);
         open(r.trip.id);
         desk.tell(`Added: ${r.trip.name}`, r.undo);
       }} />}
+      {importing && <ImportTrip brought={importing.brought} trip={importing.trip} desk={desk} onOpen={(id) => { if (id !== place?.trip) open(id); }} onClose={() => setImporting(null)} />}
       {reminding && <RemindDialog was={reminder} onClose={() => setReminding(false)} onSave={async (next) => { await setReminder(next); setReminding(false); say({ text: next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off" }); }} />}
       {arrived && list && (into
         ? <PasteBooking key={arrived.n} trip={into} trips={mine} text={arrived.text} onClose={() => settled({})} onSave={async (v, to) => {

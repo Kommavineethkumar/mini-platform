@@ -97,21 +97,28 @@ export type NotesActions = {
   "notes.copy.v1": { input: import("./copyNote").CopyInput; output: { id: string; note: NoteView; undo?: UndoHint } };
   "notes.unchanged.v1": { input: import("./unchanged").UnchangedInput | undefined; output: import("./unchanged").UnchangedAnswer };
   "notes.append.v1": { input: import("./append").AppendInput; output: { id: string; created: boolean; note: NoteView; undo?: UndoHint } };
+  "notes.append.undo.v1": { input: import("./appendUndo").AppendUndoInput; output: { note: NoteView; removed: boolean; undo?: UndoHint } };
   "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; kind?: NoteKind; agentAccess?: AgentAccess; expectedWorkspace?: string; expectedUpdatedAt?: number; /** Notes' own: keep the text before this change however recently one was kept. */ keepVersion?: boolean }; output: { note: NoteView; undo?: UndoHint } };
-  "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string; expectedTrashedAt?: number; expectedUpdatedAt?: number }; output: { deleted: boolean; undo?: UndoHint } };
+  "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string; expectedTrashedAt?: number; expectedUpdatedAt?: number; expectedMark?: string }; output: { deleted: boolean; undo?: UndoHint } };
   "notes.restore.v1": { input: { id: string; expectedWorkspace?: string; expectedTrashedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
   "notes.trash.list.v1": { input: { kind?: NoteKind; limit?: number } | undefined; output: { notes: NoteView[] } };
   "notes.widget.pinned.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.widget.recent.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.widget.todos.v1": { input: { limit?: number; note?: string } | undefined; output: import("./todos/widget").TodosWidget };
-  "notes.widget.todoNotes.v1": { input: { note?: string } | undefined; output: { choices: { value: string; label: string; hint: string }[] } };
+  "notes.widget.todoNotes.v1": { input: { note?: string } | undefined; output: { choices: { value: string; label: string; hint: string }[]; none?: string } };
+  /** "One note" (onenote/widget.ts), what there is to choose from, and the line its box adds. */
+  "notes.widget.one.v1": { input: { note?: string } | undefined; output: import("@mini/types").WidgetData };
+  "notes.widget.notes.v1": { input: { note?: string } | undefined; output: { choices: import("@mini/types").WidgetChoice[]; none?: string } };
+  "notes.line.add.v1": { input: { id: string; text: string; expectedWorkspace?: string }; output: NotesActions["notes.append.v1"]["output"] };
   "notes.todo.reword.v1": { input: import("./todos/move").TodoWords & { expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
   "notes.todo.set.v1": { input: import("./todos/widget").TodoTick & { expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
-  "notes.todo.add.v1": { input: { text: string; id?: string; expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
+  "notes.todo.remove.v1": { input: import("./todos/widget").TodoRemove & { expectedWorkspace?: string }; output: { removed: boolean } };
+  "notes.todo.add.v1": { input: { text: string; id?: string; /** `YYYY-MM-DD`: when it is due, written into its words. */ day?: string; expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
   "notes.launcher.search.v1": { input: { query?: string } | undefined; output: LauncherAnswer };
   "notes.revisions.list.v1": { input: { id: string }; output: { revisions: RevisionView[] } };
   "notes.revisions.restore.v1": { input: { id: string; revisionId: string; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
   "notes.about.v1": { input: import("./about/match").AboutInput | undefined; output: import("./about/match").AboutAnswer };
+  "notes.page.links.v1": { input: Record<string, never> | undefined; output: import("@mini/sdk/page-links").PageLinks };
   "notes.export.v1": { input: { id: string; format?: import("./portable").ExportFormat }; output: import("./portable").ExportedFile };
   "notes.backup.v1": { input: import("./backup").BackupInput | undefined; output: import("./backup").BackupAnswer };
   "notes.export.all.v1": { input: import("./backup").BackupInput | undefined; output: import("./backup").BackupAnswer };
@@ -160,7 +167,7 @@ export interface PinnedWidget {
   kind: "list" | "empty"; title: string; updatedAt: number;
   items?: { id: string; title: string; subtitle?: string; time: number; icon: string; open: { app: string; view: string; params: { noteId: string } } }[];
   footer?: { text: string; open: { app: string; view: string } };
-  empty?: { text: string };
+  empty?: { text: string; icon?: string };
   /** How many there are in all, with the word for them as the subtitle. */
   value?: number; subtitle?: string;
   glance?: { text: string; icon: string };
@@ -175,7 +182,7 @@ export const APP_ID = "dev.mini.notes";
  */
 export function pinnedWidget(notes: Note[], limit = 5, now = Date.now(), total?: number): PinnedWidget {
   const pinned = notes.filter((n) => n.pinned).sort((a, b) => b.updatedAt - a.updatedAt);
-  if (!pinned.length) return { kind: "empty", title: "Pinned notes", updatedAt: now, empty: { text: "No pinned notes yet. Pin a note to keep it here." } };
+  if (!pinned.length) return { kind: "empty", title: "Pinned notes", updatedAt: now, empty: { text: "No pinned notes yet. Pin a note to keep it here.", icon: "pin" } };
   const items = pinned.slice(0, limit).map((n) => {
     const sub = previewOf(n.text, 80);
     return { id: n.id, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), time: n.updatedAt, icon: "pin", open: { app: APP_ID, view: "main", params: { noteId: n.id } } };
@@ -191,7 +198,7 @@ export function pinnedWidget(notes: Note[], limit = 5, now = Date.now(), total?:
 export function recentWidget(notes: Note[], limit = 5, now = Date.now(), total?: number): PinnedWidget {
   const recent = [...notes].sort((a, b) => b.updatedAt - a.updatedAt);
   const add = { id: "notes.create.v1", label: "Write a note", field: "text", placeholder: "Write a note", done: "Note saved" };
-  if (!recent.length) return { kind: "empty", title: "Recent notes", updatedAt: now, add, empty: { text: "No notes yet. Write one and it shows up here." } };
+  if (!recent.length) return { kind: "empty", title: "Recent notes", updatedAt: now, add, empty: { text: "No notes yet. Write one and it shows up here.", icon: "note" } };
   const items = recent.slice(0, limit).map((n) => {
     const sub = previewOf(n.text, 80);
     return { id: n.id, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), time: n.updatedAt, icon: n.pinned ? "pin" : "note", open: { app: APP_ID, view: "main", params: { noteId: n.id } } };
@@ -799,7 +806,7 @@ export function placeActions(place: PlaceState, more: readonly MorePlaceRow[] = 
 
 /** An earlier version of a note's text. `at` is when that text was written; `savedAt` when it was set aside. */
 export interface Revision { id: string; text: string; at: number; savedAt: number }
-export interface RevisionView extends Revision { title: string; words: number }
+export interface RevisionView extends Revision { title: string; words: number; /** Whose version of a shared note it is: "Priya", "Before Priya changed it". */ who?: string }
 
 /** Revisions live beside the notes under their own prefix, so `note:` listings never see them. */
 export const REV_PREFIX = "rev:";
@@ -854,13 +861,13 @@ export const HELD_FROM_AGENT = "held, from the Agent";
  * Revisions oldest first, ending with the note as it is now: the items of a RewindScrubber. Structural: no kit import here.
  * A version whose text is in `held` (Baton: an Agent's write with an edit still waiting) says so in its summary.
  */
-export function revisionTimeline(revs: Revision[], current: { text: string; updatedAt: number }, held?: ReadonlySet<string>): { id: string; label: string; ts: number; summary?: string }[] {
+export function revisionTimeline(revs: (Revision & { who?: string })[], current: { text: string; updatedAt: number; who?: string }, held?: ReadonlySet<string>): { id: string; label: string; ts: number; summary?: string }[] {
   const items = [...revs].sort((a, b) => a.at - b.at || a.savedAt - b.savedAt).map((r) => {
-    const summary = revisionSummary(r.text, current.text);
+    const summary = `${r.who ? `${r.who} · ` : ""}${revisionSummary(r.text, current.text)}`;
     return { id: r.id, label: titleOf(r.text), ts: r.at, summary: held?.has(r.text) ? `${summary} · ${HELD_FROM_AGENT}` : summary };
   });
   const last = items[items.length - 1]?.ts ?? 0;
-  items.push({ id: CURRENT_REVISION, label: "Current version", ts: Math.max(current.updatedAt, last + 1), summary: `${wordCount(current.text)} words · what you see now` });
+  items.push({ id: CURRENT_REVISION, label: "Current version", ts: Math.max(current.updatedAt, last + 1), summary: `${current.who ? `${current.who} · ` : ""}${wordCount(current.text)} words · what you see now` });
   return items;
 }
 

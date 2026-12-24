@@ -4,10 +4,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, LinkButton, peerHue, peerShape } from "@mini/kit";
 import { useSteady } from "../live/panelHooks";
+import { didReview } from "../live/useSharedReview";
 import type { Note, ReviewClient, ReviewView } from "../review";
+import { stillOpen } from "../tasks/resolve";
 import { hueOf } from "../team/model";
 import { AskDialog } from "./AskDialog";
-import { answerOp, askOp, factsOf, LIMITS, type Look, nextOpen, NOT_YET, openComments, overdue, readLooks, roundDay, SAYS, type Says, summaryWords, tally } from "./model";
+import { type LineDraft, lineUnsent } from "./line";
+import { answerOp, askOp, factsOf, LIMITS, type Look, NOT_YET, overdue, readLooks, roundDay, SAYS, type Says, summaryWords, tally } from "./model";
 import { useLooksRoom, useLooksScope, useManagers, useToday, why } from "./useLooks";
 
 const ICON: Record<Says | "none", string> = { good: "check", changes: "edit", none: "clock" };
@@ -17,8 +20,13 @@ export interface LooksProps {
   view: ReviewView;
   /** The revision on screen. */
   revision: number;
+  /** How many comments nobody has resolved; undefined while that cannot be told. */
+  open?: number;
   /** Go to a comment of the revision on screen, or show the row of another one. */
   onNote(note: Note): void;
+  /** Kept by the panel, so that it is still there after the form was away: offline, or while another revision opens. */
+  draft: LineDraft | null;
+  onDraft(draft: LineDraft | null): void;
 }
 
 export function Looks(p: LooksProps) {
@@ -31,9 +39,13 @@ export function Looks(p: LooksProps) {
   const managers = useManagers(p.client, { project: review.projectId, workspace: review.workspaceId, org: review.orgId }, !!first?.unsure.length);
   const looks = room && managers ? readLooks(room.entries, facts, managers) : first;
   const [asking, setAsking] = useState(false);
-  const [writing, setWriting] = useState(false);
+  /** The line being written, or null. One begun for an earlier revision and never changed was only a look at the old answer. */
+  const line = p.draft && (p.draft.rev === review.latestRevision || lineUnsent(p.draft)) ? p.draft.text : null;
+  /** The form was asked for just now: only then does it take the keyboard. */
+  const opened = useRef(false);
   const [error, setError] = useState("");
-  const busy = useRef(false);
+  const busy = useRef(false), here = useRef(true);
+  useEffect(() => () => { here.current = false; }, []);
 
   const round = looks?.round, says = round ? summaryWords(round, room?.me.id) : "";
   const root = useRef<HTMLElement>(null), body = useRef<HTMLElement | null>(null);
@@ -49,7 +61,7 @@ export function Looks(p: LooksProps) {
     if (!done || !doc || (doc.activeElement && doc.activeElement !== doc.body)) return;
     (answers.current?.querySelector<HTMLElement>("button") ?? root.current?.querySelector<HTMLElement>(".look-acts button"))?.focus({ preventScroll: true });
   }, [done]);
-  useEffect(() => { setAsking(false); setWriting(false); setError(""); }, [review.id, scope?.key]);
+  useEffect(() => { setAsking(false); setError(""); }, [review.id, scope?.key]);
 
   if (!room || !looks) return null;
   const { me } = room, may = review.canRevise, latest = review.latestRevision;
@@ -62,10 +74,14 @@ export function Looks(p: LooksProps) {
     catch (e) { setError(why(e)); throw e; }
     finally { busy.current = false; finished(); }
   };
-  const answer = (s: Says | null, line = "") => {
+  const answer = (s: Says | null, words = "") => {
     const hash = facts.hashes?.get(latest);
     if (s && !hash) return Promise.resolve();
-    return send((entries) => answerOp(entries, me, review.id, latest, s && hash ? { hash, says: s, line } : null)).then(() => { setWriting(false); finished(); }, () => {});
+    return send((entries) => answerOp(entries, me, review.id, latest, s && hash ? { hash, says: s, line: words } : null)).then(() => {
+      p.onDraft(null);
+      finished();
+      if (here.current) didReview(s === "good" ? "said it looks good" : s ? "said it needs changes" : "took back an answer");
+    }, () => {});
   };
 
   const t = round && tally(round), day = round ? roundDay(round, today) : "";
@@ -111,10 +127,12 @@ export function Looks(p: LooksProps) {
         : (
           <div class="look-mine" ref={answers}>
             <p class="note-status">{mine ? `Your answer for revision ${latest}: ${SAYS[mine.says].toLowerCase()}.` : `Have you read revision ${latest}? Everyone in ${room.where} sees your answer.`}</p>
-            {writing ? <ChangesForm key={latest} line={mine?.line ?? ""} onSend={(line) => answer("changes", line)} onCancel={() => { setWriting(false); finished(); }} /> : (
+            {/* Said before and after "Looks good", which goes through all the same. */}
+            {!!p.open && mine?.says !== "changes" && <p class="note-status" role="status">{stillOpen(p.open)}</p>}
+            {line !== null ? <ChangesForm opened={opened} line={line} onLine={(text) => p.onDraft({ text, was: p.draft?.was ?? "", rev: p.draft?.rev ?? latest })} onSend={() => answer("changes", line)} onCancel={() => { p.onDraft(null); finished(); }} /> : (
               <div class="look-acts">
                 {mine?.says !== "good" && <Button size="sm" icon="check" onClick={() => void answer("good")}>Looks good</Button>}
-                <Button size="sm" icon="edit" onClick={() => setWriting(true)}>{mine?.says === "changes" ? "Edit your line…" : "Needs changes…"}</Button>
+                <Button size="sm" icon="edit" onClick={() => { opened.current = true; p.onDraft({ text: mine?.line ?? "", was: mine?.line ?? "", rev: latest }); }}>{mine?.says === "changes" ? "Edit your line…" : "Needs changes…"}</Button>
                 {mine && <LinkButton size="inline" onClick={() => void answer(null)}>Take back</LinkButton>}
               </div>
             )}
@@ -146,12 +164,11 @@ export function Looks(p: LooksProps) {
   );
 }
 
-function ChangesForm(p: { line: string; onSend(line: string): Promise<void>; onCancel(): void }) {
-  const [line, setLine] = useState(p.line);
+function ChangesForm(p: { opened: { current: boolean }; line: string; onLine(line: string): void; onSend(): Promise<void>; onCancel(): void }) {
   const field = useRef<HTMLInputElement>(null);
-  useEffect(() => { field.current?.focus(); }, []);
+  useEffect(() => { if (p.opened.current) field.current?.focus(); p.opened.current = false; }, []);
   return (
-    <form class="look-form" onSubmit={(e) => { e.preventDefault(); void p.onSend(line); }}
+    <form class="look-form" onSubmit={(e) => { e.preventDefault(); void p.onSend(); }}
       onKeyDown={(e) => {
         if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
         e.preventDefault();
@@ -159,25 +176,11 @@ function ChangesForm(p: { line: string; onSend(line: string): Promise<void>; onC
         p.onCancel();
       }}>
       <label for="look-line">What needs changing (optional)</label>
-      <input id="look-line" ref={field} class="inp" value={line} maxLength={LIMITS.line} placeholder="See my comments on page 2" onInput={(e) => setLine(e.currentTarget.value)} />
+      <input id="look-line" ref={field} class="inp" value={p.line} maxLength={LIMITS.line} placeholder="See my comments on page 2" onInput={(e) => p.onLine(e.currentTarget.value)} />
       <div class="look-acts">
         <Button size="sm" kind="primary" type="submit">Say it needs changes</Button>
         <Button size="sm" kind="ghost" onClick={p.onCancel}>Cancel</Button>
       </div>
     </form>
-  );
-}
-
-/** For whoever may revise: the comments whose last word is somebody else's, one after the other. */
-export function NextOpen(p: { view: ReviewView; revision: number; current: Note | undefined; onNote(note: Note): void }) {
-  const scope = useLooksScope(p.view.review.projectId);
-  const me = scope?.self?.id;
-  if (!me || !p.view.review.canRevise || !p.view.comments.some((n) => n.author.id !== me || n.replies.length)) return null;
-  const open = openComments(p.view.comments, me, p.revision), at = p.current ? open.indexOf(p.current) : -1;
-  return (
-    <div class="open-bar">
-      {open.length ? <Button size="sm" onClick={() => { const n = nextOpen(open, p.current, p.revision); if (n) p.onNote(n); }}>Next open comment ({open.length})</Button> : <p class="note-status">No open comments.</p>}
-      <p class="note-status" role="status">{at >= 0 && p.current ? `${at + 1} of ${open.length}: ${p.current.author.name}, ${p.current.revision === p.revision ? "" : `revision ${p.current.revision}, `}page ${p.current.anchor.page}` : open.length ? "Open: you have not had the last word." : ""}</p>
-    </div>
   );
 }

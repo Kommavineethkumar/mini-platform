@@ -3,8 +3,8 @@
 // (`e.<id>`), so two people who write at the same moment do not touch the same entry. What a teammate's Mini wrote is read here as
 // carefully as what was stored: anything may be missing, too long or made up. Pure.
 import { isCurrency } from "./currencies";
-import { monthOf } from "./days";
-import { type Entry, freeName, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, NAME_MAX, newestFirst, NO_SUMS, NOTE_MAX, oneLine, type Person, readEntry, sumsOf, type Team, type Teammate, WHAT_MAX } from "./group";
+import { isDay, monthOf } from "./days";
+import { type Entry, freeName, type Group, GROUP_NAME_MAX, isBudget, isPayment, isTripId, ME, NAME_MAX, newestFirst, NO_SUMS, NOTE_MAX, oneLine, type Person, readEntry, sumsOf, type Team, type Teammate, WHAT_MAX } from "./group";
 
 export const LIST_ROOM = "groups";
 export const roomOf = (group: string): string => `group.${group}`;
@@ -40,10 +40,10 @@ export function readListed(id: string, v: unknown): Listed | null {
   return { v: 1, name, currency: v.currency, by, at: typeof v.at === "number" && Number.isFinite(v.at) ? v.at : 0, ...(v.archived === true ? { archived: true as const } : {}), ...(isTripId(v.trip) ? { trip: v.trip } : {}), ...(typeof v.changed === "number" ? { changed: v.changed } : {}) };
 }
 
-interface Head { name: string; currency: string; archived: boolean; trip?: string }
+interface Head { name: string; currency: string; archived: boolean; trip?: string; settleBy?: string; budget?: number }
 function readHead(v: unknown): Head | null {
   const name = isObj(v) ? line(v.name, GROUP_NAME_MAX) : "";
-  return isObj(v) && name && isCurrency(v.currency) ? { name, currency: v.currency, archived: v.archived === true, ...(isTripId(v.trip) ? { trip: v.trip } : {}) } : null;
+  return isObj(v) && name && isCurrency(v.currency) ? { name, currency: v.currency, archived: v.archived === true, ...(isTripId(v.trip) ? { trip: v.trip } : {}), ...(isDay(v.settleBy) ? { settleBy: v.settleBy } : {}), ...(isBudget(v.budget) ? { budget: v.budget } : {}) } : null;
 }
 interface TeamPerson { id: string; name: string; pos: number; user?: string; gone: boolean }
 function readPerson(id: string, v: unknown): TeamPerson | null {
@@ -79,7 +79,7 @@ function flat(id: string, v: unknown): Obj {
   return { ...(isObj(money) ? money : {}), spent: undefined, id, date: o.date, at: o.at, by: teammate(o.by), what: line(o.what, WHAT_MAX), note: typeof o.note === "string" ? o.note.slice(0, NOTE_MAX) : "" };
 }
 /** Everyone an unchecked entry names. */
-const named = (o: Obj): string[] => ("from" in o ? [o.from, o.to] : [...list(o.paid), ...list(o.of)].map((s) => list(s)[0])).filter((x): x is string => typeof x === "string" && x !== "");
+const named = (o: Obj): string[] => ("from" in o ? [o.from, o.to] : [...[...list(o.paid), ...list(o.of)].map((s) => list(s)[0]), ...list(o.items).flatMap((i) => (isObj(i) ? list(i.for) : []))]).filter((x): x is string => typeof x === "string" && x !== "");
 
 /** What the room of a group holds, or null when it holds none: its first entry has not come, or the sharing has ended. */
 export function fromRoom(id: string, rows: readonly Row[], team: Omit<Team, "unread">): Whole | null {
@@ -97,7 +97,7 @@ export function fromRoom(id: string, rows: readonly Row[], team: Omit<Team, "unr
   let last: { at: number; payer: string } | null = null;
   for (const e of entries) if (!isPayment(e) && e.paid.length === 1 && e.paid[0] && (!last || e.at > last.at)) last = { at: e.at, payer: e.paid[0][0] };
   const group: Group = {
-    id, name: head.name, currency: head.currency, people, months: [...new Set(entries.map((e) => monthOf(e.date)))].sort(), ...(head.archived ? { archived: true as const } : {}), ...(head.trip ? { trip: head.trip } : {}),
+    id, name: head.name, currency: head.currency, people, months: [...new Set(entries.map((e) => monthOf(e.date)))].sort(), ...(head.archived ? { archived: true as const } : {}), ...(head.trip ? { trip: head.trip } : {}), ...(head.settleBy ? { settleBy: head.settleBy } : {}), ...(head.budget ? { budget: head.budget } : {}),
     changed: Math.floor(Math.max(0, ...rows.map((r) => r.at))), ...(last ? { last: last.payer } : {}), sums: NO_SUMS, team,
   };
   return { group: { ...group, sums: sumsOf(group, entries) }, entries };
@@ -113,7 +113,7 @@ export const unreadCopy = (id: string, l: Listed, place: Pick<Team, "scope" | "p
 /** The same entry with one person's id changed. */
 function renamed(e: Entry, was: string, now: string): Entry {
   const to = (id: string): string => (id === was ? now : id);
-  return isPayment(e) ? { ...e, from: to(e.from), to: to(e.to) } : { ...e, paid: e.paid.map(([p, n]) => [to(p), n] as const), of: e.of.map(([p, n]) => [to(p), n] as const) };
+  return isPayment(e) ? { ...e, from: to(e.from), to: to(e.to) } : { ...e, paid: e.paid.map(([p, n]) => [to(p), n] as const), of: e.of.map(([p, n]) => [to(p), n] as const), ...(e.items ? { items: e.items.map((i) => ({ ...i, for: i.for.map(to) })) } : {}) };
 }
 
 /** A person's own group as everyone may read it: "Me" becomes a person like the others, with a name and `id`. */
@@ -133,7 +133,7 @@ export function rowsFor({ group, entries }: Whole, self: Teammate): { id: string
     ...entries.map((e) => ({ id: `e.${e.id}`, value: toRow(e, e.by ?? self) })),
   ];
 }
-const headRow = (g: Group): Obj => ({ v: 1, name: g.name, currency: g.currency, archived: !!g.archived, ...(g.trip ? { trip: g.trip } : {}) });
+const headRow = (g: Group): Obj => ({ v: 1, name: g.name, currency: g.currency, archived: !!g.archived, ...(g.trip ? { trip: g.trip } : {}), ...(g.settleBy ? { settleBy: g.settleBy } : {}), ...(g.budget ? { budget: g.budget } : {}) });
 export const listedFrom = (g: Group, by: Teammate, at: number): Listed => ({ v: 1, name: g.name, currency: g.currency, by, at, ...(g.archived ? { archived: true as const } : {}), ...(g.trip ? { trip: g.trip } : {}) });
 
 /** A shared group as a person's own again: whoever they are in it is "Me", and nothing says who the others are in the workspace. */
@@ -170,7 +170,7 @@ export function readsAlone(id: string, value: unknown): string {
 /** What a change to a group comes to, entry by entry of its room. */
 export function changesFrom(before: Whole, after: Whole, self: Teammate): Change[] {
   const out: Change[] = [], a = before.group, b = after.group;
-  if (a.name !== b.name || a.currency !== b.currency || !!a.archived !== !!b.archived || a.trip !== b.trip) out.push({ id: "g", was: null, value: (there) => ({ ...there, ...headRow(b), ...(a.trip && !b.trip ? { trip: null } : {}) }) });
+  if (a.name !== b.name || a.currency !== b.currency || !!a.archived !== !!b.archived || a.trip !== b.trip || a.settleBy !== b.settleBy || a.budget !== b.budget) out.push({ id: "g", was: null, value: (there) => ({ ...there, ...headRow(b), ...(a.trip && !b.trip ? { trip: null } : {}), ...(a.settleBy && !b.settleBy ? { settleBy: null } : {}), ...(a.budget && !b.budget ? { budget: null } : {}) }) });
   for (const p of b.people) {
     const was = a.people.find((x) => x.id === p.id);
     if (!was) out.push({ id: `p.${p.id}`, was: null, value: () => ({ v: 1, name: p.name, pos: Math.floor(b.changed / 1000), ...(p.user ? { user: p.user } : {}) }) });

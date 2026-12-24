@@ -139,8 +139,9 @@ export function NotchIsland() {
   if (!model || !compact) return <div class="isl" aria-hidden="true" />;
   return (
     <div
-      class={`isl${shape.notch ? " notch" : " pill"}${shape.expanded ? " open" : ""}`}
-      style={{ "--isl-top": `${shape.safeTop}px` }}
+      // `dark`: it is black in every theme, so it takes the dark theme's colours for its icons and marks in a light one too.
+      class={`isl dark${shape.notch ? " notch" : " pill"}${shape.expanded ? " open" : ""}`}
+      style={{ "--isl-top": `${shape.safeTop}px`, ...(shape.width ? { "--isl-w": `${shape.width}px` } : {}) }}
       role="group" aria-label="Mini island"
       onMouseEnter={expand} onMouseLeave={() => collapse()} onFocusIn={expand}
       onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); collapse(true); } }}

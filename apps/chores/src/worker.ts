@@ -6,12 +6,13 @@ import {
   type Chore, type ChoreFields, type ChoreRow, type PutOffBy,
 } from "./core";
 import { dateText, daysBetween, isDay, localDay } from "./days";
+import { type FileActions, fileActions } from "./fileActions";
 import { doneScreen, dueWidget, findScreen } from "./glances";
 import { choreDates } from "./forSchedule";
 import { remind } from "./remind";
 import { entryProblem, ROOM, type SharedValue, waitingFor } from "./shared";
 import { readCopies, readHere } from "./teamCopy";
-import { type TeamChores, type TeamCopy, teamList } from "./teamGlance";
+import { type TeamChores, type TeamCopy, teamDates, teamList } from "./teamGlance";
 
 /** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
@@ -21,7 +22,7 @@ export interface ChoreList { today: string; summary: string; due: number; soon: 
 interface Which { id?: string; name?: string }
 type AddInput = ChoreFields & { lastDone?: string };
 
-export type Actions = {
+export type Actions = FileActions & {
   "chores.list.v1": { input: { filter?: "due" | "soon" | "all"; place?: string }; output: ChoreList };
   "chores.team.v1": { input: Record<string, never>; output: TeamChores };
   "chores.last.v1": { input: Which & { limit?: number }; output: { chore: ChoreRow; answer: string; history: Entry[]; total: number } };
@@ -243,10 +244,13 @@ export default defineWorker<Actions>({
     return { chores: (await readGone(ctx)).sort((a, b) => (a.on < b.on ? 1 : -1)).map((g) => ({ id: g.chore.id, name: g.chore.name, when: g.on === day ? "deleted today" : `deleted ${dateText(g.on, day)}` })) };
   },
 
+  ...fileActions({ readAll, newId, key: KEY }),
   async "chores.dates.list.v1"(input, ctx) {
     if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
     const range = parseDatesInput(input), day = today();
-    return { icon: "check", dates: datesInRange(choreDates((await readAll(ctx)).map((c) => rowOf(c, day)), day), range) };
+    // What the shared chores say must not keep the person's own from showing.
+    const [own, team] = await Promise.all([readAll(ctx), readHere<SharedValue>(ctx, ROOM, entryProblem, day).catch(() => null)]);
+    return { icon: "check", dates: datesInRange([...choreDates(own.map((c) => rowOf(c, day)), day), ...(team && team !== "none" ? teamDates(team, day) : [])], range) };
   },
 
   async "chores.remind.v1"(_input, ctx) {

@@ -1126,6 +1126,24 @@ fn a_task_that_no_longer_waits_on_somebody_is_read_in_their_inbox() {
     assert_eq!(rows(&bob, &taken), ["task_assigned/read", "task/read", "task/read"]);
     assert_eq!(rows(&c.rahul, &taken), ["task/unread"]);
 
+    // Reading the comments on the board reads what was written to them up to the last one in sight. The task, a hand-over
+    // and a question wait for an answer.
+    let seen = give("Read me");
+    let look = |token: &str, up_to: &str| p.post(&format!("/tasks/{seen}/comments/read"), token, json!({"upTo": up_to}));
+    let id_of = |r: serde_json::Value| r["comment"]["id"].as_str().unwrap().to_string();
+    say(&c.rahul, &seen, format!("@{{{bob_id}}} which paper?"));
+    let first = id_of(say(&c.rahul, &seen, format!("@{{{bob_id}}} the logo is in the folder")));
+    say(&c.rahul, &seen, format!("@{{{bob_id}}} and the text too"));
+    p.ok(look(&c.rahul, &first));
+    assert_eq!(rows(&bob, &seen).iter().filter(|r| *r == "task/read").count(), 0, "somebody else reading them changes nothing here");
+    p.ok(look(&bob, &first));
+    assert_eq!(rows(&bob, &seen), ["task_assigned/unread", "task/unread", "task/read", "task/unread", "task/unread"]);
+    p.ok(look(&bob, "tcm_other"));
+    assert_eq!(rows(&bob, &seen).iter().filter(|r| *r == "task/read").count(), 1, "a comment of no task reads nothing");
+    let last = id_of(say(&c.rahul, &seen, "No rush".into()));
+    p.ok(look(&bob, &last));
+    assert_eq!(rows(&bob, &seen), ["task_assigned/unread", "task/read", "task/read", "task/unread", "task/unread"]);
+
     // Asked for the task back: it waits until they say that they still have it, or until the task goes.
     say(&c.rahul, &taken, format!("Can I have this back? @{{{bob_id}}}"));
     say(&bob, &taken, "Next week?".into());
@@ -1137,7 +1155,7 @@ fn a_task_that_no_longer_waits_on_somebody_is_read_in_their_inbox() {
     p.ok(p.patch(&format!("/tasks/{taken}"), &bob, json!({"assignee": to_rahul})));
     assert_eq!(rows(&bob, &taken), ["task_assigned/read/settled", "task/read/settled", "task/read/settled", "task/read", "task/read/settled"], "all but the question were what gave it to them");
 
-    // A look at work that stays with who did it waits until the reader sends it back, or it is done; passing it on changes nothing.
+    // A look at work that stays with who did it waits until the reader sends it back, says that it looks good, or it is done; passing it on changes nothing.
     let looked = p.ok(p.post(&format!("/projects/{}/tasks", c.w.project), &c.rahul, json!({"title": "Look at me", "assignee": to_rahul})))["task"]["id"].as_str().unwrap().to_string();
     say(&c.rahul, &looked, format!("Ready for review. @{{{bob_id}}}\nThe second page"));
     p.ok(p.patch(&format!("/tasks/{looked}"), &c.rahul, json!({"assignee": null})));
@@ -1145,6 +1163,11 @@ fn a_task_that_no_longer_waits_on_somebody_is_read_in_their_inbox() {
     p.ok(p.patch(&format!("/tasks/{looked}"), &c.rahul, json!({"assignee": to_rahul})));
     say(&bob, &looked, format!("Sent back. @{{{}}}\nThe date is wrong", c.rahul_id));
     assert_eq!(rows(&bob, &looked), ["task/read"]);
+    say(&c.rahul, &looked, format!("Ready for review. @{{{bob_id}}}"));
+    say(&bob, &looked, "I will look tonight".into());
+    assert_eq!(rows(&bob, &looked), ["task/unread", "task/read"]);
+    say(&bob, &looked, format!("Looks good. @{{{}}}", c.rahul_id));
+    assert_eq!(rows(&bob, &looked), ["task/read", "task/read"]);
     say(&c.rahul, &looked, format!("Ready for review. @{{{bob_id}}}"));
     p.ok(p.patch(&format!("/tasks/{looked}"), &bob, json!({"column": "done"})));
     assert!(rows(&bob, &looked).iter().all(|r| r.ends_with("read/settled")), "{:?}", rows(&bob, &looked));
@@ -1196,4 +1219,70 @@ fn what_you_gave_a_teammate_is_listed_until_it_is_done() {
     assert_eq!(given(&c.rahul).len(), 1);
     p.ok(p.patch(&format!("/tasks/{done}"), &bob, json!({"column": "done"})));
     assert!(given(&c.rahul).is_empty());
+}
+
+/// Who was asked to look at something is listed for whoever asked, once, until they answer or the task is done.
+#[test]
+fn a_look_you_asked_for_is_listed_until_it_is_answered() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let (bob, bob_id) = p.join(&c.w.op, org, "bob@acme.test", "member", &[]);
+    p.ok(p.put(&format!("/projects/{}/members", c.w.project), &c.w.op, json!({"members": [{"userId": bob_id, "role": "member"}]})));
+    let looks = |token: &str| p.ok(p.get(&format!("/orgs/{org}/tasks/given"), token))["looks"].as_array().unwrap().clone();
+    let make = |title: &str| p.ok(p.post(&format!("/projects/{}/tasks", c.w.project), &c.rahul, json!({"title": title})))["task"]["id"].as_str().unwrap().to_string();
+    let say = |token: &str, task: &str, body: String| {
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        p.ok(p.post(&format!("/tasks/{task}/comments"), token, json!({"body": body})))
+    };
+    let ask = format!("Ready for review. @{{{bob_id}}}\nThe second page");
+    let t = make("Poster");
+    say(&c.rahul, &t, "Ready for review.".into());
+    say(&c.rahul, &t, format!("@{{{bob_id}}} is it ready for review?"));
+    assert!(looks(&c.rahul).is_empty(), "nobody was asked for a look");
+    say(&c.rahul, &t, ask.clone());
+    say(&c.rahul, &t, ask.clone());
+    let rows = looks(&c.rahul);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!((rows[0]["id"].as_str(), rows[0]["holder"]["id"].as_str(), rows[0]["assignee"].is_null()), (Some(t.as_str()), Some(bob_id.as_str()), true));
+    assert!(looks(&bob).is_empty());
+    // A question back is no answer to it, but it is what was said since.
+    say(&bob, &t, format!("@{{{}}} which page?", c.rahul_id));
+    assert!(looks(&c.rahul)[0]["given"]["said"].as_array().unwrap().iter().any(|s| s["body"].as_str().unwrap().ends_with("which page?")));
+    say(&bob, &t, format!("Looks good. @{{{}}}", c.rahul_id));
+    assert!(looks(&c.rahul).is_empty());
+    // Asked again after a change, and sent back.
+    say(&c.rahul, &t, ask.clone());
+    assert_eq!(looks(&c.rahul).len(), 1);
+    say(&bob, &t, format!("Sent back. @{{{}}}\nThe date is wrong", c.rahul_id));
+    assert!(looks(&c.rahul).is_empty());
+    // Done without an answer: there is nothing to wait for.
+    let done = make("Banner");
+    say(&c.rahul, &done, ask);
+    assert_eq!(looks(&c.rahul).len(), 1);
+    p.ok(p.patch(&format!("/tasks/{done}"), &c.rahul, json!({"column": "done"})));
+    assert!(looks(&c.rahul).is_empty());
+}
+
+/// The oldest is what has waited longest: the many that were given and finished since do not push it off the list, and an answer that is full says so.
+#[test]
+fn what_you_gave_long_ago_is_still_listed() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let (_, bob_id) = p.join(&c.w.op, org, "bob@acme.test", "member", &[]);
+    p.ok(p.put(&format!("/projects/{}/members", c.w.project), &c.w.op, json!({"members": [{"userId": bob_id, "role": "member"}]})));
+    let make = |title: &str, column: &str| {
+        p.ok(p.post(&format!("/projects/{}/tasks", c.w.project), &c.rahul, json!({"title": title, "column": column, "assignee": format!("user:{bob_id}")})));
+    };
+    let given = || p.ok(p.get(&format!("/orgs/{org}/tasks/given"), &c.rahul));
+    make("Long ago", "todo");
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    (0..301).for_each(|_| make("Finished", "done"));
+    let now = given();
+    assert_eq!((now["tasks"].as_array().unwrap().len(), now["tasks"][0]["title"].as_str(), now["more"].as_bool()), (1, Some("Long ago"), Some(false)));
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    (0..100).for_each(|_| make("Open", "todo"));
+    let full = given();
+    assert_eq!((full["tasks"].as_array().unwrap().len(), full["more"].as_bool()), (100, Some(true)));
 }

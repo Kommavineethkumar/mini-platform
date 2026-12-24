@@ -1638,13 +1638,14 @@ describe("6 · Continue, Retry and Edit & resend", () => {
 
   it.each(["changed", "switch", "accepted"])("prepares a slash skill before changing an Edit & resend transcript (%s)", async scenario => {
     const skill = { id: "team:acme:project:p_alpha:report", name: "report", description: "", source: "team:acme", version: 1,
-      scope: "project", scopeId: "p_alpha" };
+      hash: "h1", scope: "project", scopeId: "p_alpha" };
     const { c, mini, data } = await setup({ skills: [skill] });
     const original = chat([user("m1", "Original"), runItem("i1", "r1")],
       [{ role: "user", content: "Original" }, assistant("Reply of r1.")],
       { lastRunId: "r1", lastStatus: "done", projectId: "p_alpha", projectWorkspace: "acct/ws_alpha" });
     const other = chat([user("other-message", "Second chat")],
       [{ role: "user", content: "Second chat" }], { id: "conv_other", title: "Other" });
+    await mini.kv.set("skill-choices", { v: 1, off: [], read: { [skill.id]: "h1" } });
     await seed(c, other);
     await seed(c, original, [run("r1", { prompt: "Original" })]);
     await c.loadSkills();
@@ -2161,7 +2162,7 @@ describe("the hero card of a new chat", () => {
     expect(root.querySelector(".composer-id")!.textContent).toBe("Agent: works through 1 app");
     expect(root.querySelector(".composer-id .hero-orb canvas")).not.toBeNull();
     expect(root.querySelector(".hero-skills-h")?.textContent).toBe("Try one of these, or type your own");
-    expect(chipTexts()).toEqual(["/standup", "/review-pr", "Sum up my notes", "Make a note", "What's going on here?", "Make a plan"]);
+    expect(chipTexts()).toEqual(["/standup", "/review-pr", "Sum up my notes", "Make a note", "Make a plan", "What's going on here?"]);
     // Only skill chips carry the skill mark, and nothing is written under them.
     const chips = [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")];
     expect(chips.filter((b) => b.querySelector("svg")).map((b) => b.dataset.slug)).toEqual(["standup", "review-pr"]);
@@ -2175,7 +2176,7 @@ describe("the hero card of a new chat", () => {
     const { c } = await setup();
     await show(c);
     expect(root.querySelector(".hero-skills-h")?.textContent).toBe("Try one of these, or type your own");
-    expect(chipTexts()).toEqual(["What's going on here?", "Make a plan"]);
+    expect(chipTexts()).toEqual(["Make a plan", "What's going on here?"]);
     await act(() => c.set({ skills: Array.from({ length: 12 }, (_, i) => skill(`skill-${i}`)) }));
     expect(chipTexts()).toHaveLength(6);
     expect(chipTexts().every((t) => t!.startsWith("/skill-"))).toBe(true);
@@ -2543,9 +2544,10 @@ describe("new chats, hand-offs and chips stay with the chat they belong to", () 
 
   it.each(["changed", "missing", "unchanged"] as const)("keeps a slash skill pinned to the composer’s project and version: %s", async scenario => {
     const skill = { id: "team:acme:project:p_alpha:report", name: "report", description: "", source: "team:acme", version: 1,
-      scope: "project", scopeId: "p_alpha" };
+      hash: "h1", scope: "project", scopeId: "p_alpha" };
     const { c, mini, skillCalls } = await setup({ skills: [skill] });
     await seed(c, chat([user("m1", "Earlier")], [], { projectId: "p_alpha", projectWorkspace: "acct/ws_alpha" }));
+    await mini.kv.set("skill-choices", { v: 1, off: [], read: { [skill.id]: "h1" } });
     await c.loadSkills();
     const cap = mini.cap;
     const reads: unknown[] = [];
@@ -2587,9 +2589,10 @@ describe("new chats, hand-offs and chips stay with the chat they belong to", () 
 
   it("keeps a team slash draft unsent if its chat moves projects during the skill read", async () => {
     const skill = { id: "team:acme:project:p_alpha:report", name: "report", description: "", source: "team:acme", version: 1,
-      scope: "project", scopeId: "p_alpha" };
+      hash: "h1", scope: "project", scopeId: "p_alpha" };
     const { c, mini } = await setup({ skills: [skill] });
     await seed(c, chat([user("m1", "Earlier")], [], { projectId: "p_alpha", projectWorkspace: "acct/ws" }));
+    await mini.kv.set("skill-choices", { v: 1, off: [], read: { [skill.id]: "h1" } });
     await c.loadSkills();
     const cap = mini.cap;
     let started!: () => void;
@@ -2634,7 +2637,7 @@ describe("new chats, hand-offs and chips stay with the chat they belong to", () 
     await act(async () => { await c.open("conv_1"); });
     const pending = c.loadSkills();
     await act(async () => { await c.open("conv_beta"); });
-    expect(c.state.skills.map(s => s.scopeId)).toEqual(["p_beta"]);
+    await vi.waitFor(() => expect(c.state.skills.map(s => s.scopeId)).toEqual(["p_beta"]));
     await act(async () => { release(); await pending; });
     expect(c.state.skills.map(s => s.scopeId)).toEqual(["p_beta"]);
   });

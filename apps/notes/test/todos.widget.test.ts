@@ -3,8 +3,9 @@ import { checkWidgetData } from "@mini/sdk";
 import { redactWidgetOutput } from "@mini/types/redaction";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
-import { todosIn } from "../src/todos/model";
-import { TODO_CHANGED, byUrgency, tickIn, todoWords, todosWidget, withTodo } from "../src/todos/widget";
+import { dayOf, todosIn } from "../src/todos/model";
+import { wordsWithDay } from "../src/todos/move";
+import { TODO_CHANGED, byUrgency, tickIn, todoWords, todosWidget, type TodoRemove, withTodo, withoutTodo } from "../src/todos/widget";
 import { fakeCtx } from "./fake-ctx";
 
 const TODAY = "2026-12-24";
@@ -107,6 +108,35 @@ describe("what the widget does to a note", () => {
     expect((await worker["notes.widget.todos.v1"](undefined, ctx)).kind).toBe("empty");
     const c = await worker["notes.todo.add.v1"]({ text: "Bread" }, ctx);
     expect(c.note.id).not.toBe(a.note.id);
+  });
+  it("writes a day into the words the way a list reads it, with the year or first where it would mean another day", async () => {
+    const { ctx } = fakeCtx();
+    const day = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return dayOf(d); };
+    const { note } = await worker["notes.todo.add.v1"]({ text: "Pay rent", day: day(1) }, ctx);
+    expect(todosIn([note], day(0)).map((t) => [t.text.startsWith("Pay rent "), t.due])).toEqual([[true, day(1)]]);
+    const today = "2026-12-24";
+    expect(wordsWithDay("Pay rent", "2026-12-25", today)).toBe("Pay rent 25 Dec");
+    expect(wordsWithDay("Renew the pass", "2027-12-03", today)).toBe("Renew the pass 3 Dec 2027");
+    expect(wordsWithDay("Return the 5 Jan book", "2026-12-28", today)).toBe("28 Dec 2026: Return the 5 Jan book");
+    await expect(worker["notes.todo.add.v1"]({ text: "Pay rent", day: "2026-02-30" }, ctx)).rejects.toThrow(/date like/);
+  });
+  it("takes what was added out again, several in a row too, and leaves the rest of the note", async () => {
+    const { ctx } = fakeCtx();
+    const take = (o: { undo?: { action: string; input: unknown } }) => { expect(o.undo?.action).toBe("notes.todo.remove.v1"); return worker["notes.todo.remove.v1"](o.undo?.input as TodoRemove, ctx); };
+    const text = async (id: string) => (await worker["notes.get.v1"]({ id }, ctx)).note;
+    const first = [await worker["notes.todo.add.v1"]({ text: "Milk" }, ctx), await worker["notes.todo.add.v1"]({ text: "Eggs" }, ctx), await worker["notes.todo.add.v1"]({ text: "Milk" }, ctx)];
+    const id = first[0]?.note.id ?? "";
+    for (const o of [...first].reverse().slice(0, 2)) await take(o);
+    expect((await text(id))?.text).toBe("To-dos\n\n- [ ] Milk");
+    // One ticked or changed since is left alone.
+    await worker["notes.todo.set.v1"]({ id, line: 2, text: "Milk", done: true }, ctx);
+    if (first[0]) await expect(take(first[0])).rejects.toThrow(TODO_CHANGED);
+    await worker["notes.todo.set.v1"]({ id, line: 2, text: "Milk", done: false }, ctx);
+    // The note was made for the first one, so it goes with it: to Trash, and the next one starts another.
+    if (first[0]) await take(first[0]);
+    expect((await worker["notes.widget.todos.v1"](undefined, ctx)).kind).toBe("empty");
+    expect((await worker["notes.todo.add.v1"]({ text: "Bread" }, ctx)).note.id).not.toBe(id);
+    expect(withoutTodo("A\r\n- [ ] One\r\n- [ ] Two\r\n\r\nLater", { id: "n", line: 1, text: "One" }).text).toBe("A\r\n- [ ] Two\r\n\r\nLater");
   });
   it("keeps the words around the list, line endings and code", () => {
     expect(withTodo("A\r\n- [x] One\r\n\r\nLater", "Two")).toBe("A\r\n- [x] One\r\n- [ ] Two\r\n\r\nLater");

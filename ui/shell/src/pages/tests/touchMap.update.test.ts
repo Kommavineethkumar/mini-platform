@@ -16,12 +16,23 @@ describe("what an update changes", () => {
     expect(all.filter((l) => l.dropped).map((l) => l.id)).toEqual(["host.git"]);
   });
   it("sorts every line into added, wider, kept or dropped, by tile name", () => {
-    expect(updateDiff(withDropped(lines, ["host.git"]))).toEqual({ added: ["Vault"], wider: ["Network"], kept: ["its own storage", "Terminal"], dropped: ["Git"] });
+    expect(updateDiff(withDropped(lines, ["storage.kv", "host.pty", "net.fetch", "host.git"]))).toEqual({ added: ["Vault"], wider: ["Network"], kept: ["its own storage", "Terminal"], dropped: ["Git"] });
   });
   it("says it in sentences, and says when an update asks for nothing new", () => {
     expect(diffSentences(updateDiff(lines), "1.0.0", "0.9.2")).toEqual(["1.0.0 adds Vault.", "Network reaches further than before.", "0.9.2 already asked for its own storage and Terminal."]);
     expect(diffSentences(updateDiff([{ id: "host.pty", on: true }]), "", undefined)).toEqual(["This update asks for nothing new.", "It already asked for Terminal."]);
     expect(diffSentences({ added: [], wider: ["Files", "Git"], kept: [], dropped: [] }, "2.0.0")).toEqual(["Files and Git reach further than before."]);
+  });
+  it("never says the installed version asked for something it did not: Bills 0.1.0 asked only for its own storage", () => {
+    const next: TouchLine[] = [
+      { id: "storage.kv", on: true, autoGranted: true }, { id: "notify", on: true, autoGranted: true },
+      { id: "schedule", on: true, isNew: true, change: "new" }, { id: "actions.invoke", on: true, isNew: true, change: "new" },
+    ];
+    expect(diffSentences(updateDiff(withDropped(next, ["storage.kv"])), "0.2.0", "0.1.0")).toEqual([
+      "0.2.0 adds Schedule and Other apps.", "It also uses Notifications, which every app may use.", "0.1.0 already asked for its own storage.",
+    ]);
+    // Notifications it did ask for before are still said to be so.
+    expect(diffSentences(updateDiff(withDropped(next, ["storage.kv", "notify"])), "0.2.0", "0.1.0").at(-1)).toBe("0.1.0 already asked for its own storage and Notifications.");
   });
   it("draws a dropped line out of reach, never lit or switchable, and says why", () => {
     const tiles = touchAreas(withDropped(lines, ["host.git"])).flatMap((a) => a.tiles);

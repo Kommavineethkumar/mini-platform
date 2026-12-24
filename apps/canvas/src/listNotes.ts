@@ -12,7 +12,7 @@ import { readRows } from "./lineup";
 import { edgePos, isConnector, MAX_TEXT, textOf, type BoxShape, type Doc, type DocOp, type Fill, type ParentId, type ShapeId, type Tree } from "./model";
 import { quoteStickyHeight } from "./seams";
 import type { Layout } from "./spatial";
-import { TEXT_SIZE } from "./textLayout";
+import { textPx, type TextSize } from "./textLayout";
 
 /** The Canvas app's own Labs switch (manifest setting `labsListNotes`): only an explicit `true` turns it on. */
 export const listNotesLab = (settings: unknown): boolean =>
@@ -141,6 +141,8 @@ export interface ListTarget {
   nextId: () => ShapeId;
   /** The colour a new sticky has on this device. */
   base?: Fill;
+  /** How wide and at least how tall each note is; absent, the size of a new sticky. */
+  size?: { w: number; h: number; /** How large its words are, when not the usual size. */ textSize?: TextSize };
 }
 
 export interface ListPlaced {
@@ -159,15 +161,15 @@ export function listNotesOps(read: ListRead, t: ListTarget): ListPlaced {
   type Part = { kind: "sticky" | "frame"; x: number; y: number; w: number; h: number; text: string; fill?: Fill; in?: number };
   const parts: Part[] = [];
   const base = t.base ?? DEFAULT_FILL.sticky.fill;
-  const alone = read.groups.length === 1;
+  const alone = read.groups.length === 1, nw = t.size?.w ?? LIST_NOTE, nh = t.size?.h ?? LIST_NOTE;
   let x = 0, tallest = 0;
   read.groups.forEach((g, gi) => {
     const cols = gridCols(g.items.length, alone);
-    const hs = g.items.map((s) => quoteStickyHeight(s, LIST_NOTE, LIST_NOTE, TEXT_SIZE));
+    const hs = g.items.map((s) => quoteStickyHeight(s, nw, nh, textPx(t.size)));
     const rows: number[] = [];
     hs.forEach((h, i) => { const r = Math.floor(i / cols); rows[r] = Math.max(rows[r] ?? 0, h); });
     const pad = g.title ? LIST_GAP : 0;
-    const w = cols * LIST_NOTE + (cols - 1) * LIST_GAP + 2 * pad;
+    const w = cols * nw + (cols - 1) * LIST_GAP + 2 * pad;
     const h = rows.reduce((n, r) => n + r, 0) + (rows.length - 1) * LIST_GAP + 2 * pad;
     const frame = g.title ? parts.push({ kind: "frame", x, y: 0, w, h, text: g.title }) - 1 : undefined;
     const fill = groupFill(gi, read.groups.length, base);
@@ -176,8 +178,8 @@ export function listNotesOps(read: ListRead, t: ListTarget): ListPlaced {
       for (let c = 0; c < cols; c++) {
         const i = r * cols + c, text = g.items[i];
         if (text === undefined) continue;
-        const nx = pad + c * (LIST_NOTE + LIST_GAP);
-        parts.push({ kind: "sticky", x: frame === undefined ? x + nx : nx, y: ry, w: LIST_NOTE, h: hs[i] ?? LIST_NOTE, text, fill, ...(frame === undefined ? {} : { in: frame }) });
+        const nx = pad + c * (nw + LIST_GAP);
+        parts.push({ kind: "sticky", x: frame === undefined ? x + nx : nx, y: ry, w: nw, h: hs[i] ?? nh, text, fill, ...(frame === undefined ? {} : { in: frame }) });
       }
       ry += rh + LIST_GAP;
     });
@@ -206,7 +208,7 @@ export function listNotesOps(read: ListRead, t: ListTarget): ListPlaced {
     const shape: BoxShape = {
       kind: p.kind, parent: { id: parent, pos: pos(parent) },
       x: inside ? p.x : p.x + dx, y: inside ? p.y : p.y + dy, w: p.w, h: p.h, rot: 0,
-      fill: look.fill, stroke: look.stroke, text: p.text,
+      fill: look.fill, stroke: look.stroke, text: p.text, ...(p.kind === "sticky" && t.size?.textSize ? { textSize: t.size.textSize } : {}),
     };
     ops.push({ op: "create", id, shape });
     if (!inside) top.push(id);

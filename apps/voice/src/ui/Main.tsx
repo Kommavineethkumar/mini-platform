@@ -32,6 +32,8 @@ import { COPY_LABEL, COPIED, COPY_FAILED, copyWords, keepView, mayBeCut, wordsTo
 import type { AskResult } from "../core/ownCalls";
 import { isKeptRow, KEEP_COUNTS } from "../core/recent";
 import { appLabel, readArrival } from "../core/readAloud";
+import { readAloudPressed } from "@mini/sdk/readAloud";
+import { readListen, type Listen } from "../core/keepThis";
 import { ReadAloud } from "./Reader";
 import { sendTo } from "./sendTo";
 import { useReader } from "./useReader";
@@ -126,7 +128,11 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   const [typed, setTyped] = useState<TypedDraft>({ text: "", last: "ask" });
   /** The voice message somebody asked to see: the way back from an app one was sent to. */
   const [showMessage, setShowMessage] = useState<{ id: string } | null>(null);
-  const handoffs = useHandoffs(), messages = useSaid(v, host, reader);
+  const theReader = useRef(reader);
+  theReader.current = reader;
+  /** Something kept while listening led back to a text that is gone. */
+  const [lost, setLost] = useState<Listen | null>(null);
+  const handoffs = useHandoffs(), messages = useSaid(v, host, cfg, reader, handoffs);
   const { bots, target, setTarget, pictures } = useBots(host.platform, shellShown);
   const [agentOk, setAgentOk] = useState<boolean | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
@@ -147,11 +153,11 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   }, [section]);
   const openSettings = (row?: SettingsRow) => { setBack(section === "settings" ? back : section); setFocusRow(row ?? null); setSection("settings"); };
   useKeepFocus(".vhead, .settings .caprow", ".settings .caprow button, .vhead > button", section);
-  // Mini opens a teammate's handoff or message here (a mention, one handed on). Words half written in this section would go with it, so then it asks.
+  // Mini opens a teammate's handoff or message here (a mention, one handed on). Words half written in this section would go with it, so then it asks. What is typed on Talk and to read aloud is kept, and does not.
   const [asked, setAsked] = useState<string | null>(null);
   useEffect(() => mini.shared?.onOpen((key) => {
     setAsked(key);
-    if (![...root.current?.querySelectorAll<HTMLInputElement>(".vbody:not(.read-start) textarea, .vbody input.inp") ?? []].some((el) => !el.closest(".vkeep[hidden]") && el.value.trim())) setSection("debrief");
+    if (![...root.current?.querySelectorAll<HTMLInputElement>(".vbody:not(.read-start) textarea:not(.wd-in), .vbody input.inp") ?? []].some((el) => !el.closest(".vkeep[hidden]") && el.value.trim())) setSection("debrief");
   }), []);
   const held = useRef(false);
   const platform = detectPlatform();
@@ -165,31 +171,34 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
     return () => { offSettings(); offOpen(); };
   }, []);
 
-  // What other apps hand over: a text or a page to read aloud (it opens; the person presses Play), or the way back to a voice message.
+  // What other apps hand over: a text or a page to read aloud (it opens; the person presses Play here, or pressed "Read … aloud" there), or
+  // the way back to a voice message.
   const arrive = useRef<(i: unknown, restored: boolean) => void>(() => {});
   arrive.current = (raw, restored) => {
     const i = raw as { intent?: unknown; data?: unknown; from?: unknown };
     if (i.intent !== "share.text" && i.intent !== "share.url") return;
     const what = readArrival(i);
-    if (what) { void reader.arrive(what, restored).then((opened) => { if (opened) setSection("read"); }); return; }
+    if (what) { void reader.arrive(what, restored, readAloudPressed(i)).then((opened) => { if (opened) setSection("read"); }); return; }
     mini.ui.toastError(`${appLabel(typeof i.from === "string" ? i.from : "") || "That app"} sent only an address, so there is nothing to read aloud.`);
   };
   useEffect(() => {
     /** The way back from an app something was sent to: a voice message, or the debrief being written. */
-    const toMessage = (p: unknown) => {
+    const toMessage = (p: unknown, first = false) => {
       const { debrief } = (p ?? {}) as { debrief?: unknown };
       if (typeof debrief === "string" && debrief) {
         setSection("debrief");
         setBackTo(debrief);
         return;
       }
+      const listen = readListen(p);
+      if (listen) { void theReader.current.openAt(listen.id, listen.at, first).then((was) => { if (was === "before") return; setLost(was === "lost" ? listen : null); setSection("read"); }); return; }
       const id = (p as { message?: unknown } | null | undefined)?.message;
       if (typeof id === "string" && id && id.length <= 80) { setSection("live"); setShowMessage({ id }); }
     };
-    toMessage(mini.view?.params);
+    toMessage(mini.view?.params, true);
     // Only what this pane was opened with can be an old one; everything after it is a new press in another app.
     const opened = (mini.view?.params as { data?: unknown } | null | undefined)?.data;
-    const offs = [mini.on("intent", (i) => arrive.current(i, i.data !== undefined && i.data === opened)), mini.on("params", toMessage)];
+    const offs = [mini.on("intent", (i) => arrive.current(i, i.data !== undefined && i.data === opened)), mini.on("params", (p) => toMessage(p))];
     return () => { for (const off of offs) off(); };
   }, []);
 
@@ -251,7 +260,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
       )}
       {(section === "debrief" || holdDebrief) && <div class="vkeep" hidden={section !== "debrief"}><LazyDebrief handoffs={handoffs} messages={messages} asked={asked} onAsked={() => setAsked(null)} shown={section === "debrief"} onHold={setHoldDebrief} back={backTo} /></div>}
       {section === "live" && <Live v={v} typed={typed} setTyped={setTyped} host={host} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} pictures={pictures} target={target} showMessage={showMessage} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toastError("Could not save the voice target.")); }} onSettings={openSettings} onPage={setSection} canRead={reader.hasVoice === true} />}
-      {section === "read" && <ReadAloud reader={reader} host={host} onVoice={() => openSettings("speaker")} onDownload={() => openSettings("packs")} />}
+      {section === "read" && <ReadAloud reader={reader} host={host} lost={lost} onLost={() => setLost(null)} onVoice={() => openSettings("speaker")} onDownload={() => openSettings("packs")} />}
       {section === "settings" && <SettingsView v={v} host={host} cfg={cfg} save={save} err={saveErr} focus={focusRow} onDone={() => { setFocusRow(null); setSection(back); }} />}
     </main>
   );
@@ -261,7 +270,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
 export function ModeNav({ section, reading = false, fresh, onSection }: { section: Page | "settings"; reading?: boolean; /** What a teammate shared since the last look. True is a handoff. */ fresh?: boolean | "handoff" | "message" | ""; onSection: (s: Page) => void }) {
   return (
     <Segmented<Page> label="Voice mode" value={section === "settings" ? "live" : section} onChange={onSection}
-      items={[{ value: "live", label: "Talk" }, { value: "read", label: reading ? <><Icon name="speaker" size={13} /> Read aloud<span class="sr-only">, reading now</span></> : "Read aloud" }, { value: "debrief", label: fresh ? <span class="ho-tab">Debrief<span class="ho-new" aria-hidden="true" /><span class="sr-only">, new {fresh === "message" ? "message" : "handoff"}</span></span> : "Debrief" }]} />
+      items={[{ value: "live", label: "Talk" }, { value: "read", label: reading ? <><Icon name="speaker" size={14} /> Read aloud<span class="sr-only">, reading now</span></> : "Read aloud" }, { value: "debrief", label: fresh ? <span class="ho-tab">Debrief<span class="ho-new" aria-hidden="true" /><span class="sr-only">, new {fresh === "message" ? "message" : "handoff"}</span></span> : "Debrief" }]} />
   );
 }
 
@@ -269,7 +278,7 @@ export function ModeNav({ section, reading = false, fresh, onSection }: { sectio
 function Starters({ onPage, setup, canRead }: { onPage: (p: Page) => void; setup: boolean; /** There is a voice to read with. */ canRead: boolean }) {
   return (
     <>
-      <div class="hist-head"><h3 class="cap">{setup ? "Ready to use now" : "You can also"}</h3></div>
+      <div class="hist-head"><h2 class="cap">{setup ? "Ready to use now" : "You can also"}</h2></div>
       <div class="starters">
         {canRead && <button type="button" class="starter" onClick={() => onPage("read")}><Icon name="speaker" size={16} /><span class="grow"><span class="starter-t">Read something aloud</span><span class="sub">Paste a text, or send one here from another app.</span></span><Icon name="right" size={14} /></button>}
         <button type="button" class="starter" onClick={() => onPage("debrief")}><Icon name="list" size={16} /><span class="grow"><span class="starter-t">Write a debrief</span><span class="sub">Type what happened and get a summary, open questions and tasks.</span></span><Icon name="right" size={14} /></button>
@@ -329,7 +338,7 @@ function Meter({ level, on }: { level: VoiceView["level"]; on: boolean }) {
 }
 
 function Orb({ kind, onClick, label, pressed, children }: { kind: "idle" | "on" | "ink" | "busy" | "muted"; onClick?: () => void; label: string; pressed?: boolean; children?: preact.ComponentChildren }) {
-  return <button type="button" class={`orb ${kind}`} aria-label={label} aria-pressed={pressed} onClick={onClick}>{children}</button>;
+  return <button type="button" class={`orb ${kind}`} aria-label={label} title={label} aria-pressed={pressed} onClick={onClick}>{children}</button>;
 }
 
 function AgentPill({ status }: { status: string | null }) {
@@ -368,7 +377,7 @@ function SetupCard({ host, onDownload }: { host: Pick<Host, "packs">; onDownload
   return (
     <section class="vcard setup">
       <Empty icon="mic" title={<h2 style={{ font: "inherit", margin: 0 }}>{NEEDS_MODEL}</h2>}
-        sub={canDownload ? "Say what you need, and your words go to the Agent. To understand you, Voice needs a speech model. Download one and your voice never leaves this computer, or use a provider you already have." : "Say what you need, and your words go to the Agent. To understand you, Voice needs a speech model: add an OpenAI provider, or a local Whisper server, in Settings › Models."}
+        sub={canDownload ? "Say what you need, and your words go to the Agent. To understand you, Voice needs a speech model. Download one and your voice never leaves this computer, or use an AI service you already have." : "Say what you need, and your words go to the Agent. To understand you, Voice needs a speech model. Add one in Settings › Models, such as OpenAI or Whisper on this computer."}
         action={canDownload
           ? <div class="btns"><Button kind="primary" icon="download" onClick={onDownload}>Download a speech model</Button><Button icon="gear" onClick={openModels}>Open Settings › Models</Button></div>
           : <Button kind="primary" icon="gear" onClick={openModels}>Open Settings › Models</Button>} />
@@ -395,11 +404,24 @@ function useModelArrived(host: Pick<Host, "speech">, setup: boolean): boolean {
   return arrived;
 }
 
+/** A session that is only starting is back within this. After it the page offers what works without one. */
+const DOWN_LONG_MS = 3000;
+function useStays(on: boolean, ms: number): boolean {
+  const [stays, setStays] = useState(false);
+  useEffect(() => {
+    setStays(false);
+    if (!on) return;
+    const t = setTimeout(() => setStays(true), ms);
+    return () => clearTimeout(t);
+  }, [on, ms]);
+  return on && stays;
+}
+
 export function TargetSelector({ bots, target, onTarget, pictures }: { bots: BotTarget[]; target: string; onTarget: (id: string) => void; pictures?: Record<string, string> }) {
   // The default Agent is no bot, so its row has no face. A bot row has only its name: it has no tagline or state to show.
   const options: ListboxOption[] = [
     { value: "", label: "Your main agent" },
-    ...bots.map((b) => ({ value: b.id, label: b.title, lead: <BotAvatar seed={b.look?.seed ?? b.id} hue={b.look?.hue} glyph={b.look?.glyph} src={pictures?.[b.id]} size="sm" /> })),
+    ...bots.map((b) => ({ value: b.id, label: b.title, lead: <BotAvatar seed={b.look?.seed ?? b.id} hue={b.look?.hue} glyph={b.look?.glyph} icon={b.look?.icon} drawn={b.look?.drawn} src={pictures?.[b.id]} size="sm" /> })),
   ];
   return <Listbox label="Talk to" value={target} options={options} onChange={onTarget} />;
 }
@@ -418,11 +440,11 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, showMes
   const call = s.phase === "error" ? null : s.call;
   const messages = useMessages();
   const recent = useRecent(s.history, cfg.keepRecent, v.call);
-  // Nothing said and nothing left yet: the page says what it is for, and what else there is to do here.
-  const fresh = idle && recent.length === 0 && messages.length === 0;
   const chats = useChats(s, v.call);
   const fixes = useWordFixes();
   const often = useOften();
+  // Nothing said, left or kept yet: the page says what it is for, and what else there is to do here. Somebody with requests of their own knows.
+  const fresh = idle && recent.length === 0 && messages.length === 0 && (!often || (often.read && often.list.length === 0));
   const ask = (text: string) => v.call("ask", { text }) as Promise<AskResult | undefined>;
   useKeepFocus(".talk-card", ".talk-card button", idle ? "idle" : s.phase === "error" ? "error" : "on");
   // What the talk card's sub line no longer prints: the engine, and why the shortcut is limited to this window.
@@ -447,9 +469,16 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, showMes
     return () => { live = false; };
   }, [unsent, s.heard]);
 
+  const downLong = useStays(down, DOWN_LONG_MS);
   if (down) {
     const why: Record<string, string> = { no_provider: "Voice is starting.", timeout: "Voice is not answering. Trying again.", crashed: "Voice stopped. Trying again.", stopped: "Voice stopped. Trying again.", disabled: "Voice is turned off.", incompatible: "This view needs a newer version of Voice.", refused: "Voice did not accept this view." };
-    return <div class="vbody"><div class="note" role="status"><Spinner size={14} /><span>{why[v.status.reason ?? "no_provider"] ?? "Voice is not available."}</span></div></div>;
+    return <div class="vbody"><div class="note" role="status"><Spinner size={14} /><span>{why[v.status.reason ?? "no_provider"] ?? "Voice is not available."}</span></div>
+      {downLong && <>
+        <p class="lead">Talking has to wait. Typing still works.</p>
+        <WriteDown draft={typed} setDraft={setTyped} agent={false} who="the Agent" first ask={ask} />
+        <Starters setup onPage={onPage} canRead={canRead} />
+      </>}
+    </div>;
   }
 
   return (
@@ -557,7 +586,7 @@ function PackRow({ p, act }: { p: SpeechPack; act: (op: "install" | "cancel" | "
       <div class="pack-text">
         <strong>{p.role === "transcribe" ? "Speech to text" : "Voice"} · {p.name}</strong>
         <span class="muted">{p.detail}</span>
-        <span class="pack-status num" data-state={p.state} role="status">{p.state === "installed" ? <Icon name="check" size={13} /> : p.state === "failed" ? <Icon name="warn" size={13} /> : null}<span>{packStatus(p)}</span></span>
+        <span class="pack-status num" data-state={p.state} role="status">{p.state === "installed" ? <Icon name="check" size={14} /> : p.state === "failed" ? <Icon name="warn" size={14} /> : null}<span>{packStatus(p)}</span></span>
         {p.state === "installing" && <div class="pack-bar" role="progressbar" aria-label={`Downloading ${p.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={n ?? undefined}><i style={{ transform: `scaleX(${(n ?? 0) / 100})` }} /></div>}
         {p.notice && p.state !== "unsupported" && <span class="muted pack-notice">{p.notice}</span>}
       </div>
@@ -670,11 +699,11 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
         </div>
         <div class="vwide" data-voice-row="provider">
           <SettingRow title="Speech recognition"
-            sub={!looked ? "Audio goes only to the provider you pick." : providers.length === 0 ? <>No voice model yet. <LinkButton size="inline" onClick={openModels}>Set one up in Settings › Models</LinkButton>{packs && installable(packs) ? " or download one under More voice options." : ""}</> : <>Currently using {chooseEngine(cfg, providers, !!host.platform.webSpeech).label}. Audio goes only to the provider you pick.</>}
+            sub={!looked ? "Audio goes only to the service you pick." : providers.length === 0 ? <>No voice model yet. <LinkButton size="inline" onClick={openModels}>Set one up in Settings › Models</LinkButton>{packs && installable(packs) ? " or download one under More voice options." : ""}</> : <>Currently using {chooseEngine(cfg, providers, !!host.platform.webSpeech).label}. Audio goes only to the service you pick.</>}
             control={<Select label="Speech recognition" width={210} value={cfg.provider} options={providerOptions} onChange={(x) => save({ provider: x })} />} />
         </div>
         <div class="vwide"><SettingRow title="Language" sub="Used for recognition and replies. Automatic lets the model detect it." control={<Select label="Language" width={210} value={cfg.language} options={LANGUAGES} onChange={(x) => save({ language: x })} />} /></div>
-        <SettingRow title="Speak replies" sub={canSpeak || !looked ? "Read Mini's answers and confirmations aloud." : <>This device has no voice of its own. <LinkButton size="inline" onClick={openModels}>Add a text-to-speech model in Settings › Models</LinkButton></>} control={<Toggle on={canSpeak && cfg.speakReplies} label="Speak replies" disabled={!canSpeak} onChange={(x) => save({ speakReplies: x })} />} />
+        <SettingRow title="Speak replies" sub={canSpeak || !looked ? "Read Mini's answers and confirmations aloud." : <>This device has no voice of its own. <LinkButton size="inline" onClick={openModels}>Add one in Settings › Models</LinkButton></>} control={<Toggle on={canSpeak && cfg.speakReplies} label="Speak replies" disabled={!canSpeak} onChange={(x) => save({ speakReplies: x })} />} />
         <SettingRow title={`Keep my last ${cfg.keepCount} transcripts`} sub={`The words of your last ${cfg.keepCount} requests, when you said them and which bot they went to, for Recent and the Voice widget. They stay in Mini and no recording is kept. Turning this off deletes them.`} control={<Toggle on={cfg.keepRecent} label={`Keep my last ${cfg.keepCount} transcripts`} onChange={(x) => save({ keepRecent: x })} />} />
         <Disclosure class="vmore" title="More voice options" sub="Listening, speaking and speech on this device" open={moreOpen} onToggle={setMoreOpen}>
           <h3 class="packs-h vgroup-h">Listening</h3>
@@ -693,7 +722,7 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
             <>
               <h3 class="packs-h vgroup-h">Speaking</h3>
               <div class="vwide" data-voice-row="speaker"><SettingRow first title="Speak with"
-                sub={ownVoice ? <>Replies are sent as text to {speaker.label} and come back as audio.</> : host.browserVoice ? "The voice built into this device works offline. A provider with a text-to-speech model can speak instead." : "The provider that reads replies aloud."}
+                sub={ownVoice ? <>Replies are sent as text to {speaker.label} and come back as audio.</> : host.browserVoice ? "The voice built into this device works offline. An AI service with a voice can speak instead." : "The AI service that reads replies aloud."}
                 control={<Select label="Speak with" width={210} value={cfg.speakProvider} options={speakerOptions} disabled={!tts} onChange={(x) => save({ speakProvider: x })} />} /></div>
               {!ownVoice && <div class="vwide"><SettingRow title="Voice" sub="Used for spoken replies." control={<Select label="Voice" width={190} value={cfg.voice} options={voiceOptions} disabled={!canSpeak} onChange={(x) => save({ voice: x })} />} /></div>}
               <SettingRow title="Speaking rate" sub="1× is normal speed." control={
@@ -712,7 +741,7 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
             <section class="packs" aria-label="Speech on this device" data-voice-row="packs">
               <h3 class="packs-h">Speech on this device</h3>
               {packs.items.every((p) => p.state === "unsupported")
-                ? <p class="sub packs-sub">Speech models cannot be downloaded to this kind of computer yet. A provider or a local server in Settings › Models works.</p>
+                ? <p class="sub packs-sub">Speech models cannot be downloaded to this kind of computer yet. An AI service or a local server in Settings › Models works.</p>
                 : <>
                   <p class="sub packs-sub">Download a model and your voice never leaves this computer. Nothing else to set up.</p>
                   {packErr && <Banner tone="warn" role="alert">{packErr}</Banner>}

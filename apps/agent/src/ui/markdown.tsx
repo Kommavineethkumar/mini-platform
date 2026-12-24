@@ -225,16 +225,18 @@ const startsBlock = (lines: string[], i: number) =>
   FENCE.test(lines[i]) || HEADING.test(lines[i]) || LIST.test(lines[i]) || RULE.test(lines[i]) || QUOTE.test(lines[i]) || NOTE_LINE.test(lines[i]) || MATH_OPEN.test(lines[i]) || !!tableAt(lines, i);
 
 /** The line that opens maths on lines of its own. */
-const MATH_OPEN = /^\s{0,3}(?:\$\$|\\\[)/;
+const MATH_OPEN = /^\s{0,3}(?:\$\$|\\\[|\\begin\{(?:align|equation|gather|multline|eqnarray|alignat|flalign)\*?\})/;
 /** Maths on its own lines from line `i`: everything up to the closing mark. Undefined while that has not come, or when it is not simple maths. */
 function mathBlockAt(lines: string[], i: number): { nodes: ComponentChildren[]; next: number } | undefined {
-  const mark = lines[i].trim().slice(0, 2);
-  const end = mark === "$$" ? "$$" : "\\]";
+  const first = lines[i].trim();
+  // `\begin{align}` on its own needs no marks around it: the whole of it is the maths.
+  const env = /^\\begin(\{[a-z]+\*?\})/.exec(first)?.[1];
+  const end = env ? `\\end${env}` : first.startsWith("$$") ? "$$" : "\\]";
   const body: string[] = [];
   for (let j = i; j < lines.length && lines[j].trim(); j++) {
-    const line = j === i ? lines[j].trim().slice(2) : lines[j].trimEnd();
+    const line = j === i && !env ? first.slice(2) : lines[j].trimEnd();
     if (!line.endsWith(end)) { body.push(line); continue; }
-    const nodes = mathNodes([...body, line.slice(0, -2)].map((x) => x.trim()).filter(Boolean).join(" "));
+    const nodes = mathNodes([...body, env ? line : line.slice(0, -2)].map((x) => x.trim()).filter(Boolean).join(" "));
     return nodes && { nodes, next: j + 1 };
   }
   return undefined;
@@ -391,7 +393,7 @@ function list(lines: string[], start: number, depth: number, key: number): { nod
 
 // ---------------------------------------------------------------- blocks
 
-const badge: JSX.CSSProperties = { fontFamily: "var(--mono)", fontSize: "var(--fs-micro)", letterSpacing: ".04em", textTransform: "uppercase", color: "var(--term-ink)", opacity: 0.75, pointerEvents: "none", userSelect: "none" };
+const badge: JSX.CSSProperties = { fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", color: "var(--term-ink)", opacity: 0.75, pointerEvents: "none", userSelect: "none" };
 
 /** Copies the table beside the pressed button as tab-separated text, as it is on screen now. */
 function copyTable(e: MouseEvent): Promise<boolean> | false {
@@ -447,7 +449,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
             {lang && <span class="md-lang" style={badge}>{lang.slice(0, 24)}</span>}
             {!inertNow && <CodeCallOpen code={code} />}
             {closed && !inertNow && <CodeToTerminal code={code} lang={lang} />}
-            <IconSwapButton class="md-copy" icon="copy" activeIcon="check" label={lang ? `Copy ${lang} code` : "Copy code"} activeLabel="Copied" size={13} onClick={() => copyText(code)} />
+            <IconSwapButton class="md-copy" icon="copy" activeIcon="check" label={lang ? `Copy ${lang} code` : "Copy code"} activeLabel="Copied" size={14} onClick={() => copyText(code)} />
           </div>
         </div>,
       );
@@ -471,7 +473,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       const body: string[] = [];
       while (i < lines.length && QUOTE.test(lines[i])) body.push(lines[i++].replace(QUOTE, ""));
       blocks.push(
-        <blockquote key={k++} class="md-quote" style={{ margin: "0 0 var(--sp-2)", padding: "var(--sp-05) 0 var(--sp-05) var(--sp-3)", borderLeft: "3px solid var(--hair)", color: "var(--muted)" }}>
+        <blockquote key={k++} class="md-quote">
           {blocksOf(body, depth + 1)}
         </blockquote>,
       );
@@ -497,7 +499,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
               </tbody>
             </table>
           </div>
-          <IconSwapButton class="md-table-copy" icon="copy" activeIcon="check" label="Copy table" activeLabel="Copied" size={13} onClick={copyTable} />
+          <IconSwapButton class="md-table-copy" icon="copy" activeIcon="check" label="Copy table" activeLabel="Copied" size={14} onClick={copyTable} />
         </div>,
       );
       continue;

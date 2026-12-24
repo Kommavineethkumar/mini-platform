@@ -196,7 +196,7 @@ export function FixtureDispatchControls({ account, viewer, order, dispatchId, st
   });
   const dismiss = (record: Pending) => run(async () => {
     if (!(await exchange(record, undefined))) throw new Error("The saved check changed. Reopen this work order.");
-    if (current()) onRecorded("The local check was dismissed. Nothing was resent.");
+    if (current()) onRecorded("Mini stopped checking. Nothing was sent again.");
   });
 
   if (!available.length && !pending && !message) return null;
@@ -205,7 +205,7 @@ export function FixtureDispatchControls({ account, viewer, order, dispatchId, st
     {pending ? <>
       <p>A test dispatch action is waiting for confirmation. Checking will not send it again.</p>
       <Button size="sm" disabled={busy} onClick={() => void check(pending)}>Check Portal for this action</Button>{" "}
-      {notFound && <Button size="sm" disabled={busy} onClick={() => void dismiss(pending)}>Dismiss local dispatch check</Button>}
+      {notFound && <Button size="sm" disabled={busy} onClick={() => void dismiss(pending)}>Stop checking this action</Button>}
     </> : staged && available.includes(staged.action) ? <>
       <p>{staged.action === "hold" ? "Hold this test job before a runner starts it? This does not interrupt running work."
         : staged.action === "release" ? "Return this exact test job to the queue? This does not start it directly."
@@ -213,7 +213,7 @@ export function FixtureDispatchControls({ account, viewer, order, dispatchId, st
         : `Share the checked sum (${staged.result!.sum}) and test completion time with ${requesting.name}? Private runner details are not included.`}</p>
       {staged.action === "share-result" && <p>Test completed {fmtTime(staged.result!.observedAt)}.</p>}
       {staged.replacesGoalRevision !== undefined && <p>
-        Goal revision {staged.goalReview?.proposalRevision} replaces revision {staged.replacesGoalRevision} for this job review only.
+        Goal version {staged.goalReview?.proposalRevision} replaces version {staged.replacesGoalRevision} for this job review only.
       </p>}
       {staged.action === "re-review" && <p>
         {staged.pool!.name} · {staged.poolPolicy!.maxQueued} queued · {staged.poolPolicy!.maxConcurrent} concurrent ·

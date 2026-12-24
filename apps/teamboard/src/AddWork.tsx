@@ -6,7 +6,7 @@ import { assigneeName, missingRequired } from "./core";
 import type { Column, FieldDef, FieldValues, Person, Task } from "./core";
 import { FieldControl } from "./fields";
 import { ALREADY, WORK_PER_TASK } from "./linkedWork";
-import { ONLY_YOU, TEAM_SEES, faceOf, isPrivate, keyOf } from "./privateWork";
+import { ONLY_YOU, TEAM_SEES, TEAM_SEES_EVENT, eventOf, faceOf, isPrivate, keyOf } from "./privateWork";
 import type { AnyLinksByTask, AnyWork, AppNames } from "./privateWork";
 import { searchTasks } from "./triage";
 import { WorkIcon } from "./WorkLinks";
@@ -38,7 +38,7 @@ export interface AddWorkProps {
 export function AddWork(p: AddWorkProps) {
   const { work } = p, face = faceOf(work, p.names);
   // Who will see it, where that is not plain. A personal board is all on this device, so there is nothing to say.
-  const seen = p.personal ? "" : isPrivate(work) ? ONLY_YOU : face.site ? TEAM_SEES : "";
+  const seen = p.personal ? "" : isPrivate(work) ? ONLY_YOU : face.site ? TEAM_SEES : eventOf(work) ? TEAM_SEES_EVENT : "";
   const [query, setQuery] = useState("");
   const [making, setMaking] = useState(false);
   // The team reads a task's title, so the name of a thing only this person has is not put there for them.
@@ -132,7 +132,7 @@ export function AddWork(p: AddWorkProps) {
       <div class="work-add">
         {thing}
         {open.length > 0 && <span class="tb-ctl dep-find">
-          <Icon name="search" size={13} />
+          <Icon name="search" size={14} />
           <input ref={find} class="inp sm" type="search" aria-label="Find an open task" placeholder="Find an open task" value={query} maxLength={80} onInput={(e) => { setQuery(e.currentTarget.value); setNote(""); }}
             onKeyDown={(e) => {
               // Down goes into the list, and so does Enter: nothing is added by a press that names no task.

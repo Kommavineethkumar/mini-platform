@@ -1,7 +1,7 @@
 // Small parts used on several tabs: the glyph of a booking's kind, a copy button, and the line to type into under a day or a group.
-import { Avatar, Button, Dialog, ErrorNote, Field, Icon, useFieldId } from "@mini/kit";
+import { Avatar, Button, ErrorNote, Field, Icon, useFieldId } from "@mini/kit";
 import { type ComponentChildren, Fragment, type JSX } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { BookingType } from "./core";
 import { useLineOpens } from "./motion";
 import { attempt, copyText, explain, type Desk } from "./shared";
@@ -16,7 +16,7 @@ const GLYPHS: Partial<Record<BookingType, JSX.Element>> = {
 };
 export function TypeIcon({ type = "other", size = 16 }: { type?: BookingType; size?: number }) {
   const glyph = GLYPHS[type];
-  return glyph ? <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{glyph}</svg> : <Icon name="bookmark" size={size} />;
+  return glyph ? <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{glyph}</svg> : <Icon name="bookmark" size={size} />;
 }
 
 /** Facts on one muted line. When it wraps, the dot stays behind at the end of the line. It is only drawn: a screen reader hears a comma. */
@@ -58,12 +58,12 @@ export function CopyButton({ text, what, onFail }: { text: string; what: string;
 }
 
 /** One line to type into. Enter adds and stays for the next one; Escape, or leaving it empty, puts it away. */
-function AddLine({ label, placeholder, onAdd, onClose }: { label: string; placeholder: string; onAdd: (text: string) => Promise<unknown>; onClose: (back: boolean) => void }) {
+function AddLine({ label, placeholder, reads, onAdd, onClose }: { label: string; placeholder: string; reads?: (text: string) => string; onAdd: (text: string) => Promise<unknown>; onClose: (back: boolean) => void }) {
   const [text, setText] = useState("");
   const [error, setError] = useState(""), errorId = useFieldId("tr-error");
   /** For a screen reader only: the line below shows it, and the focus stays here. */
   const [said, setSaid] = useState("");
-  const busy = useRef(false), box = useRef<HTMLFieldSetElement>(null);
+  const busy = useRef(false), box = useRef<HTMLFieldSetElement>(null), read = reads?.(text) ?? "";
   useEffect(() => { box.current?.querySelector("input")?.focus(); }, []);
   async function add() {
     if (busy.current) return;
@@ -78,14 +78,15 @@ function AddLine({ label, placeholder, onAdd, onClose }: { label: string; placeh
       onFocusOut={(e) => { if (!text.trim() && e.relatedTarget && !box.current?.contains(e.relatedTarget as Node)) onClose(false); }}>
       <div class="tr-grow"><Field ariaLabel={label} invalid={!!error} describedBy={errorId} placeholder={placeholder} value={text} onInput={setText} onEnter={() => void add()} /></div>
       <Button onClick={() => void add()}>Add</Button>
+      {read && <span class="tr-read muted tr-small num" aria-hidden="true">{read}</span>}
       <ErrorNote id={errorId} error={error} />
-      <span class="sr-only" role="status">{said}</span>
+      <span class="sr-only" role="status">{read || said}</span>
     </fieldset>
   );
 }
 
 /** A heading with "Add" beside it, what is under it, and the line that Add opens there. */
-export function AddSection({ title, spoken = title, aside, add, placeholder, onAdd, open = false, fresh, children }: { title: string; /** The title in full, for a screen reader. */ spoken?: string; aside?: ComponentChildren; add: string; placeholder: string; /** Left out where nothing can be added. */ onAdd?: (text: string) => Promise<unknown>; open?: boolean; /** Made just now, by a press. */ fresh?: boolean; children?: ComponentChildren }) {
+export function AddSection({ title, spoken = title, aside, add, placeholder, reads, onAdd, open = false, fresh, children }: { title: string; /** The title in full, for a screen reader. */ spoken?: string; aside?: ComponentChildren; add: string; placeholder: string; /** What is read in the line while it is typed, to show under it. */ reads?: (text: string) => string; /** Left out where nothing can be added. */ onAdd?: (text: string) => Promise<unknown>; open?: boolean; /** Made just now, by a press. */ fresh?: boolean; children?: ComponentChildren }) {
   const [adding, setAdding] = useState(open);
   const button = useRef<HTMLSpanElement>(null), part = useRef<HTMLElement>(null);
   useLineOpens(part, adding);
@@ -97,7 +98,7 @@ export function AddSection({ title, spoken = title, aside, add, placeholder, onA
         {onAdd && <span ref={button}><Button size="sm" kind="ghost" icon="plus" label={add} expanded={adding} onClick={() => setAdding(!adding)}>Add</Button></span>}
       </header>
       {children}
-      {adding && onAdd && <AddLine label={add} placeholder={placeholder} onAdd={onAdd} onClose={close} />}
+      {adding && onAdd && <AddLine label={add} placeholder={placeholder} reads={reads} onAdd={onAdd} onClose={close} />}
     </section>
   );
 }
@@ -110,18 +111,13 @@ export const enterSaves = (save: () => void) => (e: KeyboardEvent): void => {
 };
 
 /**
- * Escape and a press beside a form come by accident, so they ask before what was typed is lost; Cancel is meant. A dialog keeps the
- * first way out it is given, so `leave` looks at how things are when it is called.
+ * False while a dialog opens and true once it is there. The kit's Dialog compares what a form holds with what it held as it opened,
+ * so what should count as typed from the start is given to it only then. `on`: whether the dialog is the one on screen.
  */
-export function useLeave(changed: boolean, onClose: () => void): { leave: () => void; question: ComponentChildren } {
-  const [asking, setAsking] = useState(false), now = useRef(changed);
-  now.current = changed;
-  return {
-    leave: () => { if (now.current) setAsking(true); else onClose(); },
-    question: asking && <Dialog title="Leave without saving?" sub="What you typed here will be lost." width={380} onClose={() => setAsking(false)}
-      // One dialog after the other, so that the keyboard goes back to where the form was opened.
-      footer={<><Button onClick={() => setAsking(false)}>Keep editing</Button><Button kind="danger" onClick={() => { setAsking(false); requestAnimationFrame(onClose); }}>Discard</Button></>} />,
-  };
+export function useOpened(on = true): boolean {
+  const [opened, setOpened] = useState(false);
+  useLayoutEffect(() => setOpened(on), [on]);
+  return opened;
 }
 
 /** Saving from a form: one at a time, and a problem stays in the form, beside what was typed. `wrong` is for the field that the

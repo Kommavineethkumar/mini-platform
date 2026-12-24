@@ -8,6 +8,7 @@ import type { McpServer, McpServersResponse } from "../pages/settings/mcpServers
 import type { AgentIdsStatus } from "../pages/settings/agentIdsModel";
 import { RelayRpc } from "@mini/sdk/relay-rpc";
 import { handPressing } from "@mini/types/remoteHand";
+import { noteActionNames, noteCatalog } from "../state/actionNames";
 import { iconVersion } from "../state/iconFresh";
 import { packIcon, packLayers } from "../state/iconPacks";
 import { PREVIEW } from "../state/packPreview";
@@ -226,6 +227,7 @@ export function normalizeUpdate(u: any): UpdateInfo {
 
 /** Host review (HOST_API `POST /apps/install`, CR H1) → `InstallReview`. Also accepts an already-normalised review. */
 export function normalizeReview(raw: any): InstallReview {
+  if (Array.isArray(raw?.capabilities)) for (const c of raw.capabilities) noteActionNames(c?.actionNames);
   if (raw && typeof raw.reviewId === "string" && raw.app) return raw as InstallReview;
   const appId = String(raw?.appId ?? raw?.app?.id ?? "");
   return {
@@ -442,8 +444,8 @@ export type RestoreSection = { restored: number; skipped: number };
 export interface RestoreLeftOut { id: string; name: string; entries: number; reason: "updating" | "backup_newer" | "backup_older"; why: string }
 /** What a restore did. In `kv`: `added` and `replaced` make up `restored`; `kept` are the values here that differ and stayed. `undo` is the id of its way back. */
 export interface RestoreReport {
-  /** `names`: the workspaces that were added. */
-  workspaces?: RestoreSection & { names?: string[] };
+  /** `names` and `ids`: the workspaces that were added, in the same order. */
+  workspaces?: RestoreSection & { names?: string[]; ids?: string[] };
   kv?: RestoreSection & { added?: number; replaced?: number; same?: number; kept?: number; appsLeftOut?: { appId: string; name?: string; reason?: string; why: string }[] };
   activity?: RestoreSection; requests?: RestoreSection; history?: RestoreSection; vault?: RestoreSection;
   undo?: string | null;
@@ -467,6 +469,18 @@ export type RestoreSectionName = "workspaces" | "kv" | "activity" | "requests" |
 export interface RestoreChoice { apps?: string[]; sections?: RestoreSectionName[]; whenDifferent?: "keep" | "newer"; withoutWayBack?: boolean }
 export interface RestoreUndoInfo { id: string; at: number; until: number; added: number; replaced: number; madeAt?: number | null }
 export interface BackupStatus { lastAt: number | null; undo: RestoreUndoInfo | null }
+export type BackupEvery = "day" | "week";
+/** Automatic backups. `locked`: Mini is locked and nothing else is said. `problem` is why there is no new one, in words. */
+export interface AutoBackupStatus {
+  locked?: boolean; canChange: boolean;
+  on: boolean; every: BackupEvery; /** The full path; left out where Mini runs on another computer. */ folder?: string; folderName: string; keep: number; includeVault: boolean;
+  opensWith: "passphrase" | "recovery" | null; running: boolean;
+  last: { at: number; name: string; folderName: string; /** `locked`: wanted, but the vault was locked. */ vault: "in" | "locked" | "off" } | null;
+  nextAt: number | null;
+  problem: { reason: string; message: string } | null;
+}
+/** Without a secret the one there is stays. The host makes a key from it and keeps only that. */
+export type AutoBackupChange = { on: false } | ({ on: true; every: BackupEvery; folder: string; keep: number; includeVault: boolean } & BackupSecret);
 export interface RestoreUndone { removed: number; putBack: number; changed: number; workspacesKept: number }
 export type RetentionClass = "transcripts" | "audit" | "history";
 export interface RetentionInfo { days: number; personDays: number; default: number; source: "default" | "setting" | "org_max" | "org_hold"; orgMax: number | null; orgMin: number | null; locked: boolean }
@@ -498,6 +512,8 @@ export interface DetectedAgent {
   state: DetectedState;
   /** Why the last check failed, when `state` is `unreachable`. */
   reason: string | null;
+  /** Its own sign-in is on this computer, whatever Mini has made of it so far (`state`). */
+  signedIn?: boolean;
   /** The ACP registration it became, if any (absent when removed, locked or not signed in). */
   registration: AcpRegistration | null;
   /** How to launch it, for registering a not-yet-signed-in agent so it can be signed in. */
@@ -517,6 +533,7 @@ export function normalizeDetected(raw: unknown): DetectedView {
     id: x.id, name: str(x.name) ?? x.id, binaryPath: str(x.binaryPath) ?? "",
     state: DETECTED_STATES.includes(x.state) ? x.state : "installed",
     reason: str(x.reason),
+    ...(x.detectedStatus === "signedIn" ? { signedIn: true } : {}),
     registration: x.registration && typeof x.registration.id === "string" ? (x.registration as AcpRegistration) : null,
     command: str(x.command) ?? "",
     args: Array.isArray(x.args) ? x.args.filter((a: unknown): a is string => typeof a === "string") : [],
@@ -715,7 +732,8 @@ export const api = {
     q.set("view", "slim");
     return req<ShellApp[]>("GET", `/api/v1/apps?${q}`);
   },
-  app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number; uninstallReview?: { keep: string; purge: string } }>("GET", `/api/v1/apps/${id}`),
+  app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number; uninstallReview?: { keep: string; purge: string }; actionNames?: unknown }>("GET", `/api/v1/apps/${id}`)
+    .then((a) => { noteActionNames(a?.actionNames); return a; }),
   /** Which of these program names are on this computer, found the way Mini finds the programs it starts. */
   programsOnPath: (names: string[]) => req<{ programs: Record<string, boolean> }>("GET", `/api/v1/catalog/programs${q({ names: names.join(",") })}`),
   catalog: (search?: string) => req<CatalogEntry[]>("GET", `/api/v1/catalog${q({ context: "current", q: search })}`),
@@ -728,7 +746,9 @@ export const api = {
       swr: !opts?.localOnly && !opts?.refresh ? 1 : undefined,
     });
     const catalog = await req<CatalogWithStatus | CatalogEntry[]>("GET", `/api/v1/catalog${qs}`);
-    return Array.isArray(catalog) ? { entries: catalog } : catalog;
+    const read = Array.isArray(catalog) ? { entries: catalog } : catalog;
+    noteCatalog(read?.entries);
+    return read;
   },
   // widgets (AK8, AK19): the lightweight runtime draws them in the shell; no app frame is involved
   /** `GET /widgets` answers `{widgets: [...]}`. */
@@ -856,6 +876,11 @@ export const api = {
   uiResult: (invocation: string, result: { output?: unknown; error?: MiniError }) => req("POST", "/api/v1/actions/ui-result", { invocation, ...result }),
   grants: (app?: string) => req<Grant[]>("GET", `/api/v1/grants${q({ app })}`),
   revokeGrant: (id: string) => req("DELETE", `/api/v1/grants/${id}`),
+  /**
+   * The person allows an access they had declined or revoked, from the app's page. Only its name goes: the host reads the limits
+   * from the installed app's manifest, and refuses what the app does not ask for or the organisation keeps off.
+   */
+  allowGrant: (appId: string, capability: string) => req<{ grant: Grant }>("POST", `/api/v1/apps/${appId}/grants`, { capability }),
   rules: () => req<Rule[]>("GET", "/api/v1/rules"),
   createRule: (r: Omit<Rule, "id" | "createdAt" | "source">) => req<Rule>("POST", "/api/v1/rules", r),
   updateRule: (id: string, p: Partial<Rule>) => req<Rule>("PATCH", `/api/v1/rules/${id}`, p),
@@ -1052,6 +1077,10 @@ export const api = {
   dpBackupInspect: (file: string) => req<BackupInfo>("POST", "/api/v1/data/backup/inspect", { file }),
   /** When a backup was last made and which restore can be undone. */
   dpBackupStatus: () => req<BackupStatus>("GET", "/api/v1/data/backup"),
+  dpAutoBackup: () => req<AutoBackupStatus>("GET", "/api/v1/data/backup/auto"),
+  dpAutoBackupSet: (b: AutoBackupChange) => req<AutoBackupStatus>("PUT", "/api/v1/data/backup/auto", b),
+  /** Makes one now and answers with the state after it: a failure is in `problem`. */
+  dpAutoBackupRun: () => req<AutoBackupStatus>("POST", "/api/v1/data/backup/auto/run", {}),
   dpRestorePreview: (file: string, secret: BackupSecret) => req<RestorePreview>("POST", "/api/v1/data/restore/preview", { file, ...secret }),
   dpRestore: (file: string, secret: BackupSecret, choice: RestoreChoice = {}) => req<{ restored: RestoreReport }>("POST", "/api/v1/data/restore", { file, ...secret, ...choice }),
   /** Takes the last restore back; with its id, so a second press never undoes an earlier one. */
@@ -1103,7 +1132,7 @@ export class HandHeldError extends Error {
   constructor() { super("That needs your hand on your computer."); this.name = "HandHeldError"; }
 }
 const HAND_HELD = [
-  "decide", "stainSwap", "stainUnswap", "acceptLeash", "createRule", "updateRule", "deleteRule", "createTrustLine", "renewTrust", "keepTrust", "restoreTrust",
+  "decide", "allowGrant", "stainSwap", "stainUnswap", "acceptLeash", "createRule", "updateRule", "deleteRule", "createTrustLine", "renewTrust", "keepTrust", "restoreTrust",
   "confirmInstall", "mcpPut", "mcpAction", "mcpDelete", "autoConnectProvider", "uninstall", "uninstallReviewed",
 ] as const satisfies readonly (keyof typeof api)[];
 for (const k of HAND_HELD) {

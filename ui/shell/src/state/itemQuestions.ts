@@ -7,13 +7,15 @@ import type { CollabScope, Message, MiniEvent } from "@mini/types";
 import { HostError, explain } from "../api/client";
 import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom, type CoreOp } from "./coreRooms";
 import { eventIn } from "./itemDiscussions";
-import { afterRead, missedOps, patchEntries } from "./itemDiscussionsLogic";
-import { QUESTION_SUBJECT, askId, askValue, askedElsewhere, decidedLine, goneOps, parsePickSlot, parseQuestion, pickId, pickValue, questionBody, tallyOf, tidyOps, waiting, winnerOf, type Question, type Slot } from "./itemQuestionLogic";
+import { afterRead, missedOps, patchEntries, startedOver } from "./itemDiscussionsLogic";
+import { QUESTION_SUBJECT, askId, askValue, askedElsewhere, decidedLine, goneOps, lookQuestion, parsePickSlot, parseQuestion, pickId, pickValue, questionBody, tallyOf, tidyOps, waiting, winnerOf, type Question, type Slot } from "./itemQuestionLogic";
+import { lastLook, lookOf, type Look } from "./itemLook";
 import { lookUp, newClientId, sendWords, type Said, type Thread } from "./itemThread";
 import { wireBody } from "./itemThreadLogic";
 import { CORE } from "./layout";
 import { selfWindowId } from "./runtimeBus";
 import { eventTaps } from "./store";
+import { changesTo } from "./teamActivity";
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -33,13 +35,19 @@ export function loadPicks(scope: CollabScope): Promise<void> {
   if (under) return under;
   const read = (async () => {
     const have = picks.peek(), since = have?.status === "ready" ? have.head : 0;
+    const lost = () => { const now = picks.peek(); return now?.scope.key === scope.key && startedOver(since, now); };
+    let again = false;
     try {
       const doc = await readCoreRoom(scope, "picks", since), cur = picks.peek();
+      again = lost();
+      if (again) return;
       if (doc && cur?.scope.key === scope.key) put(scope, { status: "ready", ...afterRead(cur, since, doc, parsePickSlot) });
     } catch (e) {
+      again = lost();
+      if (again) return;
       // Out of reach: what is known stays. No longer this person's to see: nothing.
       put(scope, { status: "failed", ...(roomClosed(e) ? { head: 0, entries: new Map() } : {}) });
-    } finally { reads.delete(scope.key); }
+    } finally { reads.delete(scope.key); if (again) await loadPicks(scope); }
   })();
   reads.set(scope.key, read);
   return read;
@@ -70,17 +78,20 @@ export function followPicks(scope: CollabScope): () => void {
 
 // ---------------------------------------------------------------- what is open
 
+export interface Asked { m: Message; q: Question }
+/** The messages on screen, and older ones that were found by themselves. */
+const foundMessages = (t: Thread): Message[] => [...Object.values(t.looked).filter((m): m is Message => !!m && m !== "unread"), ...t.messages];
+
 /** The open questions of the discussion on screen that wait for this person, newest first; older ones too, once they were found. */
 export function waitingFor(t: Thread, now: number): { m: Message; q: Question }[] {
   const r = picks.value;
   if (r?.status !== "ready" || !t.canWrite || r.scope.key !== t.item.scope.key) return [];
-  const older = Object.values(t.looked).filter((m): m is Message => !!m && m !== "unread");
-  return waiting([...older, ...t.messages], r.entries.values(), t.item.scope.self?.id, now);
+  return waiting(foundMessages(t), r.entries.values(), t.item.scope.self?.id, now);
 }
 /** Open questions further back than the messages on screen that nobody has looked for yet. */
 export function toLookFor(t: Thread, now: number): { id: string; seq: number }[] {
   const r = picks.value;
-  return r?.status === "ready" && t.conversation && r.scope.key === t.item.scope.key ? askedElsewhere(t.conversation, r.entries.values(), (id) => id in t.looked || t.messages.some((m) => m.id === id), now) : [];
+  return r?.status === "ready" && t.conversation && r.scope.key === t.item.scope.key ? askedElsewhere(t.conversation, r.entries.values(), (id) => Object.hasOwn(t.looked, id) || t.messages.some((m) => m.id === id), now) : [];
 }
 /** Find them. What belongs to a question the discussion does not have goes, by someone who may write. */
 export async function findAsked(t: Thread, list: readonly { id: string; seq: number }[]): Promise<void> {
@@ -132,23 +143,25 @@ function whyNot(e: unknown): string {
 export const making = signal<ReadonlyMap<string, readonly number[]>>(new Map());
 const setMaking = (id: string, to: readonly number[] | null): void => { const next = new Map(making.peek()); if (to) next.set(id, to); else next.delete(id); making.value = next; };
 const sending = new Map<string, Promise<string | null>>();
+/** What still has to be sent, by question. Apart from `making`, which goes with the sheet: the last press counts after it was closed too. */
+const wanted = new Map<string, readonly number[]>();
 
 /** Pick these answers in place of what was picked before; none takes it back. Quick presses end as the last one. Null when done, else why not. */
 export function pick(t: Thread, m: Message, to: readonly number[]): Promise<string | null> {
   const scope = t.item.scope, me = scope.self?.id;
   if (!me) return Promise.resolve(NO_ANSWER);
-  setMaking(m.id, to);
+  setMaking(m.id, to); wanted.set(m.id, to);
   const under = sending.get(m.id);
   if (under) return under;
   const run = (async () => {
     try {
       for (;;) {
-        const want = making.peek().get(m.id);
+        const want = wanted.get(m.id);
         if (!want) return null;
         if (!(await write(scope, [{ op: "set", id: pickId(m.id, me), value: pickValue(m, want) }]))) return NO_ANSWER;
-        if (making.peek().get(m.id) === want) return null;
+        if (wanted.get(m.id) === want) return null;
       }
-    } catch (e) { return whyNot(e); } finally { sending.delete(m.id); setMaking(m.id, null); }
+    } catch (e) { return whyNot(e); } finally { sending.delete(m.id); wanted.delete(m.id); setMaking(m.id, null); }
   })();
   sending.set(m.id, run);
   return run;
@@ -183,15 +196,43 @@ export function keepAsk(ref: string, d: AskDraft | null): void { if (d && (d.tex
 export async function ask(t: Thread, d: AskDraft, q: Question): Promise<Said> {
   const body = questionBody({ ...q, text: wireBody(q.text, d.people) }), clientId = d.sent?.body === body ? d.sent.clientId : newClientId();
   drafts.set(t.ref, { ...d, sent: { body, clientId } });
+  return (await sendQuestion(t, d.people, body, clientId, () => drafts.delete(t.ref))).said;
+}
+
+async function sendQuestion(t: Thread, people: readonly Person[], body: string, clientId: string, gone: () => void): Promise<{ said: Said; made?: Message }> {
   let made: Message | undefined;
-  const said = await sendWords(t, d.people, body, clientId, (m) => { made = m; drafts.delete(t.ref); }, QUESTION_SUBJECT);
+  const said = await sendWords(t, people, body, clientId, (m) => { made = m; gone(); }, QUESTION_SUBJECT);
   if (made && parseQuestion(made)) {
     const m = made, slots = picks.peek()?.entries.values() ?? [];
     // Where the question is, so that it is found when many comments have come after it. Without it, it still stands in the discussion.
     void write(t.item.scope, [{ op: "set", id: askId(m.id), value: askValue(m) }, ...tidyOps(slots, Date.now())]).catch(() => {});
   }
+  return { said, made };
+}
+
+// ---------------------------------------------------------------- asking people to look at the item
+
+const lookSends = new Map<string, { body: string; clientId: string }>();
+/** Ask these people whether the item looks good. `instead`: one asked before, which this one takes the place of, so it is closed. */
+export async function askForLook(t: Thread, people: readonly Person[], note: string, instead?: Asked): Promise<Said> {
+  const body = questionBody(lookQuestion(people.map((p) => p.address.slice(5)), note)), sent = lookSends.get(t.ref);
+  // The same people and words again are the same message: a retry never tells them twice.
+  const clientId = sent?.body === body ? sent.clientId : newClientId();
+  lookSends.set(t.ref, { body, clientId });
+  const { said, made } = await sendQuestion(t, people, body, clientId, () => lookSends.delete(t.ref));
+  if (made && instead && tallyOf(instead.m, instead.q, picks.peek()?.entries.values() ?? [], Date.now()).open) void closeQuestion(t, instead.m, instead.q);
   return said;
 }
 
+/** The look asked for last in the discussion on screen, and how it stands. Null when there is none, or it cannot be told. */
+export function lookOn(t: Thread, now: number): (Asked & { look: Look }) | null {
+  const r = picks.value;
+  if (r?.scope.key !== t.item.scope.key || !(r.status === "ready" || r.entries.size)) return null;
+  const last = lastLook(foundMessages(t));
+  if (!last) return null;
+  const look = lookOf(last.m, last.q, r.entries.values(), changesTo(t.item), now);
+  return look && { ...last, look };
+}
+
 /** For tests: what this window holds. */
-export function resetQuestionsForTests(): void { picks.value = null; making.value = new Map(); reads.clear(); sending.clear(); drafts.clear(); }
+export function resetQuestionsForTests(): void { picks.value = null; making.value = new Map(); reads.clear(); sending.clear(); wanted.clear(); drafts.clear(); lookSends.clear(); }

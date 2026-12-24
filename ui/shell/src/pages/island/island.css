@@ -3,13 +3,19 @@
 html.isl-root, html.isl-root body, html.isl-root #root { background: transparent !important; margin: 0; height: 100%; overflow: hidden; }
 .isl {
   --isl-top: 0px;
-  width: 100%; height: 100%; box-sizing: border-box;
+  /* At rest it has its own size, not the window's: the window takes the card's size first, and a shape that filled it would
+     be an empty black box until the card is drawn. Opening then grows from the pill or the notch to the card. */
+  width: min(100%, var(--isl-w, 100%)); height: min(100%, 28px); margin-inline: auto; box-sizing: border-box;
   display: flex; flex-direction: column;
   background: #000; color: #fff; /* style-ok: matches the hardware notch, so it stays black in every theme (owner decision) */
   border-radius: 0 0 14px 14px;
   font-size: var(--fs-sm);
   overflow: hidden;
 }
+.isl.notch { height: min(100%, var(--isl-top)); }
+.isl.open { width: 100%; height: 100%; transition: width var(--dur-base) var(--ease), height var(--dur-base) var(--ease), border-radius var(--dur-base) var(--ease); }
+:root[data-motion="reduced"] .isl.open { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .isl.open { transition: none; } }
 .isl.pill { border-radius: 14px; }
 .isl.open { border-radius: 0 0 22px 22px; }
 .isl.pill.open { border-radius: 18px; }
@@ -23,14 +29,17 @@ html.isl-root, html.isl-root body, html.isl-root #root { background: transparent
 .isl.notch .isl-compact { height: var(--isl-top); }
 .isl-compact:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -3px; border-radius: 12px; }
 /* Each ear is the strip beside the notch: the middle is hardware and shows nothing. */
-.isl-ear { display: flex; align-items: center; max-width: 84px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
+.isl-ear { display: flex; align-items: center; max-width: 84px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 /* Words, so a plain box: a flex one cuts them mid-letter instead of ending them in "…". */
 .isl-ear.right { display: block; text-align: right; }
 
-.isl-card { display: flex; flex-direction: column; gap: 8px; padding: 6px 14px 12px; min-height: 0; }
+/* The card has one fixed height (crates/mini-desktop/src/island.rs `EXPANDED_H`): what does not fit scrolls instead of being cut. */
+.isl-card { display: flex; flex-direction: column; gap: 8px; padding: 6px 14px 12px; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.isl-card::-webkit-scrollbar { display: none; }
+.isl-card > * { flex: none; }
 .isl-act { display: flex; flex-direction: column; gap: 6px; }
 .isl-head { display: flex; flex-direction: column; gap: 1px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: default; min-width: 0; }
-.isl-title { font-size: var(--fs-body); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.isl-title { font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .isl-sub { color: rgba(255, 255, 255, 0.62); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .isl-bar { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.18); overflow: hidden; }
 .isl-bar > span { display: block; height: 100%; background: #fff; border-radius: 2px; }
@@ -44,7 +53,7 @@ html.isl-root, html.isl-root body, html.isl-root #root { background: transparent
 .isl-acts { display: flex; gap: 6px; }
 .isl-btn {
   flex: 0 0 auto; padding: 4px 12px; border-radius: 999px; border: 0;
-  background: rgba(255, 255, 255, 0.16); color: #fff; font: inherit; font-weight: 600; cursor: default;
+  background: rgba(255, 255, 255, 0.16); color: #fff; font: inherit; font-weight: var(--fw-semibold); cursor: default;
 }
 .isl-btn:not(.primary, :disabled):hover { background: rgba(255, 255, 255, 0.26); }
 .isl-btn.primary { background: #fff; color: #000; }
@@ -65,8 +74,10 @@ html.isl-root, html.isl-root body, html.isl-root #root { background: transparent
 .isl-req-glyph[data-undo="partly"], .isl-req-glyph[data-undo="no"] { color: var(--warn); }
 /* Agent IDs (Labs): who the MCP call signs in as, at the end of line 2; it ellipsizes with the line. */
 .isl-req-agent[data-outside] { color: var(--warn); }
-.isl-more { align-self: flex-start; padding: 0; border: 0; background: transparent; color: rgba(255, 255, 255, 0.62); font: inherit; cursor: default; text-decoration: underline; }
+.isl-more { align-self: flex-start; padding: 0; border: 0; background: transparent; color: rgba(255, 255, 255, 0.62); font: inherit; cursor: default; text-decoration: underline; text-underline-offset: var(--sp-05); }
 .isl-more:hover { color: inherit; }
+/* After a row of buttons it stands at the end of that row: under it, the card's edge cut it in half. */
+.isl-card > :has(.isl-acts) + .isl-more { align-self: flex-end; height: 25px; margin-top: -33px; } /* style-ok: one button's height, and that with the card's 8px gap */
 .isl-err { color: var(--warn); }
 @media (prefers-reduced-motion: no-preference) {
   .isl-card { animation: isl-in 140ms ease-out; }

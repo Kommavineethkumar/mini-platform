@@ -53,6 +53,8 @@ export interface SbEntry {
   snoozedUntil?: number;
   /** When what the row stands for takes place; `state/rowTime.ts` says it in words. */
   time?: { start: number; end: number };
+  /** What the thing came to, in its app's words. Not drawn on the row: search (state/liveSessions.ts) and the home page say it. */
+  about?: { line?: string; points?: string[] };
   state?: { active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number | string };
   thumbnail?: string;
   /** The page's colour as #rrggbb, given by the Browser for a pinned web tab; the selected pinned tile draws it (state/pinAccent.ts reads it). */
@@ -69,6 +71,8 @@ export interface SbEntry {
   selected?: boolean;
   /** Kin (CONTRACT § 3.4 `from`): where the entry came from, as the app published it. Drawn only by Rooms with the Kin lab on. */
   from?: PublishedKin[];
+  /** Set by the shell on an event a project is given: the team's project whose schedule it is on (state/projects.ts `ProjectItem.place`). */
+  place?: string;
 }
 
 /** A stable key across apps. */

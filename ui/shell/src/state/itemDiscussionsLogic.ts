@@ -6,7 +6,7 @@ import { parseEntry, type DiscussionEntry } from "@mini/types/discussionIndex";
 import type { SharedInfo, SharedItem } from "@mini/types/sharedItem";
 import type { CoreDoc, CoreEntry } from "./coreRooms";
 
-export { DECISIONS_MAX, ID, actor, applyChange, decidedRows, decisionsFull, entryValue, listRows, parseEntry, time, withWords, type Actor, type Decision, type DiscussionChange, type DiscussionEntry, type ListFilter, resolvedWords } from "@mini/types/discussionIndex";
+export { DECISIONS_MAX, ID, actor, applyChange, decidedRows, decisionsFull, entryValue, doneWords, listRows, parseEntry, time, withWords, type Actor, type Decision, type DiscussionChange, type DiscussionEntry, type ListFilter, resolvedWords } from "@mini/types/discussionIndex";
 
 /** The item a discussion is about, and where. */
 export interface DiscussedItem extends SharedItem { appId: string; viewId?: string; scope: CollabScope }
@@ -59,6 +59,12 @@ export function afterRead<T extends { id: string; seq: number }>(cur: Held<T>, s
   return { head: Math.max(from.head, doc.head), entries: patchEntries(from.entries, doc, parse) };
 }
 
+/**
+ * The person left the place and came back while a read of what is new since `since` was under way: the room they came back to is
+ * empty, and the answer holds only the newest of it. It is left aside, and the whole room is read.
+ */
+export const startedOver = (since: number, now: { status: string } | null | undefined): boolean => since > 0 && !!now && now.status !== "ready";
+
 /** An event's changes start past the next one we wait for, so something was missed and has to be read. */
 export const missedOps = (head: number, doc: CoreDoc, count: number): boolean => doc.head > head && doc.head - count > head;
 
@@ -78,10 +84,13 @@ export function parseMarks(raw: unknown): Record<string, Marks> {
   return out;
 }
 
+/** The mark for a conversation; 0 for none. Its id is a teammate's word, so only a mark that was put there counts. */
+export const seqIn = (marks: Marks | undefined, conversation: string): number => (marks && Object.hasOwn(marks, conversation) ? marks[conversation] : 0);
+
 /** One mark moved forward, never back. The newest are kept: a mark that moves goes to the end. */
 export function markSeq(all: Record<string, Marks>, who: string, conversation: string, seq: number): Record<string, Marks> {
   const mine = all[who] ?? {};
-  if ((mine[conversation] ?? 0) >= seq) return all;
+  if (seqIn(mine, conversation) >= seq) return all;
   const { [conversation]: _old, ...rest } = mine;
   return { ...all, [who]: Object.fromEntries([...Object.entries(rest), [conversation, seq] as const].slice(-MARKS_MAX)) };
 }

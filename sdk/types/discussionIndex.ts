@@ -40,6 +40,8 @@ export interface DiscussionEntry extends SharedItem {
   resolved?: { by: Actor; at: number; /** The agent that resolved it for them. */ via?: string };
   /** Handed over: who it is with, and who handed it. */
   with?: { to: Actor; by: Actor; at: number; /** The agent that handed it for them. */ via?: string };
+  /** The last hand-over is done: who said so, and who had handed it (`from`), so that they can be told. Gone once it is handed over again. */
+  done?: { by: Actor; from: Actor; at: number; /** The agent that said so for them. */ via?: string };
   /** What was agreed, newest first; at most `DECISIONS_MAX`. */
   decided?: Decision[];
   /** The entry's place in the room, for `ifSeq`. */
@@ -54,6 +56,8 @@ export const ID = /^[A-Za-z0-9_.-]{1,128}$/;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const count = (v: unknown): number | null => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v <= COUNT_MAX ? v : null);
 export const time = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 8.64e15 ? v : null);
+/** As `time`, for what a list is ordered by: a time more than a day ahead is no clock that is a little off, and would stay on top for good. */
+const past = (v: unknown): number | null => { const at = time(v), now = Date.now(); return at !== null && at > now + 86_400_000 ? now : at; };
 /** A name a teammate's Mini wrote: one line, no hidden characters, not endless. */
 const cleanName = (v: unknown): string => parseSharedItem({ key: "n", title: v })?.title.slice(0, NAME_MAX) ?? "A teammate";
 /** The agent or app that did something for a person, or undefined: they did it themselves. */
@@ -79,17 +83,19 @@ export function parseEntry(e: Pick<CoreEntry, "id" | "value" | "seq">): Discussi
   const item = parseSharedItem(v);
   // Under another id it would be a second entry for one item, or one that hides another's.
   if (!item || e.id !== discussionEntryId(v.app, item.key)) return null;
-  const lastSeq = count(v.lastSeq), n = count(v.count), lastAt = time(v.lastAt), last = actor(v.lastBy, v.lastByName);
+  const lastSeq = count(v.lastSeq), n = count(v.count), lastAt = past(v.lastAt), last = actor(v.lastBy, v.lastByName);
   if (lastSeq === null || n === null || lastAt === null || !last) return null;
   const r = isObj(v.resolved) ? v.resolved : null, w = isObj(v.with) ? v.with : null;
   const rBy = r && actor(r.by, r.byName), rAt = r && time(r.at), rVia = r ? viaName(r.via) : undefined;
   const decided = parseDecided(v.decided);
   const wTo = w && actor(w.to, w.toName), wBy = w && actor(w.by, w.byName), wAt = w && time(w.at), wVia = w ? viaName(w.via) : undefined;
+  const f = isObj(v.done) ? v.done : null, fBy = f && actor(f.by, f.byName), fFrom = f && actor(f.from, f.fromName), fAt = f && time(f.at), fVia = f ? viaName(f.via) : undefined;
   return {
     id: e.id, app: v.app, key: item.key, title: item.title, conversation: v.conversation, count: Math.min(n, lastSeq), lastSeq, lastAt, last, seq: e.seq,
     ...(typeof v.view === "string" && ID.test(v.view) ? { view: v.view } : {}),
     ...(rBy && rAt !== null ? { resolved: { by: rBy, at: rAt, ...(rVia ? { via: rVia } : {}) } } : {}),
     ...(wTo && wBy && wAt !== null ? { with: { to: wTo, by: wBy, at: wAt, ...(wVia ? { via: wVia } : {}) } } : {}),
+    ...(fBy && fFrom && fAt !== null ? { done: { by: fBy, from: fFrom, at: fAt, ...(fVia ? { via: fVia } : {}) } } : {}),
     ...(decided.length ? { decided } : {}),
   };
 }
@@ -101,6 +107,7 @@ export function entryValue(e: DiscussionEntry): Record<string, unknown> {
     count: e.count, lastSeq: e.lastSeq, lastAt: e.lastAt, lastBy: e.last.id, lastByName: e.last.name,
     ...(e.resolved ? { resolved: { by: e.resolved.by.id, byName: e.resolved.by.name, at: e.resolved.at, ...(e.resolved.via ? { via: e.resolved.via } : {}) } } : {}),
     ...(e.with ? { with: { to: e.with.to.id, toName: e.with.to.name, by: e.with.by.id, byName: e.with.by.name, at: e.with.at, ...(e.with.via ? { via: e.with.via } : {}) } } : {}),
+    ...(e.done ? { done: { by: e.done.by.id, byName: e.done.by.name, from: e.done.from.id, fromName: e.done.from.name, at: e.done.at, ...(e.done.via ? { via: e.done.via } : {}) } } : {}),
     ...(e.decided?.length ? { decided: e.decided.map((d) => ({ id: d.id, seq: d.seq, text: d.text, by: d.by.id, byName: d.by.name, at: d.at, ...(d.via ? { via: d.via } : {}) })) } : {}),
   };
 }
@@ -114,7 +121,8 @@ export type DiscussionChange =
   | { kind: "reopen" }
   /** Handed over, with the message that says so. */
   | { kind: "hand"; seq: number; at: number; by: Actor; to: Actor; via?: string }
-  | { kind: "done" }
+  /** It is with nobody any more. Said by whoever had it (`by`), they are done with it; by anybody else, or by nobody, it was taken back. */
+  | { kind: "done"; by?: Actor; at?: number; via?: string }
   /** A message is what was decided, or is so no more. */
   | { kind: "decide"; decision: Decision }
   | { kind: "undecide"; id: string };
@@ -130,13 +138,20 @@ export const decisionsFull = (e: Pick<DiscussionEntry, "decided"> | null, id: st
 export function applyChange(current: DiscussionEntry | null, base: { app: string; view?: string; key: string; title: string; conversation: string }, c: DiscussionChange): DiscussionEntry {
   const from: DiscussionEntry = current ?? { ...base, id: discussionEntryId(base.app, base.key), count: 0, lastSeq: 0, lastAt: 0, last: { id: "", name: "" }, seq: 0 };
   // Whoever opens a discussion from their inbox may not know the item's name: that never takes the known one away.
-  const next: DiscussionEntry = { ...from, title: base.title || from.title, conversation: base.conversation, ...(base.view ? { view: base.view } : {}) };
+  // Resolving, or marking what was decided, is no word on its name either: this person's Mini may still have the one before a rename.
+  const named = c.kind === "said" || c.kind === "hand" || c.kind === "heal" ? base.title || from.title : from.title || base.title;
+  const next: DiscussionEntry = { ...from, title: named, conversation: base.conversation, ...(base.view ? { view: base.view } : {}) };
   if ((c.kind === "said" || c.kind === "hand") && c.seq > from.lastSeq || c.kind === "heal") {
     next.lastSeq = next.count = c.seq; next.lastAt = c.at; next.last = c.by;
   }
   if (c.kind === "resolve") next.resolved = { by: c.by, at: c.at, ...(c.via ? { via: c.via } : {}) };
   if (c.kind === "reopen" || c.kind === "hand") delete next.resolved;
-  if (c.kind === "done") delete next.with;
+  if (c.kind === "done") {
+    delete next.with;
+    if (from.with) delete next.done;
+    if (from.with && c.by && c.by.id === from.with.to.id && c.at !== undefined) next.done = { by: c.by, from: from.with.by, at: c.at, ...(c.via ? { via: c.via } : {}) };
+  }
+  if (c.kind === "hand") delete next.done;
   if (c.kind === "hand") next.with = { to: c.to, by: c.by, at: c.at, ...(c.via ? { via: c.via } : {}) };
   const was = from.decided ?? [];
   if (c.kind === "decide" && !decisionsFull(from, c.decision.id) && !was.some((d) => d.id === c.decision.id)) next.decided = newestFirst([...was, c.decision]);
@@ -162,6 +177,12 @@ export const decidedRows = (entries: Iterable<DiscussionEntry>): (DiscussionEntr
 export function withWords(w: NonNullable<DiscussionEntry["with"]>, me: string | undefined): string {
   const to = w.to.id === me ? "you" : w.to.name, by = w.by.id === me ? "you" : w.by.name;
   return `${w.to.id === w.by.id ? `With ${to}` : `With ${to}, from ${by}`}${w.via ? ` via ${w.via}` : ""}`;
+}
+
+/** "Done by Priya", until something is said after it. Empty while it is with somebody, or resolved: another line says that. */
+export function doneWords(e: Pick<DiscussionEntry, "with" | "resolved" | "done" | "lastAt">, me: string | undefined): string {
+  const d = e.done;
+  return !d || e.with || e.resolved || e.lastAt > d.at ? "" : `Done by ${d.by.id === me ? "you" : d.by.name}${d.via ? ` via ${d.via}` : ""}`;
 }
 
 /** "Resolved by Priya via Claude", or "You resolved this". */

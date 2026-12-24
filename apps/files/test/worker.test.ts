@@ -222,6 +222,25 @@ describe("Files actions", () => {
     expect((await worker["files.read.v1"]({ path: "rows.csv" }, ctx)).preview).toMatchObject({ kind: "csv", rows: [["a", "b"], ["1", "2"]] });
     expect((await worker["files.read.v1"]({ path: "large.txt", maxBytes: 2 }, ctx)).preview.kind).toBe("oversize");
   });
+  it("answers the text as it was read only when it is asked for, a table's too, with its revision and within the same limits", async () => {
+    const csv = `\ufeffa;b\r\n${'"x\ny";1\r\n'.repeat(400)}no break`;
+    const { ctx, files } = fakeCtx({ "rows.csv": csv, "data.json": '{"ok":true}', "guide.md": "# T", "odd.csv": "a\0b", "big.csv": "x".repeat(50) });
+    const read = (path: string, more: object = {}) => worker["files.read.v1"]({ path, trackRecent: false, ...more }, ctx);
+    const plain = await read("rows.csv"), asked = await read("rows.csv", { source: true });
+    expect(plain.preview).not.toHaveProperty("source");
+    expect(asked).toEqual({ ...plain, preview: { ...plain.preview, source: csv } });
+    expect(asked.preview.rows?.length).toBeLessThan(400);
+    expect((await read("guide.md")).preview).not.toHaveProperty("source");
+    expect((await read("guide.md", { source: true })).preview).toMatchObject({ content: "# T", source: "# T" });
+    expect((await read("data.json", { source: "yes" })).preview.source).toBe('{"ok":true}');
+    expect((await read("rows.csv", { source: "yes" })).preview).not.toHaveProperty("source");
+    expect((await read("odd.csv", { source: true })).preview).toMatchObject({ kind: "binary" });
+    expect((await read("odd.csv", { source: true })).preview).not.toHaveProperty("source");
+    expect((await read("big.csv", { source: true, maxBytes: 10 })).preview).toEqual(expect.not.objectContaining({ source: expect.anything() }));
+    // The revision that came with the text is the one a change is guarded with.
+    files.set("rows.csv", { content: `${csv}!`, kind: "file", mtime: 2 });
+    await expect(worker["files.write.v1"]({ path: "rows.csv", content: "mine", expectedRevision: asked.revision }, ctx)).rejects.toMatchObject({ code: "conflict" });
+  });
   it.each(["docs.v1/pdf", "png", "json", "csv"])("opens an extensionless text file named %s as editable text", async (path) => {
     const content = "My plain-text notes";
     const { ctx } = fakeCtx({ [path]: content });
@@ -636,10 +655,32 @@ describe("searching by when a file was changed", () => {
     expect((await worker["files.search.v1"]({ query: "budget", since: 1_000 }, ctx)).results.map(r => [r.path, r.match, r.mtime])).toEqual([["docs/plan.md", "text", 2_000]]);
     expect((await worker["files.search.v1"]({ query: "", until: 1_999 }, ctx)).results.map(r => r.path)).toEqual(["old.txt"]);
   });
-  it("still needs words without a time, says no time then, and refuses a time that is none", async () => {
+  it("still needs words without a time, says when each was changed, and refuses a time that is none", async () => {
     const ctx = await tree();
     await expect(worker["files.search.v1"]({ query: " " }, ctx)).rejects.toThrow(/Enter a file name/);
-    expect((await worker["files.search.v1"]({ query: "plan" }, ctx)).results[0]).not.toHaveProperty("mtime");
+    expect((await worker["files.search.v1"]({ query: "plan" }, ctx)).results[0]).toHaveProperty("mtime", 2_000);
     await expect(worker["files.search.v1"]({ query: "", since: "monday" as never }, ctx)).rejects.toThrow(/"since" must be a time/);
   });
+});
+
+describe("Files search and what it could not read", () => {
+  it("skips what holds no words, counts what it knows by name only, and leaves folders out unless asked", async () => {
+    const { ctx, unreadable } = fakeCtx({ "plans/a.txt": "x", "plan.png": "p", "b.zip": "z", "c.pdf": "p", "d.dat": "?", "big.txt": "y".repeat(100_001) });
+    unreadable.add("d.dat");
+    const found = await worker["files.search.v1"]({ query: "plan" }, ctx);
+    expect(found).toMatchObject({ results: [{ path: "plan.png", mtime: 100 }], nameOnly: 3, stopped: false, truncated: true });
+    expect((await worker["files.search.v1"]({ query: "plan", folders: true }, ctx)).results.map((r) => [r.path, r.kind])).toEqual(expect.arrayContaining([["plans", "dir"], ["plan.png", "file"]]));
+  });
+});
+
+it("looks at an item in Trash by its id only, and changes nothing", async () => {
+  const { ctx, files, unreadable } = fakeCtx({ "long.txt": "a".repeat(3000), "odd.dat": "?", "d/one.txt": "1", "keep.txt": "secret" });
+  const { item } = await worker["files.trash.v1"]({ path: "long.txt" }, ctx);
+  const before = [...files.keys()];
+  expect(await worker["files.trash.look.v1"]({ id: item.id }, ctx)).toMatchObject({ kind: "file", text: "a".repeat(1200), more: true });
+  expect([...files.keys()]).toEqual(before);
+  for (const id of ["../keep.txt", "t_none", `${item.id}/../../keep.txt`]) await expect(worker["files.trash.look.v1"]({ id }, ctx)).rejects.toThrow("no longer in Trash");
+  const odd = (await worker["files.trash.v1"]({ path: "odd.dat" }, ctx)).item;
+  unreadable.add(`.mini-trash/${odd.id}/odd.dat`);
+  expect(await worker["files.trash.look.v1"]({ id: odd.id }, ctx)).toEqual({ id: odd.id, kind: "file" });
 });

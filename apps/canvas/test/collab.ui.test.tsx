@@ -580,7 +580,7 @@ describe("Canvas in a team workspace", () => {
       await tick();
       await pointer("pointerup", 80, 50);
       await waitFor(() => expect(asha.get(id)?.value).toMatchObject({ x: 30, stroke: "danger" }));
-      expect(peerOf(asha, "usr_me")?.live).toBeUndefined();
+      await waitFor(() => expect(peerOf(asha, "usr_me")?.live).toBeUndefined());
     } finally { now.mockRestore(); }
   });
 
@@ -6990,7 +6990,7 @@ it("does not hand old PNG bytes to the browser after a shared board is replaced"
   const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
   const start = async () => {
     await click(button("Export"));
-    const png = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === "Download PNG");
+    const png = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.trim().startsWith("Download PNG"));
     await click(must(png, "PNG download action"));
   };
   await start();

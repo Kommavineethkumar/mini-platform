@@ -11,7 +11,8 @@ import type { Arrival } from "./arrive";
 import { mayLink, readPrivateBack } from "./privateWork";
 import type { AnyWork, PrivateWork } from "./privateWork";
 
-const SHARED = new Map<string, WorkApp>(Object.entries(WORK_APPS).map(([key, app]) => [app.id, key as WorkApp]));
+/** Not Schedule: what it sends this way may be an Only me event, and nothing here can tell. It is shared by its own "Add to a task…" (linkedWork.ts). */
+const SHARED = new Map<string, WorkApp>(Object.entries(WORK_APPS).flatMap(([key, app]) => (key === "schedule" ? [] : [[app.id, key as WorkApp]])));
 
 /**
  * The thing `back` opens in `app`: shared for the four apps whose things a team can open, private for any other. Null when the app
@@ -53,5 +54,5 @@ export function thingSent(a: Pick<Arrival, "from" | "title" | "page">): AnyWork 
   return thing && title ? { ...thing, title } as AnyWork : null;
 }
 
-/** A page sent without a title is called by where it is. */
-const pageTitle = (url: string): string => taskLinkTitle(`${siteOf(url)}${new URL(url).pathname.replace(/\/$/, "")}`);
+/** A page without a title is called by where it is. */
+export const pageTitle = (url: string): string => taskLinkTitle(`${siteOf(url)}${new URL(url).pathname.replace(/\/$/, "")}`);

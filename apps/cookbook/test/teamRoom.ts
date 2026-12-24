@@ -5,11 +5,11 @@ import { capabilitiesFor } from "@mini/types";
 // biome-ignore lint/suspicious/noExplicitAny: what is in a room is its own page code's to check
 type Value = any;
 interface Entry { id: string; value: Value; seq: number; by: string; at: number }
-type Op = { op: "set"; id: string; value: Value } | { op: "del"; id: string };
+type Op = { op: "set"; id: string; value: Value; ifSeq?: number } | { op: "del"; id: string; ifSeq?: number };
 
 export function createTeam() {
   const kept = new Map<string, Map<string, Entry>>(), rooms = new Set<{ key: string; emit: (type: string, e?: unknown) => void }>(), heard = new Set<(s: CollabScope) => void>();
-  const state = { scope: undefined as CollabScope | undefined, opened: [] as string[], refuse: undefined as Error | undefined, status: "live", unreachable: false };
+  const state = { scope: undefined as CollabScope | undefined, opened: [] as string[], refuse: undefined as Error | undefined, status: "live", unreachable: false, /** What a teammate does just before the next write gets there. */ first: undefined as (() => void) | undefined, /** Until it is settled the Portal has not answered what was written. */ answer: undefined as Promise<void> | undefined };
   let seq = 0;
   const at = (key: string) => { const m = kept.get(key) ?? new Map<string, Entry>(); kept.set(key, m); return m; };
   const apply = (key: string, op: Op, by: string, from?: object) => {
@@ -34,7 +34,12 @@ export function createTeam() {
         batch: async (ops: Op[]) => {
           if (state.refuse) throw state.refuse;
           for (const op of ops) { const bad = op.op === "set" && opts.validate(op.id, op.value); if (bad) throw new Error(`refused ${op.id}: ${bad}`); }
-          for (const op of ops) apply(key, op, scope.self?.id ?? "", me);
+          const first = state.first; state.first = undefined; first?.();
+          // As the Portal does: what is out of date is refused on its own, and the rest of the batch is kept.
+          const stale = ops.filter((op) => op.ifSeq !== undefined && (at(key).get(op.id)?.seq ?? 0) !== op.ifSeq);
+          for (const op of ops) if (!stale.includes(op)) apply(key, op, scope.self?.id ?? "", me);
+          if (stale.length) throw Object.assign(new Error("conflict"), { collabCode: "collab_conflict" });
+          await state.answer;
         },
         subscribe: (type: string, cb: (e: unknown) => void) => { const s = subs.get(type) ?? new Set(); subs.set(type, s.add(cb)); return () => { s.delete(cb); }; },
         close: () => { if (closed) return; closed = true; rooms.delete(me); me.emit("status", { status: "closed" }); },
@@ -53,6 +58,6 @@ export function createTeam() {
     put: (name: string, by: string, id: string, value: unknown) => apply(`${KEY}#${name}`, { op: "set", id, value }, by),
     drop: (name: string, id: string) => apply(`${KEY}#${name}`, { op: "del", id }, "asha"),
     setStatus: (s: string) => { state.status = s; for (const r of [...rooms]) r.emit("status", { status: s }); },
-    reset: () => { kept.clear(); rooms.clear(); heard.clear(); Object.assign(state, { scope: undefined, opened: [], refuse: undefined, status: "live", unreachable: false }); },
+    reset: () => { kept.clear(); rooms.clear(); heard.clear(); Object.assign(state, { scope: undefined, opened: [], refuse: undefined, status: "live", unreachable: false, first: undefined, answer: undefined }); },
   };
 }

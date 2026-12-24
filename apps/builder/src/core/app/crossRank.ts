@@ -94,8 +94,8 @@ const LOOK_BACK = kind("weekly review, week in review, review, recap, progress, 
 
 /** Reads that copy out, bring back or try out, not what someone means by "my notes": last, unless the request says so. */
 const LAST = /\.(?:backup|export|trash|deleted|checkpoint|revisions|preview|test|setup)\./;
-/** The plain way in to what an app keeps. */
-const DOOR = /\.(?:list|upcoming|today|coming|month|search)\.v\d+$/;
+/** The plain way in to what an app keeps: its list, or its day, week or month. */
+const DOOR = /\.(?:list|upcoming|today|coming|month|search|(?:day|week)\.get)\.v\d+$/;
 
 interface Known<T> {
   action: T;

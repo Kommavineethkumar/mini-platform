@@ -18,11 +18,12 @@ export const OWN_WORD_TITLE = "Your own word";
 export const WORD_HELP = `One short word, at most ${LAUNCHER_ALIAS_MAX} letters. Type it in the launcher and this comes first. Leave it empty to take it off.`;
 const NOT_A_WORD = `Use one word with no spaces, at most ${LAUNCHER_ALIAS_MAX} letters.`;
 
-const HITS: ReadonlySet<string> = new Set(["tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot", ...MORE_KINDS]);
+const HITS: ReadonlySet<string> = new Set(["tab", "bookmark", "teampage", "history", "recent", "chat", "note", "file", "task", "recipe", "bot", ...MORE_KINDS]);
 /** The found thing a row stands for, a view that is open and shows it included. */
 export const hitOfRow = (it: PaletteItem | undefined): CrossHit | undefined => {
   const f = foundOf(it);
-  return f && HITS.has(f.kind) ? (f.data as CrossHit | undefined) : undefined;
+  const h = f && HITS.has(f.kind) ? (f.data as CrossHit | undefined) : undefined;
+  return h?.phrase ? undefined : h; // a word is for the whole file, not for a line of it
 };
 
 /** Every word there is, and what a row is called. */
@@ -65,13 +66,21 @@ export async function checkWord(h: CrossHit, deps: CheckDeps): Promise<CheckedHi
 
 // ---------------------------------------------------------------- the Actions menu
 
-export interface WordMenu { words: Words; change: (c: LauncherChange) => Promise<string | null>; push: (p: Place) => void; pop: () => void; say: (text: string) => void; notice: (text: string) => void }
+export interface WordMenu { words: Words; change: (c: LauncherChange) => Promise<string | null>; push: (p: Place) => void; pop: () => void; say: (text: string) => void; notice: (text: string) => void;
+  /** The word a row of the launcher has now. */ aliasNow: (row: string) => string | undefined; /** Keep a change with its way back (state/launcherUndo.ts). */ changed: (said: string, back: () => unknown, o: { done: string }) => unknown }
 
 /** "Give it your own word…", and once it has one, a way to change it and one to take it off. */
 export function wordActions(title: string, f: WordFor, d: WordMenu): RowAction[] {
   const section = "Your launcher", now = "row" in f ? d.words.aliases[f.row] : wordOfHit(d.words.found, f.hit, f.ws);
+  const put = async (word: string | null): Promise<string | null> => ("row" in f ? d.change({ do: "alias", row: f.row, alias: word }) : setFoundWord(f.hit, f.ws, word));
+  const wordNow = () => ("row" in f ? d.aliasNow(f.row) : wordOfHit(foundWords.peek(), f.hit, f.ws)) ?? null;
   const keep = async (word: string | null): Promise<string | null> => {
-    const no = "row" in f ? await d.change({ do: "alias", row: f.row, alias: word }) : setFoundWord(f.hit, f.ws, word);
+    const was = now ?? null, no = await put(word);
+    if (!no && was !== word) d.changed(word ? `Gave ${title} your word ${word}` : `Took your word ${was} off ${title}`, async () => {
+      const why = wordNow() === word ? await put(was) : `Your word for ${title} was changed since, so it stays as it is.`;
+      if (why) d.notice(why);
+      return !why;
+    }, { done: was ? `Your word for ${title} is ${was} again.` : `${title} has no word of yours now.` });
     if (!no) d.say(word ? `Type ${word} to put ${title} first.` : `${title} has no word of yours now.`);
     return no;
   };

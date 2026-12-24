@@ -7,10 +7,12 @@
 // (`crates/mini-caps/src/kv.rs` MAX_VALUE_BYTES). So the history is pruned to at most
 // MAX_SNAPSHOTS sources and APP_BUDGET_BYTES of JSON, and a single source over MAX_SOURCE_BYTES is
 // refused before it is ever stored. The first and the current sources are never pruned.
-// Pure apart from `commit`, which hashes with Web Crypto. No DOM, no Preact.
-import { readIcon } from "../draw/iconArt";
+// Pure apart from `commit`, which hashes with Web Crypto (in the worker, which has none, by itself). No DOM, no Preact.
+import { sha256Hex } from "@mini/sdk/sha256";
+import { readIcon } from "@mini/draw";
 import type { AppHeader, AppPermission } from "./format";
 import { reviveIcon } from "../appIcon";
+import { readTook } from "../carried";
 import { isTeamKey, newTeamKey } from "./team";
 import type { AppDraft, Draft, Turn, TurnStatus } from "../types";
 import { reviveUses } from "./uses";
@@ -48,6 +50,10 @@ export interface TurnInput {
   plan?: string;
   /** This turn changed the app's name or icon. */
   naming?: Turn["naming"];
+  /** This turn took in a version from another workspace, whose page is `page`: kept beside the app's own, to put later changes together from. */
+  took?: { from: NonNullable<Turn["took"]>; page: string };
+  /** The page came from the person's own ask here. The turn is marked so only when every one before it is (`Turn.mine`). */
+  mine?: boolean;
   at?: number;
 }
 
@@ -58,6 +64,8 @@ const byteLength = (text: string) => encoder.encode(text).length;
 export const appBytes = (app: AppDraft): number => byteLength(JSON.stringify(app));
 
 export async function snapshotSha(html: string): Promise<string> {
+  // Builder's worker runs without Web Crypto's digest.
+  if (!globalThis.crypto.subtle) return sha256Hex(html);
   const digest = await globalThis.crypto.subtle.digest("SHA-256", encoder.encode(html));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -89,6 +97,8 @@ export async function commit(app: AppDraft | undefined, input: TurnInput): Promi
     added: [...(input.added ?? [])],
     ...(input.plan?.trim() ? { plan: planOf(input.plan, kept.length === 0) } : {}),
     ...(input.naming ? { naming: input.naming } : {}),
+    ...(input.took ? { took: input.took.from } : {}),
+    ...(input.mine && (kept.length === 0 || kept[kept.length - 1]?.mine) ? { mine: true as const } : {}),
   };
   const turns = [...kept, turn];
   const reply = input.reply ?? app?.lastReply;
@@ -97,7 +107,7 @@ export async function commit(app: AppDraft | undefined, input: TurnInput): Promi
     header,
     turns,
     head: turns.length - 1,
-    snapshots: { ...app?.snapshots, [sha]: input.html },
+    snapshots: { ...app?.snapshots, ...(input.took ? { [input.took.from.page]: input.took.page } : {}), [sha]: input.html },
     ...(app?.kept?.length ? { kept: app.kept } : {}),
     ...(reply !== undefined ? { lastReply: reply } : {}),
   });
@@ -155,7 +165,7 @@ export function prune(app: AppDraft): AppDraft {
   /** Each kept source, by the last turn that names it: oldest first. */
   const lastUse = new Map<string, number>();
   turns.forEach((t, i) => {
-    if (app.snapshots[t.sha] !== undefined) lastUse.set(t.sha, i);
+    for (const sha of [t.took?.page, t.sha]) if (sha !== undefined && app.snapshots[sha] !== undefined) lastUse.set(sha, i);
   });
   const kept = (app.kept ?? []).filter((sha) => app.snapshots[sha] !== undefined);
   const droppable = [
@@ -219,7 +229,7 @@ function reviveNaming(raw: unknown): Turn["naming"] {
 
 function reviveTurn(raw: unknown, index: number): Turn | undefined {
   if (!isRecord(raw) || !isString(raw.id) || !isString(raw.ask) || !isString(raw.sha) || !isString(raw.status) || !STATUSES.has(raw.status)) return undefined;
-  const naming = reviveNaming(raw.naming);
+  const naming = reviveNaming(raw.naming), took = readTook(raw.took);
   return {
     id: raw.id,
     at: typeof raw.at === "number" && Number.isFinite(raw.at) ? raw.at : 0,
@@ -233,6 +243,8 @@ function reviveTurn(raw: unknown, index: number): Turn | undefined {
     added: Array.isArray(raw.added) ? raw.added.filter(isString) : [],
     ...(isString(raw.plan) && raw.plan.trim() ? { plan: planOf(raw.plan, index === 0) } : {}),
     ...(naming ? { naming } : {}),
+    ...(took ? { took } : {}),
+    ...(raw.mine === true ? { mine: true as const } : {}),
   };
 }
 

@@ -31,7 +31,7 @@ Until now "project" meant three different things, and none of them could hold a 
 | Who else sees it? | Nobody, but for the single things the person shares with a team. See Sharing below. |
 
 Code: `ui/shell/src/state/projects.ts` (pure), `state/projectsStore.ts` (storage and actions), `frame/sidebar/Projects.tsx` and
-`ProjectPanels.tsx` (drawing), `state/projectSearch.ts` (finding what is not open), `frame/projectsCommands.ts` (palette).
+`ProjectPanels.tsx` (drawing), `ProjectMake.tsx` (making something new), `state/projectSearch.ts` (finding what is not open), `frame/projectsCommands.ts` (palette).
 
 ## What is in no project
 
@@ -43,7 +43,7 @@ to drop on, so loose things are sorted without going back and forth. What is put
 
 While the sidebar is a project, the apps that list things show the project's first, under "In <its name>": the notes in Notes, the apps in
 Builder, the sessions in Creative (after what is on now), the PDFs in Reader, the files on the Editor's welcome screen, and its pages on
-the Browser's new tab page. The Browser and the Editor show closed ones too. Canvas keeps no list of its own: its boards are the
+the Browser's new tab page. The Browser and the Editor show closed ones too. Board keeps its columns, and has a filter instead (below). Canvas keeps no list of its own: its boards are the
 sidebar's rows, which the project already lists. A search still looks through everything.
 
 Files keeps a tray. At the workspace's top folder, with no search running, the project's files and folders lie above the list as
@@ -54,13 +54,39 @@ the workspace, and nothing of a folder anywhere else. Coming into a project open
 
 The shell tells each of these apps only its own ids (`frame/projectFrames.ts`, `@mini/kit` `projectHere.ts`),
 says nothing to an app with nothing in the project, and takes it back while presenting, locked or watched. The Agent is not told.
+The Browser also hears the folder of the project's environment, as a path from the workspace's folder and only when it is in there, so a
+copy of a download from one of the project's pages can go in its `downloads` folder.
+
+**An app made in Builder for a project** goes in it:
+
+* **What Builder is told.** Only on the press: the project's name and colour, the id to answer with, and what the project is for. While
+  presenting, locked or watched the press opens Builder and tells it nothing. None of it is kept with Builder's pane, because panes are
+  saved with the layout and projects are not.
+* **What the person sees.** "For Trip" by the box, with what Trip is for folded under it. That text goes to the model with the first
+  version, marked as background and not as a request, and is not shown in the chat as the person's words. "Leave it out" sends the words alone; the
+  cross makes the app for no project.
+* **In a project that has apps already**, Builder says "For Trip" by itself, with nothing of what the project is for.
+* **How it gets in.** Builder says which of its own rows is the app (`project.keep`, `@mini/kit` `keepInProject`) as soon as the app is kept, so
+  it is in the project while it is still being built, and going to another project meanwhile changes nothing. The shell
+  (`frame/projectKeepFrames.ts`) takes it only from the sender's own app, in the workspace in front, with nobody else looking.
+* **Added to Mini for the first time**, the app itself joins the apps of every project that holds it in Builder, so one press on the project's band opens it.
+
+### One project's tasks on the board
+
+While the board has a task of the project, its filters have "In <name>". Off until pressed, it shows those tasks alone, and the search and the other
+filters still narrow them. It goes, and every task is back, on leaving the project or when none of its tasks are on the board. It is not
+remembered. This is the person's own project in the sidebar, not the Portal's project the board belongs to, so nothing of it is
+written to the board, its room or a task, and "Share snapshot" leaves the filter out and says so. A task goes by the id of its row: its own id for
+one of "My tasks", else `open:` and the id. Board reads either as the same task, since a task that changes hands changes its row. A task
+added while the filter is on is not put in the project; Board says that it does not show. Code: `apps/teamboard/src/inProject.ts`, `InProjectChip.tsx`.
 
 ### One project's pages in the Browser's lists
 
 History, Bookmarks, Read later and Downloads can show only the project's. While the person is in a project and the list has something of
 it, one row over the list offers "In <its name>" and "Everything", with how many there are. It starts on Everything until the person
 chooses, and then as they last left it. Search, days, folders and kinds work inside it. Leaving the project, presenting or locking shows
-everything again at once.
+everything again at once. With History by workspace on (Labs), History asks one question on that row instead of two: "In <its name>", "This
+workspace" or "All workspaces" ([history-by-workspace.md](history-by-workspace.md)).
 
 * **What belongs.** The project's own pages, and pages visited, bookmarked, put in Read later or downloaded in one of its tabs, or in a
   tab opened from those, while the person was in the project. A tab they opened by itself does not count until it is put in.
@@ -88,7 +114,7 @@ from its own storage: no action hands them out. Code: `apps/reader/src/shelf/`.
 ## From inside an app
 
 A thing goes into a project from where the person sees it, not only from the sidebar. "Add to project…" is in Files (a row's menu, the More of
-the open file and of several picked rows) and in Reader's More for a PDF of the workspace. Mini's own picker takes the menu's place, with
+the open file and of several picked rows), in Reader's More for a PDF of the workspace, in an open task's More in Board, and in an event of Schedule (see Events). Mini's own picker takes the menu's place, with
 the projects of that workspace, a mark on those that have all of it already, and "New project". A row of the Files list can also be dragged onto
 a project in the sidebar.
 
@@ -105,6 +131,39 @@ a project in the sidebar.
   because nothing could open it again.
 
 Code: `sdk/types/projectPick.ts` (shape and what is refused, shared), `frame/projectPickFrames.ts`, and `@mini/kit` `projectPick.ts` for any app.
+
+## Events
+
+A Labs switch of its own, "Events in projects" (`labs.projectEvents`), off by default; it does nothing without Projects. Off, an event that is in a project
+is kept, and neither shown nor counted anywhere.
+
+* **Putting one in.** "Add to project…" in the More menu of an event in Schedule, by the message and picker above. A project keeps Schedule's own id
+  of the event, with `me:` before it for an Only me event of a team's workspace. A series is one thing. An event on the schedule of a team's project
+  also has that project's id (`place`), because each of those schedules is apart from the workspace's.
+  "Add things" in a project finds events as well, by the search the palette uses, each with when it is.
+* **Its shelf.** The events stand under Schedule like any app's things, and each says when it is next: "Now", "2 PM", "Thu 2 PM", "Jan 9", "Was Dec 22".
+  Soonest first, the past ones last. A press opens Schedule on the event at its next time, or its last when it is over.
+* **How the times are known.** The shell asks Schedule about each event by its id (`schedule.event.when.v1`), as the person: when the shelf is opened,
+  when Mini comes back into view, and at most once a minute while it is open; at most 40 events, four at a time. The times live in memory only. When
+  the answer has another title, the project takes it. Without an answer the row has no time.
+* **Gone.** Only when Schedule looked and has no such event does the row say "Gone"; a press then offers to take it out. A schedule this computer has no
+  copy of says nothing.
+* **In Schedule.** While the sidebar is a project with events on the schedule that is shown, one chip under Schedule's header has the project's dot, name
+  and how many of its events are in the days shown. Pressed, only those are drawn, and an event made with the form then goes in the project, with the shell's
+  "Added to Trip." and Undo (`project.pick` with `here`, heard from Schedule alone). So does a date of one of its series that is changed by itself. What is
+  made in another way shows everything again. Leaving the project ends it. Schedule is told only its own events' ids, the name and the colour, and nothing
+  when it shows another workspace.
+* **Coming up.** A team's project also lists the next three events of that project's own schedule within 14 days, titles and times only, a series once. The
+  shell asks Schedule for them as the person (`schedule.events.list.v1` in that project), at the same moments as above, and keeps nothing. The person's Only
+  me events are not among them. A press goes to the team's space and opens the event there. Nothing stands there when there are none, or when Schedule was
+  never opened in that project.
+* **Who may be looking.** While presenting, locked, or with someone beside the person nothing is asked, and the rows have neither names nor times.
+* **The team.** An event is never offered in "Share with the team…". Who else is on an event is for Schedule to say.
+* **The Agent is not told.** `projects_look`, "Ask the Agent about it" and a project asking another leave events out: no names, and they are not counted.
+  Their titles, Only me ones too, would be new to it. That is the owner's to decide, not this switch's.
+
+Code: `state/projectEvents.ts` (pure), `state/projectEventsStore.ts` (asking and opening), `frame/sidebar/ProjectEvents.tsx` (the rows), and
+`apps/schedule/src/projectEvents.ts` and `ProjectLine.tsx`.
 
 ## Environments
 
@@ -179,7 +238,7 @@ Code: `apps/browser/src/core/projectTabs.ts` (pure), `projectTabs.ts` (what is k
 The owner's rule: by itself the Agent sees names only.
 
 * **What it can look up.** `projects_look`: the names of the person's projects and how many things each has, and, for one of them, the
-  names of its things with the app and kind of each. No address, id or path, not what a project is for, not its environment, and
+  names of its things with the app and kind of each. Events are left out (see Events). No address, id or path, not what a project is for, not its environment, and
   nothing of what is inside a thing. A page that has no title but its address is "Untitled".
 * **What it still asks for.** Finding, opening or reading a thing goes through that app's own actions, with the asking they always
   need. Looking a name up gives no right to the thing.
@@ -230,6 +289,38 @@ The owner's rule: a team sees only what someone presses Share on, one thing at a
   shown while presenting, locked, or with someone beside the person. No app and no agent is told of it.
 * **From a project of one's own** in a team's workspace the same press asks which of the team's projects it goes in.
 
+## Copying a project to another workspace
+
+A project lives in one workspace. "Copy to another workspace…" in its menu, or "Copy Trip to another workspace…" in the palette, takes it to
+another one, so nobody starts over by hand. It is there only with another workspace, and not while presenting, locked, or with someone beside
+the person. A person's side of a team's project can be copied too, as a project of their own.
+
+| Goes along | Stays |
+| --- | --- |
+| Its name, colour and what it is for | Notes, chats, boards, files and the rest: they belong to that workspace |
+| Its pages, as links: the cleaned address and the name | The tabs themselves |
+| Its apps made in Builder, as copies ([builder-carry.md](builder-carry.md)) | What people put in those apps, the chats with Builder and earlier versions |
+| Its other apps, when they are on there | Apps that are off or not there, named in the window |
+| How the Agent should work in it | Which copies a team has, the team it belongs to, and the projects it may ask |
+| Its folder, variables and setup commands, on their own tick | |
+
+* **The window says it first.** Pages, apps and the environment each have a tick. The folder, variables and commands belong to the work on this
+  computer, so their tick starts off for a team's workspace and on for a personal one. What stays is counted by name. Nothing is written
+  before **Copy to Garden**.
+* **A project with that name there**, the team's own among them: "Add to it" puts in only what is missing and leaves that project's own words,
+  colour and environment. "Make another" gets "Trip 2".
+* **Apps** need the Builder setting `labsCarry` here and Builder on there. Without the setting they are only counted under what stays. With Builder
+  off there the window says so. A copy that is there already is brought to this version. One that was changed there is left as it is, put in
+  the project, and named afterwards.
+* **One that fails undoes nothing.** The project and its pages are kept first, then the apps one by one. When something did not go, the window
+  stays, lists what was copied and what was not, and "Try again" copies only what failed. Else it closes with "Trip is in Garden too" and
+  "Open it there".
+* **Who sees it.** Only the person. In a team's workspace it is on this device like every project, until they press Share on a thing.
+* **What is never written.** A file from a newer Mini there stays as it is, and the limits hold (60 projects, 300 things in one).
+
+Code: `state/carryProject.ts` (what goes and the words), `receiveProject` in `state/projects.ts`, `carryProjectTo` in `state/projectsStore.ts`,
+`frame/CarryProject.tsx`, and `builder.app.parcel.v1` in Builder's worker. Checked end to end by `tools/e2e/project-carry.e2e.mjs`.
+
 ## The sidebar
 
 * **The shelf.** Each project is a row: a tile in its own colour, with a line inside for each app, and under its name a band whose
@@ -237,15 +328,26 @@ The owner's rule: a team sees only what someone presses Share on, one thing at a
   "more". In the tabs-only sidebar the shelf is one folded line, which opens by itself when a tab is held over it.
 * **Going in.** The tile glides from its row to the top, and the list becomes the project: the band, now made of buttons that open
   each app, then its things by app, open ones first. "Everything" goes back.
+* **The home page** is the project's too while the window is in it: [home.md](home.md), "Inside a project".
 * **Adding.** From an app, see "From inside an app". Here: drag rows onto a project, or press `P` on a row, or "Add to project…" in its menu. Several picked tabs go together.
   The plus in a project lists what is open and the apps, and from two letters on also finds notes, chats, files, tasks, bookmarks
   and visited pages that are not open, with the search the palette uses. A file is listed once, with its folder and the app that opens
   it: Reader for a PDF it knows, else Files, else the Editor, unless the project has it under one of them already. "New note" inside a
   project puts the note in it.
+* **Making something new.** Above what is open, the plus has a row under "Make new" with a small button for each app that can make
+  something: "New note", "New app", "New board". The apps the project has come first, then the usual ones, six at most before "More…", and
+  words in the search find these too. A project with nothing in it shows four of them. A press does what the app's own plus does, and what
+  is made goes in the project; "New note" beside Notes inside a project is the same press.
+* **An app for the project.** "New app", or "New app for Trip" in the palette, opens Builder on Start with "For Trip" by the box. See
+  "In the apps".
 * **Not in this project yet.** What is in front, and what was opened since the person came in, is offered under the list with one
   press to add it. It is never put in by itself.
 * **Its pages together.** The project's menu closes its open pages, with one Undo, and opens the closed ones again. They stay in the
   project either way, and a pinned page is left open. See "Picked up as it was left".
+* **Its widgets.** "Widgets for this project…" in its menu keeps a set of sidebar widgets for it, set to the project's own board, note
+  and event where Board, Notes and Schedule offer that. They show while the person is in the project, and what was there comes back when
+  they leave. A set they have can be given to a project too, beside its set times (CONTRACT § 3.7). The set keeps the project's id, and
+  the one made here also its name, in Mini's settings.
 * **Asking the Agent.** "Ask the Agent about it" in the project's menu, or in the palette, opens the Agent with the project as a
   chip in its composer: its name, what it is for, and the names and addresses of up to 60 things in it. It is only made on that
   press, the person sees it before anything is sent, and it says nothing of what is inside a thing: the Agent asks for that as

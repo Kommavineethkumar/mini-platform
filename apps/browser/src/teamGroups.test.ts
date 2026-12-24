@@ -18,6 +18,7 @@ import { teamGroupProblem, type TeamGroup, type TeamGroupPage } from "./core/tea
 import { teamPickProblem, type TeamChoice, type TeamPicked } from "./core/teamPicks";
 import { shareGroupRows, teamGroupAsk } from "./teamGroups";
 import { pickLabel, pickTab } from "./teamPicks";
+import { KEEP_WALK, askKeepWalk, showedPage, walkOver, walkToKeep } from "./walkthroughShown";
 import { laterSide, openTeamPages, teamGroups } from "./teamPages";
 
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
@@ -207,6 +208,46 @@ describe("a teammate's group", () => {
     await act(async () => { for (const id of [...entries.keys()]) entries.delete(id); tell(); await wait(); });
     expect(inGroup("gben1")).toHaveLength(1);
   });
+
+  it("marks what teammates added to a group since the person last looked into it, and says so on a new tab until the list was seen", async () => {
+    await bens([["pg01", "one"], ["pg02", "two"]], "gmark1");
+    await list();
+    const row = () => need([...document.querySelectorAll<HTMLElement>(".tg-item")].find((x) => x.textContent?.includes("Ferries")), "the group");
+    expect(row().textContent).not.toContain("new");
+    await act(async () => { await open("away"); await wait(); });
+    await bens([["pg03", "three"], ["pg04", "four"]], "gmark1");
+    await act(async () => { await open("n", { url: "mini://newtab" }); await wait(); });
+    expect(root.textContent).toContain("Ben added 2 pages to “Ferries”");
+    await dispatch({ type: "activate", id: "l", now: Date.now() } as never); await act(async () => { await wait(); });
+    expect(row().textContent).toContain("2 new · Ben");
+    await act(async () => { need(row().querySelector<HTMLButtonElement>(".lnk")).click(); await wait(); });
+    const marked = () => [...row().querySelectorAll(".tg-lnk")].filter((x) => x.querySelector(".tg-new")).map((x) => x.querySelector(".ti")?.textContent);
+    expect(marked()).toEqual(["Page pg03", "Page pg04"]);
+    // One that comes while the group stands open is marked with them.
+    await bens([["pg05", "five"]], "gmark1");
+    expect(marked()).toEqual(["Page pg03", "Page pg04", "Page pg05"]);
+    await act(async () => { need(row().querySelector<HTMLButtonElement>(".lnk")).click(); await wait(); });
+    expect(row().textContent).not.toContain("new");
+    await act(async () => { await open("n2", { url: "mini://newtab" }); await wait(); });
+    expect(root.textContent).not.toContain("added");
+  });
+  it("folds a group open and shut from its arrow as well", async () => {
+    await bens([["pg01", "one"]], "garrow1");
+    await list();
+    const arrow = () => act(async () => { need(document.querySelector<HTMLElement>(".tg-fold")).click(); await wait(); });
+    await arrow();
+    expect(document.querySelectorAll(".tg-lnk")).toHaveLength(1);
+    await arrow();
+    expect(document.querySelectorAll(".tg-lnk")).toHaveLength(0);
+  });
+  it("counts a page as seen when it comes to the group among the tabs here", async () => {
+    await bens([["pg01", "one"]], "gmark2");
+    await list();
+    await press("Open Ferries as a tab group");
+    await bens([["pg02", "two"]], "gmark2");
+    await dispatch({ type: "activate", id: "l", now: Date.now() } as never); await act(async () => { await wait(); });
+    expect(document.querySelector(".tg-item .tg-new")).toBeNull();
+  });
 });
 
 describe("the sharer", () => {
@@ -225,6 +266,49 @@ describe("the sharer", () => {
     expect(inGroup("gtrip")).toHaveLength(3);
     expect(tabs.value.groups.find((g) => g.id === "gtrip")?.team).toBeUndefined();
     expect(offered("a")).toBe("Share group with the team…");
+  });
+});
+
+describe("the pages of a walkthrough", () => {
+  const walk = { room: "walkthrough-1", title: "Harbour tour", scopeKey: "w:acc/org/ws" };
+  const show = (seq: number, site: string, highlight?: string) => showedPage(walk, { seq, url: `https://${site}.example/`, title: `Page ${site}`, at: seq, ...(highlight ? { highlight } : {}) });
+
+  it("go to the team only from the dialog, with the words shown, and into no tab group here", async () => {
+    show(1, "one", "The ferry leaves at nine");
+    show(2, "two");
+    walkOver("walkthrough-9");
+    expect(toast).not.toHaveBeenCalled();
+    walkOver(walk.room);
+    expect(toast).toHaveBeenLastCalledWith("The walkthrough is over. You showed 2 pages.", KEEP_WALK);
+    expect(entries.size).toBe(0);
+    await act(async () => { askKeepWalk(); await wait(); });
+    const d = need(dialog());
+    expect(d.textContent).toContain("Keep the walkthrough for the team");
+    expect(d.textContent).toContain("“The ferry leaves at nine”");
+    expect(entries.size).toBe(0);
+    await press("Share 2 pages", d);
+    expect(dialog()).toBeNull();
+    expect(teamGroups.value).toMatchObject([{ name: "Harbour tour", mine: true, pages: [{ url: "https://one.example/", quote: "The ferry leaves at nine" }, { url: "https://two.example/" }] }]);
+    expect(tabs.value.groups).toEqual([]);
+    // Kept once: the offer goes with it.
+    expect(walkToKeep.value).toBeNull();
+    await list();
+    await act(async () => { need(root.querySelector<HTMLElement>(".tg-item .lnk")).click(); await wait(); });
+    expect(root.querySelector(".tg-quote")?.textContent).toBe("“The ferry leaves at nine”");
+  });
+
+  it("stay offered when the dialog is closed or the team could not be reached, and are not kept from another project", async () => {
+    showedPage({ ...walk, scopeKey: "p:another" }, { seq: 1, url: "https://x.example/", title: "X", at: 1 });
+    expect(walkToKeep.value).toBeNull();
+    show(1, "one");
+    await act(async () => { askKeepWalk(); await wait(); });
+    await press("Cancel");
+    expect(walkToKeep.value).toEqual({ title: "Harbour tour", pages: 1 });
+    failAfter = 0;
+    await act(async () => { askKeepWalk(); await wait(); });
+    await press("Share 1 page");
+    expect(need(dialog()).textContent).toContain("The group was not shared.");
+    expect(walkToKeep.value).toEqual({ title: "Harbour tour", pages: 1 });
   });
 });
 

@@ -729,6 +729,18 @@ describe("Terminal hand-off (SA8)", () => {
     await done();
   });
 
+  it("keeps who waits for the answer with the message, through the send and the store, and out of the prompt", async () => {
+    const { c, requests, done } = await make();
+    c.applyLaunch(parseLaunch({ intent: "ask.agent", from: "dev.mini.editor", data: { prompt: "Write it", reply: { intent: "commit.message", ref: "ws-77" }, attachments: [{ kind: "file", title: "Changes", text: "+a" }] } }));
+    await c.send("Write it");
+    await c.session.idle();
+    expect(JSON.stringify(requests)).not.toContain("ws-77");
+    const [listed] = await c.store.listConversations();
+    const saved = listed && await c.store.getConversation(listed.id);
+    expect(saved?.items.find((i) => i.kind === "user")).toMatchObject({ attachments: [{ label: "Changes", reply: { app: "dev.mini.editor", intent: "commit.message", ref: "ws-77" } }] });
+    await done();
+  });
+
   it("consumePrefill clears only the hand-off it was given, and a second hand-off replaces the first", async () => {
     const { c, done } = await make();
     c.applyLaunch(parseLaunch({ prefill: "one" }));
@@ -769,8 +781,16 @@ describe("send on request", () => {
     const { c, requests, done } = await make({ models: false });
     c.applyLaunch(parseLaunch({ prompt: "Summarise", send: true, page: { url: "https://a.example/", title: "T", text: "x" } }));
     expect(requests).toHaveLength(0);
-    expect(c.state.prefill?.text).toBe("Summarise");
+    expect(c.state.prefill).toMatchObject({ text: "Summarise", send: true });
     expect(c.state.attachments).toHaveLength(1);
+    await done();
+  });
+
+  it("before it knows the models, it still says the words are to be sent", async () => {
+    const { c, done } = await make({ models: false });
+    c.state = { ...c.state, modelsLoaded: false };
+    c.applyLaunch(parseLaunch({ prompt: "Summarise", send: true }));
+    expect(c.state.prefill).toMatchObject({ text: "Summarise", send: true });
     await done();
   });
 

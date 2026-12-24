@@ -178,7 +178,8 @@ pub enum Op {
     Navigate { id: String, url: String },
     /// `radius`: bottom-corner radius of the page in shell CSS px (0 = square; macOS only, ignored elsewhere).
     SetBounds { id: String, bounds: Bounds, radius: f64 },
-    Show { id: String },
+    /// `front`: above the window's other pages too (a live piece over the page it lies on).
+    Show { id: String, front: bool },
     Hide { id: String },
     Back { id: String },
     Forward { id: String },
@@ -277,7 +278,7 @@ impl Op {
                 bounds: Bounds::parse(args.get("bounds").ok_or_else(|| MiniError::invalid("bounds is required."))?)?,
                 radius: page_radius(args)?,
             }),
-            "show" => Ok(Op::Show { id: id_of(args)? }),
+            "show" => Ok(Op::Show { id: id_of(args)?, front: args.get("front").and_then(Value::as_bool).unwrap_or(false) }),
             "hide" => Ok(Op::Hide { id: id_of(args)? }),
             "back" => Ok(Op::Back { id: id_of(args)? }),
             "forward" => Ok(Op::Forward { id: id_of(args)? }),
@@ -384,7 +385,7 @@ impl Op {
             | Op::SetMuted { id, .. }
             | Op::SetBlocked { id, .. }
             | Op::SetBounds { id, .. }
-            | Op::Show { id }
+            | Op::Show { id, .. }
             | Op::Hide { id }
             | Op::Back { id }
             | Op::Forward { id }
@@ -651,6 +652,33 @@ pub fn validate_external_url(url: &str) -> MiniResult<String> {
     }
 }
 
+/// A `mailto:`, `tel:` or `sms:` link a person pressed, for the app the system keeps for it. Each of them only opens
+/// something the person still has to send or confirm there. A mail link may name who it goes to and what it starts with
+/// (`cc`, `bcc`, `subject`, `body`): never a file to attach, which some mail apps read from a link. A number is digits
+/// with the marks numbers are written with, so never `*` or `#`, which make a phone do things.
+pub fn validate_contact_url(url: &str) -> MiniResult<String> {
+    let refused = || MiniError::invalid("That link cannot be opened.");
+    if url.len() > MAX_URL_LEN || url.chars().any(|c| c.is_control() || c.is_whitespace() || matches!(c, '"' | '<' | '>' | '`' | '\\' | '#')) {
+        return Err(refused());
+    }
+    let (_, rest) = url.split_once(':').ok_or_else(refused)?;
+    let ok = match scheme_of(url).as_deref() {
+        Some("mailto") => {
+            let (to, query) = rest.split_once('?').unwrap_or((rest, ""));
+            let fields = query.split('&').filter(|f| !f.is_empty());
+            let known = |f: &str| matches!(f.split('=').next().unwrap_or("").to_ascii_lowercase().as_str(), "to" | "cc" | "bcc" | "subject" | "body");
+            to.contains('@') && !to.starts_with(['/', '-']) && fields.into_iter().all(known)
+        }
+        Some("tel") | Some("sms") => {
+            let number = rest.strip_prefix('+').unwrap_or(rest);
+            let digits = number.chars().filter(char::is_ascii_digit).count();
+            (3..=20).contains(&digits) && number.chars().all(|c| c.is_ascii_digit() || matches!(c, '-' | '.' | '(' | ')'))
+        }
+        _ => false,
+    };
+    if ok { Ok(url.to_string()) } else { Err(refused()) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -845,6 +873,20 @@ mod tests {
         assert!(validate_external_url("http://example.com").is_ok());
         for bad in ["file:///etc/passwd", "javascript:alert(1)", "mailto:a@b.c", "smb://x/y", "https://", "-a https://x", "https://a b", ""] {
             assert!(validate_external_url(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn contact_links_name_a_person_and_nothing_else() {
+        for good in ["mailto:asha@example.com", "MAILTO:asha@example.com", "mailto:a@example.com,b@example.com?subject=Hi%20there&body=x&cc=c@example.com", "tel:+919876555501", "tel:020-7946-0958", "sms:+15555550132"] {
+            assert_eq!(validate_contact_url(good).unwrap(), good);
+        }
+        for bad in [
+            "mailto:", "mailto:asha", "mailto:?to=a@example.com", "mailto://a@example.com", "mailto:-a@example.com", "mailto:a@example.com?attach=/etc/passwd", "mailto:a@example.com?subject=x&Attachment=y",
+            "mailto:a b@example.com", " mailto:a@example.com", "mailto:a@example.com\n", "tel:", "tel:12", "tel:*21*5551234", "tel:%2A21%23", "tel:#31#5551234", "tel:+1555;ext=2", "tel:123456789012345678901",
+            "sms:+15555550132?body=x", "sms:12345&body=x", "facetime:a@example.com", "https://example.com", "file:///etc/passwd", "javascript:alert(1)", "",
+        ] {
+            assert!(validate_contact_url(bad).is_err(), "{bad}");
         }
     }
 

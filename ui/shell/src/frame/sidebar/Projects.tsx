@@ -16,11 +16,10 @@ import { sidebarCreateLabel } from "@mini/types";
 import { api } from "../../api/client";
 import { categoryIcon } from "../../state/launcher";
 import { askingOf } from "../../state/askPulse";
-import { AGENT_APP } from "../../state/labs";
 import { labProjects } from "../../state/labSignals";
-import { appsOf, canHold, holds, insideWords, itemKey, MAX_ABOUT, MAX_NAME, maskedTitle, appColor, heldBy, projectColor, shelvesOf, stripesOf, type Held, type Project } from "../../state/projects";
+import { appsOf, canHold, holds, insideWords, itemKey, MAX_ABOUT, MAX_NAME, maskedTitle, appColor, heldBy, projectColor, SCHEDULE_APP, shelvesOf, stripesOf, type Held, type Project, type Stripe } from "../../state/projects";
 import {
-  addToProject, currentProject, editProject, enterProject, expectMade, leaveProject, newProject, offeredRows, onlyYou, passOver, projectCarry, projectPick, projects, projectsLocked,
+  addToProject, currentProject, editProject, enterProject, leaveProject, newProject, offeredRows, onlyYou, passOver, projectCarry, projectPick, projects, projectsLocked,
   removeFromProject, renamingProject, sharedKeys,
 } from "../../state/projectsStore";
 import { activeLabel, appById, focused, sidebarSheet } from "../../state/store";
@@ -28,7 +27,7 @@ import { appName, entries, folded, toggleFold } from "../../state/sidebar";
 import { domainOf, keyOf, prettySite, type SbEntry } from "../../state/sidebarModel";
 import { BROWSER_APP } from "../premendedPortal";
 import { canCloseRow } from "./closeUndo";
-import { sidebarCommand, sidebarCreate } from "./commands";
+import { sidebarCommand } from "./commands";
 import { endDrag, leave, sbDragAll, sbDrop } from "./dnd";
 import { shareMenuFor } from "./projectMenu";
 import { TeamShelf } from "./ProjectShare";
@@ -36,9 +35,10 @@ import { AddThings, ProjectMenu, type PanelAt } from "./ProjectPanels";
 import { closeRows } from "./pickedActs";
 import { openItem, openPages, pagesOf, showApp } from "./projectPages";
 import { EnvironmentLine } from "./ProjectEnvironment";
+import { ComingUp, type KeptHeld, useKeptRows } from "./ProjectEvents";
 import { LooseRow } from "./ProjectsLoose";
-import { askAboutProject, canAskAboutProject, startChat } from "./projectAsk";
-import { canStartTerminal, startTerminal } from "./projectSetup";
+import { askAboutProject, canAskAboutProject } from "./projectAsk";
+import { MakeNew, makeHere, makesFor } from "./ProjectMake";
 import { EarlierFold, EntryIcon, EntryRow, SectionHead, useOpen, type MenuAt } from "./rows";
 
 /** Projects in sight before "More". */
@@ -67,8 +67,7 @@ export function ProjectTile({ p, size = 18 }: { p: Project; size?: number }) {
 }
 
 /** A project's band: a stretch per app in that app's colour, as wide as its share. */
-function Layers({ p }: { p: Project }) {
-  const parts = stripesOf(p);
+export function Layers({ parts }: { parts: readonly Stripe[] }) {
   return parts.length ? <span class="pj-layers" aria-hidden="true">{parts.map((l) => <i key={l.appId} style={{ flexGrow: l.n, background: l.color }} />)}</span> : null;
 }
 
@@ -95,7 +94,7 @@ function useGlide(id: string, box: { current: HTMLElement | null }) {
 }
 
 /** Open a project from a press on something that shows its tile. */
-function open(p: Project, from?: Element | null) {
+export function openProject(p: Project, from?: Element | null) {
   noteTile(p.id, from);
   enterProject(p.id);
   requestAnimationFrame(() => document.querySelector<HTMLElement>(".pj-head .pj-name")?.focus({ preventScroll: true }));
@@ -164,10 +163,10 @@ function ShelfRow({ p, onMenu }: { p: Project; onMenu: (at: PanelAt) => void }) 
   return (
     <div ref={box} class="sb-item pj-row" data-project={p.id} data-rest-scope="" {...dropProps(`project:${p.id}`, p, (rows) => { addToProject(p.id, rows); })}>
       <button type="button" class="sb-r" onContextMenu={(ev) => { ev.preventDefault(); menuAt(ev.clientX, ev.clientY); }} aria-label={[p.name, p.team ? "team project" : "", inside, calls ? "something new inside" : ""].filter(Boolean).join(", ")} title={`${p.name}\n${inside}`}
-        onClick={() => open(p, box.current)}
+        onClick={() => openProject(p, box.current)}
         onKeyDown={(ev) => { if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) { ev.preventDefault(); const r = ev.currentTarget.getBoundingClientRect(); menuAt(r.left, r.bottom); } }}>
         <ProjectTile p={p} />
-        <span class="pj-names"><span class="t">{p.name}</span><Layers p={p} /></span>
+        <span class="pj-names"><span class="t">{p.name}</span><Layers parts={stripesOf(p)} /></span>
         <span class="sb-right">
           {calls && <span class="sb-dot" aria-hidden="true" />}
           <span class="pj-apps" aria-hidden="true">{apps.slice(0, 3).map((id) => <AppIcon key={id} src={api.iconUrl(id)} size={14} fallback="box" />)}</span>
@@ -210,7 +209,7 @@ export function ProjectsShelf({ compact }: { compact?: boolean }) {
       <section class="pj-shelf" aria-label="Projects">
         <div class="sb-item pj-first" {...drop}>
           <button type="button" class="sb-r" onClick={make} title="Group pages, notes and chats that belong together">
-            <span class="pj-plus" aria-hidden="true"><Icon name="plus" size={12} stroke={1.8} /></span>
+            <span class="pj-plus" aria-hidden="true"><Icon name="plus" size={12} /></span>
             <span class="t">{dragging ? "Drop here to start a project" : "New project"}</span>
           </button>
         </div>
@@ -223,12 +222,12 @@ export function ProjectsShelf({ compact }: { compact?: boolean }) {
       onDragOver={() => { if (!isOpen && !spring.current && dragging) spring.current = setTimeout(() => { spring.current = undefined; setSprung(true); }, SPRING_MS); }}
       onDragLeave={(ev) => { if (!(ev.relatedTarget instanceof Node && ev.currentTarget.contains(ev.relatedTarget))) { clearTimeout(spring.current); spring.current = undefined; } }}>
       <SectionHead id={id} title="Projects" count={isOpen ? undefined : list.length} defaultOpen={!compact}>
-        <button type="button" class="sb-x pj-new" aria-label="New project" title="New project" onClick={make} {...drop}><Icon name="plus" size={12} stroke={1.7} /></button>
+        <button type="button" class="sb-x pj-new" aria-label="New project" title="New project" onClick={make} {...drop}><Icon name="plus" size={12} /></button>
       </SectionHead>
       {isOpen && shown.map((p) => <ShelfRow key={p.id} p={p} onMenu={setMenu} />)}
       {isOpen && dragging && (
         <div class="sb-item pj-first" {...drop}>
-          <span class="sb-r"><span class="pj-plus" aria-hidden="true"><Icon name="plus" size={12} stroke={1.8} /></span><span class="t">New project with this</span></span>
+          <span class="sb-r"><span class="pj-plus" aria-hidden="true"><Icon name="plus" size={12} /></span><span class="t">New project with this</span></span>
         </div>
       )}
       {isOpen && list.length > SHOWN && (
@@ -330,13 +329,13 @@ export function ProjectHead({ p }: { p: Project }) {
   const pages = { open: openRows.length, closed: closedPages.length, putAway: () => { void closeRows(openRows); }, bringBack: () => { void openPages(closedPages); } };
   return (
     <div ref={box} class="pj-head" style={{ "--pj": projectColor(p) }} data-mini-region="shell.sidebar.project" data-mini-region-label="Project">
-      <button type="button" class="pj-back" onClick={back}><Icon name="left" size={11} stroke={1.8} /><span class="t">Everything</span></button>
+      <button type="button" class="pj-back" onClick={back}><Icon name="left" size={12} /><span class="t">Everything</span></button>
       <div class="pj-title">
         <ProjectTile p={p} size={28} />
         {renamingProject.value === p.id
           ? <NameField key={p.id} p={p} onDone={() => requestAnimationFrame(() => { if (document.activeElement === document.body) box.current?.querySelector<HTMLElement>(".pj-name")?.focus({ preventScroll: true }); })} />
           : <button type="button" class="pj-name" title={p.team ? `${p.name}\nA project of your team` : "Rename"} disabled={!!p.team} onClick={() => { renamingProject.value = p.id; }} onContextMenu={(ev) => { ev.preventDefault(); setMenu({ id: p.id, x: ev.clientX, y: ev.clientY }); }}>{p.name}</button>}
-        <button type="button" class="sb-x" aria-label={`Add to ${p.name}`} title="Add…" aria-haspopup="dialog" aria-expanded={!!adding} onClick={(ev) => setAdding(under(ev.currentTarget, -230))}><Icon name="plus" size={14} stroke={1.7} /></button>
+        <button type="button" class="sb-x" aria-label={`Add to ${p.name}`} title="Add…" aria-haspopup="dialog" aria-expanded={!!adding} onClick={(ev) => setAdding(under(ev.currentTarget, -230))}><Icon name="plus" size={14} /></button>
         <button type="button" class="sb-x" aria-label={`More for ${p.name}`} title="More" aria-haspopup="menu" aria-expanded={!!menu} onClick={(ev) => setMenu(under(ev.currentTarget, -200))}><Icon name="more" size={14} /></button>
       </div>
       <About p={p} editing={about} onDone={() => setAbout(false)} />
@@ -349,32 +348,24 @@ export function ProjectHead({ p }: { p: Project }) {
 }
 
 /** A thing whose app does not list it now: a page that was closed, a note while Notes is not open. A press opens it. */
-function KeptRow({ p, h }: { p: Project; h: Held }) {
+function KeptRow({ p, h }: { p: Project; h: KeptHeld }) {
   const i = h.item;
   // While someone else may be looking the name is not said, whichever app it is from.
   const title = onlyYou.value ? i.title : maskedTitle(i);
-  const site = i.kind === "tab" && onlyYou.value ? prettySite(domainOf(i.url)) : "";
+  const site = i.kind === "tab" && onlyYou.value ? prettySite(domainOf(i.url)) : "", sub = site || h.when;
   const icon = { appId: i.appId, id: i.id, kind: i.kind, title } as SbEntry;
   const share = shareMenuFor(p, i);
   return (
     <div class="sb-item pj-kept" data-rest-scope="" data-kept={itemKey(i)}>
-      <button type="button" class="sb-r" aria-label={[title, site, "not open"].filter(Boolean).join(", ")} title={[title, site].filter(Boolean).join("\n")} onClick={() => void openItem(p, i)}
+      <button type="button" class="sb-r" aria-label={[title, sub, i.appId === SCHEDULE_APP ? "" : "not open"].filter(Boolean).join(", ")} title={[title, sub].filter(Boolean).join("\n")} onClick={() => void openItem(p, i)}
         onKeyDown={(ev) => { if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); removeFromProject(p.id, new Set([itemKey(i)])); } }}>
         {site ? <span class="pj-site" aria-hidden="true">{site[0]?.toUpperCase()}</span> : <EntryIcon e={icon} />}
         <span class="t">{title}</span>
-        {site && <span class="sb-sub">{site}</span>}
+        {sub && <span class="sb-sub">{sub}</span>}
       </button>
-      <span class="sb-hov">{share && <button type="button" class="sb-x" data-rest="hover" aria-label={`${share.words} ${title}`} title={share.words} onClick={share.run}><Icon name="users" size={12} /></button>}<button type="button" class="sb-x" data-rest="hover" aria-label={`Take ${title} out of ${p.name}`} title={`Take out of ${p.name}`} onClick={() => removeFromProject(p.id, new Set([itemKey(i)]))}><Icon name="x" size={11} stroke={1.7} /></button></span>
+      <span class="sb-hov">{share && <button type="button" class="sb-x" data-rest="hover" aria-label={`${share.words} ${title}`} title={share.words} onClick={share.run}><Icon name="share" size={12} /></button>}<button type="button" class="sb-x" data-rest="hover" aria-label={`Take ${title} out of ${p.name}`} title={`Take out of ${p.name}`} onClick={() => removeFromProject(p.id, new Set([itemKey(i)]))}><Icon name="x" size={12} /></button></span>
     </div>
   );
-}
-
-/** The plus beside an app inside a project: what it makes goes in the project, and a chat or a terminal starts with its environment. */
-function makeHere(p: Project, appId: string) {
-  if (appId === AGENT_APP && (p.env || p.about) && canAskAboutProject()) return startChat(p);
-  if (appId === "dev.mini.terminal" && p.env && canStartTerminal(p.env)) return void startTerminal(p, p.env);
-  expectMade(p.id, appId);
-  void sidebarCreate(appId);
 }
 
 /** A small mark on a thing the team can open. */
@@ -387,13 +378,13 @@ function AppShelf({ p, appId, held, onMenu }: { p: Project; appId: string; held:
   const isOpen = useOpen(id);
   const app = appById.value.get(appId);
   const create = app ? sidebarCreateLabel(app.manifest) : null;
-  const live = held.flatMap((h) => (h.live ? [{ key: itemKey(h.item), entry: h.live }] : [])), kept = held.filter((h) => !h.live);
+  const live = held.flatMap((h) => (h.live ? [{ key: itemKey(h.item), entry: h.live }] : [])), kept = useKeptRows(p, appId, held.filter((h) => !h.live), isOpen);
   const early = kept.slice(0, KEPT_SHOWN), rest = kept.slice(KEPT_SHOWN);
   const more = `${id}:more`;
   return (
     <>
       <SectionHead id={id} title={appName(appId)} count={isOpen ? undefined : held.length}>
-        {create && <button type="button" class="sb-x pj-new" aria-label={`${create} in ${p.name}`} title={create} onClick={() => makeHere(p, appId)}><Icon name="plus" size={12} stroke={1.7} /></button>}
+        {create && <button type="button" class="sb-x pj-new" aria-label={`${create} in ${p.name}`} title={create} onClick={() => makeHere(p, appId)}><Icon name="plus" size={12} /></button>}
       </SectionHead>
       {isOpen && appId === BROWSER_APP && <PickUp p={p} />}
       {isOpen && live.map((h) => <Shared key={h.key} on={sharedKeys.value.has(h.key)}><EntryRow node={{ entry: h.entry, children: [] }} onMenu={onMenu} sibs={`project:${p.id}:${appId}`} /></Shared>)}
@@ -416,7 +407,7 @@ function Offered({ p, rows, onMenu }: { p: Project; rows: readonly SbEntry[]; on
         <div key={keyOf(e)} class={`sb-item${e.selected ? " sel" : ""}`} data-entry={keyOf(e)} data-rest-scope="">
           <button type="button" class="sb-r" onContextMenu={(ev) => { ev.preventDefault(); onMenu({ e, x: ev.clientX, y: ev.clientY }); }} aria-current={e.selected ? "true" : undefined} title={e.title} onClick={() => void sidebarCommand(e, "activate")}><EntryIcon e={e} /><span class="t">{e.title}</span></button>
           <span class="pj-acts">
-            <button type="button" class="sb-x" aria-label={`Not now: ${e.title}`} title="Not now" data-rest="hover" onClick={() => passOver(e)}><Icon name="x" size={11} stroke={1.7} /></button>
+            <button type="button" class="sb-x" aria-label={`Not now: ${e.title}`} title="Not now" data-rest="hover" onClick={() => passOver(e)}><Icon name="x" size={12} /></button>
             <button type="button" class="pj-put" aria-label={`Add ${e.title} to ${p.name}`} onClick={() => addToProject(p.id, [e])}>Add</button>
           </span>
         </div>
@@ -437,10 +428,12 @@ export function ProjectList({ p, onMenu }: { p: Project; onMenu: (m: MenuAt) => 
       {!shelves.length && (
         <div class="pj-empty">
           <p class="lead">Nothing in {p.name} yet.</p>
-          {front.length > 0 && <button type="button" class="pj-go" onClick={() => addToProject(p.id, front)}><Icon name="plus" size={12} stroke={1.8} />Add what's in front</button>}
+          {front.length > 0 && <button type="button" class="pj-go" onClick={() => addToProject(p.id, front)}><Icon name="plus" size={12} />Add what's in front</button>}
+          <MakeNew p={p} makes={makesFor(p)} empty />
           <p>Go back to {activeLabel.value.workspace} and drop anything from the list on this project, or press P on it.</p>
         </div>
       )}
+      <ComingUp p={p} />
       <TeamShelf p={p} />
       <Offered p={p} rows={shelves.length ? offered : offered.filter((e) => !e.selected)} onMenu={onMenu} />
     </div>

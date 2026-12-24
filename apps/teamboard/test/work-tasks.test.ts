@@ -44,6 +44,26 @@ it("answers the tasks a note is on: open first, then as they were linked, with t
   expect((await ask({ from: "creative", back: { session: "s1", title: "Retro, May", kind: "review" } }, p.ctxFor())).tasks.map((t) => t.id)).toEqual([login]);
 });
 
+it("knows an event by its id, whichever of its dates it is asked from", async () => {
+  const p = fakePortal(), day = (d: string): Work => ({ from: "schedule", title: "Standup", back: { eventId: "e1", day: d } });
+  await create({ title: "Fix login" }, p.ctxFor());
+  p.rooms.set(ROOM, rows(["tsk_1", day("2027-01-15"), 1]));
+  expect((await ask(about(day("2027-02-19")), p.ctxFor())).tasks.map((t) => t.id)).toEqual(["tsk_1"]);
+  expect((await ask({ from: "schedule", back: { eventId: "e2", day: "2027-01-15" } }, p.ctxFor())).total).toBe(0);
+});
+
+it("tells which tasks an event is on to Schedule and to the person alone, and refuses anyone else before anything is read", async () => {
+  const p = fakePortal(), day = "2027-01-15", kv = new Map<string, unknown>();
+  await create({ title: "Fix login" }, p.ctxFor());
+  p.rooms.set(ROOM, rows(["tsk_1", { from: "schedule", title: "Standup", back: { eventId: "e1", day } }, 1]));
+  const question = { from: "schedule", back: { eventId: "e1", day } } as const;
+  for (const actor of [{ kind: "user" } as WorkerCtx["actor"], app("dev.mini.schedule")]) expect((await ask(question, withKv(p, actor, kv))).total).toBe(1);
+  p.calls.length = 0;
+  for (const [actor, more] of [[{ kind: "agent" }, {}], [{ kind: "external", name: "x" }, {}], [app("dev.mini.notes"), {}], [app("dev.mini.schedule"), { task: "run_1" }], [{ kind: "user" }, { task: "run_1" }]] as const)
+    await expect(ask(question, withKv(p, actor as WorkerCtx["actor"], kv, more as Partial<WorkerCtx>)), JSON.stringify([actor, more])).rejects.toMatchObject({ code: "forbidden" });
+  expect(p.calls).toEqual([]);
+});
+
 it("answers a viewer too, and only reads", async () => {
   const p = fakePortal({ canWrite: false });
   p.tasks.push({ ...(await made()), id: "tsk_1" });
@@ -90,11 +110,16 @@ it("lists twenty at most and says how many there are", async () => {
   p.rooms.set(ROOM, rows(...p.tasks.map((t, i): [string, Work, number] => [t.id, NOTE, i])));
   const r = await ask(about(NOTE), p.ctxFor());
   expect([r.total, r.tasks.length, r.tasks[0]?.title]).toEqual([all, WORK_TASKS_MAX, "Task 1"]);
+  // An app that names the ones it made is told of each, and when each is due.
+  const p2 = fakePortal();
+  for (let i = 1; i <= all; i++) await create({ title: `Task ${i}`, due: "2027-01-05" }, p2.ctxFor());
+  const named = await ask({ ...about(NOTE), tasks: p2.tasks.map((t) => t.id) }, p2.ctxFor());
+  expect([named.total, named.tasks.length, named.tasks[0]?.due]).toEqual([all, all, "2027-01-05"]);
 });
 
 it("refuses a question it cannot read, before anything is read", async () => {
   const p = fakePortal();
-  for (const bad of [undefined, {}, { from: "mail", back: {} }, { from: "toString", back: {} }, { from: "notes" }, { from: "notes", back: { noteId: "../n" } }, { from: "notes", back: { noteId: "n1", x: 1 } }])
+  for (const bad of [undefined, {}, { from: "mail", back: {} }, { from: "toString", back: {} }, { from: "notes" }, { from: "notes", back: { noteId: "../n" } }, { from: "notes", back: { noteId: "n1", x: 1 } }, { from: "schedule", back: { eventId: "e1", day: "2027-02-30" } }])
     await expect(ask(bad as Parameters<typeof ask>[0], p.ctxFor())).rejects.toMatchObject({ code: "invalid_input" });
   expect(p.calls).toEqual([]);
 });
@@ -236,8 +261,10 @@ it("makes the task when only the link cannot be kept, and says so", async () => 
 
 it("refuses an item it cannot read, or one of another app, before a task is made", async () => {
   const p = fakePortal();
-  for (const work of [null, "x", [], {}, { from: "creative", title: "x" }, { ...CARD, at: 1 }, { ...CARD, title: "two\nlines" }, { ...CARD, back: { ...CARD.back, card: "v:c1:me" } }, { ...NOTE, from: "mail" }])
+  for (const work of [null, "x", [], {}, { from: "creative", title: "x" }, { ...CARD, at: 1 }, { ...CARD, title: "two\nlines" }, { ...CARD, back: { ...CARD.back, card: "v:c1:me" } }, { ...NOTE, from: "mail" }, { from: "schedule", title: "Standup", back: { eventId: "e1", day: "2027-01-15" } }])
     await expect(makeFrom(p, { work }), JSON.stringify(work)).rejects.toMatchObject({ code: "invalid_input" });
+  // Not from Schedule itself either: only its own "Add to a task…" knows that everyone on this board sees the event.
+  await expect(makeFrom(p, { work: { from: "schedule", title: "Dentist", back: { eventId: "e1", day: "2027-01-15" } } }, { kind: "app", appId: "dev.mini.schedule" })).rejects.toMatchObject({ code: "invalid_input" });
   await expect(makeFrom(p, { work: NOTE }, { kind: "app", appId: "dev.mini.creative" })).rejects.toMatchObject({ code: "forbidden" });
   expect([p.tasks, p.calls]).toEqual([[], []]);
   expect((await makeFrom(p, { work: CARD }, { kind: "app", appId: "dev.mini.creative" })).linked).toBe(true);

@@ -20,10 +20,11 @@ import type { Device, Listing } from "../types";
 import { answered, Rows, useShown } from "../moves";
 import { useDecline, usePageKeys, useRowKeys } from "../approvalKeys";
 
-export function QueueChips({ counts, kind, onPick, projectCountKnown = true }: { counts: QueueCounts; kind: QueueKind; onPick: (k: QueueKind) => void; projectCountKnown?: boolean }) {
+export function QueueChips({ counts, kind, onPick, projectCountKnown = true, projectFailed = false }: { counts: QueueCounts; kind: QueueKind; onPick: (k: QueueKind) => void; projectCountKnown?: boolean; projectFailed?: boolean }) {
   // A kind with nothing waiting is not a choice, except agent requests (their Decided list is behind that chip) and a
-  // count nobody has yet.
-  const shown = QUEUE_KINDS.filter((k) => counts[k] > 0 || k === kind || k === "agent" || (k === "project" && !projectCountKnown));
+  // count that could not be read. One kind alone is no choice at all: the list says what it is.
+  const shown = QUEUE_KINDS.filter((k) => counts[k] > 0 || k === kind || k === "agent" || (k === "project" && projectFailed));
+  if (shown.length < 2) return null;
   return (
     <ChipGroup label="Kind of request" class="pt-queue-chips">
       {shown.map((k) => <Chip key={k} pressed={kind === k} count={k === "project" && !projectCountKnown ? undefined : counts[k]} onClick={() => onPick(k)}>{KIND_LABEL[k]}</Chip>)}
@@ -107,7 +108,7 @@ export function ListingDecision({ listing, onDecided, isCurrent = () => true, bo
   usePageKeys(panel, { a: !busy && ready ? () => void decide("approve", true) : undefined, d: busy ? undefined : decline.start });
   return (
     <div ref={panel} class="pt-queue-detail">
-      <ListRow lead={<Tile icon="box" size={32} svg={listing.icon ?? undefined} />} title={title} sub={`${listingSub(listing, s.nameOf)} · asked ${ago(listing.requestedAt)}`} />
+      <ListRow class="adm-queue-title" wrap lead={<Tile icon="box" size={32} svg={listing.icon ?? undefined} />} title={title} sub={`${listingSub(listing, s.nameOf)} · asked ${ago(listing.requestedAt)}`} />
       <div class="pt-queue-split">
         <ScanCard listing={listing} />
         <CapabilitiesCard listing={listing} />

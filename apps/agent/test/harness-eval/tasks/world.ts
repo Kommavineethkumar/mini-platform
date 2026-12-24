@@ -120,7 +120,10 @@ export class World extends FakePlatform {
     const rank = { read: 0, ask: 1, full: 2 };
     const mode = asked && rank[asked] < rank[this.mode] ? asked : this.mode;
     if (def.sideEffect !== "none" && mode === "read") return { status: "denied", invocation: "", error: { code: "forbidden", message: "This chat can only read." } } as InvokeResponse;
-    if (def.sideEffect !== "none" && mode === "ask" && !this.approved.delete(key(action, input))) {
+    // The host's own rule (`evaluate_call` in crates/mini-host/src/dispatch.rs): Full lets changes inside Mini through, and still
+    // asks before anything external or destructive.
+    const free = def.sideEffect === "none" || (mode === "full" && def.sideEffect === "local");
+    if (!free && !this.approved.delete(key(action, input))) {
       const request = `req_${++this.made}`;
       this.held.set(request, { action, input });
       return { status: "pending", request, expiresAt: 0, invocation: "" };
@@ -241,6 +244,14 @@ export class World extends FakePlatform {
         const by = new Map<string, number>();
         for (const e of entries) by.set(e.category, (by.get(e.category) ?? 0) + e.amount);
         return { month, total: entries.reduce((s, e) => s + e.amount, 0), count: entries.length, byCategory: [...by].map(([name, total]) => ({ name, total })), entries };
+      }
+      // As Spending answers (apps/spending/src/overview.ts): the sum is worked out there, never by the model.
+      case "spending.overview.v1": {
+        const month = TODAY.slice(0, 7), limit = 60_000, inSpending = this.spending.filter((e) => e.date.startsWith(month)).reduce((s, e) => s + e.amount, 0);
+        const coming = this.bills.filter((b) => !b.paid && b.date.startsWith(month)), billsToCome = coming.reduce((s, b) => s + b.amount, 0), left = limit - inSpending - billsToCome;
+        const named = coming.map((b) => `${b.name} ₹${b.amount}`).join(", ");
+        return { month, currency: "INR", limit, left, inSpending, spent: inSpending, billsToCome: { total: billsToCome }, notIncluded: [],
+          text: `₹${left} left of ₹${limit} in March.\n\nHow it adds up:\n- In Spending: ₹${inSpending}\n- Bills still to come: ₹${billsToCome} (${named})\n- ₹${limit} less ₹${inSpending} less ₹${billsToCome} is ₹${left}` };
       }
       case "bills.upcoming.v1": {
         const until = plusMinutes(`${TODAY}T00:00`, Number(input.days ?? 30) * 1440).slice(0, 10);

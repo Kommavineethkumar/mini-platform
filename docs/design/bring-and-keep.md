@@ -14,6 +14,9 @@ Mini. The shared parts are in `ui/bring` (`@mini/bring`).
 4. **A file is untrusted.** Its size is checked before it is read, counts and unpacked sizes are capped (`unzip.ts`), paths are
    never followed out of the file, words are shown as text and never run, and nothing in a file is fetched. A web address is kept only when it is http or https.
 5. **Say what does not come along.** Pictures, comments, people: if they are left behind, the preview says so in a line.
+   Notes brings pictures too while “Pictures in notes” is on: the preview says how many and how large, each is kept by Files
+   only after the press, one at a time and once, and one that fails leaves its name and never the note. Taking the import
+   back leaves them in the Pictures folder and says so, as Files has no way to remove only what one import kept.
 6. **Nothing is uploaded.** Files are read in the window.
 
 ## Rules for an export
@@ -23,11 +26,30 @@ Mini. The shared parts are in `ui/bring` (`@mini/bring`).
 * Text that a spreadsheet would run as a formula is kept as text (`toCsv`), and read back as it was (`unguard`).
 * A file with secrets in it asks first and says whether the file is encrypted.
 
+## Bring something in
+
+One sheet in the shell (`ui/shell/src/frame/bringIn/`) takes any files, folders and ZIPs, says what each thing is and which app takes
+it, and opens that app's own import window with it. Ways in: "Bring something in" in the command bar, a drop on an empty pane, Settings,
+General, and the last step of setup. It is on for everyone and not a lab: nobody sees it until they look for it, and every step after it is an
+app's own import.
+
+* **A new kind of file** goes in `ui/bring/src/kinds.ts`, told by what is in it and then by its name, with a made-up file in
+  `kinds.test.ts`. When the content does not settle it, say `sure: false` and name the likely apps: the sheet then says it is not sure and puts
+  the choice that changes nothing first. ZIPs and folders are `look.ts`.
+* **A new app that takes files** calls `useBrought` with `onBroughtFiles`, gives its import window the files (`useGiven`, or `brought` on
+  `ImportWindow`), and is added to `HANDS` in `frame/bringIn/things.ts` and `APP` in `places.ts`. It says "not yet" while its data is read, and why
+  not when something half written is open. CONTRACT § 5, `file.bring`.
+* A Google Takeout holds several things: each is a row of its own, and each app gets only its part, unpacked.
+* Of a password file the sheet says how many entries it has and that anyone who opens it can read them. It goes to Vault or nowhere.
+* An app that is not here is named, and is added only on the person's press, through its usual review.
+
 ## Shared parts
 
 | Need | Use |
 | --- | --- |
 | Choose or drop files and folders | `BringFiles` (`drop.tsx`) |
+| Files handed over by Mini | `useBrought`, `useGiven` (`brought.ts`) |
+| What a file is and who takes it | `kindOfText`, `kindOfName`, `kindOfBytes` (`kinds.ts`), `lookAt` (`look.ts`) |
 | Bytes and text with a size limit, old encodings | `readBytes`, `readText`, `decodeText` |
 | Why a file was refused, in words | `FileRefusal`, `refusalWords` |
 | CSV in and out | `readTable`, `parseCsv`, `toCsv`, `unguard` |
@@ -36,5 +58,11 @@ Mini. The shared parts are in `ui/bring` (`@mini/bring`).
 | What an import shows first, and the way back later | `BringPreview`, `LastImport` (`preview.tsx`) |
 | ZIP in and out, one gzip file | `openZip`, `gunzip`, `zipFile` |
 | A calendar file | `icsFile` |
+| The window that shows what a file would add, with its questions, one button and the way back | `ImportWindow`, `DayOrder`, `ColumnChoices` (`importWindow.tsx`) |
+| What was found, and what is left out and why, in words | `Found`, `leftParts` (`found.ts`) |
+| Which column is which | `guessColumns`, `chosenColumns` (`columns.ts`) |
+| Days in a table, whichever number comes first | `readDays` (`days.ts`) |
+| How often something comes round, in words | `readOften` (`often.ts`) |
+| Read a calendar file | `isIcs`, `readIcs` (`icsRead.ts`) |
 | Save a file | `saveFile`, `saveCsv`, `saveIcs`, `saveJson`, `saveMarkdown`, `saveZip` |
 | File names | `fileTitle`, `uniqueNames`, `dayStamp` |
