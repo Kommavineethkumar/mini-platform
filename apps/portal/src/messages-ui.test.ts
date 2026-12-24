@@ -486,7 +486,8 @@ describe("the list", () => {
       expect(line(mail)).toBe("You: Exact second mail");
       expect(world.calls).toEqual([
         ["conversations"], ["inbox"], ["history", "c1", 59, 1], ["history", "c2", 0, 1], ["history", "c2", 1, 1],
-        ["conversations"], ["inbox"], ["conversations"], ["inbox"], ["history", "c2", 1, 1],
+        // A resync says that changes were missed: a line whose head stayed may have been corrected, so it is read again too.
+        ["conversations"], ["inbox"], ["conversations"], ["inbox"], ["history", "c1", 59, 1], ["history", "c2", 1, 1],
       ]);
     } finally { release(); }
   });

@@ -190,3 +190,17 @@ it("reads the newest conversations a while after opening, and again what was tak
   await settle();
   expect(await kept().thread("c2")).toBeNull();
 }, 10_000);
+
+it("reads the lines and the kept copies again when changes were missed", async () => {
+  await draw("c1");
+  await act(async () => { await new Promise((r) => setTimeout(r, 4_100)); });
+  await flush();
+  expect((await kept().thread("c2"))?.items.map((m) => m.body)).toEqual(["Blue?"]);
+  // Bea corrected her line while this computer was cut off for long: its events are not sent any more, only that some were missed.
+  world.said.c2 = ["Green?"];
+  await act(async () => { for (const f of world.on.get("portal.resync") ?? []) f({ account: "acct", orgId: "org1" }); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 5_000)); });
+  await flush();
+  expect(line("c2")).toBe("Bea Lund: Green?");
+  expect((await kept().thread("c2"))?.items.map((m) => m.body)).toEqual(["Green?"]);
+}, 15_000);

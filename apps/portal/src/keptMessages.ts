@@ -45,6 +45,8 @@ export class KeptMessages {
   private due = new Map<string, { timer: ReturnType<typeof setTimeout>; make: () => unknown }>();
   /** The conversations this page has written, and the newest message of each. */
   private upTo = new Map<string, number>();
+  /** Copies from before this may hold words that were changed since. */
+  private sure = 0;
   constructor(private prefix: string, private workspace: string | undefined) {}
 
   private later(key: string, make: () => unknown) {
@@ -88,8 +90,10 @@ export class KeptMessages {
   async fresh(id: string, head: number): Promise<boolean> {
     if ((this.upTo.get(id) ?? -1) >= head) return true;
     const v = await this.thread(id);
-    return !!v && Date.now() - v.at < FRESH_MS && (v.items.at(-1)?.seq ?? 0) >= head;
+    return !!v && v.at >= this.sure && Date.now() - v.at < FRESH_MS && (v.items.at(-1)?.seq ?? 0) >= head;
   }
+  /** Changes were missed: every copy is read again. */
+  missed() { this.upTo.clear(); this.sure = Date.now(); }
   keepThread(id: string, conv: Conversation, items: readonly ChatMessage[], names: Names, more: boolean) {
     this.upTo.set(id, items.reduce((n, m) => (m.pending ? n : Math.max(n, m.seq)), 0));
     this.later(this.key(id), () => {
