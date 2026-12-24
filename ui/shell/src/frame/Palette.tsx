@@ -115,6 +115,7 @@ import { LayersContext, keyIs, type Layers } from "./picker/keys";
 import { kindWord } from "./picker/kind";
 import { launcher } from "./picker/launch";
 import { Places, type Place, type PlaceHost } from "./picker/Place";
+import { liftOpenTabs } from "./picker/openTabs";
 import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, aliasMatch, appCommandRows, launchOf, leadRow, ownCommandRows, screenActions, shownRows, withScreenUse } from "./picker/rows";
 import "./palette.css";
 import "./palette/bar.css";
@@ -940,7 +941,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // With nothing matching, Return asks the agent: the pane's app does not lead with its quick rows then.
     if (noMatch) gs = noMatchOrder(gs);
     if (ownLead && !reelFocus && !noMatch) gs = leadWithApp(gs, { appId: ownLead, title: `In ${paneApp}`, own: ranked.own, score: (i) => scoreItem(i, q, usage) });
-    gs = splitViews(pinCommandTitleMatch(gs, q), scope === "emoji" && !q.trim());
+    const byTitle = pinCommandTitleMatch(gs, q);
+    const named = byTitle !== gs;
+    gs = splitViews(byTitle, scope === "emoji" && !q.trim());
     // Recent answers follow the app's own commands ("In Notes"), or lead after the calculation when it has none listed.
     if ("answers" in ranked && ranked.answers?.length) {
       const ans: PaletteGroup = { kind: "view", key: ANSWERS_GROUP_KEY, title: `Recent answers in ${paneApp}`, items: ranked.answers };
@@ -957,6 +960,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       gs = at < 0 ? [...gs, und] : [...gs.slice(0, at), und, ...gs.slice(at)];
     }
     if ("skills" in ranked && ranked.skills?.length) gs = placeSkills(gs, { kind: "agent", key: SKILLS_GROUP_KEY, title: focusedAgent ? `Skills in ${paneApp || "Agent"}` : skillPane ? "Skills in Agent" : "Skills", items: ranked.skills }, q);
+    // An open tab named by what was typed is one of the first rows, not under every command that matches a little.
+    if (!reelFocus) gs = liftOpenTabs(gs, q, named);
     // The selection's rows, then the pinned ones, lead after the calculation and quicklinks.
     const lead: PaletteGroup[] = [];
     // Plain words for the pane's verbs lead: what was typed names one of the pane's own verbs and what it acts on.
