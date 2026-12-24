@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
 import { readFraction, readPercent, timeLeft, wordsLeftByPage } from "./readingProgress";
-import { Button, Dialog, EmptyState, Icon, inProjectFirst, inProjectLabel, inShell, Kbd, LinkButton, Sheet, Spinner, Toggle, useProjectHere } from "@mini/kit";
+import { ADD_TO_PROJECT, addToProject, Button, Dialog, EmptyState, Icon, inProjectFirst, inProjectLabel, inShell, Kbd, LinkButton, Sheet, Spinner, Toggle, useCanAddToProject, useProjectHere } from "@mini/kit";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
@@ -25,7 +25,7 @@ import { usePlaces } from "./usePlaces";
 import { pagesWords, selectedPages, selectionOn } from "./selectionPages";
 import { arrivalQuote, useArrival } from "./useArrival";
 import { useOpenPdfs } from "./useOpenPdfs";
-import { openRowId } from "./openPdfs";
+import { openRowId, shownPath } from "./openPdfs";
 import { gravityLab } from "./placeLight";
 import { useGravityPlace } from "./placePane";
 import type { ActiveReview, EarlierRevisions, ProjectChoice, ReviewPanelProps } from "./ReviewPanel";
@@ -1326,6 +1326,13 @@ export function App() {
       }
     }
   };
+  // "Add to project…" (labs: Projects): the workspace PDF shown here, by the id of its row in the sidebar. Mini asks which project.
+  const canAddToProject = useCanAddToProject(), projectPath = canAddToProject ? shownPath(s, session.inThisWorkspace()) : "";
+  const askProject = () => {
+    const problem = addToProject([{ id: places.pinned ? projectPath : openRowId(projectPath), title: s.title.trim() || projectPath.slice(projectPath.lastIndexOf("/") + 1) }]);
+    setPopover("");
+    if (problem) setNotice(problem);
+  };
   // "Save PDF to Notes" and "Notes about this PDF": Notes' own views, for a workspace PDF (a picked file has no path to name).
   const openInNotes = (target: { app: string; view: string; slot: "pane" | "sidebar-panel"; params: Record<string, unknown> } | null) => {
     if (!target || !currentMenuPage()) return;
@@ -1633,6 +1640,7 @@ export function App() {
           <button type="button" role="menuitem" disabled={!model || sendingToAgent} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
           <button type="button" role="menuitem" disabled={!model || savingToNotes} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {notesHasSelection ? "selection" : "page"} to Notes</button>
           <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
+          {projectPath && <button type="button" role="menuitem" onClick={askProject}><Icon name="folder" size={14} />{ADD_TO_PROJECT}</button>}
           {study.lab && <button type="button" role="menuitem" onClick={() => {
             setPopover("");
             if (visibleReviewTools) closeReviewTools(visibleReviewTools);

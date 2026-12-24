@@ -85,6 +85,8 @@ export const offeredRows = computed<SbEntry[]>(() => {
 
 /** The panel that adds rows to projects (frame/sidebar/ProjectPanels.tsx), and where it opens. */
 export const projectPick = signal<{ rows: readonly SbEntry[]; x: number; y: number } | null>(null);
+/** What an app's own list is dragging, for a project to take (frame/projectPickFrames.ts). Good only for a drag with `CARRY_MARK` on it. */
+export const projectCarry = signal<readonly SbEntry[]>([]);
 /** The project whose name is being typed. */
 export const renamingProject = signal<string | null>(null);
 
@@ -139,7 +141,7 @@ effect(() => {
   const r = read(ws);
   making = [];
   batch(() => {
-    projectsState.value = r.state; projectsLocked.value = r.keep; projectPick.value = null; renamingProject.value = null;
+    projectsState.value = r.state; projectsLocked.value = r.keep; projectPick.value = null; projectCarry.value = []; renamingProject.value = null;
     if (starting) currentId.value = readCurrent(ws); else setCurrent(null);
   });
 });
