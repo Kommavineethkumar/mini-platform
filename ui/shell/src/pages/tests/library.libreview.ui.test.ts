@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Flows LIB-05 and LIB-08 in the Library (portal.html). LIB-05: the ⋯ menu next to Search holds Install from file…, Publish…
 // and Catalogue sources (then My listings and Developer settings), and Catalogue sources lists every source. LIB-08: a card or
-// Updates row says an update is already running, "Update failed · Retry" with "You are still on …" after a failed
+// Updates row says it is updating, "Update failed · Retry" with "You are still on …" after a failed
 // try (Retry is the same one-click update), and "Updated" for a while after it worked.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
@@ -143,7 +143,7 @@ const offer = (o: Partial<UpdateOffer> = {}): UpdateOffer => ({ appId: "dev.budd
 describe("what an update is doing, in words (LIB-08)", () => {
   const NOW = 1_700_000_000_000;
   it("says Updating while it runs, a failure with the version kept after a failed try, and Updated for a while after", () => {
-    expect(updateStatus({ name: "Terminal Buddy", offer: offer(), busy: true, now: NOW })).toEqual({ state: "busy", text: "An update for this app is already running." });
+    expect(updateStatus({ name: "Terminal Buddy", offer: offer(), busy: true, now: NOW })).toEqual({ state: "busy", text: "Updating Terminal Buddy…" });
     expect(updateStatus({ name: "Terminal Buddy", offer: offer(), busy: false, failure: "The download could not be verified.", now: NOW }))
       .toEqual({ state: "failed", pill: "Update failed · Retry", why: "The download could not be verified.", still: "You are still on 0.9.2." });
     // The host's own word on the last try counts too.
@@ -211,7 +211,7 @@ describe("what an update is doing, in words (LIB-08)", () => {
       await act(() => { if (switchWorkspace) activate(workspaceB); });
       show(replacement);
       expect(icon().disabled).toBe(true);
-      expect(status()?.textContent).toBe("An update for this app is already running.");
+      expect(status()?.textContent).toBe("Updating Terminal Buddy…");
       act(() => { icon().click(); });
       expect(update.mock.calls).toEqual([request(original)]);
       await act(async () => {
@@ -248,7 +248,7 @@ describe("what an update is doing, in words (LIB-08)", () => {
   it("shows a version-neutral running status", () => {
     updatingApps.value = new Set(["dev.buddy"]);
     act(() => { render(h(UpdateStatus, { appId: "dev.buddy", name: "Terminal Buddy", offer: offer() }), root); });
-    expect(root.querySelector('[data-testid="update-status"]')?.textContent).toBe("An update for this app is already running.");
+    expect(root.querySelector('[data-testid="update-status"]')?.textContent).toBe("Updating Terminal Buddy…");
   });
 
   it("notes an update finished from a review too, and nothing without a version", () => {
