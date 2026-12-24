@@ -6,6 +6,7 @@ import * as api from "../portal";
 import { useSession } from "../session";
 import { fmtTime } from "../util";
 import { PartnerResultAttachment } from "./PartnerResultAttachment";
+import { Rows } from "../moves";
 
 const EMPTY: api.PartnerWorkTerms = { recipient: "", objective: "", acceptanceCondition: "" };
 type CounterAttempt = { requestId: string; digest: string; choice: api.PartnerCounterChoice };
@@ -310,7 +311,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
           </div>}
           <h3>Your private drafts</h3>
           {page.drafts.length === 0 && !loading && <p class="muted">No private drafts on this page.</p>}
-          <ul class="portal-list" aria-label="Saved partner drafts">
+          <Rows keys={page.drafts.map(d => d.requestId)} class="portal-list" aria-label="Saved partner drafts">
             {page.drafts.map(d => <li class="portal-row" key={d.requestId}>
               <span>{d.recipient} · {fmtTime(d.savedAt)}</span>{" "}
               <Button disabled={busy || !!pending || !!pendingSend} label={`Open draft for ${d.recipient}`} onClick={() => void act(async () => {
@@ -324,7 +325,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
                 setOpened(v);
               })}>Open draft</Button>
             </li>)}
-          </ul>
+          </Rows>
           <Button disabled={busy || loading} onClick={() => void act(() => refresh())}>Latest drafts</Button>{" "}
           {page.next && <Button disabled={busy || loading} onClick={() => void act(() => refresh(page.next ?? undefined))}>Older drafts</Button>}
           {opened && <Section title="Saved private draft" sub={pendingSend === opened.requestId ? "Sending has not been confirmed." : "Nothing has been sent from this draft."}>

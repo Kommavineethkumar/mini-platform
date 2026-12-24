@@ -25,6 +25,7 @@ import type { MeWorkspace, OrgTask } from "../types";
 import { openBoard } from "./Projects";
 import { BlockedEscalation, type DecisionSummary } from "./BlockedEscalation";
 import { ApprovalsRow, DueLine, NEEDS_TITLE, NeedsEmpty, TaskRow } from "./WhatNeedsMe";
+import { Rows } from "../moves";
 
 /** What Home already has loaded and hands to the list, so one list shows it all: this person's tasks and the approvals count. */
 export type NeedsExtra = {
@@ -272,11 +273,11 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
           : "No items match this filter in the current list."}
       </p>}
       {visible.length > 0 && (
-        <ul class="portal-list" aria-label="Items that need you">
+        <Rows keys={visible.map((it) => it.key)} view={filter} class="portal-list" aria-label="Items that need you">
           {visible.map((it) => it.type === "approvals" ? <ApprovalsRow key={it.key} count={it.count} onOpen={extra?.onApprovals} />
             : it.type === "task" ? <TaskRow key={it.key} item={it} onOpen={() => openTask(it.task)} />
             : noticeRow(it))}
-        </ul>
+        </Rows>
       )}
       {list.length > NEEDS_LIMIT && (
         <div><Button size="sm" kind="ghost" expanded={showAll} onClick={toggleMore}>{showAll ? "Show fewer" : `Show all (${list.length})`}</Button></div>

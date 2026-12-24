@@ -122,6 +122,19 @@ it("goes one person at a time and shows what each is on, in words", async () => 
   expect(view()).toBeNull();
 });
 
+it("counts, goes back and shares out time only when there is someone else to walk to", async () => {
+  tasks = [task("a-doing", "ana", { column: "doing" }), task("a-late", "ana", { due: "2026-03-09" }), task("a-later", "ana", { due: "2026-03-02" })];
+  await mount(); await start();
+  const foot = () => view()?.querySelector(".wb-foot")?.textContent ?? "";
+  expect(foot()).not.toMatch(/Previous|1 of 1|min each/);
+  expect(foot()).toContain("Time guide");
+  const held = [...(view()?.querySelectorAll('[aria-label="Blocked or overdue"] [data-lab-task]') ?? [])].map((e) => e.getAttribute("data-lab-task"));
+  expect(held).toEqual(["a-later", "a-late"]); // the longest overdue first
+  await press(nextButton());
+  expect(view()?.textContent).toContain("This walk took under a minute.");
+  await press(byText("Previous", view() ?? document)); expect(who()).toBe("Ana (you)");
+});
+
 it("keeps the board's single keys quiet underneath, and opens a task above itself", async () => {
   await mount(); await start();
   await key("c"); expect(root.querySelector(".quick")).toBeNull();

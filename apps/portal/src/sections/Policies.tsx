@@ -11,6 +11,7 @@ import { useSession } from "../session";
 import { PolicyImpact } from "./PolicyImpact";
 import { PolicyReadsAs, usePolicyReadSwitch } from "./PolicyRead";
 import { bare, fmtTime, plural } from "../util";
+import { Panel } from "../moves";
 
 export function Policies() {
   const s = useSession();
@@ -37,7 +38,7 @@ export function Policies() {
             </section>
           ))}
         </nav>
-        <div class="portal-policy-main">
+        <Panel shows={area} class="portal-policy-main">
           <label class="portal-policy-pick">
             <span class="lbl">Policy area</span>
             <select class="inp" value={area} onChange={(e) => setArea((e.target as HTMLSelectElement).value as PolicyArea)}>
@@ -56,7 +57,7 @@ export function Policies() {
               return <PolicyEditor key={JSON.stringify([s.account, s.me.user.id, org, area, mine.map(r => [r.version, r.isDraft])])} area={area} rows={mine} editable={editable} onMore={setMore} onChanged={async () => { await res.reload(); }} />;
             }}
           </Async>
-        </div>
+        </Panel>
       </div>
     </Page>
   );

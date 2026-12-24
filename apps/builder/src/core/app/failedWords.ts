@@ -1,0 +1,15 @@
+import type { RepairProblem } from "./prompt";
+
+/**
+ * Why a change came to nothing, for the person. The parser's own findings (`format.*`, `edit.*`) are written for the model
+ * ("The reply has no html document and no edits."), so they are said in everyday words here; anything else, like the model
+ * server's own message, already is.
+ */
+export function failedWords(problem: Pick<RepairProblem, "code" | "message"> | undefined, hasApp: boolean): string {
+  const kept = hasApp ? " Your app is unchanged." : "";
+  if (!problem) return `Nothing came back that could be used.${kept}`;
+  if (problem.code === "format.truncated") return `The AI model's answer was cut off before the end.${kept}`;
+  if (problem.code.startsWith("format.")) return `The AI model answered with something Builder can't use.${kept}`;
+  if (problem.code.startsWith("edit.")) return `The AI model lost track of where to make the change.${kept}`;
+  return problem.message;
+}

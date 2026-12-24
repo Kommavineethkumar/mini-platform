@@ -1,13 +1,16 @@
 // BLD-01: the theme maker. Describe a theme (or paste a link to a site you like), see a small Mini window painted with it, say
 // "warmer" to try another way, then Apply to Mini. No ids or JSON are shown; the colours are data, so the preview paints inline.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Banner, Field } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Field, Segmented } from "@mini/kit";
 import { defaultFetchPage, makeTheme, toPackFile, type MadeTheme } from "../core/themeMake";
 import type { HostModel } from "../core/app/model";
 import "./ThemeMaker.css";
 
 type Mode = "light" | "dark";
 type Sent = "idle" | "sending" | "applied" | "error";
+
+/** Something to start from, in plain words; a press only fills the field. */
+const IDEAS = ["Warm paper with brown ink", "Calm sea blue", "Soft green, like a garden"] as const;
 
 export function ThemeMaker({ model, theme: initialMode = "light", onTheme }: {
   model?: HostModel | null;
@@ -73,16 +76,23 @@ export function ThemeMaker({ model, theme: initialMode = "light", onTheme }: {
       <Field label={made ? "Try another way" : "Your theme"} value={ask} autoFocus
         placeholder={made ? "Say what to change, like warmer" : "Describe a theme, or paste a link to a site you like"}
         onInput={(v) => { setAsk(v); setError(undefined); }} onEnter={() => void make()} />
+      {!made && !ask && !busy && (
+        <ChipGroup label="Theme ideas">
+          {IDEAS.map((idea) => <Chip key={idea} onClick={() => setAsk(idea)}>{idea}</Chip>)}
+        </ChipGroup>
+      )}
+      {(!made || ask.trim()) && (
+        <div class="row-gap">
+          <Button kind="primary" disabled={!ask.trim() || busy} onClick={() => void make()}>{made ? "Change it" : "Make theme"}</Button>
+        </div>
+      )}
       {busy && <p class="muted small" role="status">Making your theme…</p>}
       {error && <Banner class="note" tone="warn" role="alert">{error}</Banner>}
       {made && t && (
         <div class="stack" data-testid="theme-preview">
           <div class="row-gap">
             <b>{made.name}</b><span class="grow" />
-            <div class="seg" role="group" aria-label="Preview">
-              <button type="button" class={`btn${mode === "light" ? " primary" : ""}`} aria-pressed={mode === "light"} onClick={() => setMode("light")}>Light</button>
-              <button type="button" class={`btn${mode === "dark" ? " primary" : ""}`} aria-pressed={mode === "dark"} onClick={() => setMode("dark")}>Dark</button>
-            </div>
+            <Segmented label="Preview" value={mode} onChange={setMode} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
           </div>
           {/* style-ok: the preview is painted with the made theme's own colours, which are data */}
           <div class="tm-preview" aria-hidden="true" style={{ background: t.ground, color: t.ink }}>

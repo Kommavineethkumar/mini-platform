@@ -135,6 +135,19 @@ describe("on", () => {
     expect(root.querySelector(ASK)).toBeNull();
   });
 
+  it("keeps a line that was written but not kept when the next block starts", async () => {
+    await mount();
+    await block("Spec");
+    await type(ASK, "outline");
+    vi.setSystemTime(new Date(2026, 5, 3, 11));
+    await type(INTENT, "Email"); await press("Start another");
+    expect(kept().map((s) => [s.title, s.step])).toEqual([["Spec", "outline"]]);
+    await press("Finish early");
+    expect(input(ASK).value).toBe("");
+    await type(INTENT, "Spec");
+    expect(card()).toContain("outline");
+  });
+
   it("does not take a line still being composed", async () => {
     await mount();
     await block("Spec");

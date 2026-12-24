@@ -1161,6 +1161,13 @@ impl Actor {
             Actor::System => "Mini".into(),
         }
     }
+    /// The name a person reads in a question ("Agent wants to create a note"): no run id, which the request carries itself.
+    pub fn name(&self) -> String {
+        match self {
+            Actor::Agent { .. } => "Agent".into(),
+            _ => self.label(),
+        }
+    }
 }
 
 // ---------------------------------------------------------------- installed apps

@@ -2,6 +2,14 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-24: Apps made in Builder that a team uses
+
+The owner asked for apps that are useful for a whole workspace and for work without step-by-step approval. This is the builder's call, for the owner to change. The other ways, and what each switch would take, are in `docs/design/builder-team-data.md`.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D151 | Where a built app's shared records live, and who sees them | In the team rooms Mini already has, always for the whole workspace. Sharing is off until a person turns it on in the app, each teammate is asked, and it can be turned off again. Guests and viewers only look. The Agent is asked about every change to shared records, in every mode. | No Portal change and no new permission. 2,000 records a table. The switch is kept by Mini's script in the app's page, not by the Portal. An app gets the names of those who use its shared records, not the workspace's member list. |
+
 ## 2026-12-23: Building and extending apps
 
 Eight ideas about how apps are built and extended, taken as refinements of what Mini has. D25, D28 and D31 stand as they are. Nothing here is published outside this repository.
