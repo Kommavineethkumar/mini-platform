@@ -6,6 +6,7 @@ import { useMemo, useRef, useState } from "preact/hooks";
 import { type BotRef, type Recipe, type Routine, type ScheduleForm, KNOWN_EVENTS, allowed, askSteps, defaultCatchUp, deviceTzOffset, formatWhen, localParts, newId, nextRuns, resolveInputs, runsFrom, stepName } from "../core";
 import { isCalendarKind } from "../calendar";
 import { type AfterRef, chainProblem, intoCommand, mayOf } from "../chain";
+import { perDayOf } from "../eventRest";
 import { FINISHED, eventCooldown, fillFor, knownEvent, startsItself, suggestedFill } from "../events";
 import type { RoutineStart } from "../offer";
 import { isQuestion } from "../question";
@@ -13,8 +14,9 @@ import { keepOnce, sheetProblem } from "../once";
 import type { Start, StartWhen } from "../ready/starts";
 import { WHEN_NEEDED, tellAtFirst } from "../tellWhen";
 import { eventOf } from "../when";
+import { yesSteps } from "../whenFire";
 import { AfterPick, firstRecipe, handsOn } from "./After";
-import type { RoutineRow } from "./api";
+import type { ActionInfo, RoutineRow } from "./api";
 import { InputsForm, initialValues } from "./Detail";
 import { BurstLine, EventInputs, type WhenKind } from "./EventWhen";
 import { OnlyMe } from "./OnlyMe";
@@ -43,6 +45,8 @@ export function useRoutineForm({ recipe, routine, presetInputs, start, ready, ke
   const [trigger, setTrigger] = useState(routine?.triggerOnEvent ?? kept?.event ?? start?.event ?? "");
   const [after, setAfter] = useState<AfterRef | undefined>(routine?.after ?? kept?.after ?? start?.after);
   const [cooldown, setCooldown] = useState(String(routine?.cooldownSec ?? (kept?.event || start?.event ? eventCooldown(kept?.event ?? start?.event ?? "") : 30)));
+  /** The most starts in a day; empty is the usual number (eventRest.ts). */
+  const [perDay, setPerDay] = useState(routine?.perDay === undefined ? "" : String(routine.perDay));
   const [when, setWhen] = useState<WhenKind>(kept?.by ?? (routine?.schedule.kind === "event" || ready || (!routine && start?.event) ? "event" : "schedule"));
   // Until one is chosen it follows what starts the routine: one for an event speaks only when it needs the person.
   const [chosen, setNotify] = useState<Routine["notify"] | undefined>(routine?.notify);
@@ -132,6 +136,7 @@ export function useRoutineForm({ recipe, routine, presetInputs, start, ready, ke
         triggerOnEvent: trigger.trim() || undefined,
         ...(trigger === FINISHED && after ? { after } : {}),
         cooldownSec: trigger ? Math.max(0, Number(cooldown) || 0) : undefined,
+        ...(trigger && Number(perDay) > 0 ? { perDay: perDayOf({ perDay: Number(perDay) }) } : {}),
       }),
       tzOffsetMinutes: tz,
       ...(o.botTrigger ? { botTrigger: o.botTrigger } : {}),
@@ -151,7 +156,7 @@ export function useRoutineForm({ recipe, routine, presetInputs, start, ready, ke
   });
 
   return {
-    recipe, routine, ready, recipes, routines, sched, form, tz, canWait, from, wait, own, events, event, onEvent, when, pickWhen, pickKind, trigger, pickEvent, after, pickAfter, cooldown, setCooldown,
+    recipe, routine, ready, recipes, routines, sched, form, tz, canWait, from, wait, own, events, event, onEvent, when, pickWhen, pickKind, trigger, pickEvent, after, pickAfter, cooldown, setCooldown, perDay, setPerDay,
     catchUp, setCatchUp, respectFocus, setRespectFocus, notify, setNotify, setting, fill, setFill, givesOfNow, values, setValues, currentValues, composing, error, setError, formError, preview, routineFor, keptNow,
   };
 }
@@ -163,16 +168,17 @@ export function WhenChoice({ f, told }: { f: RoutineForm; told: string }) {
   return (
     <>
       {f.canWait && f.onEvent && <WhenFields w={f.wait} onKind={f.pickKind} start={f.ready} />}
-      {!f.onEvent ? <ScheduleFields s={f.sched} /> : f.own ? quiet : <div class="rc-ev-in"><EventTrigger main events={f.events} value={f.trigger} onChange={f.pickEvent} />{f.trigger === FINISHED && <AfterPick value={f.after} onChange={f.pickAfter} recipes={f.recipes} routines={f.routines} self={{ recipeId: f.recipe.id, ...(f.routine ? { routineId: f.routine.id } : {}) }} />}<BurstLine event={f.trigger} cooldown={f.cooldown} />
+      {!f.onEvent ? <ScheduleFields s={f.sched} /> : f.own ? quiet : <div class="rc-ev-in"><EventTrigger main events={f.events} value={f.trigger} onChange={f.pickEvent} />{f.trigger === FINISHED && <AfterPick value={f.after} onChange={f.pickAfter} recipes={f.recipes} routines={f.routines} self={{ recipeId: f.recipe.id, ...(f.routine ? { routineId: f.routine.id } : {}) }} />}<BurstLine event={f.trigger} cooldown={f.cooldown} perDay={f.perDay} />
         {quiet}</div>}
     </>
   );
 }
 
 /** What it is given at each run, the question about events only the person sees, what a run by itself leaves out, and when it runs next. */
-export function WhenGiven({ f, title }: { f: RoutineForm; title: string }) {
+export function WhenGiven({ f, title, actions = [] }: { f: RoutineForm; title: string; actions?: readonly ActionInfo[] }) {
   const { recipe } = f;
   const composition = (name: string, on: boolean) => { if (on) f.composing.current.add(name); else f.composing.current.delete(name); };
+  const waits = f.onEvent ? yesSteps(recipe, (id) => actions.find((a) => a.id === id)?.sideEffect) : [];
   const asks = askSteps(recipe).flatMap((i) => (recipe.steps[i] ? [`“${stepName(recipe.steps[i])}”`] : []));
   return (
     <>
@@ -181,8 +187,9 @@ export function WhenGiven({ f, title }: { f: RoutineForm; title: string }) {
           : <InputsForm recipe={recipe} values={f.values} onChange={f.setValues} onComposition={composition} />}
       </div>}
       <OnlyMe recipe={recipe} event={f.onEvent ? f.event : f.trigger} />
-      {asks.length > 0 && <div class="rc-sub">Run by itself, it leaves out {asks.join(" and ")}, because {asks.length === 1 ? "that asks" : "those ask"} you first.</div>}
-      {recipe.steps.some(isQuestion) && <div class="rc-sub">This recipe asks you a question. A run stops there and waits up to a day for your answer; other runs are skipped until then.</div>}
+      {waits.length > 0 && <div class="rc-sub">It stops at {waits.map((n) => `“${n}”`).join(" and ")} and waits up to a day for your yes.</div>}
+      {!f.onEvent && asks.length > 0 && <div class="rc-sub">Run by itself, it leaves out {asks.join(" and ")}, because {asks.length === 1 ? "that asks" : "those ask"} you first.</div>}
+      {recipe.steps.some(isQuestion) && !waits.length && <div class="rc-sub">This recipe asks you a question. A run stops there and waits up to a day for your answer; other runs are skipped until then.</div>}
       {f.onEvent ? null : f.formError ? <div class="rc-err">{f.formError}</div> : isCalendarKind(f.form.kind) ? null : (
         <div class="rc-sub">{f.preview.length ? `Next runs: ${f.preview.map((p) => formatWhen(p, f.tz, Date.now(), f.form.timeZone)).join(", ")}` : f.routine?.host?.nextAt ? `Next run: ${formatWhen(f.routine.host.nextAt, f.tz, Date.now(), f.form.timeZone)}` : "Mini works out the next run when you save."}</div>
       )}

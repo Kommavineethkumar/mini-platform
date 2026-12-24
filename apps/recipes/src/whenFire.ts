@@ -4,8 +4,10 @@
 //
 // Everything in an event is somebody else's words. A step gets the real value, because it needs the real file; the agent gets
 // the event itself only inside the quoted block (core.ts `eventContextBlock`).
-import type { Creator, EventContext, Recipe, Routine, RunRecord } from "./core";
-import { appInfo, describeSchedule, resolveInputs } from "./core";
+import type { Creator, EventContext, Recipe, Routine, RunRecord, SideEffect } from "./core";
+import { appInfo, describeSchedule, mayRun, resolveInputs, stepName } from "./core";
+import { isQuestion } from "./question";
+import { eachAsks } from "./stepEach";
 import type { ChainSoFar } from "./chainStart";
 import type { SentEvent } from "./eventStart";
 import { DOWNLOAD_EVENT, FILE_EVENT, MEETING_EVENT, answersFromEvent, eventParts, fillFor } from "./events";
@@ -100,6 +102,13 @@ export function hideEvent(template: string, own = false): string {
   const t = template.replace(FROM_EVENT, (_, field: string) => seeEvent(field));
   return own ? t : t.replace(/\{\{\s*event\s*\}\}/g, seeEvent("event"));
 }
+
+/**
+ * The steps, by name, at which a run that something starts waits for the person's yes (worker.ts `runSteps`): the ones that ask
+ * first, and in Ask mode the ones that reach outside Mini or delete. `side`: what an action does, when it is known.
+ */
+export const yesSteps = (r: Pick<Recipe, "steps" | "mode">, side: (action: string) => SideEffect | undefined): string[] =>
+  (r.mode === "read" ? [] : r.steps.filter((s) => { const does = side(s.action); return !isQuestion(s) && (s.ask === true || (does !== undefined && (!mayRun(r.mode, does) || eachAsks(s, does)))); }).map((s) => stepName(s)));
 
 /** Does an answer take one file's own name or path, so that several files need a run each? */
 export const usesOneFile = (eventInputs: Readonly<Record<string, string>> | undefined): boolean => Object.values(eventInputs ?? {}).some((key) => key === "path" || key === "name");

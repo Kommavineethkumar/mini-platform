@@ -2,6 +2,7 @@
 // same thing, and the one line it keeps when it was not started on purpose (docs/design/recipes-when.md). Pure but for the
 // caller check; the worker reads, runs and writes (worker.ts).
 import { type Routine, type RunRecord, APP_ID } from "./core";
+import { PER_DAY, perDayOf } from "./eventRest";
 import { type EventFacts, FLOOD_REASON, FLOOD_STARTS, type When, eventOf, shown } from "./when";
 import { type Happened, contextOf } from "./whenFire";
 
@@ -66,8 +67,8 @@ export const ranAgain = (facts: EventFacts): string => `You ran it again on ${th
 
 // ---------------------------------------------------------------- not started, on purpose
 
-/** Why something that fits did not start it: it came too soon after the last or while that one was going, Mini had paused it, or it waits for something else. */
-export type MissedWhy = "soon" | "busy" | "paused" | "changed";
+/** Why something that fits did not start it: it came too soon after the last or while that one was going, it had run as often as it may in a day, Mini had paused it, or it waits for something else. */
+export type MissedWhy = "soon" | "busy" | "many" | "paused" | "changed";
 export interface Missed { why: MissedWhy; count: number }
 
 /** Lines of one kind this close are one line with a count, whatever ran between them. */
@@ -75,17 +76,18 @@ const TOGETHER_MS = 60 * 60_000;
 
 const seconds = (n: number): string => (n % 60 === 0 && n >= 60 ? `${n / 60} ${n === 60 ? "minute" : "minutes"}` : `${n} ${n === 1 ? "second" : "seconds"}`);
 /** `thing` is what came last, by name. */
-export function missedWords({ why, count }: Missed, thing: string | undefined, r: { cooldownSec?: number; pausedReason?: string; when?: When }): string {
+export function missedWords({ why, count }: Missed, thing: string | undefined, r: { cooldownSec?: number; perDay?: number; triggerOnEvent?: string; pausedReason?: string; when?: When }): string {
   const many = count > 1;
   const because = why === "soon" ? `${many ? "each" : "it"} came less than ${seconds(r.cooldownSec ?? 30)} after the start before it`
     : why === "busy" ? "it was still busy with the one before"
+    : why === "many" ? `it had started ${perDayOf(r) ?? PER_DAY} times in 24 hours, the most it may. You can change that in the routine, under More options`
     : why === "changed" ? "it no longer waits for this"
       : r.pausedReason === FLOOD_REASON ? `it had started ${FLOOD_STARTS} times in 10 minutes, so Mini paused it` : "Mini had paused it";
   return `Not started ${many ? `${count.toLocaleString("en-US")} times` : thing ? `for ${thing}` : "again"}: ${because}.`;
 }
 
 /** A routine's history with one more line of this kind, or the last such line counting one more, so that they never fill it. */
-export function addMissed(history: readonly RunRecord[], why: MissedWhy, thing: string | undefined, r: { id: string; recipeId: string; cooldownSec?: number; pausedReason?: string; when?: When }, id: string, now: number, max: number): RunRecord[] {
+export function addMissed(history: readonly RunRecord[], why: MissedWhy, thing: string | undefined, r: { id: string; recipeId: string; cooldownSec?: number; perDay?: number; triggerOnEvent?: string; pausedReason?: string; when?: When }, id: string, now: number, max: number): RunRecord[] {
   const at = history.findIndex((h, i) => h.missed?.why === why && (i === 0 || now - h.at < TOGETHER_MS));
   const missed: Missed = { why, count: (history[at]?.missed?.count ?? 0) + 1 };
   const line: RunRecord = { id: history[at]?.id ?? id, recipeId: r.recipeId, routineId: r.id, at: now, durationMs: 0, via: "manual", status: "skipped", summary: missedWords(missed, thing, r), steps: [], missed };

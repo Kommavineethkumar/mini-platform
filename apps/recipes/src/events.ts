@@ -37,12 +37,30 @@ export interface KnownEvent {
   causes?: readonly string[];
   /** Who made it happen, when that is not the person: a routine's quote says so, and the run is not taken as the person's own press. */
   from?: string;
+  /** Each is a thing of its own (a bill, a trip): one that comes while a run is going, or waits for the person, has its turn after it. */
+  turns?: true;
+  /** No app tells of it: Recipes looks for it, about once an hour, while a routine waits for it (appLooks.ts). */
+  looked?: true;
 }
 
 const TITLE = (use: string): EventThing => ({ key: "title", types: ["text"], use });
 
+/** Under one that Recipes looks for. */
+const inTheMorning = (when: string): string => `Runs ${when}, from 8:00, while Mini is open.`;
+const MOVES_TRIPS = ["trips.add.v1", "trips.update.v1", "trips.duplicate.v1", "trips.restore.v1", "trips.import.v1"];
+
 /** Every event that is offered. Each one is sent by a build of Mini this one ships with. */
 export const EVENTS: Readonly<Record<string, KnownEvent>> = {
+  "bills.bill.added": {
+    appId: "dev.mini.bills", app: "Bills", label: "You add a bill", when: "you add a bill", past: "a bill was added", cooldown: 0, turns: true,
+    things: [TITLE("what the bill is called"), { key: "date", types: ["text"], use: "the day it is due next", maybe: true }],
+  },
+  "bills.bill.due": {
+    appId: "dev.mini.bills", app: "Bills", label: "A bill is due tomorrow", when: "a bill is due tomorrow", past: "a bill was almost due", cooldown: 0, turns: true, looked: true,
+    needs: inTheMorning("the day before"),
+    things: [TITLE("what the bill is called"), { key: "date", types: ["text"], use: "the day it is due" }],
+    causes: ["bills.add.v1", "bills.update.v1", "bills.resume.v1", "bills.restore.v1", "bills.import.v1"],
+  },
   "browser.bookmarked": {
     appId: "dev.mini.browser", app: "Browser", label: "A page is bookmarked", when: "a page is bookmarked", past: "a page was bookmarked", cooldown: 60,
     things: [{ key: "url", types: ["url", "text"], use: "the page that was bookmarked" }, TITLE("what the page is called")],
@@ -57,11 +75,23 @@ export const EVENTS: Readonly<Record<string, KnownEvent>> = {
     things: [{ key: "eventId", types: ["event"], use: "the event that is about to start" }, TITLE("what the event is called")],
     causes: ["schedule.event.create.v1"],
   },
+  "keepintouch.birthday.soon": {
+    appId: "dev.mini.keepintouch", app: "Keep in touch", label: "A birthday is a week away", when: "a birthday is a week away", past: "a birthday was coming up", cooldown: 0, turns: true, looked: true,
+    needs: inTheMorning("a week before"),
+    things: [{ key: "name", types: ["text"], use: "whose birthday it is" }, TITLE("“Ravi’s birthday”, with their name"), { key: "date", types: ["text"], use: "the day of the birthday" }],
+    causes: ["keepintouch.person.add.v1", "keepintouch.person.update.v1", "keepintouch.person.restore.v1", "keepintouch.people.import.v1", "keepintouch.undo.v1"],
+  },
   "platform.item.handed": {
     appId: "dev.mini.platform", app: "Mini", label: "A teammate hands you something", when: "a teammate hands you something", past: "a teammate handed you something", cooldown: 0, from: "teammate",
     needs: "Runs in a workspace you share with others, while Mini is open. What you were handed while it was closed counts when you open it.",
     things: [TITLE("what was handed to you"), { key: "from", types: ["text"], use: "who handed it over" }, { key: "link", types: ["text"], use: "the link to it", max: 2048 }],
     causes: ["platform.team.item.handover.v1"],
+  },
+  "spending.limit.passed": {
+    appId: "dev.mini.spending", app: "Spending", label: "You pass your limit for the month", when: "you pass your limit for the month", past: "this month’s spending passed its limit", cooldown: 0, looked: true,
+    needs: "Runs once a month, within the hour, while Mini is open. Set the limit in Spending.",
+    things: [TITLE("which month it is"), { key: "month", types: ["text"], use: "the month as 2026-12" }],
+    causes: ["spending.add.v1", "spending.update.v1", "spending.restore.v1", "spending.import.v1", "spending.linked.update.v1", "spending.limit.set.v1", "spending.currency.set.v1", "bills.spending.set.v1", "bills.spending.write.v1", "bills.paid.v1"],
   },
   "teamboard.task.assigned": {
     appId: "dev.mini.teamboard", app: "Board", label: "A task is given to a bot", when: "a task is given to a bot", past: "a task was given to a bot", cooldown: 30,
@@ -75,6 +105,18 @@ export const EVENTS: Readonly<Record<string, KnownEvent>> = {
     appId: "dev.mini.teamboard", app: "Board", label: "A task moves to another column", when: "a task moves to another column", past: "a task moved to another column", cooldown: 60,
     things: [{ key: "taskId", types: ["task"], use: "the task it is about" }, TITLE("what the task is called"), { key: "column", types: ["text"], use: "the column it moved to" }],
   },
+  "trips.trip.soon": {
+    appId: "dev.mini.trips", app: "Trips", label: "A trip is a week away", when: "a trip is a week away", past: "a trip was coming up", cooldown: 0, turns: true, looked: true,
+    needs: inTheMorning("a week before"),
+    things: [TITLE("what the trip is called"), { key: "start", types: ["text"], use: "its first day" }, { key: "end", types: ["text"], use: "its last day" }],
+    causes: MOVES_TRIPS,
+  },
+  "trips.trip.ended": {
+    appId: "dev.mini.trips", app: "Trips", label: "A trip is over", when: "a trip is over", past: "a trip was over", cooldown: 0, turns: true, looked: true,
+    needs: inTheMorning("the day after"),
+    things: [TITLE("what the trip is called"), { key: "start", types: ["text"], use: "its first day" }, { key: "end", types: ["text"], use: "its last day" }],
+    causes: MOVES_TRIPS,
+  },
 };
 
 /** Recipes' own event: another recipe or routine finished (chain.ts). Only a run here makes it, so nobody can send it, and `EVENTS`, which other apps send, leaves it out. */
@@ -87,6 +129,9 @@ const FINISHED_EVENT: KnownEvent = {
     { key: "text", types: ["text"], use: "the result of the first one, as text" },
   ],
 };
+
+/** The ones no app tells of (appLooks.ts). */
+export const APP_LOOKED: ReadonlySet<string> = new Set(Object.entries(EVENTS).filter(([, e]) => e.looked).map(([id]) => id));
 
 /** What `Routine.when` waits for (when.ts). */
 export const FILE_EVENT = "files.arrived";
@@ -132,12 +177,12 @@ export const eventWhen = (event: string): string => knownEvent(event)?.when ?? (
 export const eventPast = (event: string): string => knownEvent(event)?.past ?? "something happened";
 export const eventCooldown = (event: string): number => knownEvent(event)?.cooldown ?? 30;
 
-/** What a burst comes to: one run, and the rest left out until it may start again. Empty when nothing is left out. */
-export function burstWords(cooldownSec: number): string {
-  if (!(cooldownSec > 0)) return "";
+/** What a burst comes to: one run, and the rest left out until it may start again. `perDay`: the most in a day. Empty when nothing is left out. */
+export function burstWords(cooldownSec: number, perDay?: number): string {
+  if (!(cooldownSec > 0)) return perDay ? `Runs for each one, at most ${perDay} times a day. Change that in More options.` : "";
   const n = Math.round(cooldownSec);
   const often = n === 60 ? "minute" : n % 60 === 0 ? `${n / 60} minutes` : n === 1 ? "second" : `${n} seconds`;
-  return `Runs at most once every ${often}. Anything in between is left out; change that in More options.`;
+  return `Runs at most once every ${often}. Anything in between is left out${perDay ? `, and so is more than ${perDay} a day` : ""}; change that in More options.`;
 }
 
 // ---------------------------------------------------------------- an answer from what happened

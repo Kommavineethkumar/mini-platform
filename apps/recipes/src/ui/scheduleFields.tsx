@@ -2,6 +2,7 @@
 import { Checkbox, Field, NumberField, Segmented, Select, TimeField } from "@mini/kit";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { defaultCatchUp, deviceTzOffset, deviceZone, type ScheduleForm, validZone, zoneOffsetAt } from "../core";
+import { perDayOf } from "../eventRest";
 import { type CalendarKind, isCalendarKind } from "../calendar";
 import { CalendarFields, MoreChoices, useCalendarFields } from "./CalendarFields";
 import { focusFell } from "./focus";
@@ -138,6 +139,8 @@ export function ScheduleMoreControls({
   setTrigger,
   cooldown,
   setCooldown,
+  perDay,
+  setPerDay,
 }: {
   form: ScheduleForm;
   tz: number;
@@ -152,7 +155,10 @@ export function ScheduleMoreControls({
   setTrigger: (v: string) => void;
   cooldown: string;
   setCooldown: (v: string) => void;
+  perDay: string;
+  setPerDay: (v: string) => void;
 }) {
+  const most = perDay || String(perDayOf({ triggerOnEvent: trigger }) ?? "");
   return (
     <>
       {!onEvent && (
@@ -181,6 +187,14 @@ export function ScheduleMoreControls({
           label="Wait before it can start again (seconds)"
           value={cooldown === "" ? null : Number(cooldown)}
           onInput={(v) => setCooldown(v == null ? "" : String(v))}
+          steppers
+        />
+      )}
+      {trigger && (
+        <NumberField
+          label="Most times in a day"
+          value={most === "" ? null : Number(most)}
+          onInput={(v) => setPerDay(v == null ? "" : String(v))}
           steppers
         />
       )}

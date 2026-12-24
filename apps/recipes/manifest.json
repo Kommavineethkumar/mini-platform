@@ -1207,7 +1207,7 @@
           },
           "triggerOnEvent": {
             "type": "string",
-            "description": "Run when this happens, with or without a schedule: browser.bookmarked, focus.session.ended, schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after."
+            "description": "Run when this happens, with or without a schedule: bills.bill.added (the person added a bill), bills.bill.due (one is due tomorrow), trips.trip.soon (a trip is a week away), trips.trip.ended (a trip is over), keepintouch.birthday.soon (a birthday is a week away), spending.limit.passed (this month passed its limit), browser.bookmarked, focus.session.ended, schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after. Refused when the recipe could make the same thing happen again, by itself or by way of another routine."
           },
           "after": {
             "type": "object",
@@ -1227,15 +1227,21 @@
           },
           "eventInputs": {
             "type": "object",
-            "description": "Recipe inputs to fill from what happened, by input name: url or title (browser.bookmarked), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved), and folder, file, note, page or text (recipes.recipe.finished: what the first one worked on, and its result).",
+            "description": "Recipe inputs to fill from what happened, by input name: title or date (the bills events), title, start or end (the trips events), name, title or date (keepintouch.birthday.soon), title or month (spending.limit.passed), url or title (browser.bookmarked), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved), and folder, file, note, page or text (recipes.recipe.finished: what the first one worked on, and its result).",
             "additionalProperties": {
               "type": "string"
             }
           },
           "cooldownSec": {
-            "description": "Seconds to leave between two runs the event starts. Left out, 10 to 60 depending on the event.",
+            "description": "Seconds to leave between two runs the event starts. Left out, 0 to 60 depending on the event.",
             "type": "number",
             "minimum": 0
+          },
+          "perDay": {
+            "description": "The most times the event may start it in 24 hours. Left out, 20. What comes after that is left out, and its history says so.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
           },
           "timeZone": {
             "type": "string",
@@ -1664,7 +1670,7 @@
     {
       "id": "recipes.trigger.event.v1",
       "title": "Trigger routines for an event",
-      "description": "Starts the routines that wait for an event, each at most once at a time and not again within its cooldown. They run afterwards; started says how many. An event of one of Mini's own apps counts only from that app, and a recipe's own step never starts a routine.",
+      "description": "Starts the routines that wait for an event, each at most once at a time, not again within its cooldown and only so many times a day. They run afterwards; started says how many. An event of one of Mini's own apps counts only from that app, and a recipe's own step never starts a routine.",
       "input": {
         "type": "object",
         "properties": {
@@ -1692,6 +1698,10 @@
           "started": {
             "type": "number",
             "description": "How many routines were started."
+          },
+          "later": {
+            "type": "number",
+            "description": "How many keep this one for its turn, after the run that is going or waits for the person."
           },
           "busy": {
             "type": "number",
@@ -1731,7 +1741,7 @@
     {
       "id": "recipes.routine.arm.v1",
       "title": "Register a routine again",
-      "description": "Registers a saved routine with Mini's scheduler as it is, which changes nothing about the routine itself. Without an id it reads Schedule again for the routines that start before an event. Recipes and Mini call it themselves.",
+      "description": "Registers a saved routine with Mini's scheduler as it is, which changes nothing about the routine itself. Without an id it looks again at Schedule, Bills, Trips, Keep in touch and Spending, each only while a routine that is on waits for something there. Recipes and Mini call it themselves.",
       "input": {
         "type": "object",
         "properties": {

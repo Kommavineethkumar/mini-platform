@@ -317,7 +317,9 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
     }
     if (!known) { ends = true; put(i, { fate: "missing", why: "No installed app provides it, so a real run would stop here." }); continue; }
     const { side } = known;
-    if (!mayRun(recipe.mode, side === "unknown" ? undefined : side)) { skip(gateReason(side === "unknown" ? undefined : side)); continue; }
+    // Started by something, a run waits for the person's yes where another one would leave the step out (worker.ts).
+    const waitsForYes = !!ev && recipe.mode !== "read", beyond = !mayRun(recipe.mode, side === "unknown" ? undefined : side);
+    if (beyond && !waitsForYes) { skip(gateReason(side === "unknown" ? undefined : side)); continue; }
     const gate = gateStep(step, vars, { quiet, passed, unknown, unrun: new Set(steps.flatMap((s, k) => (s.fate === "skipped" && !quiet.has(k) && !passed.has(k) && results[k]?.error ? [k] : []))) }, recipe.inputs);
     if (gate.does === "skip") { skip(needsRun(gate.needs)); continue; }
     if (gate.does === "nothing") {
@@ -326,8 +328,9 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
       put(i, { fate: "skipped", quiet: true, why: `There is nothing for it to do now: ${gate.why}.` });
       continue;
     }
-    if (eachAsks(step, side)) { skip(EACH_ASKS); continue; }
-    if (ev && step.ask) { skip(ASK_SKIPPED); continue; }
+    const alone = eachAsks(step, side);
+    if (alone && !waitsForYes) { skip(EACH_ASKS); continue; }
+    if (ev && step.ask && !waitsForYes) { skip(ASK_SKIPPED); continue; }
     const lost = needOf([step.each, step.when?.value, takesGaps(step.action) ? undefined : step.input], passed);
     if (lost !== undefined) { passed.add(i); skip(needsFailed(lost)); lostNotes.push(noResult(named(step), false)); continue; }
     // For a step that goes through a list: how many times it would run and for what, and its input for the first of them.
@@ -353,6 +356,7 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
     }
     const leaveHere: typeof leave = (fate, why, input, mayChange) => leave(fate, [why, ...extra].join(" "), input, mayChange);
     const right = practiceRight(step.action, known);
+    if (ev && (beyond || alone || step.ask)) { leaveHere("asks", "A real run waits here for your yes.", value, right !== "read" && right !== "screen"); continue; }
     if (step.ask) { leaveHere("asks", "It asks you first each time, so it waits for a real run.", value, right !== "read" && right !== "screen"); continue; }
     if (right === "held") { leaveHere("held", heldWhy(step.action, side), value); continue; }
     if (right === "screen") { leaveHere("screen", "It only moves what is on screen, so it was left alone.", value); continue; }

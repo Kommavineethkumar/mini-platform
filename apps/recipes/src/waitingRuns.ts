@@ -29,11 +29,12 @@ const SLIM = 4000;
 export const RUN_ANSWER = "recipes.run.answer.v1";
 export const ONLY_YOU_ANSWER = "Only you can answer a recipe’s question, in Recipes.";
 export const NOT_WAITING = "This run is not waiting for an answer any more.";
+const SAID_NO = "you said no to it";
 const LOCK = "answering-run:";
 const LOCK_MS = 60_000;
 
 /** How a run was started, as far as going on needs it. */
-export interface KeptOpts { headless: boolean; tz: number; allow: string[]; via: RunRecord["via"]; routineId?: string; slot?: number; untrusted?: boolean; /** The names of the inputs that hold what teammates answered (teamAsks.ts). */ fromTeam?: string[]; confirmed?: number[]; /** Set when what waits for this recipe starts once it is done (chainStart.ts). */ then?: Then; /** What started it (whenFire.ts), for the steps and the agent part after the question. */ event?: Happened & { answers: EventAnswers } }
+export interface KeptOpts { headless: boolean; tz: number; allow: string[]; via: RunRecord["via"]; routineId?: string; slot?: number; untrusted?: boolean; /** The names of the inputs that hold what teammates answered (teamAsks.ts). */ fromTeam?: string[]; confirmed?: number[]; /** The steps that waited for a yes and got it. */ yes?: number[]; /** Set when what waits for this recipe starts once it is done (chainStart.ts). */ then?: Then; /** What started it (whenFire.ts), for the steps and the agent part after the question. */ event?: Happened & { answers: EventAnswers } }
 /** Where a run is between two steps: everything `runSteps` (worker.ts) holds. */
 export interface RunState {
   runId: string;
@@ -222,7 +223,11 @@ export async function answerRun(ctx: Pick<WorkerCtx, "actor" | "task">, input: P
     await letGo(d, runId);
     await endRecord(d, key, runId, ENDED.cut); // what the history says if this call never comes back
   } finally { await d.del(LOCK + runId).catch(() => undefined); }
-  const out = await d.goOn({ ...w, steps: [...w.steps, answeredStep(w.asked, answer, Math.max(0, Date.now() - t0))] });
+  // A step that waited for a yes is still to run, and does now; without one it is left out and the rest goes on.
+  const next = !w.asked.goAhead ? { ...w, steps: [...w.steps, answeredStep(w.asked, answer, Math.max(0, Date.now() - t0))] }
+    : answer.yes ? { ...w, opts: { ...w.opts, yes: [...(w.opts.yes ?? []), w.asked.step] } }
+      : { ...w, steps: [...w.steps, { action: stepAt.action, ...(stepAt.label ? { label: stepAt.label } : {}), status: "skipped" as const, error: SAID_NO, ms: 0 }] };
+  const out = await d.goOn(next);
   return { out: { ...out, ...from }, went: true, was: w };
 }
 

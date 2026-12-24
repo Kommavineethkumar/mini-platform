@@ -1,5 +1,6 @@
 // The actions of Bills. The one place that writes: the view, the launcher, the widget and the Agent all come through here. The rules
 // are in core.ts, the words and sums in outlook.ts.
+import { tellRoutines } from "@mini/sdk/routineEvents";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
@@ -15,7 +16,7 @@ import { billDates } from "./forSchedule";
 import { type Cash, plainMoney, toDecimal } from "./money";
 import { swap, TRIES, values } from "./kv";
 import { add, averageText, type BillOut, billOut, type BillPage, billPage, type CurrencyOut, currencyOut, type Decision, type MonthOut, type Overview, overview, paymentsWord, reminderText, type Say, toComeText, year } from "./outlook";
-import { remind } from "./remind";
+import { APP, remind } from "./remind";
 import { questionsFor } from "./asking";
 import { readCopies, readHere } from "./teamCopy";
 import { type TeamCopy, teamList, type TeamSubs } from "./teamGlance";
@@ -162,6 +163,8 @@ export default defineWorker<Actions>({
     const was: Was = { v: 1, after: b.rev, on: day, bill: null };
     await swap(ctx, {}, [], { [KEY + b.id]: b, [WAS + b.id]: was, ...(decided ? {} : { [BOOK]: writeBook(cash) }) });
     const bill = billOut(b, cash, day);
+    // For a recipe the person set to run for each new bill: its name and day, never what it costs.
+    await tellRoutines(ctx, APP, "bills.bill.added", { billId: b.id, title: b.name, ...(bill.next ? { date: bill.next } : {}) });
     return { bill, message: `Added ${b.name}: ${sentence(bill, cash)}`, undo: undoOf(b.id, b.rev)(`Remove “${b.name}” again`) };
   },
 

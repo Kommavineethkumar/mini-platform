@@ -3,6 +3,7 @@ import { Button, Field, LinkButton, Select, Sheet, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Mode, type Routine, type ScheduleForm, describeSchedule, defaultCatchUp, newId, parseSchedulePreset } from "../core";
+import { perDayOf } from "../eventRest";
 import { keepOnce, sheetProblem } from "../once";
 import { type RoutineRow, api, explain } from "./api";
 import { useHeld } from "./drafts";
@@ -34,6 +35,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
   const [respectFocus, setRespectFocus] = useState(routine?.respectFocus === true);
   const [trigger, setTrigger] = useState(routine?.triggerOnEvent ?? "");
   const [cooldown, setCooldown] = useState(String(routine?.cooldownSec ?? 30));
+  const [perDay, setPerDay] = useState(routine?.perDay === undefined ? "" : String(routine.perDay));
   const [when, setWhen] = useState<WhenKind>(routine?.schedule.kind === "event" ? "event" : "schedule");
   const onEvent = when === "event";
   const other = useRef("");
@@ -77,7 +79,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
   const startMode = routine?.mode ?? initialMode ?? (bot ? "read" : "ask");
   const [mode, setMode] = useState<Mode>(startMode === "full" ? "ask" : startMode);
   const [busy, setBusy] = useState(false);
-  const words = JSON.stringify([label, chat, prompt, kind, every, unit, at, days, cron, sched.cal.words, mode, catchUp, respectFocus, trigger, cooldown, when, botTitle, botRole, botInstructions]);
+  const words = JSON.stringify([label, chat, prompt, kind, every, unit, at, days, cron, sched.cal.words, mode, catchUp, respectFocus, trigger, cooldown, perDay, when, botTitle, botRole, botInstructions]);
   const [asOpened] = useState(words);
   useHeld(busy || botPending || words !== asOpened, onHeld);
   const saving = useRef(false);
@@ -125,6 +127,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
       ...(routine?.failures ? { failures: routine.failures } : {}),
       triggerOnEvent: trigger.trim() || undefined,
       cooldownSec: trigger ? Math.max(0, Number(cooldown) || 0) : undefined,
+      perDay: trigger && Number(perDay) > 0 ? perDayOf({ perDay: Number(perDay) }) : undefined,
       notify: routine?.notify ?? ((mini.settings.notify as Routine["notify"]) || "toast"),
       allow: [],
       enabled: routine?.enabled ?? true,
@@ -163,11 +166,11 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
       {unavailable && <div><LinkButton tone="accent" size="sm" expanded={advanced} onClick={() => setAdvanced(!advanced)}>Advanced: enter chat ID</LinkButton>{advanced && <Field label="Chat ID" value={chat} onInput={setChat} mono placeholder="conv_…" />}</div>}
       <TextArea label="Message to send" value={prompt} onInput={setPrompt} rows={4} placeholder="Check what changed since yesterday and tell me." />
       <WhenSwitch value={when} onChange={pickWhen} />
-      {onEvent ? <div class="rc-ev-in"><EventTrigger main value={trigger} onChange={pickEvent} /><BurstLine event={trigger} cooldown={cooldown} /></div> : <ScheduleFields s={sched} />}
+      {onEvent ? <div class="rc-ev-in"><EventTrigger main value={trigger} onChange={pickEvent} /><BurstLine event={trigger} cooldown={cooldown} perDay={perDay} /></div> : <ScheduleFields s={sched} />}
       <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary>More options</summary>
         <div class="rc-more-body">
-          <ScheduleMoreControls form={form} tz={tz} onEvent={onEvent} catchUp={catchUp} setCatchUp={setCatchUp} respectFocus={respectFocus} setRespectFocus={setRespectFocus} focusNoun="message" trigger={trigger} setTrigger={pickEvent} cooldown={cooldown} setCooldown={setCooldown} />
+          <ScheduleMoreControls form={form} tz={tz} onEvent={onEvent} catchUp={catchUp} setCatchUp={setCatchUp} respectFocus={respectFocus} setRespectFocus={setRespectFocus} focusNoun="message" trigger={trigger} setTrigger={pickEvent} cooldown={cooldown} setCooldown={setCooldown} perDay={perDay} setPerDay={setPerDay} />
           <Select<Mode> label="The agent may" value={mode} onChange={setMode} options={[{ value: "read", label: "Read only (safe unattended)" }, { value: "ask", label: "Ask before acting" }]} />
           <div class="rc-sub">Ask before acting sends approvals to Needs You when the Bot allows it. Your Agent mode still applies and this can only lower it. After 5 failed runs in a row, or if the chat is deleted, the routine pauses.</div>
           {!onEvent && sched.kind !== "cron" && <LinkButton onClick={() => sched.setKind("cron")}>Use a custom schedule</LinkButton>}

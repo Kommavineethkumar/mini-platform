@@ -14,6 +14,7 @@ import { type ActionInfo, type RoutineRow, api, explain, handOff } from "./api";
 import { focusFell } from "./focus";
 import { RunResult } from "./parts";
 import { Found } from "./Practice";
+import { ReadableValue } from "./Readable";
 
 /** More choices than this and there is a field to find one by typing. */
 const FEW = 8;
@@ -130,6 +131,7 @@ export function RunQuestion({ run, caption, onRun, onTyped }: {
       <div ref={box} class="rq-ask">
       <fieldset class="rq-set" disabled={busy !== null} aria-describedby={error ? `${id}-e` : undefined}>
         <legend class="rq-q">{asked.question}</legend>
+        {asked.goAhead && Object.keys(asked.given ?? {}).length > 0 && <div class="pr-body rq-given"><ReadableValue value={asked.given} /></div>}
         {asked.kind === "words" && (long
           // biome-ignore lint/a11y/noStaticElementInteractions: hears the field in it, which is what is pressed
           ? <div data-first onKeyDown={(e) => enter(e, true)}><TextArea ariaLabel="Your answer" value={text} rows={Math.min(10, Math.max(3, text.split("\n").length + 1))} onInput={(v) => { setText(v); setError(null); }} /></div>

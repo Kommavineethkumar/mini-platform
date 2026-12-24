@@ -1,7 +1,8 @@
 // One recipe after another: a routine that waits for `recipes.recipe.finished`, Recipes' own event (events.ts), which only a run
 // here can make (chainStart.ts). What it waits for, in words; why a chain can't be saved; and what the first one hands on. Pure.
 //
-// No circles, three times over: a save that would close one is refused in words; a run carries the routines that ran before it
+// No circles, three times over: a save that would close one is refused in words, also one by way of what a recipe may make happen
+// in an app; a run carries the routines that ran before it
 // and none of them starts again; and at most `MAX_IN_A_ROW` run one after another. Only a run the person began (or a time they
 // set, or something that happened to them) is followed: a recipe's own step, an agent or another app that runs one starts nothing.
 import { type Recipe, type Routine, type RunRecord, allowed, isHeartbeat, runFailed } from "./core";
@@ -71,16 +72,38 @@ export function chainProblem(r: Row, others: readonly Row[], may: (r: Row, actio
     at = at.flatMap(before).filter((x) => !seen.has(x.id) && !!seen.add(x.id));
     up.push(...at);
   }
-  // Something further on that makes happen what the chain began with, later and on its own time (events.ts `causes`).
-  for (const first of [r, ...up]) {
-    const e: KnownEvent | undefined = knownEvent(first.triggerOnEvent);
-    const back = e?.causes && [r, ...down].find((x) => x.id !== first.id && e.causes?.some((c) => may(x, c)));
-    if (e && back) return `“${back.label}” can make that ${e.when}, which starts “${first.label}”, so they would keep starting each other. Pick something else to wait for.`;
-  }
+  const circle = causedCircle(r, others, may);
+  if (circle) return circle;
   const most = (x: Row, step: (y: Row) => Row[], left = MAX_IN_A_ROW + 1): number => (left <= 0 ? 0 : 1 + Math.max(0, ...step(x).map((y) => most(y, step, left - 1))));
   // The first recipe of all counts too, though it may have no routine of its own.
   const upTo = (x: Row, left = MAX_IN_A_ROW + 1): number => (left <= 0 || !waitsFor(x) ? 1 : 1 + Math.max(1, ...before(x).map((y) => upTo(y, left - 1))));
   if ((a || down.length) && upTo(r) + most(r, next) - 1 > MAX_IN_A_ROW) return `That makes more than ${MAX_IN_A_ROW} in a row, which is the most. Put some of the steps in one recipe instead.`;
+  return null;
+}
+
+/**
+ * Why what this routine does could make it start again by way of others, or null: it, or one that it starts, may do what makes a
+ * thing happen that yet another waits for (events.ts `causes`), and so on back to it. A trip that ended adds a bill, a bill that
+ * is due adds a trip. The app that such a thing happens in can't tell who made it, so what a recipe may do is what counts.
+ */
+export function causedCircle(r: Row, others: readonly Row[], may: (r: Row, action: string) => boolean): string | null {
+  const all = [...others.filter((o) => o.id !== r.id && canBeFirst(o)), r];
+  const makes = (x: Row, y: Row): KnownEvent | undefined => { const e = knownEvent(y.triggerOnEvent); return e?.causes?.some((c) => may(x, c)) ? e : undefined; };
+  /** Each routine this one could start, with the first step on the way there that is made this way, in words. */
+  const seen = new Map<string, string>();
+  for (let at: { x: Row; how: string }[] = [{ x: r, how: "" }]; at.length;) {
+    const next: typeof at = [];
+    for (const { x, how } of at) for (const y of all) {
+      const e = makes(x, y);
+      if ((!e && !follows(y, { recipeId: x.recipeId, routineId: x.id })) || (x.id === y.id && y.id === r.id)) continue; // by itself: events.ts `startsItself`
+      const said = how || (e ? `“${x.label}” can make that ${e.when}, which starts “${y.label}”` : "");
+      if (y.id === r.id) { if (said) return `${said}, so they would keep starting each other. Pick something else to wait for.`; continue; }
+      if (seen.get(y.id) || (seen.has(y.id) && !said)) continue; // reached this way already
+      seen.set(y.id, said);
+      next.push({ x: y, how: said });
+    }
+    at = next;
+  }
   return null;
 }
 

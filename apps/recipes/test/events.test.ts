@@ -8,7 +8,7 @@ const input = (name: string, type: "text" | "url" | "note" | "folder", required 
 const PAGE = "browser.bookmarked";
 
 it("offers only events an app really sends, and still says in words what an old routine waits for", () => {
-  expect([...KNOWN_EVENTS].sort()).toEqual(["browser.bookmarked", "focus.session.ended", "platform.item.handed", "schedule.event.starting", "teamboard.task.assigned", "teamboard.task.done", "teamboard.task.moved"]);
+  expect([...KNOWN_EVENTS].sort()).toEqual(["bills.bill.added", "bills.bill.due", "browser.bookmarked", "focus.session.ended", "keepintouch.birthday.soon", "platform.item.handed", "schedule.event.starting", "spending.limit.passed", "teamboard.task.assigned", "teamboard.task.done", "teamboard.task.moved", "trips.trip.ended", "trips.trip.soon"]);
   for (const old of ["notes.updated", "portal.bot.published"]) {
     expect(KNOWN_EVENTS).not.toContain(old);
     expect(isRetired(old)).toBe(true);
@@ -65,6 +65,7 @@ it("has no times of its own, and says when it runs", () => {
   expect(week.days.flatMap((d) => d.entries)).toEqual([]);
   expect(burstWords(60)).toMatch(/^Runs at most once every minute\./);
   expect([burstWords(120), burstWords(5), burstWords(0)].map((w) => w.split(".")[0])).toEqual(["Runs at most once every 2 minutes", "Runs at most once every 5 seconds", ""]);
+  expect([burstWords(60, 20), burstWords(0, 5)]).toEqual(["Runs at most once every minute. Anything in between is left out, and so is more than 20 a day; change that in More options.", "Runs for each one, at most 5 times a day. Change that in More options."]);
 });
 
 it("counts an event only from the app it is about, and never from a recipe", () => {

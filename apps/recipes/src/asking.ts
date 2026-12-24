@@ -1,6 +1,7 @@
 // A run gets to a question (question.ts): what is asked with what the steps before it found, and what the person's answer
 // gives the steps after it. Pure; the run is worker.ts, the wait waitingRuns.ts.
-import { type RecipeStep, type StepResult, lookup, render } from "./core";
+import { type RecipeStep, type StepResult, lookup, render, slimOutput } from "./core";
+import { safeOutput } from "./keepSafe";
 import { secretInput, secretValue } from "./lastAnswers";
 import { QUESTION, type QuestionInput, type QuestionKind, answerWords, questionName } from "./question";
 import { itemTitle, maskSecrets } from "./readable";
@@ -27,6 +28,10 @@ export interface Asked {
   start?: string;
   /** The step (0-based) whose list the choices are. */
   from?: number;
+  /** Not a question of the recipe's own: the step itself waits for a yes to run (`askYes`). */
+  goAhead?: true;
+  /** What that step would be given, as it is shown. */
+  given?: unknown;
   /** When it was asked. */
   at: number;
 }
@@ -68,6 +73,29 @@ export function askNow(step: Pick<RecipeStep, "input">, at: number, vars: Record
   asked.choices = list.slice(0, MAX_CHOICES).map((x, i) => choiceOf(x, i + 1));
   if (list.length > MAX_CHOICES) asked.more = list.length - MAX_CHOICES;
   return { does: "ask", asked };
+}
+
+/** `v` with none of these words in it. */
+function cutIn(v: unknown, secrets: readonly string[]): unknown {
+  if (!secrets.length) return v;
+  if (typeof v === "string") return secrets.reduce((t, x) => t.split(x).join("(hidden)"), v);
+  if (Array.isArray(v)) return v.map((x) => cutIn(x, secrets));
+  return typeof v === "object" && v !== null ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cutIn(x, secrets)])) : v;
+}
+
+const GIVEN_MAX = 4000;
+const NAMES = 10;
+/**
+ * A run that something started gets to a step the person did not allow it to do alone: one that asks first, or one that reaches
+ * outside Mini or deletes in Ask mode. It waits there for a yes to this step, with what it would be given in sight, and nothing
+ * more is allowed by it. `list`: what the step goes through, when it goes through one. `secrets`: what the person typed into an
+ * input named like one.
+ */
+export function askYes(name: string, at: number, given: unknown, list: readonly unknown[] | undefined, secrets: readonly string[], now: number): Asked {
+  const label = maskSecrets(String(cutIn(name, secrets))).replace(/\s+/g, " ").trim().slice(0, 200) || "this step";
+  const each = list ? { "For each of": `${list.slice(0, NAMES).map((x, i) => nameOfItem(x, i + 1)).join(", ")}${list.length > NAMES ? ` and ${list.length - NAMES} more` : ""}` } : {};
+  const shows = slimOutput(safeOutput(cutIn({ ...each, ...(typeof given === "object" && given !== null ? given : {}) }, secrets)), GIVEN_MAX);
+  return { step: at, question: `Go ahead with “${label}”${list && list.length > 1 ? `, ${list.length} times` : ""}?`, kind: "yesno", goAhead: true, given: shows, at: now };
 }
 
 /** A question for a preview: what it asks, and what the person would choose from, as far as that is known. `input`: its input, filled in. */

@@ -195,7 +195,8 @@ describe("no circles", () => {
     await worker["recipes.trigger.event.v1"]({ event: "schedule.event.starting", payload: {} } as never, { ...t.ctx, actor: { kind: "app", appId: "dev.mini.schedule" } as never });
     await t.settle();
     expect(t.invoked.map((i) => i.action)).not.toContain("schedule.event.create.v1");
-    expect(t.history(p.id)[0]?.status).toBe("error");
+    expect(t.history("rt_s")[0]).toMatchObject({ status: "error", summary: expect.stringContaining("keep starting each other") });
+    expect(t.history(p.id)).toEqual([]);
   });
 
   it("starts nothing for a recipe's own step, an agent or another app, and nobody can say one finished", async () => {
@@ -223,8 +224,8 @@ it("runs the second under its own rules: its mode, its list, and its questions",
   const b = await t.after("b", { recipeId: "a" }), c = await t.after("c", { recipeId: "a" });
   await t.run("a", { confirmed: [0] });
   expect(t.invoked.map((i) => i.action)).not.toContain("files.trash.v1");
-  expect(t.history(b.id)[0]?.steps[0]).toMatchObject({ status: "skipped" }); // Ask mode does not delete on its own
-  expect(t.history(c.id)[0]?.steps[0]).toMatchObject({ status: "skipped" }); // the yes to the first run is not a yes to this one
+  expect(t.history(b.id)[0]).toMatchObject({ status: "waiting", waiting: { goAhead: true } }); // Ask mode does not delete on its own
+  expect(t.history(c.id)[0]).toMatchObject({ status: "waiting", waiting: { goAhead: true } }); // the yes to the first run is not a yes to this one
 });
 
 it("puts nothing another run found into a command, straight or by way of a step", async () => {

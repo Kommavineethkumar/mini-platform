@@ -45,12 +45,13 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Write a payment into Spending when you ask for it, and show the time you set aside for a bill in Schedule",
+      "reason": "Write a payment into Spending when you ask for it, show the time you set aside for a bill in Schedule, and tell Recipes when you add a bill, for a routine you set to run then",
       "actions": [
         "spending.add.v1",
         "spending.linked.v1",
         "spending.linked.update.v1",
-        "schedule.about.list.v1"
+        "schedule.about.list.v1",
+        "recipes.trigger.event.v1"
       ]
     },
     {
