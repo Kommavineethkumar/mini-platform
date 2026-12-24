@@ -14,13 +14,13 @@ The earlier grep found `dashboard` to have no widgets: that was wrong. It declar
 | `browser` | 0 | **2** | `tabs`, `recent` | s m l (m) | sidebar, dashboard | private | list x2 | Filled from kv `browser.tabs`, `browser.history`, `browser.bookmarks`. Private tabs (`browser.private`) are never read. |
 | `browser-chromium` | 0 | 0 | none | | | | | **Infrastructure, none by design.** A Chromium engine pack for developers (one view, no data of its own); the Browser app owns tabs and history. A widget would only repeat the Browser's. |
 | `builder` | 0 | **1** | `drafts` | s m l (m) | sidebar, dashboard | private | list | Filled from `builder:projects:v2` and `project:<id>`. No "last build": the Builder keeps no record of an export. Readiness is not shown (it needs the blueprint templates, too heavy for a widget run). |
-| `canvas` | 0 | **1** | `boards` | s m (s) | sidebar, dashboard | private | list | Filled from the collab room's kv keys. Canvas has one canvas per scope (personal, team, project), not a board list, so the rows are those scopes with shape counts and last edit; shape text is never shown. |
+| `canvas` | 0 | **1** | `boards` | s m (s) | sidebar, dashboard | private | list | Filled from the collab room's kv keys. The rows are the canvas of each scope (personal, team, project) and, since 2026-12-24, up to four of the person's own boards by name, with shape counts and last edit; each opens at the shape changed last. Shape text is never shown. |
 | `capital` | 2 | 2 | `next-hour`, `weekly-leverage` | s m l (m) | sidebar, dashboard | private | list x2 | Covered. `audience: "person"` unchanged. |
 | `checkin` | 1 | 1 | `latest` | s m l (m) | sidebar, dashboard | private (default) | list | Covered. Release readiness needs portal and board reads on every refresh: thin, so no extra. |
 | `dashboard` | 1 | 1 | `activity` | s m (s) | sidebar | private | list | Covered. Sidebar only on purpose: on the Dashboard itself the built-in "Recent activity" card does the job. |
 | `editor` | 0 | **1** | `project` | s m l (m) | sidebar, dashboard | private | list | Filled from `host.fs` (folder name, files changed today, newest files). |
 | `editor` (2) | | | `recent` | s m l (m) | sidebar, dashboard | private | list | Filled from kv `editor.recent.v1:<workspace>`: up to 20 paths the view writes when a file opens, newest first; paths only, never file text (CR `WG-ED1`, 2026-12-16). |
-| `files` | 2 | 2 | `recent-files`, `checkpoints` | s m (s) | sidebar, dashboard | private (default) | list x2 | Covered. |
+| `files` | 2 | 2 | `recent-files`, `checkpoints` | s m (s) | sidebar, dashboard | private (default) | list x2 | Covered. Rows say the folder; `checkpoints` has a button that keeps the file worked on last while it has changed since its last checkpoint (2026-12-24). |
 | `focus` | 1 | 1 | `active` | s m (s) | sidebar, menubar, dashboard | private | markdown | Covered; `audience: "person"` unchanged. Follow-up: its preview and output are `markdown`, the one shape the glass layout draws plainly; a `progress` ring (time left) would suit it better. Not changed here (it alters the app's output). |
 | `island` | 0 | 0 | none | | | | | **Infrastructure, none by design.** It is the presenter of glance data (the band in the top bar and the card), not a source: it draws other apps' `glance` and activities. A widget of the island would show itself. |
 | `moldable` | 0 | **1** | `recent` | s m l (m) | sidebar, dashboard | private | list | Filled from kv `page:*` (the five most recently edited pages, with script and example counts). No "findings" or saved views are persisted, so none are shown. Notebook over 100 pages: sampled. |
@@ -46,7 +46,7 @@ Total: 24 apps, 20 widgets before, **30** after the audit (10 added in 8 apps: b
 | `browser/tabs` | `storage.kv` | `browser.tabs` (never `browser.private`) | rows `private: true`; the count and glance survive |
 | `browser/recent` | `storage.kv` | `browser.history`, `browser.bookmarks` | rows `private: true` |
 | `builder/drafts` | `storage.kv` | `builder:projects:v2`, up to 5 `project:<id>` | names `private: true` |
-| `canvas/boards` | `storage.kv` | `collab/v1/p/canvas/e/*`, `collab/v1/t/<scope>/canvas/e/*` (at most 120 entries a board) | counts and times only |
+| `canvas/boards` | `storage.kv` | `collab/v1/p/canvas/e/*`, `collab/v1/t/<scope>/canvas/e/*`, `collab/v1/p/canvas.copy.*/e/*` (at most 120 entries a board) and `mini.canvas.boards.v1:<workspace>` (the names of own boards) | names `private: true`; else counts and times only |
 | `editor/project` | `host.fs` | `stat` and `list` of the workspace root (at most 60 folders, 3000 entries, depth 6; skips dot folders and build output) | paths `private: true` |
 | `moldable/recent` | `storage.kv` | `page:*` (at most 100) | titles `private: true` |
 | `portal/approvals` | `portal.api` | `GET orgs/{org}/agent-requests?status=pending`, `GET orgs/{org}` | rows `private: true` |
