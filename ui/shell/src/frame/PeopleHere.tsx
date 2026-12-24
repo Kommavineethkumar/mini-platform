@@ -12,7 +12,7 @@ import { placeOf, type Person } from "../state/peopleHereLogic";
 import { activeLabel } from "../state/store";
 import { openActivity } from "../state/teamActivity";
 import { openShelf } from "../state/teamShelf";
-import { awayWithStatus,beforeGo, myStatus, statusClock, statusFailed, statusForm, statusOf } from "../state/teamStatus";
+import { awayWithStatus, beforeGo, myStatus, statusClock, statusFailed, statusForm, statusOf } from "../state/teamStatus";
 import { statusWords } from "../state/teamStatusLogic";
 import { openAsk } from "../state/whoToAskStore";
 import { canGoAway, openAway } from "../state/coverStore";

@@ -114,7 +114,7 @@ function DiscussionMount() {
 
 /** The team shelf, in any window. What is on it is read once the window is quiet, and so is what teammates say of themselves. */
 function ShelfMount() {
-  useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); wireAsk(); wireWords();wireAlone(); }), []);
+  useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); wireAsk(); wireWords(); wireAlone(); }), []);
   useEffect(() => wireCover(), []);
   return shelfSheet.value ? <TeamShelf /> : null;
 }

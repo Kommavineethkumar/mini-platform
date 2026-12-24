@@ -2,7 +2,7 @@
 // items since this person was here, and before (docs/design/collaboration-framework.md, "What changed"). Loaded when first opened.
 // Like the team shelf it is no modal: Escape closes it. Everything a teammate wrote is drawn as text, their name apart from their words.
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { AppIcon, Button, Empty, ErrorNote,Icon, IconButton, ListRow, StatePanel, ago, useExit, useFocusScope, useOverlayHold, useScrollEdges } from "@mini/kit";
+import { AppIcon, Button, Empty, ErrorNote, Icon, IconButton, ListRow, StatePanel, ago, useExit, useFocusScope, useOverlayHold, useScrollEdges } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
