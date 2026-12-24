@@ -1,7 +1,7 @@
 // Wrap up the day (Labs, `labsWrapup`): the card that closes the day, the small lines it leaves for the next morning, and the
 // folded state between them. App.tsx mounts it only while the lab is on and the dashboard is the person's own to look at. The
 // words and what they rest on are in core/ (wrapup.ts, finished.ts, settle.ts, closeDay.ts). While the card is open, or the morning says what
-// was carried over, the suggestion shelves wait (`wrapOpen`), and while the setup checklist shows this waits: one block at a time.
+// was carried over, and once the day is done, the suggestion shelves wait (`wrapOpen`), and while the setup checklist shows this waits: one block at a time.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Field, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, useListMotion } from "@mini/kit";
 import { planAgain, writeCheckin } from "../core/closeDay";
@@ -40,7 +40,8 @@ export function WrapUpCard({ store, setupOn }: { store: Store; setupOn: boolean 
   // The morning's line gives way to the evening's card: what is still open by then stands there again.
   const morning = record && seen && phase === "not-yet" && !setupOn ? morningOf(wrap.carried.value, wrap.morningBoard.value, now) : null;
   const carried = morning?.ids.length ? morning : null;
-  const holds = open || !!carried;
+  // "Done for today" is no moment for a new suggestion either: the shelves stay one press away until the next day.
+  const holds = open || !!carried || (seen && phase === "folded");
   useEffect(() => { wrapOpen.value = holds; return () => { wrapOpen.value = false; }; }, [holds]);
   useEffect(() => { wrap.rescope(); }, [scope, wrap]);
   const away = store.hiddenSince.value !== null;

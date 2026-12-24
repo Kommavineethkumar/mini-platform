@@ -280,6 +280,8 @@ export class WrapUp {
     this.running.value = null; this.stopper = null;
     if (this.gone) return;
     if (key === this.carryKey) this.told.value = { text: words, notes: end.notes };
+    // The board's own tiles stand right under the card, and would go on calling what was moved overdue.
+    this.store.refreshApp(TEAMBOARD_APP);
     await this.read(true);
   }
 

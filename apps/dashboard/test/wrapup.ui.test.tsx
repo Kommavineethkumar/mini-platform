@@ -203,12 +203,15 @@ it("the hour is chosen in More, by keyboard too", async () => {
   await saved(m.mem, (v) => expect(v).toMatchObject({ from: 18 }));
 });
 
-it("one block at a time: waits behind the checklist, and holds the suggestions while open", async () => {
+it("one block at a time: waits behind the checklist, and holds the suggestions while open and once the day is done", async () => {
   const c: SuggestionCard = { id: "a", source: "app", kind: "add", app: "dev.mini.weather", appName: "Weather", widget: "now", widgetTitle: "Now", reason: "Handy", createdAt: 1 };
   cards.value = [c];
   store = (await mountLab(root, { host: host(), settings: ON })).store;
   expect(root.querySelector('[data-testid="suggested-shelf"]')).toBeNull();
+  // Nor does one jump in at the moment the day is called done: it stays one press away.
   await press("Done for today");
+  expect(root.querySelector('[data-testid="suggested-shelf"]')).toBeNull();
+  await press("Show 1 suggestion");
   expect(root.querySelector('[data-testid="suggested-shelf"]')).not.toBeNull();
   render(null, root); store.dispose();
   store = (await mountLab(root, { host: host(), settings: ON, setup: true })).store;
@@ -309,7 +312,9 @@ it("settles the day in one press, says what it did, and Undo puts back exactly t
   expect(b.presses).toEqual([]);
   // One main button at a time.
   expect(root.querySelectorAll(".wu-card .btn.primary").length).toBe(1);
+  const tiles = vi.spyOn(store, "refreshApp");
   await press("Move 3 to tomorrow");
+  expect(tiles.mock.calls).toEqual([["dev.mini.teamboard"]]); // the board's tiles under the card say the same
   expect(b.dues()).toEqual(["2026-01-15", "2026-01-15", null]);
   expect(b.plan.get("2026-01-15")).toEqual(["t3"]);
   expect(rows()).toEqual([]);
