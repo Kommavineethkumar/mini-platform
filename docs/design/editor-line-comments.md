@@ -111,7 +111,7 @@ A shared space of its own, `change-looks`, so that changes never use up the room
 - Letters that hide or turn the text around are shown by their number ("⟨U+202E⟩"), since they matter in code that is being looked at.
 - When a person shares, what was closed over 30 days ago is taken out.
 
-As a shared item a change is `change:<id>`, so Mini shows who else has it open, its discussion and "Hand to a teammate", and a link opens it. `mini.shared.did`: "asked teammates to look", "shared a new version", "said it looks good", "said it needs changes", "commented on it", "closed it".
+As a shared item a change is `change:<id>`, so Mini shows who else has it open, its discussion and "Hand to a teammate", and a link opens it. `mini.shared.did`: "asked teammates to look", "shared a new version", "said it looks good", "said it needs changes", "commented on it", "took back an answer", "closed it".
 
 ### Not done
 

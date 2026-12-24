@@ -297,7 +297,7 @@ describe("one's own change", () => {
     expect([...(pane()?.querySelectorAll("[role=status]") ?? [])].map(text)).toContain("Sam Reyes says plan.txt needs changes");
     expect(button("Looks good", pane() ?? undefined)).toBeUndefined();
     await pressOn("Share version 2…", pane() ?? undefined);
-    await until(() => expect(text(dialog())).toContain("It takes the place of version 1. Answers to that one stay, marked as for version 1."));
+    await until(() => expect(text(dialog())).toContain("It takes the place of version 1. Answers to that one stay, marked as for version 1. The lines are the same as in version 1."));
     expect(pane()).toBeNull();
     await pressOn("Share", dialog() ?? undefined);
     await until(() => expect(pane()).not.toBeNull());
@@ -305,6 +305,15 @@ describe("one's own change", () => {
     expect(stored()[0]).toMatchObject({ id: c.id, n: 2 });
     expect(text(pane()?.querySelector(".ed-lk-people"))).toContain("Needs changes, for version 1");
     expect(mocks.did).toHaveBeenLastCalledWith("shared a new version");
+  });
+  it("goes to its file for the next version, from another file", async () => {
+    await shareOne();
+    await open("other.txt"); await comments();
+    await press(items()[0]);
+    await pressOn("Share version 2…", pane() ?? undefined);
+    await until(() => expect(text(dialog())).toContain("2 changed lines"));
+    expect(root.querySelector('.tabs .tab[data-on="true"]')?.getAttribute("title")).toBe("plan.txt");
+    expect(root.querySelector(".ed-pane .diff")).not.toBeNull();
   });
   it("is refused as a version when another came from this person's other computer meanwhile", async () => {
     const c = await shareOne(), v = space().entries.get(changeKey(c.id))?.value as ChangeValue;

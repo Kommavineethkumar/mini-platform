@@ -10,7 +10,7 @@ import { basename } from "../paths";
 import { useLooksSnap } from "./ChangePane";
 import type { Looks } from "./desk";
 import "./looks.css";
-import { aboutPart, BASE_WORDS, type Base, LIMITS, partsOf, sharedWords, tooMuch } from "./model";
+import { aboutPart, BASE_WORDS, type Base, hashOf, LIMITS, partsOf, sharedWords, tooMuch } from "./model";
 
 const MANY = 8, FEW_PARTS = 8;
 
@@ -38,7 +38,7 @@ export function AskDialog({ looks, people: desk, path, rows, from, unsaved, onCl
   const q = find.trim().toLowerCase(), shown = q ? people.filter((p) => p.name.toLowerCase().includes(q)) : people, twice = (n: string) => people.filter((p) => p.name === n).length > 1;
   const ask = { path, parts: chosen, left: parts.length - chosen.length, words, to: [...picked].map(([id, n]) => ({ id, name: n })), from };
   const too = useMemo(() => (chosen.length ? tooMuch(looks.valueOf(ask, was), many) : null), [parts, out, words, picked]);
-  const secret = about.filter((x, i) => x.secret && !out.has(i));
+  const same = useMemo(() => !!was && !was.closed && hashOf(chosen) === was.of, [parts, out]), secret = about.filter((x, i) => x.secret && !out.has(i));
   const stop = busy || !chosen.length || !!too || !snap.canWrite;
   const share = async () => {
     if (stop) return;
@@ -58,7 +58,7 @@ export function AskDialog({ looks, people: desk, path, rows, from, unsaved, onCl
         {parts.length === 0 ? <p class="ed-cm-formnote" role="status">There is nothing to share. Diff shows no change between {name} and {BASE_WORDS[from]}.</p>
           : <p class="ed-lk-first">Everyone in {team} will be able to see this file's path (<bdi>{drawn(path)}</bdi>) and {chosen.length ? sharedWords(chosen) : "the parts you choose"}. Nobody can change your file from there.</p>}
         {unsaved && parts.length > 0 && <p class="ed-cm-formnote">Your unsaved edits are not in it.</p>}
-        {was && parts.length > 0 && <p class="ed-cm-formnote">It takes the place of version {was.n}. Answers to that one stay, marked as for version {was.n}.</p>}
+        {was && parts.length > 0 && <p class="ed-cm-formnote">It takes the place of version {was.n}. Answers to that one stay, marked as for version {was.n}.{same ? ` The lines are the same as in version ${was.n}.` : ""}</p>}
         {many && <fieldset class="ed-lk-set">
           <legend class="lbl">Changed parts</legend>
           {about.slice(0, all ? undefined : FEW_PARTS).map((x, i) => <Checkbox key={i} checked={!out.has(i)} disabled={busy} onChange={(on) => toggle(i, on)} label={`${x.where} (+${x.added} −${x.removed})`} sub={<span class="ed-lk-peek">{x.first}</span>} />)}

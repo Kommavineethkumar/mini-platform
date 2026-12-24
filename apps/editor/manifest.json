@@ -1019,7 +1019,7 @@
       "key": "labsComments",
       "type": "boolean",
       "title": "Labs: Comments on a line",
-      "description": "In a team workspace or project, choose Comment on this line in More, or press Shift+Alt+N, to say something about a line, or suggest a change to it. Teammates with the same file see a mark beside it, can reply, can apply the change to their own copy, and can resolve it. Type @ to name a teammate, and make a task on the Board from a comment. The marks stay with their lines as the text changes. While a file has comments, teammates can see its name and that you have it open. F7 goes to the next comment. Off by default; also in Settings › Labs.",
+      "description": "In a team workspace or project, choose Comment on this line in More, or press Shift+Alt+N, to say something about a line, or suggest a change to it. Teammates with the same file see a mark beside it, can reply, can apply the change to their own copy, and can resolve it. Type @ to name a teammate, and make a task on the Board from a comment. The marks stay with their lines as the text changes. While a file has comments, teammates can see its name and that you have it open. F7 goes to the next comment. Ask teammates to look, in More and in Diff, shares the lines you changed, so they can comment on them and say Looks good or Needs changes. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
