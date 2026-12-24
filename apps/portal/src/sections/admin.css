@@ -7,10 +7,9 @@
 /* Overview: every count in one row while it fits, in equal cards after that. */
 .adm-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 124px), 1fr)); gap: var(--sp-3); }
 /* Two and two in a narrow pane, rather than three and one. */
-@container (max-width: 560px) {
-  .adm-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .adm-stats:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
-}
+@container (max-width: 560px) { .adm-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Exactly three stand in one row at any width. */
+@container (max-width: 560px) { .adm-stats:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); } }
 .adm-stat { display: block; width: 100%; border: 0; margin: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; border-radius: var(--r-lg); }
 .adm-stat .card { transition: background-color var(--dur-fast) var(--ease); }
 button.adm-stat:hover .card { background: var(--hover); }
