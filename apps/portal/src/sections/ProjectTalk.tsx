@@ -75,7 +75,7 @@ function Talk({ row, projectId }: { row: ProjectRow; projectId: string }) {
   // `at` makes it a new visit, also when the last one led to the same place.
   const start = () => s.go("messages", { channel: projectId, at: String(Date.now()) });
   return (
-    <Section title="Conversations" right={mayStart && list && <Button size="sm" kind="ghost" icon="plus" onClick={start} aria-label={`New channel in ${row.name}`}>New channel</Button>}>
+    <Section title="Conversations" right={mayStart && list && <Button size="sm" kind="ghost" icon="plus" onClick={start} label={`New channel in ${row.name}`}>New channel</Button>}>
       {list && list.length > 0 && <div>
         <ul class="portal-list" aria-label={`Conversations in ${row.name}`}>
           {shown.map((c) => <TalkRow key={c.id} c={c} line={lines.get(c.id)} me={me} now={now} onOpen={() => s.go("messages", { conversation: c.id, at: String(Date.now()) })} />)}
