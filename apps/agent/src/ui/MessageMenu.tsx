@@ -1,6 +1,6 @@
-// AGT-23 · The ⋯ menu on a message or an answer: Copy, Quote in reply (adds the text as a quote to the message box), (on a message; an answer has its copy icon always in view, so the menu
+// AGT-23 · The ⋯ menu on a message or an answer: Copy, Quote in reply (adds the text, or the part of it selected, as a quote to the message box), (on a message; an answer has its copy icon always in view, so the menu
 // does not offer it twice; it offers Copy as plain text and, when it read something, Copy with sources instead), Save to Notes, Regenerate (the chat's last answer only; the answer it replaces is kept as a
-// version of the turn), Save as slides (an answer in sections or with a table), Make this a routine (routineFromChat.ts), and Fork from here behind a small card that says what the new chat keeps.
+// version of the turn), Save as slides (an answer in sections or with a table), Put on a board (boardFromAnswer.ts), Make this a routine (routineFromChat.ts), and Fork from here behind a small card that says what the new chat keeps.
 // Forking is the local copy it always was (core/branch.ts `forkConversation`): nothing is sent and the agent does not run.
 // There is no Delete: the Agent cannot take one message out of a chat (a branch or a fork keeps every turn).
 import { Button, Icon, IconButton } from "@mini/kit";
@@ -8,13 +8,22 @@ import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { deckWorthy } from "@mini/deck/markdown";
 import { forkPreview, type ForkPreview } from "../core/branch";
-import type { Source } from "../core/types";
+import { isKept } from "../core/kept-answers";
+import { savedPromptOf } from "../core/templates";
+import type { Run, Source } from "../core/types";
 import type { Controller } from "./controller";
 import { toast, toastError } from "./common";
 import { copyText } from "./copy";
+import { answerBoard, sendAnswerToBoard } from "./boardFromAnswer";
 import { answerTitle, saveAsSlides } from "./slides";
+import { lazyModule } from "./lazy";
 import { MAKE_ROUTINE_LABEL } from "./routineFromChat";
 import { SAVE_TO_NOTES_LABEL, openSaveToNotes, selectionIn, withSources } from "./notesFromChat";
+import type { WhereAsk } from "./WhereFrom";
+import { READABLE, WHERE_EVENT, pickedIn, type Picked } from "./whereFromAsk";
+import { hasReads } from "./whereFromReads";
+
+const LazyWhereFrom = lazyModule(() => import("./WhereFrom").then((m) => m.WhereFrom));
 
 const MODE_WORD: Record<string, string> = { plan: "Plan mode", review: "Review mode" };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -102,17 +111,23 @@ export interface MessageMenuProps {
   notes?: { id: string; title: string };
   /** What an answer rests on (core/sources.ts `keptSources`): saved with it, and copied with it by "Copy with sources", which shows only when there are any. */
   sources?: readonly Source[];
+  /** Whether the answer may go on a board: false for a run that used a private tab, ran Incognito or is walled in a Room. */
+  board?: boolean;
   /**
    * Offered on the chat's last answer while the chat is idle: ask the same message again (same attachments, same model).
    * The answer it replaces is kept as another version of the turn, so nothing is asked first.
    */
   onRegenerate?: () => void;
+  /** The finished run behind an answer: "Where does this come from?" and "Check against its sources" look in what it read. */
+  run?: Run;
   /** Opens Recipes to send this answer's message on a schedule (routineFromChat.ts). Absent: not offered. */
   onRoutine?: () => void;
 }
 
 /** `at` is where a right-click opened it; from the button it hangs under the button. */
-type MessageOverlay = { anchor: HTMLElement; kind: "menu" | "fork"; picked?: string; at?: { x: number; y: number } };
+type MessageOverlay = { anchor: HTMLElement; kind: "menu" | "fork"; picked?: string; /** The same words with their place, for "Where does this come from?". */ words?: Picked; at?: { x: number; y: number } };
+
+const pickedFor = (row: Element | null): Pick<MessageOverlay, "picked" | "words"> => { const words = pickedIn(row); return words ? { picked: words.text, words } : {}; };
 
 /** What keeps its own right-click menu in a message: a link, a field, or a picture. */
 const OWN_MENU = "a[href], input, textarea, img, [contenteditable='true']";
@@ -138,14 +153,25 @@ export function plainTextOf(md: string): string {
 }
 
 /** The ⋯ button and its menu. Opening it changes nothing; only the card's Fork does, and that only copies. */
-export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources = [], onRegenerate, onRoutine }: MessageMenuProps) {
+export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources = [], board = false, onRegenerate, onRoutine, run }: MessageMenuProps) {
   const [open, paintOpen] = useState<MessageOverlay | null>(null);
   const currentOpen = useRef<MessageOverlay | null>(null);
   const setOpen = (next: MessageOverlay | null) => { currentOpen.current = next; paintOpen(next); };
+  const [where, setWhere] = useState<WhereAsk>();
   const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => () => { currentOpen.current = null; }, []);
-  // A right-click on the message opens the same menu where the pointer is; on selected words, a link or a picture it does not.
   const button = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => () => { currentOpen.current = null; }, []);
+  // What the answer read is there to look in: for the words selected in it, or each of its sentences (WhereFrom.tsx).
+  const readable = useMemo(() => what === "answer" && !!notes && !!run && !!text.trim() && hasReads(run), [what, !!notes, run, text]);
+  useEffect(() => {
+    const row = readable ? button.current?.closest<HTMLElement>("[data-item]") : undefined;
+    if (!row) return;
+    // The shell's card beside the selection asks through the row (whereFromAsk.ts).
+    const show = (e: Event) => { const picked = pickedIn(row); if (picked) { e.preventDefault(); setOpen(null); setWhere({ kind: "words", ...picked }); } };
+    row.addEventListener(WHERE_EVENT, show);
+    return () => row.removeEventListener(WHERE_EVENT, show);
+  }, [readable]);
+  // A right-click on the message opens the same menu where the pointer is; on selected words, a link or a picture it does not.
   const pointed = useRef<(e: MouseEvent) => void>();
   pointed.current = (e) => {
     const anchor = button.current?.querySelector("button");
@@ -219,8 +245,43 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
     const problem = openSaveToNotes(c, notes, text, picked, sources);
     if (problem) toastError(c, problem);
   };
+  // A message of yours, kept to send again: "/" in the message box lists it.
+  const kept = open?.kind === "menu" && what === "message" ? savedPromptOf(text, c.state.templates) : undefined;
+  const keepPrompt = async () => {
+    const was = kept;
+    close();
+    try {
+      if (was) {
+        await c.removePrompt(was.id);
+      } else {
+        await c.savePrompt(text);
+        toast(c, "Saved. Type / in an empty message box to use it again");
+      }
+    } catch (e) {
+      toastError(c, e instanceof Error ? e.message : String(e));
+    }
+  };
+  const lookFor = (ask: WhereAsk) => { close(); setWhere(ask); };
+  const answerRow = () => button.current?.closest<HTMLElement>("[data-item]") ?? null;
+  // An answer marked to find again under Kept in the chat list.
+  const chatId = c.state.conv?.id;
+  const marked = open?.kind === "menu" && what === "answer" && !!chatId && isKept(c.state.keptAnswers ?? [], chatId, itemId);
+  const keepThis = async () => {
+    const was = marked;
+    close();
+    try {
+      if (was && chatId) await c.unkeepAnswer({ chat: chatId, item: itemId });
+      else {
+        await c.keepAnswer(itemId, plainTextOf(text));
+        toast(c, "Kept. Find it under Kept in your list of chats");
+      }
+    } catch (e) {
+      toastError(c, e instanceof Error ? e.message : String(e));
+    }
+  };
   // Only an answer in sections, or with a table, is worth slides; read when the menu opens, not on every redraw.
   const slides = useMemo(() => open?.kind === "menu" && what === "answer" && deckWorthy(text), [open?.kind, what, text]);
+  const stickies = useMemo(() => (open?.kind === "menu" && board && what === "answer" && notes ? answerBoard(notes, text, sources) : null), [open?.kind, board, what, notes?.id, text]);
   const toSlides = async () => {
     const chat = c.state.conv;
     close();
@@ -229,7 +290,8 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
   const label = `More actions for this ${what}`;
   return (
     <>
-      <span ref={button} class="ag-msg-more"><IconButton icon="more" size={13} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu", ...(notes ? { picked: selectionIn(a.closest("[data-item]")) } : {}) }); }} /></span>
+      <span ref={button} class="ag-msg-more" {...(readable ? { [READABLE]: "" } : {})}><IconButton icon="more" size={13} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu", ...pickedFor(a.closest("[data-item]")) }); }} /></span>
+      {where && run && notes && <LazyWhereFrom c={c} run={run} reply={text} chat={notes} ask={where} item={answerRow} onClose={() => { setWhere(undefined); button.current?.querySelector("button")?.focus({ preventScroll: true }); }} />}
       {open && createPortal(
         <div ref={ref} class={`rowmenu ag-msg-menu${open.kind === "fork" ? " wide" : ""}`} data-seam-item={open.kind === "menu" ? itemId : undefined} {...(open.kind === "menu" ? { role: "menu", "aria-label": label } : { role: "dialog", "aria-label": "Fork from here" })}>
           {open.kind === "menu" ? (
@@ -248,8 +310,21 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                 </button>
               )}
               {text.trim() && (
-                <button type="button" role="menuitem" class="mrow" onClick={() => { close(); c.set({ prefill: { text: quoteText(text), n: (c.state.prefill?.n ?? 0) + 1 } }); }}>
+                <button type="button" role="menuitem" class="mrow" onClick={() => { const part = open.picked; close(); c.set({ prefill: { text: quoteText(part || text), n: (c.state.prefill?.n ?? 0) + 1 } }); }}>
                   <span class="l"><Icon name="chat" size={13} />Quote in reply</span>
+                  {open.picked ? <span class="s">Just the part you selected</span> : null}
+                </button>
+              )}
+              {text.trim() && what === "message" && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => void keepPrompt()}>
+                  <span class="l"><Icon name="pin" size={13} />{kept ? "Remove from saved prompts" : "Save as a prompt"}</span>
+                  {!kept && <span class="s">Bring it back by typing / in an empty box</span>}
+                </button>
+              )}
+              {text.trim() && what === "answer" && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => void keepThis()}>
+                  <span class="l"><Icon name="bookmark" size={13} />{marked ? "Remove from kept answers" : "Keep this answer"}</span>
+                  {!marked && <span class="s">Find it again under Kept in your list of chats</span>}
                 </button>
               )}
               {notes && text.trim() && (
@@ -258,10 +333,28 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                   {open.picked ? <span class="s">The part you selected, or all of it</span> : null}
                 </button>
               )}
+              {readable && open.words && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => { if (open.words) lookFor({ kind: "words", ...open.words }); }}>
+                  <span class="l"><Icon name="search" size={13} />Where does this come from?</span>
+                  <span class="s">Looks for the part you selected in what it read</span>
+                </button>
+              )}
+              {readable && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => lookFor({ kind: "answer" })}>
+                  <span class="l"><Icon name="book" size={13} />Check against its sources</span>
+                  <span class="s">Looks for each sentence in what it read</span>
+                </button>
+              )}
               {slides && (
                 <button type="button" role="menuitem" class="mrow" onClick={() => void toSlides()}>
                   <span class="l"><Icon name="present" size={13} />Save as slides</span>
                   <span class="s">A PowerPoint file you can edit</span>
+                </button>
+              )}
+              {stickies && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => { close(); void sendAnswerToBoard(c, stickies); }}>
+                  <span class="l"><Icon name="grid" size={13} />Put on a board</span>
+                  <span class="s">{sources.length ? "Its points and sources as stickies in Canvas" : "Its points as stickies in Canvas"}</span>
                 </button>
               )}
               {onRoutine && (

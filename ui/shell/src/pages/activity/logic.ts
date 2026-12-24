@@ -2,6 +2,9 @@
 import type { ActivityEvent } from "@mini/types";
 import { redactSecrets } from "../common/redact";
 import { actorGroup, actorLabel, type ActorGroup, type AppNames } from "../common/actors";
+import { isMiniAppId } from "@mini/types/appNames";
+import { appWords } from "../../state/askWords";
+import { intentOne } from "../../state/intents";
 import { summaryShown } from "../../state/summaryShown";
 import { numbersMasked } from "../../state/stainNumber";
 import { detailMasked, linesMasked } from "../../state/trustModel";
@@ -54,6 +57,15 @@ export function summarize(stats: Stats | undefined, events: readonly ActivityEve
   const denied = t.denied ?? t.grantsDenied ?? deniedEv;
   const runs = t.runs ?? new Set(events.map((e) => e.task).filter(Boolean)).size;
   return { actions, allowed, denied, runs };
+}
+
+/**
+ * A read made in the person's own name that went through: what the search bar asks each app while they type, a list a page
+ * loads. It changed nothing and nobody pressed it, and one search leaves a dozen, so the list folds these away until asked.
+ * A read that failed or was refused stays, and so does every read an agent or an app made.
+ */
+export function isLookUp(e: ActivityEvent): boolean {
+  return e.kind === "action.invoke" && e.actor.kind === "user" && e.result === "ok" && (e.detail as { sideEffect?: unknown } | undefined)?.sideEffect === "none";
 }
 
 /** The apps with the most events in the range, busiest first, with each one's share of the busiest (0 to 1). */
@@ -297,9 +309,12 @@ export const callLineShown = (line: string): string => numbersMasked(line);
  */
 export function eventLine(e: Pick<ActivityEvent, "kind" | "summary" | "actor">, apps: AppNames, workspaceName: (id: string) => string | undefined = () => undefined): string {
   if (e.kind === "retention.sweep") return "Cleared old records";
+  // "Check-ins sent create.task to Board (Add to the team board)": the Who column names the sender, and the intent's name is for apps.
+  const sent = e.kind === "intent.delivered" ? / sent ([a-z0-9][a-z0-9._-]*) to (.+?)(?: \([^()]*\))?$/i.exec(e.summary) : null;
+  if (sent?.[1] && sent[2]) return `Sent ${intentOne(sent[1])} to ${summaryShown(sent[2])}`;
   let s = eventWhatShown(e);
   s = s.replace(/ \((user|workspace:([^\s)]+))\)$/, (_m, scope: string, ws: string | undefined) => (scope === "user" ? "" : ` for ${(ws && workspaceName(ws)) || "one workspace"}`));
-  return s.replace(/\b(?:[a-z][a-z0-9-]*\.){2,}[a-z][a-z0-9-]*\b/g, (id) => apps[id] ?? id);
+  return s.replace(/\b(?:[a-z][a-z0-9-]*\.){2,}[a-z][a-z0-9-]*\b/g, (id) => apps[id] ?? (isMiniAppId(id) || (e.actor.kind === "app" && e.actor.appId === id) ? appWords(id) : id));
 }
 
 /** Plain name for an event kind such as `capability.call`. */

@@ -43,6 +43,73 @@ the source: its revisions are not offered as artifacts and the exclusion list na
   Portal app shows the revision's page text with the passage marked. The same text is the in-Reader fallback when a passage cannot be
   marked exactly.
 
+## Live reviews (`apps/reader/src/live/`)
+
+While a review is open in Reader, a teammate's comment or reply shows by itself, the panel says who else is reading and on what
+page, and you can follow one of them. There is no switch: it is the review doing what people expect of it.
+
+**The Portal stays the only store and the only judge.** Reader joins a shared room (`mini.collab`) for the review. The room has
+no entries. Each window's presence carries three numbers, `live: { rev, page, wrote }`: the revision and page it shows, and how
+many comments or replies it has sent since it opened the review. When a teammate's `wrote` goes up, or their revision is one this
+window does not know, Reader asks the Portal again over the same fenced, uncached read as *Refresh comments*. Being in the room
+shows nothing of the review: no title, file name, text or note goes into it, and a 401, 403 or 404 from the Portal hides the
+comments and leaves the room. The panel says what others see: "Teammates reading this see your name and page."
+
+**Which room, and when.** The name is `review-` and the first 40 hex digits of the SHA-256 of the review's id, so it always fits
+`COLLAB_ROOM_NAME` and does not spell the id out. A room belongs to the project in front, while a review belongs to the project it was shared
+in. So Reader joins only when the two are the same: the account, organisation, workspace and project of the review (as
+the Portal returned them) and of the room scope. In another project, in the whole workspace, in a personal workspace, in a Mini
+with no rooms, or when a room cannot open, nothing is joined and the review works as before. A switch of workspace closes the room.
+
+**Asking politely** (`refetch.ts`). Words that come together make one read, spread over 0.6 s so that ten readers do not ask at
+once; reads are at least 4 s apart; a hidden window asks nothing, and once on return; so does one whose connection came back.
+Words that bring nothing new are listened to less and less, down to one read a minute, so a broken or hostile client cannot make
+everyone's Reader hammer the Portal. Nothing is polled. An answer that arrives after the review changed here is thrown away and asked for again.
+
+**Nothing under your hands moves.** A fresh review waits while a send, the opening of an earlier revision or an input method is
+under way. Drafts and replies live beside the review, not in it, so they stay. The field in use, or else the first note in view, keeps its
+height on screen when rows come in above it, and focus is never moved.
+
+**New.** What others added since you opened the review has a dot and the word "New" until it has been on screen for a moment in a
+window you are using. *Show N new* goes to the first. Arrivals are said in one sentence ("2 new comments from Asha and Ravi.").
+This is kept in memory only: what was there when you opened the review is never marked.
+
+**Following.** *Follow* keeps this window on that person's page until you scroll, turn a page, go anywhere else, press Escape or
+choose *Stop* in the strip over the pages. It is one way: nothing is sent to them, not even that you follow. On
+another revision they have no page here, so Reader says which one they are on and waits. Presence counts one row a person; with two
+windows, the one that moved last. Values from the room are checked: whole numbers in range, names as plain text.
+
+## The review as an item of the team (`apps/reader/src/live/useSharedReview.ts`)
+
+While a review is open, Reader names it to Mini (`mini.shared.show`, the review's id and title), so Mini shows who has it open and offers
+its discussion and *Hand to a teammate*. The title is seen by everyone in the project in front, so it is named only when that project
+is the review's own, in the context and in the rooms' scope: they may all read the review already. Otherwise the name is taken
+back or never given: a PDF of the person's own, a review opened from another project or a whole workspace, a review the
+Portal has refused since, while presenting, and on closing it. The name goes before the next paint.
+
+**One place for each kind of talk.** A comment in the review is about a passage or a page of one revision; the Portal has none for the
+document as a whole. So that is what Mini's discussion is for, and the panel says so: *Discuss the whole document* under the comment form,
+with how many messages there are and how many are new. It shows only while Mini has a discussion for the review.
+
+**Coming back.** A key from Mini is a teammate's word. One that is not 1 to 80 letters, digits, `_` or `-` is not looked up. Any other is
+asked of the Portal as this person, and the newest revision opens as from a review link, also when Reader was started by it. The review
+already in front stays as it is, with what is being written. Gone or not theirs: one line, and the open PDF stays.
+
+## Review notes on the page (Labs, `labsReviewMarks`, `apps/reader/src/reviewMarks/`)
+
+Off by default. While a review is open, each passage with a comment on the revision shown is underlined (dotted, never covered), with
+a numbered marker in the page's right margin; the same in the reading view, where the marker stands before the paragraph. Numbers
+follow reading order through the whole revision, so they can shift when a comment comes in above. The panel shows the same number by each comment.
+
+* Choosing a marker, or clicking the underlined words, opens the panel at that comment and puts the focus there. Choosing a comment
+  goes to its page and shows its mark with a solid line and a filled marker.
+* Comments on the same passage share a mark, with a count ("2×3").
+* A mark is drawn only where the words are on the page exactly once: in the revision's page text, and again in the text layer of the page as
+  drawn. Otherwise the marker stands at the top of the page with no line, as for a comment on the whole page. No guess is shown.
+* The lines are measured from the text layer, as Find's marks are, so they follow zoom and turning. In the reading view a block whose
+  words cannot be underlined (code, a table, or while Find or a term marks the same text) has a line down its side.
+* Markers are buttons, in the order of the text, named by number, author and passage. There is no key of their own.
+
 ## Verified
 
 `crates/mini-portal/tests/document_review.rs` covers sharing, a hash mismatch, a passage that is not on the page, a stale revision, a guest
@@ -51,15 +118,25 @@ reply citing rev 1, a path in the file name, a non-PDF, unknown fields, a secret
 access (`404` everywhere, the snapshot included), a PDF without a text layer (no passage, page note `unknown`) and a revoked revision
 (`readable: false`, `409 revision_unavailable`). `apps/reader/test/review.test.ts` runs real pdf.js on generated PDFs, including a
 moved-pages revision and a scan. `test/review-panel.test.tsx` renders the panel (a passage comment after focus moves, a scan's fallback, sharing that waits for the text).
+Live reviews: `test/live-people.test.ts` and `test/live-refetch.test.ts` cover what a presence may say, what is new and when Reader asks
+again; `test/live-review.ui.test.tsx` runs the app with teammates in a fake room (a comment arriving over a half-written one, hidden, offline,
+refused, read-only, another project, a workspace switch, hostile presence, following and each way it stops); `test/live-panel.test.tsx`
+covers the panel keeping still and New going. `test/review-marks.test.ts` and `test/review-marks.ui.test.tsx` cover the marks: order, sharing, words
+not found, from mark to comment and back in both views, and hostile text. The page scroller is a stand-in there, so the scroll to a mark in a
+real window is not covered.
+`test/shared-review.ui.test.tsx` covers naming the review (its own project only, presenting, refused, another PDF, a switch) and a teammate's link.
 `apps/portal/src/docReview.test.ts` covers the Reader hand-off, the missing-Reader fallback and the Shared view of a revision.
 
 ## Not done
 
 * No OCR. A scan takes page notes only, and moved pages in a scan cannot be followed.
-* No live push of new notes. The panel reloads after your own writes, and the Portal app reloads when you open a review.
+* The Portal does not push. A comment written in the Portal app itself, or in a Reader too old for live reviews, still shows only
+  with *Refresh comments* or on opening the review; and the Portal app reloads when you open a review.
 * No end-to-end run on two hosts and no real-browser test of the panel (`test:browser`); the panel is tested in happy-dom with a fake
   client (`test/review-panel.test.tsx`), and "missing Reader" only with a fake intent sender.
-* In page view a link lands on the page; the passage is not painted on the canvas (the reading view scrolls to its block, as Find does).
+* In page view a link lands on the page; its passage is marked there only with *Review notes on the page* (Labs) on. The reading view
+  scrolls to its block, as Find does.
+* Marks are for notes written on the revision shown. A note from another revision is in the panel's list, with where it stands now.
 * A selection made in page view comes from pdf.js's text layer; when it does not match the reading model's text for that page (running
   heads removed, hyphens rejoined) the note becomes a page note, and the panel says so.
 * PDFs over 256 KB cannot be shared for review.

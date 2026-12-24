@@ -33,7 +33,9 @@ const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Erro
 const more = () => must(host.querySelector<HTMLButtonElement>('.editor .bar [aria-label="More"]'));
 const menuRow = (menu: string, name: string) => [...document.querySelectorAll<HTMLButtonElement>(`[role="menu"][aria-label="${menu}"] [role="menuitem"]`)].find((b) => b.querySelector(".t")?.firstChild?.textContent === name);
 const press = async (el: HTMLElement) => { await act(async () => { el.click(); }); await tick(); };
-const pickRow = async (name: string) => { await press(more()); await press(must(menuRow("More", name))); };
+/** The menu with the rows "More…" keeps, when it is long enough to have one. */
+const openMore = async () => { await press(more()); const rest = menuRow("More", "More…"); if (rest) await press(rest); };
+const pickRow = async (name: string) => { await openMore(); await press(must(menuRow("More", name))); };
 const picker = () => must(host.querySelector<HTMLInputElement>('input[type="file"][data-notes-import]'));
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"], [role="alertdialog"]');
 const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === name);

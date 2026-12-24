@@ -24,7 +24,8 @@ const RULE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 export const byLetters: Measure = (s) => [...s].length;
 
-const lineStart = (text: string, at: number) => text.lastIndexOf("\n", at - 1) + 1;
+// Before the first letter there is nothing to look at: asked for -1, `lastIndexOf` looks at 0 and would find a line break there.
+const lineStart = (text: string, at: number) => (at > 0 ? text.lastIndexOf("\n", at - 1) + 1 : 0);
 const lineEnd = (text: string, at: number) => { const i = text.indexOf("\n", at); return i < 0 ? text.length : i; };
 
 /** A line's cells, split as the preview splits them; for an empty cell, the place to write in it. */

@@ -272,7 +272,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
             <span class="cap">Your spend today</span>
             <div style={{ display: "flex", alignItems: "baseline", gap: "var(--sp-15)" }}>
               <span style={{ fontSize: textPx(18), fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{formatUsd(u.myTodayMicros)}</span>
-              <span class="muted" style={{ fontSize: textPx(12.5) }}>{saved.perMemberDailyMicros > 0 ? `of ${formatUsd(saved.perMemberDailyMicros)}` : "no daily limit"}</span>
+              <span class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{saved.perMemberDailyMicros > 0 ? `of ${formatUsd(saved.perMemberDailyMicros)}` : "no daily limit"}</span>
             </div>
             <Meter pct={today.pct} level={today.level} label={`Your daily allowance used: ${saved.perMemberDailyMicros > 0 ? `${today.pct}%` : "no limit"}`} />
             <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{MY_SPEND_PRIVACY}</div>
@@ -340,7 +340,7 @@ function ProviderCard({ p, index, editable, error, onChange, onRemove }: { p: Pr
   return (
     <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
-        <b style={{ fontSize: textPx(13.5) }}>{providerLabel(p.kind)}</b>
+        <b style={{ fontSize: "var(--pt-fs-body)" }}>{providerLabel(p.kind)}</b>
         {hasKey ? <Pill kind="ok" dot>Key set {p.keyHint ? <span class="mono">{p.keyHint}</span> : null}</Pill> : p.secret ? <Pill kind="progress">New key</Pill> : <Pill kind="warn">No key</Pill>}
         <span style={{ flex: 1 }} />
         {editable && <IconButton icon="trash" label={`Remove provider ${index + 1}, ${providerLabel(p.kind)}`} onClick={onRemove} />}

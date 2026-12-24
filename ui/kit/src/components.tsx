@@ -8,13 +8,14 @@ import { iconKnown, loadIcon } from "./iconLoad";
 import { ICON_STACK_MIN, IconStack } from "./iconStack";
 import { useOverlayHold, useOverlayReady } from "./overlay";
 import { useExit } from "./exit";
+import { useQuietTitles } from "./quietTitles";
 import { popups, type PopupReason } from "./popup";
 import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys";
 import { textPx } from "./textScale";
 import { minTopBelowTraffic } from "./trafficZone";
 import { useScrollEdges } from "./scrollEdge";
 import { getTooltipMode, useTooltip } from "./tooltip";
-import { FOCUSABLE, focusFirst, focusPlace, giveBack, isTabStop, tabStops } from "./focusPlace";
+import { focusFree, FOCUSABLE, focusFirst, focusPlace, giveBack, isTabStop, tabStops } from "./focusPlace";
 import { ariaKeyShortcuts, platformKind, shortcutTitle, spokenKeys } from "./platform";
 import { DEFAULT_CHUNK_INITIAL, useAutoChunk } from "./chunk";
 import { RollingTally } from "./roll";
@@ -97,11 +98,11 @@ type BtnKind = "" | "primary" | "ghost" | "danger";
  * roving grid's inactive cell, grid.ts). `busy` says its work is running (`aria-busy`) and changes nothing else:
  * `BusyButton` (pending.tsx) adds the look, by how long the work has run.
  */
-export function Button(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconName | string; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; describedBy?: string; class?: string; tabIndex?: number; busy?: boolean }) {
+export function Button(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconName | string; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; describedBy?: string; class?: string; tabIndex?: number; busy?: boolean; /** The key that presses it or brings the keyboard to it ("⇧⌘P", "Ctrl+Shift+P"), told to a screen reader. */ shortcut?: string }) {
   const cls = ["btn", props.kind, props.size, props.class].filter(Boolean).join(" ");
   return (
     <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={props.onClick} disabled={props.disabled} style={props.style} tabIndex={props.tabIndex}
-      aria-pressed={props.pressed} aria-expanded={props.expanded} aria-haspopup={props.haspopup} aria-describedby={props.describedBy} aria-busy={props.busy ? "true" : undefined}>
+      aria-pressed={props.pressed} aria-expanded={props.expanded} aria-haspopup={props.haspopup} aria-describedby={props.describedBy} aria-busy={props.busy ? "true" : undefined} aria-keyshortcuts={ariaKeyShortcuts(props.shortcut)}>
       {props.icon && <Icon name={props.icon} size={14} />}
       {props.children}
     </button>
@@ -881,8 +882,7 @@ function topEscapeScope() {
 const trapScopes: { el: HTMLElement | null }[] = [];
 
 /** What had focus when an overlay opened. From a menu's row (gone by the time the overlay closes) it is what opened the menu. */
-function openedFrom() {
-  const a = document.activeElement;
+function openedFrom(a: Element | null) {
   const el = a?.closest(".mini-menu") ? popups()?.triggerOf(a) : null;
   return focusPlace(el instanceof Element ? el : a);
 }
@@ -892,11 +892,14 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
   // checkbox); a list's rows are its `option`s. A row turned off with `aria-disabled` is still read out but is no stop.
   const row = `${o.items === "option" ? '[role="option"]' : '[role^="menuitem"]'}:not(:disabled)`;
   const stop = `${row}:not([aria-disabled="true"])`;
+  // A field with `autofocus` takes focus as soon as it is on the page, before the effect below looks: what had it then is this.
+  const [before] = useState(() => document.activeElement);
   // Focus moves in and, at the end, back to where it was, after paint (a passive effect), as it always has.
   useEffect(() => {
     const el = ref.current;
-    const from = o.restore !== false ? openedFrom() : null;
-    if (el && o.autofocus !== false && !el.contains(document.activeElement)) {
+    const from = o.restore !== false ? openedFrom(el?.contains(document.activeElement) ? before : document.activeElement) : null;
+    const moveIn = () => {
+      if (!el || o.autofocus === false || el.contains(document.activeElement)) return;
       const wanted = typeof o.first === "string" ? [o.first] : o.first ?? [];
       // The first that takes it: a disabled or hidden field that comes first must not leave focus on the page behind. What
       // Tab would stop on goes before what it would pass over (the chosen tab of a strip, not its first).
@@ -905,8 +908,14 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
         return focusFirst(hits.filter(isTabStop)) || focusFirst(hits);
       });
       if (!took) el.focus({ preventScroll: true });
-    }
-    return () => giveBack(from, el);
+    };
+    moveIn();
+    // WebKit lets an app's frame move its own focus only once a key or the pointer was pressed in it, so an overlay a hand-off
+    // opens starts with none. The first key moves it in, and goes to what has it then.
+    const onFirstKey = (e: KeyboardEvent) => { if (e.repeat) return; heard(); if (focusFree()) moveIn(); };
+    const heard = () => document.removeEventListener("keydown", onFirstKey, true);
+    if (el && o.autofocus !== false && !el.contains(document.activeElement)) document.addEventListener("keydown", onFirstKey, true);
+    return () => { heard(); giveBack(from, el); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // Keys are heard from the commit that puts the scope on screen (a layout effect). Listening only after the next frame
@@ -1070,11 +1079,11 @@ function useScrollStop(ref: RefObject<HTMLElement>, label: string) {
 }
 
 /** `alert` is for a question asked before something that cannot be undone: screen readers announce it as an alert. */
-export function Dialog({ title, sub, children, footer, width = 560, onClose, canEscape, label, alert, class: extra }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
+export function Dialog({ title, sub, children, footer, width = 560, onClose, canEscape, label, alert, first, class: extra }: { /** What has the keyboard when it opens (a selector), for one whose first field is not where to start. */ first?: string; title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const subId = useFieldId("dlg");
   const titleId = `${subId}-t`;
-  useFocusScope(ref, { onEscape: onClose, canEscape, trap: true, first: OVERLAY_FIRST });
+  useFocusScope(ref, { onEscape: onClose, canEscape, trap: true, first: first ? [first, ...OVERLAY_FIRST] : OVERLAY_FIRST });
   useOverlayHold("dialog-backdrop");
   useExit(ref);
   // A body taller than the dialog scrolls; its cut edge fades so the last visible row does not read as the last row.
@@ -1250,6 +1259,7 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
   const [pos, setPos] = useState({ left: x, top: y });
   useOverlayHold(onClose ? "menu-backdrop" : "menu");
   useExit(ref);
+  useQuietTitles();
   const ready = useOverlayReady();
   useFocusScope(ref, role === "listbox" ? { menu: true, items: "option", first: '[role="option"][aria-selected="true"]:not(:disabled)', restore: false, trap: modal }
     : role === "dialog" ? { first: "[autofocus],input,select,textarea", restore: false, trap: modal }

@@ -9,6 +9,10 @@ export const GOAL_COMPLETE = "goal_complete";
 export const ASK_TOOL = "ask_user";
 /** Labs (generative UI): show the person a surface in the chat (core/surface.ts). */
 export const SHOW_UI_TOOL = "show_ui";
+/** Labs (Projects): look up the names of the person's projects and of what is in one (core/project-names.ts). */
+export const PROJECTS_LOOK = "projects_look";
+/** Labs (Projects): a chat in one project asks another (core/project-ask.ts). */
+export const PROJECT_ASK = "project_ask";
 export const DELEGATE_TOOL = "delegate";
 export const DELEGATE_PARALLEL_TOOL = "delegate_parallel";
 export const READ_OUTPUT_TOOL = "read_output";
@@ -22,7 +26,7 @@ export const BOT_SEEN = "bot_seen";
 /** Bot working-memory tools (`bot-mem:<id>`). */
 export const BOT_MEMORY_TOOLS = new Set([BOT_STATE_GET, BOT_STATE_SET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN]);
 /** The loop's own tools that only read: they may run in a parallel wave with other reads. */
-export const READ_ONLY_VIRTUAL = new Set([BOT_STATE_GET, BOT_STATE_LIST, READ_OUTPUT_TOOL, GOAL_GET]);
+export const READ_ONLY_VIRTUAL = new Set([BOT_STATE_GET, BOT_STATE_LIST, READ_OUTPUT_TOOL, GOAL_GET, PROJECTS_LOOK]);
 /** Run health: the agent tells the person what got in its way (core/run-health-reports.ts). Never a tracked tool id. */
 export const REPORT_ISSUE = "report_issue";
 /**
@@ -33,7 +37,8 @@ export const REPORT_ISSUE = "report_issue";
 export const BOARD_DRAW_TOOL = "board_draw";
 export const BOARD_RESPOND_TOOL = "board_respond";
 export const BOARD_EXPLAIN_TOOL = "board_explain";
-export const BOARD_TOOLS = new Set([BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL, BOARD_EXPLAIN_TOOL]);
+export const BOARD_GATE_TOOL = "board_gate";
+export const BOARD_TOOLS = new Set([BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL, BOARD_EXPLAIN_TOOL, BOARD_GATE_TOOL]);
 export const SELF_NOTE_TOOLS = new Set([TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, REPORT_ISSUE, ...BOARD_TOOLS]);
 export const FINISH_QUIET_CHECK = "finish_quiet_check";
 /** Labs (Wake me later): a bot's own run sets, lists or cancels its next runs (core/bot-wakes.ts). */
@@ -54,10 +59,10 @@ export const TASK_ASSIGN_TOOL = "task_assign";
 const OWN_TOOL_TITLES: Readonly<Record<string, string>> = {
   [TODO_TOOL]: "Update the checklist", [TODO_UPDATE_TOOL]: "Update the checklist", [PLAN_STEP_UPDATE]: "Update the plan",
   [GOAL_GET]: "Check the goal", [GOAL_UPDATE]: "Update the goal", [GOAL_COMPLETE]: "Finish the goal",
-  [ASK_TOOL]: "Ask you a question", [SHOW_UI_TOOL]: "Show a card", [DELEGATE_TOOL]: "Start a sub-agent", [DELEGATE_PARALLEL_TOOL]: "Start sub-agents",
+  [ASK_TOOL]: "Ask you a question", [SHOW_UI_TOOL]: "Show a card", [PROJECTS_LOOK]: "Look at the names in your projects", [PROJECT_ASK]: "Ask another project", [DELEGATE_TOOL]: "Start a sub-agent", [DELEGATE_PARALLEL_TOOL]: "Start sub-agents",
   [READ_OUTPUT_TOOL]: "Read the full result", [ACTIVATE_TOOLS]: "Look up more tools", [ESCALATE_MODEL]: "Switch to the main model",
   [BOT_STATE_SET]: "Save a note for next time", [BOT_STATE_GET]: "Read its notes", [BOT_STATE_LIST]: "Read its notes", [BOT_STATE_DELETE]: "Remove a note", [BOT_SEEN]: "Mark as seen",
-  [REPORT_ISSUE]: "Report an issue", [BOARD_DRAW_TOOL]: "Draw on the board", [BOARD_RESPOND_TOOL]: "Answer on the board", [FINISH_QUIET_CHECK]: "Finish the check",
+  [REPORT_ISSUE]: "Report an issue", [BOARD_DRAW_TOOL]: "Draw on the board", [BOARD_RESPOND_TOOL]: "Answer on the board", [BOARD_GATE_TOOL]: "Wait at a stop point", [FINISH_QUIET_CHECK]: "Finish the check",
   [WAKE_SET]: "Set the next run", [WAKE_LIST]: "List the next runs", [WAKE_CANCEL]: "Cancel the next run",
   [SUBMIT_PLAN]: "Propose a plan", [SUBMIT_REVIEW]: "Give the review", [SUBMIT_TASK_GRAPH]: "Propose tasks",
   [HANDOFF_TOOL]: "Hand over to a bot", [MAIL_SEND_TOOL]: "Send mail", [TASK_ASSIGN_TOOL]: "Assign a subtask",

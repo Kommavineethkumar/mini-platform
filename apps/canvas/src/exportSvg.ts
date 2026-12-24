@@ -13,6 +13,7 @@
 import { cableOf, cableMarkup, cardMarkup, cardOf, ringMarkup } from "./cards";
 import { NO_CLIP, type Clip } from "./clip";
 import { arrowhead } from "./connector";
+import { isSourceLine } from "./fromLine";
 import { isBox, isConnector, type BoxKind, type BoxShape, type Connector, type Doc, type Rect, type ShapeId } from "./model";
 import { capOf, LINE_DASH, lineWeight, TEXT_SIZE, type Palette } from "./render";
 import { exportScene, type ExportScene, type ExportScope } from "./exportScope";
@@ -153,7 +154,7 @@ function labelled(body: ShapeWriter): ShapeWriter {
     const out = body(s, box, cx, id);
     if (!s.text) return out;
     const pad = labelPad(box.w), clip = cx.uid("clip");
-    const lines = wrapLines(s.text, Math.max(1, box.w - pad * 2), (t) => cx.text.width(t, TEXT_SIZE));
+    const lines = wrapLines(s.text, Math.max(1, box.w - pad * 2), (t) => cx.text.width(t, TEXT_SIZE), box.w);
     out.push(`<clipPath id="${clip}"><rect ${boxAttrs(box)}/></clipPath>`, centred(lines, box.x + box.w / 2, box.y + box.h / 2, cx, clip));
     return out;
   };
@@ -164,14 +165,14 @@ const text: ShapeWriter = (s, box, cx, id) => {
   const out = rect(s, box, cx, id);
   if (!s.text) return out;
   const base = cx.text.ascent * TEXT_SIZE;
-  const spans = wrapLines(s.text, s.w, (t) => cx.text.width(t, TEXT_SIZE))
+  const spans = wrapLines(s.text, s.w, (t) => cx.text.width(t, TEXT_SIZE), s.w)
     .map((line, i) => (line ? `<tspan x="${num(box.x)}" y="${num(box.y + i * TEXT_SIZE * LINE + base)}">${xmlText(line)}</tspan>` : ""))
     .join("");
   if (!spans) return out;
   const clip = cx.uid("clip");
   out.push(
     `<clipPath id="${clip}"><rect ${boxAttrs(box)}/></clipPath>`,
-    `<text clip-path="url(#${clip})" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${TEXT_SIZE}" ${paint("fill", cx.palette.ink)} xml:space="preserve">${spans}</text>`,
+    `<text clip-path="url(#${clip})" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${TEXT_SIZE}" ${paint("fill", isSourceLine(s) ? cx.palette.muted : cx.palette.ink)} xml:space="preserve">${spans}</text>`,
   );
   return out;
 };

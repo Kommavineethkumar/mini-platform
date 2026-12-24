@@ -70,7 +70,7 @@ it("sends one exact Capital-to-Focus start and does not mistake an approval for 
   const noop = () => {};
   try {
     await act(() => render(<TodayView closeHourId={null} hours={[{ id: "hour-fixture", date, startTime: "09:00", intention: "Draft", category: "Writing" }]}
-      act={async () => true} intention="" setIntention={noop} expectedOutput="" setExpected={noop} category="Work" setCategory={noop}
+      act={async () => true} actAll={async () => 1} intention="" setIntention={noop} expectedOutput="" setExpected={noop} category="Work" setCategory={noop}
       energy="Medium" setEnergy={noop} />, host));
     const start = [...host.querySelectorAll("button")].find(b => b.textContent === "Start Focus timer");
     if (!start) throw new Error("Expected the Focus start control");

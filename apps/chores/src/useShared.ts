@@ -1,0 +1,156 @@
+// The shared chores of the team workspace or project in front (shared.ts has the rules), and every change to them. In a personal
+// workspace nothing is opened.
+import type { CollabScope } from "@mini/sdk";
+import { useEffect, useMemo, useRef } from "preact/hooks";
+import { nameTaken, newChore, parseLater, parseNote, parsePast, problem, putOffTo, withFields, type ChoreFields, type PutOffBy } from "./core";
+import {
+  awayId, awayOf, awayTimes, checkRoom, doneId, doneOps, entryProblem, factsId, factsOf, goneOps, keyOf, myName, readShared, ROOM, thanksId, turnId,
+  type Away, type AwayValue, type FactsValue, type Person, type SharedChore, type SharedEntry, type SharedOp, type SharedValue, type TurnValue,
+} from "./shared";
+import { useTeamRoom } from "./useTeamRoom";
+
+export type Back = () => Promise<void>;
+export interface Shared {
+  /** The workspace's or project's name. */
+  place: string;
+  me: Person;
+  /** Null until the Portal, or what this device kept, has answered. */
+  list: SharedChore[] | null;
+  /** Taken off the list in the last 30 days. */
+  gone: { id: string; name: string; on: string }[];
+  mayWrite: boolean;
+  /** The room can take a chore that is about to leave its own list. */
+  live: boolean;
+  offline: boolean;
+  unreachable: boolean;
+  /** Each answers with the way to take it back. */
+  /** `past`: what comes along of a chore that was a person's own. */
+  add(fields: ChoreFields & { lastDone?: unknown }, past?: { days: readonly string[]; putOff?: string }): Promise<{ id: string; name: string; back: Back }>;
+  edit(c: SharedChore, fields: ChoreFields): Promise<Back>;
+  putOff(c: SharedChore, by: PutOffBy | { to: string } | null): Promise<Back>;
+  done(c: SharedChore, day?: string, note?: string): Promise<Back>;
+  /** Changes, or with no `to` removes, a time this person did it. */
+  changeDone(c: SharedChore, day: string, to: { day: string; note: string } | null): Promise<Back>;
+  join(c: SharedChore): Promise<Back>;
+  leave(c: SharedChore): Promise<Back>;
+  pass(c: SharedChore, to: Person): Promise<Back>;
+  /** The days this person is away, now or soon. */
+  away?: Away;
+  /** This person takes turns on something here. */
+  takesTurns: boolean;
+  setAway(to: Away | null): Promise<Back>;
+  thank(c: SharedChore, day: string): Promise<Back>;
+  takeOff(c: SharedChore): Promise<Back>;
+  bringBack(id: string): Promise<void>;
+}
+
+const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8).padEnd(6, "0")}`;
+/** What went wrong, for a person. The room's own errors speak of entries. */
+const plain = (e: unknown): Error => {
+  const code = (e as { code?: string } | null)?.code;
+  if (code === "collab_conflict") return problem("Someone else just changed this. Look at it again, then try once more.", "conflict");
+  if (code === "collab_forbidden") return problem("You can look at these chores but not change them.");
+  if (code === "collab_offline" || code === "network_error") return problem("Mini cannot reach your team just now. Try again when you are back online.");
+  return e instanceof Error ? e : new Error("That did not work. Try again.");
+};
+
+/** Undefined in a personal workspace. `today` is "" until the page knows the day. */
+export function useShared(team: CollabScope | undefined, today: string): Shared | undefined {
+  const { room, rs, unopened } = useTeamRoom<SharedValue>(ROOM, team?.key, entryProblem);
+  const entries = rs.entries as readonly SharedEntry[], meId = team?.self?.id;
+  const list = useMemo(() => (room && today && rs.status !== "loading" ? readShared(entries, meId, today) : null), [room, entries, meId, today, rs.status]);
+  const gone = useMemo(() => entries.flatMap((e) => { const f = e.value as FactsValue; return keyOf(e.id)?.kind === "c" && f.gone ? [{ id: e.id.slice(2), name: f.name, on: f.gone }] : []; }).sort((a, b) => (a.on < b.on ? 1 : -1)), [entries]);
+
+  const away = useMemo(() => (today ? awayOf(entries, meId, today) : undefined), [entries, meId, today]);
+
+  // What was taken off a month ago is cleared once by whoever has Chores open; a refusal is not tried round and round.
+  const swept = useRef<unknown>(null);
+  useEffect(() => {
+    if (!room || !today || rs.readOnly || rs.status !== "live" || swept.current === room) return;
+    swept.current = room;
+    const ops = goneOps(room.entries() as SharedEntry[], today);
+    if (ops.length) room.batch(ops).catch(() => {});
+  }, [room, today, rs.readOnly, rs.status]);
+
+  if (!team?.self) return undefined;
+  const me = { id: team.self.id, name: myName(team.self.name) };
+  const run = async (ops: SharedOp[]) => {
+    if (!room) throw problem("The shared chores are still opening. Try again in a moment.");
+    try { await room.batch(ops); } catch (e) { throw plain(e); }
+  };
+  const now = (id: string) => room?.get(id)?.value;
+  /** Writes `value`, and gives the way back to what was there. */
+  const put = async (id: string, value: SharedValue): Promise<Back> => {
+    const was = now(id);
+    await run([{ op: "set", id, value }]);
+    return () => run([was === undefined ? { op: "del", id } : { op: "set", id, value: was }]);
+  };
+  const take = async (id: string): Promise<Back> => {
+    const was = now(id);
+    if (was === undefined) return async () => {};
+    await run([{ op: "del", id }]);
+    return () => run([{ op: "set", id, value: was }]);
+  };
+  /** Changes what the chore is. The base lets the Portal keep what someone else changed beside it. */
+  const change = async (id: string, make: (f: FactsValue) => FactsValue): Promise<Back> => {
+    const at = factsId(id), base = now(at) as FactsValue | undefined;
+    if (!base) throw problem("That chore is not shared any more.", "not_found");
+    const value = make(base);
+    await run([{ op: "set", id: at, value, base }]);
+    return async () => { const cur = now(at) as FactsValue | undefined; if (cur) await run([{ op: "set", id: at, value: { ...base, log: cur.log }, base: cur }]); };
+  };
+  const taken = (name: string, but?: string) => { if (nameTaken((list ?? []).map((c) => c.chore), name, but)) throw problem(`There already is a shared chore called “${name}”.`, "conflict"); };
+  const noteOf = (c: SharedChore, day: string) => c.history.find((h) => h.mine && h.day === day)?.note ?? "";
+
+  return {
+    place: team.label.project ?? team.label.workspace, me, list, gone,
+    mayWrite: !!room && !rs.readOnly && rs.status !== "access-removed" && rs.status !== "closed",
+    live: rs.status === "live", offline: rs.status === "offline", unreachable: unopened,
+    ...(away ? { away } : {}), takesTurns: !!list?.some((c) => c.line.some((p) => p.id === me.id)),
+    setAway: (to) => {
+      const at = awayId(me.id), times = awayTimes(now(at) as AwayValue | undefined, to, today);
+      return times.length ? put(at, { name: me.name, times }) : take(at);
+    },
+    async add(fields, past) {
+      const made = newChore(newId(), fields, today), log = past ? [...past.days].sort() : made.log;
+      const chore = { ...made, log, ...(past?.putOff ? { putOff: { to: past.putOff, from: log[log.length - 1] ?? null } } : {}) };
+      taken(chore.name);
+      checkRoom((list?.length ?? 0) + gone.length);
+      const back = await put(factsId(chore.id), factsOf(chore));
+      return { id: chore.id, name: chore.name, back };
+    },
+    edit: async (c, fields) => {
+      const next = withFields(c.chore, fields);
+      taken(next.name, c.chore.id);
+      return change(c.chore.id, ({ log, putOff, gone: g }) => ({ ...factsOf(next), log, ...(putOff ? { putOff } : {}), ...(g ? { gone: g } : {}) }));
+    },
+    putOff: async (c, by) => {
+      const to = by && (typeof by === "string" ? putOffTo(c.row, by, today) : parseLater(c.chore, by.to, today));
+      return change(c.chore.id, ({ putOff: _was, ...f }) => (to ? { ...f, putOff: { to, from: c.round || null } } : f));
+    },
+    done: async (c, day = today, words = "") => {
+      const note = parseNote(words), on = parsePast(day, today), id = doneId(c.chore.id, on, me.id), was = now(id);
+      await run(doneOps(entries, c.chore.id, on, me, note || noteOf(c, on)));
+      return () => run([was === undefined ? { op: "del", id } : { op: "set", id, value: was }]);
+    },
+    changeDone: async (c, day, to) => {
+      const from = doneId(c.chore.id, day, me.id);
+      if (!to) return take(from);
+      const on = parsePast(to.day, today), note = parseNote(to.note), at = doneId(c.chore.id, on, me.id), was = now(from);
+      if (on !== day && now(at) !== undefined) throw problem("You already marked it done on that day. Pick another day, or remove this entry.", "conflict");
+      const value = { name: me.name, ...(note ? { note } : {}) };
+      await run([...(on === day ? [] : [{ op: "del" as const, id: from }]), { op: "set", id: at, value }]);
+      return () => run([...(on === day ? [] : [{ op: "del" as const, id: at }]), ...(was ? [{ op: "set" as const, id: from, value: was }] : [])]);
+    },
+    join: (c) => put(turnId(c.chore.id, me.id), { name: me.name, since: Date.now() }),
+    leave: (c) => take(turnId(c.chore.id, me.id)),
+    pass: (c, to) => {
+      const id = turnId(c.chore.id, me.id), mine = now(id) as TurnValue | undefined;
+      if (!mine) throw problem("You do not take turns on this one.");
+      return put(id, { ...mine, name: me.name, to: { id: to.id, name: to.name, round: c.round, at: Date.now() } });
+    },
+    thank: (c, day) => put(thanksId(c.chore.id, day, me.id), { name: me.name }),
+    takeOff: (c) => change(c.chore.id, (f) => ({ ...f, gone: today })),
+    bringBack: async (id) => { checkRoom(list?.length ?? 0); await change(id, ({ gone: _g, ...f }) => f); },
+  };
+}

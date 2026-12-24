@@ -1,13 +1,22 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
-import { restoreProblem, stateBefore, undoCancel, undoEnd, undoExtend, undoPause, undoRestore, undoResume, undoStart } from "./undo";
+import { startsRoutines, tellRoutines } from "@mini/sdk/routineEvents";
+import { restoreProblem, stateBefore, undoCancel, undoEnd, undoExtend, undoPause, undoRename, undoRestore, undoResume, undoStart } from "./undo";
 import { digestText } from "./digestText";
+import { cleanTitle } from "./blockPlan";
 import { focusScreen } from "./launcherScreen";
 import { BLOCK_MAX, BLOCK_MIN, endAsked, endProblem, extendProblem, lengthUntil, MORE_MIN } from "./moreTime";
+import { changeKey, readKey } from "./store";
+import { BROWSER_APP, KEPT_KEY, keptFrom, packKept, packSites, parseKept, parseSites, pruneKept, SITES_KEY, tieOpen, waitsNow, withKept, withoutKept } from "./waitingSites";
+import { placeOf, type TaskPlace } from "./focusTasks";
+import { taskIdOf } from "./planned";
+import { KEPT_BLOCKS } from "./spentTime";
+import { focusWidget } from "./widget";
+import { showBlock } from "./blockActivity";
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
-type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.restore.v1" | "focus.session.extend.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1" | "focus.launcher.timer.v1", Action>;
-type Session = { title: string; linkedHourId?: string; linkedTaskId?: string; linkedNoteId?: string; category?: string; startedAt: string; endsAt: string; durationMin: number; status: "active" | "paused" | "completed" | "cancelled"; remainingMs?: number; completedAt?: string; notifiedAt?: string };
+type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.restore.v1" | "focus.session.extend.v1" | "focus.session.rename.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1" | "focus.launcher.timer.v1" | "focus.sites.now.v1" | "focus.sites.keep.v1", Action>;
+type Session = { title: string; linkedHourId?: string; linkedTaskId?: string; /** The board that task is on: the one in front when the block was started. */ linkedPlace?: TaskPlace; linkedNoteId?: string; category?: string; startedAt: string; endsAt: string; durationMin: number; status: "active" | "paused" | "completed" | "cancelled"; remainingMs?: number; completedAt?: string; notifiedAt?: string; /** Started by a recipe or an agent: its end starts no routine. */ unattended?: true };
 type Preset = { title: string; minutes: number };
 const PRESETS_KEY = "focus.presets";
 const validPresets = (value: unknown): value is Preset[] => Array.isArray(value) && value.every(p =>
@@ -27,7 +36,6 @@ async function set(c: WorkerCtx, key: string, value: unknown, i: Input) {
 function remaining(s: Session) { return Math.max(0, s.status === "paused" ? s.remainingMs ?? 0 : Date.parse(s.endsAt) - Date.now()); }
 const ALARM_ID = "focus.session.end";
 const LOG_KEY = "focus.digests";
-const LOG_MAX = 200;
 type Digest = { id: string; title: string; category?: string; linkedHourId?: string; linkedTaskId?: string; linkedNoteId?: string; startedAt: string; completedAt: string; plannedMin: number; focusedMin: number; summary: string };
 /** Ask the host to wake the worker when the block ends. The host has no one-shot, so this is an "every N minutes" entry that
  * the alarm action removes the moment it has settled the block. Missing capability or an older host just means the lazy check is used. */
@@ -47,7 +55,7 @@ async function record(c: WorkerCtx, s: Session, completedAt: string, i: Input) {
     const focusedMin = Math.max(0, Math.min(s.durationMin, Math.round((s.durationMin * 60000 - remaining(s)) / 60000)));
     const name = s.title || "Focus block";
     const entry: Digest = { id: s.startedAt, title: s.title, ...(s.category ? { category: s.category } : {}), ...(s.linkedHourId ? { linkedHourId: s.linkedHourId } : {}), ...(s.linkedTaskId ? { linkedTaskId: s.linkedTaskId } : {}), ...(s.linkedNoteId ? { linkedNoteId: s.linkedNoteId } : {}), startedAt: s.startedAt, completedAt, plannedMin: s.durationMin, focusedMin, summary: `Focused ${focusedMin} min on "${name}"${s.category ? ` (${s.category})` : ""}` };
-    await set(c, LOG_KEY, [...log, entry].slice(-LOG_MAX), i);
+    await set(c, LOG_KEY, [...log, entry].slice(-KEPT_BLOCKS), i);
   } catch { /* the digest is best effort; never fail a completion for it */ }
 }
 async function digests(c: WorkerCtx) { return [...(await get<Digest[]>(c, LOG_KEY) ?? [])].sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt)); }
@@ -71,6 +79,19 @@ async function settle(c: WorkerCtx, displayed?: unknown): Promise<{ session: Ses
   }
   return { session: s, settled: undefined };
 }
+const FOCUS = "dev.mini.focus", RECIPES = "dev.mini.recipes";
+/** Whether a routine or an agent asked for this, rather than the person (here, or by a press in another app). */
+const unattended = (c: WorkerCtx) => !startsRoutines(c, FOCUS) && (c.actor?.kind !== "app" || c.actor.appId === RECIPES || !!c.task);
+/**
+ * A block ended: a routine may wait for that (docs/design/cross-app-flow.md). `byTime`: it ran out, whoever noticed; else the
+ * one who ended it counts. A block a routine started is left out, or "when a block ends, start another" would never stop.
+ */
+async function tellEnded(c: WorkerCtx, s: Session, byTime: boolean) {
+ if (s.unattended || (!byTime && unattended(c))) return;
+ const minutes = Math.max(0, Math.min(s.durationMin, Math.round((s.durationMin*60000 - (byTime ? 0 : remaining(s)))/60000)));
+ const by = c.actor?.kind === "app" ? { kind: "app", appId: FOCUS } : c.actor;
+ await tellRoutines({ actor: by, task: c.task, cap: (a,b,d) => c.cap(a,b,d), invoke: (a,d) => c.invoke(a,d) }, FOCUS, "focus.session.ended", { title: s.title || "Focus block", minutes });
+}
 async function finish(c: WorkerCtx, s: Session, i: Input) {
  const now = new Date().toISOString();
  const next: Session = {...s, status:"completed", completedAt:now, notifiedAt:now};
@@ -86,7 +107,8 @@ async function finish(c: WorkerCtx, s: Session, i: Input) {
  await record(c,s,now,i);
  const k=`focus.count.${new Date().toLocaleDateString()}`;
  await set(c,k,(await get<number>(c,k) ?? 0)+1,i);
- await c.cap("notify","island",{state:"done",text:"Focus block complete"}).catch(()=>{});
+ await showBlock(c,{state:"done",minutes:Math.round((s.durationMin*60000-remaining(s))/60000)});
+ await tellEnded(c,s,remaining(s) === 0);
  return next;
 }
 async function status(c: WorkerCtx, completeExpired = true) {
@@ -119,8 +141,8 @@ async function update(i: Input,c: WorkerCtx, op: "pause"|"resume"|"complete"|"ca
  else { next={...s,status:"cancelled",completedAt:new Date().toISOString()}; }
  await replaceSession(c, target, s, next, "The focus block changed. Check the timer and try again.");
  if (op === "resume") await arm(c,next); else await disarm(c);
- // The island line says where the timer stands, so Mini can follow it (Labs › Focus dims the world reads these exact words).
- await c.cap("notify","island",op === "pause" ? {state:"working",text:"Focus · paused"} : op === "resume" ? {state:"working",text:`Focus · ${Math.max(1,Math.ceil(ms/60000))}m left`} : {state:"rest",text:""}).catch(()=>{});
+ // The island's entry says where the timer stands, so Mini can follow it (Labs › Focus dims the world).
+ await showBlock(c,op === "pause" ? {state:"paused",remainingMs:ms} : op === "resume" ? {state:"running",endsAt:Date.parse(next.endsAt),durationMin:next.durationMin} : {state:"gone"});
  // One undo from the bar (undo.ts): the shell keeps it only for a change the person ran from the bar, and runs it only on a press.
  const ws = c.context.workspace;
  const undo = op === "pause" ? undoPause(next, ws) : op === "resume" ? undoResume(next, ws) : undoCancel(next, s.status, ws);
@@ -146,7 +168,7 @@ async function restore(i: Input, c: WorkerCtx) {
  const next: Session = was === "paused" ? { ...rest, status: "paused" } : { ...rest, status: "active", remainingMs: undefined };
  await replaceSession(c, target, s, next, "The focus block changed since, so it was left as it is.");
  if (was === "active") await arm(c,next);
- await c.cap("notify","island",was === "paused" ? {state:"working",text:"Focus · paused"} : {state:"working",text:`Focus · ${Math.max(1,Math.ceil(remaining(next)/60000))}m left`}).catch(()=>{});
+ await showBlock(c,was === "paused" ? {state:"paused",remainingMs:remaining(next),fresh:true} : {state:"running",endsAt:Date.parse(next.endsAt),durationMin:next.durationMin,fresh:true});
  return { session: next, undo: undoRestore(next, c.context.workspace) };
 }
 /** Give the running or paused block more minutes (or take them off again: the undo of that), or, with `endsAt`, let a running one
@@ -169,9 +191,23 @@ async function extend(i: Input, c: WorkerCtx) {
  await replaceSession(c, target, s, next, "The focus block changed. Check the timer and try again.");
  if (next.status === "active") {
   await arm(c,next);
-  await c.cap("notify","island",{state:"working",text:`Focus · ${Math.max(1,Math.ceil(remaining(next)/60000))}m left`}).catch(()=>{});
+  await showBlock(c,{state:"running",endsAt:Date.parse(next.endsAt),durationMin:next.durationMin});
+ } else {
+  await showBlock(c,{state:"paused",remainingMs:remaining(next)});
  }
  return { session: next, undo: toEnd ? undoEnd(next, s.endsAt, c.context.workspace) : undoExtend(next, minutes as number, c.context.workspace) };
+}
+/** Say what the block that is on is about, or change it. Only its name moves: the time, the length and any linked task stay. */
+async function rename(i: Input, c: WorkerCtx) {
+ guard(i,c);
+ if (typeof i.title !== "string") throw Object.assign(new Error("Say what the block is about."), { code: "invalid_input" });
+ const target = { ...i, expectedWorkspace: c.context.workspace };
+ const {session: s, settled}=await settle(c, i.expectedTimer);
+ if (settled || !s || (s.status !== "active" && s.status !== "paused")) throw new Error("No active focus block");
+ requireTimer(s, i.expectedTimer);
+ const next: Session = { ...s, title: cleanTitle(i.title) };
+ await replaceSession(c, target, s, next, "The focus block changed. Check the timer and try again.");
+ return { session: next, undo: undoRename(next, s.title, c.context.workspace) };
 }
 async function alarm(i: Input, c: WorkerCtx) {
  const s=await get<Session>(c,"focus.session");
@@ -187,12 +223,12 @@ async function alarm(i: Input, c: WorkerCtx) {
 function clamp(v: unknown, def: number, lo: number, hi: number) { const n = typeof v === "number" && Number.isFinite(v) ? Math.floor(v) : def; return Math.min(hi, Math.max(lo, n)); }
 async function digestList(i: Input, c: WorkerCtx) {
  guard(i,c); await settle(c);
- const sinceDays=clamp(i.sinceDays,7,1,90), limit=clamp(i.limit,20,1,100), cutoff=Date.now()-sinceDays*86400000;
+ const sinceDays=clamp(i.sinceDays,7,1,90), limit=clamp(i.limit,20,1,KEPT_BLOCKS), cutoff=Date.now()-sinceDays*86400000;
  return {digests:(await digests(c)).filter(d=>Date.parse(d.completedAt)>=cutoff).slice(0,limit)};
 }
 /** Summary view over the same records as focus.digest.list.v1. */
 async function digest(i: Input, c: WorkerCtx) {
- await settle(c);
+ if (i.asIs !== true) await settle(c); // a preview only reads: a block that ran out is left for the next call to end
  const raw=i.days === undefined ? 7 : i.days;
  if (typeof raw !== "number" || !Number.isInteger(raw) || raw<1 || raw>90) throw new Error("Days must be between 1 and 90");
  const log=await digests(c);
@@ -232,8 +268,48 @@ async function replaceSession(c: WorkerCtx, i: Input, expected: Session | undefi
   }
 }
 
+/** Sites that wait (Labs) are between the person, Focus and the Browser: which sites someone keeps away from, and what they reached
+ *  for, is nobody else's. An agent, an app acting for one, another app or an outside assistant is refused. */
+function onlyBrowser(c: WorkerCtx, person: boolean) {
+ const a = c.actor as { kind: string; appId?: string };
+ if (!c.task && ((a.kind === "app" && a.appId === BROWSER_APP) || (person && a.kind === "user"))) return;
+ throw Object.assign(new Error("Only the Browser may ask Focus about the sites that wait."), { code: "forbidden" });
+}
+/** Asked by the Browser only while the switch is on (it hears that from Mini), so nothing here is read with it off. */
+async function sitesNow(i: Input, c: WorkerCtx) {
+ onlyBrowser(c, true); guard(i,c);
+ const ws = c.context.workspace, [stored, s] = await Promise.all([readKey(c, SITES_KEY, ws), get<Session>(c,"focus.session")]);
+ const w = parseSites(stored), now = Date.now(), tied = tieOpen(w, s, now);
+ if (tied !== w) await changeKey(c, SITES_KEY, ws, (v) => packSites(tieOpen(parseSites(v), s, now))).catch(() => {});
+ // The Browser asks at every start of a block and of itself, so a kept page whose day is over goes even if Focus is never opened.
+ await changeKey(c, KEPT_KEY, ws, (v) => pruneKept(v, now)).catch(() => {});
+ const waits = waitsNow(tied, s, now);
+ return waits ? { waits } : {};
+}
+/** A page the person reached for during a block, or (`opened`) one they have opened after all. Only while a block is on. */
+async function sitesKeep(i: Input, c: WorkerCtx) {
+ onlyBrowser(c, false); guard(i,c);
+ const ws = c.context.workspace, now = Date.now();
+ if (i.opened === true) {
+  if (typeof i.id === "string") { const id = i.id; await changeKey(c, KEPT_KEY, ws, (v) => { const l = parseKept(v, now), n = withoutKept(l, id); return n === l ? v : packKept(n); }); }
+  return { kept: false };
+ }
+ const page = keptFrom(i, now);
+ if (!page) throw Object.assign(new Error("That is not a page Focus can keep."), { code: "invalid_input" });
+ const s = await get<Session>(c,"focus.session");
+ if (s?.status !== "active") return { kept: false };
+ await changeKey(c, KEPT_KEY, ws, (v) => { const l = parseKept(v, now), n = withKept(l, page); return n === l ? v : packKept(n); });
+ return { kept: true };
+}
+
+/** The board task a block is for, with the board it is on. Anything that is not a task id is left out, and the block starts all the same. */
+function linkedTask(i: Input, c: WorkerCtx): Pick<Session, "linkedTaskId" | "linkedPlace"> {
+  const linkedTaskId = taskIdOf(i.linkedTaskId), linkedPlace = placeOf(c.context);
+  return linkedTaskId ? { linkedTaskId, ...(linkedPlace ? { linkedPlace } : {}) } : {};
+}
+
 export default defineWorker<Actions>({
- async "focus.session.start.v1"(i,c) { guard(i,c); const target = { ...i, expectedWorkspace: c.context.workspace }; const minutes=i.minutes === undefined ? 25 : i.minutes; if(typeof minutes !== "number" || !Number.isInteger(minutes) || minutes<BLOCK_MIN || minutes>BLOCK_MAX) throw new Error(`Minutes must be between ${BLOCK_MIN} and ${BLOCK_MAX}`); const current=await status(c); if(current.status !== "idle") throw Object.assign(new Error("A focus block is already active"),{code:"conflict"}); const now=Date.now(); const session:Session={title:typeof i.title === "string" ? i.title : "", ...(typeof i.linkedHourId === "string" && i.linkedHourId ? {linkedHourId:i.linkedHourId}:{}), ...(typeof i.linkedTaskId === "string" && i.linkedTaskId ? {linkedTaskId:i.linkedTaskId}:{}), ...(typeof i.linkedNoteId === "string" && i.linkedNoteId ? {linkedNoteId:i.linkedNoteId}:{}), ...(typeof i.category === "string" ? {category:i.category}:{}),startedAt:new Date(now).toISOString(),endsAt:new Date(now+minutes*60000).toISOString(),durationMin:minutes,status:"active"}; await replaceSession(c,target,current.session,session,"A focus block is already active"); await arm(c,session); await c.cap("notify","island",{state:"working",text:`Focus · ${minutes}m left`}).catch(()=>{}); return {session, undo: undoStart(session, c.context.workspace)}; },
+ async "focus.session.start.v1"(i,c) { guard(i,c); const target = { ...i, expectedWorkspace: c.context.workspace }; const minutes=i.minutes === undefined ? 25 : i.minutes; if(typeof minutes !== "number" || !Number.isInteger(minutes) || minutes<BLOCK_MIN || minutes>BLOCK_MAX) throw new Error(`Minutes must be between ${BLOCK_MIN} and ${BLOCK_MAX}`); const current=await status(c); if(current.status !== "idle") throw Object.assign(new Error("A focus block is already active"),{code:"conflict"}); const now=Date.now(); const session:Session={title:typeof i.title === "string" ? i.title : "", ...(typeof i.linkedHourId === "string" && i.linkedHourId ? {linkedHourId:i.linkedHourId}:{}), ...linkedTask(i,c), ...(typeof i.linkedNoteId === "string" && i.linkedNoteId ? {linkedNoteId:i.linkedNoteId}:{}), ...(typeof i.category === "string" ? {category:i.category}:{}),startedAt:new Date(now).toISOString(),endsAt:new Date(now+minutes*60000).toISOString(),durationMin:minutes,status:"active",...(unattended(c)?{unattended:true as const}:{})}; await replaceSession(c,target,current.session,session,"A focus block is already active"); await arm(c,session); await showBlock(c,{state:"running",endsAt:now+minutes*60000,durationMin:minutes,fresh:true}); return {session, undo: undoStart(session, c.context.workspace)}; },
  async "focus.session.status.v1"(_i,c) { return status(c); },
  async "focus.session.pause.v1"(i,c) { return update(i,c,"pause"); },
  async "focus.session.resume.v1"(i,c) { return update(i,c,"resume"); },
@@ -241,6 +317,7 @@ export default defineWorker<Actions>({
  async "focus.session.cancel.v1"(i,c) { return update(i,c,"cancel"); },
  async "focus.session.restore.v1"(i,c) { return restore(i,c); },
  async "focus.session.extend.v1"(i,c) { return extend(i,c); },
+ async "focus.session.rename.v1"(i,c) { return rename(i,c); },
  async "focus.session.alarm.v1"(i,c) { return alarm(i,c); },
  async "focus.session.digest.v1"(i,c) { return digest(i,c); },
  async "focus.digest.list.v1"(i,c) { return digestList(i,c); },
@@ -273,11 +350,18 @@ export default defineWorker<Actions>({
    return { presets: i.presets };
  },
  async "focus.widget.active.v1"(_i,c) {
-   const s=await status(c,false), min=Math.ceil(s.remainingSeconds/60), base={title:"Focus",private:true,...(s.lastDigest?{lastDigest:s.lastDigest}:{})};
-   // `markdown` beside `empty`: Recipes and the Dashboard's briefing read these words.
-   if (s.status === "idle") return {...base,kind:"empty",markdown:"Focus · Idle",empty:{text:"No focus block is running."},glance:{text:"Idle",icon:"clock"}};
-   return {...base,kind:"markdown",markdown:`Focus · ${min}m left`,glance:{text:s.status === "paused" ? `Paused, ${min} min left` : `${min} min left`,icon:"clock"}};
+   const [s,presets,log]=await Promise.all([status(c,false),get<unknown>(c,PRESETS_KEY),digests(c)]), today=dayKey(Date.now());
+   return {
+     ...focusWidget({
+       status:s.status === "active" || s.status === "paused" ? s.status : "idle", remainingSeconds:s.remainingSeconds, plannedMin:s.session?.durationMin ?? 0,
+       todayMinutes:log.reduce((n,d)=>dayKey(Date.parse(d.completedAt)) === today ? n+d.focusedMin : n,0),
+       presets:validPresets(presets) ? presets : defaults, workspace:c.context.workspace,
+     }),
+     ...(s.lastDigest?{lastDigest:s.lastDigest}:{}),
+   };
  },
  // What the block is about is private: only the person reads it here, as in the widget.
  async "focus.launcher.timer.v1"(_i,c) { const [s,presets]=await Promise.all([status(c,false),get<unknown>(c,PRESETS_KEY)]); const person=c.actor.kind === "user" && !c.task; return focusScreen({status:s.status === "active" || s.status === "paused" ? s.status : "idle",title:person ? s.session?.title ?? "" : "",minutesLeft:Math.ceil(s.remainingSeconds/60),plannedMinutes:s.session?.durationMin ?? 0,todayCount:s.todayCount},validPresets(presets) ? presets : defaults); },
+ async "focus.sites.now.v1"(i,c) { return sitesNow(i,c); },
+ async "focus.sites.keep.v1"(i,c) { return sitesKeep(i,c); },
 });

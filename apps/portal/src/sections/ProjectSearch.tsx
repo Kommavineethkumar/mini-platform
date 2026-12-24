@@ -3,7 +3,7 @@
 // whether it is historical; opening one or sending picked ones to the Agent rechecks them first, so nothing revoked,
 // hidden or moved since the search is shown or handed over.
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Field, KV, Pill, Who, ago, textPx } from "@mini/kit";
+import { Button, Dialog, Field, KV, Pill, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini, toPortalError } from "../host";
 import { EmptyState, Note, toast } from "../kitx";
@@ -199,8 +199,8 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
   const results = data?.results ?? [];
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
-      <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
-        <div style={{ flex: 1 }}>
+      <div class="pt-field-go">
+        <div>
           <Field ariaLabel={`Search ${projectName}`} icon="search" placeholder="Task titles, notes, research packets" value={q} onInput={setQuery}
             onCompositionStart={() => { composingQuery.current = true; }}
             onCompositionEnd={text => { setQuery(text); composingQuery.current = false; }}
@@ -211,7 +211,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
       <Note icon="lock">Only what is shared in this project: task titles, published notes and research packets. Private notes, workspace-only snapshots and other projects never show here.</Note>
 
       {dropped.length > 0 && (
-        <div role="status" class="hint" style={{ color: "var(--warn-ink, var(--muted))", fontSize: textPx(12.5) }}>
+        <div role="status" class="hint" style={{ color: "var(--warn-ink, var(--muted))", fontSize: "var(--pt-fs-sm)" }}>
           {dropped.length === 1 ? "1 result was left out" : `${dropped.length} results were left out`}: {[...new Set(dropped.map(d => d.reason))].join(" ")}
         </div>
       )}

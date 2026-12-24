@@ -1,21 +1,32 @@
-import { Button, Empty, ListRow, Skeleton, useKeepFocus } from "@mini/kit";
+import { Button, Empty, ListRow, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
-import type { Library } from "./App";
+import type { Library, Tell } from "./App";
+import { AskAgent } from "./AskAgent";
 import { capital, counted, grouped } from "./days";
 import type { DeckRow } from "./decks";
+import { useChanged } from "./motion";
 import { More, Words } from "./parts";
+import { moveRows, useRowStops } from "./rowStops";
 
-const about = (d: DeckRow) => [counted(d.cards, "card"), d.paused ? `${grouped(d.paused)} paused` : ""].filter(Boolean).join(" · ");
+const about = (d: DeckRow) => [counted(d.cards, "card"), d.paused ? `${grouped(d.paused)} paused` : "", d.team ? `With ${d.team.where}` : ""].filter(Boolean).join(" · ");
 
 /** The first screen: what is ready, and every deck. */
-export function DecksView({ library, focusDeck, limit, onReview, onOpen, onAdd, onNewDeck, onSample, onLimit }: {
-  library: Library | null; focusDeck: string | null; limit: number;
+export function DecksView({ library, focusDeck, limit, tell, onReview, onOpen, onAdd, onNewDeck, onSample, onLimit, live, children }: {
+  library: Library | null; focusDeck: string | null; limit: number; tell: Tell;
   onReview: (deck?: string) => void; onOpen: (id: string) => void; onAdd: (how: "one" | "list") => void; onNewDeck: (how: "one" | "list") => void; onSample: () => void; onLimit: () => void;
+  /** The live rounds that are on. */
+  live?: ComponentChildren;
+  /** The decks that others share in the workspace. */
+  children?: ComponentChildren;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
   useKeepFocus(root);
+  useRowStops(root);
   const shown = library !== null;
+  // A deck deleted, or put back by Undo. The screen itself settles in App.tsx.
+  useListMotion(root, library?.decks.map((d) => d.id) ?? [], { ready: shown, still: useChanged(!library?.decks.length) });
   // Back from another screen: on to the deck the person was in, else to the top.
   useEffect(() => {
     if (!shown || focusDeck === null) return;
@@ -26,12 +37,15 @@ export function DecksView({ library, focusDeck, limit, onReview, onOpen, onAdd, 
   if (!library.decks.length) {
     return (
       <div class="column first" ref={root}>
+        {live}
         <Empty level={1} icon="layers" title="Make your first deck" sub="Write a question on one side and the answer on the other. Review a few cards a day, and each one comes back when it is time to see it again."
           action={<Button kind="primary" onClick={() => onNewDeck("one")}>Make a deck</Button>} />
         <div class="starters">
           <Button icon="list" onClick={() => onNewDeck("list")}>Paste a list</Button>
-          <Button icon="globe" onClick={onSample}>Try a sample: countries and capitals</Button>
+          <Button icon="globe" label="Try a sample: countries and capitals" onClick={onSample}><span>Try a sample<span class="wide">: countries and capitals</span></span></Button>
+          <AskAgent tell={tell} />
         </div>
+        {children}
       </div>
     );
   }
@@ -55,15 +69,17 @@ export function DecksView({ library, focusDeck, limit, onReview, onOpen, onAdd, 
         </div>
         {!nothing && <Button kind="primary" size="lg" onClick={() => onReview()}>{`Review ${counted(library.ready, "card")}`}</Button>}
       </section>
-      <ul class="rows decks" ref={list} aria-label="Decks">
+      {live}
+      <ul class="rows decks" ref={list} onKeyDown={moveRows} aria-label="Decks">
         {library.decks.map((d) => (
-          <li key={d.id}>
-            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={about(d)} data-deck={d.id} onClick={() => onOpen(d.id)}
+          <li key={d.id} data-flip-key={d.id}>
+            <ListRow size="lg" wrap title={<Words>{d.name}</Words>} tip={d.name} sub={<>{about(d)}{!d.ready && d.next && <span class="narrow">{`. Next: ${d.next}`}</span>}</>} data-deck={d.id} data-col="open" onClick={() => onOpen(d.id)}
               meta={d.ready ? undefined : d.next ? capital(d.next) : undefined}
-              actions={d.ready ? <Button size="sm" label={`Review ${counted(d.ready, "card")} in ${d.name}`} onClick={() => onReview(d.id)}>{`Review ${grouped(d.ready)}`}</Button> : undefined} />
+              actions={d.ready ? <span data-col="act"><Button size="sm" label={`Review ${counted(d.ready, "card")} in ${d.name}`} onClick={() => onReview(d.id)}>{`Review ${grouped(d.ready)}`}</Button></span> : undefined} />
           </li>
         ))}
       </ul>
+      {children}
     </div>
   );
 }

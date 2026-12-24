@@ -220,8 +220,9 @@ export function PlaySays({ live, room, me, host }: { live: LiveSession; room: Pl
 /** The few entries a moment needs to read: cards and votes, and who wrote them. */
 type Readable = { value: unknown };
 const byOf = (v: unknown): string | null => {
-  const by = (v as { by?: { id?: unknown } }).by;
-  return typeof by?.id === "string" ? by.id : null;
+  const { by, last } = v as { by?: { id?: unknown }; last?: unknown };
+  // An action brought in from last time carries a name, but nobody wrote it now.
+  return !last && typeof by?.id === "string" ? by.id : null;
 };
 
 /** How many small cards pop out of a moment's line. */

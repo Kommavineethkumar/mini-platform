@@ -353,6 +353,7 @@ export function useReviewConfirmation(reviewId: string | undefined, updating: bo
 
 /** A section heading in the review sheet: a real h3 for assistive tech that keeps the `.cap` label's look, so it drops
  *  the heading margin and display face it would otherwise take from the kit. */
+const REVIEW_LIST = { margin: "var(--sp-15) 0 0", paddingLeft: 18, fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: 3 };
 const CAP_HEADING = { margin: 0, fontFamily: "inherit" };
 
 export function ReviewDialog(props: {
@@ -457,7 +458,7 @@ export function ReviewDialog(props: {
       {review.background && (
         <div data-testid="background-review">
           <h3 class="cap" style={CAP_HEADING}>Works in the background</h3>
-          <ul style={{ margin: "var(--sp-15) 0 0", paddingLeft: 18, fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: 3 }}>
+          <ul style={REVIEW_LIST}>
             {review.background.lines.map((l) => <li key={l}>{l}</li>)}
           </ul>
         </div>
@@ -465,7 +466,7 @@ export function ReviewDialog(props: {
       {review.downloads && (
         <div data-testid="downloads-review">
           <h3 class="cap" style={CAP_HEADING}>Mini downloads this once</h3>
-          <ul style={{ margin: "var(--sp-15) 0 0", paddingLeft: 18, fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: 3 }}>
+          <ul style={REVIEW_LIST}>
             {review.downloads.map((l) => <li key={l}>{l}</li>)}
           </ul>
         </div>
