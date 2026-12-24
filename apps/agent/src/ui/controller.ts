@@ -4156,11 +4156,14 @@ export class Controller {
   // ---- the checklist the model keeps (H19)
 
   todoItems(): TodoItem[] {
+    return this.todoRun()?.todo ?? this.state.conv?.todo ?? [];
+  }
+  /** The open chat's run at work, or else its last one. */
+  todoRun(): Run | undefined {
     const conv = this.state.conv;
-    if (!conv) return [];
+    if (!conv) return undefined;
     const live = this.state.sessions[conv.id]?.runId;
-    const run = (live && this.state.runs[live]) || (conv.lastRunId ? this.state.runs[conv.lastRunId] : undefined);
-    return run?.todo ?? conv.todo ?? [];
+    return (live && this.state.runs[live]) || (conv.lastRunId ? this.state.runs[conv.lastRunId] : undefined);
   }
 
   /**

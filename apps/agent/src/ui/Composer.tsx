@@ -25,7 +25,7 @@ import { slashPrompts, type TeamPrompt } from "../core/team/prompts";
 import { readSettings } from "../core/settings";
 import { modelKey } from "../platform/common";
 import { notesAction, suggestNotes, useNoteMentions, type NotePick } from "./noteMentions";
-import { TodoList, attIcon, kTokens, openModelSettings, openView, toast, toastError } from "./common";
+import { TodoList, attIcon, checklistOverBox, kTokens, openModelSettings, openView, toast, toastError } from "./common";
 import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, PAGE_SUMMARY_PROMPT, SLASH_FILTERS, VIDEO_SUMMARY_PROMPT, attachedLine, fileSearchQuery, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, suggestPages, type FileMatch, type OpenTab, type PagePick, type SlashFilter } from "./composerAdd";
 import { TOKEN_NOTE } from "./contextSummary";
 import { besideRows, type BesideRow } from "./besideChips";
@@ -1991,11 +1991,13 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       <Button size="sm" kind="ghost" disabled={busy} onClick={() => void resolveKept(r, "discard")}>Delete</Button>
     </>;
   };
+  const todo = c.todoItems();
+  const checklist = checklistOverBox(todo, c.todoRun?.());
   const notes = (
     <>
       {/* Labs: Live board (off by default): which board the task is drawn on, where it stands, and its controls. */}
       <BoardStrip c={c} s={s} />
-      <TodoList items={c.todoItems()} folded={foldsWork(mode.preset)} />
+      {checklist && <TodoList items={todo} folded={checklist.folded || foldsWork(mode.preset)} />}
       {s.ensemble && !shades && (
         <div class="ensemble-badge" role="status">
           <Icon name="users" size={12} />
