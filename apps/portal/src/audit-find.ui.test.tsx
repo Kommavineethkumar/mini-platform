@@ -244,3 +244,56 @@ it("a person an event was about shows with their picture, and pressing a name le
   await vi.waitFor(() => expect(rows().some((r) => r.includes("Lena Ruiz"))).toBe(true));
   expect(name("Lena Ruiz")).toBeUndefined();
 });
+
+const wide = (px: number) => vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: px, height: 0, top: 0, left: 0, right: px, bottom: 0, x: 0, y: 0 } as DOMRect);
+const key = (k: string) => act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+const pressRow = (i: number) => act(async () => { const row = root.querySelectorAll<HTMLElement>("tbody tr")[i]; row?.focus(); row?.click(); });
+
+it("opens an event beside the log in a wide pane, and the arrows go from one event to the next", async () => {
+  const box = wide(1100);
+  try {
+    await open();
+    const panel = () => root.querySelector<HTMLElement>('aside[aria-label="Event details"]');
+    const said = () => panel()?.querySelector("h2")?.textContent;
+    expect(panel()).toBeNull();
+    await pressRow(0);
+    expect(said()).toBe("The system removed a member: Sara Okafor.");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(panel()?.querySelector("details")?.open).toBe(false);
+    expect(panel()?.querySelector("details")?.textContent).toContain("member.remove");
+    await key("ArrowDown");
+    expect(said()).toMatch(/^The system invited someone: lena@acme\.test/);
+    expect(document.activeElement).toBe(root.querySelectorAll("tbody tr")[1]);
+    await key("ArrowDown"); await key("ArrowDown");
+    expect(said()).toContain("Kofi Mensah");
+    expect(panel()?.querySelector<HTMLButtonElement>('button[aria-label="Older event"]')?.disabled).toBe(true);
+    await key("Escape");
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(root.querySelectorAll("tbody tr")[2]);
+  } finally { box.mockRestore(); }
+});
+
+it("steps into a closed run, and lets go of an event that a filter leaves out", async () => {
+  const box = wide(1100);
+  const by = (id: string, name: string) => ({ ...event(id, "task.create", "task", `tsk_${id}`, { name }), actorKind: "user", actorUserId: "usr_sara" });
+  world.list.mockResolvedValue([event("m1", "member.remove", "user", "usr_kofi"), by("t3", "Fix sign-in"), by("t2", "Write the guide"), by("t1", "Book the room")]);
+  try {
+    await act(async () => { render(<Audit />, root); });
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    await pressRow(0);
+    await key("ArrowDown");
+    expect(rows()).toHaveLength(5);
+    expect(root.querySelector("aside h2")?.textContent).toBe("Sara Okafor created a task: Fix sign-in.");
+    await act(async () => { chip("People")?.click(); });
+    expect(root.querySelector("aside")).toBeNull();
+  } finally { box.mockRestore(); }
+});
+
+it("opens an event over the log in a narrow pane, with buttons to the next one", async () => {
+  await open();
+  await pressRow(0);
+  const sheet = () => document.querySelector<HTMLElement>('[role="dialog"]');
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain("The system removed a member: Sara Okafor."));
+  await act(async () => { sheet()?.querySelector<HTMLButtonElement>('button[aria-label="Older event"]')?.click(); });
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain("lena@acme.test"));
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { auditAbout, auditBeyond, auditPackage, auditRuns, auditWords, byDay, dayWords, healthWords, monthWords, osName, plainCount, plainSize, runAbout, runWords, timeWords, whenWords } from "./adminWords";
+import { auditAbout, auditBeyond, auditPackage, auditRuns, auditSentence, auditWhere, auditWords, byDay, dayWords, healthWords, monthWords, osName, plainCount, plainSize, runAbout, runWords, timeWords, whenWords } from "./adminWords";
 import type { AuditRow } from "./types";
 
 const row = (o: Partial<AuditRow>): AuditRow => ({ id: "a1", actorKind: "user", action: "task.create", targetKind: "task", targetId: "tsk_01a2", detail: {}, at: 0, ...o });
@@ -161,5 +161,21 @@ describe("the Activity rows", () => {
     expect(runAbout(["One", "Two", "Two", "", "Three", "Four"])).toBe("One, Two and 2 more");
     expect(runAbout(["One", "Two"])).toBe("One and Two");
     expect(runAbout(["", ""])).toBe("");
+  });
+});
+
+describe("one event in full", () => {
+  it("is a sentence with who, what and about what", () => {
+    expect(auditSentence("Sara Okafor", "member.remove", "Kofi Mensah")).toBe("Sara Okafor removed a member: Kofi Mensah.");
+    expect(auditSentence("Sara Okafor", "auth.login")).toBe("Sara Okafor signed in.");
+    // It says itself who did it, or these pages have no words for it: nobody is put in front.
+    expect(auditSentence("The system", "compute.job.lease_expired")).toBe("A compute job stopped answering.");
+    expect(auditSentence("Sara Okafor", "later.thing", "Plan v1.")).toBe("Later thing: Plan v1.");
+  });
+  it("says where only when the row has a place the sentence does not name", () => {
+    const known = (kind: string, id: string) => (kind === "workspace" && id === "ws_1" ? "Design" : kind === "project" && id === "p_1" ? "Launch" : "");
+    expect(auditWhere(row({ detail: { workspaceId: "ws_1", projectId: "p_1" } }), known)).toBe("Design · Launch");
+    expect(auditWhere(row({ detail: { workspaceId: "ws_1" } }), known, "Kofi · Design")).toBe("");
+    expect(auditWhere(row({ detail: { workspaceId: "ws_unknown" } }), known)).toBe("");
   });
 });

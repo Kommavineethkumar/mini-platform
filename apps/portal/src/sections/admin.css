@@ -95,6 +95,12 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 .adm-person { all: unset; cursor: pointer; border-radius: var(--r-md); }
 .adm-person:hover, .adm-person:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
 .adm-person:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* A wide pane: one event's details beside the log, in sight while the log scrolls. */
+.adm-log { min-width: 0; }
+.adm-log.beside { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--sp-4); align-items: start; }
+.adm-event { position: sticky; top: var(--sp-4); max-height: calc(100dvh - 2 * var(--sp-6)); overflow: auto; box-sizing: border-box; padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
+.adm-event-head { display: flex; justify-content: space-between; margin: calc(-1 * var(--sp-15)) calc(-1 * var(--sp-15)) 0; }
+.adm-event-said { margin: 0; font-size: var(--fs-title); line-height: 1.35; font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .adm-about { display: block; font-size: var(--fs-sm); }
 
 /* Server health: what a service does wraps under its name instead of being cut. */
