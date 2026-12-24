@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 import type { ApprovalRequest, OrgNotification } from "@mini/types";
 import { api } from "../api/client";
 import { labFocusDim, labQuiet } from "./labSignals";
+import { emptyActivities } from "@mini/sdk/activities";
+import { activityState, receiveActivity } from "./islandActivities";
 import { dismissedRequests, focusedId, islandEntries, islands, layout, pendingRequests, tide, toast, toasts } from "./store";
 import { inboxItems } from "./inbox";
 import type { InboxItem } from "./inboxLogic";
@@ -53,7 +55,7 @@ afterEach(() => {
   resetFocusDimForTest();
   resetQuietForTest();
   labFocusDim.value = false; labQuiet.value = false;
-  toasts.value = []; tide.value = []; pendingRequests.value = []; islands.value = {}; dismissedRequests.value = new Set(); inboxItems.value = [];
+  toasts.value = []; tide.value = []; pendingRequests.value = []; islands.value = {}; activityState.value = emptyActivities(); dismissedRequests.value = new Set(); inboxItems.value = [];
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -232,6 +234,23 @@ describe("following the Focus app", () => {
     line("working", "Focus · 49m left");
     expect(focusRun.value?.endsAt).toBe(T0 + 120_000 + 49 * 60_000);
     line("done", "Focus block complete");
+    await flush();
+    expect(focusDigest.value?.endedBy).toBe("focus-app");
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("follows Focus's live entry the same way: it starts, pauses, goes on and ends with the timer", async () => {
+    const entry = (op: string, rest: Record<string, unknown>) => { receiveActivity({ v: 1, appId: "dev.mini.focus", id: "block", op, ...rest }); };
+    focusedId.value = "focus";
+    entry("start", { activity: { id: "block", kind: "timer", title: "Focus", priority: "normal", endsAt: T0 + 50 * 60_000 } });
+    expect(focusRun.value).toMatchObject({ from: "focus-app", minutes: 50, lit: "notes", endsAt: T0 + 50 * 60_000 });
+    vi.setSystemTime(T0 + 60_000);
+    entry("update", { patch: { title: "Focus is paused", endsAt: null } });
+    expect(focusRun.value?.endsAt).toBeNull();
+    vi.setSystemTime(T0 + 120_000);
+    entry("update", { patch: { title: "Focus", endsAt: T0 + 51 * 60_000 } });
+    expect(focusRun.value?.endsAt).toBe(T0 + 51 * 60_000);
+    entry("end", { final: { title: "Focus block complete" }, dismissAfterMs: 10_000 });
     await flush();
     expect(focusDigest.value?.endedBy).toBe("focus-app");
     expect(invoke).not.toHaveBeenCalled();

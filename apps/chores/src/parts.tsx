@@ -15,6 +15,9 @@ const SEARCH_FROM = 11;
 
 export const focusRow = (id: string) => document.querySelector<HTMLElement>(`li[data-id="${CSS.escape(id)}"] button`)?.focus();
 
+/** Enter saves from any box of a form, the number and date ones too. */
+export const onEnter = (save: () => void) => (e: KeyboardEvent) => { if (e.key === "Enter" && !e.isComposing && !e.repeat && e.target instanceof HTMLInputElement && e.target.type !== "radio") { e.preventDefault(); save(); } };
+
 export function useMessages() {
   const [held, setHeld] = useState<Held>(new Map());
   const [toasts, setToasts] = useState<(StackToast & { holds?: string })[]>([]);
@@ -60,8 +63,8 @@ export function Summary({ due, text, next, children }: { due: number; text: stri
   );
 }
 
-/** `above`: the words over the list, which push it when they come or go. */
-export function FilteredList({ rows, places, above, held, openId, ...on }: RowActions & { above: string; rows: readonly ListedChore[]; places: readonly string[]; held: Held; openId: string | null }) {
+/** `added`: the newest one added, which is shown whatever was looked for before. `above`: the words over the list, which push it when they come or go. */
+export function FilteredList({ rows, places, added, above, held, openId, ...on }: RowActions & { added: string; above: string; rows: readonly ListedChore[]; places: readonly string[]; held: Held; openId: string | null }) {
   const [query, setQuery] = useState("");
   const [place, setPlace] = useState("");
   const here = places.includes(place) ? place : "";
@@ -69,6 +72,8 @@ export function FilteredList({ rows, places, above, held, openId, ...on }: RowAc
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     return rows.filter((r) => (!here || r.place?.toLowerCase() === here.toLowerCase()) && words.every((w) => `${r.name} ${r.place ?? ""} ${r.notes ?? ""}`.toLowerCase().includes(w)));
   }, [rows, query, here]);
+  const there = rows.some((r) => r.id === added);
+  useEffect(() => { if (there && !shown.some((r) => r.id === added)) { setQuery(""); setPlace(""); } }, [added, there]);
   const search = rows.length >= SEARCH_FROM || !!query;
   return (
     <>

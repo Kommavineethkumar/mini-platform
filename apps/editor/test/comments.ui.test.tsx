@@ -12,7 +12,7 @@ import { FakeRoom, Shared } from "./fakeComments";
 const mocks = vi.hoisted(() => ({
   write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), toast: vi.fn(), toastError: vi.fn(), watch: vi.fn(),
   settings: {} as Record<string, unknown>, heard: new Map<string, Set<(v: unknown) => void>>(), context: { workspace: "ws-a" }, kept: new Map<string, unknown>(),
-  collab: undefined as unknown,
+  collab: undefined as unknown, shown: [] as unknown[], openers: new Set<(key: string) => unknown>(),
 }));
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
@@ -20,6 +20,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
   kv: { get: async (k: string) => mocks.kept.get(k) ?? null, set: async (k: string, v: unknown) => { mocks.kept.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { mocks.kept.delete(k); } },
   get settings() { return mocks.settings; },
   get collab() { return mocks.collab; },
+  shared: { show: (item: unknown) => { if (JSON.stringify(item) !== JSON.stringify(mocks.shown.at(-1) ?? null)) mocks.shown.push(item); }, onOpen: (fn: (key: string) => unknown) => { mocks.openers.add(fn); return () => { mocks.openers.delete(fn); }; } },
   on: (name: string, fn: (v: unknown) => void) => { const set = mocks.heard.get(name) ?? new Set(); mocks.heard.set(name, set.add(fn)); return () => { set.delete(fn); }; },
 } }));
 
@@ -74,6 +75,7 @@ beforeEach(() => {
   disk = { "plan.txt": PLAN, "other.txt": "first of other\nsecond of other\n", ".env": "KEY=abc\nTOKEN=def\n" };
   shared = {}; mine = []; onScope = new Set(); prepare = () => {};
   scope = scopeOf("workspace");
+  mocks.shown.length = 0; mocks.openers.clear();
   mocks.heard.clear(); mocks.toast.mockClear(); mocks.toastError.mockClear(); mocks.kept.clear(); mocks.context.workspace = "ws-a";
   mocks.settings = { labsComments: true };
   mocks.list.mockImplementation(async () => Object.keys(disk).map((name) => ({ name, kind: "file" })));
@@ -169,6 +171,22 @@ describe("writing a comment", () => {
     expect(panel()?.querySelector(".ed-cm-new")).toBeNull();
     await commentKey();
     await until(() => expect(panel()?.querySelector("textarea")?.value).toBe(""));
+  });
+  it("leaves a comment begun in the next file alone when the last one is slow to go", async () => {
+    await mount(); await open("plan.txt"); await caret(1); await commentKey();
+    await until(() => expect(panel()?.querySelector("textarea")).not.toBeNull());
+    await type(panel()?.querySelector("textarea"), "Slow");
+    let sent = () => {};
+    const r = room(), send = r.update.bind(r);
+    r.update = async (id, value) => { await new Promise<void>((done) => { sent = done; }); return send(id, value); };
+    await press(button("Post comment"));
+    await open("other.txt"); await commentKey();
+    await type(panel()?.querySelector("textarea"), "The next one");
+    await act(async () => { sent(); });
+    await until(() => expect(sharedOf("w:ws-a").entries.size).toBe(1));
+    await settle(20);
+    expect(panel()?.querySelector<HTMLTextAreaElement>(".ed-cm-new textarea")?.value).toBe("The next one");
+    expect(button("Post comment")?.disabled).toBe(false);
   });
   it("is not offered on an empty line, nor in a file that holds keys", async () => {
     await mount(); await open("plan.txt"); await caret(4); await commentKey();
@@ -296,7 +314,7 @@ describe("with a teammate", () => {
     await press([...document.querySelectorAll('[role="menuitem"]')].find((r) => text(r).startsWith("Comments")));
     await until(() => expect([...root.querySelectorAll(".ed-cm-file")].map(text)).toEqual(["other.txt1 comment", "gone.tssrc1 comment"]));
     await press(root.querySelectorAll(".ed-cm-file")[1]);
-    await until(() => expect(text(panel())).toContain("This file isn't in your copy of the project"));
+    await until(() => expect(text(panel())).toContain("gone.ts is not in your copy of this folder. These are its comments."));
     expect(threads()).toHaveLength(1);
     await press(button("Back to the open file"));
     await press(root.querySelector(".ed-cm-file"));
@@ -656,5 +674,176 @@ describe("suggesting a change", () => {
     await undoPressed();
     expect(body()).toBe(now);
     expect(applied()).toHaveLength(1);
+  });
+});
+
+describe("a file with comments as one of the team's shared items", () => {
+  const named = () => mocks.shown.at(-1) ?? null;
+  const link = async (key: string) => { expect(mocks.openers.size).toBe(1); await act(async () => { for (const fn of mocks.openers) await fn(key); }); await settle(40); root.querySelector<HTMLElement>(".cm-content")?.blur(); };
+  const front = () => root.querySelector('.tabs .tab[data-on="true"]')?.getAttribute("title") ?? null;
+
+  it("names the file in front by its path only while it has comments", async () => {
+    wrote("w:ws-a", "other.txt", 1, "Here");
+    await mount(); await open("plan.txt"); await until(() => expect(room().status).toBe("live")); await settle(50);
+    expect(mocks.shown).toEqual([]);
+    await open("other.txt");
+    await until(() => expect(named()).toEqual({ key: "other.txt", title: "other.txt" }));
+    await open("plan.txt");
+    await until(() => expect(named()).toBeNull());
+    const id = wrote("w:ws-a", "plan.txt", 2, "Now it has one"); await arrive();
+    await until(() => expect(named()).toEqual({ key: "plan.txt", title: "plan.txt" }));
+    sharedOf("w:ws-a").entries.delete(`t.${id}`); await arrive();
+    await until(() => expect(named()).toBeNull());
+  });
+  it("names none once the file is closed, the workspace is left or the switch is off", async () => {
+    wrote("w:ws-a", "plan.txt", 2, "Hello");
+    const again = async () => { await open("plan.txt"); await until(() => expect(named()).toEqual({ key: "plan.txt", title: "plan.txt" })); };
+    await mount(); await again();
+    await press(button("Close plan.txt")); await until(() => expect(named()).toBeNull());
+    await again();
+    scope = scopeOf("workspace", "ws-b"); await act(async () => { for (const fn of onScope) fn(scope); });
+    expect(named()).toBeNull();
+    scope = scopeOf("workspace"); await act(async () => { for (const fn of onScope) fn(scope); });
+    await until(() => expect(named()).not.toBeNull());
+    mocks.settings = {}; await say("settings", mocks.settings); await settle(20);
+    expect(named()).toBeNull();
+  });
+  it("never names a file that holds keys, even when a teammate writes comments for it", async () => {
+    wrote("w:ws-a", ".env", 1, "Look"); wrote("w:ws-a", "plan.txt", 1, "Hi");
+    await mount(); await open(".env"); await settle(50);
+    expect(mocks.shown).toEqual([]);
+  });
+  it("opens the file a teammate's link names, with its comments beside it and nothing counted as read", async () => {
+    wrote("w:ws-a", "other.txt", 2, "Over here");
+    await mount(); await open("plan.txt");
+    expect(panel()).toBeNull();
+    await link("other.txt");
+    await until(() => expect(front()).toBe("other.txt"));
+    await until(() => expect(threads()).toHaveLength(1));
+    expect(threads()[0]?.dataset.on).toBeUndefined();
+  });
+  it("keeps what was typed in the file that was in front", async () => {
+    wrote("w:ws-a", "other.txt", 2, "Over here");
+    await mount(); await open("plan.txt");
+    await act(async () => { editor().dispatch({ changes: { from: 0, insert: "Mine. " } }); });
+    await link("other.txt"); await until(() => expect(front()).toBe("other.txt"));
+    await open("plan.txt");
+    expect(editor().state.doc.toString()).toBe(`Mine. ${PLAN}`);
+    expect(mocks.write).not.toHaveBeenCalled();
+  });
+  it("says when the file is not in this copy, and shows its comments", async () => {
+    wrote("w:ws-a", "src/cart.js", 1, "You cannot open this", {}, "x marks\n");
+    await mount(); await open("plan.txt"); await link("src/cart.js");
+    await until(() => expect(text(panel())).toContain("cart.js is not in your copy of this folder. These are its comments."));
+    await until(() => expect(threads()).toHaveLength(1));
+    expect(front()).toBe("plan.txt");
+    await link("src/none.js");
+    await until(() => expect(text(panel())).toContain("none.js is not in your copy of this folder. It has no open comments."));
+  });
+  it("opens nothing for a key that is no path in the folder, or one that holds keys", async () => {
+    await mount(); await open("plan.txt");
+    for (const key of ["../plan.txt", "/etc/passwd", ".env", "~/plan.txt", "draft:1", "a/../other.txt", ".ssh/id_rsa"]) await link(key);
+    expect(front()).toBe("plan.txt");
+    expect(mocks.toast.mock.calls.map(([w]) => w)).toEqual(Array(7).fill("That does not lead to a file you can open here"));
+    expect(root.querySelectorAll(".tabs .tab")).toHaveLength(1);
+  });
+  it("finds a name two computers spell differently, and names it one way", async () => {
+    disk["cafe\u0301.txt"] = PLAN;
+    wrote("w:ws-a", "caf\u00e9.txt", 1, "Bonjour", {}, PLAN);
+    await mount(); await open("plan.txt"); await link("caf\u00e9.txt");
+    await until(() => expect(front()).toBe("cafe\u0301.txt"));
+    await until(() => expect(named()).toEqual({ key: "caf\u00e9.txt", title: "caf\u00e9.txt" }));
+    await until(() => expect(threads()).toHaveLength(1));
+  });
+  it("opens a link that came before the comments were there, for a guest and offline too", async () => {
+    wrote("w:ws-a", "other.txt", 2, "Over here");
+    prepare = (r) => { r.readOnly = true; r.status = "offline"; };
+    root = document.createElement("div"); document.body.appendChild(root);
+    await act(async () => { render(<App />, root); });
+    for (const fn of mocks.openers) void fn("other.txt");
+    await until(() => expect(front()).toBe("other.txt"));
+    await until(() => expect(threads()).toHaveLength(1));
+    expect(named()).toEqual({ key: "other.txt", title: "other.txt" });
+    root.querySelector<HTMLElement>(".cm-content")?.blur();
+  });
+  it("opens it as any other file while the switch is off, and opens no shared comments", async () => {
+    mocks.settings = {};
+    await mount(); await link("other.txt");
+    await until(() => expect(front()).toBe("other.txt"));
+    await link("gone.txt");
+    await until(() => expect(mocks.toast).toHaveBeenCalledExactlyOnceWith("gone.txt is not in your copy of this folder"));
+    expect(mine).toHaveLength(0);
+    expect(mocks.shown).toEqual([]);
+    expect(panel()).toBeNull();
+  });
+  it("says what teammates can see", async () => {
+    wrote("w:ws-a", "plan.txt", 2, "Hello");
+    await mount(); await open("plan.txt"); await until(() => expect(count()).toBe("1 comment")); await press(root.querySelector(".ed-comments-count"));
+    expect(text(panel()?.querySelector(".ed-cm-foot"))).toBe("Teammates can see that you have this file open, and which line you are on. Its name can also show beside yours in Here now.");
+  });
+});
+
+describe("what is new in every file", () => {
+  const later = { at: 0 };
+  beforeEach(() => { later.at = sharedOf("w:ws-a").clock + 60_000; });
+  /** Written after the comments were first opened here. */
+  const fresh = (path: string, line: number, words: string, body?: string) => { sharedOf("w:ws-a").clock = later.at; return wrote("w:ws-a", path, line, words, { at: later.at }, body ?? disk[path] ?? "x marks\n"); };
+  const files = () => [...root.querySelectorAll(".ed-cm-file")].map(text);
+  const nextNew = () => key({ key: "F7", shiftKey: true, altKey: true });
+  const openThread = () => text(threads().find((t) => t.dataset.on === "true"));
+  const front = () => root.querySelector('.tabs .tab[data-on="true"]')?.getAttribute("title");
+
+  it("puts files with something new first, and counts it", async () => {
+    disk["aa.txt"] = PLAN; disk["zz.txt"] = PLAN;
+    wrote("w:ws-a", "aa.txt", 1, "Old");
+    await mount(); await open("plan.txt"); await settle(20);
+    await more(); await press([...document.querySelectorAll('[role="menuitem"]')].find((x) => text(x).startsWith("Comments")));
+    await until(() => expect(files()).toEqual(["aa.txt1 comment"]));
+    expect(button("Next new comment")).toBeUndefined();
+    fresh("zz.txt", 1, "New one"); fresh("zz.txt", 2, "New two"); await arrive();
+    await until(() => expect(files()).toEqual(["zz.txt2 comments, 2 new", "aa.txt1 comment"]));
+    expect(text(root.querySelector(".ed-cm-others"))).toBe("In other files2 newNext new comment");
+  });
+  it("goes through what is new here, then in the next file, then says there is no more", async () => {
+    wrote("w:ws-a", "plan.txt", 1, "Old here");
+    await mount(); await open("plan.txt"); await until(() => expect(count()).toBe("1 comment"));
+    fresh("plan.txt", 3, "New here"); fresh("other.txt", 2, "New there"); fresh("src/gone.ts", 1, "New elsewhere"); await arrive();
+    await until(() => expect(count()).toBe("2 comments, 1 new, 2 new in other files"));
+    expect((await nextNew()).defaultPrevented).toBe(true);
+    await until(() => expect(openThread()).toContain("New here"));
+    expect(front()).toBe("plan.txt");
+    await press(button("Next new comment"));
+    await until(() => expect(front()).toBe("other.txt"));
+    await until(() => expect(openThread()).toContain("New there"));
+    root.querySelector<HTMLElement>(".cm-content")?.blur();
+    await settle(120);
+    expect(text(root.querySelector(".sr-only[role=status]"))).toBe("New comment in other.txt");
+    await nextNew();
+    await until(() => expect(text(panel())).toContain("gone.ts is not in your copy of this folder"));
+    await until(() => expect(openThread()).toContain("New elsewhere"));
+    expect(button("Next new comment")).toBeUndefined();
+    await nextNew();
+    expect(mocks.toast).toHaveBeenLastCalledWith("No new comments");
+  });
+  it("comes back from a file that is not here to what is new in the open one, and works with no file open", async () => {
+    await mount(); await until(() => expect(mine).toHaveLength(1)); await settle(20);
+    fresh("src/gone.ts", 1, "New elsewhere"); await arrive();
+    await nextNew();
+    await until(() => expect(openThread()).toContain("New elsewhere"));
+    await press(button("Close comments"));
+    await open("plan.txt");
+    fresh("src/gone.ts", 1, "Another"); await arrive();
+    await nextNew(); await until(() => expect(openThread()).toContain("Another"));
+    fresh("plan.txt", 2, "Meanwhile"); await arrive();
+    await until(() => expect(button("Next new comment")).toBeDefined());
+    await nextNew(); await until(() => expect(openThread()).toContain("Meanwhile"));
+    expect(button("Back to the open file")).toBeUndefined();
+  });
+  it("names the key when F7 finds nothing in this file, and leaves F7 in it", async () => {
+    await mount(); await open("plan.txt"); await settle(20);
+    fresh("other.txt", 2, "New there"); await arrive();
+    await f7();
+    expect(mocks.toast.mock.calls.at(-1)?.[0]).toMatch(/^No open comments in this file\. .*F7 goes to the new ones in other files\.$/);
+    expect(front()).toBe("plan.txt");
   });
 });

@@ -16,6 +16,7 @@ import { backToMini, standaloneInfo } from "../state/fledge";
 import { CORE } from "../state/layout";
 import { wireLayoutEdit } from "../state/layoutEdit";
 import { wireMaterialsInWindow } from "../state/materialsStore";
+import { wireSitesWaitInWindow } from "./sitesWait";
 import { appById, desktopAppearance, dragging, focused, layout, sidebarTint, titles, windowMode } from "../state/store";
 import { guessFullScreenFromSize } from "../state/fullScreen";
 import { isStandaloneSatellite, postWindowOp, windowChromePlatform } from "../state/windowOps";
@@ -59,7 +60,7 @@ export function StandaloneWindow() {
 
   // The window's title is the app's own name, as the Dock and the taskbar show it.
   useEffect(() => { document.title = name; }, [name]);
-  useEffect(() => { wireLayoutEdit(); wireFrameLink({ editor: false }); wireMaterialsInWindow(); }, []);
+  useEffect(() => { wireLayoutEdit(); wireFrameLink({ editor: false }); wireMaterialsInWindow(); wireSitesWaitInWindow(); }, []);
   useEffect(() => wireStandaloneChrome(), []);
 
   const back = () => {

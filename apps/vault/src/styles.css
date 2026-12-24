@@ -415,6 +415,8 @@ h1, h2, h3, p { margin: 0; }
 .field input[type="password"] { font-family: var(--mono); letter-spacing: 0.04em; }
 .field textarea { resize: vertical; line-height: 1.45; }
 .field small { display: block; margin-top: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); }
+.field select.inp { display: block; width: 100%; margin-top: var(--sp-1); font-size: var(--fs-sm); font-weight: inherit; }
+.note-start .mini-chips { margin-top: var(--sp-15); }
 .input-action { display: flex; align-items: center; gap: var(--sp-15); }
 .input-action input { flex: 1; min-width: 0; }
 .use-generated {
@@ -612,7 +614,7 @@ h1, h2, h3, p { margin: 0; }
   /* With min-width 0 the field shrank to one dot (Spine, 334px) and the buttons never wrapped; now the buttons go to a
      second line before the password gets narrower than 12 characters. */
   .secret-box input { height: 28px; flex: 1 1 12ch; min-width: 12ch; }
-  .input-action { flex-direction: column; align-items: stretch; }
+  .input-action:not(.short) { flex-direction: column; align-items: stretch; }
 }
 
 /* Import and export cards (Transfer.tsx) and the reused-password note */

@@ -85,7 +85,7 @@ export function CostForm({ desk, group: g, entry, onSave, onDelete, onClose }: {
         <div data-at="what"><Field label="What for" value={what} placeholder="Dinner" onInput={(v) => change(() => setWhat(v))} {...marks("what")} /></div>
         <div class="pair">
           <div data-at="amount"><Field label={`Amount (${symbol})`} value={amount} placeholder={example(currency)} onInput={(v) => change(() => setAmount(v))} {...marks("amount")}
-            hint={cost && currency !== home ? `That is ${desk.say(worthOf(cost, home), home)}` : undefined} /></div>
+            hint={cost && currency !== home ? `That is ${desk.say(worthOf(cost, home), home)}` : whole && /[.,'\s]/.test(amount.trim()) ? desk.say(whole, currency) : undefined} /></div>
           <div data-at="date"><DateField label="Day" value={date} onInput={(v) => change(() => setDate(v))} {...marks("date")} /></div>
         </div>
         <fieldset class="part-field" data-at="paid">

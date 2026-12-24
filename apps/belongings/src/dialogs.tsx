@@ -39,7 +39,7 @@ export function LendDialog({ row, today, onSave, onClose }: { row: ThingRow; tod
 
 type InsuranceOut = Actions["belongings.insurance.v1"]["output"];
 
-export function InsuranceDialog({ today, onClose }: { today: string; onClose: () => void }) {
+export function InsuranceDialog({ today, onSaved, onClose }: { today: string; onSaved: (words: string) => void; onClose: () => void }) {
   const [list, setList] = useState<InsuranceOut | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
@@ -49,7 +49,7 @@ export function InsuranceDialog({ today, onClose }: { today: string; onClose: ()
   const copy = async (text: string) => { const ok = await copyText(text); setCopied(ok); setError(ok ? "" : "This window cannot copy. Save the list as a file instead."); };
   return (
     <Dialog title="For insurance" sub="What your things cost when you bought them, by place" width={560} onClose={onClose}
-      footer={list && list.count > 0 ? <><Button onClick={() => saveFile(`Belongings ${today}.csv`, `\ufeff${list.csv}`, "text/csv;charset=utf-8")}>Save as a spreadsheet file</Button><Button kind="primary" icon={copied ? "check" : "copy"} onClick={() => void copy(list.text)}>{copied ? "Copied" : "Copy list"}</Button></> : <Button onClick={onClose}>Close</Button>}>
+      footer={list && list.count > 0 ? <><Button onClick={() => onSaved(saveFile(`Belongings ${today}.csv`, `\ufeff${list.csv}`, "text/csv;charset=utf-8"))}>Save as a spreadsheet file</Button><Button kind="primary" icon={copied ? "check" : "copy"} onClick={() => void copy(list.text)}>{copied ? "Copied" : "Copy list"}</Button></> : <Button onClick={onClose}>Close</Button>}>
       <ErrorNote error={error} />
       <span class="sr-only" role="status">{copied ? "List copied" : ""}</span>
       {!list ? !error && <Skeleton height={80} /> : !list.count ? <p class="muted">Nothing to list yet. Add the things you own first, with what they cost.</p> : (

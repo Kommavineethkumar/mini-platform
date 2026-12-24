@@ -1,31 +1,12 @@
 // "Who has checked in" (Labs): the line under Recent check-ins in a shared project. See whosin.ts.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { Icon, Segmented, useFieldId } from "@mini/kit";
 import type { Context, Update } from "./core";
-import { key, projectPeople, type Client } from "./service";
-import { readSpan, whoLine, whosIn, type Member, type Span } from "./whosin";
+import { key, type Client } from "./service";
+import { usePeople } from "./usePeople";
+import { readSpan, whoLine, whosIn, type Span } from "./whosin";
 
 const SPANS = [{ value: "today", label: "Today" }, { value: "week", label: "This week" }] as const;
-/** The people change rarely: they are read once, then again with a reading of the check-ins after this long, or after a failure. */
-const FRESH = 10 * 60_000;
-
-/** Undefined while the first answer is on its way, null when the people cannot be read. */
-function usePeople(ctx: Context, client: Client, feed: readonly Update[]): Member[] | null | undefined {
-  const [people, setPeople] = useState<Member[] | null>();
-  const read = useRef(-Infinity), live = useRef(true);
-  useEffect(() => () => { live.current = false; }, []);
-  useEffect(() => {
-    if (Math.abs(Date.now() - read.current) < FRESH) return;
-    read.current = Date.now();
-    const settle = (next: Member[] | null) => {
-      if (!next) read.current = -Infinity;
-      if (live.current) setPeople(next);
-    };
-    projectPeople(client, ctx).then(settle, () => settle(null));
-  }, [client, ctx, feed]);
-  return people;
-}
-
 export function WhoLine({ feed, ctx, client }: { feed: Update[]; ctx: Context; client: Client }) {
   const people = usePeople(ctx, client, feed);
   const [span, setSpan] = useState<Span | null>(null), [open, setOpen] = useState(false);

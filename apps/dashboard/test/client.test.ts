@@ -59,6 +59,8 @@ describe("other host data", () => {
     const [a] = parseActivity({ events: [{ id: "e1", at: 9, kind: "action", summary: "dev.mini.notes: Create a note", result: "ok", actor: { kind: "agent" }, appId: "dev.mini.notes" }] });
     expect(a).toMatchObject({ id: "e1", at: 9, actorKind: "agent" });
     expect(activityTitle(a)).toBe("Create a note");
+    expect(activityTitle({ summary: "Dashboard sent create.task to Board (Add to the team board)" })).toBe("Dashboard sent a task to Board");
+    expect(activityTitle({ summary: "Ama sent 3 links to Board" })).toBe("Ama sent 3 links to Board");
   });
   it("activity says each thing once: who did it, what, and that it failed", () => {
     const row = (summary: string, kind = "action", result = "ok", actor = "user") => ({ id: summary, at: 1, kind, summary, result, actor: { kind: actor } });

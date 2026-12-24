@@ -164,7 +164,7 @@ export function App() {
       spending.call("spending.delete.v1", { id: e.id }).then((r) => { tell(`Deleted ${amountOf(e)}${e.what ? ` for ${e.what}` : ` in ${e.category}`}.`, r.undo); return refresh(); }, fail);
     },
     again: (e) => {
-      spending.call("spending.add.v1", { amount: e.amount, what: e.what, category: e.category, moneyBack: e.moneyBack, ...(e.note ? { note: e.note } : {}) }).then((r) => {
+      spending.call("spending.add.v1", { amount: e.amount, what: e.what, ...(setup.categories.some((c) => c.hidden && c.name === e.category) ? {} : { category: e.category }), moneyBack: e.moneyBack, ...(e.note ? { note: e.note } : {}) }).then((r) => {
         tell(`Added ${amountOf(e)} for ${nameOf(e)} again, today.`, r.undo, month === thisMonth ? undefined : { label: "Show this month", run: () => showMonth(thisMonth) });
         setNewest(r.entry.id);
         return refresh();

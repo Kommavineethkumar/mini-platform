@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { expandSlashTemplate, slashSuggestions } from "../src/core/skills";
 import { savedPrompt, savedPromptOf, savedWords } from "../src/core/templates";
 import { Chat } from "../src/ui/Chat";
-import { chat, chatView, labelled, must, press, said, type } from "./chatView";
+import { button, chat, chatView, labelled, must, press, said, type } from "./chatView";
 
 let root: HTMLElement;
 let end: () => void = () => undefined;
@@ -49,6 +49,22 @@ it("keeps a message, brings it back from / without sending, and removes it again
   await vi.waitFor(() => expect(v.data.get("ui:promptTemplates")).toEqual([]));
   await type(box(), "/");
   expect(root.querySelector(".slash")?.textContent).not.toContain("Saved prompts");
+});
+
+it("puts a removed prompt back as it was with Undo", async () => {
+  const v = await start();
+  await act(async () => { await v.c.savePrompt("Plan my week"); });
+  await act(async () => { await v.c.savePrompt(WORDS); });
+  await act(async () => { await v.c.savePrompt("Tidy up"); });
+  const before = structuredClone(v.data.get("ui:promptTemplates"));
+  await menu();
+  await act(() => must(item("Remove from saved prompts"), "Remove").click());
+  await vi.waitFor(() => expect(root.textContent).toContain("Removed from saved prompts"));
+  expect(v.data.get("ui:promptTemplates")).toHaveLength(2);
+  await act(() => button("Undo", root).click());
+  await vi.waitFor(() => expect(v.data.get("ui:promptTemplates")).toEqual(before));
+  expect(v.c.state.undoNote).toBeUndefined();
+  expect(v.toasts).toContain("Put back");
 });
 
 it("names a prompt after its first words, clear of names that are taken, in any script", () => {

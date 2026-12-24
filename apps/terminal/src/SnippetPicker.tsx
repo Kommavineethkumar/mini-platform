@@ -1,7 +1,7 @@
 // Saved commands: search, insert or run, add and delete. Placeholders (`{{name}}`) are asked for before the text is typed.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Chip, Kbd, LinkButton, useExit, useFocusScope, formatShortcut } from "@mini/kit";
-import { expandSnippet, placeholders, searchSnippets, snippetParts, type Snippet } from "./profiles";
+import { Button, Checkbox, Chip, Icon, Kbd, LinkButton, useExit, useFocusScope, formatShortcut } from "@mini/kit";
+import { expandSnippet, placeholders, searchSnippets, snippetParts, worthSaving, type Snippet } from "./profiles";
 
 /** `autofocus` works once per page, so a form's first field takes the keyboard itself. One function, so only a new field does. */
 const takeFocus = (el: HTMLInputElement | null) => { el?.focus(); };
@@ -12,6 +12,8 @@ const moreLines = (text: string) => text.trim().split("\n").length - 1;
 export function SnippetPicker(props: {
   snippets: Snippet[];
   ended: boolean;
+  /** Recent commands, newest first: the longer ones are offered to save. Lines that look like secrets are never in it (history.ts). */
+  history?: readonly string[];
   /** Text to prefill a new snippet with (the selection). */
   draft?: string;
   /** Type the snippet's expanded text; `run` presses Enter after it. */
@@ -42,7 +44,8 @@ export function SnippetPicker(props: {
     if (draft.current) setAdding({ ...draft.current, ...patch });
   };
   // One "new" control at a time: the bar's New once snippets exist, the empty list's New snippet before that.
-  const startNew = () => setAdding({ id: "", name: "", text: "", run: false });
+  const startNew = (text = "") => setAdding({ id: "", name: "", text, run: false });
+  const offers = useMemo(() => (props.ended || q.trim() ? [] : worthSaving(props.history ?? [], props.snippets)), [props.history, props.snippets, props.ended, q]);
   type Fill = { s: Snippet; values: Record<string, string> };
   const [filling, paintFilling] = useState<Fill | null>(null);
   const currentFill = useRef<Fill | null>(null);
@@ -153,10 +156,10 @@ export function SnippetPicker(props: {
                 if (composingField.current !== e.currentTarget) return;
                 composingField.current = null; setI(0); setQ(e.currentTarget.value);
               }} />
-            {props.snippets.length > 0 && <Button size="sm" onClick={startNew}>New</Button>}
+            {props.snippets.length > 0 && <Button size="sm" onClick={() => startNew()}>New</Button>}
           </div>
           <div class="histn" aria-live="polite">{props.ended ? "This session has ended." : results.length ? `${results.length} snippet${results.length === 1 ? "" : "s"}` : props.snippets.length ? "No snippets match." : "No snippets yet. Save commands you run often."}</div>
-          {props.snippets.length === 0 && !props.ended && <div><Button kind="primary" size="sm" icon="plus" onClick={startNew}>New snippet</Button></div>}
+          {props.snippets.length === 0 && !props.ended && <div><Button kind="primary" size="sm" icon="plus" onClick={() => startNew()}>New snippet</Button></div>}
           <div class="histlist" id="snip-list" role="listbox" aria-label="Snippets">
             {results.map((s, n) => (
               <div key={s.id} id={`snip-o-${n}`} class="hrow sniprow" role="option" aria-selected={n === i} onMouseMove={() => { if (input.current?.value === q) setI(n); }} onClick={() => { if (input.current?.value === q) choose(s); }}>
@@ -176,6 +179,12 @@ export function SnippetPicker(props: {
               </div>
             ))}
           </div>
+          {offers.length > 0 && (
+            <div class="snipoffers" role="group" aria-label="Save a command you ran">
+              <div class="histn">Save a command you ran</div>
+              {offers.map((c) => <button key={c} type="button" class="hrow snipoffer" title={c} onClick={() => startNew(c)}><code class="cmd">{c}</code><Icon name="plus" size={13} /></button>)}
+            </div>
+          )}
           <div class="histfoot">{results.length > 0 && !props.ended && <><Kbd>↑↓</Kbd> move <Kbd>{formatShortcut("Enter")}</Kbd> insert (or run) </>}<Kbd>esc</Kbd> close</div>
         </>
       )}

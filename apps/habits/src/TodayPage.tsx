@@ -60,24 +60,25 @@ function Starters({ taken, first, onAdd }: { taken: readonly HabitView[]; first:
   );
 }
 
-export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStarter, reminding, onSkipRest, onStopped, onRemind, onKeep, ...shared }: Omit<RowsProps, "habits" | "label" | "today"> & {
-  lists: Lists | null; starting: boolean; restOpen: boolean; onRest: (open: boolean) => void; onAdd: () => void; onStarter: (name: string) => void; onSkipRest: (left: HabitView[]) => void; onStopped: () => void; /** The evening reminder is on. */ reminding: boolean; onRemind: () => void; onKeep: (g: Group) => void;
+export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStarter, reminding, onSkipRest, onStopped, onDeleted, onRemind, onKeep, ...shared }: Omit<RowsProps, "habits" | "label" | "today"> & {
+  lists: Lists | null; starting: boolean; restOpen: boolean; onRest: (open: boolean) => void; onAdd: () => void; onStarter: (name: string) => void; onSkipRest: (left: HabitView[]) => void; onStopped: () => void; onDeleted: () => void; /** The evening reminder is on. */ reminding: boolean; onRemind: () => void; onKeep: (g: Group) => void;
 }) {
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
   if (!lists) return <Waiting class="loading" aria-hidden="true"><Skeleton width="40%" height={20} />{[0, 1, 2].map((i) => <Skeleton key={i} height={48} radius={10} />)}</Waiting>;
-  const { habits, stopped } = lists, today = parseDate(lists.date) ?? 0, rows = { ...shared, today };
+  const { habits, stopped, deleted } = lists, today = parseDate(lists.date) ?? 0, rows = { ...shared, today };
   const due = habits.filter((h) => h.today.due), rest = habits.filter((h) => !h.today.due);
   const left = due.filter(isLeft);
   const pick = (then: () => void) => () => { setMore(null); then(); };
   const head = due[0] ?? rest[0];
   const menu = (
     <>
-      {(habits.length > 0 || stopped.length > 0) && <IconButton icon="more" label="More" haspopup="menu" expanded={!!more} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 250, y: r.bottom + 4 }); }} />}
+      {(habits.length > 0 || stopped.length > 0 || deleted > 0) && <IconButton icon="more" label="More" haspopup="menu" expanded={!!more} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 250, y: r.bottom + 4 }); }} />}
       {more && (
         <Popover x={more.x} y={more.y} width={250} label="More" onClose={() => setMore(null)}>
           {left.length > 1 && <MenuItem icon="right" onClick={pick(() => onSkipRest(left))}>Skip the rest of today</MenuItem>}
           {habits.length > 0 && <MenuItem icon="bell" check={reminding} onClick={pick(onRemind)}>Remind me in the evening</MenuItem>}
           {stopped.length > 0 && <MenuItem icon="history" sub={String(stopped.length)} onClick={pick(onStopped)}>Stopped habits</MenuItem>}
+          {deleted > 0 && <MenuItem icon="trash" onClick={pick(onDeleted)}>Deleted habits</MenuItem>}
         </Popover>
       )}
     </>
@@ -86,7 +87,7 @@ export function TodayPage({ lists, starting, restOpen, onRest, onAdd, onStarter,
     <>
       {habits.length === 0 ? (
         <div class="first">
-          {stopped.length > 0 && <div class="first-more">{menu}</div>}
+          {(stopped.length > 0 || deleted > 0) && <div class="first-more">{menu}</div>}
           <Empty level={1} icon="check" title="No habits yet" sub="Add something you want to do regularly, and tick it when it is done." action={<Button kind="primary" onClick={onAdd}>Add a habit</Button>} />
         </div>
       ) : (

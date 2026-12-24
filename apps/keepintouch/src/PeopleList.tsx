@@ -2,7 +2,7 @@
 import { Avatar, Button, Icon, IconButton, ListRow, RollingTally, useAutoChunk } from "@mini/kit";
 import { Fragment, type ComponentChildren, type RefObject } from "preact";
 import { useRef, useState } from "preact/hooks";
-import { talkFacts, type Coming, type PersonRow } from "./core";
+import { talkFacts, type Coming, type Passed, type PersonRow } from "./core";
 import { fullDate, inDays, MONTHS, weekday } from "./days";
 import { capital } from "./glances";
 import { useOpensRest } from "./motion";
@@ -55,6 +55,8 @@ export const Facts = ({ facts }: { facts: readonly (string | undefined)[] }) => 
 /** One person can have several dates coming up, and one of them twice in a year. */
 export const comingKeys = (coming: readonly Coming[]): string[] => coming.map((c) => `coming ${c.id} ${c.kind} ${c.title} ${c.date}`);
 
+const Leaf = ({ date, today }: { date: string; today?: boolean }) => <span class="kt-leaf" data-today={today ? "" : undefined}><span>{MONTHS[Number(date.slice(5, 7)) - 1]?.slice(0, 3)}</span><b class="num">{Number(date.slice(8))}</b></span>;
+
 export function ComingList({ coming, today, openId, onOpen }: { coming: readonly Coming[]; today: string } & Pick<RowActions, "openId" | "onOpen">) {
   const [shown, more, list] = useMore(coming, COMING_SHOWN), keys = comingKeys(coming);
   return (
@@ -63,11 +65,24 @@ export function ComingList({ coming, today, openId, onOpen }: { coming: readonly
         {shown.map((c, i) => (
           <li key={keys[i]} data-flip-key={keys[i]}>
             <ListRow size="lg" wrap selected={c.id === openId} data-col="open" onClick={() => onOpen(c.id)} aria-label={c.text}
-              lead={<span class="kt-leaf" data-today={c.days === 0 ? "" : undefined}><span>{MONTHS[Number(c.date.slice(5, 7)) - 1]?.slice(0, 3)}</span><b class="num">{Number(c.date.slice(8))}</b></span>}
+              lead={<Leaf date={c.date} today={c.days === 0} />}
               title={c.kind === "birthday" ? c.title : `${c.title} · ${c.name}`}
               sub={<Facts facts={[c.days === 0 ? "today" : c.days === 1 ? `tomorrow, ${weekday(c.date)}` : `${weekday(c.date)}, ${inDays(c.date, today)}`, c.years, c.hint]} />} />
           </li>
         ))}
+      </ul>
+      {more}
+    </Group>
+  );
+}
+
+/** Birthdays that went by: it is not too late to write. A talk noted since takes them away. */
+export function PassedList({ passed, openId, onOpen }: { passed: readonly Passed[] } & Pick<RowActions, "openId" | "onOpen">) {
+  const [shown, more, list] = useMore(passed, COMING_SHOWN);
+  return (
+    <Group id="passed" title="Just passed">
+      <ul ref={list} class="kt-card">
+        {shown.map((p) => <li key={p.id} data-flip-key={`passed ${p.id}`}><ListRow size="lg" wrap selected={p.id === openId} data-col="open" onClick={() => onOpen(p.id)} aria-label={[p.title, p.when, p.years].filter(Boolean).join(", ")} lead={<Leaf date={p.date} />} title={p.title} sub={<Facts facts={[p.when, p.years]} />} /></li>)}
       </ul>
       {more}
     </Group>

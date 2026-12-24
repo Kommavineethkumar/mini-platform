@@ -827,6 +827,32 @@ describe("sync", () => {
     } finally { releaseSnapshot(); room.close(); }
   });
 
+  it("shows a write that lands while the room is being read for the first time", async () => {
+    const portal = fakePortal();
+    let release = () => {};
+    const paused = new Promise<void>((resolve) => { release = resolve; });
+    const h = fakeCollabHost(teamScope("member"), {
+      async request(method, path, body) {
+        const result = structuredClone(await portal.request(method, path, body));
+        if (method === "GET" && portal.gets() === 1) await paused;
+        return result;
+      },
+    });
+    const opening = createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    await vi.waitFor(() => expect(portal.gets()).toBe(1));
+    const row = portal.set("first", { title: "first" });
+    h.hostEmit("portal.collab.ops", { room: "board", scopeKey: TEAM_KEY, data: { head: 1, session: "peer", ops: [{ op: "set", id: "first", ...row }] } });
+    // The answer was made before the write, so only the event says there is more to read.
+    release();
+    const room = await opening;
+    try {
+      await vi.waitFor(() => expect(room.get("first")?.value).toEqual({ title: "first" }));
+      const gets = portal.gets();
+      await tick();
+      expect(portal.gets()).toBe(gets);
+    } finally { room.close(); }
+  });
+
   it("uses the restored snapshot head for subsequent deltas and offline reads", async () => {
     const { portal, request, cursors } = deltaPortal();
     portal.set("initial", { title: "initial" });

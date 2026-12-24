@@ -121,6 +121,23 @@ describe("a cost", () => {
     await press("Add a cost");
     expect(all('[data-at="paid"] [aria-pressed="true"]').map(nameOf)).toEqual(["Ana"]);
   });
+  it("says how the amount is understood when it has separators, and what all of it comes to", async () => {
+    await goa();
+    await open();
+    await press("Add a cost");
+    await type("What for", "Hotel");
+    await type("Amount (₹)", "12.345");
+    expect(document.querySelector('[data-at="amount"]')?.textContent).toContain("₹12,345");
+    await type("Amount (₹)", "1000");
+    expect(document.querySelector('[data-at="amount"] .hint')).toBeNull();
+    await enter();
+    expect(page()).toContain("₹1,000 spent in all. Your share is ₹250.");
+    await press("Add a cost");
+    await type("What for", "For Ana"); await type("Amount (₹)", "100");
+    for (const name of ["Me", "Ben", "Carla"]) await pressIn("for", name);
+    await enter();
+    expect(page()).toContain("₹1,100 spent in all. Your share is ₹250.");
+  });
   it("points at what is wrong, in one place", async () => {
     await goa();
     await open();
