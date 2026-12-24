@@ -1,7 +1,7 @@
 // The app: the groups, or one of them, with the dialogs over it. App holds what is on screen; every change goes through the
 // worker's actions, and what the worker answers is what is shown.
 import { mini } from "@mini/sdk";
-import { EmptyPanel, ErrorNote, Skeleton, ToastStack, UNDO_WINDOW_MS } from "@mini/kit";
+import { EmptyPanel, ErrorNote, Skeleton, ToastStack, UNDO_WINDOW_MS, useKeepFocus } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CostForm } from "./CostForm";
 import { guessCurrency } from "./currencies";
@@ -64,6 +64,7 @@ export function App() {
 
   // The groups, one of them, and the first cost of a group are each another page.
   const column = useRef<HTMLDivElement>(null);
+  useKeepFocus(column); // deleting the only group turns the list into the first page, and its New group button is another one
   useShown(column, !lists || (openId && !group) ? "" : group ? `${group.id} ${group.entries.length > 0}` : used.length ? "groups" : "none");
 
   const desk: Desk = { today, say, tell, fail, refresh, spending };

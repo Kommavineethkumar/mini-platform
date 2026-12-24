@@ -34,6 +34,8 @@ export interface PlansMoveArgs {
   me: Person;
   /** This person said they are not coming, so the event takes none of their time. */
   out: (o: Occurrence) => boolean;
+  /** Events of theirs in other workspaces (otherPlaces.ts): a block is not moved onto one. */
+  alsoTaken: readonly Span[];
   /** When an entry was last written. */
   writtenAt: (id: string, isPrivate: boolean) => number | undefined;
   now: number;
@@ -130,11 +132,13 @@ export function usePlansMove(a: PlansMoveArgs): PlansMove {
   const tasks = useMemo(() => new Map(a.tasks.map((t) => [t.id, t])), [a.tasks]);
   const done = useMemo(() => new Set(a.tasks.filter((t) => t.done).map((t) => t.id)), [a.tasks]);
   const onThem = useMemo(() => coveredBlocks(blocks, taken, now), [blocks, taken, now]);
+  /** What is there around these blocks, in this schedule and in the others that are drawn here. */
+  const spaceFor = (moving: OwnBlock[]) => { const around = aroundOf(moving, blocks, taken, now); return { ...around, busy: [...around.busy, ...a.alsoTaken] }; };
   const kept = new Set(left ?? []);
   const known = left !== null;
 
   const offered = known ? toOffer(onThem, { done, now, writtenAt: a.writtenAt }).filter((c) => !kept.has(coveredKey(c))) : [];
-  const covered = movesFor(offered.map((c) => c.block), tasks, aroundOf(offered.map((c) => c.block), blocks, taken, now))
+  const covered = movesFor(offered.map((c) => c.block), tasks, spaceFor(offered.map((c) => c.block)))
     .flatMap((m, i): OfferedMove[] => { const c = offered[i]; return c ? [{ ...m, covered: c, key: coveredKey(c) }] : []; });
 
   const all = useMemo(() => (place === null ? [] : blocksOf(stored, a.allMine, today)), [stored, a.allMine, place, today]);
@@ -144,11 +148,11 @@ export function usePlansMove(a: PlansMoveArgs): PlansMove {
   const focused = useFocused(a.client, started ? { start: started.value.start, end: started.value.end } : null, now);
   const late = known && started && a.today && focused === false && !kept.has(passedKey("late", started)) ? started : null;
   const missedList = known && a.today && dayIsEnding(now) ? passed.filter((b) => !kept.has(passedKey("missed", b))) : [];
-  const missed = missedList.length ? laterDay(missedList, aroundOf(missedList, blocks, taken, now)) : [];
+  const missed = missedList.length ? laterDay(missedList, spaceFor(missedList)) : [];
 
   // Running late: worked out again as the clock goes on, with what the person moved by hand where they put it.
   const first = rest[0];
-  const around = aroundOf(rest, blocks, taken, now);
+  const around = spaceFor(rest);
   // Worked out only once it is asked for.
   const delaysNow = () => (first ? delaysFor(rest, around) : []);
   const delays = by === null ? [] : delaysNow();
@@ -203,7 +207,7 @@ export function usePlansMove(a: PlansMoveArgs): PlansMove {
         (n) => (dropped.length > 0 ? `Changed ${blocksWord(n)} of your plan` : `Moved ${blocksWord(n)}`), cancel);
     },
     others: (b) => {
-      const { busy, blocks: near } = aroundOf([b], blocks, taken, now);
+      const { busy, blocks: near } = spaceFor([b]);
       return otherTimes({ at: b.value, busy, blocks: near, from: startOfDay(b.value.start), now: Date.now() });
     },
     ghostMove: (id, start) => {

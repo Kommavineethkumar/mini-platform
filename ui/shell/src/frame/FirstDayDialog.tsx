@@ -38,6 +38,12 @@ function Help({ scope, to }: { scope: CollabScope; to: string }) {
     Promise.all([readFirstDay(scope), readSteps(scope)]).then(([day, steps]) => { if (live.current) setRead({ day, steps, now: Date.now() }); }, () => { if (live.current) setFailed(true); });
   }, [turn]);
 
+  // While it was reading, Cancel was the only thing to stand on: the keyboard goes on to the first question.
+  useEffect(() => {
+    const at = document.activeElement, box = read && document.querySelector(".first-day-help");
+    if (box && (at === document.body || at?.closest(".df"))) box.querySelector<HTMLElement>(".db select, .db button, .db input, .db textarea")?.focus();
+  }, [!!read]);
+
   const others = useMemo(() => (read?.day.members ?? []).filter((m) => m.userId !== me && m.name.trim()).sort((a, b) => a.name.localeCompare(b.name)), [read]);
   const them = others.find((m) => m.userId === who) ?? (others.length === 1 ? others[0] : null);
   const news = joined.value?.scope.key === scope.key ? joined.value.who.length : 0;
@@ -68,7 +74,7 @@ function Help({ scope, to }: { scope: CollabScope; to: string }) {
   };
 
   return (
-    <Dialog class="first-day-help" title={them ? `Get ${them.name} started in ${place}` : `Get a teammate started in ${place}`} sub={`They see it on Home when they open this ${word}. Nothing is sent until you say so.`} width={560} onClose={busy ? undefined : closeHelp} footer={<>
+    <Dialog class="first-day-help" title={them ? `Get ${them.name} started in ${place}` : `Get a teammate started in ${place}`} sub={`They see it on Home in this ${word}. Nothing is sent until you say so.`} width={560} onClose={busy ? undefined : closeHelp} footer={<>
       <Button onClick={closeHelp} disabled={busy}>Cancel</Button>
       <Button kind="primary" onClick={() => void give()} disabled={busy || !them || !any}>{busy ? "Saving…" : pressWord(chosen)}</Button>
     </>}>
