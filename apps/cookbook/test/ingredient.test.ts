@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addUp, amountText, NUMBER, readNumber, readUnit, scaleAmount } from "../src/amount";
+import { foodKey } from "../src/food";
 import { hasUnread, type Ingredient, readAmount, readIngredient, scaleIngredient } from "../src/ingredient";
 
 /** "amount | unit | size | item | note", with a dash for what is not there. */
@@ -164,5 +165,14 @@ describe("amounts", () => {
     for (const [t, u] of [["Tablespoons", "tbsp"], ["TSP", "tsp"], ["gms", "g"], ["Litre", "l"], ["pkt.", "packet"], ["cans", "can"], ["pinches", "pinch"]] as const) expect(readUnit(t), t).toBe(u);
     expect(readUnit("onion")).toBeNull();
     expect(readUnit("constructor")).toBeNull();
+  });
+});
+
+describe("one thing with two names", () => {
+  it("is one line, whichever recipe it came from", () => {
+    for (const [a, b] of [["2 eggplants", "1 aubergine"], ["scallions", "4 spring onions"], ["1 zucchini", "2 courgettes"], ["200 g shrimp", "prawns"], ["1 tsp cumin powder", "1 tsp ground cumin"], ["garlic cloves", "2 cloves garlic"], ["fresh coriander leaves", "1 bunch cilantro"]] as const) expect(foodKey(readIngredient(a).item), a).toBe(foodKey(readIngredient(b).item));
+  });
+  it("keeps apart what is not the same thing", () => {
+    for (const [a, b] of [["coriander seeds", "coriander"], ["ground coriander", "cilantro"], ["red onion", "onion"], ["chilli powder", "chilli"], ["corn flour", "corn"], ["spring onion", "onion"]] as const) expect(foodKey(a), a).not.toBe(foodKey(b));
   });
 });

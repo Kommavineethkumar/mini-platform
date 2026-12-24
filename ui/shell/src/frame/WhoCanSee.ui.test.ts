@@ -4,19 +4,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { contexts, layout, paletteOpen, status, toasts } from "../state/store";
+import { confirmDlg, contexts, layout, paletteOpen, status, toasts } from "../state/store";
 import { closeWhoSees, openWhoSees, seeSheet } from "../state/whoCanSeeStore";
 import { paletteCommands, runCommand } from "./commands";
 import { WhoCanSeeDialog } from "./WhoCanSeeDialog";
 
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
-const portal = vi.hoisted(() => ({ answers: {} as Record<string, unknown>, sent: [] as { path: string; body: unknown }[], down: false }));
+const portal = vi.hoisted(() => ({ answers: {} as Record<string, unknown>, sent: [] as { path: string; body: unknown }[], down: false, org: null as ((method: string, path: string, body?: { role?: string; userId?: string }) => void) | null }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   return { ...m, api: { ...m.api, portal: async (_a: string, method: string, path: string, body?: unknown) => {
     await Promise.resolve();
     const v = portal.answers[path];
     if (portal.down || typeof v === "number") throw new m.HostError(portal.down ? 502 : (v as number), { code: "no", message: "Portal is away." } as never);
+    if (portal.org && method !== "GET") { portal.sent.push({ path: `${method} ${path}`, body }); portal.org(method, path, body as { role?: string; userId?: string }); return {}; }
     if (method === "POST") { portal.sent.push({ path, body }); return path.endsWith("/messages") ? {} : { conversation: { id: "dm1" } }; }
     return structuredClone(v ?? { members: [] });
   } } };
@@ -38,7 +39,7 @@ const open = async (item?: string) => { await act(async () => { openWhoSees(unde
 
 beforeEach(async () => {
   root = document.createElement("div"); document.body.appendChild(root);
-  Object.assign(portal, { sent: [], down: false, answers: {
+  Object.assign(portal, { sent: [], down: false, org: null, answers: {
     "orgs/org/members?role=owner": { members: [P("u_olga", "Olga", "owner")] },
     "workspaces/ws/members": { members: [P("u_me", "Ben", "viewer"), P("u_asha", "Asha", "admin"), P("u_cal", "Cal", "member")] },
   } });
@@ -95,6 +96,43 @@ describe("who can see this", () => {
     expect(dialog()?.textContent).not.toContain("Pia");
     expect(button("Copy")).toBeTruthy();
     expect(portal.sent).toEqual([]);
+  });
+  it("lets an admin change what somebody can do, reads the list again, and takes it back", async () => {
+    contexts.value = tree("admin");
+    const people = [P("u_me", "Ben", "admin"), P("u_vic", "Vic", "viewer"), P("u_cal", "Cal", "member")];
+    portal.answers["workspaces/ws/members"] = { members: people };
+    portal.org = (method, path, body) => { const id = body?.userId ?? path.split("/").at(-1), at = people.findIndex((p) => p.userId === id); if (method === "DELETE") people.splice(at, 1); else if (at < 0) people.push(P("u_cal", "Cal", body?.role ?? "")); else people[at].role = body?.role ?? ""; };
+    const pick = async (who: string, row: string) => { await click(button(`Change what ${who} can do`)); await click([...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent === row)); await flush(60); };
+    await open();
+    expect(button("Change what Ben can do")).toBeUndefined();
+    expect(button("Change what Olga can do")).toBeUndefined();
+    await pick("Vic", "Let Vic change things here");
+    expect(portal.sent).toEqual([{ path: "POST workspaces/ws/members", body: { userId: "u_vic", role: "member" } }]);
+    await vi.waitFor(() => expect(group("Can look, not change it")).toEqual([]));
+    expect(toasts.value.at(-1)).toMatchObject({ text: "Vic can change things in Design now", action: "Undo" });
+    await act(async () => { toasts.value.at(-1)?.onAction?.(); }); await flush(60);
+    await vi.waitFor(() => expect(group("Can look, not change it")).toEqual(["VicViewer in Design"]));
+    // Taking somebody out asks first.
+    await pick("Cal", "Take Cal out of Design…");
+    expect(portal.sent).toHaveLength(2);
+    expect(confirmDlg.value).toMatchObject({ title: "Take Cal out of Design?", danger: true });
+    await act(async () => { await confirmDlg.value?.run(); }); await flush(60);
+    expect(portal.sent.at(-1)).toEqual({ path: "DELETE workspaces/ws/members/u_cal", body: undefined });
+    await vi.waitFor(() => expect(dialog()?.textContent).not.toContain("Cal"));
+    confirmDlg.value = null;
+  });
+  it("offers no change to somebody who does not manage the place, and says why when the Portal refuses one", async () => {
+    contexts.value = tree("member");
+    portal.answers["workspaces/ws/members"] = { members: [P("u_me", "Ben", "member"), P("u_vic", "Vic", "viewer")] };
+    await open();
+    expect(dialog()?.querySelectorAll("[aria-haspopup=menu]")).toHaveLength(0);
+    await act(async () => { closeWhoSees(); }); contexts.value = tree("admin");
+    portal.answers["workspaces/ws/members"] = { members: [P("u_me", "Ben", "admin"), P("u_vic", "Vic", "viewer")] };
+    await open();
+    portal.down = true;
+    await click(button("Change what Vic can do")); await click(document.querySelector<HTMLElement>("[role=menuitem]"));
+    expect(toasts.value.at(-1)).toMatchObject({ icon: "warn" });
+    expect(toasts.value.at(-1)?.text).not.toContain("now");
   });
   it("says so when it cannot be read, and reads it again", async () => {
     portal.down = true; await open();

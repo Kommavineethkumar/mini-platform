@@ -26,6 +26,7 @@ export function dueWidget(rows: readonly ChoreRow[], today: string, team?: TeamC
   }
   // A card draws how many rows there are, large, with `subtitle` after it: "3" and "due or soon".
   const subtitle = due === all ? "due" : due ? "due or soon" : "due soon";
+  // Both days are written out: a press after midnight, or a second one, does what the row says.
   const dayOn = (r: ChoreRow) => addDays(r.due && r.due > today ? r.due : today, 1);
   const room = WIDGET_ROWS - waits.length, more = all - waits.length - Math.min(room, now.length);
   return {
@@ -38,7 +39,7 @@ export function dueWidget(rows: readonly ChoreRow[], today: string, team?: TeamC
       // "Not now": from today, or from its own day when that is still ahead. Its rhythm stays, and the answer says how to bring it back.
       more: [
         { id: "chores.putoff.v1", label: "Put off a day", hint: weekdayDate(dayOn(r)), icon: "clock", input: { id: r.id, to: dayOn(r) }, done: "Put off a day" },
-        { id: "chores.putoff.v1", label: "Put off a week", hint: weekdayDate(putOffTo(r, "week", today)), icon: "clock", input: { id: r.id, by: "week" }, done: "Put off a week" },
+        { id: "chores.putoff.v1", label: "Put off a week", hint: weekdayDate(putOffTo(r, "week", today)), icon: "clock", input: { id: r.id, to: putOffTo(r, "week", today) }, done: "Put off a week" },
       ],
     }))],
     ...(more > 0 ? { footer: { text: `${more} more`, open: { app: APP, view: "main" } } } : {}),

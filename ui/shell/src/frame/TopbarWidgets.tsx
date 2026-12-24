@@ -6,8 +6,8 @@
 // opens "Open" and "Remove from top bar". A chip that is not fresh says so in words (its name and tooltip), and an error also
 // trades its icon for the warning glyph, so dimming never carries the state alone.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, countedDown, Icon, MenuItem, Popover, ticksOf, useTicks } from "@mini/kit";
-import { api } from "../api/client";
+import { countedDown, Icon, MenuItem, Popover, ticksOf, useTicks } from "@mini/kit";
+import { WidgetIcon } from "./widgetIcon";
 import { openCore } from "../state/store";
 import { lockedNow } from "../state/audience";
 import { audienceFilter } from "../state/widgetAudience";
@@ -91,7 +91,7 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
             onContextMenu={(e) => { e.preventDefault(); openMenu(e.currentTarget as HTMLElement, w, def.title); }}
             onKeyDown={(e) => { if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); e.stopPropagation(); openMenu(e.currentTarget as HTMLElement, w, def.title); } }}>
             {/* With nothing to glance at now (an empty list) and no icon of its own, the app's icon stands for it: the chip was a blank pill. */}
-            {state === "error" ? <Icon name="warn" size={BAND_ICON} /> : chip.icon ? <Icon name={chip.icon} size={BAND_ICON} /> : <AppIcon src={api.iconUrl(w.app)} size={16} fallback="box" />}
+            {state === "error" ? <Icon name="warn" size={BAND_ICON} /> : chip.icon ? <Icon name={chip.icon} size={BAND_ICON} /> : <WidgetIcon app={w.app} widget={w.widget} size={16} />}
             {chip.text && <span class="tb-st-t">{chip.text}</span>}
           </button>
         );

@@ -328,7 +328,7 @@ export function splitNames(typed: string): string[] {
 export function nameProblem(name: string, others: readonly Pick<Person, "name">[]): string | null {
   if (!name) return "Type a name.";
   if (name.length > NAME_MAX) return `A name can be up to ${NAME_MAX} characters.`;
-  if (sameName(name, ME) || sameName(name, "you")) return "You are in the group already. Give the others by their names.";
+  if ([ME, "you", "I", "myself"].some((me) => sameName(name, me))) return "You are in the group already. Give the others by their names.";
   const taken = others.find((p) => sameName(p.name, name));
   return taken ? `${taken.name} is in the group already. Add something to tell them apart, like ${taken.name.slice(0, NAME_MAX - 3)} B.` : null;
 }
