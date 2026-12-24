@@ -1,6 +1,7 @@
 // "Ask for a file": what is needed, by when, and from whom. Teammates see it once "Ask" is pressed, and the dialog says so.
 import { Banner, Button, DateField, Dialog, Field, Select } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { useFocusBack } from "../focus";
 import { ASK_MAX, cleanAsk, dayOf, type Draft, isDay } from "./asks";
 import { plural, type Person } from "./shelf";
 
@@ -9,6 +10,7 @@ export function AskDialog({ team, people, online, ask, words, onClose }: { team:
   const [due, setDue] = useState("");
   const [to, setTo] = useState("");
   const [busy, setBusy] = useState(false);
+  useFocusBack(busy);
   const [error, setError] = useState("");
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
