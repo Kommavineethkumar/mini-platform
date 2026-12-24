@@ -32,23 +32,30 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .col-dot { --hue: var(--faint); width: 7px; height: 7px; border-radius: var(--r-round); flex: none; background: var(--hue); }
 .tb-cols > .col:nth-child(5n+2) .col-dot { --hue: var(--progress); }
 .tb-cols > .col:nth-child(5n+3) .col-dot { --hue: var(--private); }
-.tb-cols > .col:nth-child(5n+4) .col-dot { --hue: var(--ok); }
-.tb-cols > .col:nth-child(5n+5) .col-dot { --hue: var(--agent); }
+.tb-cols > .col:nth-child(5n+4) .col-dot { --hue: var(--agent); }
+.tb-cols > .col:nth-child(5n+5) .col-dot { --hue: var(--warn); }
+/* Finished work is green wherever its column sits, and no other column is. */
+.tb-cols > .col.completed .col-dot { --hue: var(--ok); }
 .col-head .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); font-size: calc(12.5px * var(--text-scale)); color: var(--ink); }
-.col-count { font: 500 calc(11.5px * var(--text-scale))/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); flex: none; }
+.col-count { font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: 1; font-variant-numeric: tabular-nums; color: var(--muted); flex: none; }
 .col-body { min-height: 0; overflow-y: auto; padding: var(--sp-1) var(--sp-2) var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-15); }
+/* A full column scrolls: the edge that hides more cards fades, so no card is cut through its words. */
+.col-body[data-more-up] { -webkit-mask-image: linear-gradient(to bottom, transparent, var(--ink) var(--sp-5)); mask-image: linear-gradient(to bottom, transparent, var(--ink) var(--sp-5)); }
+.col-body[data-more-down] { -webkit-mask-image: linear-gradient(to top, transparent, var(--ink) var(--sp-5)); mask-image: linear-gradient(to top, transparent, var(--ink) var(--sp-5)); }
+.col-body[data-more-up][data-more-down] { -webkit-mask-image: linear-gradient(to bottom, transparent, var(--ink) var(--sp-5), var(--ink) calc(100% - var(--sp-5)), transparent); mask-image: linear-gradient(to bottom, transparent, var(--ink) var(--sp-5), var(--ink) calc(100% - var(--sp-5)), transparent); }
 /* An empty column says so quietly, centred under its heading (not where a task title would start). */
 .col-body > .col-empty.mini-empty-panel[data-size="inline"] { justify-content: center; text-align: center; }
 .col-body > .col-empty.mini-empty-panel[data-size="inline"] .mini-empty-panel-text { justify-content: center; }
 /* Add task: a quiet ghost pill at the foot of each column that firms up on hover or focus. */
-.col-add { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); min-height: var(--icon-hit); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; box-shadow: inset 0 0 0 1px transparent; }
+.col-add { flex: none; margin: 0 var(--sp-2) var(--sp-15); display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); min-height: var(--icon-hit); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; box-shadow: inset 0 0 0 1px transparent; }
 .col-add:hover { color: var(--ink); background: var(--raised); box-shadow: inset 0 0 0 1px var(--hair2); }
 .col-add:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; color: var(--ink); }
 /* Columns give way down to 200px before the board scrolls; when it does, the edge with hidden columns fades. */
 .tb-cols[data-more-end] { -webkit-mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-8)); mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-8)); }
 .tb-cols[data-more-start] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8)); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8)); }
 .tb-cols[data-more-start][data-more-end] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8), var(--ink) calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8), var(--ink) calc(100% - var(--sp-8)), transparent); }
-.drop-line { height: 2px; border-radius: 1px; background: var(--progress); margin: -2px var(--sp-05); flex: none; }
+.drop-line { position: relative; height: 3px; border-radius: var(--r-2xs); background: var(--progress); margin: -2px var(--sp-05); flex: none; }
+.drop-line::before { content: ""; position: absolute; left: 0; top: 50%; width: 9px; height: 9px; box-sizing: border-box; border: 2px solid var(--progress); border-radius: var(--r-round); background: var(--raised); transform: translate(-2px, -50%); }
 
 .task { display: flex; flex-direction: column; gap: 7px; width: 100%; box-sizing: border-box; text-align: left; border: 0; border-radius: var(--c-card-r, var(--r-md)); padding: 9px 11px; background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); transition: box-shadow var(--t-swap, 0ms), opacity 120ms ease; flex: none; cursor: default; }
 .task[draggable="true"] { cursor: grab; }
@@ -66,8 +73,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .t-meta .due, .t-meta .cc { flex: none; font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: var(--fs-meta); }
 .t-meta .due { margin-left: auto; padding: 1px var(--sp-15); border-radius: var(--c-chip-r, 5px); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, none); }
 .t-meta .cc { display: inline-flex; align-items: center; gap: 3px; }
-.t-meta .who + .cc { margin-left: auto; }
-.t-meta .due + .cc { margin-left: 0; }
+/* The date and the comment count stay together at the end of the line, whatever comes before them. */
+.t-when { flex: none; display: inline-flex; align-items: center; gap: var(--sp-15); margin-left: auto; }
+/* A milestone shares the line with the date when both fit whole; when they don't, the date goes under it. */
+.t-meta:has(> .t-ms) { flex-wrap: wrap; }
 .due.overdue { color: var(--danger-ink); background: var(--danger-wash); box-shadow: none; font-weight: var(--fw-medium); }
 .due.today { color: var(--agent-ink); background: var(--agent-wash); box-shadow: none; font-weight: var(--fw-medium); }
 .agent-av, .no-assignee { flex: none; border-radius: var(--r-round); display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; }
@@ -78,7 +87,11 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .quick-actions { display: flex; gap: var(--sp-15); }
 
 /* ---------------------------------------------------------------- sheet */
-.sheet-title { display: block; width: calc(100% + 12px); box-sizing: border-box; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-lg); font-weight: var(--fw-semibold); line-height: 22px; height: var(--icon-hit); padding: var(--sp-05) var(--sp-15); margin: -2px -6px var(--sp-15); border-radius: var(--c-field-r, var(--r-sm)); }
+/* The title's box grows with its words: a hidden copy of them, set the same way in the same grid cell, gives the field its height. */
+.sheet-title-box { display: grid; width: calc(100% + 12px); margin: -2px -6px var(--sp-15); }
+.sheet-title-box::after { content: attr(data-title) " "; visibility: hidden; white-space: pre-wrap; }
+.sheet-title, .sheet-title-box::after { grid-area: 1 / 1; min-width: 0; min-height: var(--icon-hit); box-sizing: border-box; padding: var(--sp-05) var(--sp-15); font: inherit; font-size: var(--fs-lg); font-weight: var(--fw-semibold); line-height: 22px; letter-spacing: inherit; overflow-wrap: anywhere; }
+.sheet-title { display: block; width: 100%; margin: 0; resize: none; overflow: hidden; border: 0; background: transparent; color: var(--ink); border-radius: var(--c-field-r, var(--r-sm)); }
 .sheet-title:hover:not([readonly]) { background: var(--hover); }
 .sheet-title:focus { outline: none; box-shadow: 0 0 0 2px var(--progress); background: transparent; }
 .sheet-sub { display: inline-flex; align-items: center; gap: var(--sp-15); }
@@ -170,6 +183,8 @@ select.inp.sm { padding-right: var(--sp-6); background-position: calc(100% - 12.
 .quick-f { display: flex; flex-direction: column; gap: var(--sp-1); }
 .quick-f .lbl { margin: 0; font-size: calc(11.5px * var(--text-scale)); }
 .quick .chips { gap: var(--sp-1); }
+/* The option chips are shorter than a field: they centre on the line their label reads on. */
+.kv .fld-c > .chips { min-height: 30px; align-items: center; }
 .quick .opt { font-size: var(--fs-meta); padding: 3px 7px; }
 
 /* ---------------------------------------------------------------- templates */
@@ -230,7 +245,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 /* ---------------------------------------------------------------- personal board + Run with Agent */
 .tb-personal { display: inline-flex; }
 /* In a narrow pane the pill keeps its name and drops where the board lives, rather than being cut off mid-word. */
-@media (max-width: 420px) { .tb-personal-where, .tb-personal svg { display: none; } }
+@media (max-width: 560px) { .tb-personal-where, .tb-personal svg { display: none; } }
 .tb-pointer { display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: center; }
 .task-wrap { position: relative; flex: none; }
 .task-wrap.dragging .t-run { visibility: hidden; }
@@ -239,7 +254,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .task-wrap { transition: transform var(--dur-layout) var(--ease); }
   .task-wrap:not(.dragging):hover { transform: translateY(-2px); }
-  .task-wrap:not(.dragging):hover > .task:not(.sel) { box-shadow: var(--card-lift); }
+  .task-wrap:not(.dragging):hover > .task:not(.sel) { box-shadow: 0 0 0 1px var(--hair2), var(--card-lift); }
 }
 .t-run { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--raised); color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair2); opacity: 0; transition: opacity 120ms ease, background-color var(--t-swap, 0ms), color var(--t-swap, 0ms); }
 .task-wrap:hover .t-run, .task-wrap:focus-within .t-run, .t-run:focus-visible { opacity: 1; }
@@ -258,7 +273,9 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 @media (hover: none) { .tb-find-key { display: none; } }
 .tb-find input[type="search"]::-webkit-search-cancel-button { display: none; }
 .tb-count { font-size: var(--fs-sm); white-space: nowrap; }
-.tb-nomatch { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+.tb-nomatch { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4) 0; color: var(--muted); font-size: var(--fs-sm); }
+/* While the filters are open their button stays pressed in, so what opened the row below is plain. */
+.tb-bar > .btn[aria-expanded="true"] { background: var(--sel-strong); box-shadow: inset 0 0 0 1px var(--sel-strong-line); }
 .tb-sync { display: inline-flex; align-items: center; padding: 0 var(--sp-1); min-height: var(--icon-hit); }
 
 /* visible to screen readers only */
@@ -290,13 +307,16 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .tv-sort { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 24px; padding: 0 var(--sp-1); margin: 0 -4px; border: 0; border-radius: var(--c-btn-r, var(--r-xs)); background: transparent; color: var(--muted); font-size: calc(11.5px * var(--text-scale)); font-weight: var(--fw-semibold); }
 .tv-sort:hover, .tv-sort.on { color: var(--ink); }
 .tv-arrow { display: inline-flex; width: 11px; justify-content: center; }
+/* A heading that is not the sort yet shows, on hover or focus, the arrow a press would give it. */
+.tv-sort:not(.on) .tv-arrow { opacity: 0; }
+.tv-sort:not(.on):is(:hover, :focus-visible) .tv-arrow { opacity: .55; }
 .tv-c-title { width: 40%; min-width: 180px; }
 .tv-open { display: block; max-width: 100%; padding: var(--sp-05) 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: var(--fw-medium); text-align: left; overflow-wrap: anywhere; border-radius: var(--c-btn-r, var(--r-xs)); }
 .tv-open:hover { text-decoration: underline; text-decoration-color: var(--hair3); text-underline-offset: 3px; }
 .tv-tags { display: inline-flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-05); }
 .tv-tags:empty { display: none; }
 .tv-sub { display: none; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); margin-top: var(--sp-05); }
-.tv-who { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.tv-who { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .tv-status { width: 100%; min-width: 96px; }
 .tv-c-due { white-space: nowrap; }
 @media (max-width: 640px) {
@@ -336,12 +356,14 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .ms-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .ms-name { font-weight: var(--fw-medium); font-size: var(--fs-body); }
 .ms-meta { font-size: var(--fs-sm); }
-.ms-tasks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+/* The rows start where their caption starts; only their hover wash reaches past it. */
+.blockers > .ms-tasks { list-style: none; margin: 0 calc(-1 * var(--sp-2)); padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .ms-task { display: block; width: 100%; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: left; overflow-wrap: anywhere; }
 .ms-task:hover { background: var(--c-row-hov-c, var(--hover)); }
 .ms-task.done { color: var(--muted); text-decoration: line-through; }
 
 .dep-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.blockers > .dep-list { padding: 0; }
 .dep-list li { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-05) 0 var(--sp-05) var(--sp-05); }
 .dep-list li.done .dep-t { color: var(--muted); text-decoration: line-through; }
 .dep-list li.done .muted { text-decoration: none; display: inline-block; }
@@ -382,11 +404,12 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .tl { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-25) var(--sp-4) var(--sp-5); }
 .tl-bar { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; flex: none; }
 .tl-sum { font-size: var(--fs-sm); }
-.tl-scroll { overflow-x: auto; flex: none; border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); }
+.tl-scroll { --label: 184px; overflow-x: auto; flex: none; border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); }
 .tl-scroll[data-more-end] { -webkit-mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-8)); mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-8)); }
-.tl-scroll[data-more-start] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8)); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8)); }
-.tl-scroll[data-more-start][data-more-end] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8), var(--ink) calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8), var(--ink) calc(100% - var(--sp-8)), transparent); }
-.tl-grid { --day: 26px; --label: 184px; --lane: 30px; position: relative; width: calc(var(--label) + var(--days) * var(--day)); }
+/* The row names stay put on the left while the days scroll under them, so the start fades beside the names, not over them. */
+.tl-scroll[data-more-start] { -webkit-mask-image: linear-gradient(to right, var(--ink) var(--label), transparent var(--label), var(--ink) calc(var(--label) + var(--sp-8))); mask-image: linear-gradient(to right, var(--ink) var(--label), transparent var(--label), var(--ink) calc(var(--label) + var(--sp-8))); }
+.tl-scroll[data-more-start][data-more-end] { -webkit-mask-image: linear-gradient(to right, var(--ink) var(--label), transparent var(--label), var(--ink) calc(var(--label) + var(--sp-8)), var(--ink) calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to right, var(--ink) var(--label), transparent var(--label), var(--ink) calc(var(--label) + var(--sp-8)), var(--ink) calc(100% - var(--sp-8)), transparent); }
+.tl-grid { --day: 26px; --lane: 30px; position: relative; width: calc(var(--label) + var(--days) * var(--day)); }
 .tl-row { display: flex; border-top: 1px solid var(--hair); }
 .tl-head-row { border-top: 0; position: sticky; top: 0; z-index: 3; background: var(--wash); }
 .tl-row:first-child { border-top: 0; }
@@ -405,10 +428,12 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .tl-pill { z-index: 1; position: absolute; width: calc(var(--day) * 7 - 4px); height: calc(var(--lane) - 6px); margin-top: 3px; display: flex; align-items: center; padding: 0 var(--sp-2); box-sizing: border-box; border: 0; border-radius: var(--r-sm); background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; box-shadow: 0 0 0 1px var(--hair); }
 .tl-pill:hover { box-shadow: 0 0 0 1px var(--hair2); }
 .tl-pill.sel { box-shadow: 0 0 0 1.5px var(--ink); }
+.tl-pill.can-move { cursor: grab; }
 .tl-pill.dragging { cursor: grabbing; box-shadow: var(--pop-shadow); }
-.tl-pill.overdue { background: var(--danger-wash); color: var(--danger-ink); }
+/* The tints are washes: over the solid card colour, so the line for today and the week lines never run through a title. */
+.tl-pill.overdue { background: linear-gradient(var(--danger-wash), var(--danger-wash)), var(--raised); color: var(--danger-ink); }
 .tl-pill.blocked { box-shadow: 0 0 0 1px var(--danger); }
-.tl-pill.done { color: var(--muted); text-decoration: line-through; background: var(--fill2); }
+.tl-pill.done { color: var(--muted); text-decoration: line-through; background: linear-gradient(var(--fill2), var(--fill2)), var(--raised); }
 .tl-marker { position: absolute; top: 0; height: var(--lane); display: inline-flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-15) 0 var(--sp-05); margin-left: -8px; border: 0; background: transparent; color: var(--progress-ink); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); white-space: nowrap; z-index: 1; border-radius: var(--c-btn-r, var(--r-xs)); }
 .tl-marker.closed { color: var(--muted); }
 .tl-marker:hover .tl-marker-t { text-decoration: underline; text-underline-offset: 3px; }
@@ -440,6 +465,17 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
   .tb-cols { padding-left: var(--sp-3); padding-right: var(--sp-3); }
   .tb-find .inp { width: 150px; }
   .tl { padding: var(--sp-15) var(--sp-3) var(--sp-4); }
+}
+/* Two full rows instead of two ragged ones: search takes the width Filters leaves, and More sits at the right edge under it. */
+@media (max-width: 520px) {
+  .tb-bar > .tb-find { flex: 1 1 120px; }
+  .tb-bar > .tb-find .inp { width: 100%; max-width: none; }
+  .tb-bar > .grow:not([role]) { display: none; }
+  .tb-bar > .mini-seg + .ib { order: 2; margin-left: auto; }
+  .tb-bar > .tb-count { order: 1; margin-left: auto; }
+  .tb-bar > .tb-count ~ .ib { margin-left: 0; }
+  /* Delete keeps its icon and its name for a screen reader, so Save stays on the same line as Close. */
+  .ts-delete { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 @media (pointer: coarse) {
   .tb-undo-btn, .tv-sort { min-height: 44px; }
@@ -520,6 +556,8 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .tb-in-list { width: clamp(260px, 32%, 360px); flex: none; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--hair); }
 .tb-in[data-narrow] .tb-in-list { width: 100%; border-right: 0; }
 .tb-in-list-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-35) var(--sp-35) var(--sp-15); }
+.tb-in-tools[hidden] { display: none; }
+.tb-in .mini-empty { text-wrap: balance; }
 .tb-in-tools { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) var(--sp-35) var(--sp-25); }
 .tb-in-search-row { display: flex; align-items: center; gap: var(--sp-2); }
 .tb-in-search-row .inp { width: 100%; flex: 1; min-width: 0; }
@@ -606,6 +644,10 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 
 /* Hooks for the sheets: a quiet "More details" style disclosure, and comment actions that show on hover or focus. */
 .set-disc > summary { cursor: pointer; color: var(--muted); font-size: var(--fs-sm); min-height: var(--icon-hit); display: flex; align-items: center; }
+.set-disc > summary::-webkit-details-marker { display: none; }
+.set-disc > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-2) 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
+.set-disc[open] > summary::before { transform: rotate(45deg); }
+.set-disc > summary:hover { color: var(--ink); }
 .set-disc > summary[hidden] { display: none; }
 .cm .cm-acts > :not(.has) { opacity: 0; }
 .cm:hover .cm-acts > *, .cm:focus-within .cm-acts > * { opacity: 1; }

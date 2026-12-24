@@ -107,7 +107,7 @@ describe("the rest of the day", () => {
     expect(titles()).toEqual(["Standup", "Write the release notes", "A private event"]);
     expect(root.textContent).not.toContain("Doctor");
     expect(root.textContent).not.toContain("Planning"); // tomorrow's
-    expect(events()[1]?.getAttribute("aria-label")).toMatch(/^Write the release notes, at .+\. Opens Schedule\.$/);
+    expect(events()[1]?.getAttribute("aria-label")).toMatch(/^\d.+ Write the release notes\. Opens Schedule\.$/);
     expect(layout.value).toBe(oneEditor); // nothing before the press
     await act(async () => { events()[1]?.click(); await flush(); });
     expect(layout.value.items.some((i) => i.appId === SCHEDULE_APP)).toBe(true);

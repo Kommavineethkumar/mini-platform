@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Publish › Add to my Mini (build plan §2 Publish, phase U6): the smoke run first when the app changed, a patch bump, one app id
-// for the draft across publishes, the package sent to Mini's install review, and "Added to your Mini." with Open only once
+// for the draft across publishes, the package sent to Mini's install review, and "is in your Mini" with Open only once
 // Mini's app list has it (plan-review item 5: the review answers the person, not Builder).
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -176,17 +176,19 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
     expect(buttons().some((b) => b.textContent?.trim() === "Try to fix it")).toBe(true);
   });
 
-  it("says Added to your Mini, with Open, once Mini lists that version", async () => {
+  it("says the app is in your Mini, with Open, once Mini lists that version, and adds no message to Mini's own", async () => {
     const openView = vi.fn();
     let listed: InstalledApp[] = [];
     await mount({ openView, installed: async () => listed });
     await addToMini();
     await until(() => sent.length === 1, "the package");
-    expect(page$()).not.toContain("Added to your Mini.");
+    expect(page$()).toContain("Sent to Mini's install review.");
     const m = sent[0]?.manifest;
     listed = [{ id: m?.id ?? "", version: m?.version ?? "" }];
     await act(async () => { await new Promise((r) => setTimeout(r, POLL_MS + 50)); });
-    await until(() => page$().includes("Added to your Mini."), "the Added toast");
+    await until(() => !page$().includes("Sent to Mini's install review."), "the message to go");
+    await act(async () => { publishButton()?.click(); });
+    expect(panel()?.textContent).toContain(`Version ${m?.version} is in your Mini`);
     await press("Open");
     expect(openView).toHaveBeenCalledWith({ app: m?.id, view: "main" });
   });
@@ -198,7 +200,6 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
     await until(() => sent.length === 1, "the package");
     await act(async () => { await vi.advanceTimersByTimeAsync(WAIT_MS + POLL_MS); });
     await until(() => page$().includes("Still waiting for your OK in Mini."), "the waiting line");
-    expect(page$()).not.toContain("Added to your Mini.");
   });
 
   it("outside Mini the row is there but off", async () => {
