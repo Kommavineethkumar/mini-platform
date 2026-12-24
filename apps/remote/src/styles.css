@@ -74,6 +74,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .tb-btn.topbar { background: var(--raised2); }
 .tb-btn.hidden-tb { opacity: .8; }
 .tb-btn.pair.live { color: var(--ok-ink); }
+@media (max-width: 620px) { .pair-word { display: none; } }
 .live-dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: var(--r-round); background: var(--ok); box-shadow: 0 0 0 2px var(--tb-bg); }
 
 .app-pill { max-width: 256px; padding-left: var(--sp-2); }
