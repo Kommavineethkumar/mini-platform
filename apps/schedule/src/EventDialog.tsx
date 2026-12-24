@@ -76,6 +76,8 @@ export interface EventDialogProps {
   asksFirst?: boolean;
   /** What to talk about (TalkView.tsx), above the form too and saved at once, like the answers. */
   talk?: ComponentChildren;
+  /** "Have things ready" (BringList.tsx, Labs), above the form too: only this person's, and saved at once. */
+  bring?: ComponentChildren;
   /** What Only me means here, and the choice to share when this person is busy (BusyView.tsx). Left out, nothing is shared. */
   onlyMeNote?: ComponentChildren;
   /** "Find a time" (Labs), or without it who shares that they are busy then: what to show for the people on the event. `pick` fills in the date, the start and the end. */
@@ -128,7 +130,7 @@ const hasExtras = (d: Draft): boolean =>
   d.repeat !== "none" || !!d.people.trim() || !!d.link.trim() || d.live || !!d.notes.trim();
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, talk, onlyMeNote, finder, elsewhere, early, blank, notesFor, onAskTimes, about, said, apps = null, onOpenOrigin, onSend }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, host, known, audienceOf, chooseVisibility, readOnly, hour12, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, protectNewDraft, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, replies, asksFirst, talk, bring, onlyMeNote, finder, elsewhere, early, blank, notesFor, onAskTimes, about, said, apps = null, onOpenOrigin, onSend }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is. Or from that date on: then it is that of a series starting there.
   const [which, setWhich] = useState<Which>("all");
@@ -189,7 +191,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
   }, [confirming, discard]);
   // The answers stand above the form. Someone who came to change the event still starts in its title. (The dialog has placed focus by now.)
   useEffect(() => {
-    if ((replies || talk) && !asksFirst) form.current?.querySelector<HTMLElement>("input:not(:disabled)")?.focus({ preventScroll: true });
+    if ((replies || talk || bring) && !asksFirst) form.current?.querySelector<HTMLElement>("input:not(:disabled)")?.focus({ preventScroll: true });
   }, []);
   const active = useRef(true);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
@@ -470,6 +472,7 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
     >
       {replies}
       {talk}
+      {bring}
       <form ref={form} class="event-form"
         onFocusCapture={e => { if (e.target instanceof HTMLElement) lastField.current = e.target; }}
         onCompositionStart={() => { composing.current = true; }}

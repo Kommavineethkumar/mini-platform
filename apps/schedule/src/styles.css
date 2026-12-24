@@ -576,6 +576,26 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .event-form .mn-bring { padding: 0 var(--sp-1); color: var(--ink); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .event-form .mn-said { min-width: 0; margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 
+/* ---------------------------------------------------------------- have things ready for a meeting (Labs: labsBring, bring.ts) */
+.bring { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; padding-bottom: var(--sp-35); border-bottom: 1px solid var(--hair); }
+.bring-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-height: var(--row); }
+.bring-head h3 { flex: 1; min-width: 6em; margin: 0; }
+.bring-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.bring-row { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+/* The rows line up with the words around them, and their wash reaches past them. */
+.bring-list, .bring-found { margin-inline: calc(-1 * var(--sp-2)); }
+.bring-row > .mini-lr { flex: 1; }
+.bring-mark { display: grid; place-items: center; width: 26px; height: 26px; border-radius: var(--r-sm); background: var(--fill2); color: var(--muted); }
+.bring-found .bring-mark { width: 22px; height: 22px; }
+.bring-said, .bring-news { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.bring-news { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+.bring-news:empty { display: none; }
+.bring-find { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.bring-field { display: flex; align-items: center; gap: var(--sp-1); }
+.bring-input { flex: 1; min-width: 0; }
+.bring-found { max-height: 252px; overflow-y: auto; overscroll-behavior: contain; }
+.bring-found:empty { display: none; }
+
 /* ---------------------------------------------------------------- share when you are free (Labs: labsShareFree), a panel from More */
 .share-free { display: flex; flex-direction: column; gap: var(--sp-2); }
 .share-free .share-choose { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin-bottom: var(--sp-1); }
