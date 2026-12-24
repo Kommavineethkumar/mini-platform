@@ -4,6 +4,7 @@
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { READ_CAP, busyRoom, islandsWidget, nextWidget, repliesRoom, scheduleRooms, storedEvents, whichRoom, type ScheduleWidget } from "./widgets";
+import { daysUntilWidget } from "./daysUntil";
 import { riverLab } from "./river";
 import { chatReadsPrivate, listEvents } from "./agentEvents";
 import { withText } from "./eventsText";
@@ -16,10 +17,11 @@ import { liveAhead, type LiveAhead } from "./liveAhead";
 import { nextScreen } from "./launcherScreen";
 import { openTimesFor, personKey, readPerson, type OpenTimes } from "./openTime";
 import { mayAskAbout, plannedFor, type PlannedEvents } from "./about";
-import { collabScopeKey, type LauncherAnswer } from "@mini/types";
+import { collabScopeKey, type LauncherAnswer, type WidgetData } from "@mini/types";
 
 export type ScheduleActions = {
   "schedule.widget.next.v1": { input: Record<string, never> | undefined; output: ScheduleWidget };
+  "schedule.widget.days.v1": { input: Record<string, never> | undefined; output: WidgetData };
   "schedule.reminder.sync.v1": { input: Record<string, never> | undefined; output: { on: boolean; problem?: string } };
   "schedule.reminder.tick.v1": { input: Record<string, never> | undefined; output: { told: number } };
   "schedule.events.list.v1": { input: { from?: string; to?: string; limit?: number; person?: string } | undefined; output: ReturnType<typeof withText> };
@@ -158,6 +160,8 @@ export default defineWorker<ScheduleActions>({
     const { events } = await readEvents(ctx);
     return riverLab(ctx.settings) ? islandsWidget(events) : nextWidget(events);
   },
+
+  async "schedule.widget.days.v1"(_input, ctx) { return daysUntilWidget((await readEvents(ctx)).events); },
 
   // Live sessions ahead (interface `live.events`): the live sessions in Mini on now or in the next fortnight, read only, for
   // Creative to show before they start. Only titles, kinds, times, the host and who is asked (ids) leave: no notes, no links.
