@@ -167,13 +167,16 @@ reads other apps' data, or its own records, could build such an address, and one
 the whole address so the person can see this, but people do not always read a long one, and data can be encoded so that
 it looks like an ordinary code. No list of sites limits `mini.open`, unlike `mini.fetch`.
 
-**What is not a fence.** The dialog is Mini's and an app cannot draw over it or press it. The rules in step 2, and
-`choose: true` itself, are in the app's own page, where a hostile script can go round them. It can send the same bridge
-message without `choose`, and Mini then opens the address at once when only one app opens web links (the usual case), or
-when the person chose "Always use this". It needs no press. **This was already so before `mini.open`:** any app's page
-can send that message, and locking `window.open` did not stop it. Neither the checks nor the lock should be read as
-proof that an app cannot send data out.
+**What the shell enforces.** The rules in step 2, and `choose: true` itself, are in the app's own page, where a hostile script
+can go round them. So Mini's shell does not rely on them for an app that did not come with Mini (the host's `firstParty: false`):
 
-**What would close it.** The shell, not the page, would have to always ask for apps made in Builder (or for every app
-that reads other apps' data), whatever the message says. That changes the bridge for more than Builder, so it is left as
-a separate decision.
+- `open.url` for a website asks every time, whatever the message says or the person once remembered (`asksForSite`).
+- The app's frame has no `allow-popups`, so `window.open`, a `target="_blank"` link and a form to a new window open nothing
+  (`frameSandbox`).
+- The shell's own page is sent with `frame-src 'self'`, so an app cannot send its own frame to a website.
+
+Before this, each of the three opened a website with no press and no question: tried in a running Mini on 2026-12-24.
+
+**What is still not a fence.** The person can press Open without reading the address. An app allowed to reach a site with
+`mini.fetch` can send anything there. An added app that was granted `shell.views` or the Browser's actions can open the Browser at an
+address without the dialog; Builder never asks for either. Apps that come with Mini are not asked about.

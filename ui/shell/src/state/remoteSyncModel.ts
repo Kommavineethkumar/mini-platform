@@ -1,11 +1,12 @@
 import type { AudienceContext } from "@mini/types";
 import type { PresentedActivity } from "@mini/sdk/island";
-import { REMOTE_APP_ID, type RemoteLiveActivity, type ShellRemoteCommand, type ShellRemoteStatePayload } from "../../../../apps/remote/src/protocol";
+import { REMOTE_APP_ID, type RemoteLiveActivity, type ShellRemoteCommand, type ShellRemoteStatePayload, type ShellSharedItem } from "../../../../apps/remote/src/protocol";
 import { digestItem, type SayDigest } from "../../../../apps/remote/src/sayland";
 import { handItem, type HandDigest } from "../../../../apps/remote/src/remotehand";
 import { runCardItem, type RunCardDigest } from "../../../../apps/remote/src/runcard";
 import { padItem, type PadDigest } from "../../../../apps/remote/src/phonepad";
 import { CORE, type ViewItem } from "./layout";
+import type { SharedView } from "./sharedItems";
 import type { ShownStatus } from "./statusModel";
 
 export interface RemoteSyncInput {
@@ -19,6 +20,8 @@ export interface RemoteSyncInput {
   locked: boolean;
   widgetsWhenLocked: AudienceContext["widgetsWhenLocked"];
   presenting: boolean;
+  /** The team's items on show (`sharedOnShow`). A locked screen keeps their titles home. */
+  shared?: ShellSharedItem[];
   followHostApps?: boolean;
   /** Say it, land it (labs.sayland): the Rooms digest for the paired phone, carried as one more status item (also while locked). */
   sayland?: SayDigest | null;
@@ -75,8 +78,22 @@ export function buildRemoteState(input: RemoteSyncInput, lastActiveAppId: string
     }))), ...(input.sayland ? [digestItem(input.sayland)] : []), ...(input.remotehand ? [handItem(input.remotehand)] : []),
       ...(input.runcard ? [runCardItem(input.runcard)] : []), ...(input.phonepad ? [padItem(input.phonepad)] : [])],
     presenting: input.presenting,
+    ...(input.shared?.length && !input.locked ? { shared: input.shared } : {}),
     ...(typeof input.followHostApps === "boolean" ? { followHostApps: input.followHostApps } : {}),
   };
+}
+
+/** Panes told of: more than anyone has side by side. */
+const SHARED_MAX = 12;
+/**
+ * The items on show, the one the person was in last first. An Agent chat or another pane that shows none may have come to the front
+ * since: "this" is still the item beside it. `last` is the view that was in front before, `focused` the one that is now.
+ */
+export function sharedOnShow(views: readonly SharedView[], focused: string | null, last: string | null): { shared: ShellSharedItem[]; last: string | null } {
+  const front = [focused, last].find((id) => id !== null && views.some((v) => v.itemId === id)) ?? null;
+  const shared = [...views].sort((a, b) => Number(b.itemId === front) - Number(a.itemId === front)).flatMap(({ appId, viewId, key, title, scope: s, itemId }): ShellSharedItem[] => (s.account && s.orgId
+    ? [{ app: appId, view: viewId, key, title, ...(itemId === front ? { front: true as const } : {}), account: s.account, org: s.orgId, workspace: s.workspaceId, ...(s.projectId ? { project: s.projectId } : {}) }] : []));
+  return { shared: shared.slice(0, SHARED_MAX), last: front };
 }
 
 export function remoteStateSignature({ updatedAt: _updatedAt, ...state }: ShellRemoteStatePayload): string {

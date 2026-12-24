@@ -40,13 +40,18 @@
 /* What they wrote, in the row: two lines, or all of it while it is answered. */
 .inbox-said { margin: var(--sp-05) 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink2); }
 .inbox-said[data-whole] { display: block; max-height: 9lh; overflow-y: auto; }
+.inbox-talk { list-style: none; margin: var(--sp-05) 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); max-height: 9lh; overflow-y: auto; overflow-wrap: anywhere; font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
+.inbox-talk > li:not([data-here]) { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; flex: none; }
+.inbox-talk b { font-weight: var(--fw-medium); color: var(--ink2); }
+.inbox-talk > [data-here] { color: var(--ink); }
+.inbox-talk > [data-here] b { color: var(--ink); }
 /* A row of the team's work: the thing and its buttons on top, and under them what was said, where and when, and the answers, across the row's width. */
 .inbox-work { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--sp-25); row-gap: 0; }
 .inbox-work .inbox-text { display: contents; font-size: var(--fs-body); }
 .inbox-work .inbox-lead { grid-row: 1 / span 4; }
 .inbox-work .inbox-line, .inbox-work .inbox-title { grid-column: 2; }
 .inbox-work .inbox-actions { grid-area: 1 / 3 / span 2 / 4; align-self: start; }
-.inbox-work .inbox-said, .inbox-foot { grid-column: 2 / -1; }
+.inbox-work .inbox-said, .inbox-work .inbox-talk, .inbox-foot { grid-column: 2 / -1; }
 .inbox-row.unread .inbox-title, .inbox-row.agent-needs .inbox-title { font-weight: var(--fw-semibold); }
 .inbox-row.agent-needs .inbox-actions { flex-direction: column; align-items: stretch; }
 /* Answering where it is: the choices at the end of the last line, and the box a reply is written in under it. */
