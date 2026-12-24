@@ -610,6 +610,19 @@ A question in an item's discussion belongs to that item. A poll is for everybody
 * **Five at one time.** What closed can be read for 30 days, and is cleared when somebody asks the next one.
 * **View only.** A viewer or guest reads what others picked, and the poll says that only people who can make changes here can answer.
 
+### A look back
+
+Added 2026-12-24. When a piece of work is done, a look back asks everybody in the workspace or project three questions, one after the other: what went well, what did not, and what to change next time. It starts from "Look back…" in the command bar, a finished project's card on Home, a reached goal, or "Look back on it…" where Mini says that work is finished (`frame/LookBackDialog.tsx`).
+
+* **Write first, then read.** Somebody who has not written yet sees how many have, and is asked to write before reading, so that people say what they saw themselves. "Read them now" shows it all the same. What a person writes stays on their device until "Share with everyone", and the three parts go out together.
+* **Me too** says a note is true for somebody else as well. The order does not move while people read. Once the look back is closed, what most people said comes first.
+* **What to change becomes work.** "Make a task…" on any note puts it on the board of the place, for whoever is picked, with one line on where it came from. The look back shows how each next step stands, read from the board. The next look back in the same place starts with what came of the last one.
+* **On Home** a row says who asks and how many wrote, and what came of a closed one until "Got it" (`frame/HomeLookBacks.tsx`). While Mini is open elsewhere a teammate's new one is one quiet line with "Write". Nothing of it shows while Mini is locked or the person is presenting.
+* **Names show, and the screen says so,** for the same reason as in a poll: "Everyone in Design sees who wrote what."
+* **Where it lives.** The core room `asked`: `look:<id>:<who asks>`, `note:<look>:<who wrote>:<id>`, `too:<look>:<who agrees>` and `next:<look>:<who made it>:<id>` (`sdk/types/lookBacks.ts`). Each counts only when the Portal's stamp of who wrote it is the person the id names.
+* **Limits.** Three open at one time, 15 notes for one person, 300 characters for a note, 30 days open at most, and the last eight are kept.
+* **View only.** A viewer or guest reads all of it, and it says that only people who can make changes here can write.
+
 The room is kept live by `state/askedRoom.ts` for as long as the window shows the place, with one small read when it comes up.
 
 ### Asking for a look
