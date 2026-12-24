@@ -224,6 +224,12 @@ The door travels in presence (`creative.door` from the host, `creative.knock` fr
 
 **Hop in.** This one is on for everyone, with or without the Labs switch. A session opened from a row on Home, a ticket from the Schedule (`Go in`, `Hop in`, `Go in early`) or the starting-now bar grows out of what was pressed: the screen opens from that row's box to the whole window, and a soft ring spreads from where it was, so the eye follows the row into the room (`hop.ts`). Under reduced motion, or with motion off, nothing is kept and the session slides in or simply appears as before. A press older than a second and a half is not used, so a slow open lands without a hop.
 
+### Labs: Present a board
+
+Off by default. Turn it on in Settings › Labs (`Present a board`) or in Creative's own settings. While a session is live and the board has cards, the host's `More` menu offers `Present the board`. A sheet suggests a path (`Every card`, `One stop per lane` or `Most votes`, plus `Last time` when an earlier show exists); each stop can move up or down or be left out, up to 40 stops, and `Start presenting` begins. Everyone in the session then sees the show over the board: one stop at a time, a card large, a stack fanned out or a lane as a small grid, flying out of its place on the board and back into it when the show moves on (it slides in from the side when that place is out of sight). The host moves with `Next` and `Back`, the dots along the bottom, or the arrow keys, Page Up, Page Down, Space, Home and End; the last stop's button reads `End the show`. Each stop also puts its card on screen with the live spotlight, so people without the lab still see it on the stage.
+
+The audience reacts with the buttons along the bottom or keys 1 to 5. Reactions rise in each person's own colour, the stage warms with how much the room answered, and each dot along the bottom keeps that warmth, so the host sees where the room leaned in. The writer of the card on screen sees `Your card is up`. `Explore on my own` (or Escape) steps out to the board; a `Rejoin` chip brings them back to the current stop, and the host sees how many are exploring. When the show ends, the three stops the room answered most stay on screen for a few seconds. Anonymous cards stay anonymous. The show is one entry in the room (`show`), so a person who joins late lands on the current stop. Under reduced motion stops simply appear and nothing rises; under forced colours the dots and the current stop keep system colours.
+
 ### Labs: Life on the lane tabs
 
 Off by default. Turn it on in Settings › Labs (`Life on the lane tabs`) or in Creative's own settings. It changes only the lane tabs of a narrow window (one lane at a time); a wide window shows every lane and is unchanged.
@@ -339,6 +345,7 @@ Creative's tests hold most of these; keep them when changing it.
 | Board, cards, drag, stage, Full view, recap | `apps/creative/src/Session.tsx`, `model.ts` |
 | Find a card | `apps/creative/src/FindCards.tsx`, `model.ts` (`findCards`), `Session.tsx` (`lanesFound`) |
 | Voting rules, labels | `apps/creative/src/model.ts` (`rulesOf`, `votesLeft`, `veil`, `LABELS`), `Session.tsx` (`VoteMeter`) |
+| Present a board (Labs) | `apps/creative/src/present.ts`, `showItems.ts` (the `show` entry), `PresentShow.tsx`, `present.css` |
 | Keyboard shortcuts sheet | `apps/creative/src/shortcuts.ts`, `KeyboardSheet.tsx` |
 | Save as file | `apps/creative/src/saveFile.ts` |
 | Add and edit field | `apps/creative/src/CardField.tsx` |
