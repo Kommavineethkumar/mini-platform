@@ -3,12 +3,15 @@
 import { computed, signal } from "@preact/signals";
 import type { CollabScope } from "@mini/types";
 import type { CoreEntry } from "@mini/types/coreRoom";
-import { cleanAnswer, myPicks, readyQuestion, withMine } from "@mini/types/itemQuestion";
-import { POLLS_MAX, lateWith, parsePoll, pollKey, pollPickId, pollPickValue, pollValue, pollsOf, tidyPolls, type Counted, type Poll, type Polls } from "@mini/types/teamPolls";
+import { cleanAnswer, myPicks, readyQuestion, winnerOf, withMine } from "@mini/types/itemQuestion";
+import { POLLS_MAX, lateWith, madeKey, madeValue, parsePoll, pollKey, pollPickId, pollPickValue, pollValue, pollsOf, tidyPolls, type Counted, type Poll, type Polls } from "@mini/types/teamPolls";
 import { askedNews, askedRoom, readAskedAgain, writeAsked, type AskedRoom } from "./askedRoom";
 import { audienceContext, lockedNow } from "./audience";
 import { NotKept, whyNotKept } from "./firstStepsStore";
 import { activeTeamScope } from "./itemDiscussions";
+import type { Actor } from "./itemDiscussionsLogic";
+import { outcomeWords } from "./itemQuestionLogic";
+import { makeTask } from "./itemTask";
 import { seenEnds } from "./seenEnds";
 import { now } from "./sidebar";
 import { randomWord } from "./starterValues";
@@ -142,6 +145,18 @@ export async function dropPoll(scope: CollabScope, key: string): Promise<{ undo:
   let was: unknown;
   await change(scope, key, async (p) => { was = p.value; return null; });
   return { undo: async () => { try { if (!(await writeAsked(scope, [{ op: "set", id: key, value: was, ifSeq: 0 }])).size) throw new NotKept(MOVED); } catch (e) { throw whyNotKept(e, scope); } } };
+}
+
+/** What a task made of a closed poll is called to start with: the question with its answer, when one is in front. */
+export function taskWords(c: Counted): string { const won = winnerOf(c.tally); return won === null ? c.poll.question.text : `${c.poll.question.text} ${c.poll.question.answers[won]}`; }
+/** Make a task of what came out, and keep that it came from here. Null when it is made, else why not. */
+export async function makeOfPoll(scope: CollabScope, c: Counted, title: string, to: Actor | null): Promise<string | null> {
+  const made = await makeTask(scope, { title, to, notes: `From the poll “${c.poll.question.text}”. ${outcomeWords(c.poll.question, c.tally)}` });
+  if ("why" in made) return made.why;
+  try { if (scope.self && (await writeAsked(scope, [{ op: "set", id: madeKey(c.poll.id, scope.self.id, randomWord(10)), value: madeValue({ task: made.id, title }) }])).size) return null; } catch { /* said below */ }
+  // It is on the board: saying "not made" would make somebody do it twice.
+  toast("The task is on the board, but this poll could not note it.", { icon: "warn" });
+  return null;
 }
 
 // ------------------------------------------------------------------ while Home is not in front
