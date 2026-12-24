@@ -48,14 +48,11 @@ export function plannedFor(events: Stored[], input: unknown, now: number, incomp
 
 // ------------------------------------------------------------------ in the event's dialog
 
-/** The apps whose tasks an event can open, as a person says their names. An event for any other app says nothing about it. */
+/** The apps whose tasks an event can open, and what it says before the title. An event for any other app says nothing about it. */
 export const BOARD_APP = "dev.mini.teamboard";
-const APPS: Record<string, string> = { [BOARD_APP]: "Board" };
+const SAID: Record<string, string> = { [BOARD_APP]: "For a task on Board:", "dev.mini.terminal": "For a command in Terminal:" };
 
-export const aboutSaid = (about: EventAbout | undefined): string | null => {
-  const app = about && APPS[about.app];
-  return app ? `For a task on ${app}:` : null;
-};
+export const aboutSaid = (about: EventAbout | undefined): string | null => (about && SAID[about.app]) ?? null;
 
 /** The Board task a block of time is for, or null. */
 export const boardTaskOf = (e: ScheduleEvent): string | null => (e.about?.app === BOARD_APP ? e.about.task : null);

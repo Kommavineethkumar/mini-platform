@@ -1442,8 +1442,9 @@ export function App() {
   const forTask = (about: EventAbout | undefined, more?: ComponentChildren): EventDialogProps["about"] => {
     const said = aboutSaid(about);
     return about && said ? { said, title: about.title, more, open: () => {
-      try { mini.ui.openView({ app: about.app, view: "main", params: { task: about.task } }); }
-      catch (e) { setNotice(`Could not open that task: ${explain(e)}`); }
+      // `at`: Terminal answers a press once, not again when its window comes back.
+      try { mini.ui.openView({ app: about.app, view: "main", params: { task: about.task, at: Date.now() } }); }
+      catch (e) { setNotice(`Could not open that: ${explain(e)}`); }
     } } : undefined;
   };
 
