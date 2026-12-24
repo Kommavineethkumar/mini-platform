@@ -178,7 +178,7 @@ export interface AnswerDeps extends WaitDeps {
 
 function readWaiting(raw: unknown): WaitingRun | null {
   const w = raw as Partial<WaitingRun> | null;
-  return w?.v === 1 && typeof w.runId === "string" && Array.isArray(w.steps) && !!w.recipe && Array.isArray(w.recipe.steps) && !!w.asked && Number.isInteger(w.asked.step) && w.recipe.steps[w.asked.step] !== undefined && !!w.opts && !!w.values ? w as WaitingRun : null;
+  return w?.v === 1 && typeof w.runId === "string" && Array.isArray(w.steps) && w.recipe && Array.isArray(w.recipe.steps) && w.asked && Number.isInteger(w.asked.step) && w.recipe.steps[w.asked.step] !== undefined && w.opts && w.values ? w as WaitingRun : null;
 }
 
 /** What the steps after `w` can use, as `runSteps` holds it. */

@@ -131,6 +131,7 @@ export function RunQuestion({ run, caption, onRun, onTyped }: {
       <fieldset class="rq-set" disabled={busy !== null} aria-describedby={error ? `${id}-e` : undefined}>
         <legend class="rq-q">{asked.question}</legend>
         {asked.kind === "words" && (long
+          // biome-ignore lint/a11y/noStaticElementInteractions: hears the field in it, which is what is pressed
           ? <div data-first onKeyDown={(e) => enter(e, true)}><TextArea ariaLabel="Your answer" value={text} rows={Math.min(10, Math.max(3, text.split("\n").length + 1))} onInput={(v) => { setText(v); setError(null); }} /></div>
           : <input data-first type="text" class="inp" aria-label="Your answer" value={text} onInput={(e) => { setText(e.currentTarget.value); setError(null); }} onKeyDown={(e) => enter(e)} />)}
         {(asked.kind === "choice" || asked.kind === "list") && !many && (
@@ -152,6 +153,7 @@ export function RunQuestion({ run, caption, onRun, onTyped }: {
           </div>
           {asked.more ? <div class="rc-sub">The first {choices.length} are here, and {asked.more.toLocaleString("en-US")} more were found.</div> : null}
         </>}
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: hears the buttons in it, so an Enter still held from before presses none */}
         <div class="rq-acts" onKeyDown={held}>
           {asked.kind === "yesno" ? <>
             <span data-first><Button kind="primary" disabled={busy !== null} onClick={() => void send({ yes: true })}>Yes</Button></span>
