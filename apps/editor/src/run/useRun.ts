@@ -97,7 +97,9 @@ export function useRun(parts: RunParts, front: string | null, busy: boolean): Ru
           const text = stateOf(t.path)?.doc, base = p.saved.current?.get(t.path);
           // A draft with no file yet is not part of the project, so no command would see it.
           if (t.kind !== "text" || t.draft || !text || (base ? text.eq(base) : !t.dirty)) continue;
-          (!t.external && !t.unavailable && (await p.save(t.path).catch(() => false)) ? saved : held).push(t.name);
+          const ok = !t.external && !t.unavailable && (await p.save(t.path).catch(() => false));
+          // The status bar turns to Saved for the file in front: only the others are told of, or a notice would lie over the results.
+          if (!ok) held.push(t.name); else if (t.path !== p.front.current) saved.push(t.name);
         }
         return { saved, held };
       },
@@ -211,6 +213,7 @@ export function useRun(parts: RunParts, front: string | null, busy: boolean): Ru
       if ((e.key !== "F8" && e.key !== "F9") || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return;
       if (e.key === "F8" && !make.hasStops()) return; // the problems lab has the key to itself
+      if (e.key === "F8" && e.target instanceof Element && e.target.closest(".ed-commit")) return; // Changes lies over the text: the key is for what stopped the commit there
       e.preventDefault(); e.stopPropagation();
       if (e.key === "F8") make.step(e.shiftKey ? -1 : 1);
       else if (!e.repeat) { if (e.shiftKey) make.openPicker(); else make.again(); }

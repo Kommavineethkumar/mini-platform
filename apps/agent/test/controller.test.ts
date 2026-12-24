@@ -729,6 +729,18 @@ describe("Terminal hand-off (SA8)", () => {
     await done();
   });
 
+  it("keeps who waits for the answer with the message, through the send and the store, and out of the prompt", async () => {
+    const { c, requests, done } = await make();
+    c.applyLaunch(parseLaunch({ intent: "ask.agent", from: "dev.mini.editor", data: { prompt: "Write it", reply: { intent: "commit.message", ref: "ws-77" }, attachments: [{ kind: "file", title: "Changes", text: "+a" }] } }));
+    await c.send("Write it");
+    await c.session.idle();
+    expect(JSON.stringify(requests)).not.toContain("ws-77");
+    const [listed] = await c.store.listConversations();
+    const saved = listed && await c.store.getConversation(listed.id);
+    expect(saved?.items.find((i) => i.kind === "user")).toMatchObject({ attachments: [{ label: "Changes", reply: { app: "dev.mini.editor", intent: "commit.message", ref: "ws-77" } }] });
+    await done();
+  });
+
   it("consumePrefill clears only the hand-off it was given, and a second hand-off replaces the first", async () => {
     const { c, done } = await make();
     c.applyLaunch(parseLaunch({ prefill: "one" }));

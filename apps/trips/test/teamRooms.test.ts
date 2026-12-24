@@ -516,6 +516,32 @@ describe("who will book it", () => {
     const { booking } = await asha.here("trips.booking.add.v1", { trip: lisbon, title: "Bus", willBook: "Ben" });
     expect(booking).toMatchObject({ open: true, taker: "u2" });
   });
+  it("counts for whoever took it when it is for others alone, on every way they are told", async () => {
+    await ben.trips.going(lisbon, true); await asha.trips.writer().fresh(lisbon);
+    await asha.here("trips.booking.add.v1", { trip: lisbon, title: "Hotel for Ben", type: "stay", willBook: "me", for: ["Ben"] });
+    expect((await asha.run("trips.list.v1", {})).next?.toBook).toBe(1);
+    expect((await asha.run("trips.next.v1", {})).text).toContain("1 thing to book");
+    await ben.trips.writer().fresh(lisbon);
+    expect((await ben.run("trips.list.v1", {})).next).not.toHaveProperty("toBook");
+  });
+  it("keeps a code typed beside a phone number that everyone sees with whoever types it, until they say otherwise", async () => {
+    const item = await add(), room = () => JSON.stringify(team.room(`trip.${lisbon}`).get(`b.${item}`)?.value);
+    await asha.here("trips.booking.update.v1", { trip: lisbon, item, phone: "+351 5", onlyMe: false });
+    expect(await pisa(ben)).toMatchObject({ phone: "+351 5" });
+    await ben.here("trips.booking.update.v1", { trip: lisbon, item, bookedBy: "me", code: "SECRET7" });
+    expect(room()).not.toContain("SECRET7");
+    expect(await pisa(ben)).toMatchObject({ code: "SECRET7", phone: "+351 5", onlyYours: "code" });
+    expect(await pisa(asha)).toMatchObject({ phone: "+351 5", codeWith: "Ben", hasCode: false });
+    await ben.here("trips.booking.update.v1", { trip: lisbon, item, onlyMe: false });
+    expect(await pisa(asha)).toMatchObject({ code: "SECRET7", phone: "+351 5" });
+  });
+  it("keeps the phone number with everyone when the box is ticked for the new code", async () => {
+    const item = await add();
+    await asha.here("trips.booking.update.v1", { trip: lisbon, item, phone: "+351 5", onlyMe: false });
+    await pisa(ben);
+    await ben.here("trips.booking.update.v1", { trip: lisbon, item, bookedBy: "me", code: "SECRET7", onlyMe: true });
+    expect(await pisa(asha)).toMatchObject({ phone: "+351 5", codeWith: "Ben" });
+  });
 });
 
 describe("whom a booking is for", () => {

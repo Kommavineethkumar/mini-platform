@@ -11,6 +11,7 @@ import { KEPT } from "./answers";
 import { isCurrency } from "./currencies";
 import { isDay, monthOf } from "./days";
 import { type Cost, effectsOf, type Entry, ENTRIES_MAX, type Group, isPayment, ME, NAME_MAX, nameProblem, NOTE_MAX, oneLine, PEOPLE_MAX, type Person, readEntry, sameName, type Share, SPLITS, WHAT_MAX } from "./group";
+import type { Item } from "./items";
 import { readAmount } from "./money";
 
 export const CSV_CHARS_MAX = 1_000_000;
@@ -185,13 +186,15 @@ function idsIn(cell: string, names: ReadonlyMap<string, string>): string[] | nul
   return out.length ? out : null;
 }
 
-function keptShares(cell: string, names: ReadonlyMap<string, string>): Pick<Bare, "paid" | "split" | "of"> | null {
+function keptShares(cell: string, names: ReadonlyMap<string, string>): Pick<Bare, "paid" | "split" | "of" | "items"> | null {
   try {
     const v: unknown = JSON.parse(cell);
     if (typeof v !== "object" || v === null || !("paid" in v) || !("of" in v) || !("split" in v)) return null;
     const read = (list: unknown): Share[] => (Array.isArray(list) ? list : []).flatMap((s: unknown): Share[] => { const [name, n] = Array.isArray(s) ? s : [], id = typeof name === "string" ? names.get(name) : undefined; return id !== undefined && typeof n === "number" ? [[id, n]] : []; });
     const split = SPLITS.find((s) => s === v.split);
-    return split ? { paid: read(v.paid), split, of: read(v.of) } : null;
+    // Items that do not fit the rest are dropped when the cost is read (group.ts).
+    const items = "items" in v && Array.isArray(v.items) ? v.items.map((i: unknown): Item => { const [what, n, who] = Array.isArray(i) ? i : []; return { what: String(what ?? ""), amount: Number(n), for: (Array.isArray(who) ? who : []).map((x: unknown) => names.get(String(x)) ?? "") }; }) : null;
+    return split ? { paid: read(v.paid), split, of: read(v.of), ...(items ? { items } : {}) } : null;
   } catch { return null; }
 }
 
@@ -283,9 +286,11 @@ function ownCost(row: Row, own: NonNullable<Row["own"]>, base: Pick<Bare, "date"
     if (only) shares = { ...shares, paid: [[only[0], amount]] };
   }
   const order = (all: readonly Share[]): Share[] => group.people.flatMap((p) => all.filter(([id]) => id === p.id));
-  const cost: Bare = { ...base, amount, paid: order(shares.paid), split: shares.split, of: order(shares.of), ...(other ? { other } : {}) };
+  const cost: Bare = { ...base, amount, paid: order(shares.paid), split: shares.split, of: order(shares.of), ...(shares.items ? { items: shares.items } : {}), ...(other ? { other } : {}) };
   const whole = readEntry({ ...cost, id: "x", at: 0 }, group.people);
-  return whole && does(whole, group, nets) ? cost : null;
+  if (!whole || isPayment(whole) || !does(whole, group, nets)) return null;
+  const { items: _items, ...plain } = cost;
+  return whole.items ? { ...plain, items: whole.items } : plain;
 }
 
 /** Refused in a sentence, or null. Each month is a record of its own, and they are read together. */

@@ -54,7 +54,7 @@ export function PreviewPane({ draft, theme, onTheme, active = true, only, saves 
         {only ? <b class="pv-name">{TAB_LABEL[only]}</b> : tabs.length > 0 ? <Tabs label="Preview" items={tabs.map((t) => ({ value: t, label: TAB_LABEL[t] }))} value={tab} onChange={setTab} /> : <span class="muted">Turn on a surface to preview it.</span>}
         <span class="grow" />
         {p.reloadMs !== null && <span role="status" class="pv-reload"><Chip tone="ok" size="sm">Reloaded in {p.reloadMs} ms</Chip></span>}
-        <Segmented label="Theme" value={theme} onChange={onTheme} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
+        <Segmented kind="choice" label="Theme" value={theme} onChange={onTheme} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
         <IconButton icon="refresh" label="Reload preview" onClick={p.reload} />
       </div>
 
@@ -73,7 +73,7 @@ export function PreviewPane({ draft, theme, onTheme, active = true, only, saves 
       {usesNet && (
         <div class="mock">
           <span class="lbl">Pretend endpoints are</span>
-          <Segmented label="Mock endpoint" value={endpointUp ? "up" : "down"} onChange={(v) => setEndpointUp(v === "up")} items={[{ value: "up", label: "Up" }, { value: "down", label: "Down" }]} />
+          <Segmented kind="choice" label="Mock endpoint" value={endpointUp ? "up" : "down"} onChange={(v) => setEndpointUp(v === "up")} items={[{ value: "up", label: "Up" }, { value: "down", label: "Down" }]} />
         </div>
       )}
       {p.errors.length > 0 && (
@@ -495,7 +495,7 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
         {inEdit && editTools}
         {(!inEdit || beside?.panel) && beside?.toggle}
         {!inEdit && (
-          <Segmented label="Data" value={data} onChange={onData}
+          <Segmented kind="choice" label="Data" value={data} onChange={onData}
             items={[{ value: "empty", label: "Empty" }, { value: "sample", label: dataName }]} />
         )}
         {compare && before && !inEdit && (
@@ -508,7 +508,7 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
         {/* The size label and the switch it describes stay on one row; on a narrow pane the label steps aside (styles.css). */}
         <span class="bd-stage-device">
           <span class="bd-stage-size muted small num" aria-live="polite">{showAll ? "Three sizes" : width === "wide" ? "" : STAGE_SIZE[width]}</span>
-          <Segmented<StageWidth | "all"> label="Device size" value={showAll ? "all" : width}
+          <Segmented<StageWidth | "all"> kind="choice" label="Device size" value={showAll ? "all" : width}
             onChange={(v) => {
               if (v === "all") { take(null); setAllSizes(true); return; }
               setAllSizes(false);
@@ -600,7 +600,7 @@ function StageTools({ dataName, data, onData, width, onWidth, sizes, comparing, 
   );
 }
 const WIDTH_WORD: Record<StageWidth | "all", string> = { wide: "Full width", tablet: "Tablet", phone: "Phone", all: "All sizes" };
-const WIDTH_ICON: Record<StageWidth | "all", string> = { wide: "laptop", tablet: "window", phone: "phone", all: "columns" };
+const WIDTH_ICON: Record<StageWidth | "all", string> = { wide: "laptop", tablet: "tablet", phone: "mobile", all: "columns" };
 
 /** Why a way to edit is not to be had right now. */
 const WAITS = "Wait for the change that is running.";

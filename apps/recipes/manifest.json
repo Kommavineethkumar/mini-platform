@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.recipes",
   "name": "Recipes",
-  "version": "1.22.0",
+  "version": "1.23.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -294,7 +294,7 @@
     {
       "id": "recipes.run.v1",
       "title": "Run a recipe",
-      "description": "Runs a recipe's steps with the given inputs. If it has a prompt, returns it as a hand-off for Mini's agent (or, with headless: true, runs the agent in the background).",
+      "description": "Runs a recipe's steps with the given inputs. If it has a prompt, returns it as a hand-off for Mini's agent (or, with headless: true, runs the agent in the background). A recipe with a question to the person comes back with status waiting: only the person can answer it, in Recipes, and the run goes on from there.",
       "input": {
         "type": "object",
         "properties": {
@@ -355,6 +355,67 @@
         "kind": "text",
         "template": "Runs the recipe {id} now: its steps in order, skipping any that ask first, then returns its prompt for the agent"
       },
+      "handler": "worker",
+      "timeoutMs": 600000
+    },
+    {
+      "id": "recipes.run.answer.v1",
+      "title": "Answer a run's question",
+      "description": "The person's answer to a run that stopped to ask them something (status waiting): the run goes on from the next step with the recipe and the inputs it began with, and no step runs twice. Only for the person, from Mini or Recipes; never for an agent, a routine or another app. A run waits for a day, and does not go on if its recipe changed meanwhile.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "description": "The run's id"
+          },
+          "step": {
+            "type": "integer",
+            "description": "The question's step, by index from 0 (waiting.step of the run)"
+          },
+          "text": {
+            "type": "string",
+            "description": "The answer in words"
+          },
+          "choice": {
+            "type": "integer",
+            "description": "The place of the chosen one, from 0, in waiting.choices"
+          },
+          "yes": {
+            "type": "boolean",
+            "description": "Yes or no"
+          },
+          "stop": {
+            "type": "boolean",
+            "description": "End the run at the question instead"
+          }
+        },
+        "required": [
+          "runId",
+          "step"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "steps": {
+            "type": "array"
+          },
+          "waiting": {
+            "type": "object"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "sideEffect": "local",
       "handler": "worker",
       "timeoutMs": 600000
     },
@@ -532,7 +593,7 @@
         "properties": {
           "recipe": {
             "type": "object",
-            "description": "A recipe. A step with action agent.bot.trigger.v1 triggers a Bot: its input is { botId, botTitle?, event?: 'recipes.step', payload? } (botId is used, botTitle is display only; payload strings may use {{input}} templates). Each firing gets a stable dedupeKey, so a repeated wake of the same scheduled slot does not trigger twice. A step may also have each: '{{steps.0.output.files}}' (runs once for each thing in a list a step before it found, at most 50, with {{item}}, {{item.name}} and {{itemNumber}} in its input; one that sends something outside Mini needs ask: true), when: { value: '{{steps.0.output.count}}', is: 'some' | 'none' | 'above' | 'below', than? } (left out quietly when it doesn't fit) and ask: true (asks the person first)."
+            "description": "A recipe. A step with action agent.bot.trigger.v1 triggers a Bot: its input is { botId, botTitle?, event?: 'recipes.step', payload? } (botId is used, botTitle is display only; payload strings may use {{input}} templates). Each firing gets a stable dedupeKey, so a repeated wake of the same scheduled slot does not trigger twice. A step may also have each: '{{steps.0.output.files}}' (runs once for each thing in a list a step before it found, at most 50, with {{item}}, {{item.name}} and {{itemNumber}} in its input; one that sends something outside Mini needs ask: true), when: { value: '{{steps.0.output.count}}', is: 'some' | 'none' | 'above' | 'below', than? } (left out quietly when it doesn't fit) and ask: true (asks the person first). A step with action recipes.question.v1 stops the run and asks the person something, for up to a day: its input is { question, kind: 'words' | 'yesno' | 'choice' | 'list', options? (for choice), from?: '{{steps.0.output.files}}' (for list: what to choose from), start? (words to begin with) }, and later steps use {{steps.1.output.answer}}, {{steps.1.output.picked.id}} (a thing chosen from a list) and {{steps.1.output.yes}}. Only the person can answer."
           }
         },
         "required": [
@@ -2090,7 +2151,7 @@
               {
                 "id": "recipes.routine.skip.v1",
                 "label": "Skip the next run",
-                "icon": "right",
+                "icon": "clock",
                 "input": {
                   "id": "r2"
                 },
