@@ -479,7 +479,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.23.1",
+    "version": "0.25.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
