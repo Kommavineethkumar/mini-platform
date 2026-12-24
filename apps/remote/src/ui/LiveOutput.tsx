@@ -17,6 +17,10 @@ const saveFollow = (on: boolean) => { try { globalThis.localStorage?.setItem(FOL
 // The command's progress in plain words; other states say nothing rather than show a raw word.
 const LIFECYCLE_WORDS: Record<string, string> = { sending: "Sending…", completed: "Done", failed: "Didn't go through" };
 
+/** Something is there to send to: the Agent, a session, or (from a phone) an app on the computer that takes pictures or what is written down. */
+export const canSend = (ctl: RemoteCtl): boolean =>
+  ctl.snapshot.apps.some((a) => a.id === AGENT_APP_ID) || ctl.snapshot.sessions.some((s) => s.kind === "terminal") || (ctl.via !== "mini" && (actionProvided(ctl.snapshot, PICTURE_KEEP) || keepsIn(ctl.snapshot).length > 0));
+
 export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
   const sessions = [
     ...ctl.snapshot.sessions.filter(
@@ -143,7 +147,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
   const off = busy || ctl.snapshot.hostOnline === false;
   return (
     <section class="deck-sec" aria-labelledby="send-h">
-      <header class="sec-head"><Icon name={keeps ? "edit" : "send"} size={14} /><h2 id="send-h">{keeps ? "Write it down" : here ? "Send a prompt or command" : "Send to your desktop"}</h2></header>
+      <header class="sec-head"><Icon name={keeps ? "edit" : "send"} size={14} /><h2 id="send-h">{keeps ? "Write it down" : !here ? "Send to your desktop" : hasChoice ? "Send to the Agent or a terminal" : "Ask the Agent"}</h2></header>
       {!keeps && picker}
       {chosen?.preview && (
         <section aria-label="Recent session output">
@@ -161,7 +165,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
       <label class="field">
         {chosen?.kind === "terminal"
           ? "Command to run in this terminal"
-          : keeps ? <span class="sr-only">A note, a task, an event or a question for your computer</span> : "Prompt, clipboard snippet or URL"}
+          : keeps ? <span class="sr-only">A note, a task, an event or a question for your computer</span> : "What do you want done?"}
         <textarea
           ref={box}
           class={keeps ? "keep-in" : undefined}
@@ -169,7 +173,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
           value={text}
           onInput={(e) => write(e.currentTarget.value)}
           onPaste={(e) => { if (blank && isLong(e.clipboardData?.getData("text/plain") ?? "")) setPasted(true); }}
-          placeholder={keeps ? "A note, a task, an event, a question" : "Send a prompt, paste a snippet, or share a URL"}
+          placeholder={keeps ? "A note, a task, an event, a question" : terminal ? undefined : "Type it, or paste a text or a link"}
         />
       </label>
       {keeps && !blank && <KeepRow ctl={ctl} keeper={keeper} text={text} pasted={pasted} ask={asks} off={off} onKept={clear} onAsk={() => void send()} />}

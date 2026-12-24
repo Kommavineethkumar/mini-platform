@@ -7,6 +7,7 @@ import { snoozeNow, unsnooze } from "../state/inboxSnoozes";
 import { noteWords } from "../state/itemDiscussions";
 import { contexts } from "../state/store";
 import { snoozeLabel } from "../state/sidebarModel";
+import { showFold } from "./inboxFold";
 
 /** `back` puts the keyboard in the rows when the last one goes and this group with it. */
 export function SnoozedGroup({ back }: { back: () => void }) {
@@ -14,7 +15,7 @@ export function SnoozedGroup({ back }: { back: () => void }) {
   if (!list.length) return null;
   const end = async (key: string) => { const last = list.length === 1; if (await unsnooze(key) && last) requestAnimationFrame(back); };
   return (
-    <Disclosure id="inbox-snoozed" class="inbox-aside" title={`Snoozed · ${list.length}`} onToggle={(open) => { if (open) requestAnimationFrame(() => document.getElementById("inbox-snoozed")?.scrollIntoView({ block: "nearest" })); }}>
+    <Disclosure id="inbox-snoozed" class="inbox-aside" title={`Snoozed · ${list.length}`} onToggle={showFold("inbox-snoozed")}>
       <p class="inbox-aside-note">Back at its time, or when something new arrives.</p>
       <ul class="inbox-list" aria-label="Snoozed">
         {list.map(({ snooze: s, rows }) => {
