@@ -41,7 +41,7 @@ export function CellReader({ sheet, rows, at, range, open, formula, onOpen }: {
       <span class="tb-foot-in">
         <span class="tb-foot-dim tb-foot-name">{col?.name}</span>
         {!long && <span ref={line} class="tb-foot-tx">{text ? text.slice(0, 2_000).replace(/\s+/g, " ") : <span class="tb-foot-dim">{formula === null ? "Empty" : "Blank: the file holds no result for this formula"}</span>}</span>}
-        {formula !== null && <span class="tb-foot-dim tb-foot-fx" title={formula}>Worked out by {formula.replace(/^=/, "")}</span>}
+        {formula !== null && <span class="tb-foot-dim tb-foot-fx" title={formula}>{col?.work ? "Worked out:" : "Worked out by"} {formula.replace(/^=/, "")}</span>}
         {(cut || long) && <button type="button" class="tb-foot-more" aria-expanded={long} onClick={() => onOpen(!long)}>{long ? "Close" : "Read all"}<Icon name={long ? "down" : "up"} size={12} /></button>}
       </span>
       {/* biome-ignore lint/a11y/useSemanticElements: a stretch of text that scrolls, not a set of form fields */}

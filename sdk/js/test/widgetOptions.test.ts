@@ -1,7 +1,7 @@
 // What a person may choose about a widget. The manifest cases are shared with crates/mini-contract/src/widget_options.rs.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { readWidgetChoices, readWidgetNone, widgetOptionProblems, widgetOptionValue, withWidgetOption, type WidgetOption } from "@mini/types";
+import { findWidgetChoices, readWidgetChoices, readWidgetMore, readWidgetNone, widgetChoiceNote, widgetOptionProblems, widgetOptionValue, widgetTitleParts, withWidgetOption, type WidgetOption } from "@mini/types";
 import { checkWidgetData } from "../src/widgets";
 import { checkManifest } from "../src/vite";
 
@@ -57,6 +57,32 @@ describe("what `from` answers", () => {
     expect(readWidgetChoices("no")).toEqual([]);
     expect(readWidgetNone({ choices: [], none: " Add a label\nto a task. " })).toBe("Add a label to a task.");
     expect([readWidgetNone({ choices: [] }), readWidgetNone({ none: 3 }), readWidgetNone({ none: "x".repeat(161) }), readWidgetNone("no")]).toEqual([undefined, undefined, undefined, undefined]);
+  });
+});
+
+describe("finding one of many", () => {
+  const list = [{ value: "a", label: "Café list" }, { value: "b", label: "Packing for Goa", hint: "Pinned" }, { value: "c", label: "Goa in May" }];
+  const names = (typed: string) => findWidgetChoices(list, typed).map((c) => c.value).join("");
+  it("takes every typed word, in any order, without accents or capitals; names that begin so come first", () => {
+    expect([names(""), names("goa"), names("GOA pack"), names("cafe"), names("pinned"), names("goa x")]).toEqual(["abc", "cb", "b", "a", "b", ""]);
+  });
+  it("an answer says when it left some out", () => {
+    expect([readWidgetMore({ choices: [], more: true }), readWidgetMore({ choices: [], more: 1 }), readWidgetMore({}), readWidgetMore(null)]).toEqual([true, false, false, false]);
+  });
+});
+
+describe("what a card is called and says about its choice", () => {
+  const BOARD: WidgetOption = { id: "board", label: "Event", kind: "choice", choices: [{ value: "", label: "The next one" }], title: true };
+  it("is the widget and the choice, or the choice alone for an option that is the title", () => {
+    expect(widgetTitleParts(ALL, "To-dos", " Launch\nplan ")).toEqual({ name: "To-dos", choice: "Launch plan", said: "To-dos · Launch plan" });
+    expect(widgetTitleParts([BOARD], "One event", "Goa")).toEqual({ choice: "Goa", said: "Goa" });
+    expect([widgetTitleParts([BOARD], "One event", undefined), widgetTitleParts([BOARD], "One event", " ")].map((t) => t.said)).toEqual(["One event", "One event"]);
+    expect([...widgetTitleParts([BOARD], "One event", "x".repeat(200)).said]).toHaveLength(60);
+  });
+  it("says what is gone, and names the button for what is still to choose", () => {
+    expect(widgetChoiceNote(ALL, { gone: "note" })).toEqual({ text: "That note is not here. Showing: Every note.", button: "Choose" });
+    expect(widgetChoiceNote(ALL, { gone: "note", ask: "note" })).toEqual({ text: "That note is not here.", button: "Choose another" });
+    expect([widgetChoiceNote([BOARD], { ask: "board" }), widgetChoiceNote(ALL, { text: "x" }), widgetChoiceNote(ALL, { ask: "nope" }), widgetChoiceNote(ALL, undefined)]).toEqual([{ button: "Choose an event" }, null, null, null]);
   });
 });
 

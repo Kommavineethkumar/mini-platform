@@ -11,7 +11,8 @@ export const samePart = (a: PartRef | undefined, b: PartRef | undefined): boolea
 /** The page as only its part, or null when the part is not to be found on it. A part that says nothing now is still the part. */
 export function onlyPart(page: Reading, tree: PageTree, ref: PartRef): Reading | null {
   const found = findPart(tree, ref);
-  return found.el ? { ...page, lines: linesOf(tree, found.el), extra: [], data: [], part: true } : null;
+  const { shop: _s, ...rest } = page;
+  return found.el ? { ...rest, lines: linesOf(tree, found.el), extra: [], data: [], part: true } : null;
 }
 /** The part says what it said when the person picked it. A page's text may hold a dash or a zero where its script puts the real value. */
 export const saysAsPicked = (r: Reading, ref: PartRef): boolean => { const now = plain(r.lines.join(" ")), was = plain(ref.says.replace(/…$/, "")); return !!was && now.startsWith(was); };

@@ -297,6 +297,46 @@ describe("writing", () => {
     expect(said()).toEqual(["Over to @Priya"]);
   });
 
+  it("lists the team's items for #, and sends the link of the one picked, drawn as the item", async () => {
+    note("launch"); note("budget", {}, "Spring budget"); note("done", { resolved: { by: "u_priya", byName: "Priya", at: 1 } }, "Spring cleaning"); note("map", {}, "Spring map");
+    await show(); await open();
+    await type(box(), "As in #spr"); await flush();
+    const list = must(sheet().querySelector('[role="listbox"]')), rows = [...list.querySelectorAll('[role="option"]')];
+    expect(list.getAttribute("aria-label")).toBe("Team items to add");
+    // Neither a settled discussion nor the item this one is about.
+    expect(rows.map((r) => r.querySelector(".idisc-cut")?.textContent).sort()).toEqual(["Spring budget", "Spring map"]);
+    expect(box().getAttribute("aria-activedescendant")).toBe(rows[0].id);
+    await type(box(), "As in #launch"); expect(sheet().querySelector('[role="listbox"]')).toBeNull();
+    await type(box(), "As in #");
+    await press(box(), "Escape"); expect(discussionSheet.value).not.toBeNull(); expect(sheet().querySelector('[role="listbox"]')).toBeNull();
+    await type(box(), "As in #budg"); await press(box(), "Enter");
+    expect(box().value).toBe("As in #Spring budget ");
+    // That Enter took the item and sent nothing.
+    expect(portal.convs.flatMap((c) => c.messages)).toEqual([]);
+    await press(box(), "Enter");
+    expect(portal.convs[0].messages[0].body).toBe(`As in mini://open?app=${CANVAS}&item=budget&ws=ws`);
+    expect(said()).toEqual(["As in Spring budget · Canvas"]);
+    expect(must(sheet().querySelector(".idisc-item")).getAttribute("aria-label")).toBe("Open Spring budget in Canvas");
+  });
+
+  it("keeps the item picked when the comment becomes a question, and takes one in a hand-over's note", async () => {
+    note("launch"); note("budget", {}, "Spring budget");
+    const link = `mini://open?app=${CANVAS}&item=budget&ws=ws`;
+    await show(); await open();
+    await type(box(), "Is #bud"); await press(box(), "Tab"); await type(box(), `${box().value}fine?`);
+    await askWithAnswers();
+    const [a, b] = [...sheet().querySelectorAll<HTMLInputElement>(".idisc-answers input")];
+    await type(a, "Yes"); await type(b, "No"); await click(button("Ask"));
+    expect(String(portal.convs[0].messages[0].body).split("\n")[0]).toBe(`Is ${link} fine?`);
+    await open({ hand: true });
+    const field = must(sheet().querySelector<HTMLTextAreaElement>('textarea[aria-label="Note"]'));
+    await type(field, "@pr"); await flush(200); expect(field.getAttribute("aria-expanded")).toBe("false");
+    await type(field, "See #bud"); await press(field, "Enter"); expect(field.value).toBe("See #Spring budget ");
+    await flush(200); await click(must([...sheet().querySelectorAll<HTMLInputElement>('.idisc-pick input[type="radio"]')].find((r) => r.closest("label")?.textContent?.includes("Priya"))));
+    await click(button("Hand over"));
+    expect(portal.convs[0].messages.at(-1)?.body).toContain(`See ${link}`);
+  });
+
   it("opened to mention somebody, puts them in the comment being written, once for each time it was asked", async () => {
     const priya = { id: "u_priya", name: "Priya" };
     await show(); await open({ mention: priya });
@@ -1142,6 +1182,38 @@ describe("the list", () => {
     expect([titles().length, titles()[0]]).toEqual([30, "Item 31"]);
     await click(button("Show all 32", sheet()));
     expect(titles()).toHaveLength(32);
+  });
+
+  it("finds a decision by its words, a person or the item, and copies out what is shown with names and years", async () => {
+    const written: string[] = [], had = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { written.push(t); } } });
+    try {
+      for (let i = 0; i < 6; i++) { const c = talk(`k${i}`, ["Yes"], `Item ${i}`); note(`k${i}`, { conversation: c.id, decided: [decision(`mcnv_d${i}`, 1, `Choice ${i}`, 1000 + i)] }, `Item ${i}`); }
+      await show();
+      await act(async () => { openDiscussionList(); }); await flush();
+      await click([...sheet().querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === "Decisions"));
+      const field = () => sheet().querySelector<HTMLInputElement>('[aria-label="Find a decision"]');
+      expect([field(), button("Copy 6 decisions", sheet()) !== undefined]).toEqual([null, true]);
+      const c = talk("plan", ["Ship on Friday", "Ship on Monday"], "Spring launch");
+      const at = Date.UTC(2026, 11, 24, 12);
+      await act(async () => { emit("portal.collab.ops", { target: { kind: "collab", id: "core/items" }, data: note("plan", { conversation: c.id, decided: [decision("mcnv_p1", 1, "Print 500 copies", at), decision("mcnv_p2", 2, "Ship on Monday", at, { by: "u_me", byName: "Sara", was: decision("mcnv_p3", 1, "Ship on Friday", at) })] }, "Spring launch") }); }); await flush();
+      const lines = () => [...sheet().querySelectorAll(".team-list .idisc-decw")].map((x) => x.textContent);
+      const find = async (q: string) => { const f = must(field()); await act(async () => { f.value = q; f.dispatchEvent(new Event("input", { bubbles: true })); }); };
+      // By what it was before, by who marked it, and by the item, which brings all of its decisions.
+      await find("friday"); expect(lines()).toEqual(["Ship on Monday"]);
+      await find("sara monday"); expect(lines()).toEqual(["Ship on Monday"]);
+      await find("SPRING"); expect(lines()).toHaveLength(2);
+      expect(must(sheet().querySelector('[role="status"].sr-only')).textContent).toBe("2 decisions found");
+      await click(button("Copy 2", sheet())); await flush();
+      const day = new Date(at).toLocaleDateString(undefined, { dateStyle: "medium" });
+      expect(written.pop()).toBe(`Decisions in Design\n\nSpring launch (Canvas)\n- Ship on Monday (Sara, ${day})\n  Before: Ship on Friday (Priya, ${day})\n- Print 500 copies (Priya, ${day})`);
+      expect(toasts.value.at(-1)?.text).toBe("2 decisions copied.");
+      await find("nothing like it");
+      expect(sheet().textContent).toContain("No decision has those words");
+      expect(button("Copy", sheet())).toBeUndefined();
+      await find(""); await click(button("Copy all", sheet())); await flush();
+      expect(written.pop()?.match(/^- /gm)).toHaveLength(8);
+    } finally { if (had) Object.defineProperty(navigator, "clipboard", had); else Reflect.deleteProperty(navigator, "clipboard"); }
   });
 
   it("drops an entry a teammate's Mini wrote wrong", async () => {

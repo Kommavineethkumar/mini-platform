@@ -50,6 +50,10 @@ describe("changing the words of a to-do in its note", () => {
   });
   it("refuses what it cannot find and what is not one line of words", () => {
     expect(() => rewordIn(note, { id: "n", line: 1, text: "Ship 21 Dec", words: "x" })).toThrow(TODO_CHANGED);
+    // Pressed twice: the other line with the same words stays on its day.
+    const twins = "- [ ] Pay 24 Dec\n- [ ] Pay 24 Dec", move = { id: "n", line: 0, text: "Pay 24 Dec", words: "Pay 25 Dec" }, moved = rewordIn(twins, move);
+    expect(moved).toBe("- [ ] Pay 25 Dec\n- [ ] Pay 24 Dec");
+    expect(() => rewordIn(moved, move)).toThrow(TODO_CHANGED);
     for (const words of ["", " x", "a\nb", 3 as unknown as string]) expect(() => rewordIn(note, { id: "n", line: 1, text: "Ship 20 Dec", words })).toThrow('"words"');
   });
 

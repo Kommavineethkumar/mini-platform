@@ -70,6 +70,17 @@ describe("a part that is only a number", () => {
   });
 });
 
+it("reads a price from the part alone, whatever else the page sells", async () => {
+  const shop = (price: string, other: string) => `<html><head><title>Kettles</title></head><body><main><section><h2>Blue kettle</h2><div><span>Price:</span> <b>${price}</b></div><p>A kettle that holds a litre and a half of water.</p></section><section><h2>Others looked at</h2>${prose()}<ul><li>Red kettle, ${other}</li><li>Tea towel, ₹120</li></ul></section></main></body></html>`;
+  const h = host(shop("₹1,299", "₹1,499")), part = pick(treeOfHtml(shop("₹1,299", "₹1,499")), "₹1,299");
+  const r = await create(h, { part, ask: "when it costs ₹1,000 or less" });
+  expect(r.watch).toMatchObject({ rule: { kind: "price", below: 1000 }, shop: { seen: { n: 1299, u: "INR" } } });
+  await later(h, shop("₹1,299", "₹799"));
+  expect(h.watch()).toMatchObject({ matches: 0, fails: 0 });
+  await later(h, shop("₹949", "₹799"));
+  expect(h.watch()).toMatchObject({ matches: 1, lastMatch: { quote: "₹949" } });
+});
+
 describe("a part that cannot be found", () => {
   it("is a problem, told once after two checks, and never a change; what happened meanwhile is told when it is back", async () => {
     const h = host(rates("84.91"));

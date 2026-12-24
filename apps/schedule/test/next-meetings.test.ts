@@ -10,7 +10,7 @@ import { personKey } from "../src/openTime";
 /** February 2024: the 5th is a Monday. */
 const at = (d: number, h: number, m = 0) => new Date(2024, 1, d, h, m).getTime();
 const NOW = at(5, 9, 30);
-const me = { id: "u1", name: "Rico" }, asha = { id: "u2", name: "Asha" };
+const me = { id: "u1", name: "Rico" }, asha = { id: "u2", name: "Asha Rao" };
 const event = (o: Partial<ScheduleEvent> = {}): ScheduleEvent => ({ title: "Design review", kind: "review", start: at(5, 15), end: at(5, 16), host: me, attendees: [], ...o });
 const shared = (id: string, o: Partial<ScheduleEvent> = {}): Stored => ({ id, value: event(o), private: false, readOnly: true });
 const own = (id: string, o: Partial<ScheduleEvent> = {}): Stored => ({ ...shared(id, o), private: true });
@@ -23,8 +23,15 @@ describe("which meetings", () => {
       shared("soon", { title: "Design review", host: asha, attendees: [me] }), ...[6, 7, 8, 9].map((d) => own(`e${d}`, { title: `Errand ${d}`, kind: "meeting", start: at(d, 12), end: at(d, 13) })),
     ]);
     expect(list.map((m) => m.title)).toEqual(["Design review", "Planning", "Dentist", "Errand 6", "Errand 7"]);
-    expect(list[0]).toEqual({ key: "soon", title: "Design review", start: at(5, 15), end: at(5, 16), others: true });
+    expect(list[0]).toEqual({ key: "soon", title: "Design review", start: at(5, 15), end: at(5, 16), others: true, sees: "Asha" });
     expect(list[2]).toEqual({ key: "me:dentist", title: "Dentist", start: at(5, 15), end: at(5, 16) });
+  });
+  it("says who sees its shared list only where there is one this person may add to", () => {
+    const events = [shared("team", { attendees: [asha, { id: "name:Lena", name: "Lena" }] }), shared("typed", { attendees: [{ id: "name:Lena", name: "Lena" }] }), own("mine", { attendees: [asha] })];
+    const sees = (list: ReturnType<typeof next>) => Object.fromEntries(list.map((m) => [m.key.replace("me:", ""), m.sees]));
+    expect(sees(next(events))).toEqual({ team: "Asha", typed: undefined, mine: undefined });
+    expect(sees(next(events, { me: { ...me, viewer: true } }))).toEqual({ team: undefined, typed: undefined, mine: undefined });
+    expect(sees(next(events, { me: null }))).toEqual({ team: undefined, typed: undefined, mine: undefined });
   });
   it("one that is on now counts, one that is over does not, and nothing is looked for months away", () => {
     expect(next([own("now", { start: at(5, 9), end: at(5, 10) }), own("over", { start: at(5, 8), end: at(5, 9) }), own("far", { start: at(60, 9), end: at(60, 10) })]).map((m) => m.key)).toEqual(["me:now"]);
@@ -77,10 +84,12 @@ describe("who may ask", () => {
     Date.now = () => NOW;
     try { return await (await import("../src/worker")).default[NEXT_MEETINGS_ACTION](undefined, { context: where, settings: {}, actor, cap, invoke: async () => undefined, log: () => {} } as never); } finally { Date.now = real; }
   };
-  it("gets titles, times and keys, and nothing else of an event", async () => {
+  it("gets titles, times and keys, who would see a shared list, and nothing else of an event", async () => {
     const out = await run({ kind: "app", appId: "dev.mini.teamboard" });
-    expect(out).toEqual({ meetings: [{ key: "a", title: "Design review", start: at(5, 15), end: at(5, 16), others: true }, { key: "me:a", title: "Dentist", start: at(5, 15), end: at(5, 16) }] });
-    expect(JSON.stringify(out)).not.toMatch(/secret|meet\.example|Asha|Rico|Salary/);
+    expect(out).toEqual({ meetings: [{ key: "a", title: "Design review", start: at(5, 15), end: at(5, 16), others: true, sees: "Asha" }, { key: "me:a", title: "Dentist", start: at(5, 15), end: at(5, 16) }] });
+    expect(JSON.stringify(out)).not.toMatch(/secret|meet\.example|Rao|Rico|Salary/);
+    // Someone whose role here only looks is offered no list to add to.
+    expect((await run({ kind: "user" }, { ...kv, [personKey(scope)]: { ...me, viewer: true } })).meetings[0]).not.toHaveProperty("sees");
     await expect(run({ kind: "app", appId: "dev.mini.focus" })).rejects.toMatchObject({ code: "forbidden" });
   });
   it("on a personal schedule too", async () => {
