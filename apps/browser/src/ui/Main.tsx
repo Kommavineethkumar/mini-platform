@@ -178,6 +178,7 @@ import { readPageAloud } from "../readAloud";
 import { OPEN_PDF_ITEM, OPEN_PDF_LABEL, openPdfInReader, pdfInTab } from "../openPdf";
 import { PdfNote } from "./PdfNote";
 import { canTakeTables, tablesTab } from "../pageTables";
+import { addPageDates, canTakeDates } from "../pageDates";
 import { allSitesFor, canAddSite, siteFor, siteMenuLabel, siteSearchPanel, startSiteSearches } from "../siteSearches";
 import { siteSuggestions, siteTarget } from "../core/siteSearch";
 import { LookAgainChip, LookAgainPanel, ReloadControl, lookingText } from "./LookAgain";
@@ -209,7 +210,7 @@ import { miniIsDark, watchDarkPages } from "../darkPagesLab";
 import { DarkPageItem, DarkPageSection, darkOffer, setDarkPage } from "./DarkPageItem";
 import { AGENT_PAGE_TEXT_MAX, askParams, pageAskParams, shareData } from "../core/share";
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
-import { DETAILS_ITEM, DETAILS_ROW, EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, READ_ALOUD_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
+import { DETAILS_ITEM, DETAILS_ROW, EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, READ_ALOUD_ITEM, TABLES_ITEM, TABLES_LABEL, DATES_ITEM, DATES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { postShell } from "../shell";
 import { signedInThrough } from "../signIns";
 import { SEND_TO, sendBack } from "@mini/sdk/sendTo";
@@ -527,6 +528,7 @@ export function Main() {
   const covered = !!internal || !!rd || !!waits;
   const engInfo = activeEngine.value;
   const canTables = !stopped && canTakeTables(tab, info, engInfo);
+  const canDates = !stopped && canTakeDates(tab, info, engInfo);
   const canTake = !stopped && canCollect(tab, info, engInfo);
   const siteSearchLabel = !stopped && canAddSite(tab) ? siteMenuLabel(tab.url) : undefined;
   const badge = web ? badgeFor(engInfo, currentEngine.value) : null;
@@ -1434,6 +1436,7 @@ export function Main() {
     makeGuide: guideOn.value && mode.value !== "iframe" && !!tab && canLassoRegion(tab),
     collect: canTake,
     tables: canTables,
+    dates: canDates,
     siteSearch: siteSearchLabel,
     canSnooze: !!tab && !tab.agent && !tab.private,
     snoozed: snoozed.map((t) => ({ id: t.id, title: titleOf(t), until: snoozeLabel(t.snoozedUntil!) })),
@@ -1580,6 +1583,7 @@ export function Main() {
         case "menu:makeGuide": if (tab) makeGuide(tab.id); break;
         case "menu:collect": if (tab) collectFrom(tab.id); break;
         case TABLES_ITEM: if (tab && canTables) tablesTab.value = tab.id; break;
+        case DATES_ITEM: if (tab && canDates) void addPageDates(tab.id); break;
         case SITE_SEARCH_ITEM: if (tab && siteSearchLabel) siteSearchPanel.value = { view: "page", tabId: tab.id }; break;
         case KEPT_ABOUT_ITEM: if (tab) openKeptAbout(tab.id); break;
         case READ_ALOUD_ITEM: if (tab) void readPageAloud(tab.id); break;
@@ -2056,6 +2060,7 @@ export function Main() {
             {tab && mode.value !== "iframe" && guideOn.value && canLassoRegion(tab) && <MenuItem icon="list" onClick={() => { setMenu(null); makeGuide(tab.id); }}>Make a how-to guide…</MenuItem>}
             {tab && canTake && <MenuItem icon="folder" onClick={() => { setMenu(null); collectFrom(tab.id); }}>Save what’s on this page…</MenuItem>}
             {tab && canTables && <MenuItem icon="grid" onClick={() => { setMenu(null); tablesTab.value = tab.id; }}>{TABLES_LABEL}</MenuItem>}
+            {tab && canDates && <MenuItem icon="cal" onClick={() => { setMenu(null); void addPageDates(tab.id); }}>{DATES_LABEL}</MenuItem>}
             {tab && siteSearchLabel && <MenuItem icon="search" onClick={() => { setMenu(null); siteSearchPanel.value = { view: "page", tabId: tab.id }; }}>{siteSearchLabel}</MenuItem>}
             {web && tab && <PageActions tabId={tab.id} onDone={() => setMenu(null)} />}
             {web && (inspectable || agentStorageSite) && <MenuSep />}

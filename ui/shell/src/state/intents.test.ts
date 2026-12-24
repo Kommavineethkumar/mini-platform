@@ -153,7 +153,7 @@ describe("files, folders and terminals from other apps", () => {
     expect(linkChoices(d)).toEqual([]); // the Settings card is about links
   });
   it("opens at once with one app that shows it, and never an action", () => {
-    for (const intent of ["open.file", "open.table", "show.file", "open.terminal", "show.changes", "open.places", "find.text"]) {
+    for (const intent of ["open.file", "open.table", "show.file", "open.terminal", "show.changes", "open.places", "find.text", "pick.dates"]) {
       expect(opensDirectly(intent, [h("a/view:main")])).toBe(true);
       expect(opensDirectly(intent, [h("a/view:main"), h("b/view:main")])).toBe(false);
       expect(opensDirectly(intent, [h("a/do.v1", { kind: "action" })])).toBe(false);

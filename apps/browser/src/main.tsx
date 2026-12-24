@@ -39,6 +39,7 @@ import { startTellingRecipes } from "./tellRecipes";
 import { startLoginOffer } from "./loginOffer";
 import { startLoginSave } from "./loginSave";
 import { startArticles } from "./articles";
+import { startPageDates } from "./pageDates";
 import { watchPremended } from "./premended";
 import { watchClosedTabs } from "./closedTabsLab";
 import { watchSiteCards } from "./siteCards";
@@ -159,6 +160,7 @@ async function start() {
     startLoginOffer();
     startLoginSave();
     startArticles();
+    startPageDates();
     // Labs, Say no to cookie notices: loads and watches the page in front only while its switch is on.
     watchNotices();
   } catch (e) {

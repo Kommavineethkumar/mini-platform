@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.46.0",
+  "version": "0.47.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1518,6 +1518,11 @@
     },
     {
       "intent": "share.url",
+      "title": "Add to Schedule",
+      "view": "main"
+    },
+    {
+      "intent": "pick.dates",
       "title": "Add to Schedule",
       "view": "main"
     }

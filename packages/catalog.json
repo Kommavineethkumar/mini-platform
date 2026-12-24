@@ -14816,14 +14816,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.43.0",
+    "version": "1.44.0",
     "sha256": "469817f26fe13b3cd0373e63d882c9fc1a6f32a89fb0942f90a70b2825be669e",
     "size": 1258512,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.43.0",
+      "version": "1.44.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -60257,14 +60257,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.46.0",
+    "version": "0.47.0",
     "sha256": "73bad34b7616f6e8900cbebcf7e773d909c11982384407fbd880c7b281049472",
     "size": 459833,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.46.0",
+      "version": "0.47.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -61974,6 +61974,11 @@
         },
         {
           "intent": "share.url",
+          "title": "Add to Schedule",
+          "view": "main"
+        },
+        {
+          "intent": "pick.dates",
           "title": "Add to Schedule",
           "view": "main"
         }
