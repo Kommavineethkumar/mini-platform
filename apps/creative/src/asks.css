@@ -29,7 +29,7 @@
 .creative-app .ask-meter:dir(rtl) { transform-origin: right; }
 
 /* Ready: as many hands as it wanted. The card warms in its colour; the asker's Start is the one strong button. */
-.creative-app .ask-card.ready { border-color: var(--k); background: linear-gradient(var(--k-wash), var(--k-wash)), var(--c-card-c, var(--raised)); }
+.creative-app .ask-card.ready { border-color: var(--k); background-image: linear-gradient(var(--k-wash), var(--k-wash)); }
 .creative-app .ask-card.ready .ask-meter { opacity: 1; }
 /* Live: started, and on now. The live dot breathes; the people who were in see Hop in. */
 .creative-app .ask-card.live { border-color: var(--k); }

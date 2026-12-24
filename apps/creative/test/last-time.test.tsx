@@ -10,7 +10,7 @@ import { boardOf, LAST_ID, lastDay, RULES_ID, validItem, type Card, type Entry, 
 import { sharedRoom } from "./support/sharedRoom";
 
 type Shared = ReturnType<typeof sharedRoom>;
-const fx = vi.hoisted(() => ({ rooms: new Map<string, unknown>(), opened: [] as [string, unknown][], me: { id: "u_ana", name: "Ana" }, readOnly: false, key: "k" }));
+const fx = vi.hoisted(() => ({ rooms: new Map<string, unknown>(), opened: [] as [string, unknown][], me: { id: "u_ana", name: "Ana" }, readOnly: false, key: "k", book: undefined as unknown }));
 vi.mock("@mini/sdk", async (original) => ({
   ...(await original<object>()),
   mini: {
@@ -24,7 +24,7 @@ vi.mock("@mini/sdk", async (original) => ({
       },
     },
     settings: {}, on: () => () => {}, ui: { setTitle: () => {} },
-    kv: { get: async () => undefined, set: async () => {} }, onViewParams: () => () => {}, activeInterval: () => () => {},
+    kv: { get: async (k: string) => (k === "mini.creative.sources.v1" ? fx.book : undefined), set: async (k: string, v: unknown) => { if (k === "mini.creative.sources.v1") fx.book = v; } }, onViewParams: () => () => {}, activeInterval: () => () => {},
   },
 }));
 const { Session } = await import("../src/Session");
@@ -41,7 +41,7 @@ const ACTIONS = [card("a", { text: "Book the venue", at: THEN + 2 }), card("b", 
 const SESSIONS = [row("old"), row("new", { at: NOW })];
 
 let roots: HTMLDivElement[] = [];
-beforeEach(() => { localStorage.clear(); sessionStorage.clear(); fx.rooms.clear(); fx.opened = []; fx.readOnly = false; fx.me = ANA; });
+beforeEach(() => { localStorage.clear(); sessionStorage.clear(); fx.rooms.clear(); fx.opened = []; fx.readOnly = false; fx.me = ANA; fx.book = undefined; });
 afterEach(async () => { for (const r of roots) { await act(() => render(null, r)); r.remove(); } roots = []; });
 // Each act draws once: opening the board, finding the old session and reading it are three.
 const settle = async () => { for (let n = 0; n < 4; n++) await act(async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0)); }); };
@@ -64,6 +64,17 @@ async function open(me: Person = ANA, o: { session?: string; sessions?: { id: st
 const offer = `Last time, on ${lastDay(THEN)}: 3 actions`;
 
 describe("bringing them in", () => {
+  it("brings where a card came from along: a page on the card, and what this device keeps of it here", async () => {
+    const page = { app: "dev.mini.browser", ref: { kind: "page" as const, url: "https://example.com/a" } }, note = { app: "dev.mini.notes", title: "Plan", ref: { kind: "note" as const, id: "n1" } };
+    fx.book = { v: 1, rows: [{ room: JSON.stringify(["k", ANA.id]), card: "b", source: note, at: 1 }] };
+    const { board } = put(sharedRoom([card("a", { text: "Book the venue", source: page }), card("b", { text: "Ask for the budget", at: THEN + 2 })], "k", live(true)));
+    const a = await open();
+    await a.press("Bring them in");
+    expect(board.ids().map((id) => board.value(id)).flatMap((v) => (v?.t === "card" ? [v.source] : []))).toEqual([page, undefined]);
+    expect([...a.root.querySelectorAll(".card-source")].map((c) => c.textContent)).toEqual(["example.com", "Notes"]);
+    expect((fx.book as { rows: unknown[] }).rows).toHaveLength(2);
+  });
+
   it("adds the open actions in their lanes, with who wrote them and the day, says so, and marks the old ones", async () => {
     const { old, board } = put();
     const a = await open();

@@ -54,6 +54,16 @@ At most 300 dates are read from one answer.
 
 It drops a date it cannot trust (a day that does not exist, an end before its start, an `open` with no view) and never guesses another day for it. It waits 4 seconds for an answer; after that, or when the answer is not one, what was read before stays. An app with many dates on one day shows two in a week or a month, and one line with how many more.
 
+## Time set aside for a date
+
+While the Labs switch "Time for your dates" is on, a person can set aside an hour in Schedule for one of your dates. Show it where the date is, with the kit's `AsideTime`:
+
+```tsx
+<AsideTime host={mini} date={{ id: plant.id, title: "Water the fern", day: plant.next, open: { view: "main", params: { plant: plant.id } } }} />
+```
+
+It is one button: "Set aside time" opens Schedule with the event filled in, and afterwards it says when that time is. It is nothing at all without Schedule or while the switch is off, so you need no switch of your own. Give it the same `id` as in your list, without spaces, and declare `schedule.about.list.v1` under `actions.invoke`, and `shell.views`. Only you can ask about your dates, and the answer holds ids and times alone.
+
 ## Testing it
 
 Hold your answer to the parser Schedule uses: nothing should be dropped or cut.
