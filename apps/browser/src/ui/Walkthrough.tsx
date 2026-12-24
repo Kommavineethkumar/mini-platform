@@ -941,7 +941,8 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
     <Dialog title="Live walkthrough" sub="Share pages with teammates in your project. They open each page in their own Browser, with their own sign-in." width={480} onClose={dismiss}
       footer={<Button onClick={dismiss}>Cancel</Button>}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
-        {open.length > 0 && <section aria-label="Open to the team now">
+        {open.length > 0 && <section aria-labelledby="wt-now">
+          <h3 class="lbl" id="wt-now">Open to the team now</h3>
           <ul class="wt-now">{open.map((c) => <li key={c.id}>
             <span class="t"><b dir="auto">{c.by.name || "A teammate"}</b><span class="muted" dir="auto">{c.title}</span></span>
             <Button size="sm" label={`Join ${c.by.name || "a teammate"}`} disabled={busy || savedBusy} onClick={() => void joinInvite({ room: c.room, presenter: c.by.id })}>Join</Button>
@@ -1252,8 +1253,8 @@ function PresenterBar({ s }: { s: PresenterSession }) {
       </div>
       {menu && <Popup label="Invite" x={menu.x} y={menu.y} width={INVITE_WIDTH} onClose={closeMenu}>
         {canCall(s.room.scope.key) && <>
-          <MenuItem icon="send" sub="They get a notice from Mini, with a link that joins." onClick={() => { closeMenu(); void inviteTeammate(invite, s.title); }}>Invite a teammate…</MenuItem>
-          <MenuItem icon="users" check={toTeam} sub={toTeam ? "Press to close it. Whoever is here stays." : "Whoever joins from their new tab page comes in."} onClick={() => { closeMenu(); void openToTeam(); }}>Open to the whole team</MenuItem>
+          <MenuItem icon="send" sub="They get a notice with a link. You let them in when they come." onClick={() => { closeMenu(); void inviteTeammate(invite, s.title); }}>Invite a teammate…</MenuItem>
+          <MenuItem icon="users" check={toTeam} sub={toTeam ? "Press to close it. Whoever is here stays." : "Teammates join from their new tab page."} onClick={() => { closeMenu(); void openToTeam(); }}>Open to the whole team</MenuItem>
           <MenuSep />
         </>}
         <MenuItem icon="copy" onClick={() => { closeMenu(); void copyCode(); }}>Copy invite code</MenuItem>

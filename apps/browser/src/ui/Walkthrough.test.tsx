@@ -1293,7 +1293,7 @@ describe("joining with one press", () => {
   it("lists what teammates have open in the dialog, and joins from there", async () => {
     team.open.value = [{ id: "w:u-asha", title: "Tour", room: invite.room, at: Date.now(), by: { id: "u-asha", name: "Asha" } }];
     await open();
-    expect(need(root.querySelector('[aria-label="Open to the team now"]'), "the list").textContent).toContain("AshaTour");
+    expect(need(root.querySelector(".wt-now"), "the list").textContent).toContain("AshaTour");
     await act(async () => press("Join Asha"));
     await flush();
     expect(walkthroughOn()).toBe(true);
