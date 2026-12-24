@@ -23,7 +23,7 @@ import type { Form } from "./PersonFields";
 import { PersonPage } from "./PersonPage";
 import { RecentChanges } from "./RecentChanges";
 import { SamePeople } from "./SamePeople";
-import { groupPeople, peopleSaid, sameSaid, shownName, tagsInSight, tagsOf } from "./words";
+import { groupPeople, knownTags, peopleSaid, sameSaid, shownName, tagsInSight, tagsOf } from "./words";
 
 /** Under this the list and the page take turns. */
 const NARROW = 620;
@@ -187,7 +187,7 @@ export function App() {
   };
   const add = async (draft: Draft, card: HTMLElement | null) => {
     const parting = partFrom(card);
-    const { contact: c, change } = await call("people.save.v1", { contact: draft });
+    const { contact: c, change } = await call("people.save.v1", { contact: { ...draft, tags: knownTags(draft.tags, tags.map((t) => t.tag)) } });
     setAdding(NOTHING_TYPED);
     setQuery(""); setTag(null);
     put(c);
@@ -240,7 +240,7 @@ export function App() {
     open({ at: "import", fileName, read, plan: planImport(read.drafts, now.current.people) });
   };
   const importAll = async (fileName: string, more: Draft[], filled: Contact[]) => {
-    const r = await call("people.import.v1", { fileName, add: more, fill: filled });
+    const r = await call("people.import.v1", { fileName, add: more.map((d) => ({ ...d, tags: knownTags(d.tags, tags.map((t) => t.tag)) })), fill: filled });
     await load();
     setPlace({ at: "none" });
     left.current = { ...left.current, person: null };
@@ -298,7 +298,7 @@ export function App() {
   let page: ComponentChildren = null;
   if (place.at === "add") page = <AddSomeone adding={adding} onAdding={setAdding} people={all} today={today} tags={tags.map((t) => t.tag)} onSave={add} onOpen={openPerson} onFill={fill} back={back} />;
   else if (place.at === "import") page = <ImportLook key={place.fileName} fileName={place.fileName} read={place.read} plan={place.plan} back={back} onImport={(a, f) => importAll(place.fileName, a, f)} onClose={() => close()} onOther={choose} />;
-  else if (place.at === "same") page = <SamePeople pairs={pairs} people={all} back={back} onDone={() => close()}
+  else if (place.at === "same") page = <SamePeople pairs={pairs} people={all} back={back} onDone={(last) => (last ? openPerson(last) : close())}
     onMerge={async (keep, drop, result) => { const r = await call("people.merge.v1", { keep: keep.id, drop: drop.id, result }); if (left.current.person === drop.id) left.current = { ...left.current, person: keep.id }; await load(); say(`Merged into ${shownName(r.contact)}`, { change: r.change }); }}
     onApart={async (a, b) => { await call("people.notsame.v1", { a: a.id, b: b.id }); await load(); }} />;
   else if (contact) page = <PersonPage key={contact.id} contact={contact} today={today} tags={tags.map((t) => t.tag)} back={back}

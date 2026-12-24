@@ -40,6 +40,7 @@ The earlier grep found `dashboard` to have no widgets: that was wrong. It declar
 | `chores` | new | 1 | `due` | s m l (m) | sidebar, dashboard, menubar | private | list | Filled from the chores that are due or due soon, with Done on each row. |
 | `spending` | new | 1 | `month` | s m (m) | sidebar, dashboard | private | metric | Filled from this month's entries: the total, what is left of a limit and the top categories. |
 | `flashcards` | new | 1 | `due` | s m (s) | sidebar, dashboard, menubar | private | list | Filled from the decks with cards ready to review. |
+| `people` | new | 1 | `soon` | s m (s) | sidebar, dashboard | private | list | Filled from the birthdays, dates and "talk again" days of the next two weeks. |
 
 Total: 24 apps, 20 widgets before, **30** after the audit (10 added in 8 apps: browser 2, builder 1, canvas 1, editor 1, moldable 1, portal 2, vault 1, voice 1), and **32** with the Editor and Voice `recent` widgets of 2026-12-16. Apps with no widget by design: `browser-chromium`, `island`, `voice-island`.
 
@@ -63,6 +64,7 @@ Total: 24 apps, 20 widgets before, **30** after the audit (10 added in 8 apps: b
 | `chores/due` | `storage.kv` | kv `chore:*` (at most 300) | nothing marked, so all of it is redacted; the glance is a count |
 | `spending/month` | `storage.kv` | kv `book` and `month:<this month>` | nothing marked, so all of it is redacted; the glance is a number of entries, never an amount |
 | `flashcards/due` | `storage.kv` | kv `deck:*` (counts only, no cards) | nothing marked, so all of it is redacted; the glance is a count |
+| `people/soon` | `storage.person` | `day/*` (the days of contacts that have some, at most 5,000) | rows `private: true`; the glance is a count, never a name; read only by Mini, People and the Dashboard |
 
 Every `needs` is a subset of the app's own capabilities; no capability was added to any app. The Editor and Voice `recent` widgets (2026-12-16) also use capabilities those apps already declared.
 

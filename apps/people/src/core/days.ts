@@ -70,7 +70,9 @@ export function coming(people: readonly Contact[], today: string, within: number
 export const dayWords = ({ month, day, year }: YearDay): string => `${day} ${MONTHS[month - 1] ?? ""}${year === undefined ? "" : ` ${year}`}`;
 
 /** "Today", "Tomorrow", "In 5 days", "4 May" beyond a week (with the year when it is a year or more away), "2 days ago". */
-export function whenWords({ day, inDays }: Coming): string {
+/** In words, from today. A passed "talk again by" says how far past it is: it is a day that was meant, not one that happened. */
+export function whenWords({ day, inDays, kind }: Coming): string {
+  if (kind === "talk" && inDays < 0) return inDays === -1 ? "1 day past" : `${-inDays} days past`;
   if (inDays === 0) return "Today";
   if (inDays === 1) return "Tomorrow";
   if (inDays === -1) return "Yesterday";

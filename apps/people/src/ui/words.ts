@@ -40,6 +40,12 @@ export function tagsOf(people: Contact[]): { tag: string; count: number }[] {
   return [...n].map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || compareNames(a.tag, b.tag));
 }
 
+/** Tags as they are written already: "#work" on a new card is the "Work" that is in use, not a second tag beside it. */
+export function knownTags(tags: string[], known: string[]): string[] {
+  const as = new Map(known.map((t) => [t.toLocaleLowerCase(), t]));
+  return [...new Set(tags.map((t) => as.get(t.toLocaleLowerCase()) ?? t))];
+}
+
 const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
 export const peopleSaid = (n: number): string => many(n, "person", "people");
 export const cardsSaid = (n: number): string => many(n, "card", "cards");

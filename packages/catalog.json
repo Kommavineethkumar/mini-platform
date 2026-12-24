@@ -25624,6 +25624,450 @@
     }
   },
   {
+    "packageId": "dev.mini.people",
+    "version": "0.1.0",
+    "sha256": "3ffb2b42042a642777be482f9f96e43807ad8ce1e611dafb5e5ca94c28697fee",
+    "size": 241313,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.people",
+      "name": "People",
+      "version": "0.1.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "Your own contacts, kept on this device. Add someone by typing what you know, bring in a contacts file, join two cards for one person, and see your meetings, notes and tasks with them.",
+      "audience": "person",
+      "icon": "icon.svg",
+      "category": "productivity",
+      "entry": {
+        "ui": "ui/index.html",
+        "worker": "worker.js"
+      },
+      "views": [
+        {
+          "id": "main",
+          "title": "People",
+          "keepAlive": true,
+          "slots": [
+            "full-page",
+            "pane",
+            "sidebar-panel"
+          ],
+          "default": "full-page"
+        }
+      ],
+      "actions": [
+        {
+          "id": "people.list.v1",
+          "title": "List your contacts",
+          "description": "Every contact you keep in People. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "people.save.v1",
+          "title": "Save a contact",
+          "description": "Adds a contact, or replaces the one with its id. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "contact": {
+                "type": "object"
+              },
+              "was": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "contact"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Saves the contact on this device; Undo puts back what was there"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "people.remove.v1",
+          "title": "Remove contacts",
+          "description": "Removes contacts from People. Undo brings them back for 30 days. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "ids"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Removes the contacts from People; Undo brings them back for 30 days"
+          },
+          "handler": "worker",
+          "timeoutMs": 120000
+        },
+        {
+          "id": "people.import.v1",
+          "title": "Import contacts",
+          "description": "Writes the contacts of a file after you have looked them over. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "fileName": {
+                "type": "string"
+              },
+              "add": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "fill": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            },
+            "required": [
+              "fileName",
+              "add",
+              "fill"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Adds the contacts of {fileName} on this device; one Undo takes all of them back"
+          },
+          "handler": "worker",
+          "timeoutMs": 120000
+        },
+        {
+          "id": "people.merge.v1",
+          "title": "Merge two contacts",
+          "description": "Makes one contact of two cards for the same person. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "keep": {
+                "type": "string"
+              },
+              "drop": {
+                "type": "string"
+              },
+              "result": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "keep",
+              "drop",
+              "result"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Makes one contact of two; Undo splits them again"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "people.notsame.v1",
+          "title": "Keep two contacts apart",
+          "description": "Remembers that two contacts are two people, so People stops offering to merge them. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "a": {
+                "type": "string"
+              },
+              "b": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "a",
+              "b"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "people.notsame.list.v1",
+          "title": "List contacts kept apart",
+          "description": "The pairs of contacts you said are two people. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "people.undo.v1",
+          "title": "Undo a change",
+          "description": "Takes back one change: an import, a merge, a removal or an edit. A contact edited since stays as it is. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "change": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "change"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Takes back the change; a contact edited since stays as it is"
+          },
+          "handler": "worker",
+          "timeoutMs": 120000
+        },
+        {
+          "id": "people.changes.v1",
+          "title": "List recent changes",
+          "description": "The last changes that can still be undone. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "people.talked.v1",
+          "title": "Mark that you talked",
+          "description": "Sets the last day you talked with someone and moves the next one on. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "on": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "on"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Marks that you talked on {on}; Undo puts the day back"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "people.widget.soon.v1",
+          "title": "Coming days widget",
+          "description": "Birthdays, dates and people to talk with again in the next days, for a widget of your own. For People itself and the person: an agent or another app is refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "today": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "people.launcher.find.v1",
+          "title": "Find a person in the launcher",
+          "description": "Your contacts as a screen of Mini's launcher, for you only.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        }
+      ],
+      "launcher": {
+        "commands": [
+          {
+            "id": "find",
+            "title": "Find a person",
+            "subtitle": "Your own contacts: copy a number, open their page",
+            "icon": "users",
+            "keywords": [
+              "contact",
+              "phone number",
+              "email address",
+              "people"
+            ],
+            "mode": "screen",
+            "action": "people.launcher.find.v1"
+          },
+          {
+            "id": "add",
+            "title": "Add a person",
+            "icon": "plus",
+            "keywords": [
+              "new contact",
+              "address book"
+            ],
+            "mode": "open",
+            "view": "main",
+            "input": {
+              "add": true
+            }
+          }
+        ]
+      },
+      "widgets": [
+        {
+          "id": "soon",
+          "title": "Days to remember",
+          "description": "Birthdays, dates and people to talk with again",
+          "action": "people.widget.soon.v1",
+          "sizes": [
+            "s",
+            "m"
+          ],
+          "defaultSize": "s",
+          "refreshSec": 3600,
+          "placements": [
+            "sidebar",
+            "dashboard"
+          ],
+          "privacy": "private",
+          "needs": [
+            "storage.person"
+          ],
+          "preview": {
+            "kind": "list",
+            "title": "Days to remember",
+            "updatedAt": 1794400000000,
+            "glance": {
+              "text": "2 days this week",
+              "icon": "users"
+            },
+            "items": [
+              {
+                "id": "p1",
+                "title": "Asha Rao",
+                "subtitle": "Birthday · tomorrow",
+                "icon": "star",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.people",
+                  "view": "main",
+                  "params": {
+                    "person": "p1"
+                  }
+                }
+              },
+              {
+                "id": "p2",
+                "title": "Tomas Lind",
+                "subtitle": "Talk again · in 3 days",
+                "icon": "clock",
+                "private": true,
+                "open": {
+                  "app": "dev.mini.people",
+                  "view": "main",
+                  "params": {
+                    "person": "p2"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "capabilities": [
+        {
+          "id": "storage.person",
+          "reason": "Keep your contacts on this device, the same in every workspace"
+        },
+        {
+          "id": "storage.kv",
+          "reason": "Remember how you left the page"
+        },
+        {
+          "id": "actions.invoke",
+          "reason": "Show your meetings, notes and tasks with a person while you look at their page",
+          "actions": [
+            "schedule.events.list.v1",
+            "notes.search.v1",
+            "notes.get.v1",
+            "teamboard.tasks.list.v1"
+          ]
+        },
+        {
+          "id": "shell.views",
+          "reason": "Open the meeting, note or task you press"
+        }
+      ]
+    }
+  },
+  {
     "packageId": "dev.mini.platform",
     "version": "1.3.0",
     "sha256": "f05bbdd95b0ee07132c9c531efddc8af384a92fdbc336fb92afec2f0a4b3834b",

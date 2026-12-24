@@ -58,7 +58,8 @@ it("merges two cards with the values the person chose, and splits them again wit
   expect(calls("people.merge.v1")[0]?.result).toMatchObject({ name: "Asha Rao", company: "Northlight", tags: ["work"] });
   expect(root.querySelector('main [role="status"]')?.textContent).toContain("Merged into one card, Asha Rao");
   await flush(1200);
-  expect(says()).toContain("No two cards look like the same person now.");
+  // The last pair: the one card made of the two opens.
+  expect(root.querySelector("main h1")?.textContent).toBe("Asha Rao");
   expect(store.people).toHaveLength(1);
   await press("Undo");
   expect(store.people).toHaveLength(2);

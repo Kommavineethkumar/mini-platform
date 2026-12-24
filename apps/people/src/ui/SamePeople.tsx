@@ -25,7 +25,8 @@ export function SamePeople({ pairs, people, onMerge, onApart, onDone, back }: {
   pairs: SamePair[]; people: Contact[];
   onMerge: (keep: Contact, drop: Contact, result: Draft) => Promise<void>;
   onApart: (a: Contact, b: Contact) => Promise<void>;
-  onDone: () => void;
+  /** Everything was looked at. `last` is the card made of the last pair, to open. */
+  onDone: (last?: string) => void;
   back?: ComponentChildren;
 }) {
   const byId = useMemo(() => new Map(people.map((c) => [c.id, c])), [people]);
@@ -68,7 +69,7 @@ export function SamePeople({ pairs, people, onMerge, onApart, onDone, back }: {
     <div class="pp-page pp-same" ref={end}>
       <header class="pp-page-head">{back}<h1>Same person?</h1></header>
       <div class="pp-tray" data-calm=""><p class="pp-tray-done"><Icon name="check" size={16} /> No two cards look like the same person now.</p></div>
-      <div class="pp-same-bar"><span class="pp-grow" /><Button kind="primary" onClick={onDone}>Done</Button></div>
+      <div class="pp-same-bar"><span class="pp-grow" /><Button kind="primary" onClick={() => onDone()}>Done</Button></div>
     </div>
   );
 
@@ -76,13 +77,15 @@ export function SamePeople({ pairs, people, onMerge, onApart, onDone, back }: {
   const merge = async () => {
     if (busy || joined) return;
     setBusy(true); setError(null);
+    // The last pair: the one card that is left opens, so the person sees what they made and not an empty tray.
+    const last = live.length === 1;
     try {
       await onMerge(keep, drop, result);
       const still = motionLevel() !== "full";
       setSaid(`Merged into one card, ${shownName(result)}, with ${detailsSaid(detailCount(result))}.`);
       setJoined({ keep, drop, pair, result, choice, stage: "join" });
       later(still ? 0 : 200, () => setJoined((j) => j && { ...j, stage: "one" }));
-      later(1150, () => { setJoined(null); setAt(null); setBusy(false); });
+      later(1150, () => { if (last) { onDone(keep.id); return; } setJoined(null); setAt(null); setBusy(false); });
     } catch (e) { setError(explain(e)); setBusy(false); }
   };
   const apart = async () => {

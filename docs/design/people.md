@@ -11,7 +11,8 @@ days that matter. It is not the member list of an organisation (Portal keeps tha
    works out how close two people are. Every value was typed, pasted or imported by the person.
 3. **The Agent has no standing access.** Every action refuses a caller that is an agent, or any app but People itself (and the
    person, and Mini drawing People's own widget and launcher screen). Letting the Agent read contacts is the person's decision
-   and is not built.
+   and is not built. The widget with the coming days is read by Mini, People and the person's Dashboard only: an app marked
+   `audience: "person"` does not show its widgets to other apps (widgetrt.rs `person_gate`).
 4. **Every change can be taken back.** An import, a merge, a removal or an edit is one change with one Undo. The last ten are
    kept for 30 days under More, Recent changes; after that a removed card is gone for good.
 5. **A look before a write.** An import and a merge show what will be kept before anything is written.

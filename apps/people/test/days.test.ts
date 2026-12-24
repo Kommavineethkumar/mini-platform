@@ -55,6 +55,9 @@ describe("words", () => {
     expect([when("2026-12-24", 0), when("2026-12-25", 1), when("2026-12-29", 5), when("2026-12-31", 7), when("2027-05-04", 131), when("2028-05-04", 497)]).toEqual(["Today", "Tomorrow", "In 5 days", "In 7 days", "4 May", "4 May 2028"]);
     expect([when("2026-12-23", -1), when("2026-12-22", -2)]).toEqual(["Yesterday", "2 days ago"]);
   });
+  it("says how far past a day to talk again is", () => {
+    expect([-1, -4, 0].map((inDays) => whenWords({ id: "a", name: "A", kind: "talk", label: "Talk again", day: "2026-12-20", inDays }))).toEqual(["1 day past", "4 days past", "Today"]);
+  });
 });
 
 describe("nextTalk", () => {

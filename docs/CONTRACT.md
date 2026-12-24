@@ -806,7 +806,7 @@ The first overrun **throttles** the widget to one refresh every 5 minutes; the t
 
 | Endpoint | Who | Does |
 | --- | --- | --- |
-| `POST /api/v1/widgets/read` `{app, widget, input?, force?}` | S, A with `actions.invoke` | the widget's state `{key, status, data, updatedAt, effectiveRefreshSec, throttled, reason?, error?}`, running it first when due |
+| `POST /api/v1/widgets/read` `{app, widget, input?, force?}` | S, A with `actions.invoke` (an app marked `audience: "person"` answers only S, itself and the Dashboard) | the widget's state `{key, status, data, updatedAt, effectiveRefreshSec, throttled, reason?, error?}`, running it first when due |
 | `POST /api/v1/widgets/watch` `{holder, keys: [{app, widget, input?}]}` | S, A with `actions.invoke` | the widgets this caller shows now (replaces its list; `[]` stops their refresh) |
 | `POST /api/v1/widgets/detail` `{app, widget, input?}` | S, A with `actions.invoke` | runs `detailAction` once: `{data}` |
 | `POST /api/v1/widgets/resume` `{app, widget, input?}` | S | lifts a pause and refreshes |
