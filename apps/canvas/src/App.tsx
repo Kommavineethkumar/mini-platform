@@ -869,9 +869,10 @@ export function App() {
     return true;
   };
   /** Lines pasted into the note being typed in (pasteLines.ts): offered as notes of their own while the note holds them as pasted. */
-  const [pasted, setPasted] = useState<{ id: ShapeId; text: string; room: CanvasRoom | null } | null>(null);
+  const [pasted, setPasted] = useState<{ id: ShapeId; text: string; room: CanvasRoom | null; /** How tall the note was then. */ h: number } | null>(null);
   const pastedLines = (id: ShapeId, text: string) => {
-    if (!readOnly && store.current.doc.get(id)?.kind === "sticky" && linesPasted(text)) setPasted({ id, text, room: roomRef.current });
+    const s = store.current.doc.get(id);
+    if (!readOnly && isBox(s) && s.kind === "sticky" && linesPasted(text)) setPasted({ id, text, room: roomRef.current, h: s.h });
   };
   useEffect(() => { setPasted((p) => (p && (p.room !== room || (editing && (editing !== p.id || !draft.includes(asTyped(p.text))))) ? null : p)); }, [draft, editing, room]);
   useEffect(() => {
@@ -886,7 +887,7 @@ export function App() {
     if (mode.current.kind === "editingText" && mode.current.id === p.id) finishText(p.id, draft);
     canvasRef.current?.focus({ preventScroll: true });
     if (mode.current.kind !== "idle") return;
-    const made = splitNoteOps(store.current, p.id, p.text, nextId);
+    const made = splitNoteOps(store.current, p.id, p.text, nextId, p.h);
     if (!made || !fits(made.ops.length)) return;
     if (!commit(made.ops)) return;
     setSelection(made.top);
