@@ -964,16 +964,10 @@ export function serializeWeights(weights: Weights): { v: 1; w: Record<string, [n
   return { v: 1, w };
 }
 
-/** The weight cue: 0 none, 1 light, 2 medium, 3 heavy. */
-export function weightLevel(w: number): 0 | 1 | 2 | 3 {
-  return w < GRAVITY.lift ? 0 : w < 2 ? 1 : w < 5 ? 2 : 3;
-}
-export const WEIGHT_WORD = ["", "light", "medium", "heavy"] as const;
-
 export type TabsSort = "recent" | "weight";
 export const TABS_SORTS: { id: TabsSort; label: string; hint: string }[] = [
   { id: "recent", label: "Recent", hint: "Newest first" },
-  { id: "weight", label: "By weight", hint: "Tabs you visit and stay on first" },
+  { id: "weight", label: "Most used", hint: "Tabs you open and stay on come first" },
 ];
 export const isTabsSort = (v: unknown): v is TabsSort => TABS_SORTS.some((s) => s.id === v);
 
