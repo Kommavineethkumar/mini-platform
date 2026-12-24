@@ -536,6 +536,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .hold-line svg { flex: none; }
 .schedule-app .hold-said { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .schedule-app .hold-line .btn { font-variant-numeric: tabular-nums; }
+/* A meeting that landed on planned time (LandedLine.tsx): the same line, and in the dialog under the date. */
+.landed-name { color: var(--ink); font-weight: var(--fw-medium); }
+.landed-acts { display: inline-flex; flex-wrap: wrap; gap: var(--sp-1); }
+.event-form .landed-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.event-form .landed-in .hold-said { flex: 1 1 24ch; min-width: 0; overflow-wrap: anywhere; }
 
 /* ---------------------------------------------------------------- second clock (Labs: labsSecondClock) */
 /* One gutter holds both: the hours here stay where they are, beside the days, and the other place's stand on their left. */

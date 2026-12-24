@@ -698,6 +698,16 @@ without Schedule, or with one from before this, there is no control and no reque
 | the same file `openDay` and `openForm` | "Open" beside the planned time; "Pick a time in Schedule" | view params `{ day, at }`, or `{ planFor: { app, task, title, minutes, start? }, at }`; Schedule drops either after two minutes, since params come back with a restored window; the form is filled in and saves nothing until Create event | Schedule | as above | `apps/schedule/test/about.test.ts`, `about.ui.test.tsx` |
 | `apps/schedule/src/App.tsx` `forTask` | "For a task on Board: <title>" in the event's dialog | view params `{ task }` | Board | the event's time, title and notes | `apps/schedule/test/about.ui.test.tsx` |
 
+**A meeting that lands on it.** When an event the person hosts or is asked to (not one they declined) is put over time that was set
+aside, Schedule says so in one line above Week and Day and in that time's own dialog, and offers the next open time of the same length
+before the task is due (`apps/schedule/src/landedOn.ts`, `useLanded.ts`, `LandedLine.tsx`). Nothing moves without the press, the move
+changes only the times and has an Undo, and nobody is told. Board is sent nothing: its line "Planned today 3:30 – 4:30 PM" is read from
+Schedule as above, so it is right when the person comes back to it. What crosses is one read:
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/schedule/src/useLanded.ts` through `useBoardTasks`, `teamboard.tasks.list.v1` | only while a meeting lies over time set aside for a Board task; never without one, and not a second time while "Fit my tasks" reads the same | `{ limit: 500 }`, and in a team space also `{ assignee: "me", limit: 500 }`, as "Fit my tasks" asks; only `due`, and whether the task is done, are used | Board | which task it is, the meeting, the times. "Leave it", and whether a meeting was there first, stay on this device (`schedule.landed.v1`: event ids and times, no titles) | `apps/schedule/test/landed-on.test.ts`, `landed-on.ui.test.tsx` |
+
 Schedule's screen also keeps who the person is on each shared schedule it opens (`schedule.person.v1/<scope>`: `{ id, name }`, on this
 device), because its worker is told the workspace and not the person. Until it is there, every event of that schedule counts as busy.
 
