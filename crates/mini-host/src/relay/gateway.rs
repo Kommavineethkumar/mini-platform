@@ -443,7 +443,7 @@ const UNAVAILABLE: &str = "Mini could not reach its accounts server. Try again."
 /// What the page's form shows: `ready`, `first` (a Mini at its own address that nobody can sign in to yet: a browser paired
 /// with `mini setup`'s link may choose who, see `account_change_allowed`), `unset` (no account to sign in to, or the account
 /// list cannot be read) or `locked`. A Mini reached through a tunnel is a person's own computer, so it is never `first`.
-fn sign_in_state(state: &S) -> &'static str {
+pub(super) fn sign_in_state(state: &S) -> &'static str {
     use super::login::{readiness, Readiness};
     let Ok(config) = state.relay.config(state) else { return "unset" };
     match readiness(state, &config) {

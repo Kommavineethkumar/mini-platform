@@ -450,6 +450,11 @@ async fn direct_start_spawns_no_tunnel_and_reports_the_url() {
     assert_eq!(data["status"]["state"], "running");
     assert_eq!(data["status"]["url"], "https://mini.example:8443");
     assert_eq!(data["status"]["originPort"], port);
+    // `mini setup` reads these: nobody can sign in yet, and a locked Mini signs nobody in at all.
+    assert_eq!(data["status"]["signIn"], "first");
+    state.protection.lock_now(&state.store).unwrap();
+    let locked: Value = client.get(&url).bearer_auth(&running.shell_token).send().await.unwrap().json().await.unwrap();
+    assert_eq!(locked["status"]["signIn"], "locked", "{locked}");
     assert_eq!(data["config"]["mode"], "direct");
     assert_eq!(data["config"]["publicUrl"], "https://Mini.Example:8443/");
     state.relay.stop(state).await;

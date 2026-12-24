@@ -140,7 +140,7 @@ pub fn run(p: lexopt::Parser) -> Result<()> {
     let port = status["status"]["originPort"].as_u64().unwrap_or(17411);
 
     // A locked Mini signs nobody in, so waiting for the address first would only hide what is wrong.
-    if relay::request(&runtime, "GET", "/api/v1/status", None)?["vaultUnlocked"] == false {
+    if status["status"]["signIn"] == "locked" {
         bail!("Mini is locked, so nobody can sign in yet. Put its passphrase in the file that MINI_PASSPHRASE_FILE names, start Mini again, then run `mini setup` once more");
     }
     if !no_wait {
