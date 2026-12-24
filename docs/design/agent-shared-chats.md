@@ -26,6 +26,10 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
   message box says which part; nothing is sent), give it back, or press "It's done…" and say what came of it. That reaches the chat's owner as
   an ordinary suggestion over their message box, so their agent hears of it only when they send it. The owner can clear a part; nobody else can
   touch another person's. It is a note between people: no one's agent starts, and nothing is allowed that wasn't before.
+- **“Ben shared …”** comes up in the message box of a new chat while its first message is typed, when a teammate already shared a chat about
+  the same thing. A press opens that chat; what was typed stays. **Add to this chat** attaches it, and nothing is sent until the person
+  sends it. It goes by the names of the shared chats: two words or more must match, and most of the name. What is typed stays on the
+  device, and nobody is told. A chat that was put away here doesn't come up again until Mini is closed.
 - **Catch up on 3 new chats** is over the list when two or more are new or updated. It starts one new chat of the reader's own with up to
   six of them attached, newest first, and a question about them in the message box, which can be changed. Nothing is sent until they send
   it. The chats lose their "New", as if they were opened. When there are more than six, it says that the six newest go.
@@ -132,7 +136,7 @@ The device keeps, per workspace or project: which versions were seen, which of t
 messages that went and those left out, and which rooms still need clearing. The guidelines a person turned on are kept beside it, as they read them. The chat's id on the device is never sent.
 
 The rooms open with the page or the dialog, and with a chat this device shared, to show what is suggested for it. The room
-of what is being worked on also opens while a chat the person chose to show is working. Any other chat opens no
+of what is being worked on also opens while a chat the person chose to show is working. In a new chat, the list opens once a few words of the first message are typed. Any other chat opens no
 room. The prompts' room opens with their page and when `/` is typed in a team workspace. The room of the guidelines opens with their dialog, and while someone who turned them on has the Agent open. An agent that looks in shared chats opens the list and the copies it reads, and closes them. The room of questions opens with Shared chats and with a chat that asked one. An open question goes after 7 days, a closed one after a day.
 What a chat continues goes when either of the two is no longer shared. Suggestions go when their chat is no longer shared, and 14 days after they were used.
 

@@ -23,7 +23,7 @@ import { useAction, useLoad, useRowMotion } from "../common/hooks";
 import { pendingRequests, rulesTick } from "../../state";
 import { labLeash, labTouch } from "../../state/labs";
 import { decidedLedgerAction, madeLine, openLineMadeFrom } from "../../frame/decidedLedger";
-import { RadioChoices, useClickGuard } from "../../frame/ApprovalCard";
+import { CardFacts, RadioChoices, useClickGuard } from "../../frame/ApprovalCard";
 import { PANE_TRUST_BUTTON } from "../settings/trustForApp";
 import { LeashStrip } from "../settings/LeashStrip";
 import { hostLedgerLines } from "../settings/trustLogic";
@@ -339,6 +339,8 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
   const split = splitDetailRows(dv.rows, detailShown);
   const plain = split.plain, technical = [...split.technical, ...(dv.tech ?? [])];
   const nodes = chain(r, names, undefined, exactTitle);
+  // A call that is asked every time: what it does is on the host's card, and one yes covers one run.
+  const facts = useMemo(() => { const c = cardFor(r); return c.facts ? c : undefined; }, [r]);
   const site = siteOf(r);
   const [limits, setLimits] = useState<LimitChoice>({ for: "default", where: "default" });
   const [settleOnMount] = useState(() => (settle ? "mini-settle-sm" : undefined));
@@ -425,9 +427,9 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
 
         <div class="card" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           <h3 class="cap" style={{ margin: 0 }}>{r.status === "pending" ? "What happens if you allow" : "What was asked"}</h3>
-          {ask ? <InstallAskLines ask={ask} /> : dv.text && <div style={{ fontSize: "var(--fs-body)" }}>{dv.text}</div>}
-          {!ask && plain.length > 0 && <Facts rows={plain.map(detailRow)} />}
-          {!ask && !dv.text && dv.rows.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No more detail was given. {r.summary ? `It wants to: ${r.summary.replace(/[.\s]+$/, "")}.` : r.capability ? `It wants to use ${r.capability}.` : ""}</div>}
+          {facts?.facts ? <CardFacts card={facts} /> : ask ? <InstallAskLines ask={ask} /> : dv.text && <div style={{ fontSize: "var(--fs-body)" }}>{dv.text}</div>}
+          {!ask && !facts?.facts && plain.length > 0 && <Facts rows={plain.map(detailRow)} />}
+          {!ask && !facts?.facts && !dv.text && dv.rows.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No more detail was given. {r.summary ? `It wants to: ${r.summary.replace(/[.\s]+$/, "")}.` : r.capability ? `It wants to use ${r.capability}.` : ""}</div>}
           {!ask && technical.length > 0 && (
             <details class="req-tech tech-disc">
               <summary>Technical details</summary>
@@ -460,7 +462,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
           onCancel={() => void act.run(() => api.decide(r.id, "deny")).then((x) => { if (x) onDecided("Cancelled"); })} />}
         {q && r.status !== "pending" && answerText(r) && <Facts rows={[["Your answer", <span style={{ fontSize: "var(--fs-sm)" }}>{answerText(r)}</span>]]} />}
 
-        {canDecide && (r.kind === "action" || r.kind === "capability" || r.kind === "credential") && (
+        {canDecide && !facts?.facts && (r.kind === "action" || r.kind === "capability" || r.kind === "credential") && (
           <details class="card req-limits tech-disc" open={limits.for !== "default" || limits.where !== "default" || undefined} style={{ padding: "var(--sp-3) var(--sp-4)" }}>
             <summary class="cap">Limits if you allow</summary>
             <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", paddingTop: "var(--sp-2)" }}>
