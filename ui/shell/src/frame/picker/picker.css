@@ -30,6 +30,8 @@
 .lp-grid .pal-sec { grid-column: 1 / -1; padding-inline: 0; }
 .pal-item.lp-tile { flex-direction: column; justify-content: center; gap: var(--sp-2); min-height: 104px; padding: var(--sp-25) var(--sp-15); text-align: center; }
 .pal-item.lp-tile .tl { flex: none; width: 100%; }
+/* A tile, a card and a row that shows its call line keep their words one under the other. */
+.pal-item:is(.with-call, .pal-reel-card, .lp-tile) .tl { display: block; }
 .lp-detail h2 { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
 .lp-detail.wide { flex: 1; min-width: 0; padding: var(--sp-4); overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-3); outline: none; }
 .lp-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: 1.5; user-select: text; }
@@ -43,7 +45,7 @@
 .pal-foot button:not(.pal-call-toggle, .pal-retry) { display: inline-flex; align-items: center; gap: var(--sp-15); flex: none; min-height: var(--hit); max-width: 100%; appearance: none; border: 0; background: none; padding: var(--sp-05) var(--sp-2); border-radius: var(--r-sm); color: var(--ink); font: inherit; }
 .pal-foot button:not(.pal-call-toggle, .pal-retry):hover { background: var(--hover); }
 .pal-foot .pal-foot-main { font-weight: var(--fw-medium); }
-.pal-foot .pal-foot-main > .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pal-foot-word { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The hints are for a keyboard: a narrow window keeps the name and the buttons. */
 @media (max-width: 560px) { .pal-foot > :is(.pal-tip, .pal-tip-esc, .pal-call-toggle) { display: none; } }
 
