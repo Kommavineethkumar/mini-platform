@@ -295,7 +295,8 @@ export type Segment =
   /** The person steered the run with a new message while it was going (H2). */
   | { type: "steer"; text: string; /** The id it was sent with from outside the chat (`agent.run.steer.v1`). */ id?: string }
   /** A line Mini adds to the run, e.g. that a page tried to instruct the agent and the run went to Ask mode (H7). */
-  | { type: "notice"; kind: "guard" | "info"; text: string };
+  /** `rules`: about one of the person's rules, so the line offers the way to them. */
+  | { type: "notice"; kind: "guard" | "info"; text: string; rules?: true };
 
 export type TodoStatus = "pending" | "in_progress" | "done" | "blocked";
 export interface TodoItem {
@@ -409,6 +410,8 @@ export interface Run {
   /** It answered the person's own message (`RunOptions.asked`), so sending that message again is their ask too. */
   asked?: true;
   origin: "ui" | "worker";
+  /** A message it was given carried something private (`ContextAttachment.private`): it counts as a run that read it (`runWasPrivate`). */
+  private?: true;
   /** Someone else's work whose results the bot's rules hold for the owner (`HandoffTrust`): only the owner reads its answer and files. */
   resultsHeld?: true;
   context?: unknown;
@@ -517,6 +520,8 @@ export interface ContextAttachment {
    * sees it under the same notice as a web page (`userContent`), an image included.
    */
   untrusted?: true;
+  /** It holds what only the person can see, and says so itself (a private event from Schedule): a run that is given it counts as private (`runWasPrivate`). */
+  private?: true;
   /** Of a `terminal` attachment: the command that failed, to offer it again (ui/afterChanges.tsx). Not part of the prompt. */
   ran?: RanCommand;
   /** Who waits for the answer (ui/answerBack.tsx). */
@@ -532,7 +537,7 @@ export interface ContextAttachment {
 export const MAX_PROVENANCE_EXCERPT = 2_000;
 
 export type ConvItem =
-  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string; from?: SourceRef; ran?: RanCommand; reply?: ReplyTo; /** Of a teammate's shared chat: which one it is. */ refId?: string; askedIn?: AskedIn; part?: ContextAttachment["part"] }[] }
+  | { kind: "user"; id: string; text: string; at: number; attachments?: { kind: string; label: string; mediaType?: string; data?: string; url?: string; excerpt?: string; from?: SourceRef; private?: true; ran?: RanCommand; reply?: ReplyTo; /** Of a teammate's shared chat: which one it is. */ refId?: string; askedIn?: AskedIn; part?: ContextAttachment["part"] }[] }
   | { kind: "run"; id: string; runId: string; at: number }
   /** A line in the thread that is not a message, e.g. "Earlier messages were summarized". */
   | { kind: "note"; id: string; text: string; at: number };
@@ -1634,6 +1639,8 @@ export interface AgentHooks {
   inheritedProjectInstructions?: ProjectContextInfo;
   /** A line for the person at the start of the run, such as a project's commands waiting for their yes (hook-config.ts). */
   notice?: string;
+  /** The person's own rules (person-rule-run.ts). The gate asks them about every call, whatever the hooks said; a child keeps its parent's. */
+  rules?: import("./person-rule-run").RuleGuard;
   onEvent?: (event: HookEvent, payload: Record<string, unknown>) => MaybePromise<HookOutput | void>;
   beforeToolCall?: (ctx: { mode?: Mode; action: string; input: unknown; risk: RiskClass; run: Run }) => MaybePromise<{ decision?: PermissionDecision; input?: unknown; reason?: string; hookId?: string } | void>;
   afterToolResult?: (ctx: { mode?: Mode; action: string; input: unknown; result: InvokeResponse; step: Step; run: Run }) => MaybePromise<void>;

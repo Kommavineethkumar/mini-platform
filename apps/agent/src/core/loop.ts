@@ -1,5 +1,7 @@
 import { pathName } from "@mini/kit/src/nativePath";
 import { readWorkspaceRules, withWorkspaceRules } from "./workspace-rules";
+import { openRules, RULES_UNREADABLE } from "./person-rule-run";
+import { rulesBlock } from "./person-rules";
 import { parseAddress } from "@mini/types";
 import { jobsBlock, keepJob, keepJobSpec, readBotJobs } from "./bot-jobs";
 import { looksOf } from "./bot-looks";
@@ -76,12 +78,12 @@ import { PANES_BROWSER, UNKNOWN_PANES_ROOM, noTabCustomsNote, panesCallStop, pan
 import { paneAppsCallStop, reachedPaneFileNote, wallPaneAppsOutput } from "./customs-pane-apps";
 import { UNKNOWN_STORES_ROOM, isStoreAction, readStoresRooms, recordStoreWrite, storesCallStop, storesCustomsNote, storesWords, wallStoresOutput } from "./customs-stores";
 import { botMemCustomsNote, botMemStop, botMemWords, botMemoryFor, type BotMemWall } from "./customs-botmem";
-import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
+import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableRules, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { holdForStops, keepSkillPlan, planWithStop, skillPlan, skillWithStop, untouched } from "./skillSteps";
 import { botSkillsBlock, executingPrompt, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt, tabByline, toolGuides } from "./prompt";
 import { askedSet, askRules } from "./askSet";
 import { compareAsk, compareRules, settleComparison, textsFromHistory, textsOf, withRules } from "./compare";
-import { addSources, attachmentSources, extractSources } from "./sources";
+import { addSources, attachmentSources, attachmentsPlaced, extractSources, sourcesPlaced } from "./sources";
 import { isTableRead, namesTable, NO_ONE, NOT_ASKED, personAsked, SAID_NO, speaksOfTable, tablePath, tableQuestion, tableSeen, UNANSWERED } from "./tableAsks";
 import { setupOf, withSetup } from "./setups";
 import { refuseOutsideAgent, rehearsalPlatform } from "./rehearsal";
@@ -687,6 +689,12 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   if (!input.options.parent) {
     const shared = await readWorkspaceRules(p.store);
     if (shared.length) input = { ...input, options: { ...input.options, permissionRules: withWorkspaceRules(input.options.permissionRules ?? existing?.permissionRules, shared, input.options.rulesNarrowed) } };
+    // The person's own rules hold in every kind of run, whoever started it. Read here so that members and helpers get the same list.
+  }
+  // A helper started by its parent has the parent's list; one started through an action has none, and reads it itself.
+  if (!input.options.hooks?.rules) {
+    const rules = await openRules(p, { tzOffsetMinutes: input.options.tzOffsetMinutes, quiet: !!input.options.dryRun || !!input.options.ephemeral });
+    if (rules) input = { ...input, options: { ...input.options, hooks: { ...input.options.hooks, rules } } };
   }
   if (input.reviewedEdit && (!existing ||
       input.resume || input.admission || input.journalId || input.options.ephemeral)) {
@@ -1225,6 +1233,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     opts.hooks = await loadHooksForRun(p, { mode: guard.mode, rules: opts.permissionRules ?? conv.permissionRules, task: runId, scope: chatScope(conv, opts) ?? opts.context, signal }, opts.hooks);
     if (opts.hooks?.notice) run.segments.push({ type: "notice", kind: "info", text: opts.hooks.notice });
   }
+  if (!isSub && opts.hooks?.rules?.broken) run.segments.push({ type: "notice", kind: "info", text: RULES_UNREADABLE, rules: true });
+  /** Says once in the chat that a rule of the person's stopped a step, or is why they are asked. */
+  const ruleNotice = (cause: StepCause | undefined) => {
+    if (cause?.kind !== "rule" || !cause.text || run.segments.some((s) => s.type === "notice" && s.text === cause.text)) return;
+    run.segments.push({ type: "notice", kind: "info", text: cause.text, rules: true });
+  };
   // A skill with a stop holds the run from its start, or from when it is steered in (`applySteers`); a resumed run keeps the hold.
   const holdFor = (skill: string | undefined) => {
     if (!skill || conv?.bot) return;
@@ -1260,18 +1274,21 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (ask) run.comparing = ask;
   }
   const compared = run.comparing && !input.resume ? textsOf(attachments) : undefined;
+  // What a message carries was read where the person is; what a step reads, where the run works (below).
+  if (attachments && !input.resume) attachments = attachmentsPlaced(attachments, opts.context);
   if (!input.resume) conv.items.push({ kind: "user", id: newId("msg"), text: input.text, at: startedAt, attachments: attachments?.map((a) => {
     // The thread shows every image the turn carries; a saved copy keeps them while the chat has room (storableConversation).
     const image = a.kind === "image" ? imageAttachment(a) : undefined;
     // A hand-off's source and excerpt stay on the item as provenance (shown again when a proposed change goes to Editor).
     const source = a.url ? { url: a.url, ...(a.excerpt ? { excerpt: a.excerpt.slice(0, MAX_PROVENANCE_EXCERPT) } : {}) } : {};
-    return { kind: a.kind, label: a.label, ...(image ? { mediaType: image.mediaType, data: image.data } : {}), ...source, ...(a.from ? { from: a.from } : {}), ...(a.kind === "terminal" && a.ran ? { ran: a.ran } : {}), ...(a.kind === "chat" && a.refId?.startsWith("shared:") ? { refId: a.refId } : {}), ...(a.reply ? { reply: a.reply } : {}), ...(a.askedIn ? { askedIn: a.askedIn } : {}), ...(a.part ? { part: a.part } : {}) };
+    return { kind: a.kind, label: a.label, ...(image ? { mediaType: image.mediaType, data: image.data } : {}), ...source, ...(a.from ? { from: a.from } : {}), ...(a.private ? { private: true as const } : {}), ...(a.kind === "terminal" && a.ran ? { ran: a.ran } : {}), ...(a.kind === "chat" && a.refId?.startsWith("shared:") ? { refId: a.refId } : {}), ...(a.reply ? { reply: a.reply } : {}), ...(a.askedIn ? { askedIn: a.askedIn } : {}), ...(a.part ? { part: a.part } : {}) };
   }) });
   // Sources gathered in a note or on a board: this answer, and the ones that follow it, rest on them alone (askSet.ts).
   const set = !input.resume && !isSub ? askedSet(conv.items) : null;
   if (set) run.askedIn = set.askedIn;
   if (!input.resume) {
     addSources(run.sources, set ? set.sources : attachmentSources(attachments));
+    if (attachments?.some((a) => a.private)) run.private = true;
     conv.items.push({ kind: "run", id: newId("item"), runId, at: startedAt });
     repairHistory(conv.history);
     // Files the person put back or wrote again since the agent last ran: said once, ahead of what they typed.
@@ -1607,14 +1624,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       : undefined;
   let projectInfo = loadedProjectInfo;
   let pinnedSent = pinnedSource;
+  let rulesSent = opts.hooks?.rules?.rules ?? [];
   if (review) {
-    const sources = { scope: reviewScope, attachments: input.attachments, pinned: pinnedSource, project: loadedProjectInfo, memoryCore: memorySel.coreItems, memoryRecalled: memorySel.recalledItems, memoryProfile: memorySel.profileItems, memoryPages: memorySel.profilePages, skills: botSkills, unverifiedSkills: [...botLoad.unverified, ...botLoad.waiting] };
+    const sources = { scope: reviewScope, attachments: input.attachments, pinned: pinnedSource, project: loadedProjectInfo, memoryCore: memorySel.coreItems, memoryRecalled: memorySel.recalledItems, memoryProfile: memorySel.profileItems, memoryPages: memorySel.profilePages, skills: botSkills, unverifiedSkills: [...botLoad.unverified, ...botLoad.waiting], rules: rulesSent };
     const destination = { provider: opts.provider, model: opts.model, fallbackModel: opts.fallbackModel };
     const gate = gateContext(review, await contextItems(sources), { scope: reviewScope, destination, denied: deniedItems(sources), now: now() });
     run.consumedContext = gate.consumed;
     if (gate.consumed.blocked) contextBlocked = blockedMessage(gate.consumed);
     projectInfo = sendableProject(loadedProjectInfo, reviewScope, gate.allowed);
     pinnedSent = sendablePinned(pinnedSource, reviewScope, gate.allowed);
+    rulesSent = sendableRules(rulesSent, reviewScope, gate.allowed);
     botSkills = sendableSkills(botSkills, reviewScope, gate.allowed);
     memoryShown = reviewedMemory(memorySel, reviewScope, gate.allowed, memCfg, canRemember);
     ({ core, recalled } = memoryShown);
@@ -1912,6 +1931,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
   const ownSystem = systemPrompt({ ...opts, context, mode: guard.mode }, offered, now(), {
     person: labels?.person,
+    rules: rulesBlock(rulesSent),
     memory: core.text,
     skills: isSub ? "" : [skillsBlock(skills), fileAgentsBlock(fileAgents.roles)].filter(Boolean).join("\n\n"),
     tools: virtualBase,
@@ -2126,6 +2146,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const result = finalJsonBlock(text);
       if (result !== undefined) run.result = result;
     }
+    if (status === "done" && text) await opts.hooks?.rules?.followed(text, run);
     offGuard();
     // A bot that looked around by itself said nothing in the chat: what it brought is kept beside it (core/bot-updates.ts), and
     // its run in the ledger. Nobody typed its prompt, so neither the thread nor the next turn carries it.
@@ -3772,6 +3793,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     }
     if (virtual) {
       if (denial) {
+        ruleNotice(gated.call.cause);
         const step: Step = { id: newId("step"), kind: "tool", action: gated.call.action, toolUseId: tu.id, title: toolNameWords(tu.name), status: "denied", cause: stepCause, error: denial, startedAt: now(), endedAt: now() };
         run.steps.push(step); run.segments.push({ type: "step", stepId: step.id }); await saveRun();
         return { type: "tool_result", toolUseId: tu.id, content: `Denied (policy): ${denial}`, isError: true };
@@ -3802,6 +3824,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     }
     if (!action) return { type: "tool_result", toolUseId: tu.id, content: "Tool unavailable.", isError: true };
     if (denial) {
+      ruleNotice(gated.call.cause);
       const t = now();
       const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "denied", error: denial, risk, startedAt: t, endedAt: t };
       run.steps.push(step);
@@ -4006,6 +4029,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const mustAsk = gated.call.mustAsk ?? (guard.wary && action.sideEffect !== "none" ? true : undefined);
     const extraWith = (key: string | undefined) => hostStain || key || mustAsk || attended || table ? { ...(hostStain ? { stain: hostStain } : {}), ...(key ? { idempotencyKey: key } : {}), ...(mustAsk ? { mustAsk } : {}), ...(attended ? { attended: true } : {}), ...(table ? { askedByPerson: true as const } : {}) } : undefined;
     let invokeExtra = extraWith(idempotencyKey);
+    ruleNotice(gated.call.cause);
     const callStop = group?.stop ?? signal;
     const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "running", risk, startedAt: now(), ...(forScript ? { batch: forScript.step } : {}), ...(simulated ? { simulated: true } : {}), ...(stain ? { stain } : {}) };
     run.steps.push(step);
@@ -4265,7 +4289,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         if (st === "saved") run.memory.saved++;
         else if (st === "proposed") run.memory.proposed++;
       }
-      const src = extractSources(action.id, res.output, input);
+      const src = sourcesPlaced(extractSources(action.id, res.output, input), run.skillsContext ?? opts.context);
       if (src.length) {
         step.sources = src;
         addSources(run.sources, src);
@@ -5164,7 +5188,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (!run.heldBySkill) holdFor(skillWithStop(st.attachments));
       textSeg = undefined;
       thinkSeg = undefined;
-      addSources(run.sources, attachmentSources(st.attachments));
+      addSources(run.sources, attachmentSources(st.attachments && attachmentsPlaced(st.attachments, opts.context)));
+      if (st.attachments?.some((a) => a.private)) run.private = true;
       for (const a of ordersInAttachments(st.attachments)) guard.flag(a.source, a.reasons);
       appendUser(conv!.history, tagMessage(userContent(st.text, st.attachments), runRoom));
     }

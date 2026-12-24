@@ -732,7 +732,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
           <StatusPill status={run.status} />
         </div>
         <div>
-          {tools.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-body)", padding: "var(--sp-2) 0" }}>No actions used{live ? " yet" : ""}.</div> : <div class="steps run-steps" role="group" aria-label={`${tools.length} steps`}><StepList steps={tools.map(stepShown)} c={c} trace marks={marks} /></div>}
+          {tools.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-body)", padding: "var(--sp-2) 0" }}>No actions used{live ? " yet" : ""}.</div> : <div class="steps run-steps" role="group" aria-label={`${tools.length} steps`}><StepList steps={tools.map(stepShown)} run={run} c={c} trace marks={marks} /></div>}
         </div>
         {run.attempts && (run.attempts.length > 1 || run.attempts.some((a) => a.error || a.errorClass || a.fallback || a.compacted)) && <Attempts attempts={run.attempts} live={live} />}
 

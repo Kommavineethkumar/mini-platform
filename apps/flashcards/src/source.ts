@@ -2,7 +2,7 @@
 // with the person's own copy of the card and goes nowhere else: a deck shared with others sends the two sides of a card and nothing
 // more (team.ts), and a file of cards has no column for it. Pure.
 import { quoteFinder } from "@mini/sdk/quoteCheck";
-import { parseSource, sourceKey, type SourceRef } from "@mini/sdk/source";
+import { parseSource, sourceLabel, sourceKey, type SourceRef } from "@mini/sdk/source";
 import { tidy, type Pair } from "./decks";
 
 export type { SourceRef };
@@ -32,12 +32,12 @@ export function keptSource(v: unknown): SourceRef | undefined {
 }
 
 /** "the note", "the page", "the PDF": how a source is spoken of in a sentence. */
-export const kindWord = (s: SourceRef): string => ({ note: "note", page: "page", document: "PDF", file: "file", chat: "chat" })[s.kind];
+export const kindWord = (s: SourceRef): string => ({ note: "note", page: "page", document: "PDF", file: "file", chat: "chat", task: "task", event: "event", board: "board", session: "session", app: "app" })[s.kind];
 /** Its name for a person. A page or a file without a title still has its address to go by. */
 export function sourceTitle(s: SourceRef): string {
   if (s.title) return s.title;
   if (s.kind === "page") return s.url.replace(/^https?:\/\/(www\.)?/i, "").split(/[/?#]/)[0] || "A web page";
-  return s.kind === "document" || s.kind === "file" ? s.path.split(/[\\/]/).pop() || s.path : "A note";
+  return s.kind === "document" || s.kind === "file" ? s.path.split(/[\\/]/).pop() || s.path : s.kind === "note" ? "A note" : sourceLabel(s);
 }
 
 // ------------------------------------------------------------------ does it say so?
