@@ -372,7 +372,7 @@ export type LabId =
   | "teamnote"
   | "notecomments"
   | "notereads"
-  | "foldercheckpoint";
+  | "foldercheckpoint" | "getready";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -1907,6 +1907,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Put notes, files, pages and apps on an event and open them all with one press when it starts. Only you see the list, also on a team's event. For a repeating event, a thing can come every time.",
     where: "Schedule, in an event: \"Have ready\"",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsBring" },
+  },
+  {
+    id: "getready",
+    name: "Get ready for what is next",
+    sentence: "From half an hour before a meeting, its card in Up next says who is coming, what there is to talk about and what last time left. With \"Have things ready for a meeting\" on, what you put on it opens from there too.",
+    where: "Schedule, in Up next",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsGetReady" },
   },
   {
     id: "todos",

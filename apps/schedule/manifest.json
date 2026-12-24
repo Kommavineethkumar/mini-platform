@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.25.0",
+  "version": "0.26.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1330,6 +1330,13 @@
       "type": "boolean",
       "title": "Labs: Dates from your apps",
       "description": "Your other apps can show their dates beside your events: trips, the days bills are paid, chores, birthdays, planned dinners. Pick the apps under “Dates from your apps…” in the More menu; an app you did not pick is never asked. A press opens a date in its own app. Only you see them: nothing is added to this schedule, kept or sent to anyone, and assistants cannot read them through Schedule. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsGetReady",
+      "type": "boolean",
+      "title": "Labs: Get ready for what is next",
+      "description": "From half an hour before one of your meetings, its card in Up next also says who is coming, what there is to talk about, and what last time left: the points nobody got to and the next steps, yours first. With “Have things ready for a meeting” on, what you put on the event opens from the card too. Everything on it is in the event already, so nobody sees more than before, and a cross puts it away for that meeting. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

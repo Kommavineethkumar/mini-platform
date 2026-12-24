@@ -77,7 +77,7 @@ export function BestHours(props: { workspace: string; changed: string; ready: bo
           <Bars class="by-day" bars={days} labels={days.map((_, d) => dayName(d, "narrow"))} say={say} />
         </div>
         <p>From {blocks.length >= MOST_BLOCKS ? `your latest ${blocks.length} finished blocks, since ${since}` : `${blocks.length} finished blocks in the last ${DAYS_BACK} days`}. It goes by when each block started, so one you paused may have run later than shown. It shows when you focused, not how well.</p>
-        <Disclosure title="Show the numbers">
+        <Disclosure title="Show the numbers" class="hours-fold">
           <div class="hours-numbers">
             <Numbers caption="By hour of the day" head="Hour" bars={hours} say={say} />
             <Numbers caption="By day of the week" head="Day" bars={days} say={say} />
