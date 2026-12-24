@@ -16,6 +16,7 @@ import "./linux.css";
 export * from "./icons";
 export * from "./contrast";
 export * from "./components";
+export { AskLeave, type AskLeaveProps } from "./askLeave";
 export * from "./chunk";
 export * from "./tooltip";
 export * from "./hovercard";
