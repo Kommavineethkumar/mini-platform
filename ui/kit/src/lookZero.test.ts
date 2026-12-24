@@ -497,6 +497,8 @@ const ADDED_RULES: readonly string[] = [
   ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .ta{order: 0;width: auto;margin-inline-start: auto;}",
   ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))):has(> .tx){padding-inline-end: calc(var(--hit-sm) + var(--sp-35));}",
   ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .tx{position: absolute;inset-block-start: calc(50% - var(--hit-sm) / 2);inset-inline-end: var(--sp-2);}",
+  // A short second text of a menu row goes to its next line whole under a finger (tokens.css).
+  ':root[data-pointer="coarse"] .mi:not(.mi-stack) .mi-sub{display: inline-block;max-width: 100%;}',
   // The "+3" after the faces has no ring under a finger (tokens.css).
   ':root[data-pointer="coarse"] .presence-more{margin-left: 0;}',
   ':root[data-pointer="coarse"] .presence-more:not(:hover, :active){border-color: transparent;background: transparent;}',

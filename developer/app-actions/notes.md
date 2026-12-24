@@ -254,7 +254,7 @@ const out = await ctx.invoke("notes.meeting.find.v1", { key: "2026-12-28" });
 
 `notes.meeting.team.v1`
 
-Says whether the workspace or project in front is a team's, whose members can share one note for an event on their calendar, and the id of that note once somebody has started it. Answers from what this device has of the team's notes, so one a teammate has just started may be missing. Never a note's words. The note opens with the view's params, like any other.
+Says whether the workspace or project in front is a team's, whose members can share one note for an event on their calendar, and the id of that note once somebody has started it. Answers from what this device has of the team's notes, so one a teammate has just started may be missing. No word of the note but its open to-dos, and those only when asked for. The note opens with the view's params, like any other.
 
 **Changes nothing. Nobody is asked.**
 
@@ -267,6 +267,7 @@ const out = await ctx.invoke("notes.meeting.team.v1", { key: "2026-12-28" });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `key` (needed) | string | The event's id, with @YYYY-MM-DD after it for one time of a repeating event. |
+| `todos` | boolean | Also answer with the note's open to-dos, for the event's next steps. |
 
 **What comes back**
 
@@ -274,6 +275,9 @@ const out = await ctx.invoke("notes.meeting.team.v1", { key: "2026-12-28" });
 | --- | --- | --- |
 | `team` | boolean |  |
 | `noteId` | string | The shared note. Left out when there is none yet. |
+| `todos` | list of objects | Only when asked for: the first 20 open to-dos of that note, in the order written. |
+| `todos[].text` | string |  |
+| `todos[].due` | string | The day the words name, as YYYY-MM-DD. |
 
 ## Find the note a decision is from
 
