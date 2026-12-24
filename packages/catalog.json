@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.54.0",
+    "version": "1.54.1",
     "sha256": "10bbd3b0719ce236cc04a65090435072f6ca84506dbb9327e02bd9972d1d7f97",
     "size": 2139926,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.54.0",
+      "version": "1.54.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -14874,14 +14874,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.43.0",
+    "version": "1.44.0",
     "sha256": "469817f26fe13b3cd0373e63d882c9fc1a6f32a89fb0942f90a70b2825be669e",
     "size": 1258512,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.43.0",
+      "version": "1.44.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30057,14 +30057,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.28.0",
+    "version": "0.29.0",
     "sha256": "edb6fc4ac85704c6c23e021c959158f45327821948446c3b51d3b49fbe651c3a",
     "size": 809352,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.28.0",
+      "version": "0.29.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30911,14 +30911,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.22.0",
+    "version": "1.23.0",
     "sha256": "ceb3972b3775499aed7454da86cddfbf31c743e7f268122aa5f0b29f81729193",
     "size": 441158,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.22.0",
+      "version": "1.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30942,7 +30942,39 @@
           "default": "full-page"
         }
       ],
+      "launcher": {
+        "search": {
+          "action": "dashboard.launcher.links.v1",
+          "title": "Quick links"
+        }
+      },
       "actions": [
+        {
+          "id": "dashboard.launcher.links.v1",
+          "title": "Find a quick link in the launcher",
+          "description": "The web addresses in the person's own Quick links widgets, by their titles, for Mini's launcher and for the person only.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "screen": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "screen"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
         {
           "id": "dashboard.widget.add.v1",
           "title": "Add a widget to the Dashboard",
@@ -32570,14 +32602,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.19.0",
+    "version": "1.20.0",
     "sha256": "e594d90f08439f1bf0ea1b8c55dd3d6428ee3d1bf4ae418b69cb66f58ca1f180",
     "size": 1188738,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.19.0",
+      "version": "1.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -32672,7 +32704,7 @@
         {
           "id": "files.search.v1",
           "title": "Search workspace files",
-          "description": "Finds workspace paths by name or text within bounded depth and byte budgets. Give since and/or until to look only at files last changed in that time, newest first; the query may then be empty.",
+          "description": "Finds workspace paths by name or text within bounded depth and byte budgets. Give since and/or until to look only at files last changed in that time, newest first; the query may then be empty. PDF, Office and large files are searched by name only (nameOnly says how many).",
           "input": {
             "type": "object",
             "properties": {
@@ -32690,6 +32722,10 @@
               },
               "includeHidden": {
                 "type": "boolean"
+              },
+              "folders": {
+                "type": "boolean",
+                "description": "Also find folders by name"
               },
               "since": {
                 "type": "number",
@@ -32717,11 +32753,15 @@
                     },
                     "kind": {
                       "type": "string",
-                      "description": "file"
+                      "description": "file, or dir with folders"
                     },
                     "size": {
                       "type": "number",
                       "description": "bytes"
+                    },
+                    "mtime": {
+                      "type": "number",
+                      "description": "ms time it was last changed"
                     },
                     "match": {
                       "type": "string",
@@ -32750,6 +32790,14 @@
               "truncated": {
                 "type": "boolean",
                 "description": "true when not everything was looked at"
+              },
+              "nameOnly": {
+                "type": "number",
+                "description": "how many files were searched by name only"
+              },
+              "stopped": {
+                "type": "boolean",
+                "description": "true when some files were not looked at at all"
               }
             },
             "required": [
@@ -33313,6 +33361,27 @@
             "required": [
               "items"
             ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "files.trash.look.v1",
+          "title": "Look at an item in Trash",
+          "description": "Shows the start of a text file in Trash, or the names a folder there holds, without putting it back. Changes nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object"
           },
           "sideEffect": "none",
           "handler": "worker"
@@ -37963,14 +38032,14 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.20.0",
+    "version": "0.21.0",
     "sha256": "0cd323e14bdb4249a7f6310545b9c4ea9b50cc8b04972726283b2782002ce4fc",
     "size": 275759,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.20.0",
+      "version": "0.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -38298,7 +38367,7 @@
         {
           "id": "focus.session.alarm.v1",
           "title": "Session Alarm",
-          "description": "Scheduled wake-up that completes a focus block whose time has run out. Safe to run more than once.",
+          "description": "Scheduled wake-up that completes a focus block whose time has run out, or says that a break is over. Safe to run more than once.",
           "input": {
             "type": "object",
             "properties": {
@@ -38307,6 +38376,9 @@
               },
               "endsAt": {
                 "type": "string"
+              },
+              "breakUntil": {
+                "type": "number"
               }
             }
           },
@@ -38697,6 +38769,68 @@
                 "type": "boolean"
               }
             }
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.break.start.v1",
+          "title": "Take a break",
+          "description": "Starts a break of 1 to 60 minutes (5 when no number is given). Mini shows the time left and says when it is over. Refused while a focus block is on.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "minutes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 60
+              },
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "until": {
+                "type": "number",
+                "description": "When it is over, in milliseconds"
+              },
+              "minutes": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "until",
+              "minutes"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "focus.break.end.v1",
+          "title": "End the break",
+          "description": "Ends the break that is on. Does nothing when there is none.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "expectedWorkspace": {
+                "type": "string"
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ended": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ended"
+            ]
           },
           "sideEffect": "local",
           "handler": "worker"
@@ -46438,14 +46572,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.45.0",
+    "version": "1.46.0",
     "sha256": "1a48244c3e3f4584e0ea20fef09e15dff0f5dfa1173752f87efe35a005ac71d0",
     "size": 866737,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.45.0",
+      "version": "1.46.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -56637,14 +56771,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.16.0",
+    "version": "1.17.0",
     "sha256": "21f1dc0a529686cb0c9025ee74823b9a92724f1e6e000c7b2eff2dff2d5f6589",
     "size": 1134136,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.16.0",
+      "version": "1.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -60420,14 +60554,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.47.0",
+    "version": "0.48.0",
     "sha256": "92c60aba426a7bdb69dca498c63f83798c72b1b81a0bb483e1a13dd30bc063a2",
     "size": 443763,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.47.0",
+      "version": "0.48.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -79320,14 +79454,14 @@
   },
   {
     "packageId": "dev.mini.vault",
-    "version": "1.10.0",
+    "version": "1.11.0",
     "sha256": "b7ea3e5fc8cca1d7af681894107d0f42f2a36e26f402c9e8b0a00567ee67dd3b",
     "size": 228947,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
       "name": "Vault",
-      "version": "1.10.0",
+      "version": "1.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -79491,14 +79625,14 @@
   },
   {
     "packageId": "dev.mini.voice",
-    "version": "2.16.0",
+    "version": "2.17.0",
     "sha256": "02b8c9e6408344af3cfedc1f3ff5d009c352f528a00ac897cdc19bbde3c4a105",
     "size": 310866,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
       "name": "Voice",
-      "version": "2.16.0",
+      "version": "2.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
