@@ -156,6 +156,8 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
   const cameFrom = useRef<FocusPlace | null>(null);
   const holds = useRef(false);
   const goBack = useRef<(() => void) | undefined>(undefined);
+  /** The keyboard came by the shortcut: the toast waits for it, whatever `pauseOnHover` says. */
+  const byKey = useRef(false);
   const [giveBack] = useState(() => () => {
     holds.current = false;
     const back = goBack.current;
@@ -179,14 +181,23 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
       const was = document.activeElement;
       const to = (t.kind === "needs" ? null : card.querySelector<HTMLElement>(".ta button:not([disabled]), .tx")) ?? card;
       card.removeAttribute("inert");
+      byKey.current = true;
       // The key may have been pressed in an app's frame, where this page saw no key: the ring is asked for.
       to.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
       if (document.activeElement !== to) { if (card.classList.contains("behind")) card.setAttribute("inert", ""); return false; }
       if (!region.contains(was)) { cameFrom.current = focusPlace(was); goBack.current = back; }
       return true;
     };
+    // The same key pressed in an app's frame (sdk/js/src/shellKeys.ts, `TOAST_EVENT` in @mini/types/shellKeys): the app's own toast
+    // is the nearer one, so it is answered here, and the shell never hears of it. On the toast already, it goes back.
+    const asked = (e: Event) => {
+      if (e.defaultPrevented) return;
+      if (regionRef.current?.contains(document.activeElement)) { e.preventDefault(); giveBack(); }
+      else if (go()) e.preventDefault();
+    };
     stacks.add(go);
-    return () => { stacks.delete(go); };
+    window.addEventListener("mini:toast", asked);
+    return () => { stacks.delete(go); window.removeEventListener("mini:toast", asked); };
   }, []);
   // A focused toast that is removed takes its focus along without a focusout in every engine: a stack that still
   // believed it had focus would hold the other toasts' timers forever.
@@ -200,7 +211,7 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
     if (open && el && !el.matches(":hover") && !el.contains(document.activeElement)) setOpen(false);
   }, [ids]);
   const pageHidden = usePageHidden(!!pauseWhenHidden);
-  const paused = (!!pauseOnHover && (hovered || focused)) || pageHidden;
+  const paused = (!!pauseOnHover && (hovered || focused)) || (focused && byKey.current) || pageHidden;
   // The live region stays mounted while empty: screen readers announce what is added to a region that already exists,
   // and often miss a region that arrives together with its first toast. Unnamed while empty, so it is no landmark.
   // The stack steps aside while a menu, popover or the palette is open over it.
@@ -246,6 +257,7 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
         // Gone to another control: left on purpose. Gone to nothing: on purpose too, unless this toast is on its way out.
         if (e.relatedTarget) { holds.current = false; goBack.current = undefined; }
         else queueMicrotask(() => { if (was.isConnected && !regionRef.current?.contains(document.activeElement)) holds.current = false; });
+        byKey.current = false;
         setOpen(false); setFocused(false);
       }}
       // Escape that no toast took (a request stays until it is answered) only gives the keyboard back.

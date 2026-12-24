@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 const world = vi.hoisted(() => ({
-  shown: [] as unknown[], openers: new Set<(key: string) => unknown>(), contextSubs: new Set<(c: unknown) => void>(),
+  shown: [] as unknown[], did: [] as string[], openers: new Set<(key: string) => unknown>(), contextSubs: new Set<(c: unknown) => void>(),
   context: { account: "acct", org: "o1", workspace: "acct/eng" } as Record<string, string>,
 }));
 vi.mock("./host", async (orig) => ({
@@ -19,6 +19,7 @@ vi.mock("./host", async (orig) => ({
     handle: () => () => {},
     shared: {
       show: (item: unknown) => { world.shown.push(item); },
+      did: (words: string) => { world.did.push(words); },
       onOpen: (fn: (key: string) => unknown) => { world.openers.add(fn); return () => { world.openers.delete(fn); }; },
     },
   },
@@ -42,7 +43,8 @@ vi.mock("./session", async (orig) => ({
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
   orgTasks: async () => [], projects: async () => [], projectSummaries: async () => null,
-  milestones: async () => { throw { status: 404, message: "This project was not found, or you do not have access to it." }; },
+  milestones: async (id: string) => { if (id !== "p1") throw { status: 404, message: "This project was not found, or you do not have access to it." }; return []; },
+  createMilestone: async () => ({ id: "m1" }),
 }));
 vi.mock("./sections/People", () => ({ People: () => h("p", null, "people body") }));
 vi.mock("./sections/ProjectHome", () => ({ ProjectHome: () => h("p", null, "project home") }));
@@ -65,7 +67,7 @@ const click = async (name: string) => {
 let app: typeof import("./app");
 beforeAll(async () => { app = await import("./app"); await import("./sections/Projects"); }, 60_000);
 beforeEach(async () => {
-  world.shown = [];
+  world.shown = []; world.did = [];
   world.context = { account: "acct", org: "o1", workspace: "acct/eng" };
   document.body.append(root);
   await act(() => render(h(app.App, { initialSection: "people" }), root));
@@ -111,4 +113,18 @@ it("says so when the project is gone, and when the key is none of Portal's", asy
   expect(root.textContent).toContain("This project was not found, or you do not have access to it.");
   await open("../../settings");
   expect(document.body.textContent).toContain("Portal cannot find that item. It may have been removed.");
+});
+
+it("tells Mini once a milestone was added, without its name", async () => {
+  await open("project:p1");
+  const tab = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent?.startsWith("Milestones"));
+  await act(() => tab?.click());
+  await flush();
+  await click("New milestone");
+  const name = document.querySelector<HTMLInputElement>('input[placeholder="Beta"]');
+  if (!name) throw new Error("missing name");
+  await act(() => { name.value = "Secret launch"; name.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(world.did).toEqual([]);
+  await click("Add milestone");
+  expect(world.did).toEqual(["added a milestone"]);
 });
