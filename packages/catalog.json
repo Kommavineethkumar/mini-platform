@@ -13437,6 +13437,13 @@
           "title": "Labs: Live sessions from the Schedule",
           "description": "Live sessions planned in Schedule show at the top of Creative's home as tickets that warm up as the start nears. Say I'm in, Maybe or Can't make it and see who else is going; a quiet note comes five minutes before, and Starting now takes you straight in. Plan a live session opens Schedule with Live in Mini on. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsTips",
+          "type": "boolean",
+          "title": "Labs: Tips while you learn",
+          "description": "Short tips for someone new to Creative, one at a time and only when it fits: the first time you can add a card, move one, vote, react in a live session, put a card on everyone's screen or pile similar cards. Each tip sits beside the real control with a small moving picture of the move, goes as soon as you do it, and is shown once. Don't show tips turns them all off, and More › Show tips again brings them back. Remembered on this device. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [

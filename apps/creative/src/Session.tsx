@@ -90,6 +90,8 @@ const NO_OCCASION_MOMENTS: readonly Moment[] = [];
 
 // Waves and notes being typed change many times a minute in a crowd; only the play layer shows them (calmPresence.ts).
 keepOffBoard(PLAY_KEY, SAY_KEY);
+import { SessionTips, showTipsAgain, useTipMemory, useTipsLab } from "./SessionTips";
+import { TIPS_AGAIN_LABEL } from "./tips";
 
 type Order = "written" | "votes";
 /** The line in the notice slot when starting the live session did not go through. */
@@ -2159,6 +2161,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // honoured either way, so their ask to knock reaches everyone.
   const door = useDoor(live, signalRoom, me.id, inviteOn && !!room && room.scope.kind !== "personal");
   const [inviting, setInviting] = useState(false);
+  // Tips while you learn (Labs, SessionTips.tsx): Creative's own `labsTips` setting, and whether this device turned tips off.
+  const tipsOn = useTipsLab();
+  const tipMemory = useTipMemory();
   const loaded = rs.status !== "loading";
   useEffect(() => { if (marksOn && loaded) rememberCards(opening.session, board.cards, Date.now()); }, [marksOn, loaded, opening.session, board.cards]);
   const stacksNow = useRef<Stacks>(NO_STACKS);
@@ -3412,6 +3417,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           {helperOn && !rs.readOnly && !helper && <MenuItem icon="wand" agent onClick={() => { setMenu(null); inviteHelper(); }}>Invite the helper</MenuItem>}
           <TogetherMenuRow kind={kind} onPick={() => setMenu(null)} />
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { setMenu(null); setTimeout(openKeys, 0); }}>{SHORTCUTS_TITLE}</MenuItem>
+          {/* Tips while you learn (Labs, SessionTips.tsx): only once they were turned off. */}
+          {tipsOn && tipMemory.off && <MenuItem icon="info" onClick={() => { setMenu(null); showTipsAgain(); }}>{TIPS_AGAIN_LABEL}</MenuItem>}
           {sortable && <MenuSep />}
           {sortable && ORDERS.map((o) => (
             <MenuItem key={o.value} check={order === o.value} onClick={() => { setMenu(null); setOrder(o.value); keepOrder(opening.session, o.value); }}>{o.label}</MenuItem>
@@ -3580,6 +3587,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && live && playOn && <PlaySayBox live={live} />}
       {room && (playOn || occasionsOn) && <PlayMoments entries={rs.entries} cards={board.cards} here={hereIds} hues={hereHues} veiled={veiled} ready={loaded && rs.room === room}
         base={playOn} extra={occasionMoments} />}
+      {/* Tips while you learn (Labs, SessionTips.tsx): one short tip at a time, beside the control it is about. */}
+      {tipsOn && room && (
+        <SessionTips root={screen} ready={!loading && rs.room === room} readonly={rs.readOnly} board={board} entries={entries} me={me.id} live={live}
+          running={running} host={canShow} onScreen={stageId !== null} stacksOn={stacksOn} votesLeft={rules.votes > 0 ? left : null}
+          busy={menu !== null || keysOpen || fullOpen || stageId !== null || roundLive || catchUpShown} onSaid={setSaid} />
+      )}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>
     </main>
