@@ -12,7 +12,7 @@ import { slimTask } from "../../teamboard/src/core";
 import { MAX_ATTACHMENTS } from "../src/core/launch";
 import { parseAtMentions } from "../src/core/templates";
 import { pickedRefId } from "../src/core/picked";
-import { systemPrompt } from "../src/core/prompt";
+import { attachedRules } from "../src/core/prompt";
 import { userContent } from "../src/core/vision";
 import { appsFrom, attachPick, dayWords, eventsFrom, pickAction, pickChip, sharePicks, suggestPicks, tasksFrom, type AppPick } from "../src/ui/appMentions";
 import { Controller } from "../src/ui/controller";
@@ -319,8 +319,8 @@ describe("what the model gets", () => {
     expect(back[1]?.refId).toBe(pickedRefId(must(picks[1]).from));
   });
 
-  it("is told what the ids are for when one of those apps is there", () => {
-    expect(systemPrompt({ model: "m" } as never, [TASKS] as never)).toContain("task-id, event-id or app-id");
-    expect(systemPrompt({ model: "m" } as never, [])).not.toContain("task-id");
+  it("is told what the ids are for in a chat where one of those things is attached", () => {
+    expect(attachedRules([{ role: "user", content: '<context kind="doc" label="Call the plumber" task-id="t1">\nCall\n</context>\n\nDo it' }])).toContain("task-id, event-id or app-id");
+    expect(attachedRules([{ role: "user", content: "Do it" }])).toBe("");
   });
 });
