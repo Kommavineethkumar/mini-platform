@@ -16,6 +16,7 @@ if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {}
 
 export interface Stage {
   collab?: MiniCollab; messages?: MiniMessages | undefined; shared?: unknown; settings: Record<string, unknown>;
+  kv?: Map<string, unknown>;
   toast: (words: string) => void; toastError: (words: string) => void; board: { id: string; name: string }[] | null;
 }
 export const tick = (ms = 20) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });

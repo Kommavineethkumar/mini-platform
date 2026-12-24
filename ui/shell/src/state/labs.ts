@@ -436,6 +436,7 @@ export type LabId =
   | "teamnote"
   | "notecomments"
   | "notereads"
+  | "todowho"
   | "foldercheckpoint" | "getready"
   | "cookienotices"
   | "darkpages"
@@ -2699,6 +2700,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Ask teammates to read a team's shared note, by a day if you like. They get one message in their inbox, a small mark in the Notes list and one quiet line over the note, where they press \"I've read it\". Everyone on the note sees who has read it. If the text really changes afterwards, they show as having read an earlier version, and nobody is reminded.",
     where: "Open note of a team: More, \"Ask people to read this…\"; then \"3 of 5 have read it\" under the note",
     switch: { kind: "app", app: NOTES_APP, key: "labsNoteReads" },
+  },
+  {
+    id: "todowho",
+    name: "Give a to-do to a teammate",
+    sentence: "Type @ in a to-do of a team's shared note and pick who does it. They are told once in their inbox when the note is saved, and it leads them to the to-do. Preview shows a small face by the name, and a line over the note says how many are yours. The name stays plain text in the note.",
+    where: "Open note of a team: type @ in a to-do; then \"2 to-dos here are yours\" over the note",
+    switch: { kind: "app", app: NOTES_APP, key: "labsTodoWho" },
   },
   {
     id: "filepreviews",
