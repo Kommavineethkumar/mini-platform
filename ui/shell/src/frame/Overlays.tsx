@@ -666,13 +666,16 @@ export function MoveDialog({ id }: { id: string }) {
   const targets: { id: string; name: string; sub: string }[] = [];
   for (const w of t?.local ?? []) targets.push({ id: w.id, name: w.name, sub: "Personal" });
   for (const a of t?.accounts ?? []) for (const o of a.orgs) for (const w of o.workspaces) targets.push({ id: w.id, name: w.name, sub: o.name });
-  const here = t?.active?.workspace;
+  const from = targets.find((x) => x.id === t?.active?.workspace);
+  const others = targets.filter((x) => x.id !== t?.active?.workspace);
   return (
     <Dialog title="Move to workspace" sub={item ? `${appById.value.get(item.appId)?.manifest.name ?? "This view"} moves to the workspace you choose. It leaves this one.` : undefined} width={420} onClose={close}>
-      <div role="menu" aria-label="Workspaces" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
-        {targets.filter((x) => x.id !== here).map((x) => <MenuItem key={x.id} icon="layers" sub={x.sub} onClick={() => { close(); void moveToWorkspace(id, x.id, x.name); }}>{x.name}</MenuItem>)}
-        {!targets.some((x) => x.id !== here) && <div class="muted" style={{ padding: "var(--sp-2)" }}>There is no other workspace yet. Create one from the sidebar.</div>}
-      </div>
+      {others.length > 0
+        // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+        ? <ul role="list" aria-label={from ? `Workspaces, now in ${from.name}` : "Workspaces"} style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
+          {others.map((x) => <li key={x.id}><MenuItem plain icon="layers" sub={x.sub} onClick={() => { close(); void moveToWorkspace(id, x.id, x.name); }}>{x.name}</MenuItem></li>)}
+        </ul>
+        : <div class="muted" style={{ padding: "var(--sp-2)" }}>There is no other workspace yet. Create one from the sidebar.</div>}
     </Dialog>
   );
 }

@@ -71,8 +71,8 @@ describe("the Look panel's This app", () => {
     expect(appLooks.value).toEqual({});
     act(() => swatches.querySelector<HTMLButtonElement>('[aria-label="Green"]')!.click());
 
-    const contrast = s.querySelector<HTMLElement>('[role="tablist"][aria-label="Increase contrast for Notes"]')!;
-    act(() => [...contrast.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent === "On")!.click());
+    const contrast = s.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Increase contrast for Notes"]')!;
+    act(() => [...contrast.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === "On")!.click());
     expect(appLooks.value).toEqual({ "dev.mini.notes": { accent: "green", contrast: "more" } });
     expect(contrastPref.value).toBe("system");
     expect(s.textContent).toContain("Own look");

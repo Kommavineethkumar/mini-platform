@@ -112,7 +112,7 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
           <Button icon="plus" label="New item" onClick={() => setForm({ init: emptyItem(kind) })}>New</Button>
         </div>
         <div class="vault-switch">
-          {!searching && <Segmented<VaultKind> label="Item kind" value={kind} onChange={(k) => { setKind(k); setSel(undefined); }}
+          {!searching && <Segmented<VaultKind> kind="choice" label="Item kind" value={kind} onChange={(k) => { setKind(k); setSel(undefined); }}
             items={KINDS.map((k) => ({ value: k.value, label: <VaultTab name={k.plural} count={filterItems(all, k.value, "").length} /> }))} />}
           <div class="muted vault-found" role="status">{searching ? foundLine(shown) || <span class="sr-only">Nothing found.</span> : ""}</div>
         </div>

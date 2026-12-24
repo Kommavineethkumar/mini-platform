@@ -67,7 +67,7 @@ afterEach(() => {
 
 async function copyToBirch() {
   act(() => { passDialogFor.value = { pane: { key: "n1", appId: NOTES, viewId: "main", title: "Notes: Plan" }, params: item.params }; });
-  click(byText('[role="tab"]', "Copy"));
+  click(byText('[role="radio"]', "Copy"));
   click(must([...document.querySelectorAll<HTMLLabelElement>(".sl-opt")].find((l) => l.textContent === "Client Birch")).querySelector("input"));
   click(byText("button", "Hand across"));
   await settle();
@@ -140,7 +140,7 @@ describe("Copy in the pass dialog", () => {
 describe("Give with Keep a copy for me (round eighteen)", () => {
   async function giveToBirch() {
     act(() => { passDialogFor.value = { pane: { key: "n1", appId: NOTES, viewId: "main", title: "Notes: Plan" }, params: item.params }; });
-    click(byText('[role="tab"]', "Give"));
+    click(byText('[role="radio"]', "Give"));
     click(must([...document.querySelectorAll<HTMLLabelElement>("label")].find((l) => l.textContent?.startsWith("Keep a copy for me"))).querySelector("input"));
     click(must([...document.querySelectorAll<HTMLLabelElement>(".sl-opt")].find((l) => l.textContent === "Client Birch")).querySelector("input"));
     click(byText("button", "Hand across"));
@@ -185,7 +185,7 @@ describe("Give with Keep a copy for me (round eighteen)", () => {
   it("a give without Keep a copy asks the app for nothing", async () => {
     const f = frame(() => ({ output: { params: { noteId: "n_2" }, title: "Copy of Plan" } }));
     act(() => { passDialogFor.value = { pane: { key: "n1", appId: NOTES, viewId: "main", title: "Notes: Plan" }, params: item.params }; });
-    click(byText('[role="tab"]', "Give"));
+    click(byText('[role="radio"]', "Give"));
     click(must([...document.querySelectorAll<HTMLLabelElement>(".sl-opt")].find((l) => l.textContent === "Client Birch")).querySelector("input"));
     click(byText("button", "Hand across"));
     await settle();

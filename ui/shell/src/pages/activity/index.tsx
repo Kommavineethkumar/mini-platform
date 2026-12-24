@@ -32,7 +32,7 @@ import "../common/techDetails.css";
 import "./activity.css";
 import { useOlderMatches } from "./older";
 import { whyFailed } from "./whyFailed";
-import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, busiestWeekday, callLineShown, eventDetailShown, exportPayload, externalAgents, gapFilled, headGapFrom, heatDays, heatTitles, isLookUp, isNewer, kindLabel, mergeEvents, mostActive, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey, eventLine } from "./logic";
+import { FALLBACK_POLL_MS, GAP_READS_MAX, applyFilter, busiestWeekday, callLineShown, eventDetailShown, exportPayload, externalAgents, gapFilled, headGapFrom, heatDays, heatTitles, heatWords, isLookUp, isNewer, kindLabel, mergeEvents, mostActive, readWho, resultView, ruleFromEvent, summarize, whoOptions, whyShown, type ActorFilter, type RangeKey, eventLine } from "./logic";
 
 const ACTIVITY_CHUNK_SIZE = 60;
 /** Rows that fill the list on a tall window, and how many older chunks are read to get there past folded look-ups. */
@@ -237,7 +237,7 @@ export function ActivityPage(props: PageProps) {
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}><span>Actions</span><span class="muted" style={{ fontWeight: "var(--fw-regular)", fontSize: "var(--fs-sm)" }}>Last 20 weeks</span></div>
             <div style={{ marginTop: "var(--sp-2)" }}><Stat n={sum.actions.toLocaleString()} unit={sum.actions === 1 ? "action" : "actions"} label={busy ? `Busiest weekday: ${busy}` : "No busy weekday yet"} /></div>
             {/* Newest weeks last: where the card is narrower than the grid, the oldest weeks are the ones cut, never this week. */}
-            <div style={{ marginTop: "var(--sp-3)", overflow: "hidden", ...(grid.length ? { display: "flex", justifyContent: "flex-end" } : {}) }}>{grid.length ? <HeatGrid days={grid} titles={gridTitles} /> : stats.loading ? <Loading rows={1} /> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing to show yet.</span>}</div>
+            <div style={{ marginTop: "var(--sp-3)", overflow: "hidden", ...(grid.length ? { display: "flex", justifyContent: "flex-end" } : {}) }}>{grid.length ? <HeatGrid days={grid} titles={gridTitles} label={heatWords(grid, gridTitles)} /> : stats.loading ? <Loading rows={1} /> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing to show yet.</span>}</div>
           </div>
           {/* Counted from the events loaded below, in the time range picked there; a press narrows the list to that app, another lets go. */}
           <div class="card" style={{ padding: "var(--sp-4)" }}>

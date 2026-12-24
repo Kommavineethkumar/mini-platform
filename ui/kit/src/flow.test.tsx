@@ -123,7 +123,9 @@ describe("Stepper", () => {
     act(() => render(<Stepper steps={steps} current={2} />, root));
     expect(q("ol").getAttribute("data-fit")).toBe("compact");
     // Every name is still in the markup, and the current one is the visible one.
-    expect([...root.querySelectorAll("li")].map((l) => l.getAttribute("title"))).toEqual(steps);
+    const li = [...root.querySelectorAll("li")];
+    act(() => { for (const l of li) l.dispatchEvent(new PointerEvent("pointermove", { pointerType: "mouse", bubbles: true })); });
+    expect(li.map((l) => l.getAttribute("title"))).toEqual(steps);
     // Too wide even with only the current name: the others shrink to dots, still on one line.
     widths.compact = 340;
     act(() => render(<Stepper steps={steps} current={3} />, root));
@@ -180,7 +182,7 @@ describe("Stepper vertical", () => {
     const li = [...root.querySelectorAll("li")];
     expect(li.map((l) => l.getAttribute("data-state"))).toEqual(["done", "current", "upcoming", "upcoming"]);
     expect(li.filter((l) => l.getAttribute("aria-current") === "step")).toHaveLength(1);
-    expect(root.textContent).toContain("Your organisation, not started");
+    expect(root.textContent).toContain("Your organisation not started");
   });
   it("drops the fit left from a row when it turns into a column", () => {
     act(() => render(<Stepper steps={steps} current={1} />, root));

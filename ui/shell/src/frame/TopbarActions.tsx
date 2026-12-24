@@ -7,7 +7,7 @@
 // button the pointer or focus is on shows its `mini call` line in a chip with Copy (callView.tsx); the copy key copies the focused
 // button's line and a press copies instead of running. More shows nothing.
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { Icon, isApplePlatform } from "@mini/kit";
+import { Icon, isApplePlatform, nameTip } from "@mini/kit";
 import { type TopbarAction } from "@mini/types/topbar";
 import { lockedNow } from "../state/audience";
 import { labCopyCall } from "../state/labSignals";
@@ -101,7 +101,7 @@ export function TopbarActions() {
           <Icon name={a.icon} size={BAND_ICON} />
         </button>
       ))}
-      <button type="button" class="ib tb-act tb-more" data-tbact="more" aria-label="More actions" title="More actions" aria-describedby={overflow > 0 ? moreNote : undefined} aria-haspopup="menu" aria-expanded={more.expanded ? "true" : "false"}
+      <button type="button" class="ib tb-act tb-more" data-tbact="more" aria-label="More actions" {...nameTip("More actions")} aria-describedby={overflow > 0 ? moreNote : undefined} aria-haspopup="menu" aria-expanded={more.expanded ? "true" : "false"}
         tabIndex={model.visible.length === at ? 0 : -1} onFocus={() => { setCur("more"); if (trackCalls) setFocusId("more"); }} onBlur={() => { if (focusId === "more") setFocusId(null); }}
         onMouseEnter={() => { if (trackCalls) setHover("more"); }} onMouseLeave={() => { if (hover === "more") setHover(null); }}
         onClick={(e) => more.open(e.currentTarget as HTMLElement)}>

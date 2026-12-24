@@ -55,7 +55,7 @@ export function WidgetsPage(props: PageProps) {
       <Body max={1180}>
         <PageHead icon="layers" title="Widget gallery" sub="Small, live views from your apps. Add them to the top bar, the sidebar or the Dashboard." />
         <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", flexWrap: "wrap" }}>
-          <Segmented<Where> label="Where a widget can go" value={where} onChange={setWhere} items={places} />
+          <Segmented<Where> kind="choice" label="Where a widget can go" value={where} onChange={setWhere} items={places} />
           <Chip pressed={acts} onClick={() => setActs(!acts)} title="Widgets you can tick, press or type in without opening the app">With buttons</Chip>
           <span style={{ flex: 1 }} />
           <Field width={240} icon="search" value={q} onInput={setQ} placeholder="Search widgets" />
@@ -102,7 +102,7 @@ function SidebarShelf({ widgets }: { widgets: GalleryWidget[] }) {
                 {g && <div class="wg-side-pv"><PreviewCard w={g} size="s" width={96} /></div>}
                 <div class="wg-side-tx"><b>{title}</b><span class="muted">{g?.appName ?? app?.name ?? w.app}</span></div>
                 <span data-rest="hover">
-                  <Segmented<WidgetStyleMode> label={`Theme of ${title}`} value={style.mode} onChange={(m) => styleInSidebar(w.id, { mode: m })}
+                  <Segmented<WidgetStyleMode> kind="choice" label={`Theme of ${title}`} value={style.mode} onChange={(m) => styleInSidebar(w.id, { mode: m })}
                     items={[{ value: "auto", label: "Auto" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
                 </span>
                 <span data-rest="hover">

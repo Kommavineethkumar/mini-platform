@@ -369,14 +369,14 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onLook?: (s: Start) => v
             <div class={`onb-mode-card onb-path${on ? " on" : ""}${p.lead ? " lead" : ""}${shown ? " open" : ""}`} data-path={p.v}>
               {/* biome-ignore lint/a11y/useSemanticElements: a roving-tabindex radio card whose detail opens in place below it, per the ARIA radio group pattern */}
               <button type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} class="onb-mode-hit onb-press" ref={(el) => { refs.current[i] = el; }}
-                aria-describedby={shown ? `onb-path-${p.v}` : undefined} onClick={() => choose(p.v)} onKeyDown={(e) => onKey(e as unknown as KeyboardEvent, i, p.v)}>
+                aria-describedby={shown ? (p.v === "me" ? "onb-quick-what" : `onb-${p.v}-what`) : undefined} onClick={() => choose(p.v)} onKeyDown={(e) => onKey(e as unknown as KeyboardEvent, i, p.v)}>
                 <span class="onb-tile" aria-hidden="true"><Icon name={p.icon} size={p.lead ? 18 : 16} /></span>
                 <span class="onb-mode-tx"><b>{p.title}{p.lead && <span class="onb-lead-tag">Recommended</span>}</b><span class="muted onb-desc">{p.sub}</span></span>
                 <span class="onb-pick" aria-hidden="true"><Icon name="check" size={12} stroke={2} /></span>
               </button>
               {shown && (
                 <div class="onb-path-more" id={`onb-path-${p.v}`} data-onb-path-open={p.v}>
-                  {p.v !== "me" && <p class="muted onb-desc onb-fine">{p.detail}</p>}
+                  {p.v !== "me" && <p class="muted onb-desc onb-fine" id={`onb-${p.v}-what`}>{p.detail}</p>}
                   {p.v === "me" ? (
                     <div class="onb-hello-acts">
                       <button type="button" class="btn primary onb-act onb-press" data-onb-primary data-onb-quick aria-describedby="onb-quick-what" onClick={() => void quick()} disabled={busy}>
@@ -515,7 +515,7 @@ function Apps(c: Ctx & { picked?: string[]; onPick: Dispatch<StateUpdater<string
                     onClick={() => { if (!e.installed) toggle(e.packageId); }}>
                     <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={26} />
                     <span class="tx"><span class="nm">{e.name}</span><span class="ds">{appLine(e)}</span></span>
-                    <span class="ck" aria-hidden="true">{e.installed ? <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Installed</span> : on && <SwapIcon k="on" name="check" size={12} />}</span>
+                    <span class="ck" aria-hidden={e.installed ? undefined : "true"}>{e.installed ? <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Installed</span> : on && <SwapIcon k="on" name="check" size={12} />}</span>
                   </button>
                 );
               })}
@@ -855,7 +855,7 @@ export function ModelStep(c: Ctx) {
               <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>How much room it gets</div>
               <div class="muted onb-desc" style={{ fontSize: "var(--fs-sm)", marginTop: 1 }}>{modeInfo?.sub}</div>
             </div>
-            <Segmented<AgentMode> label="Agent mode" value={mode} onChange={setMode} items={AGENT_MODES.map((m) => ({ value: m.value, label: m.value === "ask" ? "Ask first" : m.title }))} />
+            <Segmented<AgentMode> kind="choice" label="Agent mode" value={mode} onChange={setMode} items={AGENT_MODES.map((m) => ({ value: m.value, label: m.value === "ask" ? "Ask first" : m.title }))} />
           </div>
           <div class="onb-note"><Icon name="lock" size={13} />Keys go to the vault. The agent never sees them, and everything it does is in Activity.</div>
         </div>
@@ -1226,7 +1226,7 @@ export function PortalHelp(c: Ctx & { initialLocation?: "local" | "server"; onCo
           <Icon name="right" size={13} />
         </Button></>}>
       <fieldset style={{ border: 0, padding: 0, margin: 0 }} disabled={act.busy}>
-        <Segmented<"local" | "server"> label="Portal location" value={location} onChange={setLocation}
+        <Segmented<"local" | "server"> kind="choice" label="Portal location" value={location} onChange={setLocation}
           items={[{ value: "local", label: "This computer" }, { value: "server", label: "Team server" }]} />
       </fieldset>
       {location === "local" ? (
@@ -1455,12 +1455,13 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
   const installs = total > 0 && (
     <fieldset class="onb-list" aria-label="Starter apps">
       {busy && goals.length === 0 && progressLine}
-      <div class="sr-only" role="status" aria-live="polite">{busy ? `${settled} of ${total} apps ready` : ready === total ? `${total} apps set up` : `${ready} of ${total} apps set up`}</div>
-      <div class="onb-rows">
+      <div class="sr-only" role="status" aria-live="polite">{busy ? `${settled} of ${total} apps ready` : `You’re all set. ${ready === total ? "" : `${ready} of `}${total} apps set up`}</div>
+      {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+      <ul class="onb-rows" role="list">
         {sortFirstParty((cat.data ?? []).filter((e) => rows[e.packageId])).map((e) => {
           const st = rows[e.packageId]!;
           return (
-            <div class="onb-row" data-state={st} data-app={e.packageId}>
+            <li class="onb-row" data-state={st} data-app={e.packageId}>
               <AppIcon icon={e.icon} name={e.name} category={e.category} size={44} />
               <span class="onb-row-nm" title={e.name}>{e.name}</span>
               <span class="onb-st">
@@ -1470,10 +1471,10 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
                 {/* Once every app is in, twelve "Ready" words say nothing the check marks do not, and they cut long names short: the word stays for screen readers. */}
                 <span class={st === "waiting" || st === "skipped" ? "faint" : st === "review" ? "onb-st-review" : st === "failed" ? "onb-st-fail" : st === "installed" && !busy ? "sr-only" : undefined}>{ROW_TEXT[st]}</span>
               </span>
-            </div>
+            </li>
           );
         })}
-      </div>
+      </ul>
     </fieldset>
   );
   const refreshFailed = inventory === "failed" && (

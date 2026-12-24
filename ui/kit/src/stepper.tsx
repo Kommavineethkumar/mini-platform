@@ -6,6 +6,7 @@
 // that is too wide the row wraps. CSS in flow.css (.stepper*).
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { Icon } from "./components";
+import { nameTip } from "./tooltip";
 import "./flow.css";
 
 export type StepState = "done" | "current" | "upcoming";
@@ -29,7 +30,7 @@ export function fitStepper(overflows: (fit: StepperFit | "measure") => boolean):
   return overflows("dots") ? "wrap" : "dots";
 }
 
-const SR: Record<StepState, string> = { done: ", completed", current: ", current step", upcoming: ", not started" };
+const SR: Record<StepState, string> = { done: " completed", current: " current step", upcoming: " not started" };
 
 export interface StepperProps {
   steps: (string | StepDef)[];
@@ -69,7 +70,7 @@ export function Stepper({ steps, current, labels = true, label = "Progress", ori
         const def = typeof s === "string" ? { label: s } : s;
         const state = stepState(i, current);
         return (
-          <li key={def.id ?? i} data-state={state} title={def.label} aria-current={state === "current" ? "step" : undefined}>
+          <li key={def.id ?? i} data-state={state} {...nameTip(def.label)} aria-current={state === "current" ? "step" : undefined}>
             <span class="step-mark" aria-hidden="true">
               {state === "done" ? <Icon name="check" size={12} stroke={2} /> : i + 1}
             </span>

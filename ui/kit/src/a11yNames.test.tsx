@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { Avatar, Button, Dialog, Empty, ErrorNote, Field, IconSwapButton, Kbd, Range, Segmented, Sheet, Spinner, Stepper, SubNav, Table, TextArea, spokenKeys } from "./index";
+import { Avatar, Bars, Button, Dialog, Empty, ErrorNote, Field, HeatGrid, IconButton, IconSwapButton, Kbd, MenuItem, Range, Segmented, Sheet, Spinner, Stepper, StepsBar, SubNav, Table, TextArea, spokenKeys } from "./index";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
@@ -207,4 +207,46 @@ describe("keycaps", () => {
     expect([spokenKeys("⌫", "mac"), spokenKeys("⌫", "linux")]).toEqual(["Delete", "Backspace"]);
     expect([spokenKeys("Ctrl+K"), spokenKeys("/"), spokenKeys(""), spokenKeys(undefined)]).toEqual([undefined, undefined, undefined, undefined]);
   });
+});
+
+describe("charts", () => {
+  it("Bars, a HeatGrid and a StepsBar take the words for what they show, and keep a name without them", () => {
+    mount(<><Bars values={[1, 2]} label="Checks per hour, most at 14:00" /><HeatGrid days={[1, 2]} label="Actions per day, most on 3 May" /><StepsBar done={2} total={5} label="Plan" /></>);
+    expect(all("[aria-label]").map((x) => x.getAttribute("aria-label"))).toEqual(["Checks per hour, most at 14:00", "Actions per day, most on 3 May", "Plan"]);
+    expect(q('[role="progressbar"]').getAttribute("aria-valuetext")).toBe("2 of 5");
+    mount(<><Bars values={[1]} /><HeatGrid days={[1]} /><StepsBar done={0} total={1} /></>);
+    expect(all("[aria-label]").map((x) => x.getAttribute("aria-label"))).toEqual(["Bar chart", "Activity per day", "Steps"]);
+  });
+});
+
+describe("a tooltip that is only the name", () => {
+  const point = (type: string) => act(() => { q("button").dispatchEvent(new PointerEvent(type, { pointerType: "mouse", bubbles: true })); });
+  it("is there while the pointer is over an IconButton and is no second name otherwise", () => {
+    mount(<IconButton icon="plus" label="Add" />);
+    expect(q("button").hasAttribute("title")).toBe(false);
+    point("pointermove");
+    expect(q("button").getAttribute("title")).toBe("Add");
+    point("pointerleave");
+    expect(q("button").hasAttribute("title")).toBe(false);
+  });
+  it("stays a title when it says more than the name, or the button is off", () => {
+    mount(<IconButton icon="plus" label="Add" title="Add a note" />);
+    expect(q("button").getAttribute("title")).toBe("Add a note");
+    mount(<IconButton icon="plus" label="Add" disabled />);
+    expect(q("button").getAttribute("title")).toBe("Add");
+  });
+});
+
+it("a MenuItem outside a menu is a plain button", () => {
+  mount(<><MenuItem>Copy</MenuItem><MenuItem plain sub="Personal">Home</MenuItem></>);
+  expect(all("button").map((b) => b.getAttribute("role"))).toEqual(["menuitem", null]);
+  expect(all("button")[1]?.getAttribute("aria-label")).toBe("Home, Personal");
+});
+
+it("a menu row and a step are read without a comma that stands alone", () => {
+  mount(<><MenuItem sub="Hold back alerts" shortcut="50%">Do Not Disturb</MenuItem><MenuItem sub="2 open" shortcut="⌘K">Windows</MenuItem><MenuItem shortcut="⌘C">Copy</MenuItem></>);
+  expect(all("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Do Not Disturb, Hold back alerts, 50%", "Windows, 2 open", null]);
+  mount(<Stepper steps={["Workspace", "Team"]} current={1} />);
+  expect(all("li").map((li) => [...li.querySelectorAll("span:not([aria-hidden])")].map((x) => x.textContent).join(""))).toEqual(["Workspace completed", "Team current step"]);
+  expect(q("li").hasAttribute("title")).toBe(false);
 });

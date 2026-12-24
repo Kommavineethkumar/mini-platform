@@ -67,7 +67,7 @@ afterEach(() => {
 
 function openDialog(how: "Lend" | "Give" | "Copy" = "Lend") {
   act(() => { passDialogFor.value = { pane: { key: "n1", appId: NOTES, viewId: "main", title: "Notes: Plan" }, params: item.params }; });
-  click(byText('[role="tab"]', how));
+  click(byText('[role="radio"]', how));
 }
 const pickBirch = () => click(must([...document.querySelectorAll<HTMLLabelElement>(".sl-opt")].find((l) => l.textContent === "Client Birch")).querySelector("input"));
 const readingBox = () => [...document.querySelectorAll<HTMLElement>("label, [role=checkbox]")].find((e) => e.textContent?.includes("Open it where I am reading"));

@@ -37,6 +37,12 @@ export function heatTitles(days: Stats["days"]): string[] {
   return [...Array<string>(weekdayIndex(sorted[0]!.date)).fill(""), ...sorted.map(words)];
 }
 
+/** What the picture of `heatDays` shows, for a screen reader: its busiest day (the latest, when several tie). */
+export function heatWords(days: readonly number[], titles: readonly string[]): string {
+  const at = days.lastIndexOf(Math.max(0, ...days));
+  return `Activity per day${days[at] ? `, most on ${titles[at]}` : ""}`;
+}
+
 /** "Tuesday" when Tuesdays carry the most actions (weekdays only, as in A5). */
 export function busiestWeekday(days: Stats["days"]): string | undefined {
   const sums = Array<number>(7).fill(0);

@@ -35,7 +35,7 @@ const portal = {
 let root: HTMLElement;
 const click = (el: Element | null | undefined) => act(() => { (el as HTMLElement).click(); });
 const must = <T,>(x: T | null | undefined): T => { if (x === null || x === undefined) throw new Error("expected it to be there"); return x; };
-const pickerOrNull = () => document.querySelector<HTMLElement>('[role="menu"][aria-label="Arrange and saved layouts"]');
+const pickerOrNull = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Arrange and saved layouts"]');
 const picker = () => must(pickerOrNull());
 const openPicker = () => click(document.querySelector('.tb-layouts [aria-label="Arrange and saved layouts"]'));
 const names = () => [...picker().querySelectorAll<HTMLElement>(".lp-row .lp-name")].map((n) => n.textContent);
