@@ -18,7 +18,7 @@ import {
 } from "./cameOfIt";
 import { DecisionRow, OutcomeLine, RowMenu, StepForm, StepRow, type RowItem, type StepDraft } from "./OutcomeRows";
 import { copyText } from "./copyText";
-import { carriedSteps, earlierTimes, type Carried, type Earlier } from "./earlier";
+import { carriedSteps, earlierTimes, isHere, type Carried, type Earlier } from "./earlier";
 import { EditLine, OWN_ESCAPE } from "./EditLine";
 import { stepsOf, type StepOf } from "./nextSteps";
 import { PointSets } from "./StartFrom";
@@ -385,6 +385,9 @@ export interface TalkAboutProps {
   ticksSteps?: boolean | undefined;
   /** Offers points to start from, for this kind of event (Labs, pointSets.ts). */
   startsFrom?: EventKind | undefined;
+  /** Words another app opened this meeting with, and what tells that they were dealt with. */
+  start?: string | undefined;
+  onStart?: (() => void) | undefined;
 }
 
 const ROWS = ".talk-row, .talk-step";
@@ -394,7 +397,7 @@ const CARRIED_SHOWN = 3;
 /** What is being written about the outcome of a point (`about`), or a decision (`was`, or neither for a new one). */
 interface Deciding { about: TalkPoint | null; was: Decided | null; text: string; again?: true | undefined }
 
-export function TalkAbout({ talk, meeting, day, over, hosts, title, people, known, now, openTask, ticksSteps, startsFrom }: TalkAboutProps) {
+export function TalkAbout({ talk, meeting, day, over, hosts, title, people, known, now, openTask, ticksSteps, startsFrom, start, onStart }: TalkAboutProps) {
   const heading = useId();
   const root = useRef<HTMLElement>(null);
   const draftKey = `${meeting.event}@${meeting.day}`;
@@ -469,6 +472,17 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
   const rowOf = (id: string) => rows().find((r) => r.dataset.flipKey === id);
   const boxOf = (row: HTMLElement | undefined) => row?.querySelector<HTMLElement>('input[type="checkbox"]') ?? row?.querySelector<HTMLElement>("button");
   const adder = () => root.current?.querySelector<HTMLElement>(".talk-add textarea, .talk-quiet button");
+  // What another app brought stands in the field as if it were typed, and only the person adds it. What is typed there already
+  // stays, with the new words on a line of their own; what is on the list already is not said twice.
+  useEffect(() => {
+    if (!start || talk.state !== "ready") return;
+    onStart?.();
+    if (!canAdd || isHere(start, points)) return;
+    const typed = draftNow.current;
+    if (!isHere(start, linesOf(typed).map((text) => ({ text })))) setDraft(typed.trim() ? `${typed}${typed.endsWith("\n") ? "" : "\n"}${start}` : start);
+    setAdding(true);
+    wanted.current = () => root.current?.querySelector<HTMLElement>(".talk-add textarea");
+  }, [start, talk.state]);
   useEffect(() => {
     const letGo = () => { had.current = null; };
     document.addEventListener("pointerdown", letGo, true);

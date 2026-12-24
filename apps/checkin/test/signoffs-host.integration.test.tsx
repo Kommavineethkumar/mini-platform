@@ -37,7 +37,7 @@ afterEach(() => {
 const button = (el: HTMLElement, name: string) =>
   [...el.querySelectorAll("button")].find(b => b.textContent?.trim() === name)!;
 const gate = (el: HTMLElement) =>
-  [...el.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates")!;
+  [...el.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Milestones")!;
 
 it.skipIf(!process.env.MINI_P387_HOST)("preserves a second Check-ins view's sign-off in actual Host storage", async () => {
   const binary = process.env.MINI_P387_HOST!;

@@ -42,7 +42,7 @@ const errText = (e: unknown) => (isObj(e) && typeof e.message === "string" ? e.m
  * The step's kept answer: inline when it was short enough, else the full copy kept out of band (`outputRef`), read once.
  * Only `get` is used.
  */
-async function answerOf(store: Pick<KvStore, "get">, step: Step): Promise<unknown> {
+export async function answerOf(store: Pick<KvStore, "get">, step: Step): Promise<unknown> {
   const out = step.output;
   if (!(isObj(out) && out._truncated === true)) return out;
   if (typeof step.outputRef !== "string" || !step.outputRef.startsWith("out:")) return undefined;

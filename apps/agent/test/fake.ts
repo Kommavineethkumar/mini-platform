@@ -101,6 +101,8 @@ export class FakePlatform implements AgentPlatform {
     };
   }
   ask: AgentPlatform["ask"] = undefined;
+  /** Lists several changes for one yes, like Mini's host (`actions.invoke/together`), when a test gives it. */
+  changeTogether: AgentPlatform["changeTogether"] = undefined;
   /** Bot mail, when a test gives the platform a mail port (`mini.messages` in the view). */
   mail: AgentPlatform["mail"] = undefined;
   /** The project context each invoke was sent with, parallel to `invocations`. */
@@ -127,7 +129,7 @@ export class FakePlatform implements AgentPlatform {
 export const opts = (o: Partial<import("../src/core/types").RunOptions> = {}) => ({ mode: "full" as const, research: false, maxSteps: 25, model: "test-model", ...o });
 
 /** The loop's own tools (todo, ask_user, delegate) are always offered; tests about Mini actions look past them. */
-export const notOwn = (name: string) => !["todo", "todo_update", "read_output", "ask_user", "delegate", "bash_background", "task_output", "task_wait", "task_kill", "agent_status", "agent_cancel", "agent_send", "agent_wait"].includes(name);
+export const notOwn = (name: string) => !["todo", "todo_update", "read_output", "ask_user", "change_together", "delegate", "bash_background", "task_output", "task_wait", "task_kill", "agent_status", "agent_cancel", "agent_send", "agent_wait"].includes(name);
 
 /**
  * For a script that says nothing of the reminder Mini sends when a reply ends with open items on the checklist

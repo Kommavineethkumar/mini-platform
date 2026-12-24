@@ -12,7 +12,7 @@ import { fold, variantsOf, wordsIn } from "./words";
 /** `others`: any teammate. `all`: this person too. */
 export type TeamWho = { who: "others" | "all" | "me" } | { who: "people"; ids: readonly string[]; names: readonly string[] };
 /** `shared`: put in front of the team, on its shelf, by an app's own Share or by handing it over. */
-export type TeamWhat = "any" | "shared" | "handed" | "changed" | "decided";
+export type TeamWhat = "any" | "shared" | "handed" | "changed" | "said" | "decided";
 export interface ByTeam {
   by: TeamWho;
   what: TeamWhat;
@@ -24,6 +24,8 @@ export interface ByTeam {
   span: TimeSpan | null;
   /** The words may as well be a title: shown only when something is found. */
   quiet?: true;
+  /** Who it was is what is asked ("who changed the launch plan"): each person's own part of an item is listed. */
+  each?: true;
 }
 /** Who and what a phrase may name here. */
 export interface TeamKnown {
@@ -39,6 +41,8 @@ const VERB: readonly [TeamWhat, string, string][] = [
   ["shared", "share[sd]?|kept|(?:put|kept) on the (?:team )?shelf", "shared|kept|put on the (?:team )?shelf"],
   ["handed", "hand(?:s|ed)?(?: over)?|pass(?:es|ed)?(?: on)?|gave|give[sn]?", "handed(?: over)?|passed(?: on)?|given"],
   ["changed", "change[sd]?|edit(?:s|ed)?|update[sd]?|touch(?:ed)?", "changed|edited|updated"],
+  // Not "wrote": what Priya wrote is as likely a note of hers as a comment.
+  ["said", "say|says|said|comment(?:s|ed)?(?: on)?|mention(?:s|ed)?|discuss(?:es|ed)?|talk(?:s|ed)?", "said|mentioned|discussed"],
   ["decided", "decide[sd]?|agree[sd]?(?: on)?", "decided|agreed(?: on)?"],
   ["any", "do|did|done|doing|up to|work(?:ed|ing)? on", ""],
 ];
@@ -47,7 +51,7 @@ const HELPS = "(?:(?:has|have|had|is|was|are|were|been|just|recently|lately) )*"
 const ANY = /^(?:(?:what|which|whatever|everything|anything|something|things?|stuff|items?|work|new|latest|recent|shared|the|all|any|that|of|is|was|are|were|has|have|had|did|been|got)(?: |$))+$/;
 const ASKS = /^(?:what|which|whatever|everything|anything|things|stuff|items)(?: |$)/;
 /** What a person's things are called when they are what the person did. */
-const DEEDS: readonly [TeamWhat, RegExp][] = [["changed", /^(?:recent |latest )?(?:changes|edits|updates)$/], ["decided", /^(?:recent |latest )?decisions$/], ["shared", /^(?:shares|shared (?:items|things|stuff|work))$/]];
+const DEEDS: readonly [TeamWhat, RegExp][] = [["changed", /^(?:recent |latest )?(?:changes|edits|updates)$/], ["decided", /^(?:recent |latest )?decisions$/], ["said", /^(?:recent |latest )?comments$/], ["shared", /^(?:shares|shared (?:items|things|stuff|work))$/]];
 
 const escaped = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const without = (s: string, re: RegExp): string => s.replace(re, "").trim();
@@ -85,7 +89,7 @@ function grammarOf(known: TeamKnown): Grammar {
     passive: new RegExp(`^(?:(?<head>.+?) )??(?:(?:that|which) )?${HELPS}(?<verb>${was})${to}(?: by (?<by>${anyone}))?$`),
     from: new RegExp(`^(?:(?<head>.+?) )??(?:from|by) (?<by>${anyone})$`),
     owned: new RegExp(`^(?<by>${anyone})'s? (?<head>.+)$`),
-    decisions: /^(?:the |our )?(?<team>team )?decisions$/,
+    decisions: /^(?:the |our )?(?<team>team )?(?<kind>decisions|comments|discussions)$/,
   };
   made = { known, g };
   return g;
@@ -97,6 +101,11 @@ function appOf(words: string, known: TeamKnown): ByTeam["app"] | null {
   const same = new Set([words, ...variantsOf(words), words.replace(/e?s$/, "")]);
   const found = known.apps.filter((a) => { const n = fold(a.name); return same.has(n) || variantsOf(n).includes(words); });
   return found[0] ? { ids: found.map((a) => a.id), name: found[0].name } : null;
+}
+/** Words that end by saying which app: "launch in notes". */
+function inApp(words: string, known: TeamKnown): Thing {
+  const m = /^(.+) in (?:the )?(.+)$/.exec(words), app = m?.[2] ? appOf(m[2], known) : null;
+  return m?.[1] && app ? { app, words: m[1] } : { words };
 }
 /** Which things: any, an app's, or those with these words in their name. Null: it begins like something to do. */
 function thingOf(text: string, known: TeamKnown): Thing | null {
@@ -128,7 +137,7 @@ function readCore(line: string, timed: boolean, known: TeamKnown): Read | null {
   const others: TeamWho = { who: "others" };
 
   const whose = g.decisions.exec(s);
-  if (whose) return whose.groups?.team || timed ? { by: { who: "all" }, what: "decided", ...(app ? { app } : {}), words: "" } : null;
+  if (whose) return whose.groups?.team || timed ? { by: { who: "all" }, what: whose.groups?.kind === "decisions" ? "decided" : "said", ...(app ? { app } : {}), words: "" } : null;
 
   const a = g.active.exec(s)?.groups;
   if (a?.by && a.verb) {
@@ -165,10 +174,36 @@ function readCore(line: string, timed: boolean, known: TeamKnown): Read | null {
   return null;
 }
 
+/** "Who said pricing", "where did we discuss the launch", "did anyone mention the budget": the words are what was said. */
+const SPOKEN = /^(?:who (?:said|mentioned|talked about|asked about|commented on)|(?:where|when) (?:did|have) (?:we|the team|anyone|anybody|someone|somebody) (?:decide(?:d)? (?:on|about)|discuss(?:ed)?|talk(?:ed)? about|mention(?:ed)?|sa(?:y|id))|(?:did|has|have) (?:anyone|anybody|someone|somebody|we) (?:say|said|mention(?:ed)?|discuss(?:ed)?|talk(?:ed)? about|ask(?:ed)? about)) (?:anything about |something about |about )?(.+)$/;
+
+/** "Who changed the launch plan", "who has worked on budget", "who shared the logo with me". */
+const WHOSE = new RegExp(`^who(?:'s|s)? ${HELPS}(${VERB.filter(([w]) => w !== "said" && w !== "decided").map(([, v]) => v).join("|").replace("do|did|done|doing|up to|", "")}) (.+)$`);
+/** "Who do I ask about pricing", "who knows about the launch plan". */
+const WHOM = /^(?:who(?:m)? (?:(?:do|can|could|should) (?:i|we) (?:ask|talk to|speak to)|to ask|to talk to|knows(?: (?:the most|most|more|anything|something))?) (?:about|on)) (.+)$/;
+function readWho(what: TeamWhat, rest: string, r: ByTimeReading, known: TeamKnown): ByTeam | null {
+  for (const { rest: thing, span } of times(rest, r)) {
+    const named = thing.replace(/ (?:with|to) (?:me|us|the team)$/, ""), place = inApp(named, known), t = place.app ? place : named ? thingOf(named, known) : null;
+    // "Who shared this" and "who changed anything" name no item.
+    if (t && (t.words || t.app) && !/^(?:this|that|it|these|those)$/.test(t.words)) return { by: { who: "all" }, what, ...(t.app ? { app: t.app } : {}), words: t.words.replace(/^(?:the|our|my) /, ""), span, each: true };
+  }
+  return null;
+}
+
 /** What a typed line asks of the team's items, or null when it is a search like any other. */
 export function readByTeam(typed: string, r: ByTimeReading, known: TeamKnown): ByTeam | null {
   const line = fold(typed).trim().replace(/\s+/g, " ").replace(/[?.!]+$/, "").trim();
   if (line.length < 4 || line.length > LONGEST || !line.includes(" ")) return null;
+  const spoken = SPOKEN.exec(line)?.[1];
+  if (spoken) {
+    for (const { rest, span } of times(spoken, r)) if (rest && rest.split(" ").length <= WORDS_MOST) return { by: { who: "all" }, what: "said", ...inApp(rest, known), span };
+    return null;
+  }
+  // Whom to ask is whoever had a hand in it: nobody's knowledge is guessed at, and the heading says what is listed.
+  const askAbout = WHOM.exec(line)?.[1];
+  if (askAbout) return readWho("any", askAbout, r, known);
+  const whose = WHOSE.exec(line);
+  if (whose?.[1] && whose[2]) return readWho(verbOf(whose[1], 1), whose[2], r, known);
   const about = /^(.+?) (?:about|called|named|titled) (.+)$/.exec(line);
   const plain = readTimed(line, r, known);
   if (plain || !about?.[1] || !about[2] || about[2].split(" ").length > WORDS_MOST + TIME_WORDS) return plain;
@@ -176,8 +211,8 @@ export function readByTeam(typed: string, r: ByTimeReading, known: TeamKnown): B
   const base = (what: string): ByTeam | null => { const b = readTimed(what, r, known) ?? readTimed(`${what} recently`, r, known); return b && !b.words ? b : null; };
   for (const { rest, span } of times(about[2], r)) {
     if (!rest) continue;
-    const b = base(about[1]) ?? (span ? readCored(about[1], true, known) : null);
-    if (b && !(b.span && span)) return { ...b, words: rest, span: span ?? b.span };
+    const b = base(about[1]) ?? (span || /^(?:the |our )?(?:decisions|comments|discussions)$/.test(about[1]) ? readCored(about[1], true, known) : null);
+    if (b && !(b.span && span)) return { ...b, ...(b.app ? { words: rest } : inApp(rest, known)), span: span ?? b.span };
   }
   return null;
 }
@@ -224,7 +259,7 @@ function fits(b: ByTeam, e: TeamEvent, me: string | undefined, words: readonly s
 export function findByTeam(b: ByTeam, index: TeamIndex, me: string | undefined): TeamEvent[] {
   const out: TeamEvent[] = [], seen = new Set<string>(), words = wordsIn(b.words);
   for (const e of index.events) {
-    const id = b.what === "decided" ? `${e.item.id} ${e.decision?.id ?? ""}` : e.item.id;
+    const id = b.each ? `${e.item.id} ${e.by.id}` : b.what === "decided" ? `${e.item.id} ${e.decision?.id ?? ""}` : e.item.id;
     if (seen.has(id) || !fits(b, e, me, words)) continue;
     seen.add(id);
     out.push(e);
@@ -232,14 +267,23 @@ export function findByTeam(b: ByTeam, index: TeamIndex, me: string | undefined):
   return out;
 }
 /** Changes from before this phrase's time may be gone from the room, so what is found may not be all. */
-export const mayMiss = (b: ByTeam, index: TeamIndex): boolean => index.changesFrom !== undefined && b.what !== "decided" && b.what !== "handed" && (b.span?.from ?? 0) < index.changesFrom;
+export const mayMiss = (b: ByTeam, index: TeamIndex): boolean => index.changesFrom !== undefined && b.what !== "decided" && b.what !== "handed" && b.what !== "said" && (b.span?.from ?? 0) < index.changesFrom;
 
 /** The phrase to offer when this one found nothing, without its time, app and words; null when it has none of them. */
 export function widerTeam(b: ByTeam): { typed: string; says: string } | null {
   if (!b.span && !b.app && !b.words) return null;
+  if (b.each) {
+    // The same without its time, else whatever anybody did with it.
+    const it = b.words || b.app?.name || "", did = { any: "worked on", shared: "shared", handed: "handed over", changed: "changed", said: "discussed", decided: "decided" }[b.what];
+    return b.span ? { typed: `who ${did} ${it}`, says: "who did at any time" } : b.what === "any" ? null : { typed: `who worked on ${it}`, says: "everyone who did something with it" };
+  }
   const name = b.by.who === "people" ? b.by.names[0] : undefined, to = b.to?.who === "me" ? "me" : b.to?.who === "people" ? b.to.names[0] : "";
   if (to) return { typed: `handed to ${to}`, says: `everything handed to ${to === "me" ? "you" : to}` };
   if (name) return { typed: `from ${name}`, says: `everything from ${name}` };
   if (b.what === "decided") return { typed: "team decisions", says: "all decisions" };
+  if (b.what === "said") return { typed: "team comments", says: "all discussions" };
   return b.by.who === "me" ? { typed: "what I shared", says: "everything you shared" } : { typed: "from the team", says: "everything from the team" };
 }
+
+/** The words to look for in everything the team said, which only the team's Portal can answer: null when the phrase asks for something else. */
+export const inWhatWasSaid = (b: ByTeam): string | null => (b.quiet || !(b.what === "said" || (b.what === "decided" && b.words)) ? null : b.words.replace(/^(?:the|our|my|a|an) (?=.)/, ""));

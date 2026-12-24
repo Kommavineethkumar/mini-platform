@@ -147,7 +147,7 @@ describe("misc library", () => {
   it("describes grant expiry", () => {
     expect(grantUntil(undefined)).toBe("Always");
     expect(grantUntil(1000, 2000)).toBe("Expired");
-    expect(grantUntil(Date.now() + 60_000)).toMatch(/^Until \d\d:\d\d$/);
+    expect(grantUntil(Date.now() + 60_000)).toMatch(/^Until \d{1,2}:\d\d(?:\s[AP]M)?$/);
   });
   it("validates paths", () => {
     expect(validatePackagePath("")).toMatch(/Enter/);

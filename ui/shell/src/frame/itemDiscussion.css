@@ -99,6 +99,8 @@ button.idisc-ans:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .idisc-ans-w { flex-basis: 100%; color: var(--ink2); }
 .idisc-decs > .btn { margin-inline-start: var(--sp-4); }
 .idisc-q > .btn { align-self: flex-start; }
+.idisc-qb { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.idisc-qb:empty { display: none; }
 .idisc-answers { display: flex; flex-direction: column; gap: var(--sp-1); }
 
 /* The list of a workspace's discussions. */
