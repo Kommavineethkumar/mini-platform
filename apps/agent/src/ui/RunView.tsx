@@ -755,7 +755,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
       <aside class="run-side" aria-label="What it can touch">
         <div class="cap">What it can touch</div>
         <div>
-          {infos.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing yet. {run.mode === "read" ? "Read mode: only read-only actions are offered." : "Read-only actions are allowed; anything that changes things follows your mode and rules."}</div>}
+          {infos.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing yet. {run.mode === "read" ? "Look only: it can read, and change nothing." : "Read-only actions are allowed; anything that changes things follows your mode and rules."}</div>}
           {infos.map((a) => {
             const acc = accessFor(a, run.mode, run.grantsUsed);
             return (

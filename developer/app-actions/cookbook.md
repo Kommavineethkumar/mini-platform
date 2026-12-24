@@ -696,6 +696,7 @@ const out = await ctx.invoke("cookbook.week.plan.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `already` | boolean | It was there already, so nothing was added. undo is null then. |
 | `meal` | object |  |
 | `meal.id` | string |  |
 | `meal.date` | string | The day, like 2026-12-24. |
@@ -705,7 +706,7 @@ const out = await ctx.invoke("cookbook.week.plan.v1", {});
 | `meal.minutes` | integer or null |  |
 | `meal.shoppedFor` | integer or null | For how many its things were put on the shopping list. Null when they were not. |
 | `message` | string | What was done, as a sentence. |
-| `undo` | object | How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press. |
+| `undo` | object or null | How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press. |
 
 ## Plan the week's dinners
 

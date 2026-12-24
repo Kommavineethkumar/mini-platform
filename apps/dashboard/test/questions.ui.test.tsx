@@ -387,7 +387,7 @@ it("offline: it shows as last seen, and answering waits; the last known copy is 
   expect(box()?.textContent).toContain("This is as you last saw it.");
 });
 
-it("shows, and can be asked and answered, on a dashboard the organization set; never while presenting", async () => {
+it("shows, and can be asked and answered, on a dashboard the organisation set; never while presenting", async () => {
   ask("a");
   await mount();
   await now(() => { must(store).fixed.value = true; });

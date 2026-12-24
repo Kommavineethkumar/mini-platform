@@ -59,7 +59,7 @@ describe("Library · calm", () => {
       vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ entries: [], uncheckedUpdates: [] } as never);
       apps.value = [installed("Notes"), installed("Timer", { enabled: false })] as never;
       await show("installed");
-      expect(heads()).toEqual(["App", "Installed for", "Enabled", "Open or remove"]);
+      expect(heads()).toEqual(["App", "Installed for", "On", "Open or remove"]);
       const notes = must([...env.root.querySelectorAll("tbody tr")].find((r) => r.textContent?.includes("Notes")));
       expect(notes.textContent).toContain(" · 1.0.0");
       expect(notes.querySelector(".pill")).toBeNull();
@@ -69,7 +69,7 @@ describe("Library · calm", () => {
       vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ entries: [], uncheckedUpdates: [] } as never);
       apps.value = [installed("Notes"), installed("Timer", { required: true })] as never;
       await show("installed");
-      expect(heads()).toEqual(["App", "Installed for", "Status", "Enabled", "Open or remove"]);
+      expect(heads()).toEqual(["App", "Installed for", "Status", "On", "Open or remove"]);
       expect(env.root.querySelector("tbody")?.textContent).toContain("Required");
     });
   });
@@ -264,7 +264,7 @@ describe("Library · grid", () => {
       await act(async () => button!.click());
     };
 
-    it.each(["apps", "updates"] as const)("keeps an unavailable organization selected in Library %s until another scope is chosen", async (tab) => {
+    it.each(["apps", "updates"] as const)("keeps an unavailable organisation selected in Library %s until another scope is chosen", async (tab) => {
       const prior = contexts.peek();
       const orgA = { id: "fixture-alpha", name: "Alpha", role: "member", workspaces: [] };
       const orgB = { id: "fixture-beta", name: "Beta", role: "member", workspaces: [] };
@@ -304,10 +304,10 @@ describe("Library · grid", () => {
         const readCount = catalogue.mock.calls.length;
 
         await act(async () => activate([orgB]));
-        expect(env.root.textContent).toContain("Selected organization is unavailable");
+        expect(env.root.textContent).toContain("Selected organisation is unavailable");
         expect(control().getAttribute("aria-label")).toBe("Library scope");
         expect(control().value).toBe(`org:${orgA.id}`);
-        expect(control().selectedOptions[0]?.textContent).toBe("Organization unavailable");
+        expect(control().selectedOptions[0]?.textContent).toBe("Organisation unavailable");
         expect(env.root.textContent).not.toContain(tab === "apps" ? "Nothing matches" : "No updates match");
         expect(shown(first)).toBe(false);
         expect(shown(second)).toBe(false);
@@ -316,7 +316,7 @@ describe("Library · grid", () => {
         await choose(orgB.id);
         expect(control().selectedOptions[0]?.textContent).toBe("Scope: Beta");
         expect([...control().options].some(o => o.value === `org:${orgA.id}`)).toBe(false);
-        expect(env.root.textContent).not.toContain("Selected organization is unavailable");
+        expect(env.root.textContent).not.toContain("Selected organisation is unavailable");
         expect(shown(second)).toBe(true);
         expect(shown(filteredOut)).toBe(false);
         expect(query.value).toBe("plan");

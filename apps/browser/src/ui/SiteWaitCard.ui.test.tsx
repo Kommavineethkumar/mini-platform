@@ -235,7 +235,7 @@ describe("the card", () => {
     expect(h.media).not.toHaveBeenCalled();
   });
 
-  it("gives way to the organization's own card", async () => {
+  it("gives way to the organisation's own card", async () => {
     blockedTabs.value = { film: { why: "blocked_domain", host: "youtube.com", url: FILM.url, title: "", text: "" } };
     await go("film");
     expect(text()).toBe("page");

@@ -53,7 +53,7 @@ If your app calls those actions (with `actions.invoke`, see [Capabilities](capab
 * Page scripts cannot see it.
 * A private tab has none: the call is refused, and the Browser shows and counts nothing for one.
 * Keys up to 128 characters, values up to 64 KB of JSON, 512 KB for one site. A write past the room is refused.
-* The person sees it, removes one entry or clears a site in the Browser's **Agent storage** view (page menu, below Inspect Element; toolbar menu; command bar; ⌥⌘K or Ctrl+Alt+K), and can delete all of it in Settings › Privacy and data › Delete browsing data.
+* The person sees it, removes one entry or clears a site in the Browser's **Agent storage** view (page menu, below Inspect Element; toolbar menu; command bar; ⌥⌘K or Ctrl+Alt+K), and can delete all of it in Settings › Privacy and security › Privacy and data › Delete browsing data.
 
 What the actions take and return is in `docs/CONTRACT.md` (Browser, "Agent storage"), and how an outside agent meets them is in `docs/EXTERNAL_AGENTS.md`.
 

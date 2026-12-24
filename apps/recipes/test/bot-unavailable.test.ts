@@ -12,7 +12,7 @@ describe("botUnavailable", () => {
     expect(botUnavailable(bot({ circuitState: "half_open" }))).toBe("Stopped after repeated failures");
   });
   it("says Disabled and Paused ahead of the circuit", () => {
-    expect(botUnavailable(bot({ enabled: false, circuitState: "open" }))).toBe("Disabled");
+    expect(botUnavailable(bot({ enabled: false, circuitState: "open" }))).toBe("Turned off");
     expect(botUnavailable(bot({ paused: true, circuitState: "open" }))).toBe("Paused");
   });
   it("is null for a closed circuit", () => {

@@ -36,7 +36,7 @@ function stayWords(stays: readonly Stay[], to: string, alone: boolean): string[]
   const out: string[] = [];
   const of = (why: StayWhy) => stays.filter((s) => s.why === why);
   const policy = of("policy");
-  if (policy.length) out.push("Your organization keeps its pages in its own workspaces, so nothing was moved.");
+  if (policy.length) out.push("Your organisation keeps its pages in its own workspaces, so nothing was moved.");
   const byProject = new Map<string, Stay[]>();
   for (const s of of("profile")) byProject.set(s.project ?? "", [...(byProject.get(s.project ?? "") ?? []), s]);
   for (const [project, list] of byProject) {

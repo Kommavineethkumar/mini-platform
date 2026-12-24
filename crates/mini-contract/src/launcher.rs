@@ -245,10 +245,10 @@ impl Manifest {
 pub fn launcher_schema() -> Value {
     json!({
         "type": "object",
-        "description": "What this package adds to Mini's launcher (developer/launcher.md).",
+        "description": "What this package adds to Mini's command bar (developer/launcher.md).",
         "properties": { "search": {
             "type": "object", "required": ["action"],
-            "description": "The package's own things among the launcher's results.",
+            "description": "The package's own things among the command bar's results.",
             "properties": {
                 "action": { "type": "string", "description": "One of the package's own actions, with sideEffect none. It is asked {query} and answers a list screen." },
                 "title": { "type": "string", "minLength": 1, "maxLength": LAUNCHER_TITLE_MAX, "description": "What the things are listed under. Default: the app's name." }

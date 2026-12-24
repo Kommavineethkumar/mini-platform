@@ -145,7 +145,7 @@ describe("UI platform waitRequest: a missing or inaccessible request is not an e
     expect((await p.waitRequest("req_1")).execution).toBeUndefined();
   });
 
-  it("names who decided from the request record's decidedBy: the person, an organization admin, or nobody it can tell", async () => {
+  it("names who decided from the request record's decidedBy: the person, an organisation admin, or nobody it can tell", async () => {
     const result = { status: "ok", invocation: "inv_1", output: {} };
     globalThis.fetch = scriptedFetch([
       { status: 200, body: { request: { status: "allowed", decidedBy: "user" }, result } },

@@ -1,5 +1,5 @@
 // Settings › Models › Agent harness (flow AGT-57): a choice of which engine runs new chats in Agent, over the paths that
-// already exist (harnessLogic.ts): an external agent is turned on in Agent as "Enable in Agent" does, with the same
+// already exist (harnessLogic.ts): an external agent is turned on in Agent as "Turn on in Agent" does, with the same
 // question, and one of its models becomes the Agent's default model; the built-in loop puts a model of your providers back.
 import { useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Select } from "@mini/kit";
@@ -19,14 +19,14 @@ export function EnableRuntimeDialog({ name, busy, error, confirm, note, onCancel
   name: string;
   busy: boolean;
   error: Parameters<typeof ErrorNote>[0]["error"];
-  /** The confirm button's words: "Enable", or "Enable and use" when it also becomes the assistant. */
+  /** The confirm button's words: "Enable", or "Turn on and use" when it also becomes the assistant. */
   confirm: string;
   /** An extra line under the warning, when confirming does more than enable. */
   note?: string;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  return <Dialog title={`Enable ${name} in Agent?`} width={500}
+  return <Dialog title={`Turn on ${name} in Agent?`} width={500}
     onClose={() => { if (!busy) onCancel(); }}
     footer={<><Button disabled={busy} onClick={onCancel}>Cancel</Button>
       <Button kind="primary" disabled={busy} onClick={onConfirm}>{confirm}</Button></>}>
@@ -109,7 +109,7 @@ export function AgentHarness({ providers, registrations, onChanged, onSetUp, nav
         if (preset) onSetUp(preset);
       }} options={[{ value: "", label: "Choose an assistant…" }, ...RUNTIME_PRESETS.map((p) => ({ value: p.label, label: p.label }))]} />} />
     <ErrorNote error={!enabling ? plainReason(action.error) ?? settings.error : undefined} />
-    {enabling && <EnableRuntimeDialog name={enabling.name} busy={action.busy} error={plainReason(action.error)} confirm="Enable and use"
+    {enabling && <EnableRuntimeDialog name={enabling.name} busy={action.busy} error={plainReason(action.error)} confirm="Turn on and use"
       note={`New chats in Agent then run through ${enabling.name}. You can pick another model in the chat as before.`}
       onCancel={() => setEnabling(undefined)} onConfirm={() => void choose(enabling.id, enabling)} />}
   </SettingGroup>;

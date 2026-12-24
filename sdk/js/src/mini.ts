@@ -1236,6 +1236,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     target: () => { const i = need(); return { account: i.context.account, org: i.context.org, self: i.collab?.self?.id }; },
     hostEvent,
     ready: () => readied,
+    waits: (count) => bridge?.post("collab.keeps", { room: "mini.messages", waiting: count }),
   }));
 
   // A parked iframe never sees `document.hidden` flip, so the frame is active only when the shell shows it too.

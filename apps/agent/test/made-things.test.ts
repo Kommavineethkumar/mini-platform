@@ -93,7 +93,7 @@ describe("a title and an id from another app are data", () => {
 describe("only what really happened", () => {
   it.each<[string, Partial<Step>]>([
     ["failed", { status: "error" }], ["denied", { status: "denied" }], ["stopped", { status: "stopped" }], ["still running", { status: "running" }],
-    ["simulated", { simulated: true }], ["blocked", { blocked: true }], ["of unknown effect", { unsettled: true }], ["the loop's own", { virtual: "plan" }], ["an outside agent's report", { kind: "agent" }],
+    ["simulated", { simulated: true }], ["blocked", { blocked: true }], ["put back again", { takenBack: true }], ["of unknown effect", { unsettled: true }], ["the loop's own", { virtual: "plan" }], ["an outside agent's report", { kind: "agent" }],
   ])("not a step that is %s", (_what, p) => { expect(made([note("n_1", "Plan", p)])).toEqual([]); });
 
   it("nothing from a dry run, its own or a sub-agent's", () => {

@@ -1829,7 +1829,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     notice: (text) => toast(text, { icon: "warn" }), change: changeLauncherSettings, used: recordAction, words: () => wordMenu,
     steps: (job) => {
       const pick = { kind: "steps", ...job };
-      if (standalone && !paletteFits(pick)) return "That is too much to send from here. Open Mini and run it from the launcher there.";
+      if (standalone && !paletteFits(pick)) return "That is too much to send from here. Open Mini and run it from the command bar there.";
       close();
       if (standalone) dispatchPalettePayload(pick); else void import("./picker/stepsRun").then((m) => m.runSteps(job, host.open), failToast);
       return null;
@@ -1913,7 +1913,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     out.push(...ownWord, ...found.filter((a) => a.danger)); // What takes the thing away is last.
     return locked ? out : [...out, ...commands.rowActions(it, {
       pinned: custom.pins.includes(it.id) || pinIds.includes(it.id), flipPin: () => flipPin(it),
-      hidden: () => toast(`Hid “${it.title}” from the launcher.`, { icon: "check", action: "Undo", onAction: takesBack(`Hid “${it.title}” from the launcher`, async () => { const no = await changeLauncherSettings({ do: "show", row: it.id }); if (no) toast(no, { icon: "warn" }); return !no; }, { done: `“${it.title}” is in the launcher again.` }) }),
+      hidden: () => toast(`Hid “${it.title}” from the command bar.`, { icon: "check", action: "Undo", onAction: takesBack(`Hid “${it.title}” from the command bar`, async () => { const no = await changeLauncherSettings({ do: "show", row: it.id }); if (no) toast(no, { icon: "warn" }); return !no; }, { done: `“${it.title}” is in the command bar again.` }) }),
       ...(standalone ? {} : { setKey: () => { close(); rowWantsKey.value = it.id; navigate("settings/shortcuts"); } }),
     })];
   };
@@ -2263,7 +2263,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Its app is off or gone, or its command cannot run here: say so, and leave the launcher open.
   useEffect(() => {
     if (!press) return;
-    const t = setTimeout(() => { palettePress.value = null; toast("That row is not in the launcher right now.", { icon: "warn" }); }, PRESS_WAIT_MS);
+    const t = setTimeout(() => { palettePress.value = null; toast("That row is not in the command bar right now.", { icon: "warn" }); }, PRESS_WAIT_MS);
     return () => clearTimeout(t);
   }, [press]);
 
@@ -2778,7 +2778,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           </div>
         )}
       </div>}
-      <div ref={root} class={`palette${standalone ? " standalone" : ""}${place ? " anchored" : ""}`} role="dialog" aria-modal="true" aria-label={place || wholeWindow ? `Command bar for ${anchor}` : "Command palette"}
+      <div ref={root} class={`palette${standalone ? " standalone" : ""}${place ? " anchored" : ""}`} role="dialog" aria-modal="true" aria-label={place || wholeWindow ? `Command bar for ${anchor}` : "Command bar"}
         data-bar-pane={place ? anchoredTo ?? undefined : undefined}
         style={place ? { left: `${place.centre}px`, width: `${place.width}px`, "--pal-top": `${place.top}px` } : undefined}>
         {place && <span class="pal-bar-tail" aria-hidden="true" style={{ left: `${place.tail}px` }} />}

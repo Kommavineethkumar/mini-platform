@@ -116,7 +116,7 @@ describe("MetricExplainer pulse strip", () => {
     await act(() => { pills[1].click(); });
     const actRegion = strip.querySelector<HTMLElement>('[role="region"][aria-label="Activity breakdown"]')!;
     expect(actRegion.textContent).toContain("Agents");
-    expect(actRegion.textContent).toContain("Denied or failed");
+    expect(actRegion.textContent).toContain("Not allowed or failed");
     await act(() => { s.editing.value = true; });
     const editingPills = [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Workspace pulse"] button.mk-metric-pill')];
     expect(editingPills.map((p) => p.textContent)).toEqual([expect.stringContaining("Needs you2"), expect.stringContaining("Widgets2"), expect.stringContaining("Activity3")]);

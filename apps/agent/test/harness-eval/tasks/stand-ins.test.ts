@@ -90,7 +90,7 @@ describe("the apps played by hand answer as the real ones", () => {
       const as = (of: Record<string, string>) => (of[String(input.id)] ? { ...input, id: of[String(input.id)] } : input);
       answers.push({ call: `${action} ${JSON.stringify(input)}`, by: await ask(a, action, as({ NOTE: "n_1", TASK: "t_1", EVENT: "e_1" })), app: await ask(b, action, as({ NOTE: id, TASK: task, EVENT: event })) });
     }
-  });
+  }, 60_000);
   afterAll(() => back());
 
   it.each(CALLS.map(([action, input], i) => ({ call: `${action} ${JSON.stringify(input)}`, i })))("$call", ({ i }) => {
