@@ -277,7 +277,7 @@ function TurnView({ turn, version, last, current, undone, problem, running, onUn
   const asked = splitPointed(turn.ask);
   const changed = turn.parent !== turn.sha;
   return (
-    <article class={`bd-turn${undone ? " bd-turn-undone" : ""}`} aria-current={current ? "step" : undefined}>
+    <article class={`bd-turn${undone ? " bd-turn-undone" : ""}`} aria-label={asked.said.trim() ? `You asked: ${asked.said.trim()}` : undefined} aria-current={current ? "step" : undefined}>
       <div class="bd-turn-askrow">
         {onReuse && asked.said.trim() && <span class="bd-turn-reuse"><IconButton icon="rotate-left" size={12} label="Put this ask back in the box" onClick={onReuse} /></span>}
         <p class="bd-turn-ask">{asked.said}</p>
@@ -336,7 +336,8 @@ function EarlierTurns({ turns, view }: { turns: readonly Turn[]; view: (i: numbe
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
   const toggle = (id: string) => setShown((was) => { const next = new Set(was); if (!next.delete(id)) next.add(id); return next; });
   return (
-    <section class="bd-earlier" aria-label="Earlier changes">
+    // Inside the chat's live log: opening an old change is the person's own press, so it is not read out like news.
+    <section class="bd-earlier" aria-label="Earlier changes" aria-live="off">
       <button type="button" class="bd-earlier-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name={open ? "down" : "right"} size={12} />{turns.length} earlier changes
       </button>
@@ -505,7 +506,8 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
         {folded > 0 && <EarlierTurns key={turns[0]?.id} turns={turns.slice(0, folded)} view={turnAt} />}
         {turns.slice(folded).map((_, k) => turnAt(folded + k))}
         {ask?.answering && (
-          <article class="bd-turn bd-asked" aria-busy="true">
+          // The answer is written word by word: silent here, and read once when it takes its place in the chat.
+          <article class="bd-turn bd-asked" aria-busy="true" aria-live="off" aria-label={`You asked: ${ask.answering.q}`}>
             <p class="bd-turn-ask"><span class="bd-asked-tag">Question</span>{ask.answering.q}</p>
             {ask.answering.soFar
               ? <p class="bd-asked-say">{ask.answering.soFar}</p>

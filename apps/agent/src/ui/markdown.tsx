@@ -384,7 +384,8 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       i++;
       const code = body.join("\n");
       blocks.push(
-        <div key={k++} class="md-pre-wrap">
+        // biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset
+        <div key={k++} class="md-pre-wrap" role="group" aria-label={lang ? `${lang.slice(0, 24)} code` : "Code"}>
           <pre class="md-pre" data-lang={lang || undefined}><code>{code}</code></pre>
           <div class="md-pre-tools">
             {lang && <span class="md-lang" style={badge}>{lang.slice(0, 24)}</span>}
@@ -427,7 +428,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       const align = (c: number): JSX.CSSProperties => ({ textAlign: table.aligns[c] ?? "left" });
       blocks.push(
         <div key={k++} class="md-table-box">
-          <div class="md-table-wrap" tabIndex={0} role="region" aria-label="Table">
+          <div class="md-table-wrap" tabIndex={0} role="region" aria-label={`Table: ${table.head.filter(Boolean).join(", ")}`}>
             <table class="md-table">
               <thead>
                 <tr>{table.head.map((c, j) => <th key={j} scope="col" style={align(j)}>{cellContent(c)}</th>)}</tr>

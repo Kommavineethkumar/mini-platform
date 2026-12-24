@@ -33,6 +33,8 @@ describe("a long chat", () => {
     expect(head()?.textContent).toBe("8 earlier changes");
     expect(head()?.getAttribute("aria-expanded")).toBe("false");
     await press(head());
+    // Opening it is the person's own press: the chat's live log does not read the whole list out.
+    expect(root.querySelector('[role="log"] .bd-earlier')?.getAttribute("aria-live")).toBe("off");
     expect(rows().map((r) => r.textContent)).toEqual(["1ask 1", "2ask 2", "3ask 3", "4ask 4", "5ask 5", "6ask 6", "7ask 7", "8ask 8"]);
   });
 

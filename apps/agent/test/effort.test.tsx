@@ -193,7 +193,7 @@ describe("composer model + effort selector", () => {
   it("still steps effort with no models, and keeps the zero-model guidance", async () => {
     const c = composerCtl();
     await show(c, composerState({ models: [], model: "" }));
-    expect(trigger().getAttribute("aria-label")).toBe("Model: none, effort Medium");
+    expect(trigger().getAttribute("aria-label")).toBe("Model: No model, effort Medium");
     expect(trigger().textContent).toContain("No model");
     expect(present(root.querySelector("textarea")).disabled).toBe(true);
     expect(present(root.querySelector("textarea")).placeholder).toContain("Settings › Models");

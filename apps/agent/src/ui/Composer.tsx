@@ -353,7 +353,7 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
   const options = modelOptions(s.models, s.modelProviders);
   return (
     <span class="pick-model" style={{ position: "relative" }}>
-      <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${cur || unavailable ? label : "none"}, effort ${info.label}`} title={cur || unavailable ? `${fullName}${unavailable ? " · unavailable" : ""} · effort ${info.label}` : undefined} onClick={() => setOpen(!open)}>
+      <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${label === "Model" ? "none chosen" : label}, effort ${info.label}`} title={cur || unavailable ? `${fullName}${unavailable ? " · unavailable" : ""} · effort ${info.label}` : undefined} onClick={() => setOpen(!open)}>
         {hero ? <Spark /> : <span class="pick-model-ic" aria-hidden="true"><Icon name="cpu" size={12} /></span>}
         <span class="pick-label">{label}</span>
         {effort !== usual && (hero ? <span class="pick-k">({info.label})</span> : <><span class="pick-sep" aria-hidden="true" /><Icon name="zap" size={12} />{info.label}</>)}
@@ -636,6 +636,10 @@ function useRoomAbove(ref: { current: HTMLElement | null }, max: number): number
 const SLASH_GROUPS: [SlashSuggestion["kind"], string][] = [["command", "Commands"], ["template", "Templates"], ["skill", "Skills"]];
 const SLASH_ICON: Record<SlashSuggestion["kind"], string> = { command: "layers", template: "doc", skill: "wand" };
 
+/** The open list of suggestions (`/` or `@`), and each of its rows: the box names the row Enter takes, so it is read as the arrows move. */
+const SUGGESTIONS_ID = "ag-suggestions";
+const suggestionId = (i: number) => `${SUGGESTIONS_ID}-${i}`;
+
 /** The `/` list's "Save last run as skill…" row: the run it saves and what pressing it does. */
 interface SaveLastRow { title: string; onSave: () => void }
 
@@ -649,7 +653,7 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
   const room = useRoomAbove(ref, 300);
   useEffect(() => { ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }); }, [active]);
   return (
-    <div ref={ref} class="slash" role="listbox" aria-label="Skills and commands" style={{ maxHeight: room, overflowY: "auto" }}>
+    <div ref={ref} class="slash" style={{ maxHeight: room, overflowY: "auto" }}>
       {filter && onFilter && (
         <fieldset class="ag-slash-filter" style={{ display: "flex", border: "none", margin: 0, gap: "var(--sp-1)", padding: "var(--sp-1) var(--sp-15)" }}>
           <legend class="visually-hidden">Show skills</legend>
@@ -659,6 +663,7 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
         </fieldset>
       )}
       {filter && filter !== "all" && !items.length && <div class="menu-head" role="status">{filter === "team" ? "No team skills match" : "None of your skills match"}</div>}
+      <div role="listbox" id={SUGGESTIONS_ID} aria-label="Skills and commands">
       {SLASH_GROUPS.map(([kind, title]) => {
         const rows = items.filter((it) => it.kind === kind);
         if (!rows.length) return null;
@@ -668,7 +673,7 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
             {rows.map((it) => {
               const sub = [it.description, it.kind === "skill" ? skillSource(it.name, skills) : undefined].filter(Boolean).join(" · ");
               return (
-                <button type="button" role="option" aria-selected={items.indexOf(it) === active} class="mrow" onMouseDown={(e) => { e.preventDefault(); onPick(it.name); }}>
+                <button type="button" role="option" id={suggestionId(items.indexOf(it))} aria-selected={items.indexOf(it) === active} class="mrow" onMouseDown={(e) => { e.preventDefault(); onPick(it.name); }}>
                   <span class="l"><Icon name={SLASH_ICON[it.kind]} size={12} />/{it.name}{it.argumentHint && <span class="muted" style={{ fontWeight: "var(--fw-regular)" }}>{it.argumentHint}</span>}</span>
                   {sub && <span class="s">{sub}</span>}
                 </button>
@@ -678,11 +683,12 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
         );
       })}
       {save && (
-        <button type="button" role="option" aria-selected={active === items.length} class="mrow ag-slash-save" onMouseDown={(e) => { e.preventDefault(); save.onSave(); }}>
+        <button type="button" role="option" id={suggestionId(items.length)} aria-selected={active === items.length} class="mrow ag-slash-save" onMouseDown={(e) => { e.preventDefault(); save.onSave(); }}>
           <span class="l"><Icon name="wand" size={12} />Save last run as skill…</span>
           <span class="s">Keeps “{save.title}” in Recipes, as Save as recipe in its run does</span>
         </button>
       )}
+      </div>
     </div>
   );
 }
@@ -769,10 +775,10 @@ export function MentionMenu({ s, items, active, onPick, empty }: { s: UiState; i
   // A list with nothing to pick says why as a plain note: a listbox may only hold options.
   const note = !items.length && !!empty;
   return (
-    <div ref={ref} class="slash ag-mention-menu" {...(note ? { role: "status" } : { role: "listbox", "aria-label": "Mentions" })} style={{ maxHeight: room, overflowY: "auto" }}>
+    <div ref={ref} class="slash ag-mention-menu" {...(note ? { role: "status" } : { role: "listbox", id: SUGGESTIONS_ID, "aria-label": "Mentions" })} style={{ maxHeight: room, overflowY: "auto" }}>
       {note && <div class="muted" style={{ padding: "var(--sp-2) var(--sp-25)" }}>{empty}</div>}
       {items.map((it, i) => (
-        <button type="button" role="option" aria-selected={i === active} class="mrow" title={it.sub ? `@${it.label}\n${it.sub}` : `@${it.label}`} onMouseDown={(e) => { e.preventDefault(); onPick(it); }}>
+        <button type="button" role="option" id={suggestionId(i)} aria-selected={i === active} class="mrow" title={it.sub ? `@${it.label}\n${it.sub}` : `@${it.label}`} onMouseDown={(e) => { e.preventDefault(); onPick(it); }}>
           <span class="l"><BotFaceOf s={s} id={it.kind === "bot" ? it.id : undefined} otherwise={<Icon name={it.icon} size={12} />} /><span class="t">@{it.label}</span></span>
           {it.sub && <span class="s">{it.sub}</span>}
         </button>
@@ -2023,7 +2029,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             readOnly={draftLocked}
             title={shades && running ? words.title : undefined}
             placeholder={modelCheckFailed ? "Write a draft" : noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : foreign ? FOREIGN_PLACEHOLDER : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? words.placeholder : to ? `Message ${to}` : hero && imode === "act" ? HERO_ACT_PLACEHOLDER : mode.placeholder)}
-            aria-expanded={menuLen > 0}
+            aria-autocomplete="list"
+            aria-controls={menuLen > 0 ? SUGGESTIONS_ID : undefined}
+            aria-activedescendant={menuLen > 0 ? suggestionId(active) : undefined}
             onCompositionStart={() => {
               if (!draftWritable()) return;
               compositionTarget.current = draftTarget;

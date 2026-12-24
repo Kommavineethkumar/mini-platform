@@ -17,6 +17,7 @@ import { dur, kTokens, openRun, openView } from "./common";
 import type { Controller, UiState } from "./controller";
 import type { RetryOutcome } from "./controllerBots";
 import { RunBody, StatusPill } from "./parts";
+import { RunAnnouncer } from "./RunAnnouncer";
 import type { BotStudioTab } from "./uiState";
 import { BotMailAddress } from "./MailView";
 import { BotWorkSettings, WorkRulesEditor } from "./WorkView";
@@ -758,7 +759,8 @@ function PlaygroundTab({ c, s, conv, seed, onChanged }: { c: Controller; s: UiSt
         </div>
         {error && <div class="bs-error" role="alert">{error}</div>}
       </section>
-      <section class="bs-card bs-play-out" aria-label="Test output" aria-live="polite">
+      <section class="bs-card bs-play-out" aria-label="Test output">
+        <RunAnnouncer s={s} conv={conv} run={mine} name={conv.title} />
         <div class="bs-card-title">Output &amp; step trace{mine?.dryRun ? <Chip>Dry run</Chip> : null}</div>
         {mine ? <RunBody run={mine} c={c} compact /> : <div class="muted">{going ? "Starting…" : "Run a test to watch every step, simulated write and answer here."}</div>}
       </section>
