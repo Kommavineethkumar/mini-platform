@@ -5,6 +5,8 @@
 // The picks are the person's own: they stay in `storage.kv` on this device, per board and per day, and never go on the board.
 import { assignedUserId, bare, boardDoneColumn, daysUntil, isBotTask } from "./core";
 import type { BoardData, Column, Ctx, Task } from "./core";
+import { readPicked, standing, todoTask } from "./noteTodos";
+import type { NotesSaid, PickedTodo } from "./noteTodos";
 import { addDays, dayLabel, isDay, weekStart } from "./plan";
 import type { KvStore } from "./personal";
 import { readPlanned } from "./taskTime";
@@ -21,7 +23,8 @@ export const MAX_PICKS = 30;
 /** The working day, in minutes after midnight: the hours Schedule's own Labs count by. */
 export const DAY_STARTS = 8 * 60, DAY_ENDS = 18 * 60;
 
-export interface Planned { id: string; minutes: number }
+/** `todo`: not a task of the board but a to-do in a note (noteTodos.ts). A Board from before it keeps the id and shows nothing for it. */
+export interface Planned { id: string; minutes: number; todo?: PickedTodo }
 /** `settled`: what was left of this day was already offered on a later one, and answered. */
 export interface DayPicks { picks: Planned[]; settled?: true }
 export interface Kept { v: 1; days: Record<string, DayPicks> }
@@ -40,10 +43,12 @@ export function parseKept(raw: unknown, today: string): Kept {
     if (!isDay(day) || day < addDays(today, -KEEP_DAYS) || day > addDays(today, KEEP_DAYS + 1)) continue;
     const entry = record(value), seen = new Set<string>(), picks: Planned[] = [];
     for (const p of Array.isArray(entry?.picks) ? entry.picks : []) {
-      const id = record(p)?.id;
+      const id = record(p)?.id, kept = record(p)?.todo;
       if (typeof id !== "string" || !id || id.length > 200 || seen.has(id) || picks.length >= MAX_PICKS) continue;
+      const todo = kept === undefined ? null : readPicked(kept, id);
+      if (kept !== undefined && !todo) continue;
       seen.add(id);
-      picks.push({ id, minutes: lengthOf(record(p)?.minutes) });
+      picks.push({ id, minutes: lengthOf(record(p)?.minutes), ...(todo ? { todo } : {}) });
     }
     if (picks.length || entry?.settled === true) days[day] = { picks, ...(entry?.settled === true ? { settled: true as const } : {}) };
   }
@@ -65,7 +70,15 @@ export function dropPicks(k: Kept, day: string, ids: readonly string[]): Kept {
   return withPicks(k, day, picksOn(k, day).filter((p) => !ids.includes(p.id)));
 }
 export function setLength(k: Kept, day: string, id: string, minutes: number): Kept {
-  return withPicks(k, day, picksOn(k, day).map((p) => (p.id === id ? { id, minutes: lengthOf(minutes) } : p)));
+  return withPicks(k, day, picksOn(k, day).map((p) => (p.id === id ? { ...p, minutes: lengthOf(minutes) } : p)));
+}
+/** A picked to-do was ticked in its note from here, or opened again. */
+export function markTodo(k: Kept, day: string, id: string, done: boolean): Kept {
+  return withPicks(k, day, picksOn(k, day).map((p) => {
+    if (p.id !== id || !p.todo) return p;
+    const { done: _was, ...todo } = p.todo;
+    return { ...p, todo: done ? { ...todo, done: true as const } : todo };
+  }));
 }
 /** Moves one before another, or to the end (`before` null). By the tasks' ids, since the list may hold some not on the board any more. */
 export function placePick(k: Kept, day: string, id: string, before: string | null): Kept {
@@ -193,12 +206,26 @@ export function movedWords(to: string | null, today: string): string {
 
 // ---------------------------------------------------------------- what is picked
 
-export interface TodayTask { task: Task; minutes: number; done: boolean }
-/** The picked tasks that are on the board, in the person's order. */
-export function todayTasks(picks: readonly Planned[], tasks: readonly Task[], doneColumn: string | undefined): TodayTask[] {
+/** `todo`: it is a to-do in a note, and `task` only holds its words and date. */
+export interface TodayTask { task: Task; minutes: number; done: boolean; todo?: PickedTodo }
+/**
+ * The picked tasks that are on the board, in the person's order, and between them the picked to-dos as `notes` says they stand.
+ * Without `notes` (no answer from it, or somebody who can do nothing with a to-do) the to-dos are left out.
+ */
+export function todayTasks(picks: readonly Planned[], tasks: readonly Task[], doneColumn: string | undefined, notes: NotesSaid | null = null): TodayTask[] {
   const by = new Map(tasks.map((t) => [t.id, t]));
-  return picks.flatMap((p) => { const task = by.get(p.id); return task ? [{ task, minutes: p.minutes, done: task.column === doneColumn }] : []; });
+  return picks.flatMap((p): TodayTask[] => {
+    if (p.todo) {
+      const now = notes && standing({ id: p.id, todo: p.todo }, notes);
+      return !now || now === "gone" ? [] : [{ task: todoTask(p.id, p.todo), minutes: p.minutes, done: now === "done", todo: notes?.open.get(p.id) ?? p.todo }];
+    }
+    const task = by.get(p.id);
+    return task ? [{ task, minutes: p.minutes, done: task.column === doneColumn }] : [];
+  });
 }
+/** The picked to-dos whose line is not open in its note any more, and was not seen to be ticked. */
+export const goneTodos = (picks: readonly Planned[], notes: NotesSaid | null): (Planned & { todo: PickedTodo })[] =>
+  picks.flatMap((p) => (p.todo && notes && standing({ id: p.id, todo: p.todo }, notes) === "gone" ? [{ ...p, todo: p.todo }] : []));
 
 /** The line above the board. Null when nothing is picked. */
 export function boardLine(list: readonly TodayTask[]): { text: string; next: string | null } | null {
@@ -208,7 +235,10 @@ export function boardLine(list: readonly TodayTask[]): { text: string; next: str
 }
 
 export interface ListedToday { id: string; title: string; minutes: number; column: string; columnId: string; due: string | null; done: boolean }
-/** `teamboard.today.list.v1`: what is kept joined with the board. A task that has left the board is left out. */
+/**
+ * `teamboard.today.list.v1`: what is kept joined with the board. A task that has left the board is left out. So are to-dos from
+ * notes: who reads this (Focus, Check-ins, Capital) takes each id for a task of the board, to open it, link to it or mark it done.
+ */
 export function listToday(raw: unknown, today: string, data: BoardData): ListedToday[] {
   return todayTasks(picksOn(parseKept(raw, today), today), data.tasks, boardDoneColumn(data.board)).map(({ task: t, minutes, done }) => ({
     id: t.id, title: t.title, minutes, column: data.board.columns.find((c) => c.id === t.column)?.name ?? t.column, columnId: t.column, due: t.due, done,
@@ -250,15 +280,21 @@ export const plannedNext = (answer: unknown, ids: readonly string[], now: number
 
 /** A gap shorter than the shortest task is no time to plan with. */
 const GAP = LENGTHS[0];
-/** Minutes nobody has taken yet, from now to the end of the working day, down to a whole 5. `mine`: blocks for tasks in the plan, whose time is theirs to use. */
-export function freeMinutes(busy: readonly Span[], now: number, mine: readonly Span[] = []): number {
+/** The stretches worked on a day by someone who has not set their own hours in Schedule. */
+export const COMMON_WORK: readonly Span[] = [{ from: DAY_STARTS, to: DAY_ENDS }];
+/** Minutes nobody has taken yet, from now to the end of the working day, down to a whole 5. `mine`: blocks for tasks in the plan, whose time is theirs to use. `work`: the stretches worked, with lunch between two of them. */
+export function freeMinutes(busy: readonly Span[], now: number, mine: readonly Span[] = [], work: readonly Span[] = COMMON_WORK): number {
   const taken = [...busy];
   for (const m of mine) { const i = taken.findIndex((b) => b.from === m.from && b.to === m.to); if (i >= 0) taken.splice(i, 1); }
-  let at = Math.max(now, DAY_STARTS), free = 0;
-  for (const b of [...taken.sort((x, y) => x.from - y.from), { from: DAY_ENDS, to: DAY_ENDS }]) {
-    const gap = Math.min(b.from, DAY_ENDS) - at;
-    if (gap >= GAP) free += gap;
-    at = Math.max(at, b.to);
+  taken.sort((x, y) => x.from - y.from);
+  let free = 0;
+  for (const { from, to } of work) {
+    let at = Math.max(now, from);
+    for (const b of [...taken, { from: to, to }]) {
+      const gap = Math.min(b.from, to) - at;
+      if (gap >= GAP) free += gap;
+      at = Math.max(at, b.to);
+    }
   }
   return free - (free % 5);
 }
@@ -276,18 +312,18 @@ export function clockWords(minute: number, locale?: string): string {
 }
 
 /** What is known of the day: no Schedule here, one that could not be read, or the free minutes left. */
-export type Free = { kind: "none" } | { kind: "unread" } | { kind: "free"; minutes: number; now: number };
+export type Free = { kind: "none" } | { kind: "unread" } | { kind: "free"; minutes: number; now: number; /** When the working day ends, where the person set their own hours. */ end?: number | undefined };
 /** A sentence or two: how much is picked, and whether it fits. `elsewhere`: tasks with a time on another day, which need none today. */
 export function fitWords(list: readonly TodayTask[], free: Free, locale?: string, elsewhere: ReadonlySet<string> = new Set()): string {
   const open = list.filter((x) => !x.done), total = open.reduce((n, x) => n + x.minutes, 0), away = open.filter((x) => elsewhere.has(x.task.id));
-  const need = total - away.reduce((n, x) => n + x.minutes, 0), end = clockWords(DAY_ENDS, locale);
+  const need = total - away.reduce((n, x) => n + x.minutes, 0), ends = (free.kind === "free" ? free.end : undefined) ?? DAY_ENDS, end = ends === DAY ? "midnight" : clockWords(ends, locale);
   if (!list.length) return free.kind === "free" && free.minutes > 0 ? `You have ${lengthWords(free.minutes)} free before ${end}.` : "";
   if (!open.length) return list.length === 1 ? "The task you picked is done." : `All ${list.length} tasks you picked are done.`;
   const sum = `${open.length} ${open.length === 1 ? "task" : "tasks"}${open.length < list.length ? " left" : ""}, ${lengthWords(total)}.${away.length ? ` ${away.length === open.length ? (away.length === 1 ? "It is" : "All are") : away.length === 1 ? "1 is" : `${away.length} are`} planned for another day.` : ""}`;
   if (!need) return sum;
   if (free.kind === "none") return sum;
   if (free.kind === "unread") return `${sum} Your schedule could not be read, so free time is not counted.`;
-  if (free.now >= DAY_ENDS) return `${sum} It is past ${end}, so no working time is left today.`;
+  if (free.now >= ends) return `${sum} It is past ${end}, so no working time is left today.`;
   if (free.minutes === 0) return `${sum} You have no free time left before ${end}.`;
   return `${sum} You have ${lengthWords(free.minutes)} free before ${end}${need > free.minutes ? `, so ${lengthWords(need - free.minutes)} of it does not fit` : ""}.`;
 }

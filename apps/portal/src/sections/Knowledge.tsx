@@ -263,7 +263,7 @@ function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; pa
             <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
               {note && <Note icon="clock">{note}</Note>}
               <div>
-                <h2 style={{ margin: 0, fontSize: "var(--fs-title)", fontWeight: 650 }}>{entry.title}</h2>
+                <h2 style={{ margin: 0, fontSize: "var(--pt-fs-title)", lineHeight: "var(--lh-tight)", fontWeight: "var(--fw-semibold)" }}>{entry.title}</h2>
                 <div class="muted" style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center", fontSize: "var(--fs-meta)", marginTop: "var(--sp-1)" }}>
                   <Pill kind="neutral">{entry.kind}</Pill>
                   {entry.author && <span>{entry.author}</span>}
@@ -353,7 +353,7 @@ function RepoPanel({ org, status, now, onChanged, onReset }: { org: string; stat
                     </div>
                     <fieldset disabled={!usable} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
                       <legend style={{ padding: 0, marginBottom: "var(--sp-15)", fontSize: "var(--pt-fs-sm)", fontWeight: "var(--fw-semibold)" }}>Sign-in</legend>
-                      <Segmented<RepoForm["auth"]> label="Sign-in" value={form.auth} onChange={(v) => setForm((f) => ({ ...f, auth: v, token: v === "token" ? f.token : "" }))}
+                      <Segmented<RepoForm["auth"]> kind="choice" label="Sign-in" value={form.auth} onChange={(v) => setForm((f) => ({ ...f, auth: v, token: v === "token" ? f.token : "" }))}
                         items={[{ value: "token", label: "Token" }, { value: "sshKey", label: "SSH key" }, { value: "none", label: "None" }]} />
                     </fieldset>
                     {form.auth === "token" && <Field label="Token" type="password" value={form.token} onInput={(v) => set("token", v)} placeholder={stored?.tokenSet ? (stored.tokenHint ?? "Saved") : "Access token"} hint={stored?.tokenSet ? "Leave empty to keep the saved token." : undefined} disabled={!usable} />}

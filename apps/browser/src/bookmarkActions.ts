@@ -5,7 +5,8 @@ import { bookmarkedToast, findBookmark } from "./core/bookmarks";
 import type { Bookmark } from "./core/types";
 import { hostOf } from "./core/url";
 import { mini } from "./mini";
-import { bm, mutateBookmarks, uid } from "./state";
+import { noteTrailSaved } from "./projectTrail";
+import { activeTab, bm, mutateBookmarks, tabs, uid } from "./state";
 
 /** Save a page that is not bookmarked yet. One another view saved meanwhile keeps its own name and folder. `private`: asked from a private tab. */
 export async function bookmarkPage(page: { url: string; title: string; private?: boolean }): Promise<void> {
@@ -20,6 +21,7 @@ export async function bookmarkPage(page: { url: string; title: string; private?:
     mini.ui.toastError("Could not confirm this bookmark. Check Bookmarks before trying again.");
     return;
   }
+  if (added && !page.private) noteTrailSaved(activeTab.peek(), tabs.peek().tabs, page.url);
   mini.ui.toast(added ? bookmarkedToast(title, null) : "That page is already in your bookmarks.");
 }
 

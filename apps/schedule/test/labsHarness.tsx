@@ -67,6 +67,8 @@ export const ben = { id: "u3", name: "Ben" };
 
 export const lab = {
   settings: {} as Record<string, unknown>,
+  /** Set to refuse a change of the app's own settings. */
+  settingsFail: false,
   onSettings: undefined as ((s: Record<string, unknown>) => void) | undefined,
   onVisibility: undefined as ((v: boolean) => void) | undefined,
   /** What the view is opened with. */
@@ -129,6 +131,13 @@ export const sdkMock = (real: object) => ({
     get visible() { return true; },
     onActive: () => () => {},
     get settings() { return lab.settings; },
+    // As the host does it: null takes the value away, and every window of the app is told.
+    updateSettings: async (patch: Record<string, unknown>) => {
+      if (lab.settingsFail) throw new Error("not saved");
+      lab.settings = Object.fromEntries(Object.entries({ ...lab.settings, ...patch }).filter(([, v]) => v !== null));
+      lab.onSettings?.(lab.settings);
+      return lab.settings;
+    },
     on: (name: string, cb: (s: Record<string, unknown>) => void) => {
       if (name === "visibility") {
         const listen = cb as unknown as (v: boolean) => void;
@@ -186,6 +195,7 @@ export const sdkMock = (real: object) => ({
     activeInterval: (fn: () => void, _ms: number, o?: { immediate?: boolean }) => { if (o?.immediate) fn(); return () => {}; },
     cap: lab.cap,
     call: (action: string, input: unknown) => lab.call(action, input),
+    invoke: async (action: string, input: unknown) => { try { return { status: "ok", output: await lab.call(action, input) }; } catch (error) { return { status: "error", error }; } },
     request: async () => lab.apps,
   },
 });
@@ -218,6 +228,7 @@ export function setUp(now: number, width = 1200) {
   vi.setSystemTime(now);
   Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
   lab.settings = {};
+  lab.settingsFail = false;
   lab.onParams = undefined;
   lab.kind = "workspace";
   lab.shared = new FakeRoom({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });

@@ -5,9 +5,6 @@ import { useCallback, useEffect, useState } from "preact/hooks";
 import { words } from "./api";
 import { isClock, keepReminder, readReminder, type Reminder } from "./remind";
 
-/** A time as the person's own clock writes it: "9:00 AM" or "09:00". */
-export const clock = (at: string): string => new Date(2000, 0, 1, Number(at.slice(0, 2)), Number(at.slice(3))).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-
 /** The reminder as it is set, here or in Settings, with its place in Mini's schedule kept right while this view is open. */
 export function useReminder(): [Reminder, (next: Reminder) => Promise<void>] {
   const [reminder, setReminder] = useState(() => readReminder(mini.settings));
@@ -29,7 +26,7 @@ export function useReminder(): [Reminder, (next: Reminder) => Promise<void>] {
   return [reminder, change];
 }
 
-export function RemindDialog({ was, team, onSave, onClose }: { was: Reminder; /** There is a shared week too, and it says when this person cooks there and when nobody does. */ team: boolean; onSave: (next: Reminder) => Promise<void>; onClose: () => void }) {
+export function RemindDialog({ was, team, onSave, onClose }: { was: Reminder; /** There is a shared week too, and it says when this person cooks there or brings something, and when nobody does. */ team: boolean; onSave: (next: Reminder) => Promise<void>; onClose: () => void }) {
   const [on, setOn] = useState(was.on);
   const [at, setAt] = useState(was.at);
   const [busy, setBusy] = useState(false);
@@ -45,7 +42,7 @@ export function RemindDialog({ was, team, onSave, onClose }: { was: Reminder; /*
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
       <form class="fields" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement) { e.preventDefault(); void save(); } }}>
         <div>
-          <SettingRow first title="Morning reminder" sub={`Says what you planned for tonight${team ? ", when you cook a shared dinner, and when nobody cooks it yet" : ""}. Nothing on other days, and only while Mini is open.`} control={<Toggle on={on} onChange={setOn} label="Morning reminder" />} />
+          <SettingRow first title="Morning reminder" sub={`Says what you planned for tonight${team ? ", when you cook a shared dinner or bring something to it, and when nobody cooks it yet" : ""}. Nothing on other days, and only while Mini is open.`} control={<Toggle on={on} onChange={setOn} label="Morning reminder" />} />
           {on && <SettingRow title="Time" control={<TimeField ariaLabel="Time" value={at} onInput={setAt} width={130} />} />}
         </div>
         <ErrorNote error={error} />

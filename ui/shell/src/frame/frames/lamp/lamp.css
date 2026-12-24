@@ -46,6 +46,10 @@
 }
 :root[data-frame="lamp"] .lamp-apps { display: flex; flex-direction: column; gap: var(--sp-05); min-height: 0; margin-bottom: var(--sp-25); overflow-y: auto; scrollbar-width: none; }
 :root[data-frame="lamp"] .lamp-apps::-webkit-scrollbar { display: none; }
+/* A cut edge fades (data-fade, LampFrame.tsx): the rail has no scrollbar, so the fade says there are more apps. */
+:root[data-frame="lamp"] .lamp-apps[data-fade="end"] { mask-image: linear-gradient(to bottom, var(--ink) calc(100% - 28px), transparent); }
+:root[data-frame="lamp"] .lamp-apps[data-fade="start"] { mask-image: linear-gradient(to bottom, transparent, var(--ink) 28px); }
+:root[data-frame="lamp"] .lamp-apps[data-fade="both"] { mask-image: linear-gradient(to bottom, transparent, var(--ink) 28px, var(--ink) calc(100% - 28px), transparent); }
 :root[data-frame="lamp"] .lamp-rw { position: relative; display: grid; flex: none; }
 :root[data-frame="lamp"] .lamp-lib { margin-top: auto; }
 :root[data-frame="lamp"] .lamp-mew { display: grid; }
@@ -53,7 +57,7 @@
    cannot clip it. */
 :root[data-frame="lamp"] .lamp-tip {
   position: fixed; z-index: 30; /* style-ok: above the rail and the panes, under menus */ left: calc(var(--safe-left, 0px) + var(--lamp-rail) + var(--sp-2)); translate: 0 -50%; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-md);
-  background: var(--ink); color: var(--ground); font-size: var(--fs-meta); font-weight: var(--fw-medium, 500); line-height: 1.4; white-space: nowrap;
+  background: var(--ink); color: var(--ground); font-size: var(--fs-meta); font-weight: var(--fw-medium, 500); line-height: var(--lh); white-space: nowrap;
   pointer-events: none; animation: lamp-tip-in .15s ease-out;
 }
 @keyframes lamp-tip-in { from { opacity: 0; translate: -4px -50%; } }
@@ -76,7 +80,7 @@
 /* An update on offer (UpdateButton, the sidebar's): its button kept, drawn small at the square's bottom right in the light's colour. */
 :root[data-frame="lamp"] .lamp-upd { position: absolute; right: calc(var(--lamp-rb-in) - 3px); bottom: calc(var(--lamp-rb-in) - 3px); width: 16px; height: 16px; background: var(--lamp-c); color: var(--ground); box-shadow: 0 0 0 1.5px var(--ground); }
 :root[data-frame="lamp"] .lamp-upd svg { width: 9px; height: 9px; }
-:root[data-frame="lamp"] .lamp-av { display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-round); background: var(--field); color: inherit; letter-spacing: normal; font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; font-style: normal; }
+:root[data-frame="lamp"] .lamp-av { display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-round); background: var(--field); color: inherit; letter-spacing: normal; font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: var(--lh-flat); font-style: normal; }
 :root[data-frame="lamp"] .lamp-me:is(:hover, :focus-visible, [aria-expanded="true"]) .lamp-av { background: var(--lamp-line); }
 
 /* ───────────── the strip: quiet titles, and the lamp that slides under the current one ───────────── */
@@ -91,7 +95,7 @@
 :root[data-frame="lamp"] .lamp-tb { position: relative; display: flex; align-items: center; flex: none; }
 :root[data-frame="lamp"] .lamp-hit {
   display: flex; align-items: center; height: var(--lamp-hit); padding: 0 var(--sp-1) 0 var(--sp-3); border: 0; background: none;
-  font: inherit; font-size: calc(12.5px * var(--text-scale, 1)); letter-spacing: normal; color: var(--x-dim); cursor: default; transition: color var(--t-swap);
+  font: inherit; font-size: var(--fs-sm); letter-spacing: normal; color: var(--x-dim); cursor: default; transition: color var(--t-swap);
 }
 :root[data-frame="lamp"] .lamp-hit > span { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.15; }
 :root[data-frame="lamp"] .lamp-hit:is(:hover, :focus-visible, [aria-current="true"], .lamp-lone) { color: var(--ink); }

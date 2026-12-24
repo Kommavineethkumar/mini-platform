@@ -30,6 +30,12 @@ describe("what got done", () => {
     expect(finished(input({ board: board([task("p", { columnId: "old" })]), picks: { ...picks, day: "2026-01-13" } }))).toEqual(["Task p | in Archive, changed today"]);
   });
 
+  it("calls a task finished that was marked done from this card today, also after a restart", () => {
+    const b = board([task("a", { columnId: "ok" })], "ok"), moved = [{ id: "a", title: "Task a", kind: "done" as const, was: "2026-01-14", to: "", stamp: 1 }];
+    expect(finished(input({ board: b, carried: [{ day: "2026-01-14", moved, left: [] }] }))).toEqual(["Task a"]);
+    expect(finished(input({ board: b, carried: [{ day: "2026-01-13", moved, left: [] }] }))).toEqual(["Task a | in Shipped, changed today"]);
+  });
+
   it("adds focus time up by task, beside the task when that is done and on its own when it is not", () => {
     const b = board([task("t", { columnId: "ok", title: "Launch plan" })], "ok");
     const f = focus(block("Launch plan, draft", 50, { linkedTaskId: "t" }), block("Other words", 50, { linkedTaskId: "t" }), block("Read", 25), block("read", 20), block("", 10), block("Yesterday", 25, { completedAt: new Date(at(23, 0, 13)).toISOString() }), null, { completedAt: "x" });
@@ -46,6 +52,11 @@ describe("what got done", () => {
     expect(tickedOf({})).toBeNull();
   });
 
+  it("puts the time focused on a to-do beside it, not on a line of its own", () => {
+    const notes = { installed: true, out: { todos: [{ noteId: "n1", note: "Volunteers", text: "Phone Rosa" }, { noteId: "n2", text: "Call Dana" }], more: false } };
+    expect(finished(input({ notes, focus: focus(block("Phone Rosa", 27), block("Call Dana", 25, { linkedTaskId: "t" })) }))).toEqual(["Phone Rosa | to-do in Volunteers, 27 min of focus", "Call Dana | to-do", "Call Dana | 25 min of focus"]);
+  });
+
   it("copies as plain text, every line, with no mark of a title turning into a heading or a to-do", () => {
     const b = board([task("a", { columnId: "ok", title: "# Send [the] invoice" }), task("b", { columnId: "ok", title: "- [ ] Tidy up" })], "ok");
     const text = finishedText(buildWrap(input({ board: b, seenOpen: new Set(["a"]) }), NOW).finished, NOW);
@@ -54,6 +65,17 @@ describe("what got done", () => {
 });
 
 describe("what is open, and tomorrow", () => {
+  it("names the to-dos in Notes that were for today in one line, and none that are for later or may not be shown", () => {
+    const notes = { installed: true, out: { todos: [], more: false } };
+    const todo = (text: string, due: string, noteId = "n1") => ({ noteId, note: "Errands", text, due, open: `3:${text}` });
+    const waits = (todos: unknown[], n: object = notes) => buildWrap(input({ notes: n as typeof notes, dated: { todos } }), NOW).waits;
+    expect(waits([todo("Pay the deposit", "2026-01-13"), todo("Call the baker", "2026-01-14"), todo("Buy tape", "2026-01-15")]))
+      .toEqual([{ id: "todos", icon: "note", text: "2 to-dos due in Notes", note: "Pay the deposit, Call the baker", open: { app: "dev.mini.notes", view: "main", params: { noteId: "n1" } } }]);
+    expect(waits([todo("Call the baker", "2026-01-14")])[0]).toMatchObject({ text: "1 to-do due in Notes", open: { params: { noteId: "n1", todo: "3:Call the baker" } } });
+    expect(waits([todo("A", "2026-01-14"), todo("B", "2026-01-14", "n2")])[0]?.open).toEqual({ app: "dev.mini.notes", view: "main" });
+    expect([waits([todo("A", "2026-01-15")]), waits([todo("A", "2026-01-14")], { ...notes, hidden: true }), waits([todo("A", "2026-01-14")], off), buildWrap(input({ notes, dated: null }), NOW).waits]).toEqual([[], [], [], []]);
+  });
+
   it("has the person's tasks for today to settle, and what waits for them beside it", () => {
     const b = board([task("t1", { due: "2026-01-14" }), task("t2", { due: "2026-01-10" }), task("t5", { due: "2026-01-15" }), task("t6", { due: "2026-01-14", columnId: "ok" })], "ok");
     const w = buildWrap(input({ board: b, runs: { installed: true, out: { runs: [{ status: "waiting" }] } }, requests: { ok: true, requests: [{ id: "r", kind: "action", summary: "x", risk: "low", createdAt: 1 }] } }), NOW);

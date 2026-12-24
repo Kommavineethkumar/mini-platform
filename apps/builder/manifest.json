@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.builder",
   "name": "Builder",
-  "version": "1.11.0",
+  "version": "1.12.1",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A studio for making a Mini app. Start from a working blueprint, tick what it may use and read exactly what a person will be asked, describe what you want and review the draft, edit the code beside a live preview with a widget tile, and export a folder that builds.",
   "icon": "icon.svg",
@@ -21,7 +21,17 @@
     { "id": "shell.views", "reason": "Open Creative or Canvas when you choose Get feedback in a session or Put on a board, with your app's name and outline, and open the board or session an idea came from. Open the Browser when you make a live card for a website." },
     { "id": "shell.sidebar", "create": "New app", "reason": "List your apps in Mini's sidebar, so you can go from one to another and see which one is building." }
   ],
+  "launcher": { "search": { "action": "builder.launcher.apps.v1", "title": "Apps you make" } },
   "actions": [
+    {
+      "id": "builder.launcher.apps.v1",
+      "title": "Find an app in the launcher",
+      "description": "How Mini's launcher finds an app the person makes in Builder by its name. To read them, use builder.apps.list.v1.",
+      "input": { "type": "object", "properties": { "query": { "type": "string" } } },
+      "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
     {
       "id": "builder.widget.drafts.v1",
       "title": "Drafts widget",
@@ -421,6 +431,20 @@
       "default": false
     },
     {
+      "key": "labsOpens",
+      "type": "boolean",
+      "title": "Labs: Open things in their own app",
+      "description": "Ask for an app that shows your notes, tasks, events or files, and press one to open it in Notes, Board, Schedule or Files, beside the app. An app that can do this keeps it when you turn this off. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsSources",
+      "type": "boolean",
+      "title": "Labs: Choose what an app reads",
+      "description": "An app you made that reads your other apps gets a panel at its foot, From your other apps. There you choose what it gets: only pinned notes, one folder, one column of the board, or nothing at all. Publish the app again to give it the panel. Your choices stay when you turn this off. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsRealPreview",
       "type": "boolean",
       "title": "Labs: Your own data in the preview",
@@ -485,7 +509,8 @@
     ]
   },
   "intents": [
-    { "intent": "builder.fanout", "title": "Fan out in Builder", "view": "main" }
+    { "intent": "builder.fanout", "title": "Fan out in Builder", "view": "main" },
+    { "intent": "builder.suggest", "title": "Suggest a change in Builder", "view": "main" }
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0",

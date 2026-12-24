@@ -97,7 +97,7 @@ it("drops a queued Delete confirmation after switching Catalog template targets"
   } finally { answer(false); }
 });
 
-it("uses the reviewed revision for a Catalog template Delete", async () => {
+it("uses the reviewed version for a Catalog template Delete", async () => {
   world.confirm.mockResolvedValue(true);
   await paint();
   await act(async () => { button("Delete").click(); });
@@ -105,7 +105,7 @@ it("uses the reviewed revision for a Catalog template Delete", async () => {
   expect(world.remove).not.toHaveBeenCalled();
 });
 
-it("keeps the editor usable but never writes an existing template without a review revision", async () => {
+it("keeps the editor usable but never writes an existing template without a review version", async () => {
   await paint("org", null);
   await act(() => button("Remove").click());
   expect(button("Save template").disabled).toBe(true);
@@ -130,7 +130,7 @@ it.each(["conflict", "not_found"] as const)("keeps an edited template and never 
 });
 
 
-it("keeps the draft through a newer Catalog revision and requires a fresh review", async () => {
+it("keeps the draft through a newer Catalog version and requires a fresh review", async () => {
   await paint();
   await act(() => button("Remove").click());
   await paint("org", 18, false);
@@ -140,7 +140,7 @@ it("keeps the draft through a newer Catalog revision and requires a fresh review
   const latest = root.querySelector('[aria-label="Current Portal template"]');
   expect(latest?.textContent).toContain("dev.fixture.notes");
   expect(latest?.textContent).toContain("Suggested");
-  await act(() => button("Keep my draft against this revision").click());
+  await act(() => button("Keep my draft against this version").click());
   expect(world.guardedSave).not.toHaveBeenCalled();
   expect(root.textContent).toContain("This template has no apps.");
   expect(button("Save template").disabled).toBe(false);
@@ -148,7 +148,7 @@ it("keeps the draft through a newer Catalog revision and requires a fresh review
   expect(world.guardedSave).toHaveBeenCalledExactlyOnceWith("fixture", "template-org", 18, expect.objectContaining({ items: [] }));
 });
 
-it("does not submit a Delete held across a newer revision arriving in the same target", async () => {
+it("does not submit a Delete held across a newer version arriving in the same target", async () => {
   let answer!: (ok: boolean) => void;
   const review = new Promise<boolean>(resolve => { answer = resolve; });
   world.confirm.mockReturnValueOnce(review);
@@ -177,16 +177,16 @@ it("refreshes a conflicting Catalog template without retrying the write", async 
   expect(reload).toHaveBeenCalledTimes(1);
   expect(world.guardedSave).toHaveBeenCalledTimes(1);
   expect(button("Save template").disabled).toBe(true);
-  expect(button("Keep my draft against this revision")).toBeUndefined();
-  await vi.waitFor(() => expect(root.textContent).toContain("Portal has not returned a newer revision"));
+  expect(button("Keep my draft against this version")).toBeUndefined();
+  await vi.waitFor(() => expect(root.textContent).toContain("Portal has not returned a newer version"));
   nextStamp = 18;
   await act(async () => { button("Refresh current template").click(); });
   expect(reload).toHaveBeenCalledTimes(2);
   expect(root.textContent).toContain("This template has no apps.");
   expect(world.guardedSave).toHaveBeenCalledTimes(1);
   expect(button("Save template").disabled).toBe(true);
-  await vi.waitFor(() => expect(button("Keep my draft against this revision")?.disabled).toBe(false));
-  await act(() => button("Keep my draft against this revision").click());
+  await vi.waitFor(() => expect(button("Keep my draft against this version")?.disabled).toBe(false));
+  await act(() => button("Keep my draft against this version").click());
   expect(world.guardedSave).toHaveBeenCalledTimes(1);
   await act(async () => { button("Save template").click(); });
   expect(world.guardedSave.mock.calls.map(call => call[2])).toEqual([17, 18]);

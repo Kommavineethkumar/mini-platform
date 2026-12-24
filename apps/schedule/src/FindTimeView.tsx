@@ -4,9 +4,11 @@ import { useId, useMemo, useState } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
 import type { SharedBusy } from "./busy";
 import { clashSaid, clashesAt, fitsWorkDay, goesBy, LOOK_DAYS, peopleOn, slotLabel, timesThatSuit, unknownHere, type Clash } from "./findTime";
+import { LEFT_OUT } from "./otherPlaces";
 import { samePerson } from "./freeTime";
 import { workDay } from "./lengths";
 import { addDays, clock, expandEvents, startOfDay, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
+import type { WorkHours } from "./workHours";
 
 /** Clashes said one by one before the rest are counted. */
 const SAID = 3;
@@ -25,9 +27,14 @@ export interface FindTimeProps {
   /** When other people here are busy, as they share it, and whether that could not be loaded. */
   shared: readonly SharedBusy[];
   sharedMissing: boolean;
+  /** This person's times in other workspaces (Labs, otherPlaces.ts): left out of what is offered, and not said why. */
+  also?: readonly Span[] | undefined;
   offline: boolean;
   now: number;
   hour12: boolean;
+  /** The person's own working hours (workHours.ts), and the same in words. */
+  hours?: WorkHours | undefined;
+  hoursWords?: string | undefined;
   onPick: (span: Span) => void;
 }
 
@@ -48,7 +55,7 @@ export function BusyThen({ value, shared, me, now }: { value: ScheduleEvent; sha
   return <div class="suit suit-then"><Clashes clashes={end <= now ? [] : clashesAt([], others, me, { start, end }, shared)} me={me} /></div>;
 }
 
-export function FindTime({ value, except, series, stored, me, onlyMe, shared, sharedMissing, offline, now, hour12, onPick }: FindTimeProps) {
+export function FindTime({ value, except, series, stored, me, onlyMe, shared, sharedMissing, also, offline, now, hour12, hours, hoursWords, onPick }: FindTimeProps) {
   const heading = useId();
   const { start, end } = value;
   // Where the search starts: the day the person chose. It stays there after a press, so the list does not move under the pointer.
@@ -58,11 +65,11 @@ export function FindTime({ value, except, series, stored, me, onlyMe, shared, sh
   const others = useMemo(() => stored.filter((s) => s.id !== except), [stored, except]);
   const ahead = useMemo(() => expandEvents(others, { start: from, end: addDays(from, LOOK_DAYS) }), [others, from]);
   const people = peopleOn(value);
-  const fits = fitsWorkDay(end - start, from);
-  const slots = series || !fits ? [] : timesThatSuit({ occurrences: ahead, shared, people, me, length: end - start, fromDay: from, now });
+  const fits = fitsWorkDay(end - start, from, hours);
+  const slots = series || !fits ? [] : timesThatSuit({ occurrences: ahead, shared, ...(also ? { also } : {}), people, me, length: end - start, fromDay: from, now, hours });
   const clashes = series || end <= now ? [] : clashesAt(expandEvents(others, { start, end }), people, me, { start, end }, shared);
-  const hours = workDay(from);
-  const [opens, closes] = [clock(hours.from, hour12), clock(hours.to, hour12)];
+  const common = workDay(from);
+  const [opens, closes] = [clock(common.from, hour12), clock(common.to, hour12)];
   const repeats = (value.repeat ?? "none") !== "none";
 
   const until = Math.max(end, ...slots.map((s) => s.end));
@@ -72,7 +79,9 @@ export function FindTime({ value, except, series, stored, me, onlyMe, shared, sh
       <Clashes clashes={clashes} me={me} />
       <h3 class="lbl" id={heading}>Times that suit everyone</h3>
       {series ? <p class="suit-by">This event already repeats, and its date is its first day. Moving it would move every time, so no other day is offered here.</p>
+        : !fits && hours ? <p class="suit-by">This event is longer than any stretch of your working hours, so no times are offered.</p>
         : !fits ? <p class="suit-by">This event is longer than a working day ({opens} to {closes}), so no times are offered.</p>
+        : slots.length === 0 && hours ? <p class="suit-by">In the next {LOOK_DAYS / 7} weeks, no time in your working hours suits everyone. Try a shorter event or fewer people.</p>
         : slots.length === 0 ? <p class="suit-by">No weekday in the next {LOOK_DAYS / 7} weeks has room for everyone between {opens} and {closes}. Try a shorter event or fewer people.</p>
         : <ul class="suit-slots">
             {slots.map((s) => {
@@ -86,7 +95,7 @@ export function FindTime({ value, except, series, stored, me, onlyMe, shared, sh
               );
             })}
           </ul>}
-      <p class="suit-by">{goesBy({ onlyMe, offline, unknown: unknownHere(others, people, me, shared), busy: { shared, people, me, now, until, missing: sharedMissing } })}{repeats && !series ? " Only the first time of a repeating event is checked." : ""}</p>
+      <p class="suit-by">{hoursWords && !series ? `In your working hours: ${hoursWords}. ` : ""}{goesBy({ onlyMe, offline, unknown: unknownHere(others, people, me, shared), busy: { shared, people, me, now, until, missing: sharedMissing } })}{also?.length ? ` ${LEFT_OUT}` : ""}{repeats && !series ? " Only the first time of a repeating event is checked." : ""}</p>
     </section>
   );
 }

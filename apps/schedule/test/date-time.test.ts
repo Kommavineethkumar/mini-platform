@@ -1,9 +1,10 @@
 // "Time for your dates" (Labs): the hours offered, the event one becomes, and what is said when the date moves.
 import { expect, it } from "vitest";
-import { aboutDate, asideBlock, asideDraft, asideFor, asideTimes, dateGone, isAhead, movedBy, movedDateSaid, movedDates, withDate } from "../src/dateTime";
+import { aboutDate, asideBlock, asideDraft, asideFor, asideTimes, dateAsked, dateGone, isAhead, movedBy, movedDateSaid, movedDates, withDate } from "../src/dateTime";
 import { eventProblem, type ScheduleEvent, type Stored } from "../src/model";
 import { readOrigin } from "../src/origin";
 import type { OverlayItem } from "../src/overlays";
+import { COMMON } from "../src/workHours";
 
 const at = (d: number, h: number, m = 0) => new Date(2024, 1, d, h, m).getTime();
 const me = { id: "u1", name: "Rico" };
@@ -23,6 +24,12 @@ it("offers open hours up to the date, around what is there, and never after a bo
   expect(asideTimes(trip({ day: "2024-02-05", start: at(5, 9), end: at(5, 10) }), [], NOW).map((s) => s.start)).toEqual([at(5, 8)]);
   // Today, with the working day over.
   expect(asideTimes(trip({ day: "2024-02-05" }), [], at(5, 20))).toEqual([]);
+});
+
+it("offers them in the person's own working hours, on the days they work and outside lunch", () => {
+  const late = { from: 11 * 60, to: 13 * 60 }; // Monday off; lunch takes the second hour of each day.
+  const hours = { days: COMMON.days.map((d, i) => (i === 1 ? null : d && late)), lunch: { from: 12 * 60, to: 13 * 60 } };
+  expect(asideTimes(trip(), [], NOW, hours).map((s) => s.start)).toEqual([at(6, 11), at(7, 11), at(8, 11)]);
 });
 
 it("makes an event only the person sees, that opens the trip and knows its day", () => {
@@ -102,4 +109,15 @@ it("says a date is gone only when its app would have shown it", () => {
   expect(dateGone(e, [trip({ id: "app:dev.mini.trips:t2" })], asked, 1, NOW)).toBe(false);
   expect(dateGone(e, [], { from: "2024-02-09", to: "2025-02-05" }, 300, NOW)).toBe(false);
   expect(dateGone(e, [], asked, 300, at(7, 11))).toBe(false);
+});
+
+it("reads what another app asks time for, once, and nothing that is not a date of its own", () => {
+  const dateFor = { app: "dev.mini.trips", id: "t1", title: "Tuscany", day: "2024-02-08", open: { view: "main", params: { trip: "t1" } } };
+  const it1 = dateAsked({ dateFor, at: NOW }, NOW);
+  // The same date as the one Schedule reads itself, so the event follows it either way.
+  expect(it1 && aboutDate(it1)).toEqual(aboutDate(trip()));
+  expect(it1?.open).toEqual(trip().open);
+  expect(dateAsked({ dateFor, at: NOW - 10 * 60_000 }, NOW)).toBeNull();
+  for (const bad of [{ day: "2024-02-31" }, { title: " " }, { app: "trips" }, { id: "" }, { open: null }, { open: { view: "../x" } }]) expect(dateAsked({ dateFor: { ...dateFor, ...bad }, at: NOW }, NOW)).toBeNull();
+  for (const bad of [null, {}, { dateFor: "t1", at: NOW }]) expect(dateAsked(bad, NOW)).toBeNull();
 });

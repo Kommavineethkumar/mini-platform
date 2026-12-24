@@ -1,6 +1,6 @@
 // The words of a Word document as blocks a page can be made of: headings, paragraphs with their numbers as Word writes them ("4.2",
 // "(a)"), bullets, tables, notes at the foot. Layout is left behind. Reads through pack.ts; makes no HTML.
-import { attr, clean, first, flag, kids, PackError, type Pack, type Rel, relId } from "./pack";
+import { attr, clean, first, flag, kids, optional, PackError, type Pack, type Rel, relId } from "./pack";
 
 export interface Run { text: string; b?: true; i?: true; u?: true; s?: true; /** Raised (a note's number) or lowered. */ v?: "sup" | "sub"; /** Where a link would lead: shown, never followed. */ to?: string; /** Said for something that is not drawn. */ gone?: true }
 export type Block =
@@ -130,7 +130,7 @@ export async function readWord(pack: Pack): Promise<WordDoc> {
   if (!main || !body) throw new PackError("damaged");
   const folder = main.slice(0, main.lastIndexOf("/") + 1), rels = await pack.rels(main);
   /** A part that only adds to the page: without it, or with one that is damaged, the words still show. */
-  const extra = (name: string) => pack.xml(folder + name).catch(() => undefined);
+  const extra = (name: string) => optional(pack.xml(folder + name));
   const style = readStyles(await extra("styles.xml")), number = makeNumbers(await extra("numbering.xml"));
   const doc: WordDoc = { blocks: [], notes: [], words: 0, cut: false, hidden: false, changes: false };
   const wanted: { mark: string; kind: "footnote" | "endnote"; id: string }[] = [];
@@ -230,7 +230,7 @@ export async function readWord(pack: Pack): Promise<WordDoc> {
   doc.blocks = blocksOf(body, rels, 0);
   for (const kind of ["footnote", "endnote"] as const) {
     if (!wanted.some((note) => note.kind === kind)) continue;
-    const root = await extra(`${kind}s.xml`), links = await pack.rels(`${folder}${kind}s.xml`).catch(() => new Map<string, Rel>()), byId = new Map(kids(root, kind).map((el) => [attr(el, "id"), el]));
+    const root = await extra(`${kind}s.xml`), links = await optional(pack.rels(`${folder}${kind}s.xml`)) ?? new Map<string, Rel>(), byId = new Map(kids(root, kind).map((el) => [attr(el, "id"), el]));
     // A note may itself point at a note: those already asked for are enough.
     for (const note of wanted.slice()) { const el = note.kind === kind ? byId.get(note.id) : undefined; if (el) doc.notes.push({ mark: note.mark, blocks: blocksOf(el, links, 1) }); }
   }

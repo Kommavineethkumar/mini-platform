@@ -2,7 +2,8 @@
 
 An app made from a sentence started empty. A person who keeps notes or tasks in Mini could not ask for "my notes at a
 glance". Now a generated app can read what another app offers, with the person's say-so, and it can only read. Handing one
-thing to another app is a separate call, `mini.send` ([builder-app-sends.md](builder-app-sends.md)).
+thing to another app is a separate call, `mini.send` ([builder-app-sends.md](builder-app-sends.md)), and so is opening one where it
+lives, `mini.show` ([builder-app-opens.md](builder-app-opens.md)).
 
 ## What the platform gives (checked, not changed)
 
@@ -56,6 +57,9 @@ Nothing in Rust was changed.
   the host enforces and the install review shows.
 - **Installed:** the page's runtime sends only the ids the manifest names to `/api/v1/actions/invoke`; any other id
   fails in the page and never reaches Mini.
+- **How much of an app** (Labs, `labsSources`): in the installed app the person narrows each app it reads, or switches it off
+  ([builder-app-sources.md](builder-app-sources.md)). Builder's runtime keeps to it, in the page and the worker; the host's grant stays
+  for the whole action.
 - **Preview and smoke run:** no other app is reached. `mini.use` answers with the sample the app brings for the id, or rejects
   with "Other apps' data shows once this app is installed in Mini.", which the app is told to catch and show as its empty state.
 
@@ -71,6 +75,29 @@ Only the list of actions is read for this, nothing the person keeps, and the dra
 shown like the starters, so there is no switch. With no model Start shows its ready-made apps, and none of these.
 `apps/builder/test/app-ideas.test.ts` holds every id against the shipped manifests, and that the planner is shown each one for the
 idea's own words.
+
+## Staying up to date
+
+`mini.use` reads once, so a page showed old data until someone pressed Refresh. For what the page shows an app now calls
+
+```js
+const stop = mini.watch("notes.list.v1", { limit: 5 }, function (answer, problem) { … });
+```
+
+- **When it calls back:** with the first answer, and then only when the answer has really changed (its JSON differs). When a read
+  fails, once with `problem`, a plain sentence, and the last answer there was (or `null`); and again when it works again.
+- **When it reads:** the app comes to the front (at most every 5 seconds), `mini.send` or `mini.show` is done, Mini can be reached
+  again, and on a timer while it is on screen: after 60 seconds, then 2, 4 and at most every 5 minutes while nothing changes or it
+  fails. Never while it is hidden. One read at a time for each, and at most 6 of them in one app (`WATCH_LIMITS`).
+- **Why a timer:** Mini's event stream tells an app about its own storage only (CONTRACT § 7, "Visibility"). No event says that
+  another app's data changed, and telling apps would be a wider right than reading a named action.
+- **The same permission.** The first argument is a plain quoted id. `usedActions` finds both calls, so what is refused, asked in the
+  thread, put in the manifest and shown in the review is the same. A job or a tool may not use it (`mini.use` is there for them).
+- **The preview** calls back once, with the sample answer the app brings, and never again.
+- **What the model is told:** the list of actions says to use `mini.watch` for what the page shows and `mini.use` for one read. The
+  builder of a new app gets the call only when its brief names it, and a change only when the app has it (`watchText`).
+
+Code: `core/app/watch.ts`, `apps/builder/test/app-watch.test.ts`. On the real host: `tools/e2e/builder-shows-apps.api.e2e.mjs`.
 
 ## Verified on the real host
 
@@ -111,6 +138,7 @@ idea's own words.
 
 ## Code
 
+- `apps/builder/src/core/app/sources.ts` (what the person chose) and `sourcesPanel.ts`, with `apps/builder/test/app-sources.test.ts`.
 - `apps/builder/src/core/app/crossApp.ts` and `apps/builder/test/app-crossapp.test.ts`; the order in
   `core/app/crossRank.ts`, held against the shipped manifests by `apps/builder/test/app-crossapp-catalog.test.ts`.
 - Small additions in `core/app/runtime.ts`, `core/installedRuntime.ts`, `core/preview.ts`, `core/package.ts`,

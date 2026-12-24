@@ -126,7 +126,7 @@ export function PackExport({ c, ids, label = "Export pack" }: { c: Controller; i
         <Checkbox checked={includeState} onChange={(v) => change("includeState", v)} label="Include working memory as starter state" />
       </div>
       <div class="bs-row">
-        <Button size="sm" icon="upload" disabled={busy || !ids.length} onClick={() => void make()}>{label}</Button>
+        <Button size="sm" icon="download" disabled={busy || !ids.length} onClick={() => void make()}>{label}</Button>
         {pack && <Button size="sm" kind="ghost" icon="copy" onClick={() => void copyText(text).then((ok) => setNote({ ok, text: ok ? "Copied the pack." : "Could not copy. Select the text below instead." }))}>Copy pack</Button>}
         {pack && <Button size="sm" kind="ghost" icon="download" onClick={() => setNote(downloadPack(pack) ? { ok: true, text: `Saved ${packFileName(pack)}.` } : { ok: false, text: "This frame cannot save files. Copy the pack instead." })}>Download {packFileName(pack)}</Button>}
       </div>
@@ -231,7 +231,7 @@ export function PackImport({ c, onImported }: { c: Controller; onImported?: (ids
             ))}
           </ul>
           {result.warnings.length > 0 && <div class="bs-badge warn" role="status"><Icon name="warn" size={12} /><span>{result.warnings.slice(0, 6).join(" ")}</span></div>}
-          <div class="bs-row"><Button size="sm" kind="primary" icon="download" disabled={busy} onClick={() => void apply()}>{busy ? "Importing…" : `Apply import (${result.plan.length})`}</Button></div>
+          <div class="bs-row"><Button size="sm" kind="primary" icon="upload" disabled={busy} onClick={() => void apply()}>{busy ? "Importing…" : `Apply import (${result.plan.length})`}</Button></div>
         </div>
       )}
       {note && <div class={note.ok ? "bs-ok" : "bs-error"} role={note.ok ? "status" : "alert"}>{note.text}</div>}
@@ -247,7 +247,7 @@ export function PackImport({ c, onImported }: { c: Controller; onImported?: (ids
 export function FleetFace({ s, b }: { s: Pick<UiState, "botPictures">; b: BotRuntimeState }) {
   const src = b.look?.picture ? s.botPictures?.[b.id]?.src : undefined;
   // The shared face (BotFace.tsx): the same orb the chat list draws for this bot.
-  return <BotLookFace look={{ seed: b.look?.seed || b.id, ...(b.look?.hue !== undefined ? { hue: b.look.hue } : {}), ...(b.look?.glyph ? { glyph: b.look.glyph } : {}), ...(src ? { src } : {}) }} state={runtimeStanding(b).state} size="sm" />;
+  return <BotLookFace look={{ seed: b.look?.seed || b.id, ...(b.look?.hue !== undefined ? { hue: b.look.hue } : {}), ...(b.look?.glyph ? { glyph: b.look.glyph } : {}), ...(b.look?.icon ? { icon: b.look.icon } : {}), ...(src ? { src, drawn: b.look?.drawn } : {}) }} state={runtimeStanding(b).state} size="sm" />;
 }
 
 /** The fleet at a glance. `onStart` opens the create flow on a template: a ready-made bot is made there, not on a click here. */

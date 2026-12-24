@@ -5,10 +5,11 @@
 import type { Draft } from "./form";
 import { spacedTimes } from "./freeTime";
 import { DAY_MINUTES, LIMITS, MINUTE, addDays, atMinute, dayFromKey, dayKey, daysBetween, isAbout, startOfDay, type EventAbout, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
-import { cutTo, type Origin } from "./origin";
+import { cutTo, isRecord, oneLine, readBack, type Origin } from "./origin";
 import type { OverlayItem } from "./overlays";
-import { planDraft } from "./about";
+import { askedNow, planDraft } from "./about";
 import { whenSaid } from "./taskBlocks";
+import type { WorkHours } from "./workHours";
 
 /** How long the offered times are, how many are offered, and how many days up to the date they are looked for in. */
 export const ASIDE_MINUTES = 60;
@@ -29,10 +30,10 @@ const fromDate = (it: OverlayItem): Origin => ({ app: it.open.app, title: cutTo(
 /** A date whose last day has passed only opens. */
 export const isAhead = (it: OverlayItem, now: number): boolean => (it.until ?? it.day) >= dayKey(now) && !(it.end !== undefined && it.end <= now);
 
-/** Open hours to offer: in the week up to the date and never after it starts, soonest first. */
-export function asideTimes(it: OverlayItem, busy: Span[], now: number): Span[] {
+/** Open hours to offer: in the week up to the date and never after it starts, soonest first. `hours` are the person's own working hours. */
+export function asideTimes(it: OverlayItem, busy: Span[], now: number, hours?: WorkHours): Span[] {
   const today = startOfDay(now), day = Math.max(dayFromKey(it.day) ?? today, today), first = Math.max(today, addDays(day, 1 - ASIDE_DAYS));
-  return spacedTimes({ busy, length: ASIDE_MINUTES * MINUTE, from: first, now, days: daysBetween(first, day) + 1, most: ASIDE_DAYS * 2 })
+  return spacedTimes({ busy, length: ASIDE_MINUTES * MINUTE, from: first, now, days: daysBetween(first, day) + 1, most: ASIDE_DAYS * 2, hours })
     .filter((s) => it.start === undefined || it.start <= now || s.end <= it.start).slice(0, ASIDE_OFFERED);
 }
 
@@ -49,6 +50,19 @@ export function asideDraft(it: OverlayItem, first: Span | undefined, now: number
   const halfHour = 30 * MINUTE;
   const start = first?.start ?? (nine > now ? nine : Math.ceil((now + 1) / halfHour) * halfHour);
   return { ...planDraft({ about: { app: it.open.app, task: "date", title }, start, minutes: ASIDE_MINUTES }, now, visibility), from: fromDate(it) };
+}
+
+/**
+ * `{ dateFor: { app, id, title, day, open: { view, params? } }, at }`: another app asks to set time aside for a date of its own (the
+ * kit's `AsideTime`). It opens the form filled in, as a press on that date here would; nothing is saved until Save.
+ */
+export function dateAsked(params: unknown, now: number): OverlayItem | null {
+  if (!isRecord(params) || !isRecord(params.dateFor) || !askedNow(params.at, now)) return null;
+  const { app, id, title: said, day, open } = params.dateFor, title = oneLine(said, LIMITS.title);
+  const back = isRecord(open) ? readBack({ view: open.view, params: open.params ?? {} }) : null;
+  if (typeof app !== "string" || typeof id !== "string" || typeof day !== "string" || dayFromKey(day) === null || !back) return null;
+  const it: OverlayItem = { id: `app:${app}:${id}`, source: "app", title, day, open: { app, ...back } };
+  return aboutDate(it) ? it : null;
 }
 
 /** The day the date was on when the time was set aside, or last seen on: undefined on any other event. */

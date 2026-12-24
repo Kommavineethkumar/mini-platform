@@ -11,7 +11,7 @@ const SIZE_NAME: Record<TileSize, string> = { s: "small", m: "medium", l: "large
 function rowFace(a: WidgetItem["avatar"]) {
   if (!a || typeof a !== "object" || typeof a.seed !== "string" || !a.seed) return null;
   const glyph = typeof a.glyph === "string" ? firstGrapheme(a.glyph) : "";
-  return <BotAvatar seed={a.seed} hue={typeof a.hue === "number" ? a.hue : undefined} glyph={glyph || undefined} size="xs" />;
+  return <BotAvatar seed={a.seed} hue={typeof a.hue === "number" ? a.hue : undefined} glyph={glyph || undefined} icon={typeof a.icon === "string" ? a.icon : undefined} size="xs" />;
 }
 
 function rowText(it: WidgetItem, detail: boolean) {
@@ -91,9 +91,9 @@ export function WidgetSimulator({ widgets, run }: { widgets: WidgetDef[]; run: (
     <div class="stage pad" data-widget-sim>
       <div class="row-gap">
         {widgets.length > 1 && <Segmented label="Widget" value={w.id} onChange={setId} items={widgets.map((x) => ({ value: x.id, label: x.title }))} />}
-        <Segmented<TileSize> label="Tile size" value={size} onChange={setSize} items={[{ value: "s", label: "sm" }, { value: "m", label: "md" }, { value: "l", label: "lg" }]} />
-        <Segmented<Source> label="Widget data" value={source} onChange={setSource} items={[{ value: "live", label: "Live" }, { value: "sample", label: "Sample" }]} />
-        {live && <IconButton icon="refresh" label="Refresh widget" size={13} onClick={refresh} />}
+        <Segmented<TileSize> kind="choice" label="Tile size" value={size} onChange={setSize} items={[{ value: "s", label: "Small" }, { value: "m", label: "Medium" }, { value: "l", label: "Large" }]} />
+        <Segmented<Source> kind="choice" label="Widget data" value={source} onChange={setSource} items={[{ value: "live", label: "Live" }, { value: "sample", label: "Sample" }]} />
+        {live && <IconButton icon="refresh" label="Refresh widget" onClick={refresh} />}
       </div>
       <div class="dash" role="group" aria-label="Dashboard">
         {waiting ? <p class="muted">Running {w.action}…</p>

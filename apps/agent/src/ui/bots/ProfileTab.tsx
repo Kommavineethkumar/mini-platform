@@ -27,7 +27,7 @@ export function ProfileTab({ c, s, conv, onDirty }: { c: Controller; s: UiState;
   const [readingPicture, paintReadingPicture] = useState(false);
   const setReadingPicture = (reading: boolean) => { pictureReading.current = reading; paintReadingPicture(reading); };
   const retirePictureRead = () => { pictureRead.current++; setReadingPicture(false); };
-  const [picture, setPicture] = useState<{ file: Blob; src: string } | undefined>();
+  const [picture, setPicture] = useState<{ file?: Blob; src: string } | undefined>();
 
   const stored = profileDraft(conv);
   const d = editIdentity(stored, patch);
@@ -44,14 +44,17 @@ export function ProfileTab({ c, s, conv, onDirty }: { c: Controller; s: UiState;
       const src = await readBotPicture(file);
       if (!alive.current || pictureRead.current !== chosen) return;
       setPicture({ file, src });
-      edit({ picture: true });
+      edit({ picture: true, drawn: false });
     } catch (e) {
       if (alive.current && pictureRead.current === chosen) setError(errText(e));
     } finally {
       if (alive.current && pictureRead.current === chosen) setReadingPicture(false);
     }
   };
-  const removePicture = () => { retirePictureRead(); setPicture(undefined); edit({ picture: false }); };
+  const removePicture = () => { retirePictureRead(); setPicture(undefined); edit({ picture: false, drawn: false }); };
+  /** An icon drawn for this bot takes the place of a picture that was chosen, and is kept by Save like one. */
+  const chooseDrawing = (src: string) => { retirePictureRead(); setPicture({ src }); edit({ picture: true, drawn: true, glyph: "" }); };
+  const draw = (wish: string, signal: AbortSignal) => c.drawBotIcon({ name: d.name, role: conv.botRole, tagline: d.tagline, instructions: conv.botInstructions, wish, hue: d.hue }, { model: conv.botModel, signal });
   const discard = () => { retirePictureRead(); dropDraft(); setPicture(undefined); };
 
   const save = async () => {
@@ -66,7 +69,8 @@ export function ProfileTab({ c, s, conv, onDirty }: { c: Controller; s: UiState;
       if (problem) throw new Error(problem);
       const { name, identity } = profileSave(next);
       await c.saveBotProfile(conv.id, name, identity);
-      if (picture) await c.setBotPicture(conv.id, picture.file);
+      if (picture?.file) await c.setBotPicture(conv.id, picture.file);
+      else if (picture) await c.setDrawnBotIcon(conv.id, picture.src);
       else if (was.picture && !next.picture) await c.clearBotPicture(conv.id);
       // This save can finish after the author has picked a different picture.
       setPicture((current) => current === picture ? undefined : current);
@@ -80,7 +84,7 @@ export function ProfileTab({ c, s, conv, onDirty }: { c: Controller; s: UiState;
         <div class="bs-stack">
           <section class="bs-card" aria-label="Identity">
             <div class="bs-card-title">Identity</div>
-            <BotWhoFields id={id} d={d} onEdit={edit} onPicture={(file) => void choosePicture(file)} onRemovePicture={removePicture} />
+            <BotWhoFields id={id} d={d} role={conv.botRole ?? ""} draw={s.models.length ? draw : undefined} onDrawn={chooseDrawing} onEdit={edit} onPicture={(file) => void choosePicture(file)} onRemovePicture={removePicture} />
           </section>
           <section class="bs-card" aria-label="First words">
             <div class="bs-card-title">First words</div>

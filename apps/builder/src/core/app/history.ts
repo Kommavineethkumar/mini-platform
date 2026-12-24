@@ -8,7 +8,7 @@
 // MAX_SNAPSHOTS sources and APP_BUDGET_BYTES of JSON, and a single source over MAX_SOURCE_BYTES is
 // refused before it is ever stored. The first and the current sources are never pruned.
 // Pure apart from `commit`, which hashes with Web Crypto. No DOM, no Preact.
-import { readIcon } from "../draw/iconArt";
+import { readIcon } from "@mini/draw";
 import type { AppHeader, AppPermission } from "./format";
 import { reviveIcon } from "../appIcon";
 import { isTeamKey, newTeamKey } from "./team";

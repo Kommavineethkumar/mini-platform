@@ -5,7 +5,8 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { FileRefusal } from "@mini/bring/text";
 import worker from "../src/worker";
 import type { Brought } from "../src/bringBasket";
-import { BOARD_BYTES, bytesOf, importInto, planOnBoard, takeBack } from "../src/bringBoard";
+import { bytesOf } from "../src/boardParts";
+import { BOARD_BYTES, importInto, planOnBoard, takeBack } from "../src/bringBoard";
 import { dayOrder, readDay } from "../src/bringDates";
 import { boardCsv, joinLabels, splitLabels } from "../src/bringExport";
 import { addWords, cardsOf, fromWords, groupsOf, leftWords, lostWords, otherWords, takenBackWords, targetOf, type NewCard, type PlanChoices, type Target } from "../src/bringPlan";
@@ -196,6 +197,22 @@ describe("damaged and hostile files", () => {
   });
 });
 
+it("is not held up by a file made to do that", () => {
+  // Each of these took minutes while every part was looked for among all the others.
+  const many = <T,>(n: number, f: (i: number) => T): T[] => Array.from({ length: n }, (_, i) => f(i));
+  const html = (content: string) => JSON.stringify([{ displayName: "L", tasks: [{ title: "a", body: { contentType: "html", content } }] }]);
+  for (const text of [
+    `TYPE,CONTENT,INDENT\ntask,"x ${"@a ".repeat(200_000)}",1\n`,
+    html("<".repeat(400_000)), html("<br ".repeat(100_000)),
+    JSON.stringify(many(100_000, (i) => ({ tasks: [{ title: `t${i}` }] }))),
+    JSON.stringify({ lists: [{ id: "l", name: "L" }], cards: [{ id: "c", name: "C", idList: "l" }], checklists: many(150_000, () => ({ idCard: "c", name: "z", checkItems: [] })) }),
+  ]) {
+    const began = performance.now();
+    readTasks(text, "x", { today: "2026-12-24" });
+    expect(performance.now() - began).toBeLessThan(4_000);
+  }
+}, 30_000);
+
 describe("on the personal board", () => {
   it("adds in order after what is there, as words that are not the owner's own", () => {
     const s = seedState(WS, 5), before = structuredClone(s.tasks);
@@ -251,7 +268,7 @@ describe("on the personal board", () => {
     expect(leftWords(plan.left)[0]).toMatch(/do not fit on this board/);
     expect(bytesOf(JSON.stringify(s))).toBe(Buffer.byteLength(JSON.stringify(s)));
     expect(Buffer.byteLength(JSON.stringify(s))).toBeLessThanOrEqual(BOARD_BYTES);
-    expect(add(empty(), read(`Task\n${Array.from({ length: 2500 }, (_, i) => `T${i}`).join("\n")}`)).plan.add.length).toBeLessThanOrEqual(2000);
+    expect(add(empty(), read(`Task\n${Array.from({ length: 4500 }, (_, i) => `T${i}`).join("\n")}`)).plan.add.length).toBeLessThanOrEqual(4000);
   });
 });
 

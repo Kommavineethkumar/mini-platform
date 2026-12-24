@@ -23,6 +23,19 @@ describe("an itinerary", () => {
   });
 });
 
+it("several days are one event over them, and a colon after a date is no time", () => {
+  const all = find("Dec 29: Submit the report\nJan 5 to 9: Lisbon\nMon to Wed off site\n12 Jan 10:00 Review").rows;
+  expect(all.map((r) => [r.title, r.date, r.last, r.start])).toEqual([["Submit the report", "2026-12-29", "", ""], ["Lisbon", "2027-01-05", "2027-01-09", ""], ["off site", "2026-12-28", "2026-12-30", ""], ["Review", "2027-01-12", "", "10:00"]]);
+  const [, lisbon] = all;
+  if (!lisbon) throw new Error("no row");
+  expect(rowEvent(lisbon, { host, from: undefined })).toMatchObject({ start: new Date(2027, 0, 5).getTime(), end: new Date(2027, 0, 10).getTime() });
+  expect(rowProblem({ ...lisbon, last: "2027-01-02" })).toBe("The last day is before the first one.");
+  expect(rowProblem({ ...lisbon, last: "2027-03-02" })).toBe("An event lasts at most 14 days.");
+  // One that is going on is not over, and a time typed into a row cleared of its last day is an hour again.
+  expect(find("Dec 21 to 26: Camp\nDec 29: Pack\nDec 30: Go").rows[0]).toMatchObject({ title: "Camp", date: "2026-12-21", last: "2026-12-26" });
+  expect(rowEvent({ ...lisbon, last: "", start: "10:00" }, { host, from: undefined })).toMatchObject({ start: new Date(2027, 0, 5, 10).getTime(), end: new Date(2027, 0, 5, 11).getTime() });
+});
+
 it("a course plan, as a table and as a list", () => {
   expect(rows("| Date | Topic |\n|---|---|\n| 11 Jan | Line and shape |\n| 18 Jan | Light |\n| 25 Jan | Colour |")).toEqual([["Line and shape", "2027-01-11", "", null], ["Light", "2027-01-18", "", null], ["Colour", "2027-01-25", "", null]]);
   expect(rows("1. Jan 11, 6pm: Line and shape\n2. Jan 18, 6pm: Light")).toEqual([["Line and shape", "2027-01-11", "18:00", null], ["Light", "2027-01-18", "18:00", null]]);
