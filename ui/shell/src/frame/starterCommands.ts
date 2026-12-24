@@ -2,7 +2,7 @@
 // day the way back. commands.ts lists these with the other rows and hands names starting `starter.` to `runStarterCommand`.
 import { activeTeamScope } from "../state/itemDiscussions";
 import { paletteOpen } from "../state/store";
-import { canStart, openShape, openStarters, placeName, placeWord, undoStarter, undoable } from "../state/starters";
+import { canKeepSet, canStart, openShape, openStarters, placeName, placeWord, undoStarter, undoable } from "../state/starters";
 
 export const STARTER_PREFIX = "starter.";
 const TAKE_OUT = "starter.takeOut";
@@ -15,7 +15,7 @@ export const STARTER_PALETTE_COMMANDS: Row[] = [{
   keywords: ["start", "set", "starter", "template", "project", "launch", "weekly", "kickoff", "begin", "first", "new"], icon: "plus", available: () => canStart.value,
 }, {
   name: "saveAsSet", title: "Save this as a set…", sub: "Keep the shape of this workspace or project for the next one",
-  keywords: ["save", "set", "template", "reuse", "copy", "project", "shape", "next", "again", "duplicate"], icon: "bookmark", available: () => canStart.value,
+  keywords: ["save", "set", "template", "reuse", "copy", "project", "shape", "next", "again", "duplicate"], icon: "bookmark", available: () => canKeepSet.value,
 }];
 export function starterPaletteCommands(): Row[] {
   const scope = activeTeamScope.value;

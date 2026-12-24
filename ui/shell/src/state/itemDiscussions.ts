@@ -19,7 +19,7 @@ import {
 import type { InboxItem, NoteWords } from "./inboxLogic";
 import { CORE } from "./layout";
 import { selfWindowId } from "./runtimeBus";
-import { openShared, sharedAsked, sharedInfos, sharedRef, sharedViews, type SharedView } from "./sharedItems";
+import { onShowIn, openShared, sharedAsked, sharedInfos, sharedRef, sharedViews, type SharedView } from "./sharedItems";
 import { appById, contexts, eventTaps, openView } from "./store";
 
 const enc = encodeURIComponent;
@@ -158,6 +158,8 @@ export async function changeEntry(item: DiscussedItem, conversation: string, cha
   let ifSeq = current?.seq ?? 0;
   for (let i = 0; i < TRIES; i++) {
     const next = applyChange(current, base, change), value = entryValue(next);
+    // Nobody's Mini reads an entry without a name, so writing one would hide the discussion.
+    if (!next.title) throw new Error("Mini does not know this item's name yet. Open the item, then try again.");
     if (current && JSON.stringify(value) === JSON.stringify(entryValue(current))) return;
     const r = await writeCoreRoom(item.scope, "items", session, [{ op: "set", id: next.id, value, ifSeq }]);
     const done = r?.applied[0];
@@ -185,8 +187,17 @@ const infos = computed<ReadonlyMap<string, SharedInfo>>(() => {
 
 // ---------------------------------------------------------------- opening an item from its discussion
 
-/** Bring up the item itself, when its app is here. What names it came from a teammate, so it goes through `openShared`. */
-export function openItemOf(item: Pick<DiscussedItem, "appId" | "key" | "viewId">): boolean {
+/**
+ * Bring up the item itself, when its app is here. What names it came from a teammate, so it goes through `openShared`. `scope`:
+ * where it is. A key means nothing in another workspace, so an item of one that is not in front opens there.
+ */
+export function openItemOf(item: Pick<DiscussedItem, "appId" | "key" | "viewId">, scope?: CollabScope): boolean {
+  if (scope?.account && scope.workspaceId && scope.key !== activeTeamScope.peek()?.key) {
+    const at = { account: scope.account, ...(scope.orgId ? { org: scope.orgId } : {}), workspace: scope.workspaceId, ...(scope.projectId ? { project: scope.projectId } : {}) };
+    if (!appById.peek().has(item.appId)) return false;
+    openShared(item.appId, item.key, item.viewId, at);
+    return true;
+  }
   return appById.peek().get(item.appId)?.enabled === true && openShared(item.appId, item.key, item.viewId) !== null;
 }
 
@@ -297,7 +308,7 @@ export function wireDiscussions(): void {
     untracked(() => {
       const sheet = discussionSheet.peek();
       const at = sheet && (sheet.mode === "item" ? sheet.item.scope.key : sheet.scope.key);
-      if (at && at !== now && ![...sharedViews.peek().values()].some((v) => v.scope.key === at)) closeDiscussions();
+      if (at && at !== now && !onShowIn(at)) closeDiscussions();
     });
   });
 }
