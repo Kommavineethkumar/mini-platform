@@ -193,7 +193,7 @@ describe("text size in the shell (NU8)", () => {
 
   it("keeps fields at 16 px or more under a finger, where iOS zooms in on a smaller one", () => {
     for (const [file, selector] of [["styles.css", ".set-search-f .inp"], ["styles.css", ".ql-row .inp"]] as const) expect(decls(file, selector).get("font-size")).toBe("var(--field-fs)");
-    for (const [file, selector, size] of [["styles.css", ".pal-head input", 18], ["frame/launcher.css", ".lc-head input", 17]] as const) expect(decls(file, selector).get("font-size")).toBe(`max(var(--field-fs), calc(${size}px * var(--text-scale)))`);
+    for (const [file, selector] of [["styles.css", ".pal-head input"], ["frame/launcher.css", ".lc-head input"]] as const) expect(decls(file, selector).get("font-size")).toBe("max(var(--field-fs), var(--fs-lg))");
     expect(px(decls("styles.css", ".ql-row .inp").get("height")!, COARSE)).toBeGreaterThanOrEqual(40);
   });
 });

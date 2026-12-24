@@ -3,7 +3,7 @@
 // The list is the same one "/" shows. Edit opens a skill's description and steps in two boxes; on a starter skill Save makes the
 // person's own copy and Reset to original removes it (`Controller.openSkillEdit`, `controllerSkillEdit.ts`). Add a skill (or a
 // drop anywhere on the list) reads a skill file or package and shows it to review before it is saved (`controllerSkillAdd.ts`).
-import { Button, Checkbox, Empty, ErrorNote, Field, Sheet, Spinner, textPx, useFieldId, useListMotion } from "@mini/kit";
+import { Button, Checkbox, Empty, ErrorNote, Field, Sheet, Spinner, useFieldId, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { editOrigin, sourceLabel, usable } from "../core/skills";
 import { runbookWords } from "../core/skillSteps";
@@ -25,7 +25,7 @@ const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
 function RunbookHint({ body }: { body: string }) {
   const words = runbookWords(body);
   return (
-    <div class="muted" style={{ fontSize: textPx(11.5) }}>
+    <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
       {words && <div role="status">{words}</div>}
       <details class="ag-fold">
         <summary>Track steps, check with me, ask for details</summary>
@@ -67,7 +67,7 @@ function SkillEditor({ c, edit }: { c: Controller; edit: SkillEditState }) {
   const compose = { onCompositionStart: () => { composing.current = true; }, onCompositionEnd: () => { composing.current = false; } };
   return (
     <fieldset aria-label={`Change /${edit.name}`} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", margin: "var(--sp-2) 0 0", padding: 0, border: 0, minWidth: 0 }}>
-      {edit.origin === "starter" && <div class="muted" style={{ fontSize: textPx(11.5) }}>This is one of Mini's starter skills. Saving makes your own copy. The original stays.</div>}
+      {edit.origin === "starter" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>This is one of Mini's starter skills. Saving makes your own copy. The original stays.</div>}
       {edit.phase === "loading" ? (
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--sp-3)" }}><Spinner size={16} /></div>
       ) : (
@@ -103,7 +103,7 @@ function SkillChoices({ c, choices }: { c: Controller; choices: readonly PackedS
   const shown = all ? choices : choices.slice(0, FIRST_ROWS);
   return (
     <fieldset ref={box} aria-label="Skills in this package" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", margin: 0, padding: "0 0 var(--sp-3)", border: 0, borderBottom: "1px solid var(--line)", minWidth: 0 }}>
-      <div style={{ fontWeight: 600 }} role="status">This package has {choices.length} skills. Pick one to read.</div>
+      <div style={{ fontWeight: "var(--fw-semibold)" }} role="status">This package has {choices.length} skills. Pick one to read.</div>
       <ul class="skill-list">
         {shown.map(({ name, read }, i) => (
           <li key={i}>
@@ -142,20 +142,20 @@ function SkillAdd({ c, add }: { c: Controller; add: SkillAddState }) {
   if (!draft) return <div role="status" class="muted" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}><Spinner size={14} />Reading the skill…</div>;
   return (
     <fieldset aria-label="Add this skill" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", margin: 0, padding: "0 0 var(--sp-3)", border: 0, borderBottom: "1px solid var(--line)", minWidth: 0 }}>
-      <div style={{ fontWeight: 600 }} role="status">Add this skill?</div>
-      <div class="muted" style={{ fontSize: textPx(12.5) }}>{draft.description}</div>
+      <div style={{ fontWeight: "var(--fw-semibold)" }} role="status">Add this skill?</div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{draft.description}</div>
       <label class="lbl" for={id}>Name</label>
       <input ref={name} id={id} class="inp" defaultValue={draft.name} disabled={saving} {...compose} aria-invalid={add.error ? true : undefined} />
       <label class="lbl" for={`${id}-steps`}>What it tells the Agent</label>
       <textarea ref={steps} id={`${id}-steps`} class="inp skill-steps" rows={10} defaultValue={draft.body} disabled={saving} {...compose} onInput={(e) => setBody(e.currentTarget.value)} />
       <RunbookHint body={body} />
-      <div class="muted" style={{ fontSize: textPx(11.5) }}>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
         Read it first. A skill guides the Agent; it never gives it more access.
         {add.others ? ` Other files in ${add.packed ? "the package" : "its folder"} are not added.` : ""}
         {add.ignored?.length ? ` Mini does not use these lines from the file: ${listed(add.ignored)}.` : ""}
       </div>
       {add.error && <ErrorNote error={add.error} />}
-      {add.clash && <div role="alert" style={{ fontSize: textPx(12.5) }}>You already have a skill called /{add.clash}. Replace it, or change the name above.</div>}
+      {add.clash && <div role="alert" style={{ fontSize: "var(--fs-sm)" }}>You already have a skill called /{add.clash}. Replace it, or change the name above.</div>}
       <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-1)" }}>
         <Button size="sm" disabled={saving} onClick={() => c.cancelSkillAdd()}>{add.choices ? "Back" : "Cancel"}</Button>
         {add.clash
@@ -237,21 +237,21 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
         e.currentTarget.value = "";
         if (file) void c.addSkillFile({ file, path: file.name });
       }} />
-      <span class="muted" style={{ flex: 1, fontSize: textPx(11.5) }}>Got a skill file or package? Drop it here.</span>
+      <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)" }}>Got a skill file or package? Drop it here.</span>
       <Button size="sm" icon="plus" disabled={busy} onClick={() => picker.current?.click()}>Add a skill</Button>
     </>
   ) : undefined;
   return (
     <Sheet title="Skills" sub="Pick one to try. It starts a new chat." width={520} onClose={close} label="Agent skills" footer={footer}>
       <div ref={area} hidden />
-      {over && <div class="muted" role="status" style={{ fontSize: textPx(12.5) }}>Drop a skill file, its folder or a package, to read it before you add it.</div>}
+      {over && <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>Drop a skill file, its folder or a package, to read it before you add it.</div>}
       {sheet.page && (
         <Checkbox checked={sheet.usePage} onChange={(v) => c.setSkillsPage(v)} disabled={busy} label={`Use the page I'm viewing: “${cut(oneLine(sheet.page.title, 200), TITLE_CUT)}”`} />
       )}
       {sheet.error && <ErrorNote error={sheet.error} />}
       {sheet.add?.phase === "choose" && sheet.add.choices && <SkillChoices c={c} choices={sheet.add.choices} />}
       {sheet.add && sheet.add.phase !== "choose" && <SkillAdd key={sheet.add.draft?.description ?? "reading"} c={c} add={sheet.add} />}
-      {sheet.notice && <div class="muted" role="status" style={{ fontSize: textPx(12.5) }}>{sheet.notice}</div>}
+      {sheet.notice && <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>{sheet.notice}</div>}
       {skills.length > FIRST_ROWS && <Field label="Filter skills" value={filter} onInput={(v: string) => setFilter(v)} placeholder="Type a name or a word" />}
       {sheet.loading && !skills.length ? (
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6)" }}><Spinner size={16} /></div>
@@ -284,7 +284,7 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
                 )}
                 {resetting && (
                   <fieldset aria-label={`Reset /${k.name}`} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", margin: "var(--sp-1) 0 0", padding: 0, border: 0, minWidth: 0 }}>
-                    <div class="muted" style={{ fontSize: textPx(12.5) }}>Go back to Mini's version of /{k.name}? Your changes will be removed.</div>
+                    <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Go back to Mini's version of /{k.name}? Your changes will be removed.</div>
                     <div style={{ display: "flex", gap: "var(--sp-2)" }}>
                       <Button size="sm" disabled={resetting.phase === "working"} onClick={() => c.cancelResetSkill()}>Keep my changes</Button>
                       <Button size="sm" kind="primary" disabled={resetting.phase === "working"} onClick={() => void c.confirmResetSkill()}>{resetting.phase === "working" ? "Going back…" : "Go back to Mini's version"}</Button>

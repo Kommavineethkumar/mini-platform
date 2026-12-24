@@ -28,7 +28,7 @@
   box-shadow: 0 0 var(--tg-glow) color-mix(in srgb, var(--accent) 45%, transparent);
   transform: translateY(-50%); will-change: transform;
 }
-.creative-app .tg-more { font-size: var(--fs-micro); }
+.creative-app .tg-more { font-size: var(--fs-meta); }
 
 /* The steerer's line, and choosing another card or writing their own words. */
 .creative-app .tg-steer-line { padding-top: var(--sp-1); border-top: 1px solid var(--hair); }
@@ -80,7 +80,7 @@
 .creative-app .tg-steps { position: relative; list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .creative-app .tg-ticket {
   display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 14rem; padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill);
-  background: var(--fill2); color: var(--muted); font-size: var(--fs-micro);
+  background: var(--fill2); color: var(--muted); font-size: var(--fs-meta);
   transition: background-color var(--dur-slow) var(--ease), color var(--dur-slow) var(--ease);
 }
 .creative-app .tg-ticket > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
