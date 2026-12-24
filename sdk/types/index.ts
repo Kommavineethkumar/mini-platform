@@ -1058,6 +1058,10 @@ export type BridgeMessage =
   // Projects (labs, core setting `labs.projects`): the person pressed on an environment the Agent proposed in its answer. The shell reads
   // it only from an Agent frame with the lab on, and only opens that project's environment filled in with it: saving is the person's.
   | ({ mini: 1; type: "project.environment"; project: string } & ProjectEnv)
+  // Projects (labs, core setting `labs.projects`): the Agent asks for the names of the person's projects, or of the things in the one named
+  // `project`. Heard only from an Agent frame with the lab on, and answered with `command labs.projects.names {re, answer}`: names only
+  // (`@mini/types/projectNames`), and a refusal while someone else may be looking.
+  | { mini: 1; type: "project.names"; id: string; project?: string; workspace?: string }
   // Stain (labs, the Agent's `labsStain`): a press on a mark in a Notes or Editor Preview. The value and site exactly as the shell
   // told that frame with `command labs.stain {on, values}`; the shell only opens its "What Stain kept" sheet focused on that value,
   // only from Notes or the Editor, with the lab on, for a value it told that frame. The press itself forgets nothing.
