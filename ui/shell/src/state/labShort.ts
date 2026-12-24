@@ -286,6 +286,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   bothviews: "Write Markdown on the left and see the finished page on the right.",
   filechanges: "Marks beside the lines you changed, with what they said before.",
   gitchanges: "See which files changed since your last commit, and have the Agent review them.",
+  codeleftoff: "After a break, a card in the Editor says where you stopped and takes you back there.",
+  runerrors: "Marks the lines your last command in Terminal complained about, and steps through them.",
   // Dashboard
   wrapup: "A late afternoon card with what got done, what is open and what is first tomorrow.",
   lookcloser: "Opens a widget large, with every row and its numbers.",
@@ -293,6 +295,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   dayparts: "Shows some widgets only in the morning, the daytime or the evening.",
   // Terminal
   termsetups: "Save your open tabs and folders, and open them again in one press.",
+  scripts: "Lists what your project can run, and runs the one you pick.",
   termsay: "A command from plain words, and plain words for a command that failed.",
   localsite: "A button opens the local address a running command printed.",
   outputfilter: "Filter a long output without running the command again.",
@@ -331,6 +334,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   tidyfolder: "Sorts loose files into folders by kind, month or name, after you have looked.",
   filenames: "Finds a clear name for files like scan0012 by looking inside them.",
   filetree: "Opens folders in place, so you see the whole tree at once.",
+  filesgit: "The list says which files changed since your last commit, and shows what.",
   sharedfiles: "Share a copy of a file with your team, and see what they shared.",
   clearcopies: "Finds files you have twice, says which to keep, and clears the rest at once.",
   askfolder: "Finds where your files talk about a question, and answers from there.",

@@ -1,6 +1,7 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
 import { tidyPath } from "@mini/kit/src/nativePath";
 import { AgentBarDryRun } from "./BarDryRun";
+import { CheckAgain, SeeChanges, latestChange } from "./afterChanges";
 import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useListMotion, useScrollEdges, textPx, Waiting } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -1131,6 +1132,8 @@ export function Chat({ c }: { c: Controller }) {
   const branchCount = conv?.branches?.length ?? 0;
   const activeBranch = branchCount > 1 ? conv!.branches!.find((b) => b.id === (conv!.activeBranchId ?? MAIN_BRANCH_ID)) : undefined;
   const v2 = typeof c.toggleInspector === "function";
+  // What the newest run that changed files left to look at, once nothing runs (afterChanges.tsx).
+  const change = conv && !s.sessions[conv.id]?.running ? latestChange(conv) : undefined;
   // Replay (labs, `labsReplay`): "Rewind to here" on your messages and the Undo toast; absent while the lab is off.
   const replay = conv && typeof c.replayEnabled === "function" && c.replayEnabled() ? replayLocked(s) : undefined;
   // AGT-22 checkpoints (on): the picker's control and panel, and the Undo rewind toast whatever the Replay lab says.
@@ -1293,7 +1296,8 @@ export function Chat({ c }: { c: Controller }) {
                     } : {})}
                     {...(v2 ? { menu: (r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" onRoutine={makeRoutine(c, conv, r)} notes={{ id: conv.id, title: conv.title }} sources={keptSources(r, runWasPrivate)} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})}
                       {...(i === conv.items.length - 1 && typeof c.canRegenerate === "function" && c.canRegenerate(it.runId) ? { onRegenerate: () => void c.regenerateAnswer(it.runId).catch(fail) } : {})} /> } : {})} />
-                    {v2 && rewindable(conv, it.runId) && <Rewind c={c} cp={rewindable(conv, it.runId)!} locked={!!s.sessions[conv.id]?.running} />}
+                    {v2 && rewindable(conv, it.runId) && <Rewind c={c} cp={rewindable(conv, it.runId)!} locked={!!s.sessions[conv.id]?.running}
+                      {...(change?.runId === it.runId ? { see: <SeeChanges c={c} s={s} conv={conv} change={change} receipt />, after: <CheckAgain conv={conv} change={change} /> } : {})} />}
                   </div>
                 ) : s.session.running && it.runId === s.session.runId ? (
                   <Skeleton key={it.id} width="50%" />

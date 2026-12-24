@@ -158,4 +158,9 @@
   border-radius: var(--r-2xs);
 }
 
+/* A file named in a reply (chatMarkdown.tsx): quieter than a web address, since a reply names many. */
+.term .chatview .md .md-file { cursor: pointer; border-radius: var(--r-2xs); text-decoration: underline 1px var(--hair3); text-underline-offset: 3px; overflow-wrap: anywhere; }
+.term .chatview .md .md-file:hover { color: var(--link); text-decoration-color: currentColor; }
+.term .chatview .md .md-file:focus-visible { outline: 2px solid var(--focus-ring, currentColor); outline-offset: 1px; }
+
 .term .chatview .md del { color: var(--ink2, inherit); }

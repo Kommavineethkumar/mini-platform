@@ -5,6 +5,7 @@
 import { type ComponentChildren, h, type JSX } from "preact";
 import { useMemo, useState } from "preact/hooks";
 import { Icon, IconButton } from "@mini/kit";
+import { fileRefOf, refText, splitFileRefs, type FileRef } from "@mini/kit/src/fileRefs";
 import { copyToClipboard } from "./live";
 import "./chatMarkdown.css";
 
@@ -462,25 +463,37 @@ export function parseMarkdown(text: string): MdBlock[] {
   }
 }
 
-const drawInline = (nodes: MdInline[]): ComponentChildren =>
+/** A file named in the reply. The whole place is in `data-file` and read again on the press, by the one listener on the reply. */
+const fileLink = (at: FileRef, shown: ComponentChildren, key?: number): JSX.Element => (
+  // biome-ignore lint/a11y/useSemanticElements: an anchor needs an address, and this opens a file through the shell
+  <span key={key} class="md-file" role="link" tabIndex={0} title={`Open ${at.path} in the Editor${at.line ? ` at line ${at.line}` : ""}`} data-file={`${refText(at)}${at.line && at.column ? `:${at.column}` : ""}`}>{shown}</span>
+);
+const textWithFiles = (text: string): ComponentChildren => splitFileRefs(text)?.map((p, i) => (typeof p === "string" ? p : fileLink(p.ref, p.text, i))) ?? text;
+const codeWithFile = (text: string): ComponentChildren => {
+  const at = fileRefOf(text);
+  return <code>{at ? fileLink(at, text) : text}</code>;
+};
+
+/** `files`: something opens the files named here, so their names are links (never inside a link). */
+const drawInline = (nodes: MdInline[], files: boolean): ComponentChildren =>
   nodes.map((n) => {
     switch (n.type) {
       case "text":
-        return n.text;
+        return files ? textWithFiles(n.text) : n.text;
       case "code":
-        return <code>{n.text}</code>;
+        return files ? codeWithFile(n.text) : <code>{n.text}</code>;
       case "br":
         return <br />;
       case "bold":
-        return <strong>{drawInline(n.children)}</strong>;
+        return <strong>{drawInline(n.children, files)}</strong>;
       case "italic":
-        return <em>{drawInline(n.children)}</em>;
+        return <em>{drawInline(n.children, files)}</em>;
       case "strike":
-        return <del>{drawInline(n.children)}</del>;
+        return <del>{drawInline(n.children, files)}</del>;
       case "link":
         return (
           <a href={n.href} target="_blank" rel="noreferrer noopener">
-            {drawInline(n.children)}
+            {drawInline(n.children, false)}
           </a>
         );
       default:
@@ -519,7 +532,7 @@ function Code(p: { lang?: string | null; text: string }): JSX.Element {
   );
 }
 
-const drawList = (b: MdList): JSX.Element => {
+const drawList = (b: MdList, files: boolean): JSX.Element => {
   const items = b.items.map((it) => {
     const task = taskOf(it);
     return task ? (
@@ -527,33 +540,33 @@ const drawList = (b: MdList): JSX.Element => {
         <span class="md-box" role="img" aria-label={task.done ? "Done" : "To do"} data-done={task.done ? "" : undefined}>
           {task.done ? <Icon name="check" size={10} /> : null}
         </span>
-        {drawInline(task.children)}
-        {drawBlocks(it.blocks)}
+        {drawInline(task.children, files)}
+        {drawBlocks(it.blocks, files)}
       </li>
     ) : (
       <li>
-        {drawInline(it.children)}
-        {drawBlocks(it.blocks)}
+        {drawInline(it.children, files)}
+        {drawBlocks(it.blocks, files)}
       </li>
     );
   });
   return b.ordered ? <ol start={b.start}>{items}</ol> : <ul>{items}</ul>;
 };
 
-const drawBlocks = (list: MdBlock[]): ComponentChildren =>
+const drawBlocks = (list: MdBlock[], files: boolean): ComponentChildren =>
   list.map((b) => {
     switch (b.type) {
       case "paragraph":
-        return <p>{drawInline(b.children)}</p>;
+        return <p>{drawInline(b.children, files)}</p>;
       case "heading":
         // The view already owns h2, so written levels 1 to 4 sit under it as h3 to h6.
-        return h(`h${b.level + 2}`, null, drawInline(b.children));
+        return h(`h${b.level + 2}`, null, drawInline(b.children, files));
       case "code":
         return <Code lang={b.lang} text={b.text} />;
       case "list":
-        return drawList(b);
+        return drawList(b, files);
       case "quote":
-        return <blockquote>{drawBlocks(b.blocks)}</blockquote>;
+        return <blockquote>{drawBlocks(b.blocks, files)}</blockquote>;
       case "rule":
         return <hr />;
       case "table":
@@ -563,7 +576,7 @@ const drawBlocks = (list: MdBlock[]): ComponentChildren =>
               <thead>
                 <tr>
                   {b.head.map((cell, c) => (
-                    <th style={b.align[c] ? { textAlign: b.align[c] } : undefined}>{drawInline(cell)}</th>
+                    <th style={b.align[c] ? { textAlign: b.align[c] } : undefined}>{drawInline(cell, files)}</th>
                   ))}
                 </tr>
               </thead>
@@ -571,7 +584,7 @@ const drawBlocks = (list: MdBlock[]): ComponentChildren =>
                 {b.rows.map((row) => (
                   <tr>
                     {row.map((cell, c) => (
-                      <td style={b.align[c] ? { textAlign: b.align[c] } : undefined}>{drawInline(cell)}</td>
+                      <td style={b.align[c] ? { textAlign: b.align[c] } : undefined}>{drawInline(cell, files)}</td>
                     ))}
                   </tr>
                 ))}
@@ -584,8 +597,26 @@ const drawBlocks = (list: MdBlock[]): ComponentChildren =>
     }
   });
 
-/** Draw Markdown text as safe Preact nodes inside `<div class="md">`. */
-export function Markdown(p: { text: string }): JSX.Element {
+/** The file a click or key on a reply means, or null: another button, a modifier, the end of selecting text. */
+function fileAt(e: MouseEvent | KeyboardEvent): FileRef | null {
+  if (e.defaultPrevented || e.altKey || e.shiftKey || ("key" in e ? e.key !== "Enter" || e.repeat || e.isComposing : e.button !== 0)) return null;
+  const el = e.target instanceof Element ? e.target.closest("[data-file]") : null;
+  if (!el) return null;
+  const sel = "key" in e ? null : document.getSelection();
+  if (sel && !sel.isCollapsed && String(sel) && sel.containsNode(el, true)) return null;
+  return fileRefOf(el.getAttribute("data-file") ?? "") ?? null;
+}
+
+/** Draw Markdown text as safe Preact nodes inside `<div class="md">`. `onFile`: opens a file named in it; without it names are plain words. */
+export function Markdown(p: { text: string; onFile?: (file: FileRef) => void }): JSX.Element {
   const parsed = useMemo(() => parseMarkdown(p.text), [p.text]);
-  return <div class="md">{drawBlocks(parsed)}</div>;
+  const files = !!p.onFile;
+  const press = (e: MouseEvent | KeyboardEvent) => {
+    const at = fileAt(e);
+    if (!at) return;
+    e.preventDefault();
+    p.onFile?.(at);
+  };
+  // The links in it are the controls; this only hears their presses, as one listener for a long reply.
+  return <div class="md" {...(files ? { onClick: press, onKeyDown: press } : {})}>{drawBlocks(parsed, files)}</div>;
 }
