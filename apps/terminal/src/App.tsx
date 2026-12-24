@@ -27,6 +27,7 @@ import { CoverItem, useCommandLabs, type CommandLabs } from "./commandLabs";
 import { textLines } from "./barPreview";
 import { KIN_STARTED_KEY, dropStarted, isStartedChange, keepStartedListed, readStarted, sameStarted, startedLinkOf, starterOf, updateStarted, withStarted, type StartedBy } from "./kinStarted";
 import { byPerson, lastActions } from "./lastActions";
+import { type LastRunLink, lastRunLink } from "./lastRunLink";
 import { type SessionView, applyAgent, basename, dotState, endedAlert, explainIntent, inTabOrder, linkData, orderSessions, promptJumpHint, rowName, rowState, rowTip, shellPrefix, sameAgent, sidebarEntries, subline, tabSaid, watched, withAgent } from "./sessions";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
 import { syncKeepShells } from "./keepShells";
@@ -326,6 +327,9 @@ export function App() {
   /** Typing and output are when the foreground program changes (vim opens, a build ends): look 250 ms after, at most every 2 s. */
   const activityRefresh = useRef(debounce(() => { void refresh(); }, 250, 2000)).current;
 
+  /** The errors of the last run, for the Editor while it asks (lastRunLink.ts). */
+  const lastRuns = useRef<LastRunLink | null>(null);
+
   // Coding agents: what each session's agent was last seen doing, which alerts went out, and which finished turns the
   // person has not looked at yet. The rules live in `watchAgents`; this only feeds it and sends what it asks for.
   const agentWatch = useRef(NO_WATCH);
@@ -411,14 +415,15 @@ export function App() {
       if (!t?.broadcast) return;
       for (const p of panes(t.layout)) if (p !== id) live.current.get(p)?.type(data);
     },
-    onActivity: () => activityRefresh(),
+    onActivity: (id) => { activityRefresh(); lastRuns.current?.printed(id); },
     onLogChange: () => commandLabs.current?.changed(),
     onRunAgain: (id) => { void runAgain(id); },
     onAskLast: (id) => { last.ask(id); },
     onCwd: () => metaRefresh(),
     onTitle: () => metaRefresh(),
-    onCommandStart: (id) => { cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); },
+    onCommandStart: (id) => { lastRuns.current?.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); },
     onCommandDone: (exitCode, id) => {
+      lastRuns.current?.ended(id);
       const run = cmdRunsRef.current[id], now = Date.now();
       if (run && run.took === undefined) {
         cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { ...run, took: now - run.since, exit: exitCode } };
@@ -1421,6 +1426,10 @@ export function App() {
       if (!last.ask()) throw new Error("Run a command first, then you can ask about it");
       return { ok: true };
     });
+    lastRuns.current = lastRunLink({
+      sessions: () => live.current, agent: (id) => !!sessionsRef.current.find((x) => x.id === id)?.agent,
+      show: (id) => { select(id); if (chatPanesRef.current.has(id)) setChatRef.current(id, false); mini.ui.openView({ view: "main", params: { sessionId: id } }); },
+    });
     // "Show" on an alert about a command: back to its session, in this view or, when Terminal is not on screen, in the one the shell opens.
     const offShow = mini.handle("terminal.show.v1", async (input: { sessionId?: string } | undefined, ctx) => {
       const id = input?.sessionId ?? "";
@@ -1455,7 +1464,7 @@ export function App() {
     };
     window.addEventListener("keydown", key);
     return () => {
-      dead = true; asks.close(); offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offView(); offOut(); offType(); offAgain(); offAsk(); offShow();
+      dead = true; asks.close(); lastRuns.current?.close(); offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offView(); offOut(); offType(); offAgain(); offAsk(); offShow();
       clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key);
       for (const session of new Set([...live.current.values(), ...opening.current])) session.dispose();
       live.current.clear();

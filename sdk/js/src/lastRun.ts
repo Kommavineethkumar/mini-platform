@@ -1,0 +1,106 @@
+// `coding.lastrun` v1 (docs/INTEGRATION.md): the last command in a terminal whose output named places in files, so an editor can
+// mark them in the code. A frame link relayed by the shell: Terminal provides, the Editor consumes, and Terminal follows its
+// sessions for it only while a consumer is there.
+//
+//   // the provider (Terminal)
+//   link.publish(fitLastRun(run));
+//   // the consumer (the Editor)
+//   link.on("state", (v) => show(parseLastRun(v)));
+//   const said = parseLastRunAnswer(await link.call(LAST_RUN_AGAIN, { id: run.id }));
+//
+// `again` never runs anything. An app's word is not the person's press (terminal.last.run.v1 refuses it too), so the provider
+// brings that session forward with the command at its empty prompt, and the person's own Enter runs it. It takes nothing but the
+// id of the run the state names. The provider covers what looks like a secret before anything is published.
+import { LINK_LIMITS } from "./link";
+
+export const LAST_RUN_LINK = "coding.lastrun";
+export const LAST_RUN_VERSION = "1.0.0";
+export const LAST_RUN_RANGE = "^1.0.0";
+/** The one call: put this run's command back at its prompt. */
+export const LAST_RUN_AGAIN = "again";
+export const LAST_RUN_LIMITS = { problems: 40, words: 160, command: 300, path: 1000, count: 9999 } as const;
+/** Room for the frame around it, below the link's own limit. */
+const ROOM = LINK_LIMITS.stateChars - 200;
+
+export interface RunProblem { line: number; column?: number; words: string; /** Not an error. */ warning?: true }
+export interface RunFile { /** Absolute. */ path: string; problems: RunProblem[] }
+export interface LastRun {
+  /** Another one for every run. */
+  id: string;
+  /** Its first line as Terminal shows it; null when Terminal did not keep it. */
+  command: string | null;
+  /** The folder it ran in, "" when that is not known. */
+  folder: string;
+  /** Unix ms, and how long it took. */
+  endedAt: number;
+  took: number;
+  exit: number;
+  /** Everything it named, also what is not listed in `files`. */
+  errors: number;
+  warnings: number;
+  /** It named more than were counted. */
+  more?: true;
+  files: RunFile[];
+  /** Fewer errors than an earlier try of the same command. */
+  left: { now: number; of: number } | null;
+  /** How often it ran since it last passed, this one too. */
+  tries: number;
+  /** The same command is running again now. */
+  running: boolean;
+  /** It goes on by itself after each save (a watch mode), so there is nothing to run again. */
+  watching?: true;
+}
+export interface LastRunState { v: 1; run: LastRun | null }
+
+const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+
+/** The state to publish: at most 40 problems, their words cut, and fewer of both if it would not fit the link. */
+export function fitLastRun(run: LastRun | null): LastRunState {
+  if (!run) return { v: 1, run: null };
+  for (let max: number = LAST_RUN_LIMITS.problems; ; max = Math.floor(max * 0.75)) {
+    let room = max;
+    const files = run.files.flatMap((f): RunFile[] => {
+      const problems = f.path.length > LAST_RUN_LIMITS.path ? [] : f.problems.slice(0, room).map((p) => ({ ...p, words: cut(p.words, LAST_RUN_LIMITS.words) }));
+      room -= problems.length;
+      return problems.length ? [{ path: f.path, problems }] : [];
+    });
+    const state: LastRunState = { v: 1, run: { ...run, command: run.command === null ? null : cut(run.command, LAST_RUN_LIMITS.command), folder: run.folder.length > LAST_RUN_LIMITS.path ? "" : run.folder, files } };
+    if (max === 0 || JSON.stringify(state).length <= ROOM) return state;
+  }
+}
+
+const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+const text = (v: unknown, max: number): string | null => (typeof v === "string" ? v.replace(/\p{Cc}+/gu, " ").slice(0, max) : null);
+const whole = (v: unknown, min: number, max: number): number | null => (typeof v === "number" && Number.isSafeInteger(v) && v >= min ? Math.min(v, max) : null);
+const MAX = Number.MAX_SAFE_INTEGER;
+
+/** A provider's state, as a consumer reads it. Never throws: what cannot be trusted is dropped, and a run without its own facts is no run. */
+export function parseLastRun(v: unknown): LastRun | null {
+  const s = rec(v), r = rec(s?.run);
+  if (!r || s?.v !== 1) return null;
+  const id = text(r.id, 80), endedAt = whole(r.endedAt, 0, MAX), exit = whole(r.exit, 0, 255);
+  if (!id || endedAt === null || exit === null) return null;
+  let room: number = LAST_RUN_LIMITS.problems;
+  const files = (Array.isArray(r.files) ? r.files : []).flatMap((x): RunFile[] => {
+    const f = rec(x), path = f?.path;
+    if (typeof path !== "string" || !path || path.length > LAST_RUN_LIMITS.path || /\p{Cc}/u.test(path)) return [];
+    const problems = (Array.isArray(f?.problems) ? f.problems : []).flatMap((y): RunProblem[] => {
+      const p = rec(y), line = whole(p?.line, 1, MAX), column = whole(p?.column, 1, MAX), words = text(p?.words, LAST_RUN_LIMITS.words);
+      return line === null || !words || room-- <= 0 ? [] : [{ line, ...(column === null ? {} : { column }), words, ...(p?.warning === true ? { warning: true as const } : {}) }];
+    });
+    return problems.length ? [{ path, problems }] : [];
+  });
+  const l = rec(r.left), now = whole(l?.now, 1, LAST_RUN_LIMITS.count), of = whole(l?.of, 1, LAST_RUN_LIMITS.count);
+  return {
+    id, command: text(r.command, LAST_RUN_LIMITS.command), folder: text(r.folder, LAST_RUN_LIMITS.path) ?? "", endedAt, took: whole(r.took, 0, MAX) ?? 0, exit,
+    errors: whole(r.errors, 0, LAST_RUN_LIMITS.count) ?? 0, warnings: whole(r.warnings, 0, LAST_RUN_LIMITS.count) ?? 0, ...(r.more === true ? { more: true as const } : {}), files,
+    left: now !== null && of !== null && now < of ? { now, of } : null, tries: whole(r.tries, 1, LAST_RUN_LIMITS.count) ?? 1, running: r.running === true, ...(r.watching === true ? { watching: true as const } : {}),
+  };
+}
+
+/** What `again` answers: the command is at its prompt, or why it is not, in plain words. */
+export type LastRunAnswer = { ok: true } | { ok: false; say: string };
+export function parseLastRunAnswer(v: unknown): LastRunAnswer {
+  const a = rec(v);
+  return a?.ok === true ? { ok: true } : { ok: false, say: text(a?.say, 300) || "Terminal could not do that. Run the command there" };
+}
