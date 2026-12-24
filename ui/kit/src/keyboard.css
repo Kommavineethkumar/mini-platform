@@ -5,3 +5,7 @@
    view does; the tint also marks the row on engines that do not paint outlines on table rows. */
 .tbl tbody tr[tabindex]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .tbl tbody tr[tabindex]:focus-visible td { background: var(--sel); }
+
+/* The body of a dialog or sheet that is a Tab stop so it can be scrolled (components.tsx, useScrollStop): its ring is drawn
+   inside its own edges, which the panel would cut. */
+.mini-dialog > .db:focus-visible, .mini-sheet > .db:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
