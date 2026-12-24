@@ -90,8 +90,9 @@ export function writeTable(people: readonly Whole[]): string {
   const rows = people.map((p) => [
     p.name, p.birthday?.length === 5 ? fullDate(p.birthday) : (p.birthday ?? ""), (p.circles ?? []).join(", "), p.how ?? "", p.every ? everyText(p.every) : "", p.talks[p.talks.length - 1]?.date ?? "", p.phone ?? "", p.email ?? "", p.address ?? "",
     p.notes.map((n) => n.text).join("\n"), (p.dates ?? []).map((d) => `${d.title}: ${d.date}${d.yearly ? "" : " (once)"}`).join("\n"), p.gifts.map((g) => `${g.idea}${g.given ? ` (given ${g.given})` : ""}`).join("\n"),
+    (p.promises ?? []).map((x) => `${x.text}${x.done ? ` (done ${x.done})` : x.by ? ` (for ${x.by})` : ""}`).join("\n"),
     [...p.talks].reverse().map((t) => `${t.date}${t.note ? `: ${t.note}` : ""}`).join("\n"),
   ]);
-  const head = ["Name", "Birthday", "Circles", "How you know them", "How often to talk", "Last talked", "Phone", "Email", "Address", "Worth remembering", "Other dates", "Gift ideas", "Talks"];
+  const head = ["Name", "Birthday", "Circles", "How you know them", "How often to talk", "Last talked", "Phone", "Email", "Address", "Worth remembering", "Other dates", "Gift ideas", "Promises", "Talks"];
   return `\uFEFF${[head, ...rows].map((r) => r.map(cellOf).join(",")).join("\r\n")}\r\n`;
 }
