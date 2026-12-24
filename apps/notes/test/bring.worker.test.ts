@@ -2,7 +2,7 @@
 // already here is changed, and every note added can be taken back.
 import { describe, expect, it } from "vitest";
 import { addNotes, allNotes } from "../src/bring/desk";
-import { CALL_NOTES, LAST_KEY, MARK, markOf, noteIdOf, type AddInput, type ImportRecord, type NewNote } from "../src/bring/model";
+import { CALL_NOTES, LAST_KEY, MARK, markLength, markOf, noteIdOf, type AddInput, type ImportRecord, type NewNote } from "../src/bring/model";
 import type { Ready } from "../src/bring/plan";
 import { readMiniFile } from "../src/bring/miniFile";
 import { MAX_TEXT, type Note } from "../src/core";
@@ -17,6 +17,7 @@ describe("marks", () => {
   it("tell texts apart and pass over blank space at the end", () => {
     expect(markOf("a \n")).toBe(markOf("a"));
     expect(new Set(Array.from({ length: 5_000 }, (_, i) => markOf(`Note ${i}`))).size).toBe(5_000);
+    for (let n = 0; n < 1_500; n++) { const m = markOf("x".repeat(n)); expect(m).toMatch(MARK); expect(markLength(m)).toBe(n); }
     for (const t of ["", "a", "x".repeat(MAX_TEXT)]) { expect(markOf(t)).toMatch(MARK); expect(noteIdOf(markOf(t))).toMatch(/^n_[a-z0-9]+$/); }
   });
 });

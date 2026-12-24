@@ -5,7 +5,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { KEY_PREFIX, MAX_TEXT, agentsOnlyRead, fromPerson, isTrashed, newId, optionalKind, withKind, type Note } from "../core";
 import { backupAsk, backupPage, type BackupAnswer, type BackupInput } from "../backup";
 import { miniFile } from "./miniFile";
-import { CALL_NOTES, IMPORT_NOTES, LAST_KEY, MARK, READ_NOTES, TOOLS, callBytes, isTool, lengthForMark, markLength, markOf, noteIdOf, notesWord, realTime, undoWords, untouched, type AddInput, type AddOutput, type CheckInput, type CheckOutput, type ImportRecord, type UndoInput, type UndoOutput } from "./model";
+import { CALL_NOTES, CHECK_MARKS, IMPORT_NOTES, LAST_KEY, MARK, TOOLS, callBytes, isTool, lengthForMark, markLength, markOf, noteIdOf, notesWord, realTime, undoWords, untouched, type AddInput, type AddOutput, type CheckInput, type CheckOutput, type ImportRecord, type UndoInput, type UndoOutput } from "./model";
 
 export interface BringStore {
   /** Every stored note, Trash included, a window at a time in the order of the ids. */
@@ -32,7 +32,7 @@ function sameWorkspace(input: { expectedWorkspace?: string } | undefined, ctx: W
 export async function importCheck(input: CheckInput | undefined, ctx: WorkerCtx, store: BringStore): Promise<CheckOutput> {
   sameWorkspace(input, ctx);
   const marks: unknown = input?.marks ?? [];
-  if (!Array.isArray(marks) || marks.length > READ_NOTES || !marks.every((m) => typeof m === "string" && MARK.test(m))) throw new Error(`"marks" must be a list of at most ${READ_NOTES} marks`);
+  if (!Array.isArray(marks) || marks.length > CHECK_MARKS || !marks.every((m) => typeof m === "string" && MARK.test(m))) throw new Error(`"marks" must be a list of at most ${CHECK_MARKS} marks`);
   const last = recordOf((await store.read([LAST_KEY])).get(LAST_KEY));
   const here = new Set<string>();
   if (marks.length) {

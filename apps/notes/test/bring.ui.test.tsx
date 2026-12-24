@@ -89,7 +89,7 @@ describe("importing notes", () => {
     await tick();
     expect(said()).toMatch(/Last import: 4 notes from Notion, just now\. Take them back/);
     await choose(zip("Export.zip", NOTION));
-    await press([...(dialog()?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]') ?? [])][0]);
+    // They came in without their folders' tags, and are the same notes with them.
     expect(said()).toContain("1 note from Notion to add.");
     expect(said()).toContain("3 notes are already here, so they are not added again.");
     await press([...(dialog()?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]') ?? [])][1]);
@@ -125,6 +125,14 @@ describe("importing notes", () => {
     expect(live()).toEqual([]);
   });
 
+  it("says when a dropped folder held more than a drop gives", async () => {
+    await mount();
+    await openImport();
+    await choose(...Array.from({ length: 5_000 }, (_, i) => file(`${i}.png`, "")));
+    await vi.waitFor(() => { expect(said()).toContain("Only the first 5,000 files of the folder were read."); }, 5_000);
+    expect(said()).toContain("There are no notes to add in these files.");
+  });
+
   it("says that nothing was added when it was not", async () => {
     await mount();
     await openImport();
@@ -154,5 +162,13 @@ describe("exporting all notes", () => {
     const back = await Promise.all(openZip(new Uint8Array(await (blobs[0] ?? new Blob()).arrayBuffer())).entries.map(async (e) => [e.path.toLowerCase(), readMiniFile(await e.text())?.text]));
     expect(back.map(([p]) => p).sort()).toEqual(["plan 2.md", "plan.md"]);
     expect(back.map(([, t]) => t).sort()).toEqual(["# Plan", "# plan\nother"]);
+  });
+});
+
+describe("a library longer than the list", () => {
+  it("says that the list holds the latest notes and search the others", async () => {
+    await worker["notes.import.add.v1"]({ from: "files", notes: Array.from({ length: 200 }, (_, i) => ({ text: `# Note ${i}` })) }, fake.ctx);
+    await mount();
+    expect(host.querySelector(".list")?.textContent).toContain("These are your latest 200 notes. Search finds the others.");
   });
 });

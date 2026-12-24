@@ -78,7 +78,7 @@ export function evernoteTime(raw: string): number | undefined {
 export function readEvernote(part: { xml: string; page: string; cut: boolean }, seen: Mentions & { locked: number }): EvernotePiece {
   if (part.cut) return { left: "The last note", reason: "damaged" };
   const doc = new DOMParser().parseFromString(part.xml, "text/xml"), root = doc.documentElement;
-  if (!root || root.localName !== "note" || doc.getElementsByTagName("parsererror").length) return { left: "A note", reason: "damaged" };
+  if (root?.localName !== "note" || doc.getElementsByTagName("parsererror").length) return { left: "A note", reason: "damaged" };
   const own = (name: string, inside: Element = root): Element[] => [...inside.children].filter((c) => c.localName === name);
   const said = (name: string, inside?: Element): string => own(name, inside)[0]?.textContent?.replace(/\s+/g, " ").trim() ?? "";
   const title = said("title");

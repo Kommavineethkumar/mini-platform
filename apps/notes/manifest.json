@@ -1576,7 +1576,7 @@
         "properties": {
           "marks": {
             "type": "array",
-            "maxItems": 20000,
+            "maxItems": 40000,
             "description": "The marks of the texts to look for",
             "items": {
               "type": "string"

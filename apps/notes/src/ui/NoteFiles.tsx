@@ -1,6 +1,7 @@
 // The note as a file, all notes as files, and notes from other tools: what the editor's More menu calls (EditorMenus.tsx). The
 // rules for one note are portable.ts; bringing in and taking all out are bring/, loaded when they are first asked for. Export
 // saves what is on screen, so it also works for a note that is not saved yet.
+import { saveZip } from "@mini/bring/save";
 import { mini } from "@mini/sdk";
 import type { ComponentChildren, ComponentType } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -59,7 +60,7 @@ export function useNoteFiles({ current, draft, canImport, shared, load, workspac
     busy.current = true;
     announce("Collecting your notes…");
     try {
-      const [{ allNotes }, { notesWord }, { saveZip }] = await Promise.all([import("../bring/desk"), import("../bring/model"), import("@mini/bring/save")]);
+      const [{ allNotes }, { notesWord }] = await Promise.all([import("../bring/desk"), import("../bring/model")]);
       const zip = await allNotes(api, shared);
       if (!zip) mini.ui.toast("There are no notes to export");
       else if (saveZip(zip.name, zip.bytes)) mini.ui.toast(`Saving ${notesWord(zip.count)} as ${zip.name}`);

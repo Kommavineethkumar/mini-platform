@@ -28,7 +28,7 @@ export interface Behind { pictures: number; files: number; reminders: number; lo
 export interface Reading { tool: Tool; drafts: Draft[]; left: LeftOut[]; behind: Behind }
 
 /** One file, from the disk or from inside a ZIP. */
-interface Piece { path: string; name: string; size: number; modified?: number; chosen: boolean; bytes: () => Promise<Uint8Array> }
+interface Piece { path: string; name: string; /** Which chosen ZIP it is in; 0 for loose files. */ group: number; size: number; modified?: number; chosen: boolean; bytes: () => Promise<Uint8Array> }
 
 /** ZIPs inside a ZIP: Notion packs a large export so. */
 const INNER_ZIPS = 40;
@@ -40,7 +40,6 @@ const MARKDOWN = /\.(md|markdown|mdown)$/i, TEXT = /\.(txt|text)$/i, PAGE = /\.h
 
 export const ACCEPT = ".zip,.md,.markdown,.txt,.html,.htm,.enex,.json,.csv";
 
-const nameOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 const bare = (name: string): string => name.replace(/\.[^.]*$/, "");
 const hidden = (path: string): boolean => path.split("/").some((p) => p.startsWith(".") || p === "__MACOSX");
 /** A title's letters and digits alone: what is left of it when it has been a file's name. */
@@ -55,7 +54,7 @@ function titled(title: string, text: string): string {
 const plain = (text: string): string => text.replace(/^\ufeff/, "").replace(/\r\n?/g, "\n");
 const opensWithHeading = (text: string): boolean => /^\s*#{1,6}[ \t]+\S/.test(text);
 
-interface Waiting { path: string; rawFolders: string[]; name: string; draft: Draft; body: string; title: string; links: boolean }
+interface Waiting { path: string; group: number; rawFolders: string[]; name: string; draft: Draft; body: string; title: string; links: boolean }
 
 export interface ReadOptions {
   /** How many notes were read so far, for the window to say. */
@@ -81,6 +80,7 @@ export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOption
     if (/(^|\/)\.obsidian(\/|$)/.test(p.path)) vault = true;
     if (!hidden(p.path)) pieces.push(p);
   };
+  let group = 0;
   const unpack = async (bytes: Uint8Array, deep: boolean): Promise<void> => {
     const zip = openZip(bytes, { entries: ZIP_ENTRIES, each: FILE_BYTES, total: FILE_BYTES });
     unsafe += zip.unsafe;
@@ -89,15 +89,16 @@ export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOption
       if (deep && /\.zip$/i.test(e.name) && !hidden(e.path)) {
         if (++inner > INNER_ZIPS) throw new FileRefusal(`This file has more than ${INNER_ZIPS} ZIP files in it, so it was not opened.`, "too-many");
         await unpack(take(await e.bytes()), false);
-      } else add({ path: e.path, name: e.name, size: e.size, chosen: false, bytes: async () => take(await e.bytes()) });
+      } else add({ path: e.path, name: e.name, group, size: e.size, chosen: false, bytes: async () => take(await e.bytes()) });
       if (pieces.length > ZIP_ENTRIES) throw new FileRefusal("There are too many files here. Import them in parts.", "too-many");
     }
   };
   for (const { file, path } of chosen) {
     if (!/\.zip$/i.test(file.name)) {
-      add({ path, name: file.name, size: file.size, modified: file.lastModified, chosen: chosen.length <= 200 && !path.includes("/"), bytes: async () => take(await readBytes(file, FILE_BYTES)) });
+      add({ path, name: file.name, group: 0, size: file.size, modified: file.lastModified, chosen: chosen.length <= 200 && !path.includes("/"), bytes: async () => take(await readBytes(file, FILE_BYTES)) });
       continue;
     }
+    group++;
     try { await unpack(take(await readBytes(file, FILE_BYTES)), true); } catch (e) {
       if (chosen.length === 1) throw e;
       left.push({ name: file.name, reason: refusalWords(e) });
@@ -152,10 +153,10 @@ export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOption
       if (said === null) continue;
       // Notes' own files come first: their text is taken to the letter, line ends too.
       const own = MARKDOWN.test(p.name) ? readMiniFile(said) : null, raw = plain(said);
-      if (own) { put("mini", { path: p.path, rawFolders: foldersOf(p), name, body: own.text, title: titleOf(own.text), links: false, note: own, exact: true }); continue; }
+      if (own) { put("mini", { path: p.path, group: p.group, rawFolders: foldersOf(p), name, body: own.text, title: titleOf(own.text), links: false, note: own, exact: true }); continue; }
       if (TEXT.test(p.name)) {
         if (!raw.trim()) { refuse(p, "It is empty"); continue; }
-        put("files", { path: p.path, rawFolders: foldersOf(p), name, body: raw.trimEnd(), title: bare(name), links: false, note: dates(p) });
+        put("files", { path: p.path, group: p.group, rawFolders: foldersOf(p), name, body: raw.trimEnd(), title: bare(name), links: false, note: dates(p) });
         continue;
       }
       const head = readFrontMatter(raw), body = head.body.trimEnd(), times = notion ? notionTimes(body) : {};
@@ -166,7 +167,7 @@ export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOption
       // A title that another line takes the place of is kept with the other properties.
       if (head.title && (wikis || opensWithHeading(body)) && ![titleOf(body), bare(name)].some((t) => loose(t) === loose(head.title ?? ""))) head.rest = `title: ${head.title}${head.rest ? `\n${head.rest}` : ""}`;
       put(notion ? "notion" : "files", {
-        path: p.path, rawFolders: foldersOf(p), name, title: head.title ?? "", links: true, tags: head.tags, note,
+        path: p.path, group: p.group, rawFolders: foldersOf(p), name, title: head.title ?? "", links: true, tags: head.tags, note,
         body: head.rest ? (opensWithHeading(body) ? body.replace(/^(\s*#[^\n]*\n?)/, (h) => `${h.trimEnd()}\n\n${head.rest}\n\n`).trimEnd() : `${head.rest}\n\n${body}`.trimEnd()) : body,
       });
     } else if (PAGE.test(p.name)) {
@@ -179,7 +180,7 @@ export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOption
       if (raw.length > PAGE_MOST) { refuse(p, TOO_LONG); continue; }
       const page = pageNote(raw, seen);
       if (!page?.text.trim()) { refuse(p, "It has no words in it"); continue; }
-      put(notion ? "notion" : "files", { path: p.path, rawFolders: foldersOf(p), name, title: page.title, body: page.text, links: true, note: dates(p) });
+      put(notion ? "notion" : "files", { path: p.path, group: p.group, rawFolders: foldersOf(p), name, title: page.title, body: page.text, links: true, note: dates(p) });
     } else if (/\.enex$/i.test(p.name)) {
       let bytes: Uint8Array;
       try {
@@ -195,7 +196,7 @@ export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOption
         const got = readEvernote(part, seen);
         if ("left" in got) { left.push({ name: got.left, reason: got.reason === "long" ? TOO_LONG : got.reason === "empty" ? "It is empty" : "This part of the file is damaged" }); continue; }
         if (got.note.reminder) behind.reminders++;
-        put("evernote", { path: `${p.path}/${n}`, rawFolders: [...foldersOf(p), bare(p.name)], name: got.note.title, title: got.note.title, body: got.note.text, links: false, tags: got.note.tags, note: { createdAt: got.note.createdAt, updatedAt: got.note.updatedAt } });
+        put("evernote", { path: `${p.path}/${n}`, group: p.group, rawFolders: [...foldersOf(p), bare(p.name)], name: got.note.title, title: got.note.title, body: got.note.text, links: false, tags: got.note.tags, note: { createdAt: got.note.createdAt, updatedAt: got.note.updatedAt } });
       }
       if (!n) refuse(p, "There are no notes in it");
     } else if (/\.json$/i.test(p.name)) {
@@ -207,7 +208,7 @@ export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOption
       attached.files += kept.files.others;
       if (!kept.text && !kept.title) { refuse(p, kept.files.pictures + kept.files.others ? "It holds only pictures or recordings" : "It is empty"); continue; }
       if (kept.archived) behind.archived++;
-      put("keep", { path: p.path, rawFolders: [], name: kept.title, title: kept.title || (/^- \[/.test(kept.text) ? "Untitled list" : ""), body: kept.text, links: false, tags: kept.tags, note: { createdAt: kept.createdAt, updatedAt: kept.updatedAt, ...(kept.pinned ? { pinned: true } : {}) } });
+      put("keep", { path: p.path, group: p.group, rawFolders: [], name: kept.title, title: kept.title || (/^- \[/.test(kept.text) ? "Untitled list" : ""), body: kept.text, links: false, tags: kept.tags, note: { createdAt: kept.createdAt, updatedAt: kept.updatedAt, ...(kept.pinned ? { pinned: true } : {}) } });
     } else if (/\.csv$/i.test(p.name)) {
       if (!notion || !isNotionPath(p.path)) { if (p.chosen) refuse(p, "Notes can bring in a table only from a Notion export"); else behind.files++; continue; }
       // Notion writes the database as it was shown, and whole as `_all`: the whole one is enough.
@@ -230,9 +231,9 @@ export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOption
   for (const { piece, title, text } of later) {
     const made = databaseText(title, text, find);
     if ("reason" in made) left.push({ name: title, reason: made.reason });
-    else put("notion", { path: piece.path, rawFolders: foldersOf(piece), name: title, title, body: made.text, links: false, note: {} });
+    else put("notion", { path: piece.path, group: piece.group, rawFolders: foldersOf(piece), name: title, title, body: made.text, links: false, note: {} });
   }
-  const drafts: Draft[] = [];
+  const drafts: Draft[] = [], groups = new Map<Draft, number>();
   for (const w of waiting) {
     let text = w.body;
     if (w.links) text = mapLinks(text, w.rawFolders, find, seen);
@@ -242,8 +243,9 @@ export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOption
     w.draft.note.text = text;
     w.draft.folders = w.rawFolders.map((f) => (notion ? withoutId(f) : f));
     drafts.push(w.draft);
+    groups.set(w.draft, w.group);
   }
-  shareFolders(drafts, !many);
+  for (const g of new Set(groups.values())) shareFolders(drafts.filter((d) => groups.get(d) === g));
   if (full) left.push({ name: `${full} more ${full === 1 ? "note" : "notes"}`, reason: "There is too much here to read at once. Import it in parts" });
   if (unsafe) left.push({ name: `${unsafe} ${unsafe === 1 ? "file" : "files"}`, reason: "Its place in the ZIP file is not a safe one" });
   // A picture is counted once: as a file of the export, or where the notes name it when the files are not there.
@@ -251,12 +253,13 @@ export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOption
   behind.files = Math.max(behind.files, seen.files + attached.files);
   behind.locked = seen.locked;
   behind.marked = seen.pictures + seen.files > 0;
-  const [tool] = [...from].sort((a, b) => b[1] - a[1])[0] ?? ["files" as const];
-  return { tool: tool === "files" && (vault || linked) ? "obsidian" : tool, drafts, left, behind };
+  if (from.has("files") && (vault || linked)) { from.delete("files"); from.set("obsidian", 1); }
+  // Plain files beside one tool's own are taken for a part of it; two tools' files together are just the person's files.
+  const named = [...from.keys()].filter((t) => t !== "files"), [tool] = named;
+  return { tool: tool && named.length === 1 ? tool : "files", drafts, left, behind };
 }
 
-/** Takes off the folders every note is in: the export's own ("Takeout/Keep", the vault) say nothing about a note. */
-function shareFolders(drafts: Draft[], alone: boolean): void {
-  if (alone && drafts.every((d) => d.folders.length < 2)) { for (const d of drafts) d.folders = []; return; }
+/** Takes off the folders every note of one export is in: the export's own ("Takeout/Keep", the vault) say nothing about a note. */
+function shareFolders(drafts: Draft[]): void {
   while (drafts.length && drafts.every((d) => d.folders.length && d.folders[0] === drafts[0]?.folders[0])) for (const d of drafts) d.folders.shift();
 }

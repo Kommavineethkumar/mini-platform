@@ -11,6 +11,8 @@ export const isTool = (v: unknown): v is Tool => typeof v === "string" && Object
 export const IMPORT_NOTES = 5_000;
 /** The most notes read from files at once: more than are added, so that a second import of the same files goes on where the first ended. */
 export const READ_NOTES = 20_000;
+/** Marks one check takes: a note may be asked about twice, with its folder's tag and without. */
+export const CHECK_MARKS = 2 * READ_NOTES;
 /** The most characters one import reads into notes, so a pile of very long ones cannot fill the window's memory. */
 export const IMPORT_CHARS = 60_000_000;
 /** The most one chosen file, and everything in it once unpacked, may hold. */
@@ -87,8 +89,8 @@ export function markOf(text: string): string {
   const part = (n: number): string => (n >>> 0).toString(36).padStart(7, "0");
   return `${t.length.toString(36)}z${part(a)}${part(b)}`;
 }
-/** Exactly what `markOf` writes. */
-export const MARK = /^[0-9a-y]{1,6}z[0-9a-z]{14}$/;
+/** The form of what `markOf` writes: read from its end, as a length may hold a "z" too. */
+export const MARK = /^[0-9a-z]{1,6}z[0-9a-z]{14}$/;
 export const markLength = (mark: string): number => Number.parseInt(mark.slice(0, mark.length - 15), 36);
 export const lengthForMark = (text: string): number => same(text).length;
 

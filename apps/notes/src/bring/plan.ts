@@ -5,7 +5,13 @@ import { IMPORT_NOTES, TOO_LONG, TOOLS, count, markOf, notesWord, type NewNote }
 import type { Behind, LeftOut, Reading } from "./read";
 import { folderTag, withTags } from "./tags";
 
-export interface Ready { note: NewNote; title: string; mark: string }
+export interface Ready {
+  note: NewNote;
+  title: string;
+  mark: string;
+  /** Its mark with the other answer about the folder's tag: the same note, brought in before with that one. */
+  other?: string;
+}
 export interface Prepared {
   notes: Ready[];
   left: LeftOut[];
@@ -24,21 +30,26 @@ export function prepare(reading: Reading, folderTags: boolean): Prepared {
       inFolders++;
       if (folder) example ??= folder; else without.add(d.folders.join("/"));
     }
-    const text = d.exact ? d.note.text : withTags(d.note.text, folderTags && folder ? [...d.tags, folder] : d.tags);
+    const tagged = (on: boolean): string => (d.exact ? d.note.text : withTags(d.note.text, on && folder ? [...d.tags, folder] : d.tags));
+    const text = tagged(folderTags);
     const title = titleOf(text), mark = markOf(text);
     if (text.length > MAX_TEXT) { left.push({ name: title, reason: TOO_LONG }); continue; }
     if (twins.has(mark)) { left.push({ name: title, reason: "The same note is in these files more than once" }); continue; }
     twins.set(mark, title);
-    notes.push({ note: { ...d.note, text }, title, mark });
+    notes.push({ note: { ...d.note, text }, title, mark, ...(folder ? { other: markOf(tagged(!folderTags)) } : {}) });
   }
   return { notes, left, folders: inFolders ? { example, without: without.size } : null };
 }
 
+/** The marks to ask about for these notes. */
+export const marksOf = (notes: readonly Ready[]): string[] => notes.flatMap((n) => (n.other === undefined || n.other === n.mark ? [n.mark] : [n.mark, n.other]));
+
 export interface Plan { adds: Ready[]; known: number; /** New ones past what one import adds. */ over: number }
 
 export function planImport(notes: readonly Ready[], here: ReadonlySet<string>, copies: boolean): Plan {
-  const fresh = copies ? [...notes] : notes.filter((n) => !here.has(n.mark));
-  return { adds: fresh.slice(0, IMPORT_NOTES), known: notes.filter((n) => here.has(n.mark)).length, over: Math.max(0, fresh.length - IMPORT_NOTES) };
+  const known = (n: Ready): boolean => here.has(n.mark) || (n.other !== undefined && here.has(n.other));
+  const fresh = copies ? [...notes] : notes.filter((n) => !known(n));
+  return { adds: fresh.slice(0, IMPORT_NOTES), known: notes.filter(known).length, over: Math.max(0, fresh.length - IMPORT_NOTES) };
 }
 
 // ------------------------------------------------------------------ in words

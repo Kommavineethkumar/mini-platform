@@ -1,13 +1,13 @@
 // The import window: choose or drop what another tool exported, see what would be added, what is here already and what stays
 // behind, then one button. With nothing chosen it also offers the way back from the last import.
-import { BringFiles, type BroughtFile } from "@mini/bring/drop";
+import { BringFiles, DROP_FILES_MAX, type BroughtFile } from "@mini/bring/drop";
 import { refusalWords } from "@mini/bring/text";
 import { BusyButton, Button, Checkbox, Dialog, Disclosure, ErrorNote, LinkButton, ProgressLine, ago } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, explain } from "../api";
 import { addNotes, type Added } from "./desk";
 import { TOOLS, notesWord, type LastImport } from "./model";
-import { addWords, behindWords, knownWords, overWords, planImport, prepare, type Prepared } from "./plan";
+import { addWords, behindWords, knownWords, marksOf, overWords, planImport, prepare, type Prepared } from "./plan";
 import { ACCEPT, readNotes, type Reading } from "./read";
 import "./bring.css";
 
@@ -29,6 +29,8 @@ export default function ImportNotes({ workspace, onAdded, onTakeBack, onClose }:
   const [checked, setChecked] = useState<{ ready: Prepared; here: ReadonlySet<string> } | null>(null);
   const [folderTags, setFolderTags] = useState(true);
   const [copies, setCopies] = useState(false);
+  /** A dropped folder held more files than a drop gives. */
+  const [cut, setCut] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [last, setLast] = useState<LastImport | undefined>();
@@ -44,17 +46,17 @@ export default function ImportNotes({ workspace, onAdded, onTakeBack, onClose }:
     if (!ready) return;
     let on = true;
     if (!ready.notes.length) { setChecked({ ready, here: new Set() }); return; }
-    api.importCheck(ready.notes.map((n) => n.mark), workspace).then((r) => { if (on) setChecked({ ready, here: new Set(r.here) }); }, (e) => { if (on) setError(explain(e)); });
+    api.importCheck(marksOf(ready.notes), workspace).then((r) => { if (on) setChecked({ ready, here: new Set(r.here) }); }, (e) => { if (on) setError(explain(e)); });
     return () => { on = false; };
   }, [ready, workspace]);
   // The answer before stays on screen while a changed choice is looked up, so nothing jumps; its button waits.
   const plan = ready && checked ? planImport(checked.ready.notes, checked.here, copies) : null, stale = checked?.ready !== ready;
 
-  const choose = async (files: BroughtFile[]): Promise<void> => {
+  const choose = async (files: BroughtFile[], dropped = false): Promise<void> => {
     if (!files.length || busy) return;
     const mine = ++asked.current, now = () => mine === asked.current;
     setChosen(files.length === 1 || !files[0]?.path.includes("/") ? files.map((f) => f.file.name) : [files[0].path.split("/")[0] ?? "Folder"]);
-    setReading(null); setChecked(null); setError(null); setCopies(false); setFolderTags(true); setProgress("Reading the files…");
+    setReading(null); setChecked(null); setError(null); setCopies(false); setFolderTags(true); setCut(dropped && files.length >= DROP_FILES_MAX); setProgress("Reading the files…");
     try {
       const r = await readNotes(files, { stopped: () => !now(), onProgress: (n) => { if (now()) setProgress(`Reading the files… ${notesWord(n)} so far`); } });
       if (now()) setReading(r);
@@ -81,7 +83,7 @@ export default function ImportNotes({ workspace, onAdded, onTakeBack, onClose }:
         {adds > 0 && <BusyButton kind="primary" busy={busy} disabled={stale} busyLabel="Adding…" onClick={() => void run()}>{`Add ${notesWord(adds)}`}</BusyButton>}
       </>}>
       <div class="bring">
-        <BringFiles label="Files from another notes app" accept={ACCEPT} multiple disabled={busy} fileNames={chosen} buttonLabel={chosen.length ? "Choose other files" : "Choose files"} onFiles={(f) => void choose(f)}
+        <BringFiles label="Files from another notes app" accept={ACCEPT} multiple disabled={busy} fileNames={chosen} buttonLabel={chosen.length ? "Choose other files" : "Choose files"} onFiles={(f) => void choose(f, true)}
           hint={<>
             Obsidian, Notion, Evernote, Google Keep or Apple Notes: ZIP, Markdown, ENEX, text or web page files. <LinkButton size="inline" disabled={busy} onClick={() => folder.current?.click()}>Choose a folder</LinkButton>
             <input ref={folder} type="file" hidden tabIndex={-1} aria-hidden="true" {...{ webkitdirectory: true }} data-notes-folder
@@ -98,16 +100,17 @@ export default function ImportNotes({ workspace, onAdded, onTakeBack, onClose }:
                 {adds > SAMPLE && <li class="muted">{`and ${(adds - SAMPLE).toLocaleString()} more`}</li>}
               </ul>
             )}
-            {plan.known > 0 && !copies && <p>{knownWords(plan.known)}</p>}
+            {plan.known > 0 && adds > 0 && !copies && <p>{knownWords(plan.known)}</p>}
             {plan.over > 0 && <p>{overWords(plan.over)}</p>}
-            {behindWords(reading.behind).map((w) => <p key={w}>{w}</p>)}
+            {cut && <p>{`Only the first ${DROP_FILES_MAX.toLocaleString()} files of the folder were read. Use “Choose a folder” or a ZIP file for all of them.`}</p>}
+            {behindWords(reading.behind).map((w) => <p key={w} class="muted">{w}</p>)}
           </>}
         </div>
-        {plan && ready && (ready.folders?.example || plan.known > 0) && (
+        {plan && ready && ((ready.folders?.example && adds > 0) || plan.known > 0) && (
           <div class="bring-choices">
-            {ready.folders?.example && <Checkbox checked={folderTags} disabled={busy} onChange={setFolderTags} label="Add each note's folder as a tag"
+            {ready.folders?.example && adds > 0 && <Checkbox checked={folderTags} disabled={busy} onChange={setFolderTags} label="Add each note's folder as a tag"
               sub={`Notes has no folders. A tag like #${ready.folders.example} keeps them together.${ready.folders.without ? ` ${ready.folders.without} ${ready.folders.without === 1 ? "folder has a name" : "folders have names"} a tag can't hold.` : ""}`} />}
-            {plan.known > 0 && <Checkbox checked={copies} disabled={busy} onChange={setCopies} label={plan.known === 1 ? "Add the one that is here again, as a copy" : `Add the ${plan.known.toLocaleString()} that are here again, as copies`} />}
+            {plan.known > 0 && <Checkbox checked={copies} disabled={busy} onChange={setCopies} label={plan.known === 1 ? "Also add the one that is already here, as a copy" : `Also add the ${plan.known.toLocaleString()} that are already here, as copies`} />}
           </div>
         )}
         {plan && ready && ready.left.length > 0 && (

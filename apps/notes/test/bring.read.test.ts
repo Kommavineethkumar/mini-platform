@@ -104,6 +104,16 @@ describe("Google Keep", () => {
   });
 });
 
+describe("several exports at once", () => {
+  it("reads each on its own terms, and calls them the person's files", async () => {
+    const r = await readNotes([zip("Vault.zip", OBSIDIAN), zip("takeout.zip", KEEP), file("My notes.enex", EVERNOTE)]);
+    expect(r.tool).toBe("files");
+    expect(r.drafts).toHaveLength(8);
+    // The vault's own folder is no tag, whatever stands beside it.
+    expect(r.drafts.map((d) => d.folders.join("/")).filter(Boolean)).toEqual(["Projects"]);
+  });
+});
+
 describe("plain files", () => {
   it("reads text, Markdown and web pages, as Apple Notes and others give them", async () => {
     const r = await readNotes([
