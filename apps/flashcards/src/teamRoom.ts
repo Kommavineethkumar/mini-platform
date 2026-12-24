@@ -36,7 +36,11 @@ export function useTeamRoom<T>(name: string, place: string | undefined, validate
       (r) => {
         if (!wanted || r.scope.key !== place) { r.close(); return; }
         opened = r;
-        if (live) r.setPresence({ live });
+        if (live) {
+          r.setPresence({ live });
+          // Someone who comes in hears at once who is here, and not with the next beat.
+          r.subscribe("presence", ({ joined }) => { if (joined.length) r.setPresence({ live }); });
+        }
         setRoom(r);
       },
       () => { if (wanted) setUnopened(true); },

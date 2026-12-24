@@ -100,7 +100,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("answer the same cards in a live round, 
     const open = async (who: string) => { const mini = await t.of(who).mini(APP); return { mini, ...(await openCards(mini)) }; };
     const asha = await open("Asha"), ben = await open("Ben"), cy = await open("Cy"), all = [asha, ben, cy];
     await asha.press("Spanish"); await asha.press("More"); await asha.menu("Share with "); await asha.confirm("Share deck"); await asha.says("Shared with");
-    const plans = JSON.stringify(await t.of("Asha").action("flashcards.deck.get.v1", { deck: "Spanish" }));
+    const known = async () => ((await t.of("Asha").action("flashcards.deck.get.v1", { deck: "Spanish" })) as Actions["flashcards.deck.get.v1"]["output"]).cards.map((c) => [c.front, c.plan]);
+    const before = await known();
     await asha.press("More"); await asha.menu("Start a live round"); await asha.says("Only you are here so far.");
     for (const p of [ben, cy]) { await p.says("Live round. Started by Asha."); await p.press("Join the live round of Spanish"); await p.says("Asha starts the round."); }
     await asha.says("Ben"); await asha.says("Cy"); await asha.press("Start");
@@ -118,14 +119,12 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("answer the same cards in a live round, 
     }
     await ben.says("You had 5 of 5"); await cy.says("You had 0 of 5"); await cy.says("uno back");
     for (const p of all) await p.press("Done");
-    await until("nothing left of the round", async () => {
-      const list = await ben.mini.collab.room("decks", { presenceMs: 0 }), id = list.entries()[0]?.id.slice(2) ?? "", room = await ben.mini.collab.room(`round-${id}`, { presenceMs: 0 });
-      const left = list.entries().length === 1 && room.status === "live" && room.entries().length === 0;
-      list.close(); room.close();
-      return left;
-    });
+    const list = await ben.mini.collab.room("decks", { presenceMs: 0 }), deck = await until("the deck in the list", () => list.entries().find((e) => e.id.startsWith("d:"))?.id.slice(2));
+    const room = await ben.mini.collab.room(`round-${deck}`, { presenceMs: 0 });
+    await until("nothing left of the round", () => room.status === "live" && room.entries().length === 0 && list.entries().length === 1);
+    list.close(); room.close();
     // It was no review: Asha's cards are as they were.
-    expect(JSON.stringify(await t.of("Asha").action("flashcards.deck.get.v1", { deck: "Spanish" }))).toBe(plans);
+    expect(await known()).toEqual(before);
     for (const p of all) p.close();
   } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
 }, 90_000);

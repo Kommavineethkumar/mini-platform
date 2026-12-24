@@ -229,6 +229,8 @@ describe("a live round", () => {
   const picks = (n: number, who: string, pick: number) => act(async () => team.put(RR, `a:${n}:${who}`, { tag: round().tag, pick }, who)).then(settle);
   const key = async (k: string) => { await act(async () => { (document.activeElement ?? window).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await settle(); };
   const choice = (i: number) => [...document.querySelectorAll<HTMLButtonElement>(".choices button")][i];
+  /** Until it is known who else is here. */
+  const meet = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 1600)); }); await settle(); };
   const come = async (id: string, name: string, role?: string) => { await act(async () => team.come(RR, id, name, LIVE, role)); await settle(); };
   const go = async (id: string) => { await act(async () => team.come(RR, id, "")); await settle(); };
   /** Asha's round, as it is when Ben finds it. */
@@ -243,7 +245,7 @@ describe("a live round", () => {
   it("is started from a shared deck, goes card by card, and leaves everyone's reviews as they were", async () => {
     await withDeck(); const plans = JSON.stringify(await deck("Spanish"));
     await press("More"); await press("Start a live round");
-    expect(title()).toBe("Spanish"); expect(text()).toContain("Only you are here so far."); expect(team.entries("decks").some((e) => e.id === `r:${S}`)).toBe(true);
+    await meet(); expect(title()).toBe("Spanish"); expect(text()).toContain("Only you are here so far."); expect(team.entries("decks").some((e) => e.id === `r:${S}`)).toBe(true);
     await come("asha", "Asha"); await come("cy", "Cy"); expect(text()).toContain("Asha, Cy and you are here.");
     await press("Start");
     expect(text()).toContain(card(0).front); expect(text()).toContain("0 of 3 have chosen."); expect(document.activeElement?.classList.contains("stage")).toBe(true);
@@ -272,9 +274,9 @@ describe("a live round", () => {
     await key("1"); await picks(0, "asha", 0); expect(round().shown).toBe(false);
     await act(async () => team.put(RR, "round", { ...round(), shown: true })); await settle();
     // Two people: how many had it would tell.
-    expect(text()).toContain("You had it."); expect(text()).not.toMatch(/\d had it|Everyone had it/); expect(text()).toContain("Asha goes on."); expect(has("Next card")).toBe(false);
+    expect(text()).toContain("You had it."); expect(text()).not.toMatch(/\d had it|Everyone had it/); expect(text()).toContain("Asha goes on to the next card."); expect(has("Next card")).toBe(false);
     // Asha leaves in the middle of it, and Ben can go on.
-    await go("asha"); await press("Next card"); expect(round().n).toBe(1);
+    await go("asha"); await meet(); await press("Next card"); expect(round().n).toBe(1);
     await key("Escape"); expect(title()).toBe("Make your first deck"); expect(team.entries(RR)).toEqual([]); expect(has("Join")).toBe(false);
   });
   it("keeps the end on screen when the others have cleared it away, and goes along to another one", async () => {
@@ -295,7 +297,7 @@ describe("a live round", () => {
     await press("Leave the round"); expect(team.state.writes).toHaveLength(before); expect(team.entries(RR)).not.toEqual([]);
   });
   it("does not wait for a viewer when it counts who has chosen", async () => {
-    ashasRound({ n: 0, from: "me1" }); await open(); await press("Join the live round of Spanish"); await come("vic", "Vic", "viewer");
+    ashasRound({ n: 0, from: "me1" }); await open(); await press("Join the live round of Spanish"); await come("vic", "Vic", "viewer"); await meet();
     await picks(0, "asha", 0); await key("2"); expect(round().shown).toBe(true); expect(text()).toContain("Not this time.");
   });
   it("is over when its room is empty, and says so when it cannot be reached", async () => {

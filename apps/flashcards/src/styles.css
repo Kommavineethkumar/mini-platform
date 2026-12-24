@@ -103,6 +103,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .answers .muted { font-size: var(--fs-sm); }
 /* A live round: the choices are the page's own, the line under them says how it stands. */
 .live-rounds { display: contents; }
+.review-top .presence-stack { flex: none; margin-inline-start: var(--sp-2); }
 .lobby { min-height: 0; flex: 1; }
 .lobby h1 { font-size: var(--fs-head); line-height: var(--lh-tight); }
 .round-stage { min-height: clamp(140px, calc(100 * var(--dvh) - 300px * var(--text-scale)), 340px); }

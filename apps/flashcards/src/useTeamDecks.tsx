@@ -47,8 +47,8 @@ export interface TeamDecks {
   rounds: (Live & { id: string })[];
   /** Starts a round of a shared deck, in place of one that was there. */
   startRound: (deck: DeckRow, cards: Question[]) => Promise<void>;
-  /** Takes a round off the list. `clear`: nobody is in it, so nothing of it stays. */
-  endRound: (id: string, clear?: boolean) => Promise<void>;
+  /** Takes a round off the list. `clear`: its tag, when nobody needs what is in its room any more. */
+  endRound: (id: string, clear?: string) => Promise<void>;
   share: (deck: DeckRow) => Promise<void>;
   add: (deck: Shared) => Promise<{ id: string; name: string }>;
   leave: (deck: DeckRow) => Promise<void>;
@@ -115,7 +115,7 @@ export function useTeamDecks(decks: readonly DeckRow[] | undefined, onScreen: st
     },
     endRound: async (id, clear) => {
       if (index?.get(liveEntry(id))) await index.remove(liveEntry(id)).catch(() => {});
-      if (clear) await withRoom<void, RoundValue>(id, key, place, (room) => room.batch(room.entries().map((e) => ({ op: "del", id: e.id }))), roundRoom(id), roundProblem).catch(() => {});
+      if (clear) await withRoom<void, RoundValue>(id, key, place, (room) => room.batch(room.entries().filter((e) => e.value.tag === clear).map((e) => ({ op: "del", id: e.id }))), roundRoom(id), roundProblem).catch(() => {});
     },
     share: async (deck) => {
       if (deck.cards > TEAM_CARDS_MAX) throw new Error(`A shared deck holds up to ${grouped(TEAM_CARDS_MAX)} cards, and this one has ${grouped(deck.cards)}.`);

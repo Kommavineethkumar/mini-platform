@@ -11,6 +11,7 @@ import type { TeamDecks } from "./useTeamDecks";
 
 /** What others in the room hear of this window. */
 const HERE = { round: true };
+const MEET_MS = 1500;
 const NEXT_CARD = { opacity: 0.2 };
 const ONLY_LOOK = new Set(["viewer", "guest"]);
 const listOf = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
@@ -21,15 +22,22 @@ export function RoundView({ id, name, team, again, onLeave }: { id: string; name
   const me = room?.scope.self?.id ?? "";
   const [error, setError] = useState(""), busy = useRef(false);
   const read = useMemo(() => tableOf(rs.entries as Entry[]), [rs.entries]);
-  // The last one to leave clears the round away. What it came to stays on screen for whoever is still reading it.
+  // What a round came to stays on screen for whoever is still reading it.
   const kept = useRef<Table>();
   if (read) kept.current = read;
+  // Who else is here is known a moment after coming in. Until then nobody but who started the round goes on for all.
+  const [met, setMet] = useState(false);
+  useEffect(() => {
+    if (!room) return;
+    const t = setTimeout(() => setMet(true), MEET_MS);
+    return () => { clearTimeout(t); setMet(false); };
+  }, [room]);
   const table = read ?? (kept.current && { ...kept.current, round: { ...kept.current.round, over: true } });
 
   const others = [...new Map(rs.peers.filter((p) => p.id !== me && (p as { live?: { round?: unknown } }).live?.round === true).map((p) => [p.id, p])).values()];
   const playing = [...(rs.readOnly ? [] : [me]), ...others.filter((p) => !ONLY_LOOK.has(p.role)).map((p) => p.id)];
   const round = table?.round, n = round?.n ?? -1, card = table?.questions[n], picks = table?.picks[n], pick = picks?.get(me);
-  const leads = !!round && !rs.readOnly && leader(round, playing) === me;
+  const leads = !!round && !rs.readOnly && leader(round, playing) === me && (met || round.from === me);
   const chosen = playing.filter((p) => picks?.has(p)).length;
 
   const write = (work: () => Promise<unknown> | undefined) => Promise.resolve(work()).then(() => setError(""), () => setError(`${team.place} cannot be reached right now. Try again in a moment.`));
@@ -46,11 +54,12 @@ export function RoundView({ id, name, team, again, onLeave }: { id: string; name
   });
   const next = () => (round && n + 1 < round.cards ? move({ n: n + 1, shown: false }) : move({ over: true }));
   const choose = (i: number) => { if (round && card && !round.shown && !rs.readOnly && i < card.choices.length && i !== pick) void write(() => room?.update(answerEntry(n, me), { tag: round.tag, pick: i })); };
-  const leave = () => { if (room && !others.length && !rs.readOnly && rs.status === "live") void team.endRound(id, true); onLeave(); };
+  // Whoever leaves after the end clears it away, since each keeps what it came to, and before that the last one to go does.
+  const leave = () => { if (read && (read.round.over || !others.length) && !rs.readOnly && rs.status === "live") void team.endRound(id, read.round.tag); onLeave(); };
   const more = () => once(async () => { await again?.(); });
 
   // Everyone has chosen: the answer shows by itself. One of them writes it.
-  const allIn = !!round && !round.over && !round.shown && n >= 0 && playing.length > 0 && chosen === playing.length;
+  const allIn = met && !!round && !round.over && !round.shown && n >= 0 && playing.length > 0 && chosen === playing.length;
   useEffect(() => { if (allIn && leads) void write(() => room?.update(ROUND, { ...round, shown: true })); }, [allIn, leads, n]);
 
   const at = round ? `${round.tag}/${n}` : "", over = !!round?.over;
@@ -122,7 +131,7 @@ export function RoundView({ id, name, team, again, onLeave }: { id: string; name
           <h1 ref={title} tabIndex={-1}><Words>{name}</Words></h1>
           <p>{`${counted(round.cards, "card")}, the same one for everyone at a time. Choose the answer, then see it together.`}</p>
           <p class="muted">Others see how many had a card, and only from three answers on. They never see who. Your reviews stay as they are.</p>
-          <p role="status">{others.length ? `${listOf([...others.map((p) => p.name), "you"])} are here.` : "Only you are here so far."}</p>
+          <p role="status">{others.length ? `${listOf([...others.map((p) => p.name), "you"])} are here.` : met ? "Only you are here so far." : ""}</p>
           <ErrorNote error={error} />
           <div class="do">{leads ? <Button kind="primary" size="lg" onClick={next}>{others.length ? "Start" : "Start alone"}</Button> : <p class="muted">{starter} starts the round.</p>}</div>
         </div>
@@ -156,7 +165,7 @@ export function RoundView({ id, name, team, again, onLeave }: { id: string; name
               : rs.readOnly ? "You can look here." : pick === undefined && !others.length ? "Choose the answer." : `${chosen} of ${playing.length} have chosen.`}
           </p>
           {leads ? (shown ? <Button kind="primary" onClick={next}>{n + 1 < round.cards ? "Next card" : "Finish"}</Button> : <Button onClick={() => move({ shown: true })}>Show the answer</Button>)
-            : shown && <span class="muted">{`${starter} goes on.`}</span>}
+            : shown && <span class="muted">{`${starter} goes on to the next card.`}</span>}
         </div>
       </footer>
     </div>
