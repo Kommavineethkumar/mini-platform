@@ -128,6 +128,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 900 });
   await probe("launcher-strip", async () => {
     await page.getByRole("button", { name: "Sidebar menu: layout", exact: true }).click();
+    await page.getByRole("menuitem", { name: "More…" }).click();
     await page.getByRole("menuitem", { name: /Sidebar only/ }).click();
     await page.locator('.shell[data-stage="launcher-strip"]').waitFor();
   });

@@ -21,7 +21,7 @@ const SOUGHT = [["title", "the title"], ["from", "the day"], ["fromTime", "the t
 
 /** Everyone who goes, or only some of them. */
 function ForField({ people, value, onChange }: { people: readonly Someone[]; value: readonly string[]; onChange: (ids: string[]) => void }) {
-  const flip = (id: string) => onChange(people.map((p) => p.id).filter((x) => (x === id ? !value.includes(id) : value.includes(x))));
+  const flip = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
   return (
     <fieldset class="tr-for"><legend class="lbl">Who it is for</legend>
       <ChipGroup label="Who it is for">
@@ -47,7 +47,7 @@ export function BookingForm({ booking, found, trip, people = [], claim = false, 
   const kept = booking?.for ?? [], [its, setIts] = useState<string[]>(mine ? [me] : kept);
   // Seats count from those who ride already, so nobody has to do the sum again when that changes.
   const [free, setFree] = useState<number | null>(booking?.freeSeats ?? 0), drives = v.type === "car" && !still && its.length > 0, seats = drives ? (free ?? 0) : 0;
-  const { busy, error, errorId, wrong, save } = useSaving(() => onSave({ ...v, ...(askWho ? { onlyMe } : {}), ...(!people.length ? (claim ? { bookedBy: "me" } : {}) : by === was ? {} : still ? { willBook: by, instead: true } : { bookedBy: by }), ...(its.join() !== kept.join() ? { for: its } : {}), ...(drives && (seats !== (booking?.freeSeats ?? 0) || (seats && its.join() !== kept.join())) ? { freeSeats: seats } : {}) }));
+  const { busy, error, errorId, wrong, save } = useSaving(() => onSave({ ...v, ...(askWho ? { onlyMe } : {}), ...(!people.length ? (claim ? { bookedBy: "me" } : {}) : by === was ? {} : still ? { willBook: by, instead: true } : { bookedBy: by }), ...(its.join() !== kept.join() ? { for: its } : {}), ...(drives && (seats !== (booking?.freeSeats ?? 0) || (booking?.freeSeats !== undefined && its.join() !== kept.join())) ? { freeSeats: seats } : {}) }));
   // What was read out of a mail is lost with the form, so it counts as typed from the start.
   const opened = useOpened(), filled = !!news?.fromTime || !!news?.toTime;
   const codeRow = useRef<HTMLDivElement>(null);

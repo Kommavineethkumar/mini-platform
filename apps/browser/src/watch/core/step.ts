@@ -5,6 +5,7 @@ import { lasting, muchLess, readingProblem, stillThere } from "./health";
 import { overdue } from "./trouble";
 import { cut, hostName } from "./page";
 import { diffDetails } from "./details";
+import { partDiff } from "./part";
 import { diffLines, goesOn, judge, told, type Diff, type Verdict } from "./rule";
 import { isShopRule, judgeShop, nextShop, pointOf, shopNow, type ShopNow } from "./shop";
 import { AGAIN_MS, DAY, TITLE_MAX, TROUBLE_AFTER, type Check, type Memory, type PricePoint, type ProblemCode, type Reading, type Watch, type WatchEvent } from "./types";
@@ -20,7 +21,7 @@ export interface Settled {
   events: EventDraft[];
 }
 
-const about = (w: Watch): WatchEvent["watch"] => ({ id: w.id, url: w.url, title: w.title, ask: w.ask, ...(w.ref ? { ref: w.ref } : {}), ...(w.owner.appId ? { appId: w.owner.appId } : {}) });
+const about = (w: Watch): WatchEvent["watch"] => ({ id: w.id, url: w.url, title: w.title, ask: w.ask, ...(w.ref ? { ref: w.ref } : {}), ...(w.part?.name ? { part: w.part.name } : {}), ...(w.owner.appId ? { appId: w.owner.appId } : {}) });
 const due = (w: Watch, at: number): number | null => (w.status === "on" ? at : null);
 
 /** The page could not be read, or not be judged. Nothing it said is remembered, so nothing that happened meanwhile is lost. */
@@ -53,6 +54,8 @@ export interface Look {
 
 /** What a reading comes to before any model is asked. */
 export function look(w: Watch, memory: Memory | undefined, now: Reading): Look {
+  // Of one part only the part is here: whether the page itself came was asked where it was read (load.ts).
+  if (now.part) return judged(w, memory, now);
   const problem = readingProblem(now, w.url, memory);
   if (problem) return { problem, ...(problem === "moved" ? { to: now.url } : {}) };
   const seen = judged(w, memory, now);
@@ -61,7 +64,7 @@ export function look(w: Watch, memory: Memory | undefined, now: Reading): Look {
 function judged(w: Watch, memory: Memory | undefined, now: Reading): Look {
   const less = muchLess(memory, now);
   if (less && w.confirm?.why !== "less") return { less: true };
-  const diff = memory && memory.via === now.via ? (w.rule.kind === "details" ? diffDetails : diffLines)(memory.lines, now.lines) : undefined;
+  const diff = memory && memory.via === now.via ? (w.rule.kind === "details" ? diffDetails : now.part ? partDiff : diffLines)(memory.lines, now.lines) : undefined;
   if (isShopRule(w.rule)) {
     const shop = shopNow(now, w.rule, w.shop);
     return shop.problem ? { problem: shop.problem } : { ...(diff ? { diff } : {}), shop, verdict: judgeShop(w.rule, shop, w.shop) };
