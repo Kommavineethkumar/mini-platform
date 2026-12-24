@@ -210,10 +210,22 @@ describe("the card", () => {
     expect(cardFor(req({ kind: "credential", task: "t1", detail: { host: "northwind.example", bind: { kind: "site", value: "northwind.example" } } })).offers.map((o) => o.id)).toEqual(["deny", "once"]);
   });
 
-  it("binds a medium run or edit to the folder the host names", () => {
-    const run = cardFor(req({ action: "terminal.run.v1", task: "t1", detail: { input: { command: "pnpm test", cwd: "~/p" }, bind: { kind: "path", value: "~/p" } } }));
+  it("asks once per kind of small change, and never widens anything that leaves, deletes, sends or lets someone in", () => {
+    const kind = (action: string, risk: Risk = "low") => cardFor(req({ action, risk, task: "t1", detail: { input: { name: "x" } } }));
+    for (const id of ["spending.add.v1", "habits.tick.v1", "bills.paid.v1", "trips.packing.add.v1"]) expect(kind(id).offers.find((o) => o.primary)?.label, id).toBe("Allow for this task");
+    expect(kind("spending.add.v1", "medium").offers.map((o) => o.id)).toEqual(["deny", "once"]);
+    for (const id of ["team.member.add.v1", "sharedcosts.cost.add.v1", "bills.cancel.v1", "recipes.routine.resume.v1", "people.merge.v1", "vault.password.add.v1", "bills.delete.v1", "mail.send.v1"]) {
+      expect(kind(id).offers.some((o) => o.id === "task" || o.id === "always"), id).toBe(false);
+    }
+  });
+
+  it("binds a medium run to the command the host names, and an edit to its folder", () => {
+    const run = cardFor(req({ action: "terminal.run.v1", task: "t1", detail: { input: { command: "pnpm test", cwd: "~/p" }, bind: { kind: "command", value: "pnpm test in ~/p" } } }));
     expect(run.risk).toBe("medium");
-    expect(run.offers.find((o) => o.id === "task")).toMatchObject({ decision: "allow_task_where", label: "Allow for this task, ~/p only" });
+    expect(run.offers.find((o) => o.id === "task")).toMatchObject({ decision: "allow_task_where", label: "Allow for this task, pnpm test in ~/p only" });
+    // An older host bound it to the folder, which would cover every other command there.
+    const folder = cardFor(req({ action: "terminal.run.v1", task: "t1", detail: { input: { command: "pnpm test", cwd: "~/p" }, bind: { kind: "path", value: "~/p" } } }));
+    expect(folder.offers.map((o) => o.id)).toEqual(["deny", "once"]);
     const noBind = cardFor(req({ action: "terminal.run.v1", task: "t1", detail: { input: { command: "pnpm test", cwd: "~/p" } } }));
     expect(noBind.offers.map((o) => o.id)).toEqual(["deny", "once"]);
     const edit = cardFor(req({ action: "editor.write.v1", task: "t1", risk: "medium", detail: { input: { path: "~/p/a.md" }, bind: { kind: "path", value: "~/p/a.md" } } }));

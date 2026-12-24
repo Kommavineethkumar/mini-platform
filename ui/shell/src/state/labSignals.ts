@@ -185,6 +185,8 @@ export const labTypedFields = signal(false);
 export const labProjects = signal(false);
 /** Your events from other workspaces (labs.otherSchedules): Schedule shows the person's own events of their other workspaces beside this one's (frame/otherScheduleFrames.ts; docs/design/other-schedules.md). Off: nothing is read or told. */
 export const labOtherSchedules = signal(false);
+/** Pages across workspaces (labs.pagesacross): move tabs to another workspace, and look for a page in the others when asked (state/pagesAcross.ts; docs/design/pages-across-workspaces.md). Off: neither is offered and no other workspace is asked anything. */
+export const labPagesAcross = signal(false);
 /** Preview cards for tabs (labs.tabcards): a tab row at rest in the sidebar opens a small card with its title, site and picture. Off: the row's own title only. */
 export const labTabCards = signal(false);
 /** Live cards for websites (labs.sitecards): resting on a web tab shows a card of facts from its open page, made by the person or ready-made (frame/sidebar/siteCard.tsx; docs/design/live-cards.md). Off: no page is read for a card. */

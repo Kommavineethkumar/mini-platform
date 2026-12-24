@@ -3,7 +3,8 @@
 // count in the heading), and the head says which workspace the search is scoped to, with a way to widen to everything.
 //
 // Widening means the whole palette (commands, apps, pages, settings, the ask and the web) beside the same workspace
-// results. Other workspaces' things are never searched: a result is only ever opened in the workspace it came from (P8).
+// results. Other workspaces' things are never searched because a person typed; a result is only ever opened in the workspace it came
+// from (P8). With labs.pagesacross the last row looks for pages there, on its own press and by its own path (elsewhere.tsx).
 import type { CrossHit } from "../../state/crossSearch";
 import { groupByKind, type PaletteItem } from "../../state/rank";
 import type { PaletteGroup } from "./bar";
