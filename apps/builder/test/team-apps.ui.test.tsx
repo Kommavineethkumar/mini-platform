@@ -14,7 +14,7 @@ import type { Draft } from "../src/core/types";
 import { App, type Host } from "../src/ui/App";
 import { moreRows } from "../src/ui/Header";
 import { shelfLine } from "../src/ui/TeamShelf";
-import { newComments } from "../src/ui/useTeamApps";
+import { newComments, teamNews } from "../src/ui/useTeamApps";
 import { fakeTeam } from "./fakeTeam";
 
 const header: AppHeader = { name: "Habits", description: "Tick what you did.", icon: "check", permissions: [] };
@@ -74,10 +74,16 @@ describe("showing an app to the team", () => {
   it("counts what is new, and says on a card who shows it and what was said", () => {
     const c = { id: "x", app: "k", text: "t", by: "Ben", mine: false, at: 5, number: 1, version: "v", done: false };
     expect(newComments([c, { ...c, mine: true }, { ...c, done: true }, { ...c, at: 9 }], 5)).toBe(1);
+    const good = { by: "Ben", mine: false, at: 7, good: true, number: 2, version: "v" };
+    expect(teamNews([], [good], 5)).toBe("Ben says version 2 looks good.");
+    expect(teamNews([], [good, { ...good, by: "Chen", good: false, at: 8 }], 5)).toBe("Chen wants changes in version 2.");
+    expect(teamNews([c], [good], 0)).toBe("There is a new comment on this app from your team.");
+    expect(teamNews([], [good], 7)).toBeUndefined();
     const card = { by: "Asha", mine: false, at: Date.now() };
-    expect(shelfLine(card, { all: 0, fresh: 0 })).toBe("Asha · Just now");
-    expect(shelfLine(card, { all: 2, fresh: 2 })).toBe("Asha · Just now · 2 comments");
-    expect(shelfLine({ ...card, by: "You", mine: true }, { all: 3, fresh: 1 })).toBe("You · Just now · 1 new comment");
+    expect(shelfLine(card, { all: 0, fresh: 0, good: 0 })).toBe("Asha · Just now");
+    expect(shelfLine(card, { all: 2, fresh: 2, good: 0 })).toBe("Asha · Just now · 2 comments");
+    expect(shelfLine({ ...card, by: "You", mine: true }, { all: 3, fresh: 1, good: 0 })).toBe("You · Just now · 1 new comment");
+    expect(shelfLine(card, { all: 1, fresh: 0, good: 2 })).toBe("Asha · Just now · 1 comment · 2 say it looks good");
   });
   it("sends nothing until Show it is pressed, then says what the team has", async () => {
     const { team, asha } = await shown();
@@ -128,6 +134,30 @@ describe("showing an app to the team", () => {
     const kept = await ben.store.project(copy.id);
     expect(kept.app?.turns.map((t) => t.ask)).toEqual(["Start from Habits, which Asha showed."]);
     expect(kept.app?.html).toContain("<h1>Two</h1>");
+  });
+  it("asks a teammate for an answer, and tells the maker before publishing", async () => {
+    const { team, asha } = await shown();
+    await press(asha.button("Show it", document));
+    await until("the app to be shown", () => dialog()?.textContent?.includes("The team has version 2"));
+    await press(asha.button("Close", dialog() ?? document));
+    const ben = await builder(team, "ub", "Ben");
+    await ben.start(draftOf("focus"));
+    await until("the shelf", () => ben.root.querySelector(".bd-team-shelf"));
+    await press(ben.root.querySelector<HTMLElement>(".bd-team-shelf .bd-app-open"));
+    await until("the app", () => ben.root.querySelector("iframe"));
+    await press(ben.button("Needs changes"));
+    await until("the answer", () => ben.button("Needs changes")?.getAttribute("aria-pressed") === "true");
+    expect(document.activeElement).toBe(ben.root.querySelector("textarea"));
+    await until("the maker's line", () => asha.root.textContent?.includes("Ben wants changes in version 2."));
+    await press(ben.button("Looks good"));
+    await until("the new answer", () => ben.root.querySelector(".bd-answers")?.textContent === "You say it looks good.");
+    expect(ben.button("Needs changes")?.getAttribute("aria-pressed")).toBe("false");
+    await until("the maker's new line", () => asha.root.textContent?.includes("Ben says version 2 looks good."));
+    await press(asha.button("Publish"));
+    await until("the panel", dialog);
+    expect(dialog()?.textContent).toContain("Ben says it looks good.");
+    await press(ben.button("Looks good"));
+    await until("it to be taken back", () => !ben.root.querySelector(".bd-answers"));
   });
   it("opens a teammate's app that Mini hands on, and says so when it is gone", async () => {
     const { team, asha } = await shown();

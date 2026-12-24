@@ -2,8 +2,8 @@
 // before the first time; after it what they said, a newer version for them, and the way to stop.
 import { ago, Banner, Button, Dialog, Field } from "@mini/kit";
 import { useState } from "preact/hooks";
-import { MAX_QUESTION, type TeamApp, type TeamComment } from "../core/teamApps";
-import { TeamComments } from "./TeamComments";
+import { MAX_QUESTION, type TeamAnswer, type TeamApp, type TeamComment } from "../core/teamApps";
+import { TeamAnswers, TeamComments } from "./TeamComments";
 import "./TeamApps.css";
 
 export interface TeamDialogProps {
@@ -16,6 +16,7 @@ export interface TeamDialogProps {
   /** The open version is not the one that the team has. */
   behind: boolean;
   comments: readonly TeamComment[];
+  answers: readonly TeamAnswer[];
   /** False for someone who may only look: everything can be read and nothing changed. */
   canWrite: boolean;
   /** A change is being made: the version on screen is about to be another one, so nothing is shown until it is done. */
@@ -27,7 +28,7 @@ export interface TeamDialogProps {
   onClose: () => void;
 }
 
-export function TeamDialog({ name, team, number, shown, behind, comments, canWrite, busy: making, onShow, onStop, onChange, onDone, onClose }: TeamDialogProps) {
+export function TeamDialog({ name, team, number, shown, behind, comments, answers, canWrite, busy: making, onShow, onStop, onChange, onDone, onClose }: TeamDialogProps) {
   const [question, setQuestion] = useState(shown?.question ?? "");
   const [busy, setBusy] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -38,7 +39,7 @@ export function TeamDialog({ name, team, number, shown, behind, comments, canWri
     setBusy(false);
   };
   const ask = (
-    <Field label="What do you want to hear? (optional)" value={question} onInput={(v) => setQuestion(v.slice(0, MAX_QUESTION))} autoFocus={!shown}
+    <Field label="What do you want to know? (optional)" value={question} onInput={(v) => setQuestion(v.slice(0, MAX_QUESTION))} autoFocus={!shown}
       placeholder="For example: is the first screen clear?" onEnter={() => { if (!busy && !making && canWrite) void run(() => onShow(question)); }} />
   );
   const problem = error && <Banner tone="warn" role="alert" title={error} />;
@@ -77,9 +78,10 @@ export function TeamDialog({ name, team, number, shown, behind, comments, canWri
       )}>
       <div class="bd-team-dialog">
         {problem}
+        <TeamAnswers answers={answers} version={shown.version} />
         {comments.length
           ? <TeamComments comments={comments} number={shown.number} onChange={onChange} {...(canWrite ? { onDone: (c, done) => void run(() => onDone(c, done)) } : {})} />
-          : <p class="muted">No comments yet. The team finds the app on Builder's first screen, under {`“Shown in ${team}”`}.</p>}
+          : <p class="muted">{answers.length ? "No comments." : "No comments yet."} The team finds the app on Builder's first screen, under {`“Shown in ${team}”`}.</p>}
         {canWrite && ask}
       </div>
     </Dialog>
