@@ -8,7 +8,7 @@ const plain = (text: string): string => text.replace(/[{}]/g, "\\$&");
 const inPlace = (text: string): string => text.replace(/[{}\n]/g, "");
 
 export function snippetFrom(source: string): string {
-  let i = 0;
+  let i = 0, ended = false;
   /** Reads up to `end` (or the end), as text for the snippet and as bare words. */
   const read = (end: string | null): { out: string; bare: string } => {
     let out = "", bare = "";
@@ -31,12 +31,11 @@ export function snippetFrom(source: string): string {
         if (source[i] === "}") i++;
       }
       if (!numbered) put(words); // a variable: none is filled in here
-      else if (name === "0") { out += "${}"; bare += words; }
+      else if (name === "0") { out += "${}"; bare += words; ended = true; }
       else { out += `\${${name}${inPlace(words) ? `:${inPlace(words)}` : ""}}`; bare += words; }
     }
     return { out, bare };
   };
-  return read(null).out;
+  const { out } = read(null);
+  return ended ? out : `${out}\${}`; // with no end of its own, the caret ends after it
 }
-/** Whether there is anywhere to stop in it, beside the end. */
-export const hasPlaces = (source: string): boolean => /\$(?:\{?[1-9])/.test(source.replace(/\\./g, ""));

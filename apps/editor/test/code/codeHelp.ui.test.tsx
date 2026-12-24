@@ -130,6 +130,8 @@ it("shows what it finds, in plain words with the exact ones, and repairs it as o
   expect(root.querySelector(".ed-problem-exact")?.textContent).toBe("Type 'string' is not assignable to type 'number'.");
   await key("F8");
   await vi.waitFor(() => expect([...root.querySelectorAll(".ed-problem button")].map((b) => b.firstChild?.textContent)).toEqual(["Change spelling to 'toFixed'", "More fixes", "Explain", "Fix with Agent"]), slow);
+  await key("Enter", { altKey: true });
+  expect(document.activeElement?.textContent).toContain("Change spelling");
   await press("More fixes");
   expect(button("Two files")).toBeUndefined();
   expect(button("Declare it")).toBeTruthy();

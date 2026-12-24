@@ -45,9 +45,17 @@ export function codeExtension(ask: CodeText): Extension {
 
   const hoverTip = (hover: Hover, from: number, to: number | undefined, keys: boolean): Tooltip => ({
     pos: from, ...(to === undefined ? {} : { end: to }), above: true, arrow: false,
-    create: () => {
+    create: (view) => {
       const { dom, destroy } = docsBox(hover.parts, "ed-code-hover", ask.onLink);
-      if (keys) { dom.tabIndex = 0; dom.setAttribute("role", "group"); dom.setAttribute("aria-label", "What this is"); }
+      if (keys) {
+        dom.tabIndex = 0; dom.setAttribute("role", "group"); dom.setAttribute("aria-label", "What this is");
+        dom.addEventListener("keydown", (e) => {
+          if (e.key !== "Escape") return;
+          e.preventDefault(); e.stopPropagation();
+          view.dispatch({ effects: setHover.of(null) });
+          view.focus();
+        });
+      }
       return { dom, destroy };
     },
   });
@@ -212,14 +220,6 @@ export function codeExtension(ask: CodeText): Extension {
         if (open || ((sign === "(" || sign === "," || sign === "<") && ask.signs().signature.includes(sign))) askSignature(u.view, 60);
       } else if (open && (u.docChanged || u.selectionSet)) askSignature(u.view, 120);
       if (open && u.focusChanged && !u.view.hasFocus) setTimeout(() => { if (!u.view.dom.contains(document.activeElement)) hideSignature(u.view); }, 0);
-    }),
-    EditorView.domEventHandlers({
-      keydown: (e, view) => {
-        if (e.key !== "Escape" || !(e.target instanceof HTMLElement) || !e.target.closest(".ed-code-hover")) return false;
-        view.dispatch({ effects: setHover.of(null) });
-        view.focus();
-        return true;
-      },
     }),
     Prec.high(keymap.of([
       { key: "F1", run: showHover, preventDefault: true },
