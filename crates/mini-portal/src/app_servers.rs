@@ -262,8 +262,23 @@ fn put_back(home: &FsPath, copy: &str) -> std::io::Result<()> {
     let fresh = home.join("back");
     let _ = std::fs::remove_dir_all(&fresh);
     copy_whole(&home.join("copies").join(copy), &fresh)?;
-    std::fs::remove_dir_all(home.join("data"))?;
-    std::fs::rename(&fresh, home.join("data"))
+    // Nothing is deleted before the copy is in place; [`settle`] finishes what a stop in between left.
+    let (data, aside) = (home.join("data"), home.join("aside"));
+    let _ = std::fs::remove_dir_all(&aside);
+    std::fs::rename(&data, &aside)?;
+    if let Err(e) = std::fs::rename(&fresh, &data) {
+        let _ = std::fs::rename(&aside, &data);
+        return Err(e);
+    }
+    let _ = std::fs::remove_dir_all(&aside);
+    Ok(())
+}
+
+/// Data that was set aside while a copy took its place goes back when that never finished.
+fn settle(home: &FsPath) {
+    if home.join("aside").is_dir() && !home.join("data").exists() {
+        let _ = std::fs::rename(home.join("aside"), home.join("data"));
+    }
 }
 
 /// The package unpacked, once per version. The upload scan already refused links and paths that lead out.
@@ -415,6 +430,9 @@ impl AppServers {
         let (blob, command) = (state.blobs.join(&a.record.sha256), a.command.clone());
         let (d, c) = (data.clone(), code.clone());
         let program = blocking(move || {
+            if let Some(home) = d.parent() {
+                settle(home);
+            }
             std::fs::create_dir_all(&d)?;
             unpack(&blob, &c)?;
             Ok(mini_caps::runtimes::find(&command))
@@ -425,6 +443,7 @@ impl AppServers {
         let read = [code.clone()].into_iter().chain(mini_caps::runtimes::root()).collect();
         let mut cmd = confine::command(&program, &confine::Confine { read, write: vec![data.clone()], ports: vec![port], network: false, alone: true })?;
         confine::hold_down(&mut cmd, on.limits.memory, on.limits.disk);
+        confine::last_in_line(&mut cmd);
         cmd.args(a.args.iter().map(|x| x.replace("${appDir}", &code.to_string_lossy()).replace("${dataDir}", &data.to_string_lossy()).replace("${port}", &port.to_string())))
             .current_dir(&data)
             .env_clear()

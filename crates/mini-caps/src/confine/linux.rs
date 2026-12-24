@@ -69,6 +69,19 @@ pub(super) fn version() -> i64 {
     unsafe { libc::syscall(CREATE_RULESET, std::ptr::null::<u8>(), 0usize, 1u32) as i64 }
 }
 
+/// How many threads this person's programs have now. `None` for root, whom the kernel does not count.
+pub(super) fn threads_of_this_person() -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    // SAFETY: reads this process's own user.
+    let me = unsafe { libc::getuid() };
+    if me == 0 {
+        return None;
+    }
+    let mine = std::fs::read_dir("/proc").ok()?.flatten().filter(|e| e.file_name().as_bytes().first().is_some_and(u8::is_ascii_digit) && e.metadata().is_ok_and(|m| m.uid() == me));
+    // Every task folder has two links more than it has threads.
+    Some(mine.filter_map(|e| std::fs::metadata(e.path().join("task")).ok()).map(|m| m.nlink().saturating_sub(2)).sum())
+}
+
 fn os(what: &str) -> MiniError {
     MiniError::internal(format!("could not limit the program ({what}): {}", std::io::Error::last_os_error()))
 }
