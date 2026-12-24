@@ -270,7 +270,7 @@ impl Scene {
 
 /// `None` for an order that is missing or that the caller is on neither side of: the two look the same from
 /// outside, as they do for the order itself.
-fn scene(tx: &mut dyn Tx, user: &User, work_order_id: &str) -> MiniResult<Option<Scene>> {
+fn scene(tx: &mut Tx<'_>, user: &User, work_order_id: &str) -> MiniResult<Option<Scene>> {
     let Some(order) = tx.work_order_by_id(work_order_id)? else {
         return Ok(None);
     };
@@ -292,7 +292,7 @@ fn scene(tx: &mut dyn Tx, user: &User, work_order_id: &str) -> MiniResult<Option
     }))
 }
 
-pub(super) fn order_scene(tx: &mut dyn Tx, user: &User, work_order_id: &str) -> MiniResult<Scene> {
+pub(super) fn order_scene(tx: &mut Tx<'_>, user: &User, work_order_id: &str) -> MiniResult<Scene> {
     scene(tx, user, work_order_id)?.ok_or_else(|| MiniError::not_found("Work order not found."))
 }
 
@@ -300,7 +300,7 @@ fn decode(row: &BoundaryReleaseRow) -> MiniResult<Release> {
     serde_json::from_str(&row.body).map_err(|e| MiniError::internal(format!("boundary release {} is unreadable: {e}", row.id)))
 }
 
-fn save(tx: &mut dyn Tx, org_id: &str, r: &Release, created_at: i64, now: i64) -> MiniResult<()> {
+fn save(tx: &mut Tx<'_>, org_id: &str, r: &Release, created_at: i64, now: i64) -> MiniResult<()> {
     let body = serde_json::to_string(r).map_err(|e| MiniError::internal(e.to_string()))?;
     tx.put_boundary_release(&BoundaryReleaseRow {
         org_id: org_id.into(),
@@ -313,7 +313,7 @@ fn save(tx: &mut dyn Tx, org_id: &str, r: &Release, created_at: i64, now: i64) -
     })
 }
 
-fn load(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<(Release, BoundaryReleaseRow, Scene)> {
+fn load(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<(Release, BoundaryReleaseRow, Scene)> {
     let gone = || MiniError::not_found("Release not found.");
     let row = tx.boundary_release(id)?.ok_or_else(gone)?;
     let scene = scene(tx, user, &row.work_order_id)?.ok_or_else(gone)?;
@@ -364,20 +364,20 @@ fn expiry(raw: Option<i64>, now: i64) -> MiniResult<i64> {
 }
 
 /// The destination, if it is still somewhere the report may land: an open project of the consuming team.
-fn destination(tx: &mut dyn Tx, s: &Scene, project_id: &str) -> MiniResult<Option<Project>> {
+fn destination(tx: &mut Tx<'_>, s: &Scene, project_id: &str) -> MiniResult<Option<Project>> {
     Ok(tx
         .project_by_id(project_id)?
         .filter(|p| p.org_id == s.order.org_id && p.workspace_id == s.consuming.id && p.status != ProjectStatus::Archived))
 }
 
-fn named_destination(tx: &mut dyn Tx, s: &Scene, raw: &str) -> MiniResult<String> {
+fn named_destination(tx: &mut Tx<'_>, s: &Scene, raw: &str) -> MiniResult<String> {
     let id = raw.trim();
     destination(tx, s, id)?
         .map(|p| p.id)
         .ok_or_else(|| MiniError::invalid("The destination must be an open project of the team that asked for the work."))
 }
 
-fn held(tx: &mut dyn Tx, s: &Scene, r: &Release, side: Side, binding: &str) -> MiniResult<Held> {
+fn held(tx: &mut Tx<'_>, s: &Scene, r: &Release, side: Side, binding: &str) -> MiniResult<Held> {
     let Some(a) = r.approval(side) else {
         return Ok(Held::Missing);
     };
@@ -403,7 +403,7 @@ fn acting_side(s: &Scene, asked: Option<Side>, verb: &str) -> MiniResult<Side> {
     }
 }
 
-fn status(tx: &mut dyn Tx, s: &Scene, r: &Release, now: i64) -> MiniResult<&'static str> {
+fn status(tx: &mut Tx<'_>, s: &Scene, r: &Release, now: i64) -> MiniResult<&'static str> {
     Ok(match r.state {
         State::Published => "published",
         State::Stopped => "stopped",
@@ -420,7 +420,7 @@ fn status(tx: &mut dyn Tx, s: &Scene, r: &Release, now: i64) -> MiniResult<&'sta
     })
 }
 
-fn approval_view(tx: &mut dyn Tx, s: &Scene, r: &Release, side: Side, binding: &str) -> MiniResult<Value> {
+fn approval_view(tx: &mut Tx<'_>, s: &Scene, r: &Release, side: Side, binding: &str) -> MiniResult<Value> {
     let standing = held(tx, s, r, side, binding)?;
     Ok(match r.approval(side) {
         Some(a) => json!({ "by": person(tx, &a.by)?, "at": a.at, "standing": standing.as_str() }),
@@ -428,7 +428,7 @@ fn approval_view(tx: &mut dyn Tx, s: &Scene, r: &Release, side: Side, binding: &
     })
 }
 
-fn view(tx: &mut dyn Tx, user: &User, s: &Scene, r: &Release, row: (i64, i64), now: i64) -> MiniResult<Value> {
+fn view(tx: &mut Tx<'_>, user: &User, s: &Scene, r: &Release, row: (i64, i64), now: i64) -> MiniResult<Value> {
     let binding = r.binding();
     let status = status(tx, s, r, now)?;
     let open = r.state == State::Parked;
@@ -494,7 +494,7 @@ fn view(tx: &mut dyn Tx, user: &User, s: &Scene, r: &Release, row: (i64, i64), n
 
 /// The retained approval and publication history without reasons, document text, bindings or destination IDs.
 pub(super) fn append_timeline(
-    tx: &mut dyn Tx, user: &User, work_order_id: &str, events: &mut Vec<super::work_orders::timeline::Event>,
+    tx: &mut Tx<'_>, user: &User, work_order_id: &str, events: &mut Vec<super::work_orders::timeline::Event>,
 ) -> MiniResult<(usize, usize)> {
     use super::work_orders::timeline::{Event as TimelineEvent, Source};
     let scene = order_scene(tx, user, work_order_id)?;
@@ -549,7 +549,7 @@ pub(super) fn append_timeline(
 }
 
 /// `GET /work-orders/{id}/releases` — every release proposed on the order, newest first.
-pub fn list(tx: &mut dyn Tx, user: &User, work_order_id: &str) -> MiniResult<Value> {
+pub fn list(tx: &mut Tx<'_>, user: &User, work_order_id: &str) -> MiniResult<Value> {
     let s = order_scene(tx, user, work_order_id)?;
     let now = now_ms();
     let mut out = Vec::new();
@@ -561,17 +561,17 @@ pub fn list(tx: &mut dyn Tx, user: &User, work_order_id: &str) -> MiniResult<Val
 }
 
 /// `GET /boundary-releases/{id}`
-pub fn get(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+pub fn get(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let (r, row, s) = load(tx, user, id)?;
     Ok(json!({ "release": view(tx, user, &s, &r, (row.created_at, row.updated_at), now_ms())? }))
 }
 
 /// `POST /work-orders/{id}/releases` — the producing team parks a report for both teams to decide on.
-pub fn propose(tx: &mut dyn Tx, user: &User, work_order_id: &str, input: ProposeIn) -> MiniResult<Value> {
+pub fn propose(tx: &mut Tx<'_>, user: &User, work_order_id: &str, input: ProposeIn) -> MiniResult<Value> {
     propose_at(tx, user, work_order_id, input, now_ms())
 }
 
-pub fn propose_at(tx: &mut dyn Tx, user: &User, work_order_id: &str, input: ProposeIn, now: i64) -> MiniResult<Value> {
+pub fn propose_at(tx: &mut Tx<'_>, user: &User, work_order_id: &str, input: ProposeIn, now: i64) -> MiniResult<Value> {
     let s = order_scene(tx, user, work_order_id)?;
     if !s.writes_producing {
         return Err(MiniError::forbidden("Only the team doing the work can propose what leaves it."));
@@ -629,12 +629,12 @@ pub fn propose_at(tx: &mut dyn Tx, user: &User, work_order_id: &str, input: Prop
 }
 
 /// `POST /boundary-releases/{id}/{step}` — revise · approve · veto · publish.
-pub fn step(tx: &mut dyn Tx, user: &User, id: &str, step: &str, input: StepIn) -> MiniResult<Value> {
+pub fn step(tx: &mut Tx<'_>, user: &User, id: &str, step: &str, input: StepIn) -> MiniResult<Value> {
     step_at(tx, user, id, step, input, now_ms())
 }
 
 /// `step` at a given time, so the expiry rules can be exercised without waiting for the clock.
-pub fn step_at(tx: &mut dyn Tx, user: &User, id: &str, step: &str, input: StepIn, now: i64) -> MiniResult<Value> {
+pub fn step_at(tx: &mut Tx<'_>, user: &User, id: &str, step: &str, input: StepIn, now: i64) -> MiniResult<Value> {
     let (mut r, row, s) = load(tx, user, id)?;
     let repeated = match step {
         "revise" => revise(tx, user, &s, &mut r, input, now)?,
@@ -684,7 +684,7 @@ fn quoted(r: &Release, input: &StepIn) -> MiniResult<String> {
 
 /// Changes the terms. The report's text is the producing team's to change; where it lands and until when is
 /// either team's. Any change makes a new binding, so approvals of the old terms stop counting.
-fn revise(tx: &mut dyn Tx, user: &User, s: &Scene, r: &mut Release, input: StepIn, now: i64) -> MiniResult<bool> {
+fn revise(tx: &mut Tx<'_>, user: &User, s: &Scene, r: &mut Release, input: StepIn, now: i64) -> MiniResult<bool> {
     if r.state != State::Parked {
         return Err(settled(r, "revised"));
     }
@@ -719,7 +719,7 @@ fn revise(tx: &mut dyn Tx, user: &User, s: &Scene, r: &mut Release, input: StepI
     Ok(false)
 }
 
-fn approve(tx: &mut dyn Tx, user: &User, s: &Scene, r: &mut Release, input: StepIn, now: i64) -> MiniResult<bool> {
+fn approve(tx: &mut Tx<'_>, user: &User, s: &Scene, r: &mut Release, input: StepIn, now: i64) -> MiniResult<bool> {
     if r.state != State::Parked {
         return Err(settled(r, "approved"));
     }
@@ -777,7 +777,7 @@ fn waiting_on(side: Side, held: Held) -> MiniError {
 }
 
 /// Publishes once. Everything the approvals rested on is checked again here, in the same write as the publish.
-fn publish(tx: &mut dyn Tx, user: &User, s: &Scene, r: &mut Release, input: StepIn, now: i64) -> MiniResult<bool> {
+fn publish(tx: &mut Tx<'_>, user: &User, s: &Scene, r: &mut Release, input: StepIn, now: i64) -> MiniResult<bool> {
     match r.state {
         // A second click, or a retry that arrives after the first one landed, gets the first result back.
         State::Published => return Ok(true),
