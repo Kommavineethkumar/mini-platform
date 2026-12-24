@@ -467,6 +467,7 @@ function rankTokens(items: readonly PaletteItem[], tokens: PreparedToken[], inSc
  * type, must never run an agent action). An exact title wins at any length; a beginning needs 4+ characters. Exact beats a
  * beginning, a command beats a page, and among pages the shortest title wins ("Settings" before "Settings · Appearance").
  * The beginning of an app's name leads from its second letter ("te" opens Terminal): people start an app this way many times a day.
+ * Between two apps that begin so ("te": Terminal, Tests) the list's own order stands, so the one the person opens more leads.
  * A command whose title ends with the query as a whole word counts as a beginning ("inbox" leads with "Open inbox"), and
  * so does a command (shell or system) whose title words the query names in any order ("toggle theme"). An app ranks like
  * a page: typing its name opens it ("Vault" opens Vault, not the "Vault status widget" action).
@@ -522,7 +523,7 @@ export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups:
     for (let j = 0; j < g.items.length; j++) {
       const i = g.items[j];
       const r = rank(i);
-      if (r && (!best || r > best.r || (r === best.r && r === 1 && i.title.length < best.hit.title.length))) best = { gi, hit: i, r };
+      if (r && (!best || r > best.r || (r === best.r && r === 1 && !(i.kind === "app" && best.hit.kind === "app") && i.title.length < best.hit.title.length))) best = { gi, hit: i, r };
     }
   }
   if (!best) return groups;

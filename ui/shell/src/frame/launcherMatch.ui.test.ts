@@ -50,6 +50,20 @@ describe("what leads", () => {
   ])("%s has %s in it", (q, title) => { if (title) expect(titles(q)).toContain(title); else expect(titles(q)).toEqual([]); });
 });
 
+describe("two apps that begin alike", () => {
+  it("leads with the one the person opens more, and with the first in the list until then", () => {
+    const first = (usage?: ReadonlyMap<string, number>) => {
+      const ranked = rankItems(rows, "te", "all", 6, usage as Map<string, number> | undefined);
+      return pinCommandTitleMatch(groupByKind(ranked), rankedAs(ranked) ?? "te")[0]?.items[0]?.title;
+    };
+    const tests = rows.find((i) => i.kind === "app" && i.title === "Tests"), terminal = rows.find((i) => i.kind === "app" && i.title === "Terminal");
+    expect(tests && terminal).toBeTruthy();
+    expect(first()).toBe("Terminal");
+    expect(first(new Map([[tests?.id ?? "", 40]]))).toBe("Tests");
+    expect(first(new Map([[tests?.id ?? "", 3], [terminal?.id ?? "", 60]]))).toBe("Terminal");
+  });
+});
+
 describe("what is not listed", () => {
   it.each([
     ["budget", ["Hand several sub-tasks to fresh agents", "Bot fleet widget", "Session Digest", "Read or update bot state", "Drafts widget"]],
