@@ -83,7 +83,7 @@ pub fn check_publish(tx: &mut Tx<'_>, user: &User, scan: &ScanResult, input: &Pu
             return Err(MiniError::invalid("Only org and workspace listings for everyone can be required."));
         }
         if m.audience.as_deref() == Some("person") {
-            return Err(MiniError::invalid("A person-only app cannot be required in an organization or workspace."));
+            return Err(MiniError::invalid("A person-only app cannot be required in an organisation or workspace."));
         }
         perm::require(tx, user, Perm::RequireListing, &Target::Scope(input.scope_kind, scope_id))?;
     }
@@ -191,7 +191,7 @@ pub fn request_listing(tx: &mut Tx<'_>, user: &User, package_id: &str, version: 
             return Err(MiniError::invalid("Only org and workspace listings for everyone can be required."));
         }
         if package_version.manifest["audience"].as_str() == Some("person") {
-            return Err(MiniError::invalid("A person-only app cannot be required in an organization or workspace."));
+            return Err(MiniError::invalid("A person-only app cannot be required in an organisation or workspace."));
         }
         perm::require(tx, user, Perm::RequireListing, &Target::Scope(input.scope_kind, scope_id.clone()))?;
     }
@@ -229,7 +229,7 @@ fn request_listing_inner(tx: &mut Tx<'_>, user: &User, package_id: &str, version
     }
     if input.scope_kind == ScopeKind::Public && super::rollouts::held_by_any_org(tx, package_id, version)? {
         return Err(conflict(
-            "An organization is holding this version back in a staged rollout. List it publicly once that rollout has reached everyone."
+            "An organisation is holding this version back in a staged rollout. List it publicly once that rollout has reached everyone."
                 .to_string(),
         ));
     }
@@ -264,7 +264,7 @@ fn request_listing_inner(tx: &mut Tx<'_>, user: &User, package_id: &str, version
         requested_at: now,
         decided_by: auto.then(|| user.id.clone()),
         decided_at: auto.then_some(now),
-        note: auto.then(|| if alone { "Shared by a member: this organization lets members share in their own workspace" } else { "Auto-approved: publisher can approve this scope" }.to_string()),
+        note: auto.then(|| if alone { "Shared by a member: this organisation lets members share in their own workspace" } else { "Auto-approved: publisher can approve this scope" }.to_string()),
         people,
     };
     tx.insert_listing(&l)?;
@@ -354,7 +354,7 @@ pub fn resolve_context(
     if let Some(w) = &ws_id {
         let w = orgs::find_ws(tx, w)?;
         if org_id.as_deref().map(|o| o != w.org_id).unwrap_or(false) {
-            return Err(MiniError::invalid("That workspace is not in that organization."));
+            return Err(MiniError::invalid("That workspace is not in that organisation."));
         }
         perm::require(tx, user, Perm::ViewWorkspace, &Target::Workspace(w.id.clone()))?;
         org_id = Some(w.org_id);
@@ -618,7 +618,7 @@ pub fn pending(tx: &mut Tx<'_>, user: &User, org: Option<&str>, scope: Option<&s
         perm::require(tx, user, Perm::ViewProject, &Target::Project(p.id.clone()))?;
         if let Some(o) = org.filter(|s| !s.is_empty()) {
             if find_org(tx, o)?.id != p.org_id {
-                return Err(MiniError::invalid("That project is not in that organization."));
+                return Err(MiniError::invalid("That project is not in that organisation."));
             }
         }
         let mut out = Vec::new();
@@ -753,7 +753,7 @@ pub fn decide(tx: &mut Tx<'_>, user: &User, id: &str, input: DecideIn) -> MiniRe
                     return Err(MiniError::invalid("Only org and workspace listings can be required."));
                 }
                 if tx.version(&l.package_id, &l.version)?.is_some_and(|v| v.manifest["audience"].as_str() == Some("person")) {
-                    return Err(MiniError::invalid("A person-only app cannot be required in an organization or workspace."));
+                    return Err(MiniError::invalid("A person-only app cannot be required in an organisation or workspace."));
                 }
                 perm::require(tx, user, Perm::RequireListing, &target)?;
             }

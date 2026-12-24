@@ -336,6 +336,7 @@ const out = await ctx.invoke("keepintouch.note.add.v1", { text: "Call the plumbe
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `already` | boolean | It was there already, so nothing was added. undo is null then. |
 | `person` | object |  |
 | `person.id` | string |  |
 | `person.name` | string |  |
@@ -349,7 +350,7 @@ const out = await ctx.invoke("keepintouch.note.add.v1", { text: "Call the plumbe
 | `person.talkedToday` | boolean |  |
 | `person.hello` | string | Since when it is time to say hello, YYYY-MM-DD. Absent when it is not. |
 | `person.later` | string | Not shown under “Say hello” before this day, because the person said not now. |
-| `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
+| `undo` | object or null | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
 
 ## Add a gift idea
 
@@ -376,6 +377,7 @@ const out = await ctx.invoke("keepintouch.gift.add.v1", { idea: "…" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `already` | boolean | It was there already, so nothing was added. undo is null then. |
 | `person` | object |  |
 | `person.id` | string |  |
 | `person.name` | string |  |
@@ -389,7 +391,7 @@ const out = await ctx.invoke("keepintouch.gift.add.v1", { idea: "…" });
 | `person.talkedToday` | boolean |  |
 | `person.hello` | string | Since when it is time to say hello, YYYY-MM-DD. Absent when it is not. |
 | `person.later` | string | Not shown under “Say hello” before this day, because the person said not now. |
-| `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
+| `undo` | object or null | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
 
 ## Change a person's details
 
@@ -584,6 +586,7 @@ const out = await ctx.invoke("keepintouch.promise.add.v1", { text: "Call the plu
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `already` | boolean | It was there already, so nothing was added. undo is null then. |
 | `person` | object |  |
 | `person.id` | string |  |
 | `person.name` | string |  |
@@ -597,7 +600,7 @@ const out = await ctx.invoke("keepintouch.promise.add.v1", { text: "Call the plu
 | `person.talkedToday` | boolean |  |
 | `person.hello` | string | Since when it is time to say hello, YYYY-MM-DD. Absent when it is not. |
 | `person.later` | string | Not shown under “Say hello” before this day, because the person said not now. |
-| `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
+| `undo` | object or null | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
 | `promise` | string | The promise's id. |
 
 ## Change a promise or say it is done
@@ -839,7 +842,7 @@ const out = await ctx.invoke("keepintouch.people.import.v1", { people: [ { name:
 
 `keepintouch.reminder.set.v1`
 
-Turns Keep in touch's own morning reminder on or off, and sets its time. It says, without names, when a birthday, another date or a promise is today or tomorrow, and on Mondays, if they want, how many people to say hello to. Use this when the person asks to be told each morning about birthdays or people to talk to. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.
+Turns Keep in touch's own morning reminder on or off, and sets its time. It says, without names, when a birthday, another date or a promise is near, and on Mondays, if they want, how many people to say hello to. Use this when the person asks to be told each morning about birthdays or people to talk to. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
 

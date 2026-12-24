@@ -12,7 +12,7 @@ A small code editor for your workspace folder: file tree, tabs, quick open, find
 | [Write a workspace file](#write-a-workspace-file) | Creates or replaces a text file inside the workspace folder. | Changes |
 | [Put a file back as it was before a write](#put-a-file-back-as-it-was-before-a-write) | Puts back the text a file held before you wrote over it, from the copy the Editor keeps on this device for 10 minutes. | Changes |
 | [Change words on a page in its code](#change-words-on-a-page-in-its-code) | Finds the one place in the workspace's files where words that a page shows are written as a whole piece, and writes other words there. | Changes |
-| [Change how part of a page looks in its style sheet](#change-how-part-of-a-page-looks-in-its-style-sheet) | Finds the one rule with this selector in the workspace's style sheets and writes new values for its colors, text size, room and corners. | Changes |
+| [Change how part of a page looks in its style sheet](#change-how-part-of-a-page-looks-in-its-style-sheet) | Finds the one rule with this selector in the workspace's style sheets and writes new values for its colours, text size, room and corners. | Changes |
 | [Change the classes of part of a page in its code](#change-the-classes-of-part-of-a-page-in-its-code) | Finds the one place in the workspace's code that has this class list, or these classes on the lines of the element, and puts other classes there. | Changes |
 
 **You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `open.file` (Open in Editor), `show.changes` (Show changes), `open.places` (Open the places in a text), `find.text` (Find in files), `commit.message` (Use as commit message), `share.text` (Edit as a draft) and `open.url` (Open in Editor).
@@ -209,7 +209,7 @@ const out = await ctx.invoke("editor.words.change.v1", { was: "…", now: "…" 
 
 `editor.look.change.v1`
 
-Finds the one rule with this selector in the workspace's style sheets and writes new values for its colors, text size, room and corners. Writes nothing when no sheet has it or several do.
+Finds the one rule with this selector in the workspace's style sheets and writes new values for its colours, text size, room and corners. Writes nothing when no sheet has it or several do.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 

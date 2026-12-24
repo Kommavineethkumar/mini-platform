@@ -222,7 +222,7 @@ function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; pre
     </ul></div>}
     <p class="sr" role="status">{said}</p>
     {count > 0 && keysHint && <p class="muted org-note">j/k or ↑/↓ select · a allow once at low risk · d don't allow · Enter/o open</p>}
-    {!inline.on && requests.length > 0 && <p class="muted org-note ny-note" role="note">{inline.lockedByOrg ? "Your organization asks you to decide requests in Requests, where you see the whole request." : "You chose to decide requests in Requests."}</p>}
+    {!inline.on && requests.length > 0 && <p class="muted org-note ny-note" role="note">{inline.lockedByOrg ? "Your organisation asks you to decide requests in Requests, where you see the whole request." : "You chose to decide requests in Requests."}</p>}
     {(data.ok || data.reason !== "forbidden") && <div class="wv-foot"><LinkButton tone="muted" trailingIcon="right" onClick={() => openRequests()}>Open Requests</LinkButton></div>}
   </div>;
 }

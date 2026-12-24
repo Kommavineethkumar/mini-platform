@@ -25,7 +25,7 @@ fn check_items(tx: &mut Tx<'_>, items: &[TemplateItem]) -> MiniResult<()> {
                 None => tx.versions(&i.package_id)?.into_iter().max_by_key(|v| semver::Version::parse(&v.version).ok()),
             };
             if version.is_some_and(|v| v.manifest["audience"].as_str() == Some("person")) {
-                return Err(MiniError::invalid(format!("{} is person-only and cannot be required by an organization or workspace template.", i.package_id)));
+                return Err(MiniError::invalid(format!("{} is person-only and cannot be required by an organisation or workspace template.", i.package_id)));
             }
         }
         if let Some(v) = &i.version {
@@ -58,7 +58,7 @@ fn template_scope(tx: &mut Tx<'_>, org: &str, scope_kind: ScopeKind, scope_id: O
         ScopeKind::Workspace => {
             let w = orgs::find_ws(tx, scope_id.ok_or_else(|| MiniError::invalid("scopeId is required for workspace templates."))?)?;
             if w.org_id != org {
-                return Err(MiniError::invalid("That workspace is not in this organization."));
+                return Err(MiniError::invalid("That workspace is not in this organisation."));
             }
             Ok(w.id)
         }
@@ -164,7 +164,7 @@ fn verify_template_actor(user: &User, org: &Org, actor: &str, org_id: &str) -> M
         return Err(MiniError::forbidden("The signed-in administrator changed. Review the template again."));
     }
     if org_id != org.id {
-        return Err(conflict("The organization changed. Review the template again."));
+        return Err(conflict("The organisation changed. Review the template again."));
     }
     Ok(())
 }
@@ -197,7 +197,14 @@ pub fn write_template_creation(tx: &mut Tx<'_>, user: &User, org_key: &str, oper
 pub fn list_templates(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
-    Ok(json!({"templates": tx.templates_for_org(&org.id)?}))
+    // The org's own templates apply to everyone in it; a workspace's are for the people who can open that workspace.
+    let mut templates = Vec::new();
+    for t in tx.templates_for_org(&org.id)? {
+        if t.scope_kind != ScopeKind::Workspace || perm::can(tx, user, Perm::ViewWorkspace, &Target::Workspace(t.scope_id.clone()))? {
+            templates.push(t);
+        }
+    }
+    Ok(json!({"templates": templates}))
 }
 
 #[derive(Debug, Deserialize)]
@@ -257,7 +264,7 @@ pub fn effective_template(tx: &mut Tx<'_>, user: &User, org_key: &str, ws: Optio
         Some(w) => {
             let w = orgs::find_ws(tx, w)?;
             if w.org_id != org.id {
-                return Err(MiniError::invalid("That workspace is not in this organization."));
+                return Err(MiniError::invalid("That workspace is not in this organisation."));
             }
             perm::require(tx, user, Perm::ViewWorkspace, &Target::Workspace(w.id.clone()))?;
             Some(w)
@@ -313,10 +320,12 @@ pub fn effective_template(tx: &mut Tx<'_>, user: &User, org_key: &str, ws: Optio
 pub fn list_policies(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    // A draft is for the people who write it; everyone reads what is published.
+    let editor = perm::can(tx, user, Perm::EditPolicies, &Target::Org(org.id.clone()))?;
     let mut out = Vec::new();
     for area in PolicyArea::ALL {
         let published = tx.policy_published(&org.id, *area)?;
-        let draft = tx.policy_draft(&org.id, *area)?;
+        let draft = if editor { tx.policy_draft(&org.id, *area)? } else { None };
         out.push(json!({"area": area, "published": published, "draft": draft}));
     }
     Ok(json!({"policies": out}))

@@ -144,7 +144,7 @@ export type DrawnBotIcon = { ok: true; src: string } | { ok: false; why: "no-mod
 
 /** Asks the model for an icon and gives it as a picture. Never throws: a drawing that does not come out leaves the bot the icon it has. */
 export async function drawBotIcon(m: DraftModel | undefined, ask: BotIconAsk, signal: AbortSignal): Promise<DrawnBotIcon> {
-  if (!m) return { ok: false, why: "no-model", message: "There is no model to draw with. Add one in Settings › Models, or choose one of Mini's icons." };
+  if (!m) return { ok: false, why: "no-model", message: "There is no model to draw with. Add one in Settings › Agent › Models, or choose one of Mini's icons." };
   try {
     const d = await draw(drawModel(m), BOT_ICON_KIND, botIconAsk(ask), signal);
     if (signal.aborted) return { ok: false, why: "stopped", message: "Drawing was stopped. The icon is as it was." };

@@ -134,7 +134,7 @@ export function useNoteSteps(d: NoteStepsDeps): NoteSteps {
   useEffect(() => on || wanted ? mini.on("command", (c: { name?: string; args?: unknown }) => {
     const pressed = c.name === "toast.action" ? (c.args as { action?: unknown } | undefined)?.action : undefined;
     // What was asked for opens once the setting comes back (`refresh`).
-    if (pressed === TURN_ON) void mini.updateSettings({ labsNoteSteps: true }).catch(() => mini.ui.toastError(`Could not turn it on. Look for “${LAB}” in Settings › Labs.`));
+    if (pressed === TURN_ON) void mini.updateSettings({ labsNoteSteps: true }).catch(() => mini.ui.toastError(`Could not turn it on. Look for “${LAB}” in Settings › Advanced › Labs.`));
     else if (pressed === UNDO) { undo.current?.(); undo.current = null; }
     else if (pressed === SHOW) { const id = run.current?.open?.id; if (id) openNote(id); }
   }) : undefined, [on, !!wanted]);

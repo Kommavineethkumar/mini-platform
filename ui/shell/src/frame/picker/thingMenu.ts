@@ -50,7 +50,7 @@ export function thingMenu(d: ThingDeps) {
     },
     /** Its whole Actions menu, or null for a row that has the usual one. */
     actions: (it: PaletteItem): RowAction[] | null => {
-      const thing = thingOf(it), typed = typedOf(it), section = "Your launcher";
+      const thing = thingOf(it), typed = typedOf(it), section = "Your command bar";
       if (thing) {
         const s = thing.search, own = actsOf(s.appId).rows(thing.item.actions ?? [], thing.item.title);
         return [...(own.length ? own : [{ id: "main", title: `Open ${s.appName}`, icon: "grid", run: () => open(s) }]),

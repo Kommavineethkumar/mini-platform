@@ -73,7 +73,7 @@ export const surfaceDeps: SurfaceDeps = {
   visible: () => visibleFrames.peek(),
   open: (app, params) => { openView({ appId: app, placement: "beside", ...(params ? { params } : {}) }); },
   installed: (app) => !!appById.peek().get(app)?.enabled,
-  nameOf: (app) => appById.peek().get(app)?.manifest.name ?? (app === "dev.mini.canvas" ? "Canvas" : app === "dev.mini.notes" ? "Notes" : app === "dev.mini.teamboard" ? "Team board" : app),
+  nameOf: (app) => appById.peek().get(app)?.manifest.name ?? (app === "dev.mini.canvas" ? "Canvas" : app === "dev.mini.notes" ? "Notes" : app === "dev.mini.teamboard" ? "Board" : app),
   toast: (text, undo) => { toast(text, undo ? { icon: "layers", action: "Undo", ttl: JOIN_UNDO_MS, undo: true, onAction: undo } : { icon: "warn" }); },
   announce: (text) => announce(text),
   now: () => Date.now(),

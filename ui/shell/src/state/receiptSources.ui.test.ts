@@ -169,10 +169,10 @@ describe("activity log", () => {
     expect(l.note).toContain("can't be deleted here");
   });
 
-  it("says when the organization holds it", async () => {
+  it("says when the organisation holds it", async () => {
     vi.spyOn(api, "activity").mockResolvedValue([] as never);
     vi.spyOn(api, "dpRetention").mockResolvedValue({ ...retention, classes: { ...retention.classes, audit: { days: 365, source: "org_hold" } } } as never);
-    expect((await activitySource.read(ctx))!.note).toContain("Your organization sets how long this stays");
+    expect((await activitySource.read(ctx))!.note).toContain("Your organisation sets how long this stays");
   });
 });
 

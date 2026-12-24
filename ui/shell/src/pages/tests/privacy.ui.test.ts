@@ -119,7 +119,7 @@ describe("Settings: Privacy and data", () => {
     const more = [...root.querySelectorAll<HTMLDetailsElement>("details.set-disc")].find((d) => d.textContent?.includes("Other AI assistants"));
     expect(more?.open).toBe(false);
     expect(more?.querySelector("summary")?.textContent).toContain("More privacy options");
-    expect(text()).toContain("Your organization limits this.");
+    expect(text()).toContain("Your organisation limits this.");
     expect(text()).toContain("Now: 7 days");
     // Each keep-for choice is named by what it keeps, so a screen reader can tell them apart.
     for (const name of ["Keep chats, terminal text and voice transcripts", "Keep activity and request details", "Keep browsing history"]) {

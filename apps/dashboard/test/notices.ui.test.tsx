@@ -354,7 +354,7 @@ it("offline: Got it waits and says so; one the Portal never took is told", async
   expect(sheet().querySelector("textarea")?.value).toBe("Lost words");
 });
 
-it("on a dashboard the organization set, notices show and can be written; hidden Team today moves the way in to Edit", async () => {
+it("on a dashboard the organisation set, notices show and can be written; hidden Team today moves the way in to Edit", async () => {
   put("a", "Freeze on Tuesday");
   await mount();
   await now(() => { must(store).fixed.value = true; });

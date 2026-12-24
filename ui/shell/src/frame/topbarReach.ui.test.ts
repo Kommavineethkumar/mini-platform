@@ -88,12 +88,12 @@ describe("the top bar at rest", () => {
     const rows = () => [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((r) => r.textContent);
     const pressRow = (name: string) => act(() => must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent === name), name).click());
     act(() => { must(acts.querySelector<HTMLElement>("button"), "first").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
-    expect(rows()).toContain("Customize actions…");
+    expect(rows()).toContain("Customise actions…");
     act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     act(() => must(b.querySelector<HTMLElement>('.tb-view button[aria-label="View options"]'), "View options").click());
     if (rows().includes("More…")) await pressRow("More…");
-    await pressRow("Customize actions…");
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Customize actions");
+    await pressRow("Customise actions…");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Customise actions");
   });
 
   it("puts View options beside the title as ▾, so the right side keeps one ⋯", () => {

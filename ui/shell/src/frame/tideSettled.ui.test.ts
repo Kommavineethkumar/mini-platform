@@ -94,7 +94,7 @@ describe("the settled line's words", () => {
   it("say only where, never who asked or what, for a shielded window", () => {
     expect(settledShort("phone", "action")).toBe("A request was answered on your phone.");
     expect(settledShort("lock", "action")).toBe("A request was answered on your phone's lock screen.");
-    expect(settledShort("org", "question")).toBe("A question was answered by an admin of your organization.");
+    expect(settledShort("org", "question")).toBe("A question was answered by an admin of your organisation.");
     expect(settledShort("lapsed", "action")).toBe("A request expired with no answer.");
   });
 
@@ -129,7 +129,7 @@ describe("the island keeps a line for a request settled away from this window", 
     act(() => { pendingRequests.value = []; });
     expect(lineText()).toEqual([
       "A request from Bot (not from Mini) expired: Delete the staging bucket. Nobody answered in time, so it was not allowed.",
-      "An admin of your organization did not allow a request from Bot (not from Mini): git push to harbour/api.",
+      "An admin of your organisation did not allow a request from Bot (not from Mini): git push to harbour/api.",
     ]);
     expect(lines().map((l) => l.querySelector(".isl-settled-icon")?.getAttribute("data-icon"))).toEqual(["clock", "x"]);
   });

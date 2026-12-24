@@ -172,17 +172,17 @@ describe("a press in it", () => {
   });
 });
 
-describe("Keep in my launcher", () => {
+describe("Keep in my command bar", () => {
   it("shows what is kept, then saves it as the person's own command", async () => {
     stored = { launcher: { ...NO_LAUNCHER_SETTINGS, commands: [{ id: "add-dune", title: "Add Dune", do: "ask", prompt: "x" }] } };
     await act(async () => { await loadLauncherSettings(); });
     await send(); await key("k", { ctrlKey: true });
-    expect(titles(shown()!.querySelector(".lp-actions")!)).toEqual(["Run it", "Keep in my launcher"]);
+    expect(titles(shown()!.querySelector(".lp-actions")!)).toEqual(["Run it", "Keep in my command bar"]);
     await type("keep"); await key("Enter");
-    expect(asked()).toBe('An agent named “Agent” sent this. It runs “Add to books” in Books with {"title":"Dune"}.\nKeep it in your launcher as a command of your own? Mini will not ask this again.');
+    expect(asked()).toBe('An agent named “Agent” sent this. It runs “Add to books” in Books with {"title":"Dune"}.\nKeep it in your command bar as a command of your own? Mini will not ask this again.');
     await yes();
     expect((stored.launcher as any).commands[1]).toEqual({ id: "add-dune-2", title: "Add Dune", subtitle: "To your shelf", ...run });
-    expect([calls, shown()!.dataset.place, toasts.value.at(-1)!.text]).toEqual([[], "list", "“Add Dune” is in your launcher now."]);
+    expect([calls, shown()!.dataset.place, toasts.value.at(-1)!.text]).toEqual([[], "list", "“Add Dune” is in your command bar now."]);
   });
   it("is not there for a text to copy", async () => {
     await send(); await key("ArrowDown"); await key("k", { ctrlKey: true });
