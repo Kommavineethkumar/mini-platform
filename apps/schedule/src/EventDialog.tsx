@@ -400,7 +400,6 @@ export function EventDialog({ mode, initial: stored, host, known, audienceOf, ch
   };
 
   const pickTime = (span: Span) => {
-    ending.settle();
     patch({ date: dateInput(span.start), start: timeInput(span.start), end: timeInput(span.end) });
     realStart.current = timeInput(span.start);
   };
