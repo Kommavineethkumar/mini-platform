@@ -1,13 +1,14 @@
 import { useEffect, useState } from "preact/hooks";
-import { Button, EmptyPanel, FailureCard } from "@mini/kit";
-import { CRASHED, pageFailure, type PageFailureButton } from "../core/pageFailure";
+import { Banner, Button, EmptyPanel, FailureCard, LinkButton } from "@mini/kit";
+import { CRASHED, hostOf, pageFailure, type PageFailureButton, type PageFailureKind } from "../core/pageFailure";
 import { policyBlockCard } from "../core/policyBlock";
 import type { Blocked } from "../orgPolicy";
 import { premendedOn } from "../premended";
 import type { Warned } from "../linkWarn";
+import { usePageSlow } from "../pageNotOpen";
 
 /** A card over the page area: the page failed to open, or another Browser view holds it. */
-export function PageNote({ icon, title, children, action, secondary, also }: { icon: string; title: string; children?: unknown; action?: { label: string; run(): void }; secondary?: { label: string; run(): void }; also?: { label: string; run(): void } }) {
+export function PageNote({ icon, title, kind, children, action, secondary, also }: { icon: string; /** Which failure it tells of. */ kind?: string; title: string; children?: unknown; action?: { label: string; run(): void }; secondary?: { label: string; run(): void }; also?: { label: string; run(): void } }) {
   return (
     <div class="int page-note">
       <EmptyPanel fill icon={icon} title={title} body={children as any}
@@ -96,6 +97,17 @@ export function BlockedNote({ blocked, agent, onOpen }: { blocked: Blocked; agen
           action={a && { label: a.label, onClick: () => onOpen(a.url) }} details={c.details} />
       </div>
     );
+/** The site has not answered for a while: a line above the page says so, with the two things to do about it. The page still opens if the answer comes. */
+export function SlowNote({ tabId, url, onRetry, onStop }: { tabId: string; url: string; onRetry(): void; onStop(): void }) {
+  if (!usePageSlow(tabId)) return null;
+  return (
+    <Banner class="br-note" layout="bleed" role="status" icon="clock"
+      action={<><Button size="sm" onClick={onRetry}>Try again</Button><Button size="sm" kind="ghost" onClick={onStop}>Stop</Button></>}>
+      {hostOf(url) ?? "This page"} is taking a long time to answer.
+    </Banner>
+  );
+}
+
   }
   const upgrade = blocked.upgrade;
   return (
