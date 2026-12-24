@@ -92,7 +92,7 @@
 .pj-give-h .t { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .pj-give-url { margin: var(--sp-1) 0 0; color: var(--ink2); font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .pj-give-text { max-height: 200px; overflow: auto; margin: var(--sp-2) 0 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); }
-.pj-read { max-height: 60vh; margin: 0; color: var(--ink); user-select: text; }
+.pj-read { max-height: calc(60 * var(--dvh)); margin: 0; color: var(--ink); user-select: text; }
 .pj-give-who { display: flex; gap: var(--sp-2); margin: 0; color: var(--ink2); font-size: var(--fs-meta); }
 .pj-give-who > svg { flex: none; margin-top: var(--sp-05); }
 
