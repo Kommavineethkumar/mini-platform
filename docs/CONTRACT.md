@@ -267,6 +267,7 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 | `host.pty` | — | spawn, write, resize, kill, list, info, rename, update, snapshot, transcript (data over WS `/api/v1/ws/pty/{id}`). `spawn` also takes `shellIntegration` and `agentPatterns`, and `info`/`list` carry `command` and `agent`: see [terminal-agent-protocol.md](terminal-agent-protocol.md). `transcript {id}` → `{agent: "claude", path, lines}` or null: the newest part (up to 1 MiB, whole lines) of the conversation file Claude Code keeps for its run in that session; `path` is the file name only | install review |
 | `host.process` | `commands` allowlist, `roots` | run, start (bounded output, timeout); runClosed, startClosed (held to the granted folder, no internet); runOnline, startOnline (and web addresses); limits, status, read, kill. See [dev/COMMAND_SANDBOX.md](dev/COMMAND_SANDBOX.md) | install review |
 | `net.fetch` | `hosts` allowlist (`*.example.com`); optional `publicOnly: true` holds every listed host to public addresses (no loopback or private network, by name or by what it resolves to); optional `askLocal: true` asks the person about an address on their own network that is not listed, instead of refusing it (§ 3.0.4) | request (method, url, headers, body; also `followRedirects`, `timeoutMs`, `attach`, `ownCertificate`: § 3.0.4) | install review, then a request for each own-network address (`askLocal`) and each saved key sent (`attach`) |
+| `net.listen` | — | serve, update, stop (§ 3.0.5): gives answers the app hands over to other programs on this computer, at `http://127.0.0.1:PORT`, while a view of the app is open. Never for an agent, a worker, a routine or a view opened over Relay | install review |
 | `host.webview` | — | create, navigate, setBounds, show, hide, back, forward, reload, close, eval (own pages only), find, events | install review; desktop only |
 | `vault` | — | list (metadata), fill (into own webview; only into a page on the login's site or a subdomain of it; or `{webviewId, itemId, requestId, host}` to answer an HTTP-auth prompt, § 3.1.1 `authRequest`), use (host-internal: `Actor::System` only; apps get `forbidden`), saveLogin (`{site, username?, password}` → `{status: "created"|"updated"|"unchanged", item}` with the item's metadata, never the password: keeps one login per site host and sign-in name, creating it when there is none and changing only the password of the one changed last when the password differs; side effect `local`; the Agent and external agents get `forbidden`; `site` must be a website address and `password` non-empty, else `invalid`; `crates/mini-caps/src/vault_cap.rs`) | declared + accepted at install, then a `credential` request **per use** of `list`/`fill`/`create`/`saveLogin`/`delete`/`totpCode` by an app or agent, unless an explicit allow rule (`cap:vault.<op>`) or an earlier `allow_always` on such a request (grant `grantedBy: "request"`) covers it; a deny rule blocks it. **One exemption:** the Vault app that comes with Mini asks no question for `list`, `create`, `delete` and `totpCode` on its own behalf (`Actor::App` with its own id). It applies only when the app's id is `dev.mini.vault`, the installed copy is first party (source `local`) and its package hash is one baked into the host binary, and the manifest declares `vault`; a developer-linked folder, a file or any other package that names itself `dev.mini.vault` is asked as for any app. `fill`, `saveLogin` and `use` are never exempt (the `saveLogin` question names the site and the sign-in name, never the password; it is what the Browser's Save login offer reaches through Vault's `vault.login.save.v1`), nor is any other app, the Agent or an external agent. A rule that says to ask still asks, a deny rule still blocks, and a locked vault still refuses (the exemption skips the question, not the lock). The decision is `vault_manages_own_items` in `crates/mini-host/src/caps.rs` |
 | `model` | — | complete (streaming), models, transcribe | install review |
@@ -449,6 +450,47 @@ codes from it and nothing it writes reaches the prompt outside a numbered `<pass
   host never guesses. An answer with no text at all is `upstream_error`.
 * Everything else (caller, policy, scrubbing, limits, errors) is as for `condense/text`.
 
+### 3.0.5 `net.listen`: standing in for a server (implemented in `mini-caps/src/listen.rs`; who may call: `refuse_listen` in `mini-host/src/caps.rs`)
+
+For a person who tests a program of their own: the app stands in for the server that program calls. The app hands over a table of
+answers, the host matches each call against it, and the app hears of the call afterwards. The table is matched in the host so that an
+answer takes about a millisecond and never waits for a view that is hidden or busy, and so that nothing a caller sends can make the app do
+anything.
+
+`serve {port?, answers, down?}` answers a **stream** (`mini.capStream`): first `{type: "listening", id, port, url}`, then one `{type: "call", ...}`
+for each call, and `{type: "beat"}` every 5 s in silence. **The server lives exactly as long as that stream.** It ends, with the calls it is
+answering, when the view closes or lets go of the stream, when the app is stopped, turned off, updated or removed, and when Mini quits.
+`update {id, answers?, down?, reset?}` replaces the table, takes everything down, or counts from the start. `stop {id}` answers once the port is
+free. Only the app that started a server can change or stop it. All three have side effect `external`.
+
+| Field of an answer | Meaning |
+| --- | --- |
+| `id` | The app's own name for it, in every call it answered |
+| `method`, `path` | `path` is a list of parts: a text that has to be there, or `{any, before?, after?, was?}` for a place any value fits. `any` names the place: `{{name}}` in the body becomes what was asked for. `was` is a value that wins over another answer's open place |
+| `query?` | `[name, value]` pairs that have to be asked too; `null` for any value. Without it, what stands after `?` does not matter |
+| `status`, `headers`, `body` | 200 to 599; at most 60 headers; at most 1 MB. `Connection`, `Content-Length`, `Content-Encoding`, `Date`, `Transfer-Encoding` and the like are written by the host, and `Access-Control-*` is left out |
+| `mood` | `normal`, `slow` (after `seconds`, at most 60), `fail` (500), `busy` (429 with `Retry-After: seconds`), `expired` (401), `drop` (hangs up without a word), `broken` (the first half of the body and an end no JSON reader gets past) |
+| `times` | The mood holds for the first so many calls, then the answer is normal. 0: always |
+
+The most exact answer wins, part by part from the left; of two alike, the first. A HEAD without an answer of its own is a GET without its body.
+Nothing that fits is 404 `{"error": "No answer saved for GET /v2/users"}`; `down` is 503 for every call.
+
+A call says `at`, `method`, `target`, `headers`, `body` (the first 64 KB), `bodySize`, `answer` (the id, or null), `how` (a mood, `down`, `none` or
+`refused` with `why`), `status` and `n`. Headers and body are what the program sent, keys too: an app covers them before it shows them and does
+not store them.
+
+**What keeps it on this computer.** Only 127.0.0.1 is bound, never another address, and a port from 1024 up (0 or none: a free one). A port that
+something answers on is refused (`conflict`, `port_taken`), so it cannot take Mini's own or another program's place. A call is answered only
+when its one `Host` is `127.0.0.1:PORT` or `localhost:PORT`, which a page that points its own name here (DNS rebinding) cannot send. A call with
+an `Origin` of another site, or a `Sec-Fetch-Site` that says a page made it, gets 403, and there is no switch that adds CORS headers. Every
+answer carries `Content-Security-Policy: sandbox`. It is not a proxy (a full address or CONNECT is 400) and reads no file.
+
+**Who may.** Only a view of the app that the person has open on this computer. An agent, whichever app it acts through, is refused (`forbidden`,
+reason `agent`), as are a worker, a routine or anything with no view behind it (`background`) and a view opened over Relay (`remote`). The host
+cannot see a press: an app starts it only from one.
+
+**Limits.** 4 servers for each app, 300 answers and 4 MB in a table, 64 calls answered at once (more wait), 32 KB and 100 headers in a request
+(431), 1 MB of body (413), 10 s for the headers and 30 s for the body. One request for each connection.
 ### 3.0.5 `web.pdf` (one PDF into the workspace; implemented in `mini-caps/src/web_pdf.rs`)
 
 An app that reads PDFs (the Reader) needs one file from the web or from Downloads, not the network and write access to a folder. The host
@@ -1532,7 +1574,7 @@ Shell-mediated messages (app → shell). The shell validates every message (sour
 | `room.ask` | `id`, `room` (a Room id, ≤ 64), `text` (≤ 4000), `fresh?` (`true` only) | Customs (labs), the crossing: shows the shell's own card naming the Room and the question, and answers `room.ask.result {re, ok, reason?}` once the person has. Only the Agent, see "Customs" below; every other app is answered `refused`. |
 | `room.paste` | `id`, `text` (1 to 20000) | Customs (labs), a paste from another Room's pane: answers `room.paste.result {re, here?, room?}` at once, from what the person selected in this window's panes. Only the Agent, with the lab on, from a view on screen, gets anything but `{re}`; see "Customs" below. |
 | `kin.open` | `tabId`, `ref` (each 1 to 200 characters, no control characters) | Kin (labs, `labs.kin`): a press on a "Found in" or "Cited in" line of the Browser's Highlights rail. `ref` is a token the shell gave that Browser frame for that tab with `command labs.kin.page {tabId, rows: [{ref, rel: "found"\|"cites", title}]}` (or `{rows: []}` when there is nothing), never a row id. The shell opens the row as pressing it in the sidebar does, only from that Browser frame, with the lab on, for the tab still in front of its pane, and only while the row is still a relative (not private, not in another Room with Customs on); anything else is dropped. |
-| `project.pick` | `items: [{id, title}]` (1 to 50; `id` as its sidebar entry's, ≤ 200 bytes; `title` cut at 120), `at?: {x, y}` (iframe coordinates) | Projects (labs, `labs.projects`): opens the shell's own picker of projects over the app for these things of its own. The app is taken from the frame. Heard only from the apps the shell told `command labs.projects.pick {on: true}`, from the frame the person is using, for the workspace in front. Answers nothing: the app never learns of a project or a choice (`@mini/kit` `addToProject`) |
+| `project.pick` | `items: [{id, title}]` (1 to 50; `id` as its sidebar entry's, ≤ 200 bytes; `title` cut at 120), `at?: {x, y}` (iframe coordinates), `here?` (`true` only) | Projects (labs, `labs.projects`): opens the shell's own picker of projects over the app for these things of its own. The app is taken from the frame. Heard only from the apps the shell told `command labs.projects.pick {on: true}`, from the frame the person is using, for the workspace in front. Answers nothing: the app never learns of a project or a choice (`@mini/kit` `addToProject`). With `here` there is no picker: they go in the project the window is in, when it is in one, with the shell's notice and Undo; heard only from Schedule, with `labs.projectEvents` on (`putInProjectHere`) |
 | `contact.pick` | `id` (1 to 40 of `A-Z a-z 0-9 _ -`), `at?: {x, y}` (iframe coordinates) | "Choose from People" beside a box for names (`@mini/kit` `PickContact`): opens the shell's own list of the person's contacts over the app. Heard only from Schedule and Shared costs, which the shell tells `command contact.pick.may {on}`, and only right after a press in that frame. The name of the person who is pressed, and nothing else, comes back as `command contact.picked {id, name}`; a list closed without a press is not told (docs/design/people.md, "Picked from another app") |
 | `project.carry` | `items` as above, or none when the drag is over | Projects (labs): what a drag from such an app's list stands for, so a project in the sidebar can take the drop. The drag itself carries only the mark `application/x-mini-project-items`. Same conditions as `project.pick`, but for the keyboard; answers nothing |
 | `stain.show` | `value` (1 to 200 characters, no control characters), `origin` (a lower-case host) | Stain (labs, the Agent's `labsStain`): a press on a mark in a Notes or Editor Preview. The value and site exactly as the shell told that frame with `command labs.stain {on, values}`. The shell opens its own "What Stain kept" sheet focused on that value, only from a Notes or Editor frame, with the lab on, for a value it told that frame and has not taken back; anything else is dropped. The press itself forgets nothing and needs no permission. |
