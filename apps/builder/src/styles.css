@@ -191,17 +191,20 @@
 /* Send and Stop are the box's one strong mark: ink, so Publish stays the only accent button on the screen. */
 .bd-thread-send > .ib.mini-ib:not(:disabled) { border-radius: var(--r-pill); background: var(--ink-fill); color: var(--on-ink); }
 .bd-thread-send > .ib.mini-ib:disabled { border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); }
-/* Point at your app (Labs): what is pinned rides above the composer, numbered like the rings on the stage. */
+/* Point at your app (Labs): what was pointed at, numbered like the rings on the stage, and its quick changes. They sit inside the
+   box's frame, above the words, because the next words are about them. */
 .bd-turn-about { display: flex; align-items: center; gap: var(--sp-1); align-self: flex-end; font-size: var(--fs-meta); color: var(--muted); }
-.bd-pins { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-2) 0; border-top: 1px solid var(--hair); }
+.bd-pins { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) 0; }
 .bd-pin-list { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
-.bd-pin { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; padding: var(--sp-05) var(--sp-05) var(--sp-05) var(--sp-1); border-radius: var(--r-pill); border: 1px solid var(--accent); font-size: var(--fs-sm); }
-.bd-pin > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bd-pin { display: inline-flex; align-items: center; gap: var(--sp-15); box-sizing: border-box; min-width: 0; max-width: 100%; padding: 0 0 0 var(--sp-1); border-radius: var(--r-pill); background: var(--fill2); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.bd-pin > span:nth-child(2) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bd-pin > .mini-ib { flex: none; color: var(--muted); }
 .bd-pin-n { display: inline-grid; place-items: center; flex: none; min-width: 18px; height: 18px; border-radius: var(--r-round); background: var(--accent); color: var(--on-accent); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .bd-tweaks { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; margin: 0; padding: 0; border: 0; }
-.bd-tweak { padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); border: 1px solid var(--hair); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
-.bd-tweak:hover:not(:disabled) { background: var(--fill); border-color: var(--accent); }
-.bd-tweak:disabled { opacity: 0.5; cursor: default; }
+.bd-tweak { min-height: var(--hit-sm); padding: 0 var(--sp-2); border-radius: var(--r-pill); border: 1px solid var(--hair2); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+.bd-tweak:hover:not(:disabled) { background: var(--hover); }
+.bd-tweak:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
+.bd-tweak:disabled { opacity: var(--op-disabled); cursor: default; }
 /* Working screen (build plan §2): the chat on the left at --bd-thread-w (300–480 px, dragged by the split), the live app on the
    right. Under 720 px (.bd-narrow, set from the window width) it shows the app or the chat, with the box under either. */
 .bd.bd-working { --bd-thread-w: 360px; --bd-stage-min: 360px; flex-direction: column; height: 100vh; min-height: 0; }
@@ -349,7 +352,12 @@ button.bd-feedback-from:hover { background: var(--press); color: var(--ink); }
 .bd-changes-say { margin: 0 0 var(--sp-2); }
 .bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0 0 var(--sp-2); padding-left: var(--sp-4); list-style: disc; }
 .bd-stage[data-pointing] .bd-stage-view, .bd-stage[data-editing] .bd-stage-view { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -1px; }
-.bd-point-hint { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.bd-point-hint { flex: none; margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+@media (hover: none) { .bd-hint-keys { display: none; } }
+/* Edit (docs/design/builder-no-code.md): the ways to change the app by hand, beside the Try it and Edit switch. */
+.bd-stage-tools { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; margin: 0; padding: 0; border: 0; }
+/* Style opens a panel in place of turning on, and reads as the one in hand while it is open. */
+.bd-stage-tools .btn[aria-expanded="true"] { background: var(--sel-strong); box-shadow: inset 0 0 0 1px var(--sel-strong-line); }
 /* Before and now (Labs): the earlier version over the live app, cut at a line; the overlay matches the frame's place per size. */
 .bd-stage-view { position: relative; }
 .bd-compare { position: absolute; inset: 0; display: flex; justify-content: center; }
@@ -378,6 +386,9 @@ button.bd-feedback-from:hover { background: var(--press); color: var(--ink); }
 .bd-narrow .bd-work-version, .bd-narrow .bd-work-apps-word { display: none; }
 /* The window is about a phone's width already, so there is no other size to try. */
 .bd-narrow .bd-stage-device { display: none; }
+/* The words say it; without the pictures the bar keeps to one row. */
+.bd-narrow .bd-stage-bar { gap: var(--sp-1); }
+.bd-narrow .bd-stage-bar .btn > [aria-hidden], .bd-narrow .bd-hint-keys { display: none; }
 .bd-eye { font-size: var(--fs-meta); letter-spacing: var(--track-body); text-transform: uppercase; color: var(--muted); margin-bottom: var(--sp-1); }
 .bd-title { font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 .bd-act { display: flex; gap: var(--sp-2); }
@@ -794,14 +805,18 @@ select.inp { padding-right: var(--sp-2); }
 /* Quick style (Labs `labsLook`): the Style panel's accent swatches and typefaces. Colours shown are the app's choices, not Mini's. */
 .bd-look { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); }
 .bd-look-set { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; border: 0; min-width: 0; }
-.bd-look-head { margin: 0; padding: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); }
-.bd-look-swatches { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.bd-look-swatch { position: relative; width: var(--sp-6); height: var(--sp-6); padding: 0; border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--swatch); cursor: pointer; }
-.bd-look-swatch[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: var(--sp-05); }
+.bd-look-head { margin: 0; padding: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+/* A legend takes no part in its fieldset's gap, so it keeps its own. */
+.bd-look-set > legend { margin-bottom: var(--sp-2); }
+.bd-look-swatches { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1); margin-bottom: var(--sp-1); }
+.bd-look-swatch { position: relative; box-sizing: border-box; width: var(--sp-6); height: var(--sp-6); padding: 0; border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--swatch); cursor: pointer; }
+.bd-look-swatch[aria-pressed="true"], .bd-look-swatch[data-on] { outline: 2px solid var(--ink); outline-offset: var(--sp-05); }
 .bd-look-swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: var(--sp-05); }
-.bd-look-any { background: conic-gradient(from 0deg, var(--swatch), var(--fill), var(--swatch)); overflow: hidden; }
+.bd-look-any { display: inline-grid; place-items: center; color: var(--muted); }
+.bd-look-any:hover { color: var(--ink); }
 .bd-look-any input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .bd-look-any:focus-within { outline: 2px solid var(--accent); outline-offset: var(--sp-05); }
+.bd-look-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
 .bd-look-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-1); }
 /* Try another way (Labs): the question before a copy. */
 .bd-another-from { margin: 0 0 var(--sp-3); }
