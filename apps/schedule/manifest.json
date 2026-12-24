@@ -476,7 +476,7 @@
     {
       "id": "schedule.blocks.list.v1",
       "title": "Read my time blocks",
-      "description": "Lists the time the person has set aside for their own work, for Focus, the Board and Check-ins: only blocks that Schedule made from a Board task (with the task's id) and time held with Hold focus time. Focus and the person are also told of blocks made for to-dos in Notes, with each to-do's note and words. No other event is ever in the answer, private or shared; use schedule.events.list.v1 for the schedule. Give from and to as local days (YYYY-MM-DD, both included, at most 31 days); leave them out for today. Other apps and agents are refused.",
+      "description": "Lists the time the person has set aside for their own work, for Focus, the Board, Check-ins and the Dashboard: only blocks that Schedule made from a Board task (with the task's id) and time held with Hold focus time. Focus and the person are also told of blocks made for to-dos in Notes, with each to-do's note and words. The Dashboard and the person are told whether Fit my tasks is on, with the lengths given to tasks there. No other event is ever in the answer, private or shared; use schedule.events.list.v1 for the schedule. Give from and to as local days (YYYY-MM-DD, both included, at most 31 days); leave them out for today. Other apps and agents are refused.",
       "input": {
         "type": "object",
         "properties": {
@@ -528,6 +528,13 @@
           "incomplete": {
             "type": "boolean",
             "description": "true when there were too many events to read them all"
+          },
+          "fit": {
+            "type": "object",
+            "description": "only for the Dashboard and the person, while Fit my tasks is on: the lengths given to Board tasks there, in minutes",
+            "properties": {
+              "lengths": {"type": "array", "items": {"type": "object", "properties": {"task": {"type": "string"}, "minutes": {"type": "number"}}}}
+            }
           }
         },
         "required": [

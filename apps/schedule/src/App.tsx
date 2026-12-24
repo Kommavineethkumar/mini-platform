@@ -922,7 +922,7 @@ export function App() {
     hours: hours ?? undefined,
     alsoTaken: () => alsoTaken.current,
     roomNow: () => (ownsOverlayRoom() ? fitWhere === "private" ? privateRef.current : fitWhere === "room" ? roomRef.current : null : null),
-    onShowDay: (day, ask) => { setAnchor(day); if (ask) setView("day"); },
+    onShowDay: (day, ask) => { setAnchor(day); if (ask) setView(ask === "week" && window.innerWidth >= 640 ? "week" : "day"); },
     onCannot: setNotice,
     onWritten: (written, said) => fitWritten.current(written, said),
   });

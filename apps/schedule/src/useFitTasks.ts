@@ -69,8 +69,8 @@ export interface FitArgs {
   week: Span;
   drawn: Span;
   roomNow: () => BlockRoom | null;
-  /** Goes to a day in the grid. `ask`: another app asked, so the day itself is shown. */
-  onShowDay: (day: number, ask?: true) => void;
+  /** Goes to a day in the grid. `ask`: another app asked, for that day alone or, with no day named, for the week it is in. */
+  onShowDay: (day: number, ask?: "day" | "week") => void;
   /** Said above the grid when an ask cannot be carried out here. */
   onCannot: (why: string) => void;
   /** Blocks were written: what to say, with an Undo that takes all of them back (undo.ts). */
@@ -373,7 +373,7 @@ export function useFitTasks(a: FitArgs): Fit {
     reset();
     setAsked(fit);
     setOpen(true);
-    a.onShowDay(fit.day ?? startOfDay(Date.now()), true);
+    a.onShowDay(fit.day ?? startOfDay(Date.now()), fit.day === null ? "week" : "day");
     setFindSoon(true);
     setAsk(null);
   }, [ask, on, a.place, a.ready, a.canWrite, settled]);
