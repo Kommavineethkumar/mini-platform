@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.59.0",
-    "sha256": "6c8e84960fce0d3d55672a8f98f5599c6c8549402aa240327376bd5f2427806e",
-    "size": 2250700,
+    "version": "1.60.0",
+    "sha256": "d7f153535dca7bb49bdc649d191ebc61ebf454a9302944188765a2864c80bf0c",
+    "size": 2265745,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.59.0",
+      "version": "1.60.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -7888,14 +7888,14 @@
   },
   {
     "packageId": "dev.mini.belongings",
-    "version": "0.16.0",
-    "sha256": "55f9ab09e0f82b4ae38724007765554f9a08b164ec7d9f426915d7afa0d29318",
-    "size": 298136,
+    "version": "0.15.0",
+    "sha256": "50091f7bc5bfcb98088fa9ab91d46f4411ef4c555c815b6ab812ec949265a48b",
+    "size": 296649,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
       "name": "Belongings",
-      "version": "0.16.0",
+      "version": "0.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -10838,24 +10838,6 @@
                     "lookedAfterBy": {
                       "type": "string",
                       "description": "“You” for the person"
-                    },
-                    "askedBack": {
-                      "type": "object",
-                      "description": "Only when whoever looks after it asks whoever has it to bring it back",
-                      "properties": {
-                        "askedBy": {
-                          "type": "string",
-                          "description": "“You” for the person"
-                        },
-                        "by": {
-                          "type": "string",
-                          "description": "The last day it is wanted, YYYY-MM-DD"
-                        }
-                      },
-                      "required": [
-                        "askedBy",
-                        "by"
-                      ]
                     },
                     "needsSomeoneToLookAfterIt": {
                       "type": "boolean",
@@ -15070,8 +15052,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.47.0",
-    "sha256": "2ee9d2f2cfe4139fe3cffa2c4d82bb874fc7757429fb52a15a0432e9933cf03d",
-    "size": 1335697,
+    "sha256": "7c797debcfb37abcc7099feec21c494f8510d5dbc940357d783267933aff728d",
+    "size": 1335632,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -19781,8 +19763,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.13.0",
-    "sha256": "2a96650e76731c2159b4ce2b0d814b6f350b19223c4369d079f48d5088a5a9a0",
-    "size": 1223893,
+    "sha256": "7622c8f0b1cbef7ccbe2a3b8b1c17f6a273cf7b5438d6805a50ae2ca4e2f707b",
+    "size": 1223918,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -20923,8 +20905,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.21.0",
-    "sha256": "765292241a7dd230c17f48049092b61700974a45965e49449a0a89261965b8e6",
-    "size": 846810,
+    "sha256": "424faf4b6ee56f30708aa2fe4bbf0cc63fa24e26a7fa623a0f64cc39eb9b0bf7",
+    "size": 828022,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -21857,73 +21839,6 @@
           "handler": "worker"
         },
         {
-          "id": "canvas.dates.list.v1",
-          "title": "Give Schedule its dates",
-          "description": "For the person's Schedule: what stands on a timeline of a board, by its first line, its days and the timeline's name. Never what else is written on it. Schedule asks only when the person picked Canvas there; other apps and assistants are refused. Empty while Time on the board (Labs) is off.",
-          "input": {
-            "type": "object",
-            "properties": {
-              "from": {
-                "type": "string",
-                "description": "First day, YYYY-MM-DD, local."
-              },
-              "to": {
-                "type": "string",
-                "description": "Last day, YYYY-MM-DD, local, included. At most 400 days in all."
-              }
-            },
-            "required": [
-              "from",
-              "to"
-            ]
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "icon": {
-                "type": "string"
-              },
-              "dates": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "day": {
-                      "type": "string"
-                    },
-                    "until": {
-                      "type": "string"
-                    },
-                    "detail": {
-                      "type": "string"
-                    },
-                    "open": {
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "title",
-                    "day",
-                    "open"
-                  ]
-                }
-              }
-            },
-            "required": [
-              "dates"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
           "id": "canvas.kit.save.v1",
           "title": "Keep a board kit",
           "description": "Keeps a board kit on this device: a team's own colors, words for the kinds of card, objects and scenes to start from. One with the same id is replaced. A kit with mistakes in it is not kept, and the answer names each one.",
@@ -22796,7 +22711,7 @@
           "key": "labsBoardTime",
           "type": "boolean",
           "title": "Labs: Time on the board",
-          "description": "Right-click a sticky note, a shape with words or a frame and choose Plan time: it offers the next open times on your Schedule and sets one aside as an Only me event. The time shows under the shape, to you alone, and a press opens it in Schedule; the event leads back to the shape. On a team's or project's board, Make an event for everyone opens Schedule's form filled in from the shape, and everyone on the board then sees when it is. Open its board on an event in Schedule makes a frame for that meeting on the board, with what to talk about and room for notes, decisions and next steps; everyone comes back to the same frame, and it says when the meeting is. Add a timeline in the command menu is a frame that knows the days it covers: a note on it is on the day it stands on, dragging it changes its date, and Schedule shows those dates once you pick Canvas under Dates from your apps. Needs Schedule for all but the timeline. Off by default; also in Settings › Labs.",
+          "description": "Right-click a sticky note, a shape with words or a frame and choose Plan time: it offers the next open times on your Schedule and sets one aside as an Only me event. The time shows under the shape, to you alone, and a press opens it in Schedule; the event leads back to the shape. On a team's or project's board, Make an event for everyone opens Schedule's form filled in from the shape, and everyone on the board then sees when it is. Open its board on an event in Schedule makes a frame for that meeting on the board, with what to talk about and room for notes, decisions and next steps; everyone comes back to the same frame, and it says when the meeting is. Needs Schedule. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -22891,10 +22806,6 @@
       "minHost": "0.1.0",
       "provides": [
         {
-          "id": "dates.items",
-          "version": "1.0.0"
-        },
-        {
           "id": "kept.items",
           "version": "1.2.0",
           "features": [
@@ -22953,14 +22864,14 @@
   },
   {
     "packageId": "dev.mini.capital",
-    "version": "0.12.0",
-    "sha256": "392d08f8cbff90836f5cc1dc33ac81896575bb37145c7248838b2a34b29353cc",
-    "size": 259847,
+    "version": "0.13.0",
+    "sha256": "23655d9563dd43c03b9f3d77ffacbe47161f4f6508b3e6ce2f57e3d70aa05004",
+    "size": 267832,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
       "name": "Capital",
-      "version": "0.12.0",
+      "version": "0.13.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -23546,6 +23457,14 @@
                 "type": "object",
                 "description": "The backup for this action."
               },
+              "batch": {
+                "type": "string",
+                "description": "The same id on each part of one import. With it, the whole import can be taken back."
+              },
+              "name": {
+                "type": "string",
+                "description": "The name of the file, shown beside the way to take the import back."
+              },
               "expectedWorkspace": {
                 "type": "string",
                 "description": "The workspace that must still be active when saving."
@@ -23553,6 +23472,53 @@
             },
             "required": [
               "backup"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "capital.backup.last.v1",
+          "title": "Read the last backup import",
+          "description": "What the last imported backup added and when, or null when there is none to take back.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "The workspace that must still be active when saving."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "capital.backup.undo.v1",
+          "title": "Take back an imported backup",
+          "description": "Remove the records that the last imported backup added. Records changed since stay.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The import, from capital.backup.last.v1."
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "The workspace that must still be active when saving."
+              }
+            },
+            "required": [
+              "id"
             ]
           },
           "output": {
@@ -23994,14 +23960,14 @@
   },
   {
     "packageId": "dev.mini.checkin",
-    "version": "0.18.0",
-    "sha256": "5340f49e2a89bf21afb84eb9c306d89ed79f49eae70d85bf7d541b8cc4c4a7f7",
-    "size": 317208,
+    "version": "0.19.0",
+    "sha256": "d46a821f0af0ef2a140cc698449377baeccd19c383d3d7971cb3e5f64a04cb2a",
+    "size": 317834,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
       "name": "Check-ins",
-      "version": "0.18.0",
+      "version": "0.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -24494,14 +24460,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.18.0",
-    "sha256": "da55aaeda22054483bbabc4f7302026e73c6092400c626901e7b2d6a88cbbd72",
-    "size": 273000,
+    "version": "0.17.0",
+    "sha256": "f448bfc3382eece84b2b854de56f3129ebb7c220c906c8bc373bc16e9f994ea5",
+    "size": 272503,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.18.0",
+      "version": "0.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -24754,10 +24720,6 @@
                     "turn": {
                       "type": "string",
                       "description": "Whose turn it is, “You” for the person. Missing when nobody takes turns on it or all of them are away"
-                    },
-                    "onItNow": {
-                      "type": "string",
-                      "description": "Who has begun with it today, “You” for the person, so nobody else needs to"
                     },
                     "asksForHand": {
                       "type": "object",
@@ -27315,8 +27277,8 @@
   {
     "packageId": "dev.mini.cookbook",
     "version": "0.17.0",
-    "sha256": "6582dd51585fd7a5591d41531ba423acddfd6260302b233befd69526b02a592c",
-    "size": 328084,
+    "sha256": "b866d307542a00460600c6ac07dee0e1d3927b79446180de39213e56cde19a37",
+    "size": 328132,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
@@ -33626,8 +33588,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.20.0",
-    "sha256": "c2ab5bc1a6448fbe6a9c55b426932d61c3468569c2b628059d80040e815a8d53",
-    "size": 1223519,
+    "sha256": "62bd06efb083bc0d8082b8275ba0b2d309bbc5d55c32bfaf5286ab881b738d25",
+    "size": 1223518,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -36642,8 +36604,8 @@
   {
     "packageId": "dev.mini.flashcards",
     "version": "0.17.1",
-    "sha256": "068ac97411993e12b47b1d8df7b575f892407987b9525672d6508195c8f400b7",
-    "size": 280219,
+    "sha256": "26da0e5489f08fcd42797c8a40ee21fd0d76aafebdac7a8bd98feca1648280e7",
+    "size": 280247,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
@@ -39611,8 +39573,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.24.0",
-    "sha256": "ec35032dc31fe6e2592c00f2d26bc62084a409c57cdb3c23d849089f2f8c0a1e",
-    "size": 303669,
+    "sha256": "d26619f66a4471e5667f2cbff3488aa480884a7b31afd1e56c86de9ddd07f8a3",
+    "size": 300998,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -40691,13 +40653,6 @@
           "type": "boolean",
           "title": "Labs: A focus goal for the week",
           "description": "Set how many hours you want to focus this week, starting from what you averaged in your last weeks, and hours for up to three things if you like: a task, a title or a category you focused on lately. One quiet line under the timer then says how much is done and what it takes from here over the working days that are left (your own from Schedule when you set them there, else Monday to Friday). Pressing it opens the week by day, each thing with its share, and Edit goal. Finished blocks count, by the minutes really focused, never the pauses, and a week that falls short is not mentioned. The goal is kept on this device for each workspace and nobody else sees it. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
-          "key": "labsPulledAway",
-          "type": "boolean",
-          "title": "Labs: What pulled you away",
-          "description": "When a focus block is paused, one row of small buttons under the timer asks what it was: Someone asked, A message, A thought, A break, or Something else in your own words, which are offered again the next time. One press answers, the same press takes it back, and it is fine to ignore. With Park a thought on, A thought opens its field. The finished block then says how often it was paused and why, and Where your time went says it for the week from 5 pauses up, with the hours most of them fell in. The latest 300 pauses are kept on this device for each workspace; your team and other apps never see them. Off by default; also in Settings › Labs.",
           "default": false
         }
       ]
@@ -48236,14 +48191,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.50.0",
-    "sha256": "7164b2d4c7f938ce0135eff7bb6c7979c4f47e5d57d91150b19f581cea748aec",
-    "size": 895218,
+    "version": "1.51.0",
+    "sha256": "ce1d8e33e2524c33fd9841a7c9cc16b4cb7e9b0182d06b287dd2104ae30bb1b7",
+    "size": 926887,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.50.0",
+      "version": "1.51.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -51777,7 +51732,7 @@
           "key": "labsConnections",
           "type": "boolean",
           "title": "Labs: How your notes connect",
-          "description": "Adds Connections to the notes list, and Show connections to a note's More menu. One note is in the middle, with the notes that link to it and the notes it links to on either side, each with the sentence the link is in. To tidy lists links that lead nowhere, notes with the same title, and notes on their own that belong with another, each with a fix in one press and Undo. After you change a title, it offers to update the links to the old one. Worked out on this device. Off by default; also in Settings › Labs.",
+          "description": "Adds Connections to the notes list, and Show connections to a note's More menu. One note is in the middle, with the notes that link to it and the notes it links to on either side, each with the sentence the link is in. To tidy lists links that lead nowhere, notes with the same title, and notes on their own that belong with another, each with a fix in one press and Undo. After you change a title, it offers to update the links to the old one. Rest on a link in Preview, or press Space on it, to read the note it leads to in a small card without leaving yours; while writing, Alt+Enter (⌥Enter on a Mac) does the same for the link at the caret. Worked out on this device. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -51826,7 +51781,7 @@
           "key": "labsPictures",
           "type": "boolean",
           "title": "Labs: Pictures in notes",
-          "description": "Paste or drop a picture into a note and it shows there. The picture is kept in your Pictures folder, and the note holds one short line that names it, so the note stays plain text. Press a picture to see it large. Pictures on the web stay links, and nothing is fetched from there. Off by default; also in Settings › Labs.",
+          "description": "Paste or drop a picture into a note and it shows there. The picture is kept in your Pictures folder, and the note holds one short line that names it, so the note stays plain text. Press a picture to see it large. Pictures come along when you import notes from another app. Pictures on the web stay links, and nothing is fetched from there. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -51911,6 +51866,13 @@
           "type": "boolean",
           "title": "Labs: See your notes as cards",
           "description": "Adds a Cards view to the notes list. It lays your notes out as cards with their first lines, open to-dos and first picture, pinned ones first, grouped by day, tag or kind. Filters and search work as in the list. Press a card to open the note, and Back returns you to the same place. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsGoThrough",
+          "type": "boolean",
+          "title": "Labs: Go through a checklist",
+          "description": "Adds “Go through this list…” to a note with three or more to-dos. The list opens one step at a time, large, with what comes next in view. Press Done, Skip or Something's wrong, with a few words if you like, by mouse or by key. Leave when you want and go on at the same step later. At the end the result is written into a note of its own with the date, or under the list, and the list stays unticked for next time. A step that went wrong says so the next time you come to it. Where you are is kept on this device. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
@@ -60719,14 +60681,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.19.0",
-    "sha256": "e1824918452e1c356091a83f2d0de5e4c14303f73437e4055353f4adaa4d8758",
-    "size": 1226053,
+    "version": "1.20.0",
+    "sha256": "98d2c33239009ca2cd5d3df670d7b016cf1abd8cf6f4bcc4d400aa103bca1ac1",
+    "size": 1226585,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.19.0",
+      "version": "1.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"

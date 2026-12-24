@@ -643,6 +643,18 @@ body {
   :root:not([data-motion="reduced"]) .park-said { animation: mini-fade var(--dur-base) var(--ease); }
 }
 
+/* What pulled you away: one row of small buttons under a paused timer, and the week in words (PulledAway.tsx, TimeByTask.tsx). */
+.away { display: grid; justify-items: center; gap: var(--sp-2); width: 100%; max-width: 340px; }
+.away-ask { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.away-chips { justify-content: center; }
+.away-chips .mini-chip { max-width: 100%; }
+.done-row .done-paused { flex-basis: 100%; max-width: none; }
+.away-week { display: grid; gap: var(--sp-05); }
+.away-counts { font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .away { animation: mini-fade var(--dur-base) var(--ease); }
+}
+
 /* When you focus best: thin columns by hour and by day, the ones the sentence names in full ink (BestHoursView.tsx). */
 .best-hours p { margin: 0; text-wrap: pretty; }
 .best-hours .hours-say { font-size: var(--fs-body); color: var(--ink2); }
@@ -844,14 +856,5 @@ body {
   .goal-chart [data-when="today"] i { background: Highlight; }
 }
 
-/* What pulled you away: one row of small buttons under a paused timer, and the week in words (PulledAway.tsx, TimeByTask.tsx). */
-.away { display: grid; justify-items: center; gap: var(--sp-2); width: 100%; max-width: 340px; }
-.away-ask { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
-.away-chips { justify-content: center; }
-.away-chips .mini-chip { max-width: 100%; }
-.done-row .done-paused { flex-basis: 100%; max-width: none; }
-.away-week { display: grid; gap: var(--sp-05); }
-.away-counts { font-variant-numeric: tabular-nums; }
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion="reduced"]) .away { animation: mini-fade var(--dur-base) var(--ease); }
-}
+/* The two ways out of the list, and what came of a press. */
+.spent-out { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); }
