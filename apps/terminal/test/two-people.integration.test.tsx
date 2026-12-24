@@ -337,6 +337,10 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       const [undo] = await Promise.all([s.startOver(key), k.startOver(key)]);
       await all("one run-through on record", (r) => book(r)?.done === 0 && book(r)?.earlier.length === 1 && book(r)?.steps[1]?.last[0]?.text === "Used port 8081");
       for (const r of [s, k, v]) expect(book(r)).toMatchObject({ earlier: [{ run: "", done: 2 }], lastDone: { at: expect.any(Number) } });
+      // Both starts are everywhere: an Undo takes back what has reached it.
+      const starts = () => held.entries().filter((e) => e.id.startsWith("o~")).sort((a, b) => b.seq - a.seq);
+      await until("both starts", () => starts().length === 2);
+      await all("the same run-through", (r) => book(r)?.run === (starts()[0]?.value as { run?: string } | undefined)?.run);
       await undo(); // Sam's, and it takes back both
       await all("the ticks again after Undo", (r) => book(r)?.done === 2 && book(r)?.run === "" && book(r)?.earlier.length === 0);
       await s.startOver(key);
