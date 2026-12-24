@@ -132,7 +132,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   const waitingRequest = c.waitingRequest()?.request;
   if (waitingRequest) out.push({ id: "run.review", label: "Review the request the run is waiting on", group: "Run", icon: "shield", keys: "mod+shift+enter", words: "approve allow permission",
     run: () => { if (sameChat() && c.waitingRequest()?.request === waitingRequest) c.reviewWaitingRequest(); } });
-  out.push({ id: "inspector.context", label: "Inspect context, pins and rules", group: "Workspace", icon: "layers", words: "tokens breakdown permission", run: () => c.toggleInspector(true, "context") });
+  out.push({ id: "inspector.context", label: "Inspect context, pins and rules", group: "Workspace", icon: "layers", words: "tokens breakdown permission conversation memory full waste save usage cost", run: () => c.toggleInspector(true, "context") });
   if (typeof c.toggleFollowRemote === "function") {
     out.push({ id: "remote.follow", label: s.followRemote !== false ? "Stop following chats started from another device" : "Follow chats started from another device", group: "Workspace", icon: "sync", words: "switch remote prompt phone another device open here", run: () => c.toggleFollowRemote() });
   }

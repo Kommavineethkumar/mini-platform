@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { InvokeResponse } from "@mini/sdk";
 import { decidedDay, decidedWords, decisionLines } from "../src/board/decided";
-import { rowsOf, taskInput, type BoardNow, type Sent } from "../src/board/model";
+import { finishedLines, rowsOf, taskInput, type BoardNow, type Sent } from "../src/board/model";
 import { addOne, readSent, sentKey, type BoardDeps } from "../src/board/send";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
@@ -78,6 +78,11 @@ describe("knowing a decision again", () => {
   it("a to-do and a decision of the same words are two lines", () => {
     const both = "# N\n- [ ] Open on 6 March\n\n## Decisions\n- Open on 6 March", board = { tasks: [task("tsk_1", "Open on 6 March")] };
     expect(rows(both, board, [sent("Open on 6 March")]).map((r) => [r.decision, r.is])).toEqual([[false, "add"], [true, "there"]]);
+  });
+  it("a decision finished on Board ticks no to-do of the same words", () => {
+    const both = "# N\n- [ ] Open on 6 March\n\n## Decisions\n- Open on 6 March", done = [{ id: "tsk_1", title: "Open on 6 March", done: true }];
+    expect(finishedLines(both, done, [sent("Open on 6 March")], TODAY)).toEqual([]);
+    expect(finishedLines(both, done, [], TODAY).map((l) => l.line)).toEqual([1]);
   });
   it("the record says it was a decision, and two presses at once make one task", async () => {
     const kv = new Map<string, unknown>();

@@ -3,7 +3,8 @@
 // app's own manifest again when it is pressed (`launcherActionAllowed`): an app reaches only itself. An action runs through
 // the same path as its own row, as the person, and asks first where that row would (SRC-06).
 import type { ActionInfo } from "@mini/types";
-import { launcherActionAllowed, type LauncherAction, type LauncherAfter } from "@mini/types/launcher";
+import { launcherActionAllowed, launcherItemLink, type LauncherAction, type LauncherAfter } from "@mini/types/launcher";
+import { itemLinkWords, parseItemLink } from "@mini/types/itemLink";
 import { explain } from "../../api/client";
 import { initialValues, schemaToFields, type Field, type FormValues } from "../../state/schema";
 import { isRisky, riskSentence } from "../palette/barRows";
@@ -34,6 +35,13 @@ const asValues = (fields: readonly Field[], input: Record<string, unknown> | und
   Object.fromEntries(fields.flatMap((f) => (input?.[f.key] === undefined ? [] : [[f.key, f.type === "boolean" ? input[f.key] === true : f.type === "json" ? JSON.stringify(input[f.key]) : String(input[f.key])]])));
 
 export function screenActions({ appId, host, push, pop, live, fail, refresh, back, pressing }: ScreenActionDeps) {
+  /** A link to a shared item, in words: what it opens is an app here, not an address. */
+  const itemOf = (url: string): string | null => {
+    const l = parseItemLink(url), m = l && (host.manifest(l.app) as { name?: string } | undefined);
+    if (!l) return null;
+    const { words } = itemLinkWords(null, m?.name ? plain(m.name) : l.app, l.key);
+    return words.charAt(0).toLowerCase() + words.slice(1);
+  };
   const appName = (): string => { const m = host.manifest(appId) as { name?: string } | undefined; return m?.name ? plain(m.name) : "This app"; };
   const done = async (a: ActionInfo, input: Record<string, unknown>, after: LauncherAfter | undefined, asked: boolean) => {
     if (!host.stays || !after || after === "close") { host.close(); void host.run(a, input, asked); return; }
@@ -58,7 +66,7 @@ export function screenActions({ appId, host, push, pop, live, fail, refresh, bac
         const go = () => { host.close(); host.link(x.url); };
         // An address can carry what the app knows, so where it goes is read first (CONTRACT § 5 "Launcher screens", Reach).
         if (host.ours(appId)) go();
-        else push({ kind: "ask", title: x.title, icon: x.icon ?? "link", appId, sentence: `${appName()} wants to open ${plain(x.url)}`, submit: "Open it", done: go });
+        else push({ kind: "ask", title: x.title, icon: x.icon ?? "link", appId, sentence: `${appName()} wants to open ${itemOf(x.url) ?? plain(x.url)}`, submit: "Open it", done: go });
         return;
       }
       case "screen": push({ kind: "screen", title: x.title, icon: x.icon, appId, action: x.action, input: x.input ?? {} }); return;
@@ -81,6 +89,6 @@ export function screenActions({ appId, host, push, pop, live, fail, refresh, bac
     try { await act(x); } finally { pressing.current.delete(what); }
   };
   /** The actions as rows of the Actions menu; the first is what Return does. */
-  const rows = (of: readonly LauncherAction[]): RowAction[] => of.map((x, i) => ({ id: String(i), title: x.do === "link" ? `${x.title} · ${siteOf(x.url)}` : x.title, icon: x.icon ?? ICON[x.do], key: x.key, danger: x.tone === "danger", section: x.section, run: () => void press(x) }));
+  const rows = (of: readonly LauncherAction[]): RowAction[] => of.map((x, i) => ({ id: String(i), title: x.do === "link" && !launcherItemLink(x.url) ? `${x.title} · ${siteOf(x.url)}` : x.title, icon: x.icon ?? ICON[x.do], key: x.key, danger: x.tone === "danger", section: x.section, run: () => void press(x) }));
   return { press, rows };
 }
