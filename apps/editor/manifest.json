@@ -320,8 +320,47 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "editor.launcher.recent.v1",
+      "title": "Open recent files in the launcher",
+      "description": "The files opened in the Editor as a screen of Mini's launcher. To read them, use editor.files.recent.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
+  "launcher": {
+    "commands": [
+      {
+        "id": "recent",
+        "title": "Open a recent file in the Editor",
+        "subtitle": "The files you had open in this workspace",
+        "icon": "code",
+        "keywords": [
+          "code",
+          "edit file",
+          "recent code"
+        ],
+        "mode": "screen",
+        "action": "editor.launcher.recent.v1"
+      }
+    ]
+  },
   "intents": [
     {
       "intent": "share.text",
