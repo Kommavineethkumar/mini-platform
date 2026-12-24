@@ -47,32 +47,40 @@ export function loadLauncherSettings(alone = false): Promise<void> {
   });
 }
 
+/** Store what `make` answers for what is stored now, or answer its sentence. On failure what was there comes back. */
+const put = (make: (before: LauncherSettings) => LauncherSettings | string): Promise<string | null> => inTurn(async () => {
+  let before: LauncherSettings;
+  try { before = (await stored()) ?? launcherSettings.peek(); }
+  catch { return "Mini could not read your launcher's settings, so it changed nothing. Try again."; }
+  const next = make(before);
+  if (typeof next === "string") return `${next[0]!.toUpperCase()}${next.slice(1)}.`;
+  launcherSettings.value = next;
+  replacePalettePins(next.pins);
+  try { await save(next); known = true; return null; }
+  catch (e) {
+    launcherSettings.value = before;
+    replacePalettePins(before.pins);
+    failToast(e);
+    return "Mini could not save that.";
+  }
+});
+
 /**
  * Make `changes`, all or none, on what is stored now: another window or the agent may have changed it since this one read it.
  * Answers why not, in a sentence, or null once it is saved.
  */
-export function changeLauncherSettings(...changes: LauncherChange[]): Promise<string | null> {
-  return inTurn(async () => {
-    let before: LauncherSettings;
-    try { before = (await stored()) ?? launcherSettings.peek(); }
-    catch { return "Mini could not read your launcher's settings, so it changed nothing. Try again."; }
-    let next = before;
-    for (const c of changes) {
-      const r = changeLauncher(next, c);
-      if (typeof r === "string") return `${r[0]!.toUpperCase()}${r.slice(1)}.`;
-      next = r;
-    }
-    launcherSettings.value = next;
-    replacePalettePins(next.pins);
-    try { await save(next); known = true; return null; }
-    catch (e) {
-      launcherSettings.value = before;
-      replacePalettePins(before.pins);
-      failToast(e);
-      return "Mini could not save that.";
-    }
-  });
-}
+export const changeLauncherSettings = (...changes: LauncherChange[]): Promise<string | null> => put((before) => {
+  let next = before;
+  for (const c of changes) {
+    const r = changeLauncher(next, c);
+    if (typeof r === "string") return r;
+    next = r;
+  }
+  return next;
+});
+
+/** Everything the person changed about the launcher, gone (Settings › General). Answers why not, or null once it is saved. */
+export const resetLauncherSettings = (): Promise<string | null> => put(() => NO_LAUNCHER_SETTINGS);
 
 let wired = false;
 /** Once per window. */
