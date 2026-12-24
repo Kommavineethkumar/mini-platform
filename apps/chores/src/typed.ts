@@ -30,7 +30,7 @@ const number = (v: string | undefined): number => (v ? NUMBERS[v.toLowerCase()] 
 /** The day that "today", "Monday", "2 weeks ago", "last month" or "12 May" was, or undefined. Never one still to come. */
 export function readPast(text: string, today: string): string | undefined {
   const s = oneLine(text).toLowerCase().replace(/[.!]+$/, "");
-  if (isDay(s)) return s <= today ? s : undefined;
+  if (/^\d{4}-/.test(s)) return isDay(s) && s <= today ? s : undefined;
   if (/^(?:today|just now|this morning)$/.test(s)) return today;
   if (/^(?:yesterday|last night)$/.test(s)) return addDays(today, -1);
   const last = /^last (week|month|year)$/.exec(s), ago = new RegExp(`^${N} (day|week|month|year)s? ago$`).exec(s);
