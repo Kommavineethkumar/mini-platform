@@ -44,7 +44,7 @@ export function Connected({ picking, onPick, ...p }: ConnectedProps & { picking:
   const list = p.list ?? [];
   const shown = all ? list : list.slice(0, SIGHT);
   const under = (e: MouseEvent): At => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return { x: r.left, y: r.bottom + 4 }; };
-  const said = (c: Connection) => <><bdi>{c.name}</bdi>{c.word && <>, <bdi>{sayWord(c.word, p.mine)}</bdi></>}</>;
+  const said = (c: Connection) => <span class="pp-linked-said"><bdi>{c.name}</bdi>{c.word && <span>, <bdi>{sayWord(c.word, p.mine)}</bdi></span>}</span>;
   // Someone with exactly this name has a card by now. The person says whether it is them.
   const there = useMemo(() => {
     const id = menu && whoIsNamed(p.people)(menu.c.name, p.contact.id);
