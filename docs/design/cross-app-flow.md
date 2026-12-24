@@ -1262,6 +1262,19 @@ An app that calls `mini.shared.show` (CONTRACT § 5, "Shared items") names the i
 | a person's status: `ui/shell/src/state/teamStatus.ts` `sayStatus`, `clearStatus` | a ready one or "Save status" in "Here now"; "Clear" there and in the command bar | the words the person typed, when they said it and when it ends | the people of the workspace in front and of the person's other workspaces in that organisation, 12 at most (Portal room `core/status`, stored until it ends or is cleared) | nothing from a calendar, a focus block or idleness; nothing before a button is pressed; a workspace that could not be reached hears it within a day or not at all | `teamStatus.ui.test.ts`, `teamStatusLogic.test.ts` |
 | what changed: `ui/shell/src/state/teamActivity.ts` `tell`, from `mini.shared.did` and from Keep, Hand over and Resolve | a change the person made to an item on show, once the app has saved it; at most one write a minute for each item | the item's app, view, key and title, the person, and at most two phrases of 60 characters that the app wrote | the people of the item's workspace or project (Portal room `core/activity`, stored until 200 newer ones push it out) | nothing from the item itself; nothing for a viewer, a personal workspace or copy, or with "Show teammates what I have open" off | `teamActivityLogic.test.ts`, `TeamActivity.ui.test.ts`, `sharedItems.ui.test.ts`, `collab.e2e.mjs` `team-activity` |
 
+## Browser, Tables and Notes: a log of a watched page
+
+"Keep a log" on a page the person watches ([page-watch.md](page-watch.md#a-log)). The Browser's worker sends a row after a check, with no
+view open. Only the person's press starts a log or chooses its place.
+
+| Exit (file) | Entry points | What crosses, exactly | To | What is kept back, and when it is refused | Tests |
+|---|---|---|---|---|---|
+| `apps/browser/src/watch/log/log.ts` `keepLog`, `tables.create.v1` | "Start a log", New table | `{ name, columns }`, `name` the page's title, `columns` `Time`, `Value`, `Page` | Tables (`apps/tables/src/append.ts` `createTable`), which makes a CSV file under a free name | nothing is ever written over. Refused to an agent, a run and every app but the Browser (`forLog` in `apps/tables/src/worker.ts`) | `apps/browser/src/watch/log/log.test.ts`, `apps/tables/test/append.test.ts` |
+| the same, `tables.append.v1` | after a check of the watch | `{ path, columns, rows, once: true }`: when, what the page said (one line, at most 500 characters), the page's address | Tables, which adds the rows at the end of that file and answers `added`, or `why`, `words` and `wait` | what the file holds is never answered. Not while the person has changes to it that are not saved, or another program has it open; then the rows wait in the Browser | the same |
+| the same `tablesToChoose`, `tables.files.v1` | "A table you have…" | nothing | the Browser's list: path, name and folder of up to 100 CSV files | what is in them; Excel files, which a worker cannot open | the same |
+| the same, `notes.create.v1` and `notes.append.v1` | "Start a log", New note or "A note you have…", then after a check | `{ text, kind: "note" }`, the page's title and address; `{ id, text, heading?, once: true }`, `text` one line for each check | Notes, which adds under the last line, or under the log's own heading in a note that was there | the page's words make no link, tag or code. A note in Trash, deleted or full is left alone and the lines wait | `log.test.ts`, `apps/notes/test/append.test.ts` |
+| the same `notesToChoose`, `notes.list.v1`, `notes.search.v1` | "A note you have…" | the words typed; with nothing typed, 40 | the Browser's list: id and title | the text | `apps/browser/src/ui/WatchLog.test.tsx` |
+
 ## Schedule: things ready for a meeting (Labs, `labsBring`)
 
 Schedule keeps a person's own list beside an event (`apps/schedule/src/bring.ts`), in its `storage.kv` on this device, one record for

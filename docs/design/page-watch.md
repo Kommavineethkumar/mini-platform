@@ -142,10 +142,39 @@ Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.page.<id>`
 | Prices, stock, dates | A kind in `Rule`, a pattern in `core/rule.ts` and a case in `judge`. `Reading.data` holds the page's JSON-LD |
 | What is said about failures | `Problem.code`, the `trouble` and `recovered` events, and `problemWords` |
 | A daily summary | `tell: "quiet"`, or the events of the day from `events` |
-| A recipe, a table, a tab that comes back | A `Sink` in a file of its own, added to `SINKS` in `tell.ts` |
+| A log in Tables or Notes | [A log](#a-log): `log/`, and `<WatchLog watch={watch} />` (`ui/WatchLog.tsx`) as a row of a screen that shows one watch |
+| A recipe, a tab that comes back | A `Sink` in a file of its own, added to `SINKS` in `tell.ts` |
 | Bills, Trips and other apps | `create` with `ref`, and `call` or `events` |
 | The agent | The actions as they are. Creating and checking ask first (`external`) |
 | Battery and memory | `conditions` in `worker.ts` |
+
+## A log
+
+"Keep a log" on a watch builds up the page's own history, as dated rows in a CSV table or dated lines in a note. `log/core.ts` decides
+what is worth a row and how it reads; `log/log.ts` keeps the rows and sends them.
+
+* **Setting it up** is one choice: a new table, a new note, or one the person has. The new ones carry the page's name. What the page says
+  now is the first row. Only the person starts, moves or stops a log; no action does it, so no agent and no other app can.
+* **What a row says.** Three lines or fewer are a value of their own (a rate, a place in a ranking), also a bare figure that is no "change"
+  for the watch. Of a longer page it is what is new on it, or gone; with a question, the words that made it true.
+* **When.** "Only when it changes" (the default), or "At every check", which also writes "No change" and "Not yet". A check that could not
+  read the page writes nothing.
+* **Times** are those of the time zone the log began in, as `2026-12-24 16:58`, so the rows stay in order on a journey. Once the person is
+  somewhere else, the screen says whose times they are.
+* **A row is never lost or doubled.** It is kept in one write before it is sent, and leaves only when Tables or Notes said that it has it.
+  It is sent again with `once`, and what is there already is left out. At most 500 wait; after that the newest are left out and counted.
+* **When it cannot be written** the line on the watch says why. What passes by itself (the file has changes in Tables that are not saved,
+  Excel or LibreOffice has it open) is tried again at the next check. What does not (the file was moved, renamed or deleted, the note is
+  in Trash or full) is told once, and the rows go to the place the person chooses then. A file is never made again by itself.
+* **What the person wrote stays.** Tables appends to the file ([`apps/tables/README.md`](../../apps/tables/README.md)), Notes adds under
+  the last line, or under a heading of the log's own in a note that was there before. In a table, columns go by their names: the person
+  may move, rename or add some.
+* **The page's words are data.** In a table a cell that a spreadsheet would run begins with an apostrophe; in a note they make no link to
+  another note, no tag and no code.
+* A watch that was to tell once goes on when a log is started. When the watch is removed, the log ends and what was written stays.
+
+Not to .xlsx: a worker cannot open a zip. Stored in `storage.kv`: `browser.watch.log.<id>` (the person's choice, written by the screen
+alone) and `browser.watch.logged.<id>` (the rows that wait and how many were written, changed by compare-and-swap).
 
 ## Permissions
 
