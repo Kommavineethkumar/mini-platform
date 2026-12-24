@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { resetOpenAppsForTest, wireOpenApps } from "../../state/openApps";
-import { apps, badges, boot, focusedId, layout, openView, toasts } from "../../state/store";
+import { apps, badges, boot, focusedId, layout, openView, toasts, winH } from "../../state/store";
 import { folded, now, sidebarEntries, sidebarLayout } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { Sidebar } from "../Sidebar";
@@ -167,5 +167,86 @@ describe("in the other layouts", () => {
     expect(box.scrollTop).toBe(40);
     press(row("canvas").querySelector(".sb-r"));
     expect(box.scrollTop).toBe(0);
+  });
+});
+
+describe("many open apps above a list", () => {
+  const many = ["notes", "canvas", "builder", "agent", "files", "vault", "board"];
+  const tile = (id: string) => root.querySelector<HTMLElement>(`.sb-opentile[data-open-app="${id}"] .sb-r`);
+  const ways = () => root.querySelector<HTMLElement>(".sb-openways");
+  const height = winH.peek();
+  beforeEach(() => {
+    winH.value = 820; // room for four rows
+    sidebarLayout.value = "thread";
+    apps.value = many.map((id) => app(id, id === "notes" ? "Notes" : id));
+  });
+  afterEach(() => { winH.value = height; });
+  const draw = () => act(() => render(h(Sidebar, { sheet: true }), root));
+
+  it("stand side by side as icons, every one of them, named and marked", () => {
+    open(...many);
+    badges.value = { canvas: "1" } as never;
+    draw();
+    expect(rows()).toEqual(many);
+    expect(root.querySelectorAll(".sb-opentile")).toHaveLength(many.length);
+    expect(root.querySelector('[aria-label^="More,"]')).toBeNull();
+    expect(tile("board")?.getAttribute("aria-label")).toBe("board, in front");
+    expect(tile("board")?.getAttribute("aria-pressed")).toBe("true");
+    expect(tile("canvas")?.getAttribute("aria-label")).toBe("canvas, needs attention");
+    press(tile("notes"));
+    expect(layout.value.items.map((i) => i.appId)).toEqual(["notes"]);
+  });
+
+  it("are rows again as soon as there is room for them", () => {
+    open(...many.slice(0, 4));
+    draw();
+    expect(root.querySelector(".sb-opentile")).toBeNull();
+    expect(ways()).toBeNull();
+    act(() => open("files"));
+    expect(root.querySelectorAll(".sb-opentile")).toHaveLength(5);
+    press(root.querySelector('[aria-label="Open apps"] .sb-openways'));
+    expect(root.querySelector(".sb-opentile")).toBeNull();
+    expect(row("notes").querySelector(".t")?.textContent).toBe("Notes");
+    expect(ways()?.getAttribute("aria-label")).toBe("Show icons only");
+    expect(folded.value.has("open:openapps:names")).toBe(true); // kept on this device with the folds
+    press(ways());
+    expect(root.querySelectorAll(".sb-opentile")).toHaveLength(5);
+  });
+
+  it("close with a middle press, and from their menu, which also has the plus of a row", () => {
+    apps.value = apps.value.map((x) => (x.id === "canvas" ? { ...x, manifest: { ...x.manifest, capabilities: [{ id: "shell.sidebar", reason: "r", create: "New board" }] } } : x)) as never;
+    open(...many);
+    draw();
+    act(() => { tile("vault")?.dispatchEvent(new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 })); });
+    expect(rows()).toEqual(many.filter((id) => id !== "vault"));
+    act(() => { tile("canvas")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+    const items = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(items().some((m) => m.textContent?.includes("New board"))).toBe(true);
+    press(items().find((m) => m.textContent?.includes("Close canvas")));
+    expect(rows()).toEqual(many.filter((id) => id !== "vault" && id !== "canvas"));
+  });
+
+  it("are walked by the arrows as they stand, and on into the heading and the list", () => {
+    sidebarEntries.value = [board("Roadmap")];
+    open(...many);
+    draw();
+    // Four to a line.
+    many.forEach((id, i) => {
+      const left = (i % 4) * 40, top = Math.floor(i / 4) * 40, el = tile(id);
+      if (el) el.getBoundingClientRect = () => ({ left, right: left + 38, top, bottom: top + 38, width: 38, height: 38, x: left, y: top, toJSON: () => ({}) });
+    });
+    const key = (k: string) => act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+    tile("notes")?.focus();
+    key("ArrowRight");
+    expect(document.activeElement).toBe(tile("canvas"));
+    key("ArrowDown");
+    expect(document.activeElement).toBe(tile("vault"));
+    key("ArrowDown");
+    expect(document.activeElement?.closest(".sb-scroll")).not.toBeNull();
+    tile("canvas")?.focus();
+    key("ArrowUp");
+    expect(document.activeElement?.classList.contains("sb-sechead")).toBe(true);
+    key("ArrowDown");
+    expect(document.activeElement).toBe(tile("notes"));
   });
 });
