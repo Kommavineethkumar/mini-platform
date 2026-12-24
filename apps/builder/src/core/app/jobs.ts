@@ -136,7 +136,7 @@ export const NOT_THERE: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![\w$.])(?:document|window|self|globalThis|navigator|parent|top)\s*[.[]/, "the page (document, window)"],
   [/(?<![\w$.])(?:sessionStorage|indexedDB)(?![\w$])/, "any storage but localStorage"],
   [/(?<![\w$.])(?:setInterval|requestAnimationFrame|alert|confirm|prompt)\s*\(/, "setInterval or a dialog"],
-  [/(?<![\w$.])mini\s*\.\s*(?:inbox|open|send|people|runJob|onJobRun|tool|fs|net|model|activity)(?![\w$])/, "any mini call but mini.table, mini.fetch, mini.ask, mini.use and mini.notify"],
+  [/(?<![\w$.])mini\s*\.\s*(?:inbox|open|send|show|watch|people|runJob|onJobRun|tool|fs|net|model|activity)(?![\w$])/, "any mini call but mini.table, mini.fetch, mini.ask, mini.use and mini.notify"],
   [/(?<![\w$.])(?:new\s+)?Intl\s*\.\s*(?:RelativeTimeFormat|ListFormat|PluralRules|Segmenter|DisplayNames)|\b(?:dateStyle|timeStyle)\s*:/, 'dateStyle, timeStyle or Intl.RelativeTimeFormat (name the parts instead, like { weekday: "long", month: "short", day: "numeric" })'],
   // What the worker's own `Intl` (crates/mini-runtime/src/intl.js) refuses. The preview's browser has all of it, so only this says so.
   [/\b(?:currencyDisplay|notation|compactDisplay|signDisplay|currencySign|unitDisplay|trailingZeroDisplay|(?:minimum|maximum)SignificantDigits|fractionalSecondDigits|dayPeriod)\s*:/, "an Intl option Mini has only in the page: currencyDisplay, notation, signDisplay, unitDisplay or significant digits (leave it out; style, currency and fraction digits work)"],

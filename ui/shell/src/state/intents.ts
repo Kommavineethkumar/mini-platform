@@ -105,9 +105,11 @@ export const choiceNoun = (intent: string, data: Record<string, unknown>): strin
 /** What a remembered app is remembered for, as "Always use this for {this}" and "You chose it for {this}" say it. */
 export const choiceDoing = (intent: string, data: Record<string, unknown>): string => kindOf(intent, data)?.noun ?? wordsOf(intent).doing;
 
+/** What only shows one thing where it lives (`@mini/sdk/showItem`), as "No app here {opens notes} yet" says it. */
+const SHOWS_ONE: Readonly<Record<string, string>> = { "show.note": "opens notes", "show.task": "opens tasks", "show.event": "opens events" };
 /** What is said when no app here takes it. */
 export function noAppWords(intent: string, data: Record<string, unknown>): string {
-  const what = intent === "open.file" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "open.places" ? "opens the places a text names" : intent === "task.link" ? "keeps links on tasks" : `takes ${choiceNoun(intent, data)}`;
+  const what = Object.hasOwn(SHOWS_ONE, intent) ? SHOWS_ONE[intent] : intent === "open.file" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : intent === "open.places" ? "opens the places a text names" : intent === "task.link" ? "keeps links on tasks" : `takes ${choiceNoun(intent, data)}`;
   return `No app here ${what} yet. Get one in the Library.`;
 }
 
@@ -199,6 +201,9 @@ const LABELS: Readonly<Record<string, IntentWords>> = {
   "open.url": { verb: "Open with", noun: "links", one: "a link", doing: "opening links" },
   "open.file": { verb: "Open with", noun: "files", one: "a file", doing: "opening files" },
   "show.file": { verb: "Show in", noun: "files", one: "a file", doing: "showing files" },
+  "show.note": { verb: "Open in", noun: "notes to open", one: "a note to open", doing: "opening notes" },
+  "show.task": { verb: "Open in", noun: "tasks to open", one: "a task to open", doing: "opening tasks" },
+  "show.event": { verb: "Open in", noun: "events to open", one: "an event to open", doing: "opening events" },
   "open.terminal": { verb: "Open a terminal in", noun: "terminals", one: "a folder", doing: "opening terminals" },
   "show.changes": { verb: "Show changes in", noun: "what changed", one: "what changed", doing: "showing what changed" },
   "open.places": { verb: "Open the places in", noun: "places in files", one: "places in files", doing: "opening places in files" },
@@ -222,7 +227,7 @@ export const intentVerb = (intent: string) => wordsOf(intent).verb;
 /** The chooser's title. The person asked to pick an app (`choose`): "Send to…", unless the thing is opened, shown or asked rather than sent. */
 export const chooserTitle = (intent: string, choose: boolean) => (choose && /^(?:create|focus)\./.test(intent) ? SEND_TO : intentVerb(intent));
 /** The words on the chooser's button. */
-export const intentPress = (intent: string) => (intent === "open.url" || intent === "open.file" || intent === "open.terminal" || intent === "open.places" ? "Open" : intent === "show.file" || intent === "show.changes" ? "Show" : intent === "focus.start" ? "Start" : "Send");
+export const intentPress = (intent: string) => (intent === "open.url" || intent === "open.file" || intent === "open.terminal" || intent === "open.places" || Object.hasOwn(SHOWS_ONE, intent) ? "Open" : intent === "show.file" || intent === "show.changes" ? "Show" : intent === "focus.start" ? "Start" : "Send");
 /** One hand-off, as Activity says it: "Sent {a task} to Board". */
 export const intentOne = (intent: string) => wordsOf(intent).one;
 

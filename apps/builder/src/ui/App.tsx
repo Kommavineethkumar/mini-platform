@@ -55,6 +55,7 @@ import { readCatalog, usesSentence } from "../core/app/crossApp";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { previewAnswerWith } from "../core/app/reach";
 import { sendsOn } from "../core/app/sends";
+import { showsOn } from "../core/app/shows";
 import { StorageNote } from "./StorageNote";
 import { StartScreen, appName, duplicateName, hasRecentWork } from "./StartScreen";
 import { useScreens } from "./motion";
@@ -1040,6 +1041,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ...(catalog.length ? { actions: catalog } : {}),
         // Apps that add to your other apps (Labs): the models hear about `mini.send` only with the switch on.
         sends: sendsOn(labs()),
+        shows: showsOn(labs()),
         approveUses: (added) => new Promise<boolean>((resolve) => {
           const settle = (ok: boolean) => {
             answer.current = null;

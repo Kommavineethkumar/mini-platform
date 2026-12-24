@@ -25,6 +25,8 @@ import { jobManifest, jobNotes, jobWorkerSource, pagelessScripts } from "./jobs"
 import { toolManifestActions, toolNotes, toolWorkerSource } from "./tools";
 import { OPEN_USE } from "./links";
 import { SEND_USE } from "./sends";
+import { SHOW_USE } from "./shows";
+import { WATCH_USE } from "./watch";
 import {
   kvRecordStore, RECORD_LIMITS, recordActions, recordBootSource, recordManifestActions, recordNotes, recordTools, recordWorkerConfig, sharedManifestActions,
   type RecordWorkerConfig, TABLE_USE, type TableSpec, tablesOf,
@@ -79,6 +81,10 @@ export interface AppSurfaces {
   links?: true;
   /** The app hands things to other apps with `mini.send` (sends.ts). Absent when it does not. Nothing in the manifest either. */
   sends?: true;
+  /** The app opens a note, a task, an event or a file in its own app with `mini.show` (shows.ts). Absent when it does not. Nothing in the manifest either. */
+  shows?: true;
+  /** The app keeps other apps' data up to date with `mini.watch` (watch.ts). Absent when it does not. The manifest names what it reads (crossApp.ts). */
+  watches?: true;
 }
 
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
@@ -124,6 +130,8 @@ export function surfacesOf(html: string): AppSurfaces {
     ...(tables.length > 0 ? { tables } : {}),
     ...(OPEN_USE.test(script) ? { links: true as const } : {}),
     ...(SEND_USE.test(script) ? { sends: true as const } : {}),
+    ...(SHOW_USE.test(script) ? { shows: true as const } : {}),
+    ...(WATCH_USE.test(script) ? { watches: true as const } : {}),
   };
 }
 
@@ -563,6 +571,7 @@ export function surfaceNotes(app: Pick<AppDraft, "html">): string[] {
   out.push(...toolNotes(app.html));
   if (uses.links) out.push("It can open websites in your browser when you press a link.");
   if (uses.sends) out.push("It can hand a task, a note or an event to another app. Mini asks you each time.");
+  if (uses.shows) out.push("It can open a note, a task, an event or a file in its own app when you press it.");
   return out;
 }
 

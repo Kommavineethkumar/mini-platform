@@ -2633,6 +2633,11 @@
   },
   "intents": [
     {
+      "intent": "show.note",
+      "title": "Open the note",
+      "view": "main"
+    },
+    {
       "intent": "share.url",
       "title": "Save to Notes",
       "view": "capture"

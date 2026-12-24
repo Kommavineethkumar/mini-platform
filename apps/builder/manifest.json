@@ -421,6 +421,13 @@
       "default": false
     },
     {
+      "key": "labsOpens",
+      "type": "boolean",
+      "title": "Labs: Open things in their own app",
+      "description": "Ask for an app that shows your notes, tasks, events or files, and press one to open it in Notes, Board, Schedule or Files, beside the app. An app that can do this keeps it when you turn this off. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsAllSizes",
       "type": "boolean",
       "title": "Labs: Every size at once",

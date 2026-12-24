@@ -1,5 +1,5 @@
 // Reading other apps' data from a generated html app (docs/design/builder-cross-app-data.md). The app calls
-// `await mini.use("<action id>", input)`; Mini's route for it is one app invoking another app's action, capability
+// `await mini.use("<action id>", input)`, or `mini.watch("<action id>", input, fn)` to stay up to date (watch.ts); Mini's route for it is one app invoking another app's action, capability
 // `actions.invoke` narrowed to named actions (crates/mini-contract/src/invoke_scope.rs). This module is the whole of
 // Builder's side that is not runtime:
 //   - the catalog: which actions on this Mini a generated app may read from (`readCatalog`), and the budgeted text the
@@ -13,6 +13,7 @@
 import { frontDoors, rankFor } from "./crossRank";
 import { isPagelessType } from "./jobs";
 import { scriptType } from "./sanitize";
+import { WATCH_CALL } from "./watch";
 import type { RepairProblem } from "./prompt";
 
 /** An action as the host lists it (`GET /api/v1/actions?context=current`), as far as Builder reads it. */
@@ -131,9 +132,10 @@ export function catalogText(catalog: readonly CatalogAction[] | undefined, ask: 
 const CATALOG_INTRO =
   "OTHER APPS ON THIS MINI (the app may read from these, and only these; this replaces \"other apps' data\" under \"Not there\"). Use one only when the request is about what the person already keeps there.";
 const CATALOG_OUTRO = [
-  'How it is called: const out = await mini.use("<id>", { ...input }); the id is written as plain text in quotes, never built from variables. It only reads; nothing here can change another app.',
-  "It asks Mini each time, so call it when the app opens or from a Refresh button, inside try/catch. When it fails (the person said no, or the other app is not installed), show the empty state with one line saying what would show there. Builder's preview answers with a sample answer the page brings for the id; the app itself never invents data.",
-  "In the brief's MINI line write each id used, the input sent and the fields read from the answer.",
+  `How it is called: for what the page shows, ${WATCH_CALL}`,
+  'To read once (a press, a job): const out = await mini.use("<id>", { ...input }), inside try/catch.',
+  "The id is text in quotes, never built from variables. Both only read. When a read fails (refused, or that app is not installed), show the empty state with one line on what would show there. Builder's preview answers with the sample the page brings for the id; the app itself never invents data.",
+  "In the brief's MINI line write each call (mini.watch or mini.use) with its id, the input sent and the fields read from the answer.",
 ].join("\n");
 
 function catalogLine(a: CatalogAction): string {
@@ -146,17 +148,17 @@ function catalogLine(a: CatalogAction): string {
 // ---- what an app uses --------------------------------------------------------------------------------------------
 
 export interface UsedActions {
-  /** Every action id the script names in a `mini.use("…")` call, in order of first use. */
+  /** Every action id the script names in a `mini.use("…")` or `mini.watch("…")` call, in order of first use. */
   ids: string[];
-  /** True when a `mini.use(` call does not start with a plain quoted id, so what it reaches cannot be known. */
+  /** True when such a call does not start with a plain quoted id, so what it reaches cannot be known. */
   dynamic: boolean;
 }
 
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
-const USE_RE = /(?<![\w$.])mini\s*(?:\?\.|\.)\s*use\b/g;
+const USE_RE = /(?<![\w$.])mini\s*(?:\?\.|\.)\s*(?:use|watch)\b/g;
 /** The same without `g`, for a yes or no: a global pattern keeps its place between calls. */
 const USE_ONCE_RE = new RegExp(USE_RE.source);
-/** After `mini.use`: an opening bracket and one quoted string with no escapes or `${}`, then `,` or `)`. */
+/** After `mini.use` or `mini.watch`: an opening bracket and one quoted string with no escapes or `${}`, then `,` or `)`. */
 const LITERAL_RE = /^\s*(?:\?\.)?\(\s*(?:"([^"\\\n]*)"|'([^'\\\n]*)'|`([^`\\$\n]*)`)\s*[,)]/;
 
 /** The actions `html` (an app's page) reads from. Derived from its script, as its capabilities are (permissions.ts). */
@@ -180,7 +182,7 @@ export function usedActions(html: string): UsedActions {
   return { ids, dynamic };
 }
 
-/** True when the app's script calls or mentions `mini.use`, so the page must be given it. */
+/** True when the app's script calls or mentions `mini.use` or `mini.watch`, so the page must be given them. */
 export function usesActions(html: string): boolean {
   for (const script of html.matchAll(SCRIPT_RE)) if (USE_ONCE_RE.test(script[2] ?? "")) return true;
   return false;
@@ -189,7 +191,7 @@ export function usesActions(html: string): boolean {
 // ---- the build-time refusal ----------------------------------------------------------------------------------------
 
 /**
- * What is wrong with the app's `mini.use` calls, as problems for a repair turn: an id that is not written out, an
+ * What is wrong with the app's `mini.use` and `mini.watch` calls, as problems for a repair turn: an id that is not written out, an
  * action this Mini does not have, and one that is not a read (it changes something, or needs a view open). The
  * catalog holds only actions that read, so "not in the catalog" is the refusal. With no catalog (outside Mini, or the
  * list did not load) every use is refused: nothing can be vouched for.
@@ -198,7 +200,7 @@ export function useProblems(html: string, catalog: readonly CatalogAction[] | un
   const used = usedActions(html);
   const problems: RepairProblem[] = [];
   if (used.dynamic) {
-    problems.push({ code: "use.dynamic", message: 'mini.use must name its action as plain text in quotes, like mini.use("notes.list.v1", {}), so Mini can show the person what the app reads.' });
+    problems.push({ code: "use.dynamic", message: 'mini.use and mini.watch must name their action as plain text in quotes, like mini.use("notes.list.v1", {}), so Mini can show the person what the app reads.' });
   }
   const known = new Set((catalog ?? []).map((a) => a.id));
   // What the app read from before this turn was vouched for and allowed then. It stays, so a change to such an app still
@@ -211,7 +213,7 @@ export function useProblems(html: string, catalog: readonly CatalogAction[] | un
     const offered = [...new Set([...near, ...frontDoors(catalog ?? [], 6), ...(catalog ?? [])])].slice(0, 6).map((a) => a.id);
     problems.push({
       code: "use.unknown",
-      message: `mini.use("${oneLine(id, 80)}") is not something this app may read: it is not installed on this Mini, or it changes something. ${
+      message: `${html.includes("mini.use") ? "mini.use" : "mini.watch"}("${oneLine(id, 80)}") is not something this app may read: it is not installed on this Mini, or it changes something. ${
         offered.length ? `Use one of: ${offered.join(", ")}; or` : "No other app's data is available here, so"
       } have the person type the values in.`,
     });

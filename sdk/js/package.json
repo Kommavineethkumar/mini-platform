@@ -186,6 +186,10 @@
     "./taskLink": {
       "types": "./src/taskLink.ts",
       "default": "./src/taskLink.ts"
+    },
+    "./showItem": {
+      "types": "./src/showItem.ts",
+      "default": "./src/showItem.ts"
     }
   },
   "description": "Mini app SDK: bridge, typed host client, worker typings, Vite preset.",
