@@ -5,8 +5,11 @@
 // project never closes or deletes it, and putting it in never shows it to anyone. A private tab is never written down. No
 // signals and no storage here (state/projectsStore.ts owns those).
 import { type ProjectEnv, readEnv } from "@mini/types/projectEnv";
+import { pageUrl } from "@mini/types/pageAddress";
 import { envWords } from "./projectEnv";
 import { colorOf, keyOf, type EntryKind, type SbEntry } from "./sidebarModel";
+
+export { pageUrl };
 
 export interface ProjectItem {
   appId: string;
@@ -77,26 +80,6 @@ export function nextColor(list: readonly Pick<Project, "color">[]): string {
 }
 
 // ---------------------------------------------------------------- what may go in
-
-/** Parts of a query that carry a sign-in or a one-time right, by name. */
-const SECRET = /(?:^|[_.-])(?:access|auth|authorization|code|credentials?|id_token|jwt|key|nonce|otp|pass|passwd|password|pwd|saml\w*|secret|session|sessionid|sid|sig|signature|state|ticket|token)$/i;
-const CAMEL_SECRET = /(?:Token|Secret|Password|Signature|Session|SessionId|Key)$/;
-/**
- * The address kept for a page: http and https only, no user name or password, no query part that looks like a sign-in, and a
- * fragment only when it is a plain place on the page (never `#access_token=…`). The rest of the query stays, because for many
- * sites it is the page.
- */
-export function pageUrl(u: string | undefined): string | undefined {
-  if (!u) return undefined;
-  try {
-    const x = new URL(u);
-    if (x.protocol !== "http:" && x.protocol !== "https:") return undefined;
-    x.username = ""; x.password = "";
-    for (const k of [...x.searchParams.keys()]) if (SECRET.test(k) || CAMEL_SECRET.test(k)) x.searchParams.delete(k);
-    if (!/^#[\w./!-]{1,200}$/.test(x.hash)) x.hash = "";
-    return x.href.length <= 2048 ? x.href : undefined;
-  } catch { return undefined; }
-}
 
 /** A row a project may hold. Never a private or hidden one, a run (its chat is the thing), or a row that only repeats a link. */
 export function canHold(e: SbEntry): boolean {
