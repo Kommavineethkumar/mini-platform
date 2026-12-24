@@ -467,7 +467,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Who leads (turns.ts): one line in ink, what there is to know about it under it. */
 .turns { gap: var(--sp-1); }
 .turns-now { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
-.turns .talk-quiet > .btn.ghost:first-child { margin-inline-start: calc(-1 * var(--sp-2)); }
+.talk-quiet > .btn.ghost:first-child { margin-inline-start: calc(-1 * var(--sp-2)); }
 /* It has a name and a date in it, so on a narrow screen it goes on in a second line. */
 .turns .btn.turns-swap { flex: 0 1 auto; min-width: 0; max-width: 100%; padding-block: var(--sp-05); white-space: normal; overflow-wrap: anywhere; text-align: start; }
 

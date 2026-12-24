@@ -116,7 +116,7 @@ describe("a handoff someone shared", () => {
     const before = net.rows.size;
     await show(scopeOf("Sam"));
     expect(tab()).toBe("Debrief");
-    expect(root.querySelector('.ho-new[aria-label="New"]')).not.toBeNull();
+    expect(root.querySelector(".ho-new")?.textContent).toBe(", New");
     await press("Friday notes"); await press("All handoffs");
     expect(root.querySelector(".ho-new")).toBeNull();
     expect(net.rows.size).toBe(before);

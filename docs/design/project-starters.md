@@ -201,3 +201,26 @@ the place, viewers too ("Read the story so far…").
 
 What is told is decided in `state/storySoFar.ts` (pure), read in `state/storySoFarStore.ts`. `storySoFar.e2e.test.ts` has one person work
 in a project and another read it.
+
+## Wrap up a project
+
+The last day of a project, in one place (`frame/WrapUpDialog.tsx`). It opens from the command bar ("Wrap up this project…"), and Home
+suggests it when at least three tasks are finished and no task or milestone is open. Only somebody who looks after the project sees
+either, because only they may change where it stands. "Not now" holds until more is finished.
+
+* **What is asked.** How many tasks are finished and open. Where what is still open goes on: the workspace, or another project in it
+  that is not finished itself, or nowhere. How it went, in a few words that everybody reads. And whether its shape is kept as a set,
+  which opens the step from "A team's own sets" afterwards.
+* **What happens.** The project is marked completed in the Portal first. If that is refused, nothing else has happened. The words are a
+  project update, so they are also in Portal, in the story so far and in the news. Nothing in the project is taken away.
+* **A task that goes on is a new task in the other place.** The Portal keeps a task on one board. The new one has its words, day,
+  labels and person, and says which project it is from. The old one is given back and says where it went. Its comments stay with the old
+  one. Somebody who is not in the other place, or a bot, is left out there, and the notice says how many go without a person. A task
+  that a teammate changed a moment before stays with them.
+* **Everybody in it is told** on their Home, with the words, until "Got it" (`frame/FinishedCard.tsx`). A project that is opened again
+  and finished again is news again.
+* **The way back.** Undo in the notice opens the project again, takes the words back and puts each task back, except one that somebody
+  has worked on since: that one stays where it went. Later, the same dialog has "Open it again".
+
+What counts as finished, the words and where a task may go are in `state/wrapUp.ts` (pure). `wrapUpStore.ts` is what Home knows, and
+`wrapUpDo.ts` does it, loaded with the dialog. `wrapUp.e2e.test.ts` has one person finish a project and another find their task in the next.

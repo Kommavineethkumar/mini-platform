@@ -28443,14 +28443,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.23.0",
+    "version": "0.24.0",
     "sha256": "a32de1f659ee71f586d04c4b0b3b85e894e18d801ed494af4d79cadcb9161873",
     "size": 430252,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.23.0",
+      "version": "0.24.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -54371,14 +54371,14 @@
   },
   {
     "packageId": "dev.mini.remote",
-    "version": "1.10.0",
+    "version": "1.11.0",
     "sha256": "74b42234f5c4f8a4521b1c87c80344f168587cfd92b815279ce2ebdf4a31aa5e",
     "size": 348341,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
       "name": "Remote",
-      "version": "1.10.0",
+      "version": "1.11.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -54702,14 +54702,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.27.0",
-    "sha256": "f4e9541442f35e27c11fa8f2fb1b3f63692f23a45d5a1869d1111c24f2ea9fcd",
-    "size": 399993,
+    "version": "0.28.0",
+    "sha256": "9d8a91606772306b11f51886a610d35a0c5d52efbad9ce70c72e0d33f0268fd4",
+    "size": 400790,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.27.0",
+      "version": "0.28.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -56124,7 +56124,7 @@
           "key": "labsBring",
           "type": "boolean",
           "title": "Labs: Have things ready for a meeting",
-          "description": "Adds “Have ready” to an event: a short list of the notes, files, web pages, PDFs and Builder apps you want for it. Find them by name from the event, or paste a link, and one press opens them all: the pages as one group of tabs in Browser, the rest side by side. For a repeating event a thing comes to one date or every time, and what you had last time is one press away. Something you send to Schedule from another app can go to an event you already have as well. The list is yours alone, also on a team's event: it stays on this device and adds nothing to the event. Other apps are only asked while you search. Off by default; also in Settings › Labs.",
+          "description": "Adds “Have ready” to an event: a short list of the notes, files, web pages, PDFs and Builder apps you want for it. Find them by name from the event, or paste a link, and one press opens them all: the pages as one group of tabs in Browser, the rest side by side. For a repeating event a thing comes to one date or every time, and what you had last time is one press away. Something you send to Schedule from another app can go to an event you already have as well. With event reminders on, the card at the top of Mini has a button that opens them, and it says only how many there are. The list is yours alone, also on a team's event: it stays on this device and adds nothing to the event. Other apps are only asked while you search. Off by default; also in Settings › Labs.",
           "default": false
         },
         {

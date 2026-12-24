@@ -161,6 +161,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   pocket: "On a phone, one button holds the commands you are most likely to want.",
   sayland: "File a thought from your phone in the right room. Your phone gets your room names to match it.",
   remotehand: "Use your phone as a trackpad for Mini.",
+  phonetoday: "See your next events and what is due on your phone, and tick things off there.",
   runcard: "See the Agent's progress on your phone, and stop it from there.",
   talkpoint: "Click or draw on the screen while you talk, and the Agent sees what you mean.",
   stepnarrate: "Voice reads out the Agent's step titles. A speech provider you picked gets them as text.",
