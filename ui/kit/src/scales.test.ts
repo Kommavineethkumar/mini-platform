@@ -185,6 +185,8 @@ describe("nothing declared before the scales has changed", () => {
     for (const k of ["--pill-shadow", "--hover-shadow", "--card-shadow", "--pop-shadow", "--win-shadow", "--canvas-shadow"]) more[k] = (more[k] ?? 0) + 1;
     // Linux gets the three materials as solid colours (Settings says "a tinted solid"): the web view there may draw no blur.
     for (const k of ["--mat-thin", "--mat-regular", "--mat-chrome"]) more[k] = (more[k] ?? 0) + 1;
+    // Increase Contrast draws a clear edge round menus and dialogs as well (the same four blocks as the pill's edge).
+    for (const k of ["--pop-shadow", "--win-shadow"]) more[k] = (more[k] ?? 0) + 4;
     const grown = [...old].filter(([k, c]) => (now.get(k) ?? 0) !== c + (more[k] ?? 0)).map(([k]) => k);
     expect(grown).toEqual([]);
   });

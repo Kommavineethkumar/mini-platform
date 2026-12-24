@@ -134,6 +134,8 @@
 .onb-stage .onb-app .ds { display: block; font-size: var(--fs-body); overflow: visible; }
 .onb-stage .onb-app .ck { width: 18px; height: 18px; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1.5px var(--ctl-line); color: var(--on-accent); } /* style-ok: the empty box is a control outline, not a shadow */
 .onb-stage .onb-app.on .ck { background: var(--accent-fill); box-shadow: none; }
+/* An app that is here already is a plain row of the list too, not a grey box with an outline that its own words touch. */
+.onb-stage .onb-app.on[aria-disabled="true"] { background: none; box-shadow: none; }
 .onb-stage .onb-app[aria-disabled="true"] .ck { width: auto; background: none; }
 .onb-stage .onb-body > .btn.ghost.sm { align-self: flex-start; margin-inline-start: calc(-1 * var(--sp-2)); color: var(--muted); }
 

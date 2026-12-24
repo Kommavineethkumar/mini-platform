@@ -2,7 +2,7 @@
 // system switches (Do Not Disturb, Presenting, Agent mode).
 import { Badge, Icon } from "@mini/kit";
 import type { RemoteLiveActivity, RemoteSnapshot, RemoteStatusItem } from "../protocol";
-import { fmtCountdown } from "../model";
+import { activityClock, clockMoves } from "../model";
 import { FeedbackIcon, useNow } from "./bits";
 import type { RemoteCtl } from "./state";
 
@@ -14,10 +14,11 @@ export function alertCount(s: RemoteSnapshot): number {
 }
 
 export function ActivityRow({ ctl, a, compact }: { ctl: RemoteCtl; a: RemoteLiveActivity; compact?: boolean }) {
-  const now = useNow(ctl.visible && !!a.endsAt, 1000);
+  const now = useNow(ctl.visible && clockMoves(a), 1000);
   const fb = (k: string) => ctl.feedback[`actv:${a.key}:${k}`];
   const pct = typeof a.progress === "number" ? Math.max(0, Math.min(1, a.progress)) : null;
-  const left = a.endsAt ? a.endsAt - now : null;
+  // The compact row's title is the paused time already.
+  const clock = compact && a.compact?.text ? null : activityClock(a, now);
   const act = (op: "activity_action" | "activity_open" | "activity_dismiss", action?: string) => {
     ctl.haptic();
     const cmd = op === "activity_action" ? { op, key: a.key, action: action! } : { op, key: a.key };
@@ -31,8 +32,8 @@ export function ActivityRow({ ctl, a, compact }: { ctl: RemoteCtl; a: RemoteLive
           <span class="actv-title">{compact ? a.compact?.text || a.title : a.title}</span>
           {!compact && (a.subtitle || a.appName) && <span class="muted">{a.subtitle ?? a.appName}</span>}
         </span>
-        {pct !== null && !compact && left === null && <span class="num actv-pct" aria-hidden="true">{Math.round(pct * 100)}%</span>}
-        {left !== null && <span class="num actv-cd">{fmtCountdown(left)}</span>}
+        {pct !== null && !compact && clock === null && <span class="num actv-pct" aria-hidden="true">{Math.round(pct * 100)}%</span>}
+        {clock !== null && <span class="num actv-cd">{clock}</span>}
         {a.stale && <Badge>Out of date</Badge>}
         {a.proactive && <Badge kind="agent">Proactive</Badge>}
       </button>

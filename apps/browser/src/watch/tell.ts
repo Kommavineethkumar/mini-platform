@@ -4,8 +4,10 @@
 // `browser.watch.events.v1` still finds it. To make something else happen on a match (a recipe, a row in a table, a tab that comes
 // back), add a sink here, in a file of its own. A sink gets the page's own words as data and must treat them so.
 import { cut, hostName } from "./core/page";
+import { shopNotice } from "./core/shop";
 import { troubleNotice } from "./core/trouble";
 import type { Watch, WatchEvent } from "./core/types";
+import { startRecipes } from "./recipes";
 
 export interface TellCtx {
   cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any>;
@@ -20,6 +22,7 @@ const BROWSER = "dev.mini.browser", SINK_MS = 5000;
 export function noticeText(e: WatchEvent, w: Pick<Watch, "rule">): string {
   const name = cut(e.watch.title || hostName(e.watch.url), 60), quote = e.quote ? `“${cut(e.quote.replace(/[“”]/g, '"'), 90)}”` : "";
   if (w.rule.kind === "says") return w.rule.not ? `${name} no longer says “${w.rule.words}”.` : `${name} now says ${quote || `“${w.rule.words}”`}.`;
+  if (w.rule.kind === "price" || w.rule.kind === "stock") return shopNotice(name, w.rule, e.price);
   if (w.rule.kind === "change") return quote ? `${name} changed: ${quote}` : `${name} changed.`;
   return quote ? `${name}: ${quote}` : `${name} has what you were waiting for.`;
 }
@@ -54,7 +57,7 @@ export async function isActionOf(ctx: TellCtx, action: string, appId: string): P
   return !!list?.some((a) => a.id === action && a.appId === appId);
 }
 
-export const SINKS: readonly Sink[] = [callMaker];
+export const SINKS: readonly Sink[] = [callMaker, startRecipes];
 
 export async function tellSinks(ctx: TellCtx, events: readonly WatchEvent[], watch: Watch, sinks: readonly Sink[] = SINKS): Promise<void> {
   for (const event of events) for (const sink of sinks) {

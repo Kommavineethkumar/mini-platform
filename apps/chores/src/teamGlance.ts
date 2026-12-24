@@ -1,6 +1,7 @@
 // The shared chores where Chores is not open: the launcher's "Mark a chore done", the widget, and an agent that is asked whose turn it is.
 // All of it from the copy on this device (teamCopy.ts), so each says which day that was read. A worker can not write in the team's list,
 // so a shared chore opens in Chores to be marked done. Pure.
+import type { DateItem } from "@mini/sdk/dates";
 import type { LauncherItem, LauncherSection, WidgetItem } from "@mini/types";
 import { turnsAhead } from "./ahead";
 import { summaryText } from "./core";
@@ -37,6 +38,13 @@ export const teamSection = (c: TeamCopy, today: string): LauncherSection =>
 export const teamWaiting = (c: TeamCopy, today: string): WidgetItem[] => ((all) => [...all.filter((x) => isMine(x, c.me)), ...all.filter((x) => asked(x, c.me))])(listOf(c, today)).map(({ row, ...x }) => ({
   id: `team:${row.id}`, title: row.name, subtitle: [turnText(x, c.me) ?? "Your turn", row.when, asOf(c, today)].filter(Boolean).join(" · "), icon: "bell", open: { app: APP, view: "main", params: { shared: row.id } },
 }));
+
+/** For Schedule: the next day it is this person's turn on each shared chore, in the four weeks to come. Whoever else has a turn is nobody's calendar. */
+export const teamDates = (c: TeamCopy, today: string): DateItem[] => listOf(c, today).flatMap((x): DateItem[] => {
+  const { row } = x, next = turnsAhead(c.entries, row.id, c.me, today, addDays(today, AHEAD)).find((t) => t.who?.id === c.me);
+  if (!next) return [];
+  return [{ id: `team:${row.id}`, title: row.name, day: next.day, detail: [`Your turn in ${c.name}`, row.due && row.due < today && next.day === today ? row.when : row.rhythm].join(", "), open: { view: "main", params: { shared: row.id } } }];
+});
 
 export interface TeamChore {
   key: string; name: string; status: "due" | "soon" | "later"; when: string; howOften: string; due?: string; lastDone?: string; lastDoneBy?: string[]; turn?: string; onItNow?: string; asksForHand?: { name: string; note?: string }; doneFor?: string; notesForNext?: { name: string; note: string }[]; takeTurns?: string[]; next?: { day: string; who: string }[]; away?: { name: string; back: string }[]; parts?: { name: string; doneBy?: string[] }[]; place?: string; notes?: string;

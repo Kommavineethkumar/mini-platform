@@ -53,6 +53,7 @@ export async function changeHabit(ctx: WorkerCtx, id: string, next: (h: Habit) =
   });
 }
 
+/** Answers with what was marked before and what is marked now. */
 export async function changeMark(ctx: WorkerCtx, h: Habit, day: number, next: (was: Mark) => Mark): Promise<{ was: Mark; now: Mark }> {
   return change(ctx, ticksKey(h.id, yearOf(day)), (stored) => {
     const page = readPage(stored), was = markIn(page, day), now = next(was);

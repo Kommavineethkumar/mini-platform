@@ -256,6 +256,7 @@ export function todayWidget(todayMl: number, yesterdayMl: number, goalMl: number
 | `rows?` | `(string \| number)[][]` | Table rows, one array of cells per row, in the order of `columns`. |
 | `markdown?` | `string` | markdown (no HTML) |
 | `progress?` | `{ value: number; max: number; label?: string; }` | Progress bar: `value` of `max`, with an optional `label`. |
+| `days?` | `WidgetDays` | The last days (or the next ones) of what the widget is about, any kind. Where the rows on the card have days of their own, those are drawn instead. |
 | `footer?` | `{ text: string; open?: WidgetOpen; }` | A line at the bottom; with `open` it is a link to a view. |
 | `empty?` | `{ text: string; icon?: string; action?: WidgetAction; }` | `icon`: what stands beside the words; without it, the glance's icon. Use `check` only when all is done ("Nothing due today"), never for "Connect an account". |
 | `actions?` | `WidgetAction[]` | Buttons for the widget as a whole, any kind, at most three: "Pause", "Lock now". The first is also offered in the menu bar. |
@@ -282,6 +283,7 @@ Items and the clickable parts:
 | `open?` | `WidgetOpen` | Click opens a view. |
 | `action?` | `WidgetAction` | Button runs an action (normal rules apply). |
 | `more?` | `WidgetAction[]` | Other things to do with this row, at most four ("Move to tomorrow"): a "More" menu on the row, opened by its button or a right click. |
+| `days?` | `WidgetDays` | The last days of this row, as marks on its second line. The row's `subtitle` keeps its place when both do not fit. |
 | `private?` | `boolean` | `true`: this item is replaced by a bar when the widget is redacted. `false`: it may show. Marking any item stops the whole-widget redaction (AK9). |
 <!-- sdk:end -->
 

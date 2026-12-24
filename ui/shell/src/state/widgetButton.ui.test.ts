@@ -30,8 +30,17 @@ it("offers the undo an add's action answered with, beside what it says, and runs
   expect(invoke).toHaveBeenLastCalledWith({ action: "n.delete.v1", input: { id: "n1", expectedUpdatedAt: 5 } });
 });
 
-it("keeps the button's own undo before the answer's", async () => {
-  expect(await pressWidgetButton(APP, { ...ADD, undo: { id: "n.create.v1", input: { again: true } } })).toEqual({ status: "done", undo: { id: "n.create.v1", input: { again: true } } });
+it("takes the answer's undo before the button's own, which was written when the card was drawn", async () => {
+  const drawn = { ...ADD, undo: { id: "n.create.v1", input: { again: true } } };
+  expect(await pressWidgetButton(APP, drawn)).toEqual({ status: "done", undo: { id: "n.delete.v1", input: { id: "n1", expectedUpdatedAt: 5 } } });
+  output = { id: "n1" };
+  expect(await pressWidgetButton(APP, drawn)).toEqual({ status: "done", undo: { id: "n.create.v1", input: { again: true } } });
+});
+
+it("offers no undo for a press that changed nothing, also when the button names one", async () => {
+  output = { id: "n1", undo: null };
+  await runWidgetButton(APP, { ...ADD, undo: { id: "n.create.v1", input: {} } }, () => undefined);
+  expect(toasts.value.map((t) => [t.text, t.action])).toEqual([["Note added", undefined]]);
 });
 
 it("offers none for another app's action, one that sends something out of Mini, or a hint that is not one", async () => {

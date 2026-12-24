@@ -5,20 +5,21 @@
   background: color-mix(in srgb, var(--sb-accent) 8%, var(--sb-fill)); color: var(--sb-label);
   display: flex; flex-direction: column; gap: var(--sp-15);
 }
-.fk-pair { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--sp-15); }
+.fk-pair { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; gap: var(--sp-15); }
 .fk-side { margin: 0; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .fk-side figcaption { display: flex; flex-direction: column; min-width: 0; font-size: var(--fs-meta); color: var(--sb-label2); }
 .fk-side figcaption b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sb-label); font-weight: var(--fw-semibold); }
 .fk-side .rm-mini.small { width: 100%; }
 .fk-gone { aspect-ratio: 16 / 9; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--hair); }
-.fk-arrow { display: inline-flex; color: var(--sb-label3); }
+.fk-arrow { display: inline-flex; margin-top: var(--sp-4); color: var(--sb-label3); }
 .fk-sum { margin: 0; font-size: var(--fs-meta); color: var(--sb-label2); }
-.fk-notes { margin: 0; padding-left: var(--sp-35); display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-meta); color: var(--sb-label2); }
+.fk-notes { margin: 0; overflow-wrap: anywhere; padding-left: var(--sp-35); display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-meta); color: var(--sb-label2); }
 .fk-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.fk-acts > button { max-width: 100%; text-align: start; overflow-wrap: anywhere; }
 
 /* A fork's pane: in its header when it opened as it is now; in its empty column when it could not be put back. */
 .fk-pnote { display: inline-flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
-.fk-snote { display: flex; align-items: flex-start; gap: var(--sp-15); max-width: 36ch; margin: 0; padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); background: var(--fill2); color: var(--muted); font-size: var(--fs-sm); text-align: start; }
+.fk-snote { display: flex; align-items: flex-start; gap: var(--sp-15); max-width: 36ch; margin: 0; padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); background: var(--fill2); color: var(--muted); font-size: var(--fs-sm); text-align: start; overflow-wrap: anywhere; }
 /* Under a head that is not the classic header (a pack frame's own pane head, or a pane alone on the stage). */
 .fk-pband { display: flex; align-items: center; gap: var(--sp-15); flex: none; min-height: var(--hit-sm); padding: 0 var(--sp-2); border-bottom: 1px solid var(--hair); background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); }
 .fk-pband .fk-pband-t { font-weight: var(--fw-semibold); white-space: nowrap; }

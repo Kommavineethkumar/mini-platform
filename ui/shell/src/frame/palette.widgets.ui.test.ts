@@ -54,6 +54,7 @@ it("shows the widget's card for its name, and a tick there is done in place", as
   expect(invoke).toHaveBeenCalledWith(expect.objectContaining({ action: "board.done.v1", input: { id: "t1" } }));
   expect(paletteOpen.value).toBe(true);
   act(() => render(null, root));
+  await settle();
   expect(watch).toHaveBeenLastCalledWith("palette", []);
 });
 
