@@ -76,6 +76,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("keep a habit together in a team workspa
     await asha.says("Read: you reached 2 this week, between you."); await ben.says("You reached 2 this week, between you");
     expect(room.get("g:" + room.entries().find((e) => e.id.startsWith("h:"))?.id.slice(2))?.value).toEqual({ times: 2 });
 
+    // Ben sets a last day. Asha sees it, and what the two of them did by then is added up from what each computer counts.
+    await ben.press("Set a last day"); await ben.confirm("Save last day");
+    await asha.says("30 days left. Done 2 times between you so far."); await ben.says("Done 2 times between you so far.");
+    await asha.press("Change last day"); await asha.confirm("Remove last day"); await until("no last day for Ben", () => !ben.root.textContent?.includes("days left"));
+
     // Ben says he is away: his habit rests, Asha reads when he is back, and it ends when he says so.
     await ben.press("More", ben.root); await ben.menu("Say you are away"); await ben.confirm("Say I am away");
     await asha.says("Ben is away, back on"); await ben.says("You are away, back on"); expect((await act("Ben", "habits.list.v1", {})).habits[0]?.status).toBe("paused");

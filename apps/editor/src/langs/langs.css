@@ -1,6 +1,6 @@
 /* The list of languages (langs/LangMenu.tsx), in a portal, so not under .ed. */
 .lang-pick { display: flex; flex-direction: column; gap: var(--sp-2); }
-.lang-pick input { width: 100%; box-sizing: border-box; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: var(--field); box-shadow: var(--pill-shadow); color: var(--ink); font: inherit; font-size: var(--fs-sm); }
+.lang-pick input { width: 100%; box-sizing: border-box; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: var(--field); box-shadow: var(--field-ring); color: var(--ink); font: inherit; font-size: var(--fs-sm); }
 .lang-pick input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .lang-pick .lang-list { max-height: min(calc(270px * var(--text-scale)), 50vh); overflow: auto; }
 .lang-pick .lang-row { display: flex; align-items: center; gap: var(--sp-2); min-height: calc(28px * var(--text-scale)); padding: 0 var(--sp-2); border-radius: var(--r-sm); font-size: var(--fs-body); color: var(--ink); cursor: default; }

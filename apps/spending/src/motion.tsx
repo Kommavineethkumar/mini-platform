@@ -3,11 +3,18 @@
 import { personActed, RollingTally, SETTLE_SM, settle } from "@mini/kit";
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
+import { type Money, spokenMoney } from "./viewMoney";
 
 /** The words of a sentence that hold a digit: an amount stays whole, with its sign and the spaces some languages write in it. */
 const FIGURE = /([^ ]*\d[^ ]*)/;
 /** A sentence whose amounts roll when a press changed them. At rest it is the plain sentence, and a number being typed never rolls. */
 export const Figures = ({ text }: { text: string }) => <>{text.split(FIGURE).map((part, i) => (i % 2 ? <RollingTally key={i} class="figure" value={part} /> : part))}</>;
+
+/** An amount that may be below zero, with its sign in words for a screen reader. `about`: words only it is told. */
+export const Sum = ({ money, minor, decimals, about = "" }: { money: Money; minor: number; decimals?: number; about?: string }) => {
+  const shown = <RollingTally key={decimals} value={decimals === undefined ? money.say(minor) : money.column(minor, decimals)} />;
+  return <>{minor < 0 ? <span role="img" aria-label={spokenMoney(money, minor)}>{shown}</span> : shown}{about && <span class="sr-only">{about}</span>}</>;
+};
 
 /** True in the render where `value` is not what the last one drew. */
 export function useChanged(value: unknown): boolean {

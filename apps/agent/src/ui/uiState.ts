@@ -5,7 +5,7 @@ import type { FollowUp, Queued, SessionState } from "../core/session";
 import type { BotVersion } from "../core/bot-history";
 import type { BotMailRecord, MailOffReason } from "../core/mail";
 import type { AcceptsFrom, WorkTask } from "../core/work";
-import type { Commit, MemoryContext, MemoryFile, MemoryItem } from "../core/memory";
+import type { Commit, MemoryContext, MemoryFile, MemoryItem, MemoryUndo } from "../core/memory";
 import type { ActionInfo, BotPastChatSummary, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, ErrorClass, InteractionMode, Mode, ModelInfo, PromptTemplate, ProviderGroup, QueuedMessage, Run, RunOwnerView, RunSummary, SkillInfo, Thinking } from "../core/types";
 import type { EffortLevel } from "@mini/kit";
 import type { TaskGraph } from "../core/task-graph";
@@ -259,7 +259,8 @@ export interface MemorySheetState {
   /** A refusal or an outcome worth saying ("Saved to this workspace instead"). */
   notice?: string;
   /** The last change that can be undone. */
-  undo?: { id: string; text: string };
+  /** `id`: a change in the notes' own log. `back`: what the notes said before, held here only and dropped when the sheet closes. */
+  undo?: { id?: string; text: string; back?: MemoryUndo };
   /** The same notes as a folder of files, as the agent reads them. */
   files: MemoryFile[];
   /** What changed and when, newest first. */
