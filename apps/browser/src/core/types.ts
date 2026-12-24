@@ -190,6 +190,8 @@ export interface Settings {
   labsDetails: boolean;
   /** Labs, What links to this page (pageLinks.ts, core/pageLinks.ts): the bar counts the person's own things in other apps that link to the page in front. Off by default; off = no app is asked. */
   labsPageLinks: boolean;
+  /** Labs, A link goes to the page you already have open (sameTab.ts, core/sameTab.ts): a link from another app shows the tab already on that page. Off by default. */
+  labsSameTab: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -235,6 +237,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsDarkPages: false,
   labsDetails: false,
   labsPageLinks: false,
+  labsSameTab: false,
 };
 
 export const KV = {
@@ -249,6 +252,10 @@ export const KV = {
   readLater: "browser.readLater",
   /** Read later: whether saving a page closes its tab, and the order of the page. */
   readLaterPrefs: "browser.readLaterPrefs",
+  /** Collections (core/collections.ts): one row for each collection, one for each card's small picture, and the one used last. Never from private or agents' tabs, and no agent action reads them. */
+  collection: "browser.collections/c/",
+  collectionPicture: "browser.collections/p/",
+  collectionPrefs: "browser.collectionsPrefs",
   /** Site searches (core/siteSearch.ts): the sites the address field can search, and the hosts taken off the list. Never from private tabs. */
   siteSearches: "browser.siteSearches",
   settings: "browser.settings",

@@ -3,6 +3,7 @@
 // page is found with one look in a Map, and words the count. No signals, no SDK client: the live half is src/pageLinks.ts.
 import { parseKeptAddress } from "@mini/sdk/kept";
 import type { PageLinksItem } from "@mini/sdk/page-links";
+import { historySearchText } from "./history";
 
 /** Two addresses are one page when their keys are equal and their queries are equal or missing on either side. */
 export interface PageIdentity { key: string; query: string }
@@ -24,6 +25,9 @@ const ONE_THING: readonly { host: RegExp; path: RegExp; key(m: RegExpExecArray, 
   { host: /./, path: /^(\/.+?\/-\/(?:merge_requests|issues)\/\d+)(?=\/|$)/, key: (m, site) => `${site}${m[1]}` },
 ];
 
+/** An address's host and port without a leading "www.". */
+export const siteOf = (a: { authority: string }): string => a.authority.replace(/^www\.(?=[^.]+\.)/, "");
+
 /**
  * What makes an address the page it is, or null when it is not an http(s) address (never throws). On top of `parseKeptAddress`:
  * http and https are one, a leading "www." does not matter, and a fragment counts only when it is a route ("#/inbox", "#!/inbox").
@@ -31,7 +35,7 @@ const ONE_THING: readonly { host: RegExp; path: RegExp; key(m: RegExpExecArray, 
 export function pageIdentity(url: unknown): PageIdentity | null {
   const a = parseKeptAddress(url);
   if (!a || typeof url !== "string") return null;
-  const site = a.authority.replace(/^www\.(?=[^.]+\.)/, "");
+  const site = siteOf(a);
   for (const rule of ONE_THING) {
     if (!rule.host.test(site)) continue;
     const m = rule.path.exec(a.path);
@@ -95,6 +99,103 @@ export function linksOf(index: PageLinksIndex, url: unknown): PageLinkGroup[] {
     .sort((a, b) => newest(b.items) - newest(a.items) || a.appName.localeCompare(b.appName));
 }
 
+// ---------------------------------------------------------------- finding a page by a thing that links to it
+
+/** Fewer letters than this name no thing: one or two match half of what a person has. */
+const LETTERS_MIN = 3;
+/** Words in these scripts stand without spaces, so one may start anywhere. */
+const NO_SPACES = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+
+/** One thing with its title as it is searched, and the pages it names as the index knows them. */
+interface Thing { item: PageLinksItem; title: string; pages: PageIdentity[] }
+/** Every thing of an index once, the most recently changed first: made on the first search, gone with the index. */
+const things = new WeakMap<PageLinksIndex, Thing[]>();
+function thingsOf(index: PageLinksIndex): Thing[] {
+  const had = things.get(index);
+  if (had) return had;
+  const byItem = new Map<PageLinksItem, Thing>();
+  for (const [key, named] of index) {
+    for (const { item, query } of named) {
+      const there = byItem.get(item);
+      if (there) there.pages.push({ key, query }); else byItem.set(item, { item, title: historySearchText(item.title), pages: [{ key, query }] });
+    }
+  }
+  const all = [...byItem.values()].sort((a, b) => (b.item.updatedAt ?? 0) - (a.item.updatedAt ?? 0));
+  things.set(index, all);
+  return all;
+}
+
+/** Whether a word of `title` starts with `word`: "art" is in "Art fair", not in "Start page". */
+function startsWord(title: string, word: string): boolean {
+  if (NO_SPACES.test(word)) return title.includes(word);
+  for (let at = title.indexOf(word); at >= 0; at = title.indexOf(word, at + 1)) {
+    if (!/[\p{L}\p{N}\p{M}]$/u.test(title.slice(Math.max(0, at - 2), at))) return true;
+  }
+  return false;
+}
+
+/** The things whose title has every word of `text`: those that start with it first, then the most recently changed. */
+function named(index: PageLinksIndex, text: string): Thing[] {
+  const words = historySearchText(text).split(/\s+/).filter(Boolean);
+  if ((text.match(/[\p{L}\p{N}]/gu)?.length ?? 0) < LETTERS_MIN) return [];
+  const whole = words.join(" ");
+  const first: Thing[] = [], rest: Thing[] = [];
+  for (const thing of thingsOf(index)) {
+    if (words.every((w) => startsWord(thing.title, w))) (thing.title.startsWith(whole) ? first : rest).push(thing);
+  }
+  return [...first, ...rest];
+}
+export const thingsNamed = (index: PageLinksIndex, text: string): PageLinksItem[] => named(index, text).map((t) => t.item);
+
+/** What a list keeps of a row's address, so a search over thousands of rows works each address out once. */
+const known = new WeakMap<object, { url: string; id: PageIdentity | null }>();
+/** `pageIdentity` of a tab, a bookmark or a visit, kept with it. */
+export function identityOfRow(row: { url: string }): PageIdentity | null {
+  const had = known.get(row);
+  if (had?.url === row.url) return had.id;
+  const id = pageIdentity(row.url);
+  known.set(row, { url: row.url, id });
+  return id;
+}
+
+/** For a page in a list: the thing named by the words typed that links to it. Null when the words name no thing. */
+export type LinkedByName = (row: { url: string }) => PageLinksItem | undefined;
+export function linkedByName(index: PageLinksIndex, text: string): LinkedByName | null {
+  const found = named(index, text);
+  if (!found.length) return null;
+  const pages = new Map<string, { item: PageLinksItem; query: string }[]>();
+  for (const { item, pages: own } of found) {
+    for (const { key, query } of own) {
+      const there = pages.get(key);
+      if (there) there.push({ item, query }); else pages.set(key, [{ item, query }]);
+    }
+  }
+  return (row) => {
+    const id = identityOfRow(row);
+    return id ? pages.get(id.key)?.find((p) => !p.query || !id.query || p.query === id.query)?.item : undefined;
+  };
+}
+
+/** What the rows of a list that are drawn wear: the things that link to each address, for those that have any. */
+export function linksOfRows(index: PageLinksIndex, rows: readonly { url: string }[]): ReadonlyMap<string, PageLinkGroup[]> {
+  const out = new Map<string, PageLinkGroup[]>();
+  for (const row of rows) {
+    const id = identityOfRow(row);
+    if (!id || out.has(row.url) || !index.has(id.key)) continue;
+    const groups = linksOf(index, row.url);
+    if (groups.length) out.set(row.url, groups);
+  }
+  return out;
+}
+
+/** The thing a tab was opened from (`Tab.openedBy`), put first. Only on the same app and the same id; anything else changes nothing. */
+export function cameFromFirst(groups: readonly PageLinkGroup[], from: { appId: string; id: string } | undefined): { groups: readonly PageLinkGroup[]; item?: PageLinksItem } {
+  const group = from && groups.find((g) => g.appId === from.appId);
+  const item = group?.items.find((i) => i.id === from?.id);
+  if (!group || !item) return { groups };
+  return { item, groups: [{ ...group, items: [item, ...group.items.filter((i) => i !== item)] }, ...groups.filter((g) => g !== group)] };
+}
+
 // ---------------------------------------------------------------- the words
 
 /** What the band's chips hold (sdk/types/toolbar.ts). */
@@ -113,4 +214,13 @@ export function countLabel(groups: readonly PageLinkGroup[]): string {
 export function countSentence(groups: readonly PageLinkGroup[]): string {
   const n = countOf(groups);
   return `${n} ${n === 1 ? "thing" : "things"} in ${placeOf(groups)} ${n === 1 ? "links" : "link"} to this page`;
+}
+
+/** How much of a thing's title a line about a page shows. */
+const NAME_MAX = 48;
+/** Why a page is offered for the words typed: "Linked in Harbor walk · Note". It reads the same for every kind of thing. */
+export function linkedIn(item: Pick<PageLinksItem, "title" | "kind">): string {
+  const letters = Array.from(item.title);
+  const title = letters.length > NAME_MAX ? `${letters.slice(0, NAME_MAX - 1).join("").trimEnd()}…` : item.title;
+  return [`Linked in ${title}`, item.kind].filter(Boolean).join(" · ");
 }

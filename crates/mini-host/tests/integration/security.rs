@@ -1418,6 +1418,7 @@ async fn platform_host() -> (T, String, PathBuf, PathBuf) {
         .capability(Arc::new(mini_caps::process::ProcessCap::default()))
         .capability(Arc::new(mini_caps::net::NetCap))
         .capability(Arc::new(mini_caps::git::GitCap))
+        .capability(Arc::new(mini_caps::listen::ListenCap))
         .capability(Arc::new(mini_caps::fs::FsCap))
         .worker(Arc::new(EchoWorker))
         .ui_dir(None)
@@ -1851,6 +1852,33 @@ async fn development_is_locked_by_default_and_only_the_installed_manifest_can_op
     }
 }
 
+/// Tabs go from one of the person's workspaces to another only by the person's hand, in Mini's window (`release::MINI_WINDOW_ONLY`,
+/// docs/design/pages-across-workspaces.md): the shell may name another workspace, and everyone else is refused before any question.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn moving_tabs_between_workspaces_is_refused_to_everyone_but_the_person_in_mini() {
+    let t = start().await;
+    let action = |id: &str, side: &str| json!({ "id": id, "title": id, "sideEffect": side, "handler": "worker", "input": { "type": "object", "properties": {} } });
+    let acts = json!([action("tabs.plain.v1", "local"), action("browser.tabs.receive.v1", "local"), action("browser.tabs.receive.undo.v1", "destructive")]);
+    t.install(&pkg(&t.pkgs, "tabs", manifest("dev.test.tabs", "acme", acts, json!([]))), &[]).await;
+    let (st, _) = t.put("/api/v1/settings", &t.shell, json!({ "agent.mode": "full" })).await;
+    assert_eq!(st, 200);
+    let (app, agent) = (t.app_token("dev.test.tabs").await, t.external_token("Guest").await);
+    let body = |id: &str| json!({ "action": id, "input": {}, "context": { "workspace": "local:personal" }, "waitMs": 0 });
+    for id in ["browser.tabs.receive.v1", "browser.tabs.receive.undo.v1"] {
+        let (st, r) = t.post("/api/v1/actions/invoke", &t.shell, body(id)).await;
+        assert_eq!(st, 200, "{r}");
+        for (who, token) in [("its own app", &app), ("the command line", &t.host.cli_token), ("a guest agent", &agent)] {
+            // An app may not even name a workspace, so its own is asked: the refusal is the same one everywhere.
+            let (st, r) = t.post("/api/v1/actions/invoke", token, json!({ "action": id, "input": {}, "waitMs": 0 })).await;
+            assert_eq!(st, 403, "{who}: {r}");
+            assert_eq!(r["error"]["detail"]["reason"], "mini_window_only", "{who}: {r}");
+        }
+    }
+    // The refusal is about these actions only: the command line still runs an ordinary one as the person.
+    let (st, r) = t.post("/api/v1/actions/invoke", &t.host.cli_token, body("tabs.plain.v1")).await;
+    assert_eq!(st, 200, "{r}");
+}
+
 // ---------------------------------------------------------------- net.fetch: saved keys and own-network addresses
 
 const SENT_KEY: &str = "sk_test_0123456789abcdef";
@@ -2215,6 +2243,69 @@ async fn a_servers_own_certificate_is_accepted_only_when_asked_for() {
     let (req, (st, r)) = s.answered(json!({ "url": format!("https://localhost:{port}/"), "ownCertificate": true }), "allow_once").await;
     assert_eq!((req["action"].as_str(), st), (Some("cap:net.fetch.local"), 200), "{r}");
     s.t.host.stop().await.unwrap();
+}
+
+/// `net.listen` opens a port, so only a view the person has open here may ask: with the permission, not from a worker or a
+/// routine, not over Relay, and never an agent. The port goes with the view's stream, and with the app.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_answers_other_programs_only_from_an_open_view_and_only_as_long() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (t, _, _, _) = platform_host().await;
+    let caps = json!([{ "id": "net.listen", "reason": "Stands in for a server" }]);
+    t.install(&tools_pkg(&t.pkgs), &[]).await;
+    let (st, e) = t.post("/api/v1/cap/net.listen/serve", &t.app_token("dev.test.tools").await, json!({})).await;
+    assert_eq!((st, code(&e)), (403, "capability_not_declared"), "{e}");
+    t.install(&pkg(&t.pkgs, "asks", manifest("dev.test.asks", "test", json!([]), caps.clone())), &[]).await;
+    let (st, e) = t.post("/api/v1/cap/net.listen/serve", &t.app_token("dev.test.asks").await, json!({})).await;
+    assert_eq!((st, code(&e)), (403, "capability_not_granted"), "{e}");
+
+    let id = "dev.test.stands";
+    t.install(&pkg(&t.pkgs, "stands", manifest(id, "test", json!([]), caps)), &["net.listen"]).await;
+    // The app's token with no view behind it, and a view opened in a remote session.
+    let (_, bare) = t.post(&format!("/api/v1/apps/{id}/token"), &t.shell, json!({})).await;
+    let (_, far) = t.post(&format!("/api/v1/apps/{id}/token"), &t.relay_session(), json!({ "instance": "remote" })).await;
+    for (token, why) in [(&bare, "background"), (&far, "remote")] {
+        for op in ["serve", "update", "stop"] {
+            let (st, e) = t.post(&format!("/api/v1/cap/net.listen/{op}"), token["token"].as_str().unwrap(), json!({ "id": "x" })).await;
+            assert_eq!((st, &e["error"]["detail"]["reason"]), (403, &json!(why)), "{op}: {e}");
+        }
+    }
+    // An open view: its stream is the server's life.
+    let token = t.app_token(id).await;
+    let body = json!({ "answers": [{ "id": "a", "method": "GET", "path": ["a"], "body": "hello" }] }).to_string();
+    let open = async || {
+        let mut conn = tokio::net::TcpStream::connect(t.host.addr).await.unwrap();
+        conn.write_all(format!("POST /api/v1/cap/net.listen/serve HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
+        let (mut seen, mut buf) = (String::new(), [0u8; 4096]);
+        while !seen.contains("listening") {
+            let n = tokio::time::timeout(std::time::Duration::from_secs(10), conn.read(&mut buf)).await.expect("an answer").unwrap();
+            assert!(n > 0, "{seen}");
+            seen.push_str(&String::from_utf8_lossy(&buf[..n]));
+        }
+        let port: u16 = seen.split("\"port\":").nth(1).unwrap().split([',', '}']).next().unwrap().parse().unwrap();
+        (conn, port)
+    };
+    let gone = async |port: u16| {
+        for _ in 0..100 {
+            if tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_err() { return true; }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        false
+    };
+    let (conn, port) = open().await;
+    let mut call = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    call.write_all(format!("GET /a HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").as_bytes()).await.unwrap();
+    let mut out = String::new();
+    call.read_to_string(&mut out).await.unwrap();
+    assert!(out.starts_with("HTTP/1.1 200 OK") && out.ends_with("hello"), "{out}");
+    drop(conn);
+    assert!(gone(port).await, "the view is gone and the port is not");
+
+    let (_conn, port) = open().await;
+    let (st, r) = t.delete(&format!("/api/v1/apps/{id}"), &t.shell).await;
+    assert_eq!(st, 200, "{r}");
+    assert!(gone(port).await, "the app is gone and the port is not");
+    t.host.stop().await.unwrap();
 }
 
 // ---------------------------------------------------------------- allowing a declined access later

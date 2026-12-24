@@ -110,10 +110,12 @@ pub mod surfaces; // AK7: the person's surface picker, status data, surface toke
 pub mod guest; // Trust: guests, external agents over MCP (TRUST-HOST.md Part 5)
 pub mod trust; // Trust ledger: read model, revoke and restore (TRUST-HOST.md)
 pub mod stain_origins; // Trust: Labs "Stain", the host's own index of addresses agent runs read on web pages
+pub mod item_names; // Trust: the names behind the ids an agent acts on, for the words of its cards
 pub mod stain_stats; // Trust: Labs "Stain" health check, counts and vouch speeds kept on this device
 pub mod leash; // Trust: earned leash, proposals on top of the ledger (TRUST-SPEC.md 6.12)
 pub mod trust_model; // Trust: kind, risk and how long a yes lasts
 pub mod sysread; // AK7b: `system.read`
+pub mod ask_every; // `asks: "every-time"`: an action the person allows run by run (CONTRACT § 4.2)
 pub mod desktop_gate; // Labs "Hands on the desk": `host.desktop`, what is decided before the provider is called
 pub mod updates;
 pub mod wag; // Labs "Agent IDs": Workload Authorization Grants for MCP servers
@@ -419,6 +421,7 @@ impl HostBuilder {
             task_owners: Mutex::new(Default::default()),
             guest_sessions: Mutex::new(Default::default()),
             stain_origins: Mutex::new(Default::default()),
+            item_names: Mutex::new(Default::default()),
             acp_sessions: Default::default(),
             shell_token,
             cli_token,

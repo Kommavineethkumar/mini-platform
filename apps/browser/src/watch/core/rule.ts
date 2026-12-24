@@ -1,0 +1,149 @@
+// The person's words as something Mini can check. What can be read off the page is ("when it says Sold out", "when anything changes"):
+// that costs nothing, sends nothing anywhere and gives the same answer twice. Everything else is for a model (core/meaning.ts). Pure.
+//
+// A reader of prices, stock or dates adds its own kind to `Rule`, a pattern to PATTERNS and a case to `judge`.
+import { figureChange, meaningfulChanges, noiseKey, wordCount } from "../../core/lookAgain";
+import { clean, cut } from "./page";
+import type { Reading, Rule } from "./types";
+
+export const QUOTE_MAX = 200, LINES_TOLD = 6;
+
+const QUOTED = /["“”„«]\s*([^"“”„«»]{1,120}?)\s*["“”»]/;
+const SAYS = "(?:says?|shows?|mentions?|contains?|includes?|reads?|has the words?|displays?)";
+/** "tell me when", "let me know if", "notify me once": what comes before what is asked for. */
+const LEAD = /^(?:please\s+)?(?:(?:tell|notify|alert|ping|remind|inform)\s+me|let\s+me\s+know|notify|watch(?:\s+for)?)?\s*(?:when(?:ever)?|if|once|as soon as|that)?\s*/i;
+const PAGE = "(?:it|this|(?:this|the)\\s+(?:web\\s*)?(?:page|site|website)|the text)";
+const CHANGE = new RegExp(`^(?:(?:${PAGE}|anything|something|any\\s*thing(?:\\s+on\\s+${PAGE})?)\\s+(?:changes?|updates?|is\\s+(?:updated|changed)|is\\s+new|gets?\\s+updated)|any\\s+(?:changes?|updates?)|changes?|updates?|something\\s+new)(?:\\s+(?:on|to|here)(?:\\s+${PAGE})?)?$`, "i");
+const PATTERNS: readonly { re: RegExp; not?: true }[] = [
+  { re: new RegExp(`^(?:${PAGE}\\s+)?(?:no\\s+longer|doesn['’]?t|does\\s+not|stops?)\\s+(?:say|show|mention|contain|include|read|display)(?:s|ing)?\\s+(.+)$`, "i"), not: true },
+  { re: new RegExp(`^(?:${PAGE}\\s+)?${SAYS}\\s+(.+)$`, "i") },
+];
+const GONE = /^(?:(?:is|are)\s+)?(?:gone|removed|no\s+longer\s+there|not\s+there(?:\s+any\s*more)?|disappears?|goes\s+away)$/i;
+const THERE = /^(?:appears?|shows\s+up|is\s+(?:there|on\s+(?:it|the\s+page|this\s+page))|comes\s+up)$/i;
+
+/** What the words come to. Without quotes only a short, plain phrase is taken as words to look for; the rest is for a reader. */
+export function ruleOf(ask: string): Rule {
+  const said = clean(ask).replace(/[.!?]+$/, "");
+  const core = said.replace(LEAD, "").trim();
+  if (!core || CHANGE.test(core)) return { kind: "change" };
+  const quoted = QUOTED.exec(core);
+  if (quoted?.[1]) {
+    // "says “Sold out”", "“Sold out” disappears": only the words, and what is to become of them.
+    const before = core.slice(0, quoted.index).trim(), after = core.slice(quoted.index + quoted[0].length).trim();
+    if (!before && GONE.test(after)) return { kind: "says", words: quoted[1], not: true };
+    if (!before && (!after || THERE.test(after))) return { kind: "says", words: quoted[1] };
+    for (const p of PATTERNS) if (!after && p.re.test(`${before} x`)) return { kind: "says", words: quoted[1], ...(p.not ? { not: true as const } : {}) };
+    return { kind: "meaning" };
+  }
+  for (const p of PATTERNS) {
+    const words = p.re.exec(core)?.[1]?.trim();
+    // "says tickets are on sale": the page may put it in other words. "says Sold out" is what it says.
+    if (words && plainWords(words)) return { kind: "says", words, ...(p.not ? { not: true as const } : {}) };
+  }
+  return { kind: "meaning" };
+}
+const VAGUE = /\b(?:is|are|was|were|be|been|will|has|have|had|that|which|who|or|and|any|some|something|anything|new|more|less|than|under|over|below|above|about|like|if|when|a|an|the|my|our|your)\b/i;
+const plainWords = (s: string): boolean => s.length <= 60 && s.split(/\s+/).length <= 4 && !VAGUE.test(s);
+
+/** What Mini will do, in a sentence, so the person can put it right before the first check. */
+export function ruleWords(rule: Rule, ask = ""): string {
+  if (rule.kind === "change") return "Tells you when something on the page changes. Dates and counters do not count.";
+  if (rule.kind === "says") return rule.not ? `Tells you when the page no longer says “${rule.words}”.` : `Tells you when the page says “${rule.words}”.`;
+  return `Reads the page for “${cut(clean(ask), 120)}”, with your AI service.`;
+}
+
+export function readRule(raw: unknown): Rule | null {
+  const r = raw as { kind?: unknown; words?: unknown; not?: unknown } | null;
+  if (r?.kind === "change" || r?.kind === "meaning") return { kind: r.kind };
+  const words = r?.kind === "says" && typeof r.words === "string" ? cut(clean(r.words), 120) : "";
+  return words ? { kind: "says", words, ...(r?.not === true ? { not: true as const } : {}) } : null;
+}
+
+// ------------------------------------------------------------------ looking for words
+
+/** Letters as they are compared: no case, no accents, one kind of quote, dash and space. */
+export const same = (s: string): string => s.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase().replace(/[‘’‚‛′`´]/g, "'").replace(/[“”„«»″]/g, '"').replace(/[‐-―−]/g, "-").replace(/\s+/g, " ").trim();
+const LETTER = /[\p{L}\p{N}]/u, DENSE = /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/;
+
+/** Whether `words` stand in `text` (both through `same`) as whole words: "sale" is not in "wholesale". */
+function stands(text: string, words: string): boolean {
+  if (!words) return false;
+  for (let i = text.indexOf(words); i >= 0; i = text.indexOf(words, i + 1)) {
+    const before = text[i - 1] ?? " ", after = text[i + words.length] ?? " ", first = words[0] ?? "", last = words[words.length - 1] ?? "";
+    if ((!LETTER.test(before) || !LETTER.test(first) || DENSE.test(first)) && (!LETTER.test(after) || !LETTER.test(last) || DENSE.test(last))) return true;
+  }
+  return false;
+}
+
+/** The line the words stand on, or the line they begin on when they run over two. Null when they are not there. */
+export function lineWith(lines: readonly string[], words: string): string | null {
+  const want = same(words);
+  let prev = "", prevLine = "";
+  for (const line of lines) {
+    const here = same(line);
+    if (stands(here, want)) return around(line, words);
+    if (prev && stands(`${prev} ${here}`, want)) return cut(`${prevLine.slice(-80)} ${line}`.trim(), QUOTE_MAX);
+    prev = here.slice(-200); prevLine = line;
+  }
+  return null;
+}
+/** A long line cut to the part with the words in it. */
+function around(line: string, words: string): string {
+  if (line.length <= QUOTE_MAX) return line;
+  const at = line.toLowerCase().indexOf(words.toLowerCase());
+  const from = at > 60 ? line.indexOf(" ", at - 60) + 1 : 0;
+  return `${from ? "…" : ""}${cut(line.slice(from), QUOTE_MAX - 1)}`;
+}
+
+// ------------------------------------------------------------------ what is different
+
+export interface Diff {
+  /** Lines worth a look: new ones, gone ones, and ones whose figure changed (in `added` as they are now, in `gone` as they were). */
+  added: string[];
+  gone: string[];
+  /** Whether any of it is a change by itself ("something changed"), not only a word on a button. */
+  worth: boolean;
+  /** The line to show for it. */
+  quote?: string;
+}
+
+function without(lines: readonly string[], others: readonly string[]): string[] {
+  const left = new Map<string, number>();
+  for (const l of others) left.set(l, (left.get(l) ?? 0) + 1);
+  return lines.filter((l) => { const n = left.get(l) ?? 0; if (n) left.set(l, n - 1); return !n; });
+}
+/** A line of figures and time words alone ("12:04", "3 minutes ago"): nothing without a line to compare it with. An amount is something. */
+const bare = (l: string): boolean => wordCount(noiseKey(l)) === 0 && !/[\p{Sc}%]/u.test(l);
+
+export function diffLines(before: readonly string[], now: readonly string[]): Diff {
+  let added = without(now, before), gone = without(before, now);
+  if (!added.length && !gone.length) return { added, gone, worth: false };
+  // The same line with another time, date or counter in it is the same line.
+  const byKey = new Map<string, string[]>();
+  for (const l of gone) { const k = noiseKey(l), list = byKey.get(k); if (list) list.push(l); else byKey.set(k, [l]); }
+  const quietNow = new Set<number>(), quietWas = new Map<string, number>();
+  added.forEach((l, i) => {
+    const was = byKey.get(noiseKey(l))?.shift();
+    if (was !== undefined && !figureChange(was, l)) { quietNow.add(i); quietWas.set(was, (quietWas.get(was) ?? 0) + 1); }
+  });
+  added = added.filter((l, i) => !quietNow.has(i) && !bare(l));
+  gone = gone.filter((l) => { const n = quietWas.get(l) ?? 0; if (n) { quietWas.set(l, n - 1); return false; } return !bare(l); });
+  const entries = meaningfulChanges(before.join("\n\n"), now.join("\n\n")).entries;
+  const first = entries.find((e) => e.kind !== "removed") ?? entries[0];
+  return { added, gone, worth: entries.length > 0, ...(first ? { quote: cut(first.text, QUOTE_MAX) } : {}) };
+}
+/** A few of them, short, to keep with a check or an event. */
+export const told = (lines: readonly string[]): string[] => lines.slice(0, LINES_TOLD).map((l) => cut(l, QUOTE_MAX));
+
+// ------------------------------------------------------------------ the verdict
+
+/** Whether what was asked for holds now. `fresh`: something new on the page makes it so, even if it held before. */
+export interface Verdict { met: boolean | null; fresh?: boolean; quote?: string }
+
+/** The rules that need no model. `diff` is absent at the first check. */
+export function judge(rule: Exclude<Rule, { kind: "meaning" }>, now: Reading, diff: Diff | undefined): Verdict {
+  if (rule.kind === "change") return diff?.worth ? { met: true, fresh: true, ...(diff.quote ? { quote: diff.quote } : {}) } : { met: false };
+  const line = lineWith([...now.lines, ...now.extra], rule.words) ?? (now.title && lineWith([now.title], rule.words));
+  if (rule.not) return line ? { met: false } : { met: true };
+  return line ? { met: true, quote: line } : { met: false };
+}

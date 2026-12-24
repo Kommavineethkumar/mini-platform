@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LINE_MAX, aboutId, aboutValue, cleanSaid, clockOf, fieldOf, findMates, hoursSaid, minuteOf, nowSaid, parseAbout, sameSaid, saysNothing, teammates, zoneName, type About, type Hours } from "./aboutPeople";
+import { LINE_MAX, aboutId, aboutValue, awayTimes, cleanSaid, clockOf, fieldOf, findMates, hoursSaid, minuteOf, nowSaid, parseAbout, sameSaid, saysNothing, teammates, zoneName, type About, type Hours } from "./aboutPeople";
 
 const entry = (by: string, value: unknown, id = aboutId(by)) => ({ id, value, seq: 3, by, at: 5 });
 const said = (who: string, name: string, more: object = {}): About => ({ who, name, at: 1, seq: 1, value: null, ...more });
@@ -57,5 +57,24 @@ describe("the list of teammates", () => {
     expect(findMates(all, "design ce").map((t) => t.id)).toEqual(["c"]);
     expect(findMates(all, "billing", (id) => (id === "a" ? "Billing" : "")).map((t) => t.id)).toEqual(["a"]);
     expect(findMates(all, " ")).toHaveLength(3);
+  });
+});
+
+describe("when somebody is usually not here", () => {
+  const at = (day: number, h: number, month = 0) => Date.UTC(2027, month, day, h);
+  it("is the nights and the weekend, by their own clock", () => {
+    // Friday 8 January to Monday 11 January. 9 to 17 in India is 3:30 to 11:30 UTC.
+    const half = 30 * 60_000;
+    expect(awayTimes({ from: 540, to: 1020, zone: "Asia/Kolkata" }, at(8, 0), at(11, 12))).toEqual([
+      { start: at(8, 0), end: at(8, 3) + half }, { start: at(8, 11) + half, end: at(11, 3) + half }, { start: at(11, 11) + half, end: at(11, 12) },
+    ]);
+  });
+  it("goes past midnight, and starts in the middle of a day that is on", () => {
+    expect(awayTimes({ from: 22 * 60, to: 6 * 60, zone: "UTC" }, at(5, 2), at(6, 0))).toEqual([{ start: at(5, 6), end: at(5, 22) }]);
+  });
+  it("moves with their clock when it changes", () => {
+    // Berlin is an hour later from Sunday 28 March: 9 o'clock is 8 UTC on Friday and 7 UTC on Monday.
+    const a = awayTimes({ from: 540, to: 1020, zone: "Europe/Berlin" }, at(26, 0, 2), at(29, 12, 2));
+    expect(a).toEqual([{ start: at(26, 0, 2), end: at(26, 8, 2) }, { start: at(26, 16, 2), end: at(29, 7, 2) }]);
   });
 });

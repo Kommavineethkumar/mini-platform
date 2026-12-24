@@ -18,7 +18,8 @@ import { AssigneeMark, BlockedPill, RiskPills, focusOnMount } from "./parts";
 import { blockedByServer } from "./triage";
 import { FieldControl, FieldReadout } from "./fields";
 import { BlockedMoveDialog, DependencyPicker } from "./Blocked";
-import { FinishedNote, ReadyNote, WaitingOnThis, holderSays } from "./TaskWaits";
+import { FinishedNote, WaitingOnThis, holderSays } from "./TaskWaits";
+import { ReadyNote } from "./ReadyNote";
 import { DecisionRecordPanel, WorkDecisionsPanel } from "./DecisionPanel";
 import { ReviewedTaskEdits } from "./ReviewedTaskEdits";
 import { ReviewCoverage } from "./ReviewCoverage";
@@ -45,6 +46,7 @@ import { addLabel, labelChoices } from "./labelPick";
 import { projectRowId } from "./inProject";
 import { shownTask } from "./openTasks";
 import { useHandOver } from "./HandOver";
+import { useLookOver } from "./LookOver";
 import { useHowGoing } from "./AskProgress";
 import { ApprovalSaid, useApprovalWords } from "./ApprovalWords";
 import { useInboxSeen } from "./inboxSeen";
@@ -65,10 +67,12 @@ const oneLine = (value: string): string => value.replace(/\s*[\r\n]+\s*/g, " ");
 export type OpenTaskDraft = { comment?: string; notes?: string };
 export type ReadOpenTaskDraft = { api: BoardApi; boardId: string; taskId: string; read: () => OpenTaskDraft | undefined };
 
-export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, origin = null, elsewhere = null, linkedWork = null, meetings = NO_TIMES, onLink, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onStepSaved, onMoveTo, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, onDuplicate, onCopyTo, comesRound, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
+export function TaskSheet({ presenceRoom = null, reads, following = null, onHeard, linked = null, origin = null, elsewhere = null, linkedWork = null, meetings = NO_TIMES, onLink, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onStepSaved, onMoveTo, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, onDuplicate, onCopyTo, comesRound, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   /** Which comments are new to this person (NewComments.tsx). */
   reads?: NewComments | undefined;
+  /** Follow, and who does (useFollows.tsx). */
+  following?: ComponentChildren;
   /** The task's comments as this sheet read them, so that the board need not (AskProgress.tsx). */
   onHeard?: ((taskId: string, rows: readonly Comment[]) => void) | undefined;
   /** One surface (labs): a question about this card's versions that waits for an answer, so it stands first. */
@@ -444,7 +448,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
         ? { scope, phase: "empty" } : undefined);
       if ("rows" in result) {
         if (!Array.isArray(result.rows)) {
-          setCommentLoadError("Team Board received an incomplete comments list.");
+          setCommentLoadError("Board received an incomplete comments list.");
           return;
         }
         setComments(result.rows);
@@ -553,16 +557,16 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
       const t = await api.updateTask(task.id, { ...patch, ...(patch.column ? { workflowRevision } : {}), ...(sharedBase ? {base:sharedBase}:{}), ...(force?{force:true}:{}) });
       if (!currentSave()) return;
       if (sharedBase && patch.column !== undefined && (t?.id !== task.id || t.boardId !== task.boardId || t.column !== patch.column)) {
-        throw new Error("Team Board could not confirm this status change. Your edit is still here. Check the task before trying again.");
+        throw new Error("Board could not confirm this status change. Your edit is still here. Check the task before trying again.");
       }
       if (!data.board.personal && patch.due !== undefined && (t?.id !== task.id || t.boardId !== task.boardId || t.due !== patch.due)) {
-        throw new Error("Team Board could not confirm this due date. Your edit is still here. Check the task before trying again.");
+        throw new Error("Board could not confirm this due date. Your edit is still here. Check the task before trying again.");
       }
       if (!data.board.personal && patch.title !== undefined) {
         // Portal trims Unicode whitespace before storing the title.
         const savedTitle = patch.title.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
         if (t?.id !== task.id || t.boardId !== task.boardId || t.title !== savedTitle) {
-          throw new Error("Team Board could not confirm this title change. Your edit is still here. Check the task before trying again.");
+          throw new Error("Board could not confirm this title change. Your edit is still here. Check the task before trying again.");
         }
       }
       if (sharedBase && patch.notes !== undefined) {
@@ -572,7 +576,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
         const expectedMerge = merged === null ? null : storedNotes(merged);
         if (t?.id !== task.id || t.boardId !== task.boardId ||
             (t.notes !== storedNotes(patch.notes) && (expectedMerge === null || expectedMerge === task.notes || t.notes !== expectedMerge))) {
-          throw new Error("Team Board could not confirm these notes. Your edit is still here. Check the task before trying again.");
+          throw new Error("Board could not confirm these notes. Your edit is still here. Check the task before trying again.");
         }
       }
       onSaved(t);
@@ -621,6 +625,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
     onDecided: (t) => { onSaved({ ...task, ...t }); setApprovalReceipt({ scope: approvalScope, status: "rejected", updatedAt: t.updatedAt }); },
     onSaid: () => { onCommented(task.id); setCommentRefresh((n) => n + 1); },
   });
+  const replyBelow = (id: string) => { chooseReply(id); requestAnimationFrame(() => { const box = document.getElementById(COMMENT_BOX); box?.focus(); box?.scrollIntoView?.({ block: "nearest" }); }); };
   const hand = useHandOver({
     task, data, comments, meId, api, isOpen: () => sheet.open, locked: saving || !!discard, unsaved: Object.keys(patch).some((k) => k !== "assignee" && k !== "assigneeLabel"),
     picked: patch.assignee !== undefined ? assignedUserId({ assignee: assignee as Task["assignee"], assigneeLabel: null }) : null,
@@ -632,8 +637,15 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
       onSaved(t);
     },
     onSaid: (c) => { addToList(c); onCommented(task.id); },
-    onAsk: (id) => { chooseReply(id); requestAnimationFrame(() => { const box = document.getElementById(COMMENT_BOX); box?.focus(); box?.scrollIntoView?.({ block: "nearest" }); }); },
+    onAsk: replyBelow,
     onCheck: () => setCommentRefresh((n) => n + 1),
+  });
+  const lookOver = useLookOver({
+    task, data, comments, meId, api, isOpen: () => sheet.open, locked: saving || !!discard || hand.open,
+    onRead: (t) => { base.current = { ...base.current, column: t.column }; onSaved(t); },
+    onSaid: (c) => { addToList(c); onCommented(task.id); },
+    onCheck: () => setCommentRefresh((n) => n + 1),
+    onAsk: replyBelow,
   });
   const how = useHowGoing({
     task, data, comments, meId, api, isOpen: () => sheet.open, locked: saving || !!discard, handing: patch.assignee !== undefined, dating: patch.due !== undefined, onSaved,
@@ -648,14 +660,14 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
     if (!blockFollowing) return;
     const blocked = () => !sheet.open || dirty || !draftReviewed() ||
       !!commentDraft.current.text.trim() || composingComment.current || steps.busy() || steps.adding || !!steps.field.current || heldReportEdited() || decisionDraftDirty.current ||
-      savingTask.current || postingComment.current || hand.pending() || how.busy() || !!how.words() || words.pending() || decisionInFlight.current || sendingDelete.current ||
+      savingTask.current || postingComment.current || hand.pending() || lookOver.pending() || how.busy() || !!how.words() || words.pending() || decisionInFlight.current || sendingDelete.current ||
       !!currentDiscard.current || !!reviewDraft || showProposals || !!held || !!deletionHere;
     blockFollowing.current = blocked;
     return () => { if (blockFollowing.current === blocked) blockFollowing.current = null; };
   });
   const requestLeave = (then: () => void) => {
     steps.finishField();
-    if (!sheet.open || savingTask.current || postingComment.current || hand.busy() || how.busy() || reviewDraft || showProposals || currentDiscard.current) return;
+    if (!sheet.open || savingTask.current || postingComment.current || hand.busy() || lookOver.busy() || how.busy() || reviewDraft || showProposals || currentDiscard.current) return;
     const unsentComment = composingComment.current || !!commentDraft.current.text.trim() || !!handWords.current() || hand.unsent;
     // A step taken up just now saves by itself, so it is nothing to ask about.
     if (unsentComment || heldReportEdited() || decisionDraftDirty.current || ((dirty || !draftReviewed(true)) && canEdit)) setDiscard({ then }); else then();
@@ -667,7 +679,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
     return () => { if (closeSheet.current === close) closeSheet.current = null; };
   });
   // Ctrl or Cmd and Enter saves from any field of the sheet. Not while a dialog above it has the keyboard.
-  const saveOff = !canEdit || !dirty || invalid || saving || hand.open || hand.unsent || !!reviewDraft || unfinishedTaskText || unsavedCompletionEdits || (completingReview && !onReviewCompletion);
+  const saveOff = !canEdit || !dirty || invalid || saving || hand.open || hand.unsent || lookOver.sending || !!reviewDraft || unfinishedTaskText || unsavedCompletionEdits || (completingReview && !onReviewCompletion);
   const saveNow = useRef((_force?: boolean) => {});
   saveNow.current = (force) => { if (!saveOff) void save(force); };
   const saveKey = useRef(() => {});
@@ -777,7 +789,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
       if (!data.board.personal && (!c || typeof c.id !== "string" || !c.id.trim() || c.taskId !== task.id ||
           c.body !== body || typeof c.author?.name !== "string" || (meId && c.author.id !== meId) ||
           (c.thread?.parentId ?? null) !== parent || (c.thread && !Array.isArray(c.thread.reactions)))) {
-        setPostError("Team Board could not confirm this comment. Your draft is still here. Check the comments before posting again.");
+        setPostError("Board could not confirm this comment. Your draft is still here. Check the comments before posting again.");
         return;
       }
       addToList(c);
@@ -1065,7 +1077,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
             onInput={(e) => editDraft(() => setTitle(oneLine(e.currentTarget.value)))}
             onCompositionStart={() => startTaskComposition("title")} onCompositionEnd={e => finishTaskComposition("title", oneLine(e.currentTarget.value))} />
         </span>}
-        sub={<span class="sheet-sub">{kind && <AssigneeMark task={task} size={16} />} {colName}{data.board.project ? ` · ${data.board.project.name}` : data.board.workspace ? ` · ${data.board.workspace.name}` : ""}{decision ? " · Decision" : ""}<TaskPeople room={presenceRoom} taskId={task.id} meId={meId} /></span>}
+        sub={<span class="sheet-sub">{kind && <AssigneeMark task={task} size={16} />} {colName}{data.board.project ? ` · ${data.board.project.name}` : data.board.workspace ? ` · ${data.board.workspace.name}` : ""}{decision ? " · Decision" : ""}<TaskPeople room={presenceRoom} taskId={task.id} meId={meId} />{following}</span>}
         footer={
           discard ? (
             <><span class="grow muted" role="alert">Discard your changes?</span><Button onClick={() => { if (currentDiscard.current === discard) setDiscard(); }}>Keep editing</Button><Button kind="danger"
@@ -1086,10 +1098,11 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
         }>
         <div class="sheet-body" onFocusCapture={e => { const el=e.target; if(el instanceof HTMLElement)presenceRoom?.setPresence({editing:el.id===COMMENT_BOX?null:`${task.id}:${el.getAttribute("aria-label")??el.id}`,selection:[task.id]}); }} onBlurCapture={()=>{ writing.stop(); presenceRoom?.setPresence({editing:null}); }}>
           {linked}
-          {hand.top}
+          {lookOver.top}
+          {(hand.must || !lookOver.top) && hand.top}
           {how.top}
-          <FinishedNote task={task} data={data} comments={comments} />
-          <ReadyNote task={task} data={data} comments={comments} />
+          {!lookOver.saysWhat && <FinishedNote task={task} data={data} comments={comments} />}
+          <ReadyNote task={task} data={data} comments={comments} meId={meId} api={api} canSay={canEdit} onSaid={() => { onCommented(task.id); setCommentRefresh((n) => n + 1); }} />
           {unsavedCompletionEdits && <p class="gate-p" role="status">Save your edits in Review before marking this task done. Select the review status to save without closing the task.</p>}
           <NotesTaken room={presenceRoom} taskId={task.id} meId={meId} />
           {blockedByServer(task) && <div class="t-labels"><BlockedPill task={task} /></div>}

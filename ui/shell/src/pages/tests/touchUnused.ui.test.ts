@@ -87,10 +87,10 @@ describe("what went unused, the data", () => {
 
   it("says it in plain words", () => {
     const unused = unusedPlan(holds(), NOW);
-    expect(unusedText(unused, NOW)).toBe("2 permissions were not used by any agent in the last 30 days: Agent on Network (not used) and Claude Code on Other apps' actions (last used 45 days ago).");
+    expect(unusedText(unused, NOW)).toBe("2 permissions were not used by any agent in the last 30 days: Agent on Network (not used) and Claude Code on Other apps (last used 45 days ago).");
     expect(unusedText(unused.slice(0, 1), NOW)).toBe("1 permission was not used by any agent in the last 30 days: Agent on Network (not used).");
     expect(unusedText([], NOW)).toBe("");
-    expect(unusedLabel(unused)).toBe("Revoke the 2 permissions no agent used in 30 days, so agents ask before they use Network and Other apps' actions. Permissions in use stay. You can undo it for 10 minutes.");
+    expect(unusedLabel(unused)).toBe("Revoke the 2 permissions no agent used in 30 days, so agents ask before they use Network and Other apps. Permissions in use stay. You can undo it for 10 minutes.");
     const [never, stale] = unused;
     expect(never && unusedNote(never, NOW)).toBe("Given 60 days ago.");
     expect(stale && unusedNote(stale, NOW)).toBe("Not used in the last 30 days.");
@@ -148,7 +148,7 @@ describe("Ask me first for what went unused", () => {
     await mount(api);
     const press = byText("Ask me first for what went unused");
     expect(press.title).toBe(unusedLabel(unusedPlan(holds(), Date.now())));
-    expect(q('[data-testid="touch-unused-text"]')?.textContent).toContain("Agent on Network (not used) and Claude Code on Other apps' actions (last used 45 days ago). The permissions agents use stay.");
+    expect(q('[data-testid="touch-unused-text"]')?.textContent).toContain("Agent on Network (not used) and Claude Code on Other apps (last used 45 days ago). The permissions agents use stay.");
     expect(byText("Ask me first for all of it")).toBeTruthy();
     expect(calls).toEqual([]);
   });
@@ -159,7 +159,7 @@ describe("Ask me first for what went unused", () => {
     act(() => { byText("Ask me first for what went unused").click(); });
     await flush();
     expect(calls.sort()).toEqual(["strike rule:never", "strike rule:stale"]);
-    expect(notify).toHaveBeenCalledWith("Agents will ask before they use Network and Other apps' actions. 2 permissions revoked.", expect.objectContaining({ action: "Undo" }));
+    expect(notify).toHaveBeenCalledWith("Agents will ask before they use Network and Other apps. 2 permissions revoked.", expect.objectContaining({ action: "Undo" }));
     expect(q('[data-testid="touch-ask-first-done"]')?.textContent).toContain("You can undo this for 10 minutes");
     // Nothing unused is left, so the narrower press and its line go; the yes in use still lights Vault.
     expect(q('[data-testid="touch-unused"]')).toBeNull();
@@ -169,7 +169,7 @@ describe("Ask me first for what went unused", () => {
     act(() => { byLabel("Undo: put back the 2 permissions you just revoked").click(); });
     await flush();
     expect(calls.sort()).toEqual(["restore rule:never", "restore rule:stale"]);
-    expect(notify).toHaveBeenLastCalledWith("Put back 2 permissions. Agents can use Network and Other apps' actions without asking again.");
+    expect(notify).toHaveBeenLastCalledWith("Put back 2 permissions. Agents can use Network and Other apps without asking again.");
     const onAction = must(notify.mock.calls[0])[1].onAction as () => void;
     await act(async () => { onAction(); });
     expect(calls).toHaveLength(2);

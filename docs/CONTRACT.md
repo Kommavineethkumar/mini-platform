@@ -266,6 +266,7 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 | `host.pty` | — | spawn, write, resize, kill, list, info, rename, update, snapshot, transcript (data over WS `/api/v1/ws/pty/{id}`). `spawn` also takes `shellIntegration` and `agentPatterns`, and `info`/`list` carry `command` and `agent`: see [terminal-agent-protocol.md](terminal-agent-protocol.md). `transcript {id}` → `{agent: "claude", path, lines}` or null: the newest part (up to 1 MiB, whole lines) of the conversation file Claude Code keeps for its run in that session; `path` is the file name only | install review |
 | `host.process` | `commands` allowlist, `roots` | run, start (bounded output, timeout); runClosed, startClosed (held to the granted folder, no internet); runOnline, startOnline (and web addresses); limits, status, read, kill. See [dev/COMMAND_SANDBOX.md](dev/COMMAND_SANDBOX.md) | install review |
 | `net.fetch` | `hosts` allowlist (`*.example.com`); optional `publicOnly: true` holds every listed host to public addresses (no loopback or private network, by name or by what it resolves to); optional `askLocal: true` asks the person about an address on their own network that is not listed, instead of refusing it (§ 3.0.4) | request (method, url, headers, body; also `followRedirects`, `timeoutMs`, `attach`, `ownCertificate`: § 3.0.4) | install review, then a request for each own-network address (`askLocal`) and each saved key sent (`attach`) |
+| `net.listen` | — | serve, update, stop (§ 3.0.5): gives answers the app hands over to other programs on this computer, at `http://127.0.0.1:PORT`, while a view of the app is open. Never for an agent, a worker, a routine or a view opened over Relay | install review |
 | `host.webview` | — | create, navigate, setBounds, show, hide, back, forward, reload, close, eval (own pages only), find, events | install review; desktop only |
 | `vault` | — | list (metadata), fill (into own webview; only into a page on the login's site or a subdomain of it; or `{webviewId, itemId, requestId, host}` to answer an HTTP-auth prompt, § 3.1.1 `authRequest`), use (host-internal: `Actor::System` only; apps get `forbidden`), saveLogin (`{site, username?, password}` → `{status: "created"|"updated"|"unchanged", item}` with the item's metadata, never the password: keeps one login per site host and sign-in name, creating it when there is none and changing only the password of the one changed last when the password differs; side effect `local`; the Agent and external agents get `forbidden`; `site` must be a website address and `password` non-empty, else `invalid`; `crates/mini-caps/src/vault_cap.rs`) | declared + accepted at install, then a `credential` request **per use** of `list`/`fill`/`create`/`saveLogin`/`delete`/`totpCode` by an app or agent, unless an explicit allow rule (`cap:vault.<op>`) or an earlier `allow_always` on such a request (grant `grantedBy: "request"`) covers it; a deny rule blocks it. **One exemption:** the Vault app that comes with Mini asks no question for `list`, `create`, `delete` and `totpCode` on its own behalf (`Actor::App` with its own id). It applies only when the app's id is `dev.mini.vault`, the installed copy is first party (source `local`) and its package hash is one baked into the host binary, and the manifest declares `vault`; a developer-linked folder, a file or any other package that names itself `dev.mini.vault` is asked as for any app. `fill`, `saveLogin` and `use` are never exempt (the `saveLogin` question names the site and the sign-in name, never the password; it is what the Browser's Save login offer reaches through Vault's `vault.login.save.v1`), nor is any other app, the Agent or an external agent. A rule that says to ask still asks, a deny rule still blocks, and a locked vault still refuses (the exemption skips the question, not the lock). The decision is `vault_manages_own_items` in `crates/mini-host/src/caps.rs` |
 | `model` | — | complete (streaming), models, transcribe | install review |
@@ -426,6 +427,7 @@ All of it is optional; a call without these options is answered as before, with 
 | `timeoutMs` | 1000 to 120000, for the whole request over all its hops. Without it each hop has 30 s. The person's time to answer a question never counts |
 | `attach: {itemId, as, name?}` | The host puts a vault secret into the request: the `key` of an `api_key` item or the `password` of a `login`; notes and portal tokens are refused. `bearer`: `Authorization: Bearer`; `basic`: a login's user name and password; `header`: the header `name`; `query`: the query parameter `name`. It replaces what the app put there itself |
 | `ownCertificate` | Accepts a certificate the server signed itself, only while the connection goes to the person's own computer or network, checked on every hop |
+| `onlyTo: [url]` | The servers this request may reach, itself and every redirect: scheme, host and port must match one of them (paths are ignored). It narrows the grant and never widens it. Anywhere else is refused before anything is sent there (`forbidden`, `other_server`) |
 
 The answer also has `elapsedMs` (network time to the whole body), `size` (body bytes as received) and `redirects: [{status, url}]`, the hops followed in order: the status that sent the request on and the address it was sent on to.
 
@@ -437,7 +439,7 @@ The secret leaves with a redirect to another origin, in the header and in the qu
 
 `net.fetch.local` and `vault.send` are names of grants, not capabilities: no app can declare or call them. Their lines are in the Trust ledger and on the app's page, are kept by an update of the same app from the same source while it still asks for what they are about, and go with the app.
 
-Refusals (`detail.reason`): `forbidden` with `insecure_send`, `own_certificate_public`, `not_own_network`, `blocked_address`, `secret_in_redirect`, `agent`, `other_app` or `vault_locked`; `upstream_error` with `packed_answer`, or `certificate` when the server's certificate was not accepted (the case `ownCertificate` is for); `request_denied`; `request_expired` after two minutes; `denied_by_rule`; `capability_not_declared` and `capability_not_granted`; `not_found` for an item that is gone; `invalid_input` for a kind that cannot be sent.
+Refusals (`detail.reason`): `forbidden` with `other_server`, `insecure_send`, `own_certificate_public`, `not_own_network`, `blocked_address`, `secret_in_redirect`, `agent`, `other_app` or `vault_locked`; `upstream_error` with `packed_answer`, or `certificate` when the server's certificate was not accepted (the case `ownCertificate` is for); `request_denied`; `request_expired` after two minutes; `denied_by_rule`; `capability_not_declared` and `capability_not_granted`; `not_found` for an item that is gone; `invalid_input` for a kind that cannot be sent.
 `condense/translate {texts, to, from?, provider?, model?}` → `{texts: (string|null)[], to}` (additive). Side effect `external`. The
 same door for another language: the host owns the prompt and the list of languages (`mini-caps/src/translate.rs`), the caller picks
 codes from it and nothing it writes reaches the prompt outside a numbered `<passage>` wrapper, with tags inside defused.
@@ -447,6 +449,47 @@ codes from it and nothing it writes reaches the prompt outside a numbered `<pass
   host never guesses. An answer with no text at all is `upstream_error`.
 * Everything else (caller, policy, scrubbing, limits, errors) is as for `condense/text`.
 
+### 3.0.5 `net.listen`: standing in for a server (implemented in `mini-caps/src/listen.rs`; who may call: `refuse_listen` in `mini-host/src/caps.rs`)
+
+For a person who tests a program of their own: the app stands in for the server that program calls. The app hands over a table of
+answers, the host matches each call against it, and the app hears of the call afterwards. The table is matched in the host so that an
+answer takes about a millisecond and never waits for a view that is hidden or busy, and so that nothing a caller sends can make the app do
+anything.
+
+`serve {port?, answers, down?}` answers a **stream** (`mini.capStream`): first `{type: "listening", id, port, url}`, then one `{type: "call", ...}`
+for each call, and `{type: "beat"}` every 5 s in silence. **The server lives exactly as long as that stream.** It ends, with the calls it is
+answering, when the view closes or lets go of the stream, when the app is stopped, turned off, updated or removed, and when Mini quits.
+`update {id, answers?, down?, reset?}` replaces the table, takes everything down, or counts from the start. `stop {id}` answers once the port is
+free. Only the app that started a server can change or stop it. All three have side effect `external`.
+
+| Field of an answer | Meaning |
+| --- | --- |
+| `id` | The app's own name for it, in every call it answered |
+| `method`, `path` | `path` is a list of parts: a text that has to be there, or `{any, before?, after?, was?}` for a place any value fits. `any` names the place: `{{name}}` in the body becomes what was asked for. `was` is a value that wins over another answer's open place |
+| `query?` | `[name, value]` pairs that have to be asked too; `null` for any value. Without it, what stands after `?` does not matter |
+| `status`, `headers`, `body` | 200 to 599; at most 60 headers; at most 1 MB. `Connection`, `Content-Length`, `Content-Encoding`, `Date`, `Transfer-Encoding` and the like are written by the host, and `Access-Control-*` is left out |
+| `mood` | `normal`, `slow` (after `seconds`, at most 60), `fail` (500), `busy` (429 with `Retry-After: seconds`), `expired` (401), `drop` (hangs up without a word), `broken` (the first half of the body and an end no JSON reader gets past) |
+| `times` | The mood holds for the first so many calls, then the answer is normal. 0: always |
+
+The most exact answer wins, part by part from the left; of two alike, the first. A HEAD without an answer of its own is a GET without its body.
+Nothing that fits is 404 `{"error": "No answer saved for GET /v2/users"}`; `down` is 503 for every call.
+
+A call says `at`, `method`, `target`, `headers`, `body` (the first 64 KB), `bodySize`, `answer` (the id, or null), `how` (a mood, `down`, `none` or
+`refused` with `why`), `status` and `n`. Headers and body are what the program sent, keys too: an app covers them before it shows them and does
+not store them.
+
+**What keeps it on this computer.** Only 127.0.0.1 is bound, never another address, and a port from 1024 up (0 or none: a free one). A port that
+something answers on is refused (`conflict`, `port_taken`), so it cannot take Mini's own or another program's place. A call is answered only
+when its one `Host` is `127.0.0.1:PORT` or `localhost:PORT`, which a page that points its own name here (DNS rebinding) cannot send. A call with
+an `Origin` of another site, or a `Sec-Fetch-Site` that says a page made it, gets 403, and there is no switch that adds CORS headers. Every
+answer carries `Content-Security-Policy: sandbox`. It is not a proxy (a full address or CONNECT is 400) and reads no file.
+
+**Who may.** Only a view of the app that the person has open on this computer. An agent, whichever app it acts through, is refused (`forbidden`,
+reason `agent`), as are a worker, a routine or anything with no view behind it (`background`) and a view opened over Relay (`remote`). The host
+cannot see a press: an app starts it only from one.
+
+**Limits.** 4 servers for each app, 300 answers and 4 MB in a table, 64 calls answered at once (more wait), 32 KB and 100 headers in a request
+(431), 1 MB of body (413), 10 s for the headers and 30 s for the body. One request for each connection.
 ### 3.0.5 `web.pdf` (one PDF into the workspace; implemented in `mini-caps/src/web_pdf.rs`)
 
 An app that reads PDFs (the Reader) needs one file from the web or from Downloads, not the network and write access to a folder. The host
@@ -990,6 +1033,8 @@ The host checks a standard intent's `data` before delivery and refuses a wrong o
 
 **`task.link`** (added 2026-12-24, additive; a custom intent any app may send and any app with tasks may take) puts a link to one of the sender's things on a task: `{title, back: {view, params}}`, `back` being the way back above. Board takes it with its view `main` and asks which task before anything is kept. It goes by the host-told `from` alone, reads `back` strictly for the apps it knows and as at most 1 KB of plain JSON for any other, and refuses the rest in words. What a team can open (a note, a board, a session, a web page) is shared with the board; anything else is a link only that person sees, kept on their device. A sender builds it with `taskLink(title, back)` from `@mini/sdk/taskLink`, which also has the menu row's words and icon. What came to Board with `share.url`, or with `share.text` and a `back`, can be put on a task the same way from its "Add as a task" form. It carries no id or time: the shell takes it off the pane once the view has it and leaves it out of what it restores (`ui/shell/src/state/agentHandoff.ts`).
 
+**`canvas.open`** (added 2026-12-24, additive; a custom intent Canvas takes with its view `main`) opens Canvas for an app that has no `shell.views`. Its data are the view params Canvas reads: `{go?, board?, ws?, prj?}`, the `back` of `canvas.copies.where.v1`, or `{layOut: {kind: "note" | "table", id, at}}`, which shows what that note or table would look like on the board that is open and puts nothing on it before the person presses. `@mini/sdk/onBoards` builds both.
+
 Manifest (additive):
 ```jsonc
 "intents": [ { "intent": "share.url", "title": "Save to Notes", "action": "notes.create.v1" },
@@ -1125,7 +1170,7 @@ Mini can use other people's MCP servers. The host is the MCP **client**; their t
 
 *Consent.* An app with triggers gets one more line in the install review (and in an update's "new permissions" when the update adds the first trigger): **"Can show alerts in the top bar when something happens"**, with the host events it listens to as the reason. It is stored as a grant for the pseudo-capability `topbar.alerts` (Allow or Deny; a developer install allows it). Without an Allow nothing starts (`no_consent`). Mini's own apps do not need the row. It is not a runtime capability: no call checks it.
 
-*The person's controls* (core settings, `PUT /api/v1/settings`; the shell shows them in Settings > Notifications > Alerts in the top bar and a bell button in the top band): **Do Not Disturb** is `dnd.enabled` and `dnd.until` (the same two the native notifications read): only `urgent` passes; `topbar.alerts` is `{ "<appId>": { muted?, urgent?, off?: ["<activity>/<trigger>"] } }`: mute an app, allow its urgent alerts, switch single triggers off. Org policy `topbar.proactive` (`false` or `"off"`; default allowed) turns every proactive alert off in the organization's workspaces. All of it is enforced by the host, not the shell.
+*The person's controls* (core settings, `PUT /api/v1/settings`; the shell shows them in Settings > Notifications > What each app may show and a bell button in the top band): **Do Not Disturb** is `dnd.enabled` and `dnd.until` (the same two the native notifications read): only `urgent` passes; `topbar.alerts` is `{ "<appId>": { muted?, urgent?, off?: ["<activity>/<trigger>"] } }`: mute an app, allow its urgent alerts, switch single triggers off. Org policy `topbar.proactive` (`false` or `"off"`; default allowed) turns every proactive alert off in the organization's workspaces. All of it is enforced by the host, not the shell.
 
 *Who is looking.* The shell maps the card to widget data and calls the shared redaction function (`redactWidgetOutput`, § 3.7) with the activity's `privacy`. The band's `compact` text is a glance by definition and is always kept. Otherwise: full for the person alone; while locked or Presenting a **private** alert shows "Details hidden" (no subtitle, no body, no rows), a **secret** one the same, a **public** one keeps its words; with the lock screen set to show nothing a locked alert is not drawn. A card is interactive only at the full level and never while locked: otherwise its buttons are marked `disabled` and the shell ignores a press. A presenter never receives an action's `action` or `input`. The organization's `dashboard.audience.*` ceilings apply as for widgets.
 
@@ -1436,6 +1481,39 @@ Input: an agent or external agent may only pass keys the action's input schema d
 **Rules** (A7): `{ id, actorKind: user|agent|external|any, actionPattern ("terminal.*", or "cap:<capability>.<op>"), where (domain/path or "*"), decision: allow|ask|deny, scope?, source: "local"|"org:<id>", createdAt, expiresAt?, createdFrom?: {requestId?, via?}, kind?, risk?, constraints?: {amountMax?: {value, currency}, agent?} }`. Org rules are locked in the UI. The optional fields are left out when absent, so older rows and org policy rules read unchanged. A rule past its `expiresAt` stops applying: the host keeps a tombstone for 30 days, logs `trust.expired` and emits `trust.changed`, and never deletes one silently. A local allow rule with no `expiresAt` was made before yeses had an end; it keeps working unchanged and is listed as `legacy` until the person keeps it for 30 days (the ledger makes the same rule with an end and removes the old one) or strikes it. `constraints.agent` binds a guest's pane scope to that one external agent (EXTERNAL_AGENTS.md); `constraints.amountMax` caps a pay line made in the ledger, which covers a call only when the action declares its amount in the same currency and at most that much.
 
 **Trust lines** (TRUST-HOST.md, HOST_API "Trust"). Every lasting or task yes, block and connection is a line in `GET /api/v1/trust`: `rule:<id>` (rules), `req:<id>` (live task yeses), `grant:<id>` (grants made from a request), `harness:<agentId>:<n>` (an agent's "Allow for this conversation", AGENT_HARNESSES.md) and `agent:<agentId>` (a guest's connection). The person strikes and restores lines there and makes a lasting line the cards never offer (high risk, send, pay, delete, share, install) with a typed confirm sentence. A call a rule allowed notes `approvedBy: "rule:<id>"` on its `action.invoke` activity row (a once-yes notes the request id), with `trustLine: "req:<id>"` for the task yes or once-yes that let it run and `leashLine: "rule:<id>"` for the ask line whose question was answered; kv `core:trust-use/<lineId>` counts each line's uses. The Agent marks a step that ran under a line with no card ("Allowed by your yes"), and the mark opens the line in Settings.
+
+### 4.2 Actions asked every time (`asks: "every-time"`; implemented in `mini-host/src/ask_every.rs`)
+
+An action may declare `asks: "every-time"` when a yes should never outlive the run it was given for. Only an action with `handler: "worker"` may; another value, or another handler, makes the manifest invalid. An older host drops a field it does not know, so an app that opens such an action to the Agent must also check for `$asked` (below) and refuse without it.
+
+**Who may ask.** The person and the app itself call the action as any other; they are not asked. Of everyone else only Mini's own Agent may, in a chat the person has open. The rest are refused at once and no request is made (`forbidden`, `detail.reason`):
+
+| Caller | Reason |
+| --- | --- |
+| Another app, or an agent another app runs | `every_time_other_app` |
+| An agent from outside (MCP, the command line with `--as-agent`, a connected harness) | `every_time_outside` |
+| `mini call` in a command that Mini's Agent runs (`host.process` sets `MINI_RUN_BY_AGENT`, the command line sends `x-mini-run-by-agent`) | `every_time_command` |
+| Mini's Agent with nobody there: a schedule, a routine, a bot, a background run, a helper it started, its worker | `every_time_unattended` |
+| Mini's Agent where the organization answers for the person | `every_time_routed` |
+
+`InvokeRequest.attended: true` is how the Agent says the person is in the chat. The host believes it only from an app token minted for an open view (never a surface, a worker or a token with no view) and clears it from any other call, so a run without a view cannot claim it.
+
+**What is asked.** The host calls the app's worker with the hidden handler `describeCall {action, input}`, as the app itself. It is never one of the app's actions and must send nothing and change nothing. It answers:
+
+```jsonc
+{ "title": "Run “Orders”",                       // at most 60 characters
+  "what": "10 requests, 4 change data",
+  "lists": [{ "title": "Sends 10 requests", "lines": ["Sign in", "Create order"], "more": 8 }],  // at most 5 lists, 12 lines shown in each
+  "notes": ["4 of them change data on the server."],                                            // at most 6
+  "servers": ["https://api.example.com"],                                                       // at most 12: every server it may reach
+  "plan": "…" }                                  // everything that decides what will run, up to 8 MB; never shown
+```
+
+An error it throws goes back to the caller and nobody is asked. No answer in 15 seconds, or one the host cannot read, is `not_described`. The host reads each server itself and adds "Goes to 2 servers" with the host names; the card is built from this answer (`card.facts`, `card.factNotes`) and never from the caller's input, which is left out of the request (`detail.input` is `{}`, `detail.everyTime` is `true`).
+
+**What a yes covers.** One run. The request takes `allow_once` and `deny` only, in Mini's main window; the phone, the island, the menu bar, the lock screen, the Dashboard and the command line may only say no (`needs_full_card`). No allow rule, trust line, mode, leash, grant or earlier yes counts; a block still blocks. The yes is bound to a hash of the input and the plan: the host asks for the description again when the run starts, and a plan that differs is a new question. The run then gets `input.$asked = {plan}`, which the worker must hold itself to (a caller may not send `$asked`), and every `net.fetch` of that run has `onlyTo` set to the described servers by the host, redirects included.
+
+First user: `testing.run.v1` ([agent-runs-tests.md](design/agent-runs-tests.md)).
 
 ## 5. Bridge (app UI ⇄ shell ⇄ host)
 
@@ -1927,6 +2005,7 @@ With the lab on (Agent setting `labsLiveBoard`, off by default) a running task c
 * `canvas.board.forget.v1` (Canvas, `handler: worker`, side effect `destructive`; only the Agent app itself may call it, never an agent's run or another app): `{ session }` → `{ forgotten }`. Sent when the deletion of a chat or a bot is complete, lab on or off: that chat's board, the live board's books for it and its kept moments leave this device. The deletion never waits on it or fails by it; what Canvas could not do is asked again at the next deletion.
 * `canvas.meeting.ready.v1` (Canvas, `handler: worker`, side effect `none`): `{}` → `{ on }`, whether Canvas opens a board for a meeting here (its Labs switch `labsBoardTime`). Schedule asks before it shows "Open its board" on an event; it says nothing about any board or meeting.
 * `canvas.dates.list.v1` (Canvas, `handler: worker`, side effect `none`; Schedule itself and the person only, `mayReadDates`): `{ from, to }` → `{ icon, dates }`, what stands on the timelines of the board of this workspace or project and of the person's own boards there, as `dates.items` has it (developer/dates-items.md). Empty while `labsBoardTime` is off.
+* `canvas.copies.where.v1` (Canvas, `handler: worker`, side effect `none`; only the app that owns the thing and the person may call it, never an agent's run): `{ kind: "note" | "table" | "file", ref }` → `{ on, boards: [{ title, frame?, back }] }`, the boards here that a note (its id) or a file (its path) was made from or laid out on, at most 8, the newest first; `back` is view params that open Canvas there. `on` is Canvas's Labs switch `labsOutAndBack`. `@mini/sdk/onBoards` asks and reads it.
 * `canvas.kit.save.v1` `{ kit, use? }` → `{ saved, id?, problems? }`, `canvas.kit.list.v1` `{ inUse? }` → `{ kits, using }`, `canvas.kit.use.v1` `{ id? }` → `{ using }` and `canvas.kit.remove.v1` `{ id }` → `{ removed }` (Canvas, `handler: worker`; side effects `local`, `none`, `local`, `destructive`): the board kits on this device. A kit is `BoardKit` of `@mini/boardkit` (`v: 1`, `id`, `name`, and any of `colors`, `words`, `objects`, `scenes`; at most 60,000 characters, 30 kits a device), checked by `checkKit`; one with mistakes is not kept and `problems` names each. `using` is the kit that agents draw with from then on, `null` for Mini's own; with `inUse: true` only that kit is in `kits`, and a run asks so once, before it is told how to draw. A drawn board carries the look and the made objects it was drawn with (`doc.board.kit`, `doc.board.objects`, and `art`, `color` and `tag` on its cards), so it needs no kit to be shown.
 * `canvas.board.draw.v1` (Canvas, `handler: ui`, side effect `local`; agents from outside Mini and other apps call it): `{ board?, shared?, title?, picture?, answers?, done? }` → `{ applied, note, link?, problems?, fixed?, changes?, guide? }`. `picture` is a whole `@mini/boardkit` board, steps included, or only what changed; called with nothing it returns the guide. Who draws comes from the call's `actor`, never from the input: without `shared` the board is the chat board of the id `outside:<agentId>:<board>` (`app:<appId>:…` for an app), with it the shared board on screen. Canvas keeps the description in the live board's room as `d:<task>` (`kind: "outside"`; an older Canvas ignores the entry) beside the task entry, whose optional `agent` names who draws. `changes` are people's unanswered edits, their text in `by`, `theirWordsBefore` and `theirWords`: untrusted. `answers` is `[{ edit, verdict: "follow" | "decline" | "owner", reason? }]`. A call with a mistake changes nothing. Canvas's own setting `labsOutsideBoards` must be on. `canvas.board.read.v1` (`none`): `{ board?, shared? }` → `{ outline, changes, note }`. Edits on these boards never go to `agent.run.board.v1`.
 * `agent.run.board.v1` (Agent manifest, `handler: worker`; Canvas calls it): `{ task, link?, edits }` → `{ seen }`. Each edit is `{ id, by: { id, name }, at, kind: "add" | "change" | "remove" | "connect" | "disconnect", step?, shape?, before?, after?, near?, card?, field? }`; `card` is a card of the picture (`goal` and `decision` for those two) and `field` the one of `title`, `value`, `note`, `when`, `facts`, `object` that was changed (`facts` and `object` as `name: value` lines). The task takes the edits at its next step.
