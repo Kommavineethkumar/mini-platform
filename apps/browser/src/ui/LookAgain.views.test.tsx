@@ -939,7 +939,7 @@ describe("LookAgain · seen", () => {
       await click(must(chip()));
       expect(button("Watch this page…", must(panel()))).toBeUndefined();
       const open = vi.fn();
-      await act(async () => { render(h(LookAgainPanel, { tab: tabs.value.tabs[0], now: () => t, watch: { label: "Watch this page…", open } }), root); });
+      await act(async () => { render(h(LookAgainPanel, { tab: tabs.value.tabs[0], now: () => t, watch: { label: "Watch this page…", open } }), env.root); });
       await click(must(button("Watch this page…", must(panel()))));
       expect(open).toHaveBeenCalledTimes(1);
     });
