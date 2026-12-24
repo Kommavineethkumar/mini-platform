@@ -75,7 +75,7 @@ export class FillStore {
 
   async details(): Promise<Detail[]> { return readDetails(await this.read("details")); }
   keepDetails(d: readonly Detail[]): Promise<boolean> { return this.write("details", d.length ? d : undefined); }
-  /** Whether details are kept when a copy is saved: yes until the person says no. */
+  /** Whether details are kept when a copy is saved: only once the person has ticked it. */
   async learns(): Promise<boolean> { return (await this.read("learn")) === true; }
   setLearns(on: boolean): Promise<boolean> { return this.write("learn", on ? true : undefined); }
 
