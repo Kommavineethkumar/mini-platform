@@ -32,6 +32,8 @@ function trailsOff(node: ts.Node): boolean {
 
 /** `file:line text` for every literal in `code` that ends in three dots after a word. */
 function threeDotLiterals(file: string, code: string): string[] {
+  // Parsing every file of the shell takes seconds: one with no word before three dots has nothing to find.
+  if (!/[\p{L}\p{N})\]]\.\.\./u.test(code)) return [];
   const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const found: string[] = [];
   const visit = (node: ts.Node) => {

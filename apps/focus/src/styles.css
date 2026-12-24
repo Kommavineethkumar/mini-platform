@@ -711,7 +711,7 @@ body {
 .sites-how { margin: calc(-1 * var(--sp-15)) 0 0; font-size: var(--fs-sm); line-height: var(--lh-tight); color: var(--muted); text-align: center; text-wrap: balance; }
 .sites-chips { justify-content: center; }
 .sites-edit .sites-chips .chip { max-width: 100%; }
-.sites-edit .intention { max-width: none; background: var(--c-field-c, var(--ground)); }
+.sites-edit .intention { max-width: none; background: var(--ground); }
 .sites-error { margin: 0; font-size: var(--fs-sm); color: var(--danger-ink); text-align: center; text-wrap: balance; }
 .kept-pages { width: 100%; max-width: 340px; }
 .kept-gone { justify-items: center; }
