@@ -197,8 +197,8 @@ export function placeText(tree: ContextsTree | null, item: InboxItem): string {
 const openInApp = (appId: string, words?: NoteWords): string => { const name = words?.app(appId)?.trim(); return name ? `Open in ${name}` : "Open"; };
 const openLabelOf = (n: InboxNote, words?: NoteWords): string => (isDiscussion(n) || leadsTo(n, words) ? openInApp(discussed(n)?.appId ?? leadsTo(n, words)?.app ?? "core", words) : n.kind === "app_shared" ? "See the app" : n.kind === "app_review" ? "Answer" : n.kind === "app_decided" ? "Open Builder" : isCanvasChat(n) ? "Open in Canvas" : n.kind === "message" ? "Open in Portal" : "Open in Board");
 
-/** How a row words the answer to a hand-over, before the title: "Ben has", "Ben gave back", "Ben finished". */
-const CAME: Record<Outcome["came"], string> = { taken: "has", returned: "gave back", finished: "finished" };
+/** How a row words the answer to a hand-over, before the title: "Ben has", "Ben gave back", "Ben finished", "Ben said “Looks good” to". */
+const CAME: Record<Outcome["came"], string> = { taken: "has", returned: "gave back", finished: "finished", looked: "said “Looks good” to" };
 /** And what a teammate asks of the reader about a task: "Ana wants you to look at", "Ana wants back", "Ana sent back". */
 const ASKS: Record<Asked["asks"], string> = { review: "wants you to look at", return: "wants back", change: "sent back" };
 
