@@ -82,6 +82,8 @@ body {
 .from-line .still { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); }
 .from-line .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .from-line svg { flex: none; }
+.from-line.small { justify-content: flex-start; max-width: 100%; }
+.from-line.small .from-open { min-height: 0; padding: 0 var(--sp-1); margin-inline-start: calc(-1 * var(--sp-1)); color: var(--muted); }
 .from-line .from-off { flex: none; min-height: var(--hit-sm); padding: 0 var(--sp-15); }
 
 /* Architectural 204px SVG ring, larger with larger text so the time stays inside it */
@@ -468,6 +470,11 @@ body {
 .propose-row .inp { min-width: 0; }
 .propose-clash:empty { margin-top: calc(-1 * var(--sp-15)); } /* Stays there for a screen reader, and takes no room. */
 
+/* One line for the note a block came from. */
+.line-note { width: 100%; max-width: 420px; display: grid; gap: var(--sp-15); }
+.line-note-row { display: flex; gap: var(--sp-2); }
+.line-note-row input { flex: 1; min-width: 0; }
+.line-note-said { margin: 0; color: var(--muted); font-size: var(--fs-sm); outline: none; }
 .recent {
   display: grid;
   gap: var(--sp-15);

@@ -187,4 +187,12 @@ describe("two people", () => {
     expect(net.log).toEqual([]);
   });
 
+  it("says what to do when the room is full, whatever was to go", async () => {
+    const net = relay(), sam = await open(net, "usr_sam", "Sam");
+    await sam.share(make(), { defaults: true });
+    net.refuse = 413;
+    const full = "There is no room for more. Stop sharing a recipe or a result, or ask a teammate to, then try again.";
+    await expect(sam.share(make({ id: "two" }), { defaults: true })).rejects.toThrow(full);
+    await expect(sam.tellRuns(teamKey("digest", "usr_sam"), "Every Monday")).rejects.toThrow(full);
+  });
 });

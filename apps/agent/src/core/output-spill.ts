@@ -67,7 +67,7 @@ export async function spillOutput(
   output: unknown,
   o: { untrusted?: { source: string; flagged?: boolean }; inlineBudget?: number } = {},
 ): Promise<string | undefined> {
-  const full = serializeForModel(output);
+  const full = serializeForModel(output, { json: !!o.untrusted });
   const budget = o.inlineBudget ?? RESULT_INLINE_CHARS;
   if (full.length <= budget) return undefined;
   const ref = outputKey(runId, step.id);
@@ -87,6 +87,12 @@ export async function spillOutput(
   step.outputRef = ref;
   step.outputChars = full.length;
   return spillHint(ref, full.length - budget);
+}
+
+/** What the model gets in place of a long result it already has word for word, higher up in the same conversation. */
+export function sameResultNote(tool: string, input: unknown, chars: number): string {
+  const args = JSON.stringify(input ?? {});
+  return `Nothing has changed: this is word for word the result of your earlier call ${tool}(${args.length > 200 ? `${args.slice(0, 200)}…` : args}), which is above in this conversation (${chars.toLocaleString("en-US")} chars). Use that one.`;
 }
 
 export interface ReadOutputOptions {
@@ -182,9 +188,11 @@ export async function readStepOutput(store: KvStore, outputRef: string, opts: Re
   const base = { ref: outputRef, total, ...(doc.truncated ? { truncated: true } : {}), ...(doc.untrusted ? { untrusted: doc.untrusted } : {}), ...(doc.report ? { report: doc.report } : {}) };
   if (opts.grep?.trim()) {
     const query = opts.grep.trim();
+    // A web page's result is kept as JSON, where the lines of its text are escaped: for a search they are lines all the same.
+    const lineEnd = !opts.literalGrep && doc.untrusted ? /\n|\\n/ : "\n";
     const search = (locate: (line: string) => number, from: number) => {
-      const lines = doc.text.slice(from).split("\n");
-      const firstLine = doc.text.slice(0, from).split("\n").length;
+      const lines = doc.text.slice(from).split(lineEnd);
+      const firstLine = doc.text.slice(0, from).split(lineEnd).length;
       const hits: string[] = [];
       let matches = 0;
       let size = 0;
