@@ -251,7 +251,7 @@ describe("the pages a team watches", () => {
     };
 
     it("is made once, by whichever computer is first", async () => {
-      const { on, s, a, b } = await setUp();
+      const { on, a, b } = await setUp();
       await Promise.all([a.round(), b.round()]);
       for (let i = 0; i < 6; i++) { later(5 * MIN); await Promise.all([a, b].map((c) => c.round())); }
       expect(on.tasks).toEqual([{ id: "tsk_1", title: "Page changed: Tide tables", done: false,
@@ -279,7 +279,7 @@ describe("the pages a team watches", () => {
     });
 
     it("is not made twice when Mini closed before it could say that it was made", async () => {
-      const { on, s, a, b } = await setUp();
+      const { on, a, b } = await setUp();
       const invoke = a.ctx.invoke;
       a.ctx.invoke = async (action, input) => { const r = await invoke?.(action, input); if (action === "teamboard.task.create.v1") p.status = 500; return r; };
       await a.round();

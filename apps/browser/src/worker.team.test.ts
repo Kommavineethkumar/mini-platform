@@ -71,3 +71,23 @@ describe("the team's pages, for Mini's search and an agent", () => {
     expect(checkManifest(manifest as never)).toEqual([]);
   });
 });
+
+describe("a page the team watches", () => {
+  const actions = ["browser.team.watch.run.v1", "browser.team.watch.look.v1"] as const;
+  const input = { url: "https://tides.example/" };
+  it("is looked at for the Browser alone: no agent, person or other app sets a look off", async () => {
+    for (const action of actions) for (const actor of [undefined, { kind: "agent", appId: "dev.mini.agent" }, { kind: "agent", appId: "dev.mini.browser" }, { kind: "user" }, { kind: "app", appId: "dev.mini.board" }]) {
+      const cap = vi.fn();
+      await expect(worker[action](input as never, { cap, context, actor } as never)).rejects.toMatchObject({ code: "forbidden" });
+      expect(cap).not.toHaveBeenCalled();
+    }
+  });
+
+  it("must be one the team can open", async () => {
+    for (const url of [undefined, "file:///etc/hosts", "mini://newtab"]) {
+      const cap = vi.fn();
+      await expect(worker["browser.team.watch.look.v1"]({ url }, { cap, context, actor: { kind: "app", appId: "dev.mini.browser" } } as never)).rejects.toMatchObject({ code: "invalid_input" });
+      expect(cap).not.toHaveBeenCalled();
+    }
+  });
+});

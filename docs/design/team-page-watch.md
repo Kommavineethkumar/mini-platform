@@ -1,6 +1,7 @@
 # A page a team watches together
 
-Status: designed and written 2026-12-24. It needs the page watcher ([page-watch.md](page-watch.md)) for the look itself.
+Status: written 2026-12-24. The page watcher ([page-watch.md](page-watch.md)) loads the page and judges what changed; everything here is
+about sharing that. Tried between three test accounts on a real Portal (`teamWatches.twoPeople.test.ts`), not yet by two people at work.
 
 Several people often wait for the same page: a results page, a price, a visa slot, a status page. One watch serves them all. The page is
 asked for once, whoever asked to be told is told, and, if somebody wants that, a change becomes one task on the Board.
@@ -8,8 +9,9 @@ asked for once, whoever asked to be told is told, and, if somebody wants that, a
 ## What a person sees
 
 - **"Watch with the team…"** in the Browser's More menu, beside "Add to team reading list…". The dialog has the name, the address as the
-  team gets it, what anyone sees on the page now, "Only for these words (optional)", how often, and "Add a task to the Board when it
-  changes". One press adds it.
+  team gets it, what anyone sees on the page now, "Tell when (optional)", how often, and "Add a task to the Board when that happens".
+  One press adds it. "Tell when" takes the sentences the page watcher reads by itself, like "when it says “In stock”". One that needs an
+  AI service is refused: it would use the service of whoever's computer is on.
 - **"Watched pages"** on the Team side of Read later: what changed last, whose computer looked and when, and who is told. A row has
   one button, "Tell me too", until the person is told. Check now, Edit, Stop telling me and Remove for everyone are behind its More.
 - **A notice** when a page changed, on the Mini of each person who asked to be told. Several at once are one notice.
@@ -36,9 +38,12 @@ someone who is told". The first one to come back looks at once. A watch that nob
 | Somebody removes it while a page is loading | The late answer is refused and nothing comes back. |
 | Somebody leaves the team | Their Mini gets "not found" from the Portal at its next round and takes its schedule away. Their computer no longer looks, so another one takes over, also of a watch they set up. Their name stays among those who are told until the watch is removed. |
 | A viewer or guest | Sees the list and what changed. The Portal lets them write nothing, so they are not told and their computer does not look. |
-| The page asks for a sign-in | It is said in the dialog and can't be added. When it begins to later, the row says "The page asks for a sign-in, so it can't be checked for the team", and that is never a change. |
+| The page asks for a sign-in | It is said in the dialog and can't be added. When it begins to later, the row says "This page needs a sign-in, so Mini cannot check it in the background", and that is never a change. |
 | The page shows each person something different | It is always looked at signed in nowhere, so nobody's own version is shared. A page can still differ by place or language. When another computer took over and a watch for any change differs, it says "May have changed", keeps the new version to compare with, and makes no task. A watch for words is sure on any computer. |
-| A page keeps failing | It is tried again at its pace, then less and less often, down to once a day. |
+| A page keeps failing | The page watcher's own pacing: less and less often, and the row says what is wrong. |
+| Most of a page is suddenly gone, or words that were there are not | The page watcher looks a second time before it calls that a change. |
+| A page changes at every look | Its changes stay on the row, with at most one notice and one task a day. |
+| Somebody told Mini never to keep a site | Their computer does not look at pages there for the team. Another one does. |
 
 ## One change, one task
 
@@ -60,9 +65,13 @@ A change that could not become a task within a day stays a change.
 | Entry | Written by | Holds |
 |---|---|---|
 | `w:<id>` | whoever saved it last | address, name, words, pace, task or not |
-| `c:<id>` | the computer that looked | when, when next, what was there, up to five changes, what is wrong |
+| `c:<id>` | the computer that looked | when, when next, a short mark of what was there, up to five changes, what is wrong |
 | `f:<person>` | that person | the watches they are told of |
 | `k:<id>` | the computer that made it | the task of the latest change |
+
+The page's own lines, up to about 56 KB, are in a room for each watch, `team-watch.<id>`, entry `seen`. They are read only by the computer
+that is about to look, so the room that everybody reads every five minutes stays small. The mark says whether they are the ones that
+belong to the last look: when they could not be saved, the change is still told once.
 
 An entry counts only when the Portal says that the person named in it wrote it, and every field is checked on the way in
 (`core/teamWatches.ts`). At most 50 watches in a place. A worker can't open a room through the SDK, so the round uses the Portal's own route for
@@ -72,6 +81,9 @@ What a teammate with a changed Mini could do is write a change that was not ther
 teammate are, in that teammate's name on the row.
 
 No agent can add, change or run a team's watch: the two actions answer only the Browser itself.
+
+`teamWatchLook.ts` is the one file that meets the page watcher. Tests: `core/teamWatches.test.ts` (the rules), `teamWatchRun.test.ts` (the
+round, several computers), `teamWatches.test.ts` (menu, dialog and list), `teamWatches.twoPeople.test.ts` (a real Portal).
 
 ## Not done
 
