@@ -281,7 +281,7 @@ mod tests {
         mini_contract::InstalledApp {
             id: id.into(),
             version: "1.0.0".into(),
-            manifest,
+            manifest: manifest.into(),
             scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
             enabled,
             required: false,

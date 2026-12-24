@@ -97,7 +97,7 @@ it("Make flashcards is behind More…, and hands the Agent the PDF's words page 
   expect(names()).not.toContain(CARDS);
   await press(row("More…")); await press(row(CARDS));
   expect(h.sent[0]).toMatchObject({ intent: "ask.agent", data: { prompt: expect.stringContaining("the PDF “A”"), attachments: [{ kind: "text", title: "A", from: { kind: "document", path: "a.pdf" } }] } });
-  const { text } = must((h.sent[0]?.data.attachments as { text: string }[])[0]);
+  const { text } = must((h.sent[0]?.data.attachments as { text: string }[] | undefined)?.[0]);
   expect(text).toMatch(/^\(Page 1\)\n/); expect(text).toContain("(Page 2)\n");
   expect(rows()).toHaveLength(0);
 });

@@ -245,6 +245,15 @@ Added 2026-12-24 (`ui/shell/src/state/waitingComments.ts`, `frame/WaitingComment
 - **Where it is kept.** Local storage, `mini.discussions.waiting.v1`, with its words, until it is sent: 50 at most, 30 days. The web engine keeps it, so Mini does not encrypt it ([data-protection.md](data-protection.md)).
 - **Known limits.** Only comments. A question, a look, a hand-over and a decision still ask for a connection, and say so. A half-written comment is kept for as long as the window lives.
 
+### A discussion without a connection
+
+Added 2026-12-24 (`openThread` and `showHeld` in `ui/shell/src/state/itemThread.ts`).
+
+- **Looked at before in this window:** it shows as it was, at once, under "You are offline. New comments show when you are online again."
+- **Not looked at here:** "You are offline. The comments show when you are online again. What you write here goes out then." There is a place to write a comment, and nothing else to press: whom it is with, or that it is settled, cannot be known.
+- **Back online:** it is read again by itself, as the account's status says so. "Try again" is there only when the Portal should be in reach and did not answer.
+- **What is held:** the last 30 discussions, 200 comments of each, in memory and for the person who read them. Nothing of it is written to the disk: other people's words would stand there in the web engine's own store, which Mini does not encrypt. So after a restart without a connection there is only the place to write. A discussion the Portal says no to is let go of.
+
 ### The index is kept short
 
 Added 2026-12-24. The Portal takes 2 000 entries, or 4 MB, in one room and refuses the next with 413 (`MAX_ROOM_ENTRIES`, `crates/mini-portal/src/service/collab.rs`). Nothing ever left the index, so a busy team would one day have been unable to start a discussion or show whom an item is with. Now the oldest settled lines leave it (`ui/shell/src/state/discussionsTidy.ts`, rules in `sdk/types/discussionTidy.ts`).

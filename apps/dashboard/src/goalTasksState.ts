@@ -106,7 +106,7 @@ export class GoalBoards {
     return out.projects.flatMap((p: { id?: unknown; name?: unknown } | null) => { const id = bare(p?.id), name = plain(p?.name, 80); return id && name ? [{ id, name }] : []; }).sort((a, z) => a.name.localeCompare(z.name));
   }
   async findBoard(): Promise<void> {
-    const has = await this.store.host.actions().then((all) => all.some((a) => a.id === LIST_TASKS), () => null);
+    const has = await this.store.host.actions({ ids: [LIST_TASKS] }).then((all) => all.some((a) => a.id === LIST_TASKS), () => null);
     if (has !== null) this.here.value = has;
   }
 

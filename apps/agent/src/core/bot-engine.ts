@@ -163,7 +163,7 @@ function valueAt(payload: unknown, path: string): unknown {
   let cur: unknown = payload;
   for (const part of path.split(".")) {
     if (Array.isArray(cur) && /^\d+$/.test(part)) cur = cur[Number(part)];
-    else if (isObj(cur) && Object.prototype.hasOwnProperty.call(cur, part)) cur = cur[part];
+    else if (isObj(cur) && Object.hasOwn(cur, part)) cur = cur[part];
     else return undefined;
   }
   return cur;
@@ -1568,7 +1568,7 @@ function parseScheduleHint(hint: string): ScheduleSpec | { everyMs: number; alig
   const text = hint.trim().toLowerCase();
   if (!text) return undefined;
   const cron = /^\s*(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s*$/.exec(text);
-  if (cron && /^[\d*,\/?-]+$/.test(cron.slice(1).join(""))) {
+  if (cron && /^[\d*,/?-]+$/.test(cron.slice(1).join(""))) {
     const minutes = cronField(cron[1], 0, 59);
     const hours = cronField(cron[2], 0, 23);
     const doms = cronField(cron[3], 1, 31);
