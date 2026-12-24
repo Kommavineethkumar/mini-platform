@@ -209,7 +209,7 @@ it("shows only confirmed capacity and preserves a budget draft while the reserva
       committedMicros: 730_000, limitMicros: 2_000_000, availableMicros: 850_000, limitedByOrganization: true } }] };
   const reload = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Refresh capacity");
   await act(async () => reload()?.click());
-  await vi.waitFor(() => expect(root.textContent).toContain("$0.85 available (organization limit)"));
+  await vi.waitFor(() => expect(root.textContent).toContain("$0.85 available (organisation limit)"));
   expect(root.textContent).toContain("AI spend $0.40");
   expect(root.textContent).toContain("AI estimates still pending $0.125");
   expect(root.textContent).toContain("Held for unconfirmed usage $0.025");

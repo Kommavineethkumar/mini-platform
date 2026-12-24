@@ -3,10 +3,12 @@
 // `sidebar.action {id, action}`. Frames are tried best-first (state/uiFrames.ts: main view first, sidebar-panel last);
 // a frame that answers `not_found` (or does not answer) passes it on. `activate` opens the app's main view first; a row whose own
 // view waits hidden brings that view back, and an app at work on something else may ask for another view (`openAnother`).
+// With two panes of one app side by side a row opens in the pane that shows it already, else in the pane the person is using
+// (state/viewRows.ts); a tab whose page another pane holds without showing it is moved over, page and all.
 // `sidebar.create {}` comes from the plus on an open app's row.
 import { framesOf, frameById, callFrame, waitReady, type FrameCtx } from "../bridge";
 import { sameContext } from "../../state/contextSwitch";
-import { activeContext, appById, focusView, focused, hiddenFrames, layout, openView, toast } from "../../state/store";
+import { activeContext, appById, focusView, focused, hiddenFrames, layout, deliverParams, openView, toast } from "../../state/store";
 import { columns, type ViewItem } from "../../state/layout";
 import { discarding, mountedFrames, parked } from "../../state/frames";
 import { isNoHandler, orderFrames } from "../../state/uiFrames";
@@ -16,6 +18,13 @@ import { opensPlace as goesToPlace, placeOf } from "../../state/places";
 import { labGravity } from "../../state/labSignals";
 import { paneForPlace } from "../../state/gravityPlacePane";
 import { putPeekAway } from "../../state/sidebarPeek";
+import { BROWSER_APP } from "../../state/intentTile";
+import { tabAdoptParams } from "../../state/tabDrop";
+import { paneInUse, viewRows } from "../../state/viewRows";
+import { windowOfTab } from "../../state/tabWindow";
+import { findPopInstance } from "../../state/popWindows";
+import { runtimeBus } from "../../state/runtimeBus";
+import { announce } from "../../state/announce";
 
 export type SidebarCmd = "activate" | "close" | "snooze" | "move" | "action";
 
@@ -50,6 +59,26 @@ function placePaneOf(e: SbEntry, mainView: string | undefined) {
 /** The view a row belongs to while it waits hidden: another view of the app may be in front, so it has to be asked for by name. */
 const hiddenOwner = (e: SbEntry): ViewItem | undefined =>
   parked.value.find((p) => p.item.id === e.ownerInstance && p.item.appId === e.appId && !discarding.value.has(p.item.id) && frameById(p.item.id))?.item;
+
+/** The pane on screen that says it shows this row now: the focused one when several do. */
+function showing(e: SbEntry): ViewItem | undefined {
+  const l = layout.value, said = viewRows.value;
+  const mine = l.items.filter((i) => i.appId === e.appId && said.get(i.id) === e.id && !!frameById(i.id)
+    && (i.slot === "dock" || (i.slot === "pane" && columns(l).slice(0, l.mode).some((c) => c.id === i.id))));
+  return mine.find((i) => i.id === focused.value?.id) ?? mine[0];
+}
+
+/**
+ * The view of this window that holds a Browser tab's page without showing it: a pane that is on another tab now, or one that was
+ * closed and waits hidden. Its page can move to the pane in use. An agent's tab stays with the view its run began in.
+ */
+function idleHolder(e: SbEntry): string | undefined {
+  if (e.appId !== BROWSER_APP || e.kind !== "tab" || !e.ownerInstance || e.state?.agent || !frameById(e.ownerInstance)) return undefined;
+  const id = e.ownerInstance;
+  if (parked.value.some((p) => p.item.id === id)) return id;
+  const row = viewRows.value.get(id);
+  return row !== undefined && row !== e.id && layout.value.items.some((i) => i.id === id) ? id : undefined;
+}
 
 /**
  * An app that cannot show something in the view it was asked in, because that view is at work on something else, answers
@@ -92,9 +121,30 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
   if (cmd === "close") hideOptimistically(e);
   if (cmd === "snooze" && typeof extra.until === "number") snoozeOptimistically(e, extra.until);
 
-  const owner = layout.value.items.find((i) => i.id === e.ownerInstance && i.appId === e.appId
+  // A tab in a window of its own stays there: that window comes forward, on that tab.
+  const away = cmd === "activate" && !into ? windowOfTab(e) : null;
+  if (away && e.ownerInstance) {
+    putPeekAway();
+    if (findPopInstance(e.ownerInstance, e.appId, mainView ?? "")) openView({ appId: e.appId, viewId: mainView, instance: e.ownerInstance, params: { tabId: e.id } });
+    else runtimeBus().focus(away);
+    announce(`${e.title} is in another window. That window is in front now.`);
+    return { ok: true };
+  }
+  // Showing a row: the pane that shows it, else the pane of its app in use. A tab whose page waits in another view moves there.
+  const shown = cmd === "activate" && !into ? showing(e) : undefined;
+  const inUse = cmd === "activate" && !into && !shown ? layout.value.items.find((i) => i.id === paneInUse(e.appId, mainView)) : undefined;
+  const holder = inUse ? idleHolder(e) : undefined;
+  if (inUse && holder && holder !== inUse.id) {
+    putPeekAway();
+    focusView(inUse.id);
+    const ctx = await frameFor(inUse.id, 8000);
+    if (ctx) deliverParams(inUse.id, tabAdoptParams({ tabId: e.id, sourceInstance: holder }));
+    return ctx ? { ok: true } : null;
+  }
+
+  const owner = shown ?? layout.value.items.find((i) => i.id === e.ownerInstance && i.appId === e.appId
     && (i.slot === "dock" || columns(layout.value).slice(0, layout.value.mode).some((c) => c.id === i.id)) && frameById(i.id));
-  const hiddenHome = !owner && cmd === "activate" && !into ? hiddenOwner(e) : undefined;
+  const hiddenHome = !owner && (cmd === "activate" || cmd === "close") && !into ? hiddenOwner(e) : undefined;
   const target = !owner && cmd === "activate" && into ? layout.value.items.find((i) => i.id === into && i.appId === e.appId) : undefined;
   // Activating: show the app's main view (open it if needed, focus it otherwise). Going back to a place from a row's menu
   // ("Back to …", "Back to where you were") shows it too, so the place opens where the person can see it and never in a
@@ -107,8 +157,10 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
     // Gravity, with Pins as places: a place with no owning pane opens in the pane that already shows it, else the focused pane
     // when it is the app's (state/gravityPlacePane.ts), not always the app's first pane.
     const placed = !owner && labGravity.value && placeOf(e) ? placePaneOf(e, mainView) : undefined;
-    const main = owner ?? target ?? placed ?? layout.value.items.find((i) => i.appId === e.appId && i.viewId === mainView && i.slot !== "sidebar-panel")
+    const main = owner ?? target ?? placed ?? inUse ?? layout.value.items.find((i) => i.appId === e.appId && i.viewId === mainView && i.slot !== "sidebar-panel")
       ?? layout.value.items.find((i) => i.appId === e.appId && i.slot !== "sidebar-panel");
+    // A view that waits hidden comes back in its app's own pane, never over another app the person is in.
+    if (hiddenHome && inUse) focusView(inUse.id);
     if (hiddenHome) openView({ appId: e.appId, viewId: hiddenHome.viewId, back: hiddenHome.id });
     else if (main) focusView(main.id);
     else {
@@ -122,8 +174,10 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
   const args = { id: e.id, ...extra };
   const tried = new Set<string>();
   for (;;) {
-    const next = orderFrames(locate(e.appId), { mainView: owner?.viewId ?? mainView, preferredInstance: owner?.id ?? hiddenHome?.id ?? (focused.value?.appId === e.appId ? focused.value.id : undefined) })
-      .find((f) => !tried.has(f.ctx.itemId) && (!target || f.ctx.itemId === target.id));
+    const frames = orderFrames(locate(e.appId), { mainView: owner?.viewId ?? mainView, preferredInstance: owner?.id ?? hiddenHome?.id ?? (focused.value?.appId === e.appId ? focused.value.id : undefined) });
+    const untried = frames.filter((f) => !tried.has(f.ctx.itemId) && (!target || f.ctx.itemId === target.id));
+    // Closing does not bring a hidden view to the front first, so the order would ask the one on screen.
+    const next = untried.find((f) => f.ctx.itemId === hiddenHome?.id) ?? untried[0];
     if (!next) break;
     tried.add(next.ctx.itemId);
     if (!(await waitReady(next.ctx, 8000))) continue;
@@ -131,6 +185,8 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
     if (isNoHandler(res.error) || res.error?.code === "timeout") continue;
     if (res.error) { toast(res.error.message ?? `${app.manifest.name} could not do that.`, { private: true, icon: "warn" }); return null; }
     if (cmd === "activate") openAnother(e.appId, mainView, res.output);
+    // A hidden view that keeps its row ("Discard your changes?") is asking something: it comes to the front, so the person can answer.
+    if (cmd === "close" && hiddenHome?.id === next.ctx.itemId && (res.output as { closed?: unknown } | null | undefined)?.closed === false) openView({ appId: e.appId, viewId: hiddenHome.viewId, back: hiddenHome.id });
     return res.output ?? null;
   }
   if (cmd === "activate" || tried.size) return null;

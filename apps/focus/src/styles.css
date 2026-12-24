@@ -99,7 +99,7 @@ body {
   transition-duration: 200ms;
   transition-timing-function: ease;
 }
-.dial.paused .arc { opacity: 0.45; }
+.dial.paused .arc { stroke: var(--muted); }
 
 .dial-face {
   position: absolute;
@@ -135,7 +135,7 @@ body {
 .intention {
   width: 100%;
   max-width: 320px;
-  height: 34px;
+  height: max(34px, var(--field-h));
   display: flex;
   align-items: center;
   padding: 0 11px;
@@ -170,7 +170,7 @@ body {
   box-shadow: inset 0 0 0 1px var(--hair);
 }
 .duration {
-  height: 26px;
+  min-height: max(26px, var(--hit-sm));
   padding: 0 11px;
   border: 0;
   border-radius: var(--c-thumb-r, var(--r-sm));
@@ -184,7 +184,7 @@ body {
 }
 .duration:hover { color: var(--ink); }
 /* "More durations" sits in the row as one more segment. */
-.durations .mini-ib { height: 26px; width: 26px; }
+.durations .mini-ib { height: max(26px, var(--hit-sm)); width: max(26px, var(--hit-sm)); }
 .duration[aria-pressed="true"] {
   background: var(--c-thumb-c, var(--raised));
   color: var(--ink);
@@ -197,7 +197,7 @@ body {
   align-items: center;
   justify-content: center;
   gap: 7px;
-  height: 34px;
+  min-height: max(34px, var(--hit));
   padding: 0 var(--sp-5);
   border: 0;
   border-radius: var(--c-btn-r, var(--r-md));
@@ -217,7 +217,7 @@ body {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  height: 32px;
+  min-height: max(32px, var(--hit));
   padding: 0 var(--sp-3);
   border: 0;
   border-radius: var(--c-btn-r, var(--r-md));
@@ -312,7 +312,7 @@ body {
   font-size: calc(12.5px * var(--text-scale));
   color: var(--ink);
   width: 100%;
-  height: 32px;
+  height: max(32px, var(--field-h));
   padding: 0 9px;
   border: 0;
   border-radius: var(--c-field-r, 7px);
@@ -462,3 +462,102 @@ body {
   font-variant-numeric: tabular-nums;
   vertical-align: middle;
 }
+
+/* Labs (labs.ts), each only drawn while its switch is on. */
+.lab-line { margin: 0; max-width: 320px; font-size: var(--fs-sm); color: var(--muted); text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
+
+/* Start from your tasks: a quiet list under the Start button (FocusTasksView.tsx). */
+.lab-tasks { display: grid; gap: var(--sp-1); width: 100%; max-width: 320px; justify-items: start; }
+.lab-tasks h3 { margin: 0; padding-inline: var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.lab-tasks ul { width: 100%; margin: 0; padding: 0; list-style: none; }
+.lab-tasks > .mini-linkbtn { margin-inline-start: var(--sp-2); }
+.lab-task {
+  display: flex; align-items: baseline; gap: var(--sp-2);
+  width: 100%; min-height: var(--hit); padding: var(--sp-1) var(--sp-2);
+  border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent;
+  font: inherit; font-size: var(--fs-body); line-height: var(--lh-tight); text-align: start; color: var(--ink2); cursor: pointer;
+}
+.lab-task:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.lab-task[aria-pressed="true"] { background: var(--sel); color: var(--ink); }
+.lab-task:disabled { opacity: var(--op-disabled); cursor: default; }
+.lab-task:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.lab-task-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab-task-m { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--muted); }
+@media (forced-colors: active) { .lab-task[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
+
+/* Park a thought: the field under a running timer, and the list once it is over (ParkThought.tsx). */
+.park { display: grid; gap: var(--sp-1); width: 100%; max-width: 320px; }
+.park-field { gap: var(--sp-2); cursor: default; }
+.park-line { display: flex; justify-content: center; gap: var(--sp-15); min-height: calc(1.45 * var(--fs-sm)); margin: 0; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.park-said { color: var(--ok-ink); }
+.parked ul { gap: var(--sp-2); }
+.parked li { display: grid; }
+.parked-t { color: var(--ink2); font-size: var(--fs-body); }
+.parked-acts { display: flex; flex-wrap: wrap; column-gap: var(--sp-3); }
+.parked-said { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--sp-2); margin: 0; }
+.parked-note { margin: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .park-said { animation: mini-fade var(--dur-base) var(--ease); }
+}
+
+/* When you focus best: thin columns by hour and by day, the ones the sentence names in full ink (BestHoursView.tsx). */
+.best-hours p { margin: 0; text-wrap: pretty; }
+.best-hours .hours-say { font-size: var(--fs-body); color: var(--ink2); }
+.hours-charts { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-4); margin-block: var(--sp-1); }
+.hours-chart { min-width: 0; }
+.by-hour { flex: 2 1 220px; }
+.by-day { flex: 1 1 100px; }
+.hours-bars { display: flex; align-items: flex-end; gap: var(--sp-05); height: 56px; border-bottom: 1px solid var(--hair2); }
+.hours-col { display: flex; align-items: flex-end; flex: 1; min-width: 0; height: 100%; }
+.hours-col:hover { background: var(--hover); }
+.hours-bar { width: 100%; min-height: 2px; border-radius: var(--r-2xs) var(--r-2xs) 0 0; background: var(--faint); }
+.hours-bar[data-lead] { background: var(--ink); }
+.hours-axis { display: flex; gap: var(--sp-05); margin-top: var(--sp-05); font-size: var(--fs-micro); color: var(--muted); font-variant-numeric: tabular-nums; }
+.hours-axis span { flex: 1; min-width: 0; white-space: nowrap; }
+.by-day .hours-axis { text-align: center; }
+.hours-numbers { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-3) var(--sp-6); }
+.hours-table { border-collapse: collapse; font-size: var(--fs-sm); }
+.hours-table caption { padding-bottom: var(--sp-1); text-align: start; font-weight: var(--fw-medium); color: var(--ink2); }
+.hours-table th { padding: var(--sp-05) var(--sp-3) var(--sp-05) 0; text-align: start; font-weight: var(--fw-regular); }
+.hours-table td { padding-block: var(--sp-05); text-align: end; color: var(--ink2); font-variant-numeric: tabular-nums; }
+@media (forced-colors: active) {
+  .hours-bar { background: CanvasText; forced-color-adjust: none; }
+  .hours-bar[data-lead] { background: Highlight; }
+}
+
+/* Leave yourself a next step: the line under a finished block, and the one card that offers it later (NextStep.tsx). */
+.next-ask, .next-step { display: grid; gap: var(--sp-1); width: 100%; max-width: 320px; justify-items: center; }
+.next-card { display: grid; gap: var(--sp-2); width: 100%; padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair2)); }
+.next-say { margin: 0; font-size: var(--fs-body); line-height: var(--lh-tight); color: var(--ink); overflow-wrap: anywhere; }
+.next-title { font-weight: var(--fw-medium); }
+.next-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
+@media (forced-colors: active) { .next-card { border: 1px solid CanvasText; } }
+
+/* Plan a few blocks: the list on the setup screen, and what comes after the block that runs (BlockPlanView.tsx). */
+.plan { display: grid; gap: var(--sp-2); width: 100%; max-width: 320px; justify-items: center; }
+.plan h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.plan ol { width: 100%; margin: 0; padding: 0; list-style: none; }
+.plan-row { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); padding-block: var(--sp-15); }
+.plan-row + .plan-row { border-top: 1px solid var(--hair); }
+.plan-b { display: grid; flex: 1; min-width: 0; line-height: var(--lh-tight); }
+.plan-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); color: var(--ink2); }
+.plan-first { color: var(--ink); font-weight: var(--fw-medium); }
+.plan-m { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.plan-acts { display: flex; flex: none; }
+.plan-note { margin: 0; font-size: var(--fs-sm); color: var(--muted); text-align: center; text-wrap: balance; }
+.plan-foot { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--sp-1) var(--sp-3); }
+.plan-ahead { gap: var(--sp-1); margin-top: var(--sp-2); }
+.plan-ahead .plan-row { padding-block: var(--sp-1); }
+.plan-ahead .plan-b { display: flex; align-items: baseline; gap: var(--sp-2); }
+.plan-ahead .plan-t { flex: 1; min-width: 0; }
+.plan-ahead .plan-m { flex: none; }
+
+/* A calmer timer: a dial that shows less, and the small menu under it (QuietDialView.tsx). */
+.dial-peek { width: 100%; padding: 0; border: 0; border-radius: 50%; background: transparent; font: inherit; color: inherit; cursor: default; } /* style-ok: the shape of the ring it fills */
+.dial-peek:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -14px; }
+.dial-words { max-width: 160px; font-size: var(--fs-body); }
+.dial.last .arc { stroke: var(--accent); stroke-width: 4; }
+.dial.last .dial-words { color: var(--ink); font-weight: var(--fw-medium); }
+.ends-off { visibility: hidden; }
+.stage-card .face-choice { margin-top: calc(-1 * var(--sp-2)); }
+@media (forced-colors: active) { .dial.last .arc { stroke: Highlight; } }

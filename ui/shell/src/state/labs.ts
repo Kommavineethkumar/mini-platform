@@ -9,7 +9,7 @@ import { api } from "../api/client";
 import type { LabGuestApp, LabPart } from "./labPlaces";
 import { appById, appInventoryRefresh, boot, eventTaps, isAuxiliaryWindow, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "flow" | "lantern" | "ports" | "loops" | "tallies" | "gaps" | "sprout" | "turn" | "borrow" | "cursorchat" | "laser" | "edgemarks" | "follow" | "spotlight" | "rollcall" | "framehop" | "mapfaces" | "cheer" | "peek" | "boardtimer" | "measure" | "focusframe" | "dotvote" | "tidyup" | "boardfind" | "listnotes" | "speakernotes" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "nocode" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "invite" | "lightup" | "catchmeup" | "catchup" | "pins" | "reactions" | "stacks" | "marks" | "round" | "play" | "occasions" | "helper" | "holdmove" | "together" | "lanelife" | "thumbreach" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "practice" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "ideas" | "another" | "apppics" | "appnotes" | "otherways" | "versions" | "askabout" | "allsizes" | "lineup" | "wherechanged" | "watchwork" | "plansteps" | "timesplit" | "planactual" | "costsplit" | "awayrecap" | "spendpace" | "liveboard" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "togetherbuilder" | "molt" | "trailcanvas" | "trailcreative" | "trailbuilder" | "unfold" | "tabcards" | "tilt" | "fledge" | "study" | "studyreview" | "liveahead" | "findtime" | "holdfocus" | "secondclock";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "flow" | "lantern" | "ports" | "loops" | "tallies" | "gaps" | "sprout" | "turn" | "borrow" | "cursorchat" | "laser" | "edgemarks" | "follow" | "spotlight" | "rollcall" | "framehop" | "mapfaces" | "cheer" | "peek" | "boardtimer" | "measure" | "focusframe" | "dotvote" | "tidyup" | "boardfind" | "listnotes" | "speakernotes" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "nocode" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "invite" | "lightup" | "catchmeup" | "catchup" | "pins" | "reactions" | "stacks" | "marks" | "round" | "play" | "occasions" | "helper" | "holdmove" | "together" | "lanelife" | "thumbreach" | "pour" | "pourcreative" | "pourbuilder" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "practice" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "pointat" | "compare" | "words" | "look" | "ideas" | "another" | "apppics" | "appnotes" | "otherways" | "versions" | "askabout" | "allsizes" | "lineup" | "wherechanged" | "watchwork" | "plansteps" | "timesplit" | "planactual" | "costsplit" | "awayrecap" | "spendpace" | "liveboard" | "closedtabs" | "stepnarrate" | "librollback" | "typedfields" | "framerefused" | "droplet" | "fanout" | "fanoutcreative" | "togetherbuilder" | "molt" | "trailcanvas" | "trailcreative" | "trailbuilder" | "unfold" | "tabcards" | "tilt" | "fledge" | "study" | "studyreview" | "liveahead" | "findtime" | "holdfocus" | "secondclock" | "focustasks" | "parkthought" | "besthours" | "walkboard" | "whohasroom" | "quietcards" | "leftoff" | "blockersstay" | "healthweeks" | "todos" | "todaynote" | "quickinsert" | "outline" | "filepreviews" | "filetables" | "pickseveral" | "filespace" | "grid" | "parts" | "bothviews" | "filechanges" | "roundup" | "whosin" | "sayitshort" | "nextstep" | "blockplan" | "quietdial" | "typeevent" | "dayload" | "endearly" | "wrapup" | "lookcloser" | "calmboard";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -31,7 +31,7 @@ export interface Lab {
   place?: LabPlace;
   /** On until the person turns it off. */
   defaultOn?: boolean;
-  /** Another core lab this one builds on: it does nothing until that one is on too, and Labs says so. */
+  /** Another lab this one builds on, in Mini or in another app: it does nothing until that one is on too, and Labs says so and offers to turn it on. */
   alsoNeeds?: LabId;
   /** When only part of this lab builds on `alsoNeeds`, that part ("arrows and scribbles"): Labs says only it waits, and the rest works. */
   alsoNeedsFor?: string;
@@ -51,6 +51,13 @@ export const MOLDABLE_APP = "dev.mini.moldable";
 export const REMOTE_APP = "dev.mini.remote";
 export const VOICE_APP = "dev.mini.voice";
 export const READER_APP = "dev.mini.reader";
+export const EDITOR_APP = "dev.mini.editor";
+export const FILES_APP = "dev.mini.files";
+export const NOTES_APP = "dev.mini.notes";
+export const FOCUS_APP = "dev.mini.focus";
+export const TEAMBOARD_APP = "dev.mini.teamboard";
+export const CHECKIN_APP = "dev.mini.checkin";
+export const DASHBOARD_APP = "dev.mini.dashboard";
 /** Builder's id under the name First look uses (FirstLook.tsx). */
 export const BUILDER_LAB_APP = BUILDER_APP;
 
@@ -58,7 +65,7 @@ export const BUILDER_LAB_APP = BUILDER_APP;
  * The apps that own a lab switch, by the name Mini shows them under. A lab's switch can only name an app listed here
  * (`LabApp`), so a lab in a new app does not compile until the app has a name to show.
  */
-export const LAB_APP_NAMES = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [CREATIVE_APP]: "Creative", [MOLDABLE_APP]: "Moldable", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal", [CAPITAL_APP]: "Capital", [SCHEDULE_APP]: "Schedule", [SYSMON_APP]: "System Monitor", [REMOTE_APP]: "Remote", [VOICE_APP]: "Voice", [READER_APP]: "Reader" } as const;
+export const LAB_APP_NAMES = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [CREATIVE_APP]: "Creative", [MOLDABLE_APP]: "Moldable", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal", [CAPITAL_APP]: "Capital", [SCHEDULE_APP]: "Schedule", [SYSMON_APP]: "System Monitor", [REMOTE_APP]: "Remote", [VOICE_APP]: "Voice", [READER_APP]: "Reader", [EDITOR_APP]: "Editor", [FILES_APP]: "Files", [NOTES_APP]: "Notes", [FOCUS_APP]: "Focus", [TEAMBOARD_APP]: "Board", [CHECKIN_APP]: "Check-ins", [DASHBOARD_APP]: "Dashboard" } as const;
 export type LabApp = keyof typeof LAB_APP_NAMES;
 
 /** A group on the Labs page: a part of Mini itself, or an app. */
@@ -203,7 +210,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "gravity",
     name: "Gravity",
-    sentence: "Tabs you visit and stay on gain weight, and the Tabs list can sort by it.",
+    sentence: "The Tabs list can put the tabs you use most first.",
     where: "Sidebar, Tabs list",
     switch: { kind: "core", key: "labs.gravity" },
     place: "sidebar",
@@ -748,6 +755,7 @@ export const LABS: readonly Lab[] = [
     sentence: "Review your Study excerpts on spaced days, on their own page: each passage is covered where you read it, your own words are the cue, and you say how well you recalled it. Margin dots show what is held, fading or due. Needs Study; kept on this device.",
     where: "Reader, Review in the Study panel",
     switch: { kind: "app", app: READER_APP, key: "labsRecall" },
+    alsoNeeds: "study",
   },
   // Frontier (frontier.html#quiet-hour): a timed Do Not Disturb with an honest account at the end.
   {
@@ -949,6 +957,7 @@ export const LABS: readonly Lab[] = [
     sentence: "In a Creative build session, one person's Builder builds one app for everyone. One person at a time steers, sending the most-voted card (or their own words) to be built, and the turn passes on after each build. Nothing builds until the person whose Builder it is presses Build it. Everyone watches the planned steps, the part being changed and the app's screen grow, and Finish shows who made it together. Builder's own Build together from Creative switch has to be on too.",
     where: "Creative build sessions, above the lanes (More › Build an app together)",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsTogether" },
+    alsoNeeds: "togetherbuilder",
   },
   // Not from the hub's ranking: a browser's hovering "+ Add" pill whose new panes pour out of it (Dia's Splits). One menu
   // in the kit (pour.tsx), built on the shared springs; one switch per app, as each app reads its own.
@@ -1078,6 +1087,132 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsRiver" },
   },
   {
+    id: "wrapup",
+    name: "Wrap up the day",
+    sentence: "From 4 PM until midnight, a card shows what your apps recorded as finished today, what is still open and what is first tomorrow, with one line you can write for the next day.",
+    where: "The top of the Dashboard, from 4 PM",
+    switch: { kind: "app", app: DASHBOARD_APP, key: "labsWrapup" },
+  },
+  {
+    id: "lookcloser",
+    name: "Look closer",
+    sentence: "Widgets that hold more than fits get a Look closer button that opens them large, with every row, a bigger chart and its values, Refresh and a way to their app.",
+    where: "On a Dashboard widget, the magnifier beside Refresh",
+    switch: { kind: "app", app: DASHBOARD_APP, key: "labsLookcloser" },
+  },
+  {
+    id: "calmboard",
+    name: "Only what changed",
+    sentence: "Adds an Only what changed button that softens widgets saying the same as when you last looked today and marks the others with the word Changed.",
+    where: "The Dashboard's bar, beside Refresh",
+    switch: { kind: "app", app: DASHBOARD_APP, key: "labsCalmboard" },
+  },
+  {
+    id: "leftoff",
+    name: "Pick up where you left off",
+    sentence: "The Up next and Blockers lines of your own last check-in wait above the form, so you can mark each one done, still going or dropped as you write the new one.",
+    where: "Check-ins, above the form",
+    switch: { kind: "app", app: CHECKIN_APP, key: "labsLeftOff" },
+  },
+  {
+    id: "blockersstay",
+    name: "Blockers that stay",
+    sentence: "Gathers the blockers from each person's latest check-in in one list, with who wrote each, since when, and for how many check-ins in a row.",
+    where: "Check-ins, above Recent check-ins",
+    switch: { kind: "app", app: CHECKIN_APP, key: "labsBlockersStay" },
+  },
+  {
+    id: "healthweeks",
+    name: "How it is going, week by week",
+    sentence: "Shows the health your check-ins gave in each of the last 8 weeks, with one plain sentence about it. Press a week to see only its check-ins.",
+    where: "Check-ins, under Recent check-ins, once two weeks have a check-in",
+    switch: { kind: "app", app: CHECKIN_APP, key: "labsHealthWeeks" },
+  },
+  {
+    id: "roundup",
+    name: "Weekly round-up",
+    sentence: "Adds a Round-up button that gathers one week's check-ins from everyone into a single page, by person or by section, to read or copy.",
+    where: "Check-ins, beside Recent check-ins",
+    switch: { kind: "app", app: CHECKIN_APP, key: "labsRoundUp" },
+  },
+  {
+    id: "whosin",
+    name: "Who has checked in",
+    sentence: "In a shared project, a quiet line says how many people have checked in today or this week and who has not yet.",
+    where: "Check-ins in a shared project, under Recent check-ins",
+    switch: { kind: "app", app: CHECKIN_APP, key: "labsWhosIn" },
+  },
+  {
+    id: "sayitshort",
+    name: "Read it at a glance",
+    sentence: "Shows each check-in as short lists of what is completed, up next and blocking, with counts, and folds long lists until you press Show all.",
+    where: "Check-ins, under Recent check-ins",
+    switch: { kind: "app", app: CHECKIN_APP, key: "labsAtAGlance" },
+  },
+  {
+    id: "walkboard",
+    name: "Walk the board",
+    sentence: "Runs a stand-up from the board, one person at a time: what is in progress, blocked or overdue, done recently and next, with a quiet clock and a summary to copy. It changes no task and tells nobody.",
+    where: "Board: More, Walk the board",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsWalkBoard" },
+  },
+  {
+    id: "whohasroom",
+    name: "Who has room",
+    sentence: "Shows how the board's open tasks are spread, person by person and in no ranking, with the tasks nobody has at the top, ready to hand to someone with an undo.",
+    where: "An organisation's Board: More, Who has room",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsWhoHasRoom" },
+  },
+  {
+    id: "quietcards",
+    name: "Cards gone quiet",
+    sentence: "A started card that nobody has edited or moved for a while says so, such as No change in 9 days, and Filters gets a Gone quiet chip while there is one. You choose 3, 5, 7 or 14 days.",
+    where: "Board, on the cards and under Filters",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsQuietCards" },
+  },
+  {
+    id: "focustasks",
+    name: "Start from your tasks",
+    sentence: "Before a block starts, Focus lists your own open tasks from the Team board, due soon first. Press one to use it as the intention, and open it again when the block completes.",
+    where: "Focus, under the Start button",
+    switch: { kind: "app", app: FOCUS_APP, key: "labsFocusTasks" },
+  },
+  {
+    id: "parkthought",
+    name: "Park a thought",
+    sentence: "While a block runs, a small field under the timer puts a line aside so you can carry on. When the block ends, make each one a task or a note, copy it or clear it.",
+    where: "Focus, under the timer while a block runs",
+    switch: { kind: "app", app: FOCUS_APP, key: "labsParkThought" },
+  },
+  {
+    id: "besthours",
+    name: "When you focus best",
+    sentence: "Focus adds up your finished blocks from the last 60 days by hour and by weekday, and says in one plain sentence when most of them ran.",
+    where: "Focus, below Recent focus, once you have 8 finished blocks on 4 days",
+    switch: { kind: "app", app: FOCUS_APP, key: "labsBestHours" },
+  },
+  {
+    id: "nextstep",
+    name: "Leave yourself a next step",
+    sentence: "When a focus block ends, one optional line asks what comes next, and that step is offered the next time you open Focus or set up the same thing.",
+    where: "Focus, under a block that has just ended",
+    switch: { kind: "app", app: FOCUS_APP, key: "labsNextStep" },
+  },
+  {
+    id: "blockplan",
+    name: "Plan a few blocks",
+    sentence: "Line up two to five focus blocks with short breaks and see when each would start and end. Each next one is offered when a block ends; nothing starts by itself.",
+    where: "Focus, Plan a few blocks under the Start button",
+    switch: { kind: "app", app: FOCUS_APP, key: "labsBlockPlan" },
+  },
+  {
+    id: "quietdial",
+    name: "A calmer timer",
+    sentence: "While a focus block runs, choose what the dial and the window title show: the full clock, minutes only, or just the ring. The exact time shows when you point at the dial or press it.",
+    where: "Focus, the small menu under the dial while a block runs",
+    switch: { kind: "app", app: FOCUS_APP, key: "labsQuietDial" },
+  },
+  {
     id: "findtime",
     name: "Find a time",
     sentence: "When an event has people on it, the form offers the next working hours when nobody on it is busy on this schedule, and says who is busy at the time you chose.",
@@ -1097,6 +1232,111 @@ export const LABS: readonly Lab[] = [
     sentence: "Shows one more city's time beside each hour in Week and Day, and under an event's start and end, with the day when it is another one there.",
     where: "Schedule, Week or Day: the clock button above the hours",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsSecondClock" },
+  },
+  {
+    id: "typeevent",
+    name: "Type an event",
+    sentence: "New event first shows one line that turns plain English, such as “Design review Tue 3pm 45 min with Asha”, into a filled event form to look at before you save.",
+    where: "Schedule, press New event",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsTypeEvent" },
+  },
+  {
+    id: "dayload",
+    name: "How full each day is",
+    sentence: "In the Week view, each weekday shows a slim bar and a few words for how much of its working hours your events cover.",
+    where: "Schedule, Week view, under each day's name",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsDayLoad" },
+  },
+  {
+    id: "endearly",
+    name: "End a little early",
+    sentence: "A new event whose length you have not chosen starts out a little shorter (an hour becomes 50 minutes), with one press for the full length.",
+    where: "Schedule, in the New event form, under the times",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsEndEarly" },
+  },
+  {
+    id: "todos",
+    name: "To-dos in one place",
+    sentence: "Every open checkbox from all your notes on one page, grouped by the date in the line. Tick one there and it is ticked in its note, with Undo for a few seconds; press its words to open the note at that line.",
+    where: "Notes list: \"To-dos\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsTodos" },
+  },
+  {
+    id: "todaynote",
+    name: "A note for today",
+    sentence: "Today opens a note titled with today's date, made the first time you press it. To-dos left open in your last daily note come over in one press, with Undo, and arrows walk between the days. For notes on this device.",
+    where: "Notes list: \"Today\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsToday" },
+  },
+  {
+    id: "quickinsert",
+    name: "Type / to add",
+    sentence: "Type / in a note for a small menu that adds a heading, to-do, list, table, date and more, or [[ to link another note. Pasted spreadsheet cells become a table, and an address pasted over words makes a link.",
+    where: "Notes, in a note's text: type \"/\" or \"[[\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsQuickInsert" },
+  },
+  {
+    id: "outline",
+    name: "Outline of a long note",
+    sentence: "A note with three or more headings gets an outline beside its text, or behind one button in a narrow pane. It marks where you are, shows to-dos done under each heading, and takes you to the one you press.",
+    where: "Notes, a note with three or more headings: \"Outline\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsOutline" },
+  },
+  {
+    id: "filepreviews",
+    name: "See files, not just names",
+    sentence: "Pictures show as pictures in the preview, Markdown is laid out as a page with its raw text one press away, and a folder that holds pictures can show them as a grid. Nothing in your files changes.",
+    where: "Files: pick a picture or a Markdown file, or \"Pictures\" above the list",
+    switch: { kind: "app", app: FILES_APP, key: "labsPreviews" },
+  },
+  {
+    id: "filetables",
+    name: "Sort and add up a table",
+    sentence: "A CSV or TSV file opens as a table you can work with: press a heading to sort, type to keep only the rows you want, and read the total, average, lowest and highest of each number column under it. The file never changes.",
+    where: "Files: pick a CSV or TSV file",
+    switch: { kind: "app", app: FILES_APP, key: "labsTables" },
+  },
+  {
+    id: "pickseveral",
+    name: "Pick several files",
+    sentence: "Pick several files and folders at once, then move, copy, rename or move them all to Trash. It shows how far it is, can be stopped, and one Undo takes the whole job back.",
+    where: "Files list: the tick box on a row, or ⌘ click (Ctrl click)",
+    switch: { kind: "app", app: FILES_APP, key: "labsPick" },
+  },
+  {
+    id: "filespace",
+    name: "Where the space goes",
+    sentence: "Adds \"What takes up space\" to the More menu in Files: the folder on screen by size, its biggest files, and files kept more than once, each to open or move to Trash.",
+    where: "Files, More: \"What takes up space\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsSpace" },
+  },
+  {
+    id: "grid",
+    name: "Tables as a grid",
+    sentence: "Opens .csv and .tsv files as a table: edit cells, add rows and columns, copy to and from a spreadsheet, and sort or filter without changing the file's order. Edit still shows the text.",
+    where: "Editor, a .csv or .tsv file: \"Table\"",
+    switch: { kind: "app", app: EDITOR_APP, key: "labsGrid" },
+  },
+  {
+    id: "parts",
+    name: "Go to a part of the file",
+    sentence: "Adds a list of the open file's headings, functions, selectors, keys or columns. Press ⌘⇧O (Ctrl+Shift+O), type to filter, and see each place as you move through the list.",
+    where: "Editor: ⌘⇧O, or More: \"Go to a part\"",
+    switch: { kind: "app", app: EDITOR_APP, key: "labsParts" },
+  },
+  {
+    id: "bothviews",
+    name: "Write beside the preview",
+    sentence: "Markdown files gain Both next to Edit and Preview: your text on the left, the laid-out page on the right. The page follows as you type, the two scroll together, and ticking a task on the page ticks it in the text.",
+    where: "Editor, a Markdown file in a wide pane: \"Both\"",
+    switch: { kind: "app", app: EDITOR_APP, key: "labsBeside" },
+  },
+  {
+    id: "filechanges",
+    name: "See what you changed",
+    sentence: "Thin marks in the editor's margin show lines you added, changed or removed since you opened the file, even after you save. Press a mark to see what was there before, put it back or copy it.",
+    where: "Editor: marks in the margin, and \"3 changes\" in the status bar",
+    switch: { kind: "app", app: EDITOR_APP, key: "labsChanges" },
   },
   // Agent hub: Memory as a notebook (agent.html). Lives in the Agent app (core/memory/notebook.ts, ui/Notebook.tsx), so the
   // switch is the Agent's own setting. It only narrows: lines whose words came from outside you wait until you keep them.
@@ -1480,8 +1720,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "attention",
     name: "What needs you, first",
-    sentence: "Rows waiting on you, then finished or replied rows you have not seen, then rows still working move to the top of the Tabs and Stacks lists. The unread dot stays until the row was on screen with Mini's window in front and you were there. The order does not change under the pointer. Nothing is sent and no model is asked.",
-    where: "Sidebar: the Tabs and Stacks lists",
+    sentence: "Rows waiting on you, then finished or replied rows you have not seen, then rows still working move to the top of the Tabs and Groups lists. The unread dot stays until the row was on screen with Mini's window in front and you were there. The order does not change under the pointer. Nothing is sent and no model is asked.",
+    where: "Sidebar: the Tabs and Groups lists",
     switch: { kind: "core", key: "labs.attention" },
     place: "sidebar",
   },
@@ -1934,6 +2174,7 @@ export const LABS: readonly Lab[] = [
     sentence: "In a Creative build session, More › Fan out in Builder sends the cards in To build to Builder, which makes an app for each one side by side, and the cards move to Building. Builder's own Fan out switch has to be on for the apps to be made.",
     where: "Creative build sessions, the More menu",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsFanOut" },
+    alsoNeeds: "fanout",
   },
   // Creative: Live sessions from the Schedule (liveAhead.ts in the Creative app), from the "Apps made together" prototype's
   // build-alongs: a host, a time, who's going and an I'm in button. Schedule hands Creative its coming live events.

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -455,6 +455,50 @@
         "markdown": "Focus · Idle"
       },
       "privacy": "private"
+    }
+  ],
+  "settings": [
+    {
+      "key": "labsFocusTasks",
+      "type": "boolean",
+      "title": "Labs: Start from your tasks",
+      "description": "Before a focus block starts, lists your own open tasks from the Team board under the Start button: past their date or due within a week first, then those under way. Pressing one puts its title in the intention; you still press Start. When a block that came from a task completes, Open task opens it on the board. Focus only reads the board and never changes a task; without Team board nothing is asked or shown. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsParkThought",
+      "type": "boolean",
+      "title": "Labs: Park a thought",
+      "description": "While a focus block runs or is paused, a small field under the timer takes a line you want out of your head and shows only how many wait. Once the block ends, the lines are listed: make one a task on the Team board (assigned to you) or keep it as a note when those apps are installed, copy it, or clear it with an undo. Up to 50 lines of 300 characters, kept on this device for each workspace. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsBestHours",
+      "type": "boolean",
+      "title": "Labs: When you focus best",
+      "description": "Under your recent blocks, a small picture of your finished focus blocks from the last 60 days (at most the latest 100), added up by hour of the day and by day of the week, with a plain sentence and the numbers. It shows when your blocks ran, not how well they went, and goes by when each one started, so a paused block may have run later than shown. It needs 8 blocks on 4 days, is worked out on this device and is shared with no one. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsNextStep",
+      "type": "boolean",
+      "title": "Labs: Leave yourself a next step",
+      "description": "When a focus block ends, one optional line asks what comes next. It is kept with that block's title and offered as a single card the next time you open Focus or set up the same title: Start with this puts it in the intention (you still press Start), Done with it clears it, with an undo. A step also goes once a block started with it completes, when a newer one is left for the same title, or after 14 days. Up to 20 steps of 200 characters, kept on this device for each workspace. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsBlockPlan",
+      "type": "boolean",
+      "title": "Labs: Plan a few blocks",
+      "description": "Plan a few blocks, under the Start button, lines up two to five focus blocks: give each an intention and a length (or pick one of your tasks when that lab is on), move or remove them, and see when each would start and end with 5 minute breaks between. You start the first; when a block ends, a break and then Start next are offered, and nothing starts by itself. While a block runs, the times of the rest follow it. The plan is for today only: it is kept on this device for each workspace and clears at midnight or when its last block is done. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsQuietDial",
+      "type": "boolean",
+      "title": "Labs: A calmer timer",
+      "description": "While a focus block runs, a small menu under the dial chooses what it shows: the full clock, minutes only, or the ring with no numbers. The window title follows the choice, and without seconds the dial moves every 15 seconds. The exact time is there when you point at the dial, reach it with the keyboard or press it; a screen reader always gets the minutes left. The last minute, a pause and the end are said in words. The block is timed the same, and the choice is kept on this device for each workspace. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ]
 }

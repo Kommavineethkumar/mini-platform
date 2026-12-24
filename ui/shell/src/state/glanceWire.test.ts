@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildGlance, type GlanceModel } from "./glanceModel";
-import { GLANCE_PUBLISH_MS, createGlancePublisher, glanceSurface, performGlanceAct, type GlanceEnv } from "./glanceWire";
+import { BUSY_OFF_MS, BUSY_ON_MS, GLANCE_PUBLISH_MS, createGlancePublisher, createSteady, glanceSurface, performGlanceAct, type GlanceEnv } from "./glanceWire";
 
 /** A host card that the Line form shows whole (What, Where and Undo known), at the given risk. */
 const card = (risk: "low" | "high") => ({
@@ -20,6 +20,27 @@ const model = (n: number, over: Partial<Parameters<typeof buildGlance>[0]> = {})
 });
 const env = (over: Partial<GlanceEnv> = {}): GlanceEnv => ({
   decide: vi.fn(async () => {}), routeActivity: vi.fn(() => "ok" as const), invokeAction: vi.fn(async () => {}), open: vi.fn(), ...over,
+});
+
+describe("the menu bar icon's at work", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("skips work that is over in a moment", () => {
+    const set = vi.fn(), steady = createSteady(set);
+    steady(true); vi.advanceTimersByTime(BUSY_ON_MS - 1); steady(false); vi.advanceTimersByTime(60_000);
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it("shows work that lasts, once, and does not blink between two steps", () => {
+    const set = vi.fn(), steady = createSteady(set);
+    steady(true); vi.advanceTimersByTime(BUSY_ON_MS / 2); steady(true); vi.advanceTimersByTime(BUSY_ON_MS / 2);
+    expect(set.mock.calls).toEqual([[true]]);
+    steady(false); vi.advanceTimersByTime(BUSY_OFF_MS - 1); steady(true); vi.advanceTimersByTime(60_000);
+    expect(set.mock.calls).toEqual([[true]]);
+    steady(false); vi.advanceTimersByTime(BUSY_OFF_MS);
+    expect(set.mock.calls).toEqual([[true], [false]]);
+  });
 });
 
 describe("publishing the glance model", () => {
@@ -150,7 +171,7 @@ describe("the menu bar's box and switches", () => {
   it("asks, switches and stops for the menu bar", async () => {
     const e = env({ ask: vi.fn(), setSwitch: vi.fn(), stopWork: vi.fn(async () => true) });
     expect(await performGlanceAct(m, { kind: "ask", to: "agent", text: "hi" }, e, "menubar")).toEqual({ ok: true });
-    expect(e.ask).toHaveBeenCalledWith("agent", "hi");
+    expect(e.ask).toHaveBeenCalledWith("agent", "hi", undefined);
     expect(await performGlanceAct(m, { kind: "switch", name: "presenting", on: true }, e, "menubar")).toEqual({ ok: true });
     expect(e.setSwitch).toHaveBeenCalledWith("presenting", true, undefined);
     expect(await performGlanceAct(m, { kind: "stop", key: "k" }, e, "menubar")).toEqual({ ok: true });

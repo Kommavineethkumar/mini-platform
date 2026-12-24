@@ -1,6 +1,6 @@
 // The menu on a tab-group header: right-click, the Menu key or Shift+F10 on the header (the Browser layout's folder row, a stack's
-// pile row, a thread card). What it offers and which tab each row goes through is state/groupMenu.ts; this file only opens it
-// and sends the press. Piles are picked, not folded, so only the folder row passes `fold`.
+// pile row, a thread card, a group's heading in Thread's Groups view). What it offers and which tab each row goes through is state/groupMenu.ts; this file only opens it
+// and sends the press. Piles and cards are picked, not folded, so only the folder row and the heading pass `fold`.
 import { useState } from "preact/hooks";
 import { Fragment, type ComponentChildren } from "preact";
 import { MenuItem, MenuSep, Popover } from "@mini/kit";

@@ -69,13 +69,15 @@ describe("StartScreen", () => {
     expect(props.onSend).not.toHaveBeenCalled();
   });
 
-  it("the starters are briefs for a real app: what it keeps, search or filter, editing, and never data shared between people", () => {
+  it("the starters are briefs for a real app: what it keeps, search or filter, editing, and nothing Mini cannot do", () => {
     for (const { label, text } of WORK_STARTERS) {
       expect(text, label).toMatch(/\bKeep each\b/);
       expect(text, label).toMatch(/\b(search|filter)\b/);
       expect(text, label).toMatch(/\bedit\b/);
       expect(text, label).toMatch(/\b(widget|remind)\b/i);
-      expect(text, label).not.toMatch(/\b(share|shared|sync|sign in|everyone|together|our team)\b/i);
+      // A workspace can keep an app's records together (docs/design/builder-team-data.md); Mini draws the way to turn it on, and
+      // there is no sign-in, no inviting and nothing only some people may do.
+      expect(text, label).not.toMatch(/\b(share|sync|sign in|invite|approve|only managers|private)\b/i);
     }
   });
 

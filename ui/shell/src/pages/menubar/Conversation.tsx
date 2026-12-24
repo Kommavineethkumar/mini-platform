@@ -2,7 +2,7 @@
 // the run waits for is answered right here, in the same row as everywhere else (GlanceSections.tsx).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton } from "@mini/kit";
-import { answerBlocks, type AnswerPart, type GlanceChat, type GlanceTurn } from "../../state/glanceChat";
+import { answerBlocks, type AnswerPart, type GlanceBot, type GlanceChat, type GlanceTurn } from "../../state/glanceChat";
 import { sendGlanceAct } from "../../state/glancePresenter";
 
 const Parts = ({ parts }: { parts: readonly AnswerPart[] }) => <>{parts.map((p, i) => (p.as === "b" ? <strong key={i}>{p.text}</strong> : p.as === "code" ? <code key={i}>{p.text}</code> : p.text))}</>;
@@ -26,27 +26,30 @@ function Copy({ text }: { text: string }) {
 }
 
 /** `again`: the message to send once more, on the last turn when it failed or was stopped. */
-function Turn({ t, last, again }: { t: GlanceTurn; last: boolean; again?: string }) {
+function Turn({ t, last, again, who }: { t: GlanceTurn; last: boolean; again?: string; who?: GlanceBot }) {
   if (t.who === "you") return <div class="mb-you" data-selectable=""><span class="sr-only">You: </span>{t.text}</div>;
   const going = t.state === "working" || t.state === "waiting";
   if (going) {
     return (
+      <>
+      {t.text && <div class="mb-mini" data-state="working"><span class="sr-only">{who?.title ?? "Mini"}: </span><Answer text={t.text} /></div>}
       <div class="mb-going" data-state={t.state}>
         <span class="mb-going-dots" aria-hidden="true"><i /><i /><i /></span>
         <span class="t">{t.line}</span>
         {!!t.total && <span class="n num">{t.done ?? 0} of {t.total}</span>}
         <button type="button" class="btn sm" onClick={() => { void sendGlanceAct({ kind: "chat", op: "stop" }); }}>Stop</button>
       </div>
+      </>
     );
   }
   return (
     <div class="mb-mini" data-state={t.state}>
-      <span class="sr-only">Mini: </span>
+      <span class="sr-only">{who?.title ?? "Mini"}: </span>
       {t.state === "error" && <Icon name="warn" size={14} color="var(--warn-ink)" />}
       <Answer text={t.text} />
       {t.cut && <Button size="sm" onClick={() => { void sendGlanceAct({ kind: "open", target: "chat" }); }}>Read the rest in Mini</Button>}
       {last && t.state === "done" && !t.cut && <span class="mb-after"><Copy text={t.text} /></span>}
-      {again && <Button size="sm" icon="refresh" onClick={() => { void sendGlanceAct({ kind: "ask", to: "agent", text: again }); }}>Try again</Button>}
+      {again && <Button size="sm" icon="refresh" onClick={() => { void sendGlanceAct({ kind: "ask", to: "agent", text: again, ...(who ? { bot: who.id } : {}) }); }}>Try again</Button>}
     </div>
   );
 }
@@ -60,9 +63,21 @@ export function Conversation({ chat }: { chat: GlanceChat }) {
   const again = last?.who === "mini" && (last.state === "error" || last.state === "stopped") ? lastAsked(chat) : undefined;
   // A new turn, and the start of a new answer, come into view; a long answer is read from its first line.
   useEffect(() => { (end.current?.previousElementSibling ?? end.current)?.scrollIntoView?.({ block: last?.who === "mini" && last.state === "done" ? "nearest" : "end" }); }, [chat.turns.length, last?.state]);
+  // The end stays in view as an answer is written and as the box grows, unless the person has scrolled up to read.
+  useEffect(() => {
+    const body = end.current?.closest<HTMLElement>(".mb-body");
+    const flow = body?.querySelector(".mb-flow");
+    if (!body || !flow || typeof ResizeObserver === "undefined") return;
+    let follow = true;
+    const onScroll = () => { follow = body.scrollHeight - body.scrollTop - body.clientHeight < 40; };
+    const ro = new ResizeObserver(() => { if (follow) body.scrollTop = body.scrollHeight; });
+    body.addEventListener("scroll", onScroll, { passive: true });
+    ro.observe(body); ro.observe(flow);
+    return () => { ro.disconnect(); body.removeEventListener("scroll", onScroll); };
+  }, []);
   return (
-    <div class="mb-chat" role="log" aria-label="Conversation with Mini">
-      {chat.turns.map((t) => <Turn key={t.id} t={t} last={t === last} again={t === last ? again : undefined} />)}
+    <div class="mb-chat" role="log" aria-busy={chat.busy ? "true" : undefined} aria-label={`Conversation with ${chat.with?.title ?? "Mini"}`}>
+      {chat.turns.map((t) => <Turn key={t.id} t={t} last={t === last} again={t === last ? again : undefined} who={chat.with} />)}
       <div ref={end} />
     </div>
   );

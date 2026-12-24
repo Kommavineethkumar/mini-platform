@@ -177,7 +177,7 @@ describe("the controls", () => {
 
   it("the sidebar's layout, width and tint", async () => {
     await open();
-    expect(buttons('[aria-label="Sidebar layout"] button').map((b) => b.textContent)).toEqual(expect.arrayContaining(["Browser", "Day", "Stacks"]));
+    expect(buttons('[aria-label="Sidebar layout"] button').map((b) => b.textContent)).toEqual(expect.arrayContaining(["Browser", "Day", "Groups"]));
     act(() => byText('[aria-label="Sidebar layout"] button', "Day").click());
     expect(sidebarLayout.value).toBe("day");
     act(() => byText('[aria-label="Sidebar"] button', "Collapsed").click());

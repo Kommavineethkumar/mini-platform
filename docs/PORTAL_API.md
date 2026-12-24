@@ -45,7 +45,7 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `POST /auth/password` · `POST /me/sessions/revoke-others` | `{ok: true, otherSessionsRevoked}` · `{ok: true, sessionsRevoked}` (how many other sessions were signed out) |
 | `POST /auth/logout`, `DELETE` on workspaces/projects/templates | `{ok: true}` |
 | `GET /me` | `{user, orgs:[…]}` (tree as in HOST_API contexts); `GET /me/devices` → `{devices}` |
-| `GET /orgs` · `GET/POST/PATCH /orgs/{o}` | `{orgs}` · `{org}` (`{id, slug, name, logoSvg, color, createdAt, createdBy, role}`) |
+| `GET /orgs` · `GET/POST/PATCH /orgs/{o}` | `{orgs}` · `{org}` (`{id, slug, name, logoSvg, color, createdAt, createdBy, role}`). In a `PATCH`, `logoSvg: null` and `color: null` remove them; a field left out stays as it is. `logoSvg` is an SVG under 32 KB without scripts, `color` is `#rrggbb` |
 | `GET /orgs/{o}/members` · `GET/PATCH/DELETE …/members/{u}` · `POST …/offboard` · `POST …/restore` · `POST …/password-reset` | `{members, nextCursor?}` · `{member}` |
 | `GET /orgs/{o}/people?q=&cursor=&limit=` | `{people, nextCursor}` (§ Company structure) |
 | `GET /orgs/{o}/network` | `{generatedAt, canManage, viewerUserId, people, bots, links}` (§ Company structure) |
@@ -103,6 +103,7 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `GET /work-orders/{id}/deliverable` · `POST /work-orders/{id}/deliverable/{step}` | `{deliverable}` · `{deliverable, repeated}` (§ Deliverables) |
 | `GET/POST /orgs/{o}/release-records` · `GET /orgs/{o}/release-records/{id}[?version=]` · `POST …/{id}/items` · `…/sync` · `…/signoff` · `…/decision` | `{records}` · record view · new version · new version · sign-off · decision (§ Release decision records) |
 | `GET /admin/orgs` · `GET /admin/stats` | `{orgs}` · counts object |
+| `GET/PATCH /admin/settings` · `GET /setup` | `{settings}` (§ Portal settings) · `{needsOperator, openSignUp}` |
 | `GET /admin/health` (operator only) | `{generatedAt, overall: "healthy"\|"attention", attention:[id], freshWithinMs, components:[{id, label, affectedWorkflow, status: "healthy"\|"degraded"\|"down"\|"stale"\|"unknown", observedAt, ageMs, detail, nextCheck}]}`; components are `signIn`, `events`, `provider`, `backup`. `stale` = not observed within `freshWithinMs`, or no event stream is open right now (no client connected is normal at night, so `events` reads `stale` with the time the last stream closed, never `down`; `down` is the event hub shut down); `unknown` = never observed (neither is `healthy`). `backup` adds `lastBackupAt`, `policyMaxAgeMs`. Backup health reads `unknown` until `tools/portal-drill/backup.py` has been run against the data directory and has written its report; it never reads `healthy` on no evidence. Signals come from live use: event-stream subscribers, gateway calls to the provider, and the `backup-report.json` the backup tool (`tools/portal-drill/backup.py`) writes beside the database |
 | `PUT /admin/health/policy` (operator only) | `{backupMaxAgeHours}` (1 to 8760) → same; audited as `health.policy`. Default 24 h |
 | `GET /admin/health/export` (operator only) | the health report plus `{kind: "portal-health-export", redacted: true, portalVersion, note}`; state and times only, no transcript, secret, member or organisation data; never sent anywhere automatically |
@@ -162,7 +163,7 @@ Auth and me
 * `POST /auth/login {email, password, device?:{name, os, miniVersion}}` → `{token, user, device}`
 * `POST /auth/verify-password {password}` (bearer token required) → `{valid: true|false}`. Answers whether `password` is the signed-in account's password, and nothing else. It creates no device or token and writes no audit row, and the password is never logged. A wrong password counts against the account's `login` failure budget (the same counter as `POST /auth/login`, so the two cannot be used to guess faster than one); a right one clears it. `400` when `password` is missing, `401` without a good token, `403 device_pending` for a pending device, `429` + `Retry-After` when the account or the client address is limited.
 * `POST /auth/password {currentPassword, newPassword}` (bearer token required) → `{ok: true, otherSessionsRevoked}`. Changes the signed-in account's password. A wrong `currentPassword` is `401` and counts against the same `login` failure budget; a right one clears it. On success every other token of the account is deleted (those sessions are signed out) and the caller's own token stays valid; the change is audited as `auth.password_changed`. `400` when a field is missing or `newPassword` is under 8 or over 256 characters, `401` without a good token, `429` + `Retry-After` when limited.
-* `POST /auth/logout`, `GET /me` → `{user, orgs:[{id,name,role, workspaces:[{id,name,role, projects:[…]}]}]}`
+* `POST /auth/logout`, `GET /me` → `{user, orgs:[{id,name,role,color,logoSvg, workspaces:[{id,name,role, projects:[…]}]}]}`
 * `GET /me/devices`
 * `POST /me/sessions/revoke-others` (bearer token required, no body) → `{ok: true, sessionsRevoked}`. Signs out every other session of the caller, on every device and browser, and keeps the one that asked. The password does not change and devices stay listed in `GET /me/devices`. Audit `auth.sessions_revoked` (`detail: {sessionsRevoked}`). `401` without a good token, `403 device_pending` for a pending device.
 
@@ -1121,7 +1122,7 @@ The recipient's portal reports what happened to the recipient:
 
 The same binary and code serve both setups; nothing is a build option. Covered by `crates/mini-portal/tests/hosting.rs`.
 
-* **One organisation on a server of its own.** Start with `mini portal --closed` (or `MINI_PORTAL_CLOSED=1`): self-service registration and org creation are off, so people join by invite only. Register the operator with the setup code (see below), create the org, then invite everyone else. `--closed` and the variable mean the same; the flag wins when both are given (`--closed=false` opens a portal whose environment says closed). The setting is read when the server opens its store.
+* **One organisation on a server of its own.** Start with `mini portal --closed` (or `MINI_PORTAL_CLOSED=1`): self-service registration and org creation are off, so people join by invite only. Register the operator with the setup code (see below), create the org, then invite everyone else. `--closed` and the variable mean the same; the flag wins when both are given (`--closed=false` opens a portal whose environment says closed). Without either, the operator chooses it in a browser or in the Portal app (§ Portal settings).
 * **Several organisations on shared hosting.** Start without `--closed`: anyone may register and create an org. Orgs are isolated: a member of one gets `404` (not `403`) for every route of another, org slugs are unique on the whole server, and policy, skills, devices, invites, audit and app configuration are per org. The first account is the operator (server-wide package blocks, and creating orgs when the server is closed); being the operator gives no access to another org's data.
 * **Not done.** Postgres (the SQL is portable and the store is behind the `Tx` trait, but only SQLite exists) and general per-org quotas (total storage, members, rate limits). The snapshot payload allowance is narrower than total storage. A single portal process is a single writer: scale up, not out.
 
@@ -1136,6 +1137,22 @@ A new portal must not be taken by whoever reaches it first, so the first account
 5. A portal that already has an operator is unaffected: it creates no code at start, and sign-in and sign-up work as before. `--seed-demo` creates its operator in-process and needs no code.
 
 Covered by `crates/mini-portal/tests/setup_code.rs` and `hosting.rs`.
+
+#### The setup page
+
+`GET /setup` is a small web page served by the portal: the operator's account, the team and its first workspace, who may join, and the first invitations, with no Mini needed. The server prints a link to it, `<address>/setup#code=<setup code>`; the part after `#` is never sent to a server, so the code stays out of request and proxy logs. The page keeps the code, the password and the sign-in in its own memory only, and uses the ordinary `/portal/v1` calls. Once the portal has an operator the page asks for that account and shows the settings below. `GET /` leads there while there is no operator, and afterwards says what the address is, with a link to get Mini.
+
+`GET /portal/v1/setup` (no sign-in) → `{needsOperator, openSignUp}`.
+
+#### Portal settings
+
+`GET/PATCH /portal/v1/admin/settings` (operator only) → `{settings: {publicUrl: {value, fixed}, signUp: {value: "open"|"invite", fixed}}}`. `PATCH` takes `{publicUrl?: string|null, signUp?: "open"|"invite"}`; an unknown field is `400`. A change is in force at once and is kept in `portal_settings`.
+
+* `publicUrl` is the origin people open (`https://portal.example.com`, no path): used in invitation links and as the browser origin the API accepts. `null`: invitations are codes without a link. Federation reads it when the portal starts.
+* `signUp: "invite"` is what `--closed` does: no account without an invitation, and only the operator creates organisations.
+* What was given where the server is started (`--public-url`, `--closed` or their variables) wins and is `fixed: true`; changing it answers `409` with `detail.reason: "set_at_start"`.
+
+Covered by `crates/mini-portal/tests/integration/setup_page.rs`.
 
 ### Private catalog: importing a signed bundle (Prompt 48)
 

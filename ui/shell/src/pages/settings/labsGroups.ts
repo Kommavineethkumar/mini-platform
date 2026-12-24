@@ -42,6 +42,15 @@ export function labGroups(labs: readonly Lab[] = LABS): { parts: LabGroup[]; app
   return { parts: parts.filter((g) => g.labs.length), apps: apps.filter((g) => g.labs.length) };
 }
 
+/** How many labs an app has, for the link from its own settings. */
+export const labCountFor = (app: string): number => LABS.filter((l) => labPlaceOf(l) === app).length;
+
+/**
+ * Labs that are easy to see at work, need nothing set up and are easy to turn off again: the page offers the first three that
+ * can be used here to a person who has not moved a switch yet.
+ */
+export const TRY_FIRST: readonly LabId[] = ["tabcards", "pair", "measure", "words", "termdrop", "quiet"];
+
 /** The other words Settings search knows each lab by ("stones" for Cairn), so an old name finds it here too. */
 const OTHER_WORDS: ReadonlyMap<string, string> = (() => {
   const out = new Map<string, string>();
@@ -49,13 +58,16 @@ const OTHER_WORDS: ReadonlyMap<string, string> = (() => {
   return out;
 })();
 
+/** Those words for one lab, in one string. */
+export const labWords = (id: LabId): string => (OTHER_WORDS.get(labRowId(id)) ?? "").trim();
+
 /** How well a lab matches: 0 is best (its name starts with the words), null is no match. Every word must be found somewhere. */
 export function labScore(lab: Lab, groupName: string, query: string): number | null {
   const q = query.trim().toLowerCase();
   if (!q) return 0;
   const name = lab.name.toLowerCase();
   if (name.startsWith(q)) return 0;
-  const fields = [name, OTHER_WORDS.get(labRowId(lab.id)) ?? "", groupName.toLowerCase(), labShort(lab).toLowerCase(), lab.where.toLowerCase(), lab.sentence.toLowerCase()];
+  const fields = [name, labWords(lab.id), groupName.toLowerCase(), labShort(lab).toLowerCase(), lab.where.toLowerCase(), lab.sentence.toLowerCase()];
   let worst = 0;
   for (const word of q.split(/\s+/)) {
     const at = fields.findIndex((f) => f.includes(word));

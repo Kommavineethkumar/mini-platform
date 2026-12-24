@@ -21,19 +21,22 @@ const until = async (fn, what, ms = 20000) => {
 };
 
 const errors = [];
-let main, menu, shown = true, latest = null, pausedUntil = null, locked = false;
-const said = [], sizes = [], sent = [];
+let main, menu, kept = false, shown = true, latest = null, pausedUntil = null, locked = false;
+const said = [], sizes = [], sent = [], keys = [];
 const run = (page, hook, msg) => page.evaluate(([h, m]) => window.__MINI_SHELL__?.[h]?.(m), [hook, msg]);
-const push = () => run(menu, "menubarShown", { shown, snapshot: { locked, pausedUntil, services: 0, routines: 0, pendingApprovals: 0 } });
+const push = () => run(menu, "menubarShown", { shown, kept, snapshot: { locked, pausedUntil, services: 0, routines: 0, pendingApprovals: 0 } });
 /** What app.rs does with each message. */
 async function relay(from, raw) {
   const m = JSON.parse(raw);
   if (from === "main" && m.type === "glance") { latest = m.model; if (menu) await run(menu, "glance", latest); }
+  if (from === "main" && m.name === "menubar") { keys.push(m); if (m.type === "shortcut.register") await run(main, "shortcutResult", { name: "menubar", ok: !m.accelerator.includes("KeyY"), reason: "Another application already uses that shortcut." }); }
   if (from === "main" && m.type === "glance.result") await run(menu, "glanceResult", { id: m.id, ok: m.ok, message: m.message });
   if (from !== "menubar") return;
   sent.push(m);
   if (m.type === "menubar.ready") { await push(); if (latest) await run(menu, "glance", latest); else await run(main, "glanceWatch", { open: true, resend: true }); }
   if (m.type === "menubar.size") sizes.push(m.height);
+  if (m.type === "menubar.keep") { kept = true; await push(); }
+  if (m.type === "menubar.close") { kept = false; shown = false; await push(); }
   if (m.type === "menubar.action") {
     said.push(m.op);
     if (m.op === "pause" || m.op === "resume") { pausedUntil = m.op === "pause" ? Date.now() + 3_600_000 : null; await push(); }
@@ -96,6 +99,39 @@ try {
     assert.ok(asks.some((c) => c.messages.some((m) => String(m.content).includes("Hello there"))), "the follow-up was sent with the first message before it");
   });
 
+  await check("chat: an answer shows as it is written", async () => {
+    const before = await menu.locator(".mb-mini").count();
+    await box().fill("Tell me slowly");
+    await box().press("Enter");
+    const part = menu.locator('.mb-mini[data-state="working"] .mb-answer');
+    await part.waitFor({ timeout: 10000 });
+    const early = await part.textContent();
+    assert.match(early, /^First words\. word1 /);
+    assert.doesNotMatch(early, /last words/);
+    await shot("menubar-writing");
+    await until(async () => (await menu.locator('.mb-mini[data-state="done"]').count()) === before + 1, "the whole answer", 20000);
+    assert.match(await answers().last().textContent(), /last words\.$/);
+  });
+
+  await check("chat: held words go into the run at once when asked", async () => {
+    await box().fill("Tell me slowly again");
+    await box().press("Enter");
+    await menu.locator('.mb-mini[data-state="working"] .mb-answer').waitFor({ timeout: 10000 });
+    await box().fill("Just say hello instead");
+    await box().press("Enter");
+    await menu.getByRole("button", { name: "Send now" }).waitFor();
+    await shot("menubar-send-now");
+    const gap = () => menu.locator(".mb-body").evaluate((b) => b.scrollHeight - b.scrollTop - b.clientHeight);
+    await until(async () => (await gap()) < 4, "the end of the answer is in view", 3000);
+    await menu.getByRole("button", { name: "Send now" }).click();
+    await until(async () => (await menu.locator('.mb-mini[data-state="done"]').count()) === 6, "what was written and the changed answer", 20000);
+    await menu.waitForTimeout(300);
+    await shot("menubar-steered");
+    const said = await answers().last().textContent();
+    assert.match(said, /^Hello! I'm Mini's agent/);
+    assert.doesNotMatch(await answers().nth(-2).textContent(), /last words/);
+  });
+
   await check("chat: a step that needs a yes is answered in the window, and the run goes on", async () => {
     await box().fill("Make a note: buy oat milk");
     await box().press("Enter");
@@ -107,7 +143,7 @@ try {
     if ((await allow.textContent())?.trim() === "Allow once") {
       await until(async () => allow.isEnabled(), "Allow once wakes");
       await allow.click();
-      await until(async () => (await answers().count()) === 4, "the answer after the yes", 30000);
+      await until(async () => /Saved it/.test(await menu.locator('.mb-mini[data-state="done"]').last().textContent()), "the answer after the yes", 30000);
       assert.match(await answers().last().textContent(), /Saved it as a new note/);
     } else {
       await menu.getByRole("button", { name: "Stop", exact: true }).first().click();
@@ -167,14 +203,32 @@ try {
     await row.waitFor({ timeout: 10000 });
     await row.click();
     await menu.locator(".mb-head.is-chat").waitFor({ timeout: 10000 });
-    assert.match(await menu.locator(".mb-chat").textContent(), /Hello there/);
+    assert.match(await menu.locator(".mb-chat").textContent(), /And once more/);
     await shot("menubar-pick-up");
-    const before = await answers().count();
     await box().fill("Still with me?");
     await box().press("Enter");
-    await until(async () => (await answers().count()) === before + 1, "an answer in the chat that was picked up", 30000);
+    // The window shows the newest twelve messages, so it is the last answer that tells, not how many there are.
+    await until(async () => /Still with me\?.*Hello! I'm Mini's agent/s.test(await menu.locator(".mb-chat").textContent()) && !(await menu.locator(".mb-going").count()), "an answer in the chat that was picked up", 30000);
     const asks = model.calls.filter((c) => c.messages?.some((m) => m.role === "user" && String(m.content).includes("Still with me?")));
     assert.ok(asks.some((c) => c.messages.some((m) => String(m.content).includes("Hello there"))), "it was sent to the chat it was picked up from");
+  });
+
+  await check("bots: one of the person's bots is picked from the name and answers in its own chat", async () => {
+    const made = await call("POST", "/actions/invoke", { action: "agent.bot.create.v1", input: { title: "Invoices", role: "Watches what is overdue", mode: "read" } });
+    const id = made.output?.id ?? made.output?.conversationId ?? made.output?.botId;
+    assert.ok(id, JSON.stringify(made).slice(0, 300));
+    await run(main, "glanceWatch", { open: false });
+    await run(main, "glanceWatch", { open: true });
+    await menu.locator(".mb-who").click({ timeout: 10000 });
+    await menu.getByRole("menuitem", { name: /Invoices/ }).or(menu.getByRole("menuitemcheckbox", { name: /Invoices/ })).first().click();
+    await box().fill("Anything overdue?");
+    await shot("menubar-bot-hello");
+    await box().press("Enter");
+    await until(async () => (await answers().count()) === 1, "the bot answers", 30000);
+    assert.equal(latest.chat.with.id, id);
+    await shot("menubar-bot");
+    const asks = model.calls.filter((c) => c.messages?.some((m) => m.role === "user" && String(m.content).includes("Anything overdue?")));
+    assert.ok(asks.length && asks.every((c) => !c.messages.some((m) => String(m.content).includes("Hello there"))), "it went to the bot's chat, not Mini's");
   });
 
   await check("closing: unsent words are still there in a new window", async () => {
@@ -188,6 +242,40 @@ try {
     await until(async () => (await box().count()) && (await box().inputValue()) === "Half a thought", "the words are back");
     assert.equal(await menu.getByRole("radio", { name: "Note" }).getAttribute("aria-checked"), "true");
     await box().fill("");
+  });
+
+  await check("key: the desktop is asked for the default, follows a changed key and lets go of a removed one", async () => {
+    // The shell reads the platform from the browser, so the keys are this computer's.
+    const mac = process.platform === "darwin";
+    const [first, moved, refused] = mac ? ["Control+Super+KeyM", "Shift+Super+KeyJ", "⇧⌘Y"] : ["Control+Alt+KeyJ", "Control+Shift+KeyJ", "Ctrl+Shift+Y"];
+    await until(() => keys.length, "a key is asked for");
+    assert.deepEqual(keys, [{ type: "shortcut.register", name: "menubar", accelerator: first }]);
+    const bind = (key) => call("PUT", "/settings", { shortcuts: { bindings: { openMenubar: { key } }, capsHyper: false } });
+    await bind("Mod+Shift+J");
+    await until(() => keys.at(-1).accelerator === moved, "the changed key");
+    await bind("Mod+Shift+Y");
+    await main.getByText(`${refused} opens the menu bar window only inside Mini.`).first().waitFor({ timeout: 10000 });
+    await until(() => keys.at(-1).type === "shortcut.unregister", "a refused key leaves none behind");
+    await call("PUT", "/settings", { shortcuts: null });
+    await until(() => keys.at(-1).accelerator === first, "the default again");
+  });
+
+  await check("keep open: from More it stays, Escape leaves it, and Close puts it back", async () => {
+    await menu.getByRole("button", { name: "More", exact: true }).click();
+    await menu.getByRole("menuitem", { name: "Keep this window open" }).click();
+    const close = menu.getByRole("button", { name: "Close", exact: true });
+    await close.waitFor();
+    await shot("menubar-kept");
+    await menu.keyboard.press("Escape");
+    assert.equal(sent.filter((m) => m.type === "menubar.close").length, 0);
+    // A press on the head is a drag for the desktop to follow.
+    await menu.locator(".mb-line").first().hover();
+    await menu.mouse.down(); await menu.mouse.move(150, 60); await menu.mouse.up();
+    assert.deepEqual(sent.filter((m) => m.type === "menubar.drag" || m.op === "startDrag").map((m) => m.type), ["menubar.drag", "window"]);
+    await close.click();
+    await until(() => !shown && !kept, "Close puts it back");
+    shown = true; await push();
+    await until(async () => (await close.count()) === 0, "it hangs on the icon again");
   });
 
   await check("size: the window asks to be as tall as each view", async () => {

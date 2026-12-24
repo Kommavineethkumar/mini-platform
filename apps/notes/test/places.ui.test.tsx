@@ -97,13 +97,18 @@ describe("Notes answers the sidebar for its pinned-note rows", () => {
     expect(ta().value).toBe(QUEUE_TEXT);
   });
 
-  it("activate on a recent row (an unpinned note, flow TAB-30) opens that note too, and its menu does nothing", async () => {
+  it("activate on a recent row (an unpinned note, flow TAB-30) opens that note too, and its menu pins it", async () => {
     await mount();
     expect(await command("activate", { id: "n_2" })).toEqual({ opened: true });
     expect(ta().value).toBe("Other\nbody");
     expect(await command("activate", { id: "n_gone" })).toEqual({ opened: false });
-    expect(await command("action", { id: "n_2", action: "pin" })).toEqual({ done: false });
+    expect(await command("action", { id: "n_2", action: "nothing-of-ours" })).toEqual({ done: false });
     expect(apiMocks.update).not.toHaveBeenCalled();
+    apiMocks.update.mockResolvedValueOnce({ id: "n_2", text: "Other\nbody", title: "Other", pinned: true, createdAt: 1, updatedAt: 9_000 });
+    expect(await command("action", { id: "n_2", action: "pin" })).toEqual({ done: true });
+    expect(apiMocks.update).toHaveBeenCalledWith("n_2", { pinned: true }, "local:ws_1");
+    // The note was open here, so where the person was in it is kept, as the editor's Pin does.
+    expect(sdk.kv.has(spotKey("n_2"))).toBe(true);
   });
 
   it("Back to where you were opens the note at the kept spot, with the kept selection", async () => {
@@ -125,7 +130,7 @@ describe("Notes answers the sidebar for its pinned-note rows", () => {
     expect([ta().selectionStart, ta().selectionEnd]).toEqual([0, 0]);
     expect(sdk.toast).toHaveBeenCalledWith("The heading “Write-ahead log” is gone, so the note opens at the top.");
     const row = sdk.upsert.mock.calls.at(-1)![0][0];
-    expect(row.actions.map((a: any) => a.id)).toEqual(["unpin", "spot", "forgetSpot"]);
+    expect(row.actions.map((a: any) => a.id)).toEqual(["unpin", "rename", "spot", "forgetSpot"]);
     expect(row.subtitle).toMatch(/^Your spot here moved/);
     // What the row already carried (its cites) stays.
     expect(row.from).toEqual([{ rel: "cites", id: "n_2" }]);
@@ -148,11 +153,11 @@ describe("Notes answers the sidebar for its pinned-note rows", () => {
     expect(await command("action", { id: "n_1", action: "spot" })).toEqual({ done: true });
     expect(sdk.kv.get(spotKey("n_1"))).toMatchObject({ heading: { slug: "ring-buffers" }, sel: 0 });
     expect(sdk.toast).toHaveBeenCalledWith("Mini will bring you back here in Queue notes");
-    expect(lastRow().actions.map((a) => a.id)).toEqual(["place", "unpin", "spot", "addPlace"]);
+    expect(lastRow().actions.map((a) => a.id)).toEqual(["place", "unpin", "rename", "spot", "addPlace"]);
     // Forgetting it takes it out of storage and the row's menu.
     expect(await command("action", { id: "n_1", action: "forgetSpot" })).toEqual({ done: true });
     expect(sdk.kv.has(spotKey("n_1"))).toBe(false);
-    expect(sdk.upsert.mock.calls.at(-1)![0][0].actions.map((a: any) => a.id)).toEqual(["unpin", "spot"]);
+    expect(sdk.upsert.mock.calls.at(-1)![0][0].actions.map((a: any) => a.id)).toEqual(["unpin", "rename", "spot"]);
   });
 
   it("pinning a note keeps its spot and applies rapid clicks only once", async () => {
@@ -247,7 +252,7 @@ describe("more places in one note (Two pins on one page are two different places
     sdk.kv.set(placesKey("n_1"), addMorePlace(null, "p1", spotAt(QUEUE_TEXT, QUEUE_TEXT.indexOf("Fsync"))));
     expect(await command("action", { id: "n_1", action: "forgetPlace:p1" })).toEqual({ done: true });
     expect((sdk.kv.get(placesKey("n_1")) as KeptPlaces).more).toEqual([]);
-    expect(lastRow().actions.map((a) => a.id)).toEqual(["place", "unpin", "spot", "addPlace"]);
+    expect(lastRow().actions.map((a) => a.id)).toEqual(["place", "unpin", "rename", "spot", "addPlace"]);
     expect(await command("action", { id: "n_1", action: "restorePlace:p1" })).toEqual({ done: true });
     expect((sdk.kv.get(placesKey("n_1")) as KeptPlaces).more.map((p) => p.id)).toEqual(["p1"]);
     expect(lastRow().actions.map((a) => a.id)).toContain("place:p1");

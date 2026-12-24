@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { InvokeRequest, InvokeResponse } from "@mini/types";
-import { ASK_WORDS, createAsker, RUN_CANCEL, RUN_GET } from "./glanceAsk";
+import { ASK_WORDS, createAsker, RUN_CANCEL, RUN_STEER, RUN_GET } from "./glanceAsk";
 import type { GlanceChat, GlanceMade } from "./glanceChat";
 
 const settle = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
@@ -33,7 +33,14 @@ describe("chatting with Mini from the menu bar", () => {
     t.last().yes(card()); await settle();
     expect(t.chat.value?.turns[1]).toMatchObject({ line: "Read the notes", done: 0, total: 2 });
     expect(t.asker.chatPlace()).toEqual({ conversationId: "c1" });
+    await t.poll();
+    expect(t.last().r.input).toMatchObject({ card: true, live: true });
+    t.last().yes(ok({ ...(card() as { output: object }).output, soFar: "Two things" })); await settle();
+    expect(t.chat.value?.turns[1]).toMatchObject({ state: "working", text: "Two things" });
+    await t.poll(); t.last().yes(ok({ card: { title: "x", from: "none", steps: [], current: -1, done: 0, total: 0, waiting: false }, soFar: "Two things now" })); await settle();
+    expect(t.chat.value?.turns[1]).toMatchObject({ text: "Two things now", line: "Writing…" });
     await t.poll(); t.last().yes(card({ waiting: true })); await settle();
+    expect(t.chat.value?.turns[1]?.text).toBe("Two things now");
     expect(t.chat.value?.turns[1]).toMatchObject({ state: "waiting", line: ASK_WORDS.waiting });
     ask.yes(ok({ text: "Nothing.", conversationId: "c1", status: "done" })); await settle();
     expect(t.chat.value?.busy).toBeUndefined();
@@ -59,6 +66,30 @@ describe("chatting with Mini from the menu bar", () => {
     expect(t.chat.value?.turns[1]?.line).toBe(ASK_WORDS.stopping);
     ask.yes(ok({ text: "", status: "stopped" })); await settle();
     expect(t.chat.value?.turns[1]).toMatchObject({ state: "stopped", text: ASK_WORDS.stopped });
+  });
+
+  it("hands words to the run that is going, and says when it is too late for that", async () => {
+    const t = rig();
+    await expect(t.asker.steer("x")).rejects.toThrow();
+    t.asker.ask("agent", "long"); const ask = t.last();
+    const task = (ask.r.input as { runId: string }).runId;
+    const sent = t.asker.steer("Shorter, please");
+    expect(t.last().r).toMatchObject({ action: RUN_STEER, input: { task, text: "Shorter, please" } });
+    t.last().yes(ok({ steered: true })); await sent;
+    expect(t.chat.value?.turns.map((x) => [x.who, x.text])).toEqual([["you", "long"], ["you", "Shorter, please"], ["mini", ""]]);
+    const late = t.asker.steer("Too late");
+    t.last().yes(ok({ steered: false })); await expect(late).rejects.toThrow("This goes next");
+    expect(t.chat.value?.turns.length).toBe(3);
+    // What was written before stays above the words, and is not shown again under them.
+    const going = (soFar: string) => ok({ card: { title: "x", from: "none", steps: [], current: -1, done: 0, total: 0, waiting: false }, soFar });
+    await t.poll(); t.last().yes(going("A long")); await settle();
+    const again = t.asker.steer("Really short"); t.last().yes(ok({ steered: true })); await again;
+    await t.poll(); t.last().yes(going("A long story")); await settle();
+    expect(t.chat.value?.turns.slice(2).map((x) => [x.who, x.text, x.state])).toEqual([["mini", "A long", "done"], ["you", "Really short", undefined], ["mini", "", "working"]]);
+    await t.poll(); t.last().yes(going("Sho")); await settle();
+    expect(t.chat.value?.turns[4]?.text).toBe("Sho");
+    ask.yes(ok({ text: "Short.", status: "done", conversationId: "c" })); await settle();
+    expect(t.chat.value?.turns[4]).toMatchObject({ text: "Short.", state: "done" });
   });
 
   it("says a failure, a refusal, a wait for approval and an empty answer in words", async () => {
@@ -106,6 +137,23 @@ describe("chatting with Mini from the menu bar", () => {
     t.last().yes(ok({ turns: [{ who: "you", text: "Plan it" }] }));
     await late;
     expect(t.chat.value).toBeNull();
+  });
+
+  it("talks to a bot in the bot's own chat, and starts over when someone else is meant", async () => {
+    const t = rig(), bot = { id: "b1", title: "Invoices", look: { seed: "b1" } };
+    t.asker.ask("agent", "Hi Mini"); t.last().yes(ok({ text: "Hello", conversationId: "c1" })); await settle();
+    t.asker.ask("agent", "Any overdue?", bot);
+    expect(t.last().r.input).toMatchObject({ prompt: "Any overdue?", conversationId: "b1", mustExist: true });
+    expect(t.chat.value).toMatchObject({ busy: true, with: bot, turns: [{ text: "Any overdue?" }, { state: "working" }] });
+    t.last().yes(ok({ text: "Two.", conversationId: "b1" })); await settle();
+    expect(t.chat.value).toMatchObject({ with: bot, canOpen: true });
+    t.asker.ask("agent", "Which?", bot);
+    expect(t.chat.value?.turns.length).toBe(4);
+    t.last().yes(ok({ text: "A and B.", conversationId: "b1" })); await settle();
+    t.asker.ask("agent", "Mini again");
+    expect(t.last().r.input).not.toHaveProperty("conversationId");
+    expect(t.chat.value?.with).toBeUndefined();
+    expect(t.chat.value?.turns.length).toBe(2);
   });
 
   it("keeps a conversation that is still going when asked for a new one", () => {

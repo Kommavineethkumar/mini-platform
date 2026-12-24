@@ -1,5 +1,6 @@
 // A chat or one run as Markdown, and the two ways out of the app: the clipboard and a `.md` file.
 import { chatMarkdown, exportFileName } from "../core/chat-export";
+import { chatLink } from "../core/chatLink";
 import type { Conversation, Run } from "../core/types";
 import { toast, toastError } from "./common";
 import type { Controller } from "./controller";
@@ -73,4 +74,11 @@ export async function exportChatFromList(c: ChatFileSource & Pick<Controller, "m
   if (!file.markdown) return toastError(c, `${name} has no messages to export yet.`);
   if (downloadText(file.name, file.markdown)) toast(c, `Saved ${name} as ${file.name}`);
   else toastError(c, `Could not save ${name} as a file here. Use “Copy this chat as Markdown” in Search instead.`);
+}
+
+/** "Copy link": the chat's own address (core/chatLink.ts) on the clipboard. It opens the chat for a person who has it, and says nothing of what is in it. */
+export async function copyChatLink(c: Pick<Controller, "mini">, id: string): Promise<void> {
+  const link = chatLink(id, c.mini.context?.workspace);
+  if (link && (await copyText(link))) toast(c, "Link copied. It opens this chat for you in Mini.");
+  else toastError(c, "Could not copy a link to this chat.");
 }

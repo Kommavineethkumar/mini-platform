@@ -2,8 +2,10 @@
 // `mini`: the person's code talks to the pretend SDK of previewRuntime.ts. An html app (`draft.app`) is previewed as its own page
 // instead, by `buildAppDoc` (build plan §1.9).
 import { deriveCaps } from "./app/permissions";
-import { PREVIEW_ASK_MESSAGE, PREVIEW_ASK_WAIT_MS, PREVIEW_FETCH_MESSAGE, type PreviewReachConfig, previewReach, SMOKE_ASK_MESSAGE, SMOKE_FETCH_MESSAGE } from "./app/reach";
+import { PREVIEW_ASK_MESSAGE, PREVIEW_ASK_WAIT_MS, PREVIEW_FETCH_MESSAGE, PREVIEW_SAMPLE_NOTE, type PreviewReachConfig, previewReach, SMOKE_ASK_MESSAGE, SMOKE_FETCH_MESSAGE } from "./app/reach";
 import { jobPageScripts } from "./app/jobs";
+import { readSamples } from "./app/samples";
+import { toolPageScripts } from "./app/tools";
 import { appBootSource } from "./app/runtime";
 import { runnableScript, sanitize } from "./app/sanitize";
 import { surfacesOf } from "./app/surfaces";
@@ -204,6 +206,9 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
     answers: Boolean(o.answers) && !o.smoke,
     away: o.smoke ? { fetch: SMOKE_FETCH_MESSAGE, ask: SMOKE_ASK_MESSAGE } : { fetch: PREVIEW_FETCH_MESSAGE, ask: PREVIEW_ASK_MESSAGE },
     waitMs: PREVIEW_ASK_WAIT_MS,
+    // The smoke run's Started fresh pass (the dark one, smoke.ts `themeOf`) goes without: an app must cope when a site is away.
+    samples: o.smoke && o.theme === "dark" ? [] : readSamples(page).samples,
+    sampleNote: o.smoke ? "" : PREVIEW_SAMPLE_NOTE,
   };
   const reach = `(${inScript(previewReach.toString())})(window, ${asJson(reachConfig)})`;
   const preview = `(${inScript(bootAppPreview.toString())})(window, ${asJson(config)}, ${reach})`;
@@ -231,7 +236,8 @@ export function appPage(page: string, head: string): string {
   const script = runnableScript(page);
   const afterHead = open ? open.index + open[0].length : 0;
   const cut = script && script.start < afterHead ? script.start : afterHead;
-  // The app's scheduled jobs (app/jobs.ts), as functions the page can run too.
+  // The app's tools and scheduled jobs (app/tools.ts, app/jobs.ts), as functions the page can run too.
+  head += toolPageScripts(page, page.slice(0, cut) + head);
   head += jobPageScripts(page, page.slice(0, cut) + head);
   if (!script) return page.slice(0, cut) + head + page.slice(cut);
   const before = `${page.slice(0, cut)}${head}${page.slice(cut, script.start)}<script${script.module ? ' type="module"' : ""}>__mb.start(function(localStorage,sessionStorage,mini){\n`;
@@ -249,8 +255,8 @@ const lines = (text: string) => text.split("\n").length - 1;
  * in-frame store, for `AppPreviewOptions.smoke`.
  */
 function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; channel: string; kv: Record<string, unknown>; notify: boolean; use?: boolean; uses: string[]; loop: string }, reach?: unknown) {
-  const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean; reach?: unknown; use?: boolean; uses: string[] }): unknown; memory(seed: Record<string, unknown>): unknown };
-  const store = mb.memory(cfg.kv);
+  const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean; reach?: unknown; use?: boolean; uses: string[] }): unknown; memory(seed: Record<string, unknown>, sampleUse?: unknown): unknown };
+  const store = mb.memory(cfg.kv, (reach as { sampleUse?: unknown } | undefined)?.sampleUse);
   mb.kv(store, { notify: cfg.notify, reach, use: cfg.use, uses: cfg.uses });
   const root = win.document.documentElement;
   const setTheme = (theme: "light" | "dark") => {

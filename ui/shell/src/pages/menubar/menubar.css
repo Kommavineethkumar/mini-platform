@@ -22,6 +22,8 @@
   gap: var(--sp-1);
   flex: none;
   min-height: 32px;
+  user-select: none;
+  cursor: default;
 }
 
 .mb-head .mb-face {
@@ -47,6 +49,11 @@
   display: flex;
   width: 64px;
   flex: none;
+}
+
+/* Kept open, the window has a third button on that side, and the same room on the other so Mini stays in the middle. */
+.mb-pop[data-kept] .mb-side {
+  width: 96px;
 }
 
 .mb-side.is-end {
@@ -125,6 +132,57 @@
   font-weight: var(--fw-semibold);
   font-size: var(--fs-lead);
   letter-spacing: var(--track-title);
+}
+
+/* The name as a button, when there is someone else to talk to. */
+.mb-who {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-05);
+  align-self: flex-start;
+  max-width: 100%;
+  margin: 0 0 0 calc(-1 * var(--sp-1));
+  padding: 0 var(--sp-1);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  line-height: inherit;
+}
+
+.mb-head.is-chat .mb-who {
+  align-self: center;
+}
+
+.mb-who:hover,
+.mb-who[aria-expanded="true"] {
+  background: var(--fill2);
+}
+
+.mb-who .t {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mb-who > svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.mb-who-bot {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-15);
+}
+
+.mb-hello {
+  color: var(--muted);
+  font-size: var(--fs-body);
+  line-height: var(--lh);
+  text-align: center;
+  padding: 0 var(--sp-4);
 }
 
 /* The one line that says what Mini is doing. It is keyed on its words, so a change slides the new words in. */
