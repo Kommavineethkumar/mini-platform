@@ -1106,9 +1106,9 @@ export function App() {
 
   // The open event as one of the team's shared items (sharedEvent.ts): only one that is on the shared schedule, by its title there.
   const openShared = shared && open?.mode === "edit" && !open.reviewed.private && ownsOverlayRoom() ? stored.find((s) => !s.private && s.id === open.reviewed.id) : undefined;
-  const isOwn = (s: Stored) => s.private || room?.scope.kind === "personal";
+  const onlyMine = (s: Stored) => s.private || room?.scope.kind === "personal";
   const openOne = open?.mode === "edit" && ownsOverlayRoom() ? stored.find((s) => s.id === open.reviewed.id && s.private === open.reviewed.private) : undefined;
-  useLinkableEvent(openOne ? { key: eventLinkKey({ id: openOne.id, private: isOwn(openOne) }), title: openOne.value.title } : null);
+  useLinkableEvent(openOne ? { key: eventLinkKey({ id: openOne.id, private: onlyMine(openOne) }), title: openOne.value.title } : null);
   useSharedEvent(openShared ? { key: openShared.id, title: openShared.value.title } : null, {
     ready: !!room && rs.status !== "loading", waits: (key) => mineId(key) !== null && room?.scope.kind !== "personal" && !(privateRoom ? ps.status !== "loading" : privateRecovery !== null && privateRecovery !== "loading"), busy: !!open || !!moving || sharing,
     onWait: (key) => {
@@ -1118,7 +1118,7 @@ export function App() {
       if (typeof mini.ui.toast === "function") mini.ui.toast(said); else setSpoken(said);
     },
     onOpen: (key) => {
-      const ownId = mineId(key), mine = ownId ? stored.find((s) => s.id === ownId && isOwn(s)) : undefined;
+      const ownId = mineId(key), mine = ownId ? stored.find((s) => s.id === ownId && onlyMine(s)) : undefined;
       if (ownId) {
         // One of this person's own, from an item it is linked to in another app.
         const day = mine && dayToOpen(mine.value, Date.now()), at = mine && day ? occurrenceAt([mine], { eventId: ownId, day }) : null;
