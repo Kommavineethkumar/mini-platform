@@ -1504,9 +1504,9 @@ const out = await ctx.invoke("agent.memory.remember.v1", { text: "Call the plumb
 | `replaces` | string | The id or exact text of an item this corrects or updates. |
 | `detail` | string | For an episode: what came of it. At most 400 characters. |
 | `importance` | integer | 1 to 5. |
-| `aboutMe` | boolean | It is about the person, not about this organization's work. Asks the person to confirm before it goes person-wide from an organization's workspace. |
+| `aboutMe` | boolean | It is about the person, not about this organisation's work. Asks the person to confirm before it goes person-wide from an organisation's workspace. |
 | `aliases` | list of strings | Other words someone might search this by later that are not in the text, such as "pasta" for a note about carbonara. Up to 8 short words or phrases. At most 8. |
-| `about` | object | The person, organization or decision this item is about, so items about the same one are kept together. |
+| `about` | object | The person, organisation or decision this item is about, so items about the same one are kept together. |
 | `about.kind` | "person", "org", "decision" |  |
 | `about.name` | string | At most 80 characters. |
 

@@ -548,7 +548,7 @@ const out = await ctx.invoke("recipes.restore.v1", { id: "<its id>", keptAt: 1 }
 
 `recipes.routine.create.v1`
 
-Makes a routine: something that runs by itself. Use this when the person wants something done on a schedule or when something happens; to change one that is there use recipes.routine.update.v1. Give a recipeId to run a recipe, or a conversationId and prompt to continue a chat. Give exactly one of every, daily, monthly, weeks, once or cron, or triggerOnEvent alone for one that runs only when something happens. One made by the agent starts in Ask mode at most.
+Makes a routine: something that runs by itself. Use this when the person wants something done on a schedule or when something happens; to change one that is there use recipes.routine.update.v1. Give a recipeId to run a recipe, or a conversationId and prompt to continue a chat. Give exactly one of every, daily, monthly, weeks, once or cron, or triggerOnEvent alone for one that runs only when something happens. One made by the agent never starts with "Run every step" (mode full).
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 

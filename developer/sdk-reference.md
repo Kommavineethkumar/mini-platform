@@ -273,7 +273,7 @@ Needs the `condense` capability. Shortens text for display only (developer/capab
 | `level` | `CondenseLevel` | `short` (about a fifth of the words) or `line` (one sentence). |
 | `kind?` | `CondenseKind` | What the text is (`reply`, `article`, `mail`, `message`, `trace`, `text`), so the shortening fits it. |
 | `keep?` | `string[]` | Passages a `short` answer keeps word for word: the reader's highlights, a code block, a date to act on. Each must appear in `text` (others are ignored); the host puts back any the model dropped. At most `CONDENSE_LIMITS.keep`, each at most `CONDENSE_LIMITS.keepChars` characters. `line` has no room for them and ignores them. |
-| `provider?` | `string` | A provider and model from Settings › Agent › Models; omit both for the person's default. |
+| `provider?` | `string` | A provider and model from Settings › Models; omit both for the person's default. |
 | `model?` | `string` | With `provider`: the model to use. |
 <!-- sdk:end -->
 
