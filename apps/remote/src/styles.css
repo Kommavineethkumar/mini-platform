@@ -563,6 +563,11 @@ textarea { resize: vertical; min-height: 64px; }
 .tm-one :is(.tb-btn, .btn) { min-height: 44px; /* style-ok: a thumb's size */ }
 
 /* "Your status" on the paired phone: one row until it is pressed or something is said. */
+/* What is about the team is one card of rows, so the actions of the app in front stay near. */
+.ms-group { background: var(--c-card-c, var(--raised)); border-radius: var(--c-card-r, var(--r-xl)); box-shadow: var(--c-card-sh, var(--card-shadow)); min-width: 0; }
+.ms-group:empty { display: none; }
+.ms-group > .deck-sec { background: none; border-radius: 0; box-shadow: none; padding: var(--sp-2) var(--sp-3); }
+.ms-group > .deck-sec + .deck-sec { border-top: 1px solid var(--line); }
 .ms-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 .ms-top > .m-h { margin: 0; }
 .ms-words { font-size: var(--fs-body); overflow-wrap: anywhere; }

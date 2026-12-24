@@ -29,14 +29,14 @@ export const eventsIn = (list: readonly CoreEntry[]): Stored[] => list.flatMap((
 /** "2026-12-28T14:00" on the person's own clock, as Schedule's actions write a time. */
 export const stamp = (ts: number): string => { const d = new Date(ts); return `${dayKey(ts)}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 
-function minutesOf(v: unknown): number {
+export function minutesOf(v: unknown): number {
   const n = v === undefined ? MINUTES.usual : v;
   if (typeof n !== "number" || !Number.isInteger(n) || n < MINUTES.least || n > MINUTES.most) throw coded("invalid_input", `minutes must be a whole number from ${MINUTES.least} to ${MINUTES.most}.`);
   return n;
 }
 
 /** Everything the place knows of when these people can be met. */
-async function known(ctx: WorkerCtx, at: Place, them: readonly Actor[], now: number) {
+export async function known(ctx: WorkerCtx, at: Place, them: readonly Actor[], now: number) {
   const gaps: string[] = [], not = <T>(words: string, none: T) => (): T => { gaps.push(words); return none; };
   const [events, busy, hours, says] = await Promise.all([
     readSchedule(ctx, at, "schedule"),
@@ -83,13 +83,17 @@ export async function teamTimes(ctx: WorkerCtx, input: { people?: unknown; minut
 export interface Invited { invited: true; event: string; title: string; start: string; end: string; to: string[]; /** It stood there already. */ already?: true; note?: string }
 
 /** A moment on the person's clock. One that the clock skips, or that is not a real day, is not guessed at. */
-export function momentOf(v: unknown, now: number): number {
+export function momentOf(v: unknown, now: number, name = "start"): number {
   const m = typeof v === "string" ? /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)$/.exec(v.trim()) : null, ts = m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime() : Number.NaN;
-  if (!m || stamp(ts) !== (v as string).trim()) throw coded("invalid_input", "start must be a time on the person's own clock, like 2026-12-28T14:00.");
+  if (!m || stamp(ts) !== (v as string).trim()) throw coded("invalid_input", `${name} must be a time on the person's own clock, like 2026-12-28T14:00.`);
   if (ts <= now) throw coded("invalid_input", `${v} is over. It is ${stamp(now)} now.`);
   if (ts > addDays(now, AHEAD_MAX)) throw coded("invalid_input", `${v} is more than ${AHEAD_MAX} days ahead.`);
   return ts;
 }
+
+/** Who of these people said they are away when a meeting starts, in words. */
+export const awayThen = (gone: readonly (Span & { who: string })[], them: readonly Actor[], start: number): string[] =>
+  gone.filter((g) => g.end > start).map((g) => `${them.find((p) => p.id === g.who)?.name} is away until ${stamp(g.end)}`);
 
 /** Put a meeting on the place's Schedule with the person as host. Refused when somebody is busy, unless the person was told and wants it anyway. */
 export async function invite(ctx: WorkerCtx, input: { to?: unknown; title?: unknown; start?: unknown; minutes?: unknown; note?: unknown; anyway?: unknown }): Promise<Invited> {
@@ -107,7 +111,7 @@ export async function invite(ctx: WorkerCtx, input: { to?: unknown; title?: unkn
   // Asked for a second time after an answer that was lost: it stands there already.
   const there = eventsIn(k.events).find(({ value: v }) => v.host.id === at.me.id && v.start === start && v.end === end && v.title === title && to.every((p) => v.attendees.some((a) => a.id === p.id)));
   if (there) return { ...done, event: there.id, already: true };
-  const away = k.gone.filter((g) => g.end > start).map((g) => `${to.find((p) => p.id === g.who)?.name} is away until ${stamp(g.end)}`), clashes = [...away, ...crewClashes({ ...k, now }, { start, end })];
+  const clashes = [...awayThen(k.gone, to, start), ...crewClashes({ ...k, now }, { start, end })];
   if (clashes.length && input.anyway !== true) throw coded("conflict", `${clashes.join(". ")}. Nothing was sent. Offer another time from platform.team.times.v1, or ask the person whether to invite them anyway.`);
 
   const via = agentName(ctx.actor), notes = [note, via ? `Added by ${via} for ${at.me.name}.` : ""].filter(Boolean).join("\n\n"), id = newId();
