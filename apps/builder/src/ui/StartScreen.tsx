@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useKeepFocus } from "./keepFocus";
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, RefObject } from "preact";
 import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { MAX_NAME } from "../core/draftCreate";
@@ -308,15 +308,34 @@ export function openFirst(apps: readonly ProjectInfo[], openId: string | undefin
  * a keyboard user can walk them without tabbing past every More button. Up from the top row goes to the search.
  */
 function moveAmongApps(e: KeyboardEvent) {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !(e.target instanceof HTMLElement) || !e.target.classList.contains("bd-app-open")) return;
+  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !(e.target instanceof HTMLElement)) return;
   const list = e.currentTarget as HTMLElement;
   const all = [...list.querySelectorAll<HTMLElement>(".bd-app-open")];
-  const at = all.indexOf(e.target);
+  const at = all.indexOf(e.target.closest(".bd-app")?.querySelector<HTMLElement>(".bd-app-open") as HTMLElement);
+  if (at < 0) return;
   const to = gridStep(e.key, at, all.length, { rects: all.map((b) => (b.closest(".bd-app") ?? b).getBoundingClientRect()), rtl: getComputedStyle(list).direction === "rtl" });
   if (to === null) return;
   const search = to === at && (e.key === "ArrowUp" || (e.key === "ArrowLeft" && at === 0)) ? list.closest(".bd-apps")?.querySelector<HTMLElement>(".bd-apps-search-in") : null;
   e.preventDefault();
   (search ?? all[to])?.focus();
+}
+
+/**
+ * The apps are one Tab stop: Tab reaches the card the keyboard was last on (else the first), then that card's own buttons, then
+ * what comes after the apps. Set on the buttons themselves, since the kit's icon button has no `tabIndex` of its own.
+ */
+function useOneCardStop(grid: RefObject<HTMLElement>) {
+  const last = useRef<Element | null>(null);
+  const mark = () => {
+    const cards = [...grid.current?.querySelectorAll(".bd-app") ?? []];
+    if (!last.current || !cards.includes(last.current)) last.current = cards[0] ?? null;
+    for (const card of cards) for (const b of card.querySelectorAll("button")) b.tabIndex = card === last.current ? 0 : -1;
+  };
+  useLayoutEffect(mark);
+  return (e: Event) => {
+    const card = (e.target as Element).closest(".bd-app");
+    if (card && card !== last.current) { last.current = card; mark(); }
+  };
 }
 
 /** Whether a key press happened in a place that takes typing, where "/" is a character and not a shortcut. */
@@ -388,6 +407,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
   const waysShown = (g: { app: ProjectInfo; ways: readonly ProjectInfo[] }) => g.ways.length > 0 && (family === undefined ? g.ways.some((w) => w.id === openId) : family === g.app.id);
   // Duplicate, Delete, Undo, a pin and another order are seen to happen: the card comes, goes or travels, and the others follow.
   const grid = useRef<HTMLUListElement>(null);
+  const onCard = useOneCardStop(grid);
   useListMotion(grid, (groups ?? []).flatMap((g) => (waysShown(g) ? [g.app.id, `${g.app.id}-ways`] : [g.app.id])), { view: query.trim() });
   // One app's name (or, for another way of an app, its short label), when it was changed, and its More menu.
   const appBody = (a: ProjectInfo, label?: string) => (
@@ -457,7 +477,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
           {onMakeFrom && <Button kind="ghost" size="sm" icon="plus" onClick={() => onMakeFrom(query.trim())}>Make “{query.trim()}”</Button>}
         </p>
       ) : (
-        <ul ref={grid} class={pictures ? "bd-apps-grid has-pics" : "bd-apps-grid"} onKeyDown={moveAmongApps}>
+        <ul ref={grid} class={pictures ? "bd-apps-grid has-pics" : "bd-apps-grid"} onKeyDown={moveAmongApps} onFocusIn={onCard} onPointerDown={onCard}>
           {groups.map(({ app: a, ways: copies }, i) => {
             const pic = pictures?.[a.id];
             const shown = waysShown({ app: a, ways: copies });

@@ -51,6 +51,9 @@ import { oneOf, splitDate } from "./oneDate";
 import { endBefore, fromDate } from "./laterDates";
 import { TalkAbout, useTalk } from "./TalkView";
 import type { Meeting } from "./talk";
+import { bringTo } from "./bring";
+import { BringList } from "./BringList";
+import { useBring } from "./useBring";
 import { isEmpty } from "./cameOfIt";
 import { SHARED_EVENT_WORDS, dayToOpen, useSharedEvent } from "./sharedEvent";
 import { BOARD_APP } from "./stepTask";
@@ -775,6 +778,8 @@ export function App() {
   const whoOf = (o: Occurrence) => replies.turnout(askedOf(o));
   // What to talk about (talk.ts): another room beside it, with an agenda for each time of each shared event.
   const talk = useTalk({ room, read: rs.status === "live" || rs.status === "offline", stored, known, now, owns: ownsOverlayRoom });
+  // What this person wants to have ready for an event (bring.ts, Labs): kept on this device beside the schedule on screen.
+  const bring = useBring(labs.bring && room ? room.scope.key : null);
   const talkOf = (o: Occurrence) => { const on = askedOf(o); return on.private ? 0 : talk.open(on.eventId, on.day); };
   // Share when I'm busy (busy.ts): the times of the Only me events beside this schedule, once this person turns it on here.
   const busy = useBusy({ room, onlyMe: privateRoom, changed: ps.entries, known, now, owns: ownsOverlayRoom });
@@ -952,7 +957,7 @@ export function App() {
   const toldWaiting = useRef(new WeakSet<Arrival>());
   const arrive = useRef<(() => void) | null>(null);
   arrive.current = null;
-  const waiting = !!(open || importReview || sharing);
+  const waiting = !!(open || moving || sharing);
   useEffect(() => { if (arrivals.length) arrive.current?.(); }, [arrivals, waiting, room, rs.status, rs.readOnly, privateRoom, ps.status, privateRecovery, stored]);
 
   if (openFailure && !room) return <main class="schedule-app"><div class="boot">
@@ -1272,6 +1277,7 @@ export function App() {
     // It goes along. The dates are changed either way.
     if (points) await talk.follow({ event: o.id, start: o.at, of: o.series.start, ...(o.rest ? { onwards: true as const } : {}) }, newId)
       .catch(() => { if (o.room === roomFor(o.private)) setInfo(`What to talk about ${o.rest ? "on those days" : "that day"} stayed behind. Undo the change to see it again.`); });
+    await bring.follow(bringTo(o.id, o.private, false, "").event, bringTo(newId, o.private, false, "").event, { day: there.day, onwards: !!o.rest }).catch(() => { /* it is still with the series */ });
   };
   /** "Change only Tue, Feb 6", after a drag moved every time: the series goes back, without that date. */
   const keepOnlyThis = (o: OnlyThis) => {
@@ -1379,6 +1385,7 @@ export function App() {
     } catch (e) {
       throw new Error(`The event was copied, but the old one could not be removed: ${explain(e)}`);
     }
+    await bring.follow(bringTo(s.id, s.private, false, "").event, bringTo(s.id, toPrivate, false, "").event).catch(() => { /* it is still kept for the old copy */ });
     if (!removed) throw new Error("The new copy was saved, but removal from the original calendar is not confirmed. It may still sync. Closing the editor does not cancel it.");
     setSpoken(`Saved “${value.title}”.`);
   };
@@ -1732,6 +1739,11 @@ export function App() {
     const toJoin = (o.value.link || o.value.live) && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} onJoinLink={joinLink} />;
     const s = offersNotes(o) && stored.find((e) => e.private === o.private && e.id === o.eventId), use = s ? notesUse(s, o.day) : undefined;
     return use ? <StripNotes key={use.meeting.key} title={o.value.title} join={toJoin} {...use} /> : toJoin && <span class="card-acts">{toJoin}</span>;
+  };
+  /** "Have things ready" (Labs, bring.ts) for the event that is open: this person's own list, whoever else is on the event. */
+  const bringFor = (s: Stored, day: string): EventDialogProps["bring"] => {
+    const source = s.private ? privateRoom : room, to = bringTo(s.id, s.private, !oneOff(s.value), day);
+    return labs.bring ? <BringList key={`${to.event}@${to.day ?? ""}`} store={bring} to={to} title={s.value.title} shared={!s.private && scope.kind !== "personal"} current={() => roomFor(s.private) === source} /> : undefined;
   };
   // "Find a time" (Labs, findTime.ts): goes by what is on this schedule and in the Only me room, never the event being edited.
   // Without it the form still says when someone on the event shares that they are busy then.
@@ -2117,6 +2129,7 @@ export function App() {
           openLinks={openMeetingLinks}
           replies={whoIsComing} asksFirst={!!askingWho?.asks && !replies.readOnly && !!asking && asking.end > now}
           talk={toTalkAbout}
+          bring={bringFor(editing, open.day)}
           onlyMeNote={onlyMeNote}
           finder={finderFor(editing.id)}
           notesFor={notesFor(editing, open.day)}

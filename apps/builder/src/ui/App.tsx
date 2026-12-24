@@ -33,6 +33,7 @@ import { noCodeOn, withNoCode } from "../core/noCode";
 import { keptThings, screensOf } from "../core/appDetails";
 import { aboutScreen, screenLinks, type Views } from "../core/screens";
 import "./AppFirst.css";
+import { useScreenFocus } from "./keepFocus";
 import { ScreenMap, ScreenRail, useScreenPictures } from "./ScreenPictures";
 import { type Direction, anotherDraft, anotherOn, canBranch } from "../core/another";
 import { AnotherDialog, type TypedAnother } from "./AnotherDialog";
@@ -1970,7 +1971,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const keeps = useMemo(() => (mapOn && draft.app ? keptThings(draft.app) : []), [mapOn, appHtml]);
 
   // Another screen, a page of the studio, the chat or the app in a narrow window: what the person opened settles (ui/motion.ts).
-  const screenRef = useRef<HTMLDivElement>(null);
+  const screenRef = useRef<HTMLDivElement | null>(null);
+  const onScreen = useScreenFocus(screenRef);
   const partRef = useRef<HTMLDivElement>(null);
   useScreens(screenRef, atStart ? "start" : working ? `app:${chatKey}` : "studio", partRef,
     atStart ? "" : working ? (narrow ? side : "") : `${pane} ${fanning || rapiding || sentencing || talking}`);
@@ -1990,7 +1992,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   if (atStart) {
     const view = host.openView;
     return (
-      <div ref={screenRef} class={`bd bd-at-start${embedded ? " embedded" : ""}`}>
+      <div ref={onScreen} class={`bd bd-at-start${embedded ? " embedded" : ""}`}>
         <StartScreen key={startKey} initial={arrival?.prefill ?? host.prefill}
           words={{ get: () => startTyped.current.get(startKey), set: (t) => { startTyped.current.set(startKey, t); } }} recent={hasRecentWork(draft) ? activeTitle : undefined} openId={draft.app && draft.projectId} model={modelStatus}
           origin={arrival && !arrival.quiet ? {
@@ -2060,7 +2062,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const access = modelStatus?.access;
     const style = { "--bd-thread-w": `${chatWidth.width}px` };
     return (
-      <div ref={screenRef} class={`bd bd-working${embedded ? " embedded" : ""}${narrow ? " bd-narrow" : ""}`} style={appFirst ? { ...style, "--bd-tint": faceOf(draft).colour } : style}
+      <div ref={onScreen} class={`bd bd-working${embedded ? " embedded" : ""}${narrow ? " bd-narrow" : ""}`} style={appFirst ? { ...style, "--bd-tint": faceOf(draft).colour } : style}
         {...(narrow ? { "data-side": side } : {})} {...(appFirst ? { "data-room": chatOpen ? "chat" : "app" } : {})}>
         <Header name={activeTitle} {...(appFirst && draft.app ? { middle: setModeSlot } : {})} {...(versionNow > 0 ? { version: `Version ${versionNow}` } : {})} {...(live ? { live } : {})} {...(draft.app || draft.icon ? { face: faceOf(draft) } : {})} onName={() => { void naming.open(); }}
           canUndo={turnUndoable} canRedo={turnRedoable}
@@ -2261,7 +2263,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   }
 
   return (
-    <div ref={screenRef} class={`bd${embedded ? " embedded" : ""}`}>
+    <div ref={onScreen} class={`bd${embedded ? " embedded" : ""}`}>
       <nav class="bd-side" ref={sideRef} aria-label="Builder tools">
         <div class="bd-org"><span class="bd-av" aria-hidden="true">{(activeTitle[0] ?? "B").toUpperCase()}</span><b class="ell">{activeTitle}</b></div>
         {tools.map((p) => (

@@ -100,7 +100,7 @@ export function OfferRow({ item, place, onOpen, onSeen }: { item: Extract<NeedIt
   );
 }
 
-/** The one calm empty state: nothing waits, and what will show up here when something does. */
+/** The one calm empty state: nothing waits. */
 export function NeedsEmpty() {
-  return <p class="muted pt-need-empty">You are all caught up. Unread messages, mentions, tasks that are due and requests for you show up here.</p>;
+  return <p class="muted pt-need-empty">You are all caught up.</p>;
 }
