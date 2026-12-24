@@ -5,7 +5,7 @@ import { basename, dirname, join } from "../paths";
 import type { Spec, Target } from "./find";
 import type { RunKind } from "./kind";
 import type { Runnable } from "./model";
-import { ANY, commandLine, patternOf } from "./quote";
+import { commandLine, patternOf } from "./quote";
 
 /** The files of the workspace as this needs them: the text of one, or null when there is none. */
 export interface Look { read(path: string): Promise<string | null>; exists(path: string): Promise<boolean> }
