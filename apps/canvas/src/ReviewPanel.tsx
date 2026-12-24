@@ -565,7 +565,7 @@ function PinnedComments(p: ReviewPanelProps & {
         </ol>
       )}
       {filedFrames.map(filed => (
-        <Button key={filed ?? "overview"} size="sm" kind="ghost" onClick={(e) => { if (p.isOpen()) p.onOpenComments(filed, e.currentTarget); }}>
+        <Button key={filed ?? "overview"} size="sm" kind="ghost" class="flush" onClick={(e) => { if (p.isOpen()) p.onOpenComments(filed, e.currentTarget); }}>
           {filedFrames.length === 1 ? "Reply in Comments"
             : filed ? `Reply in Comments on ${p.frameName(filed)}` : "Reply in All Comments"}
         </Button>

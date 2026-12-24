@@ -236,7 +236,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A narrow pane has no room beside the board: the chat covers it. */
 @media (max-width: 560px) {
   .canvas-app .main { position: relative; }
-  .canvas-app .chat { position: absolute; inset: 0; width: auto; max-width: none; z-index: 6; border-left: 0; }
+  .canvas-app .chat { position: absolute; inset: 0; width: auto; max-width: none; z-index: 8; border-left: 0; } /* style-ok: over the board's notes (7: timer, vote, focus), under the notices (10) */
 }
 
 /* Workshop: one facilitated flow as a list beside the board (WorkshopPanel.tsx); it reuses the chat panel's frame. */
@@ -259,6 +259,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .wk-form { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); }
 .canvas-app .wk-field { display: flex; flex-direction: column; gap: var(--sp-1); width: 100%; margin: 0; padding: 0; border: 0; font-size: var(--fs-sm); }
 .canvas-app .wk-field textarea { min-height: calc(var(--row) + var(--sp-1)); padding-block: var(--sp-15); }
+.canvas-app .set-disc .wk-field { margin-top: var(--sp-2); }
+/* Starting over is a step of its own, under what was just published. */
+.canvas-app .wk-section + .wk-form { padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
 .canvas-app .wk-vote { flex: none; min-width: 4.75rem; }
 .canvas-app .wk-field legend { padding: 0; margin-bottom: var(--sp-1); }
 .canvas-app .wk-field input, .canvas-app .wk-field textarea, .canvas-app .wk-field select { width: 100%; box-sizing: border-box; font: inherit; font-size: var(--field-fs); }
@@ -467,7 +470,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @media (max-width: 560px) {
   /* Never scrolled: bringing a row into view while the sheet is still sliding up from under the edge would carry the whole app, toolbar and all, up with it. */
   .canvas-app .main { overflow: clip; }
-  .canvas-app .layers-pane, .canvas-app .chat.feedback { position: absolute; inset: auto 0 0 0; width: auto; max-width: none; max-height: 70%; border-left: 0; border-top: 1px solid var(--hair); border-radius: var(--r-xl) var(--r-xl) 0 0; box-shadow: var(--pop-shadow); animation-name: canvas-sheet-in; z-index: 6; } /* style-ok: the narrow chat's layer (6), over the board's markers and colour bar, under the notices (10) */
+  .canvas-app .layers-pane, .canvas-app .chat.feedback { position: absolute; inset: auto 0 0 0; width: auto; max-width: none; max-height: 70%; border-left: 0; border-top: 1px solid var(--hair); border-radius: var(--r-xl) var(--r-xl) 0 0; box-shadow: var(--pop-shadow); animation-name: canvas-sheet-in; z-index: 8; } /* style-ok: the narrow chat's layer (8), over the board's markers and notes, under the notices (10) */
   .canvas-app .layers-pane { padding-bottom: var(--safe-bottom, 0px); }
   .canvas-app .chat.feedback { height: 70%; }
   .canvas-app .layers-pane[data-leaving], .canvas-app .chat.feedback[data-leaving] { animation-name: canvas-sheet-out; }
@@ -728,6 +731,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* Dot vote (Labs, vote.ts): the note at the top middle of the board while a vote runs; below the focus note when both show. */
 .canvas-app .vote-pill { position: absolute; left: 50%; top: var(--sp-3); z-index: 7; display: flex; align-items: center; gap: var(--sp-2); max-width: calc(100% - 12rem); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-xl); background: var(--side); color: var(--ink2); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); transform: translateX(-50%); animation: canvas-float-in var(--dur-layout) var(--ease, ease-out) both; } /* style-ok: z-index 7 matches the other board notes: over the bubbles (6), under the toasts (10) */
+/* The timer has the corner: the vote note keeps clear of it, beside it where there is room and under it where there is not. */
+.canvas-app:has(.timer-pill) .vote-pill { max-width: calc(100% - 23rem); }
+@media (max-width: 760px) { .canvas-app:has(.timer-pill) .vote-pill { top: calc(var(--sp-3) * 2 + var(--row) + var(--sp-2)); max-width: calc(100% - 2 * var(--sp-3)); } }
 .canvas-app .focus-pill ~ .vote-pill { top: calc(var(--sp-3) * 2 + var(--row) + var(--sp-2)); }
 .canvas-app .vote-dot { flex: none; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-pill); background: var(--peer, var(--accent)); }
 .canvas-app .vote-title { color: var(--ink); font-weight: 600; white-space: nowrap; }
