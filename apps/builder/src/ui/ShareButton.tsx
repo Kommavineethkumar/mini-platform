@@ -75,7 +75,7 @@ export function ShareButton(p: ShareButtonProps) {
   return (
     <>
       <Button size="sm" class="bd-work-share" label="Share" title="Give this app to other people" haspopup="dialog" busy={working} disabled={p.busy || working} onClick={() => { void start(); }}>
-        <Icon name="users" size={14} /><span class="bd-work-share-word">{working ? "Checking…" : "Share"}</span>
+        <Icon name="share" size={14} /><span class="bd-work-share-word">{working ? "Checking…" : "Share"}</span>
       </Button>
       {losses && (
         <Dialog title="Share this version?" width={440} onClose={() => setLosses(null)}

@@ -87,7 +87,7 @@ import { setHintState, toolActions, type HintState, type HintStore, type SkillOf
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, titleFrom, updateKv } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { BRING_WORDS, bringChat } from "../core/chatBring";
-import { carryChat } from "../core/team/carry";
+import { CATCH_UP, CATCH_UP_CHARS, carryChat } from "../core/team/carry";
 import type { SharedChat, SharedCopy } from "../core/team/shared";
 import { readChatWithRuns } from "../core/recall";
 import { dropAnswer, dropChatAnswers, keepAnswer, keptWords, readKeptAnswers, type KeptAnswer } from "../core/kept-answers";
@@ -9172,6 +9172,19 @@ export class Controller {
     this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && a.refId === chip.refId)), chip] });
   }
 
+  /** Several shared chats in one new chat, with the question about them in its message box. Nothing is sent until the person sends it. */
+  catchUp(chats: readonly { chat: SharedChat; copy: SharedCopy }[]): void {
+    if (this.disposed || !chats.length) return;
+    if (this.openId()) this.newChat();
+    const max = Math.min(ATTACH_MAX_CHARS, Math.floor(CATCH_UP_CHARS / chats.length));
+    const chips = chats.map(({ chat, copy }) => {
+      const { chip, cutFrom } = carryChat(chat, copy, max);
+      if (cutFrom) this.cutAttachments.set(chip, cutFrom);
+      return chip;
+    }), refs = new Set(chips.map((c) => c.refId));
+    this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && refs.has(a.refId))), ...chips] });
+    this.applyLaunch({ prefill: CATCH_UP, attachments: [], send: false, source: "team" });
+  }
 
   /** A message a teammate suggested for this person's own chat, put in its message box after what is there. Never sent. */
   async useSuggestion(chatId: string, text: string): Promise<void> {

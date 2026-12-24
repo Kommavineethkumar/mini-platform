@@ -87,11 +87,13 @@ Every step of a run sends the whole request again: the tools, the system prompt,
 
 - **Nothing that changes stands before something that stays.** The checklist, a bot's notes, the goal, a reminder to check the work and the corrections go in `tail`, after the conversation and after the cache mark (`crates/mini-caps/src/model/wire.rs`). Put inside the last message they made the provider's cache useless for the whole history. The list of apps with more tools is part of the system prompt and always names every app.
 - **The tool list stays the same during a run.** `todo_update` and `read_output` are offered from the first step. A new tool of the loop should be too: one that joins later changes the start of every request that follows.
-- **Only the tools that fit are loaded.** With more than 48 actions installed, `find_tools` takes a few words ("add an event to the calendar") and loads up to five tools (`core/find-tools.ts`, on this device, no model call). `activate_tools` still loads all of an app's. A tool the model calls by name before it is loaded is loaded on the spot, and nothing runs until it calls again.
+- **Only the tools that fit are loaded.** With more than 48 actions installed, `find_tools` takes a few words for each thing the job needs ("read a note", "add an event to the calendar") and loads the best tools for each (`core/find-tools.ts`, on this device, no model call). `activate_tools` still loads all of an app's. A tool the model calls by name before it is loaded is loaded on the spot, and nothing runs until it calls again.
+- **Loading a tool does not change the start.** Every request names all tools that may be loaded (`laterTools`, always the same list) and each result says which it loaded (`tools`). Anthropic's own API on Claude 4.5 and later gets them with `defer_loading` and a `tool_reference` where they were loaded, so the cache holds. Other providers get the loaded tools at the front as before, and pay for the history once more when one is added.
+- **How to use a kind of tool is said when it is loaded** (`toolGuides` in `core/prompt.ts`): the browser's rules, the launcher's, git's. A tool whose words are no longer in the history has them in the system prompt. With 48 actions or fewer the system prompt says all of it.
 - **Results are short to read.** A list has one line per item. A file's or note's text comes as it is, after the other fields, not as an escaped string. A web page's result stays JSON, which the marking of page text relies on.
 - **Nothing long is sent twice.** The same result word for word is answered with a line that points to the first. An older result that is cut to save room is kept whole (`core/old-results.ts`), and the cut says how to read it back with `read_output`, which is offered from the first step.
 
-`EVAL_REPORT=1 pnpm -C apps/agent exec vitest run test/harness-eval/cost-eval.test.ts` prices six jobs with the provider's published cache rules. Tests: `test/cheaper-runs.test.ts`, `test/find-tools.test.ts`.
+`EVAL_REPORT=1 pnpm -C apps/agent exec vitest run test/harness-eval/cost-eval.test.ts` prices six jobs with the provider's published cache rules, as if the model were one that takes `laterTools`. Tests: `test/cheaper-runs.test.ts`, `test/find-tools.test.ts`.
 
 ## A bot that introduces itself
 
@@ -119,6 +121,7 @@ The Memory sheet (⌘⇧M, or Memory in the chat's menu) shows what the agent re
 - **Changing a note:** Edit and Forget on the row; Pin, Stop using and where it applies under More. Each has Undo until the sheet closes.
 - **Forgetting** takes the words out of the notes, their change log, their history, the written summary and any suggestion that quoted them. A one-way mark stays so the agent does not save the same thing again on its own for a year. The chat it came from keeps its words; deleting the chat is separate.
 - **To check** gathers suggestions, notes that disagree, notes that are not the person's words (from a page, a file or an app) and notes that may be out of date. The rules are in D162 and `core/memory/upkeep.ts`.
+- **How a task ended, when it read a web page**, may be the page's words. A later chat is told that there is an outcome, not what it says; `agent.memory.recall.v1` gives it, marked `unconfirmed` (`pageTask` in `core/memory/upkeep.ts`). Pinning the task lets it through.
 
 ## What the Agent lists in Notes
 

@@ -187,14 +187,14 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
   const setup = s.conv?.bot ? undefined : s.setup?.name;
   const row = (checked: boolean, onPick: () => void, label: string, sub: string, icon?: string) => (
     <button type="button" role="menuitemradio" aria-checked={checked} class="mrow" onClick={() => { onPick(); setOpen(false); }}>
-      <span class="l">{icon && <Icon name={icon} size={12} />}{label}<span style={{ flex: 1 }} />{checked && <Icon name="check" size={13} />}</span>
+      <span class="l">{icon && <Icon name={icon} size={14} />}{label}<span style={{ flex: 1 }} />{checked && <Icon name="check" size={14} />}</span>
       <span class="s">{sub}</span>
     </button>
   );
   return (
     <span style={{ position: "relative" }}>
       <button type="button" ref={opener} class="pick" aria-haspopup="menu" aria-expanded={open} aria-label={`Mode: ${words.label}, ${MODE_INFO[s.mode].label}${extras}${setup ? `, setup ${setup}` : ""}`} onClick={() => { setMore(false); setOpen(!open); }}>
-        {hero ? <span class="pick-k">Mode:</span> : <Icon name={words.icon} size={12} />}{setup && `${setup} · `}{words.label}{asks && ` · ${asks}`}<Icon name="down" size={hero ? 13 : 11} />
+        {hero ? <span class="pick-k">Mode:</span> : <Icon name={words.icon} size={12} />}{setup && `${setup} · `}{words.label}{asks && ` · ${asks}`}<Icon name="down" size={hero ? 14 : 12} />
       </button>
       {open && (
         <Menu label="Mode" opener={opener} onClose={() => setOpen(false)}>
@@ -207,7 +207,7 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
           )}
           {!moreOpen && (
             <button type="button" role="menuitem" class="mrow" aria-expanded={false} onClick={openMore}>
-              <span class="l"><Icon name="more" size={12} />More ways to work…</span>
+              <span class="l"><Icon name="more" size={14} />More ways to work…</span>
               <span class="s">Plan first, review only, or set how much it asks</span>
             </button>
           )}
@@ -221,17 +221,17 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
           {!hero && <>
             <div class="menu-head">Options</div>
             <button type="button" role="menuitemcheckbox" aria-checked={!!s.research} class="mrow" onClick={() => c.setResearch(!s.research)}>
-              <span class="l"><Icon name="book" size={12} />Research<span style={{ flex: 1 }} />{s.research && <Icon name="check" size={13} />}</span>
+              <span class="l"><Icon name="book" size={14} />Research<span style={{ flex: 1 }} />{s.research && <Icon name="check" size={14} />}</span>
               <span class="s">{RESEARCH_SUB}</span>
             </button>
             <button type="button" role="menuitemcheckbox" aria-checked={!!s.ensemble} class="mrow" onClick={() => c.setEnsemble?.(!s.ensemble)}>
-              <span class="l"><Icon name="users" size={12} />{ENSEMBLE_LABEL}<span style={{ flex: 1 }} />{s.ensemble && <Icon name="check" size={13} />}</span>
+              <span class="l"><Icon name="users" size={14} />{ENSEMBLE_LABEL}<span style={{ flex: 1 }} />{s.ensemble && <Icon name="check" size={14} />}</span>
               <span class="s">{ENSEMBLE_INFO}{s.session.running ? " Applies to a message that starts a new turn, not to steering this one." : ""}</span>
             </button>
           </>}
           {!s.conv?.bot && c.setups && (
             <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); void c.setups.open(); }}>
-              <span class="l"><Icon name="gear" size={12} />{setup ? `Setup: ${setup}` : "Setups…"}</span>
+              <span class="l"><Icon name="gear" size={14} />{setup ? `Setup: ${setup}` : "Setups…"}</span>
               <span class="s">Saved choices for one kind of work.</span>
             </button>
           )}
@@ -402,7 +402,7 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
         {hero ? <Spark /> : <span class="pick-model-ic" aria-hidden="true"><Icon name="cpu" size={12} /></span>}
         <span class="pick-label">{label}</span>
         {effort !== usual && (hero ? <span class="pick-k">({info.label})</span> : <><span class="pick-sep" aria-hidden="true" /><Icon name="zap" size={12} />{info.label}</>)}
-        <Icon name="down" size={hero ? 13 : 11} />
+        <Icon name="down" size={hero ? 14 : 12} />
       </button>
       {open && (
         <Pop label="Model and effort" onClose={() => setOpen(false)} width={300}>
@@ -413,14 +413,14 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
           <div class="s muted" style={{ fontSize: textPx(11.5), padding: "var(--sp-05) var(--sp-1)", lineHeight: 1.45 }}>{info.sub} Models without reasoning ignore effort; reasoning shows collapsed in the thread.</div>
           <div style={{ height: 1, background: "var(--hair)", margin: "var(--sp-05) 0" }} />
           {!s.conv?.bot && !!s.conv?.lastRunId && !s.session.running && s.models.length > 1 && typeof c.openModelCheck === "function" && <button type="button" class="mrow" onClick={() => { setOpen(false); void c.openModelCheck(); }}>
-            <span class="l"><Icon name="columns" size={13} />Move to another model…</span>
+            <span class="l"><Icon name="columns" size={14} />Move to another model…</span>
             <span class="s">Try your last messages on it before you switch.</span>
           </button>}
           {!s.models.length && !s.modelsError && <button type="button" class="mrow" onClick={() => { setOpen(false); connectModel(c); }}>
-            <span class="l"><Icon name="cpu" size={13} />Connect a model…</span>
+            <span class="l"><Icon name="cpu" size={14} />Connect a model…</span>
           </button>}
           <button type="button" class="mrow" onClick={() => { setOpen(false); openModelSettings(c); }}>
-            <span class="l"><Icon name="gear" size={13} />Model settings…</span>
+            <span class="l"><Icon name="gear" size={14} />Model settings…</span>
           </button>
         </Pop>
       )}
@@ -793,7 +793,7 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
               const sub = [it.description, it.kind === "skill" ? skillSource(it.name, skills) : undefined].filter(Boolean).join(" · ");
               return (
                 <button type="button" role="option" tabIndex={-1} id={suggestionId(items.indexOf(it))} aria-selected={items.indexOf(it) === active} class="mrow" onMouseDown={(e) => { e.preventDefault(); onPick(it.name); }}>
-                  <span class="l"><Icon name={SLASH_ICON[it.kind]} size={12} />/{it.name}{it.argumentHint && <span class="muted" style={{ fontWeight: "var(--fw-regular)" }}>{it.argumentHint}</span>}</span>
+                  <span class="l"><Icon name={SLASH_ICON[it.kind]} size={14} />/{it.name}{it.argumentHint && <span class="muted" style={{ fontWeight: "var(--fw-regular)" }}>{it.argumentHint}</span>}</span>
                   {sub && <span class="s">{sub}</span>}
                 </button>
               );
@@ -803,7 +803,7 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
       })}
       {save && (
         <button type="button" role="option" tabIndex={-1} id={suggestionId(items.length)} aria-selected={active === items.length} class="mrow ag-slash-save" onMouseDown={(e) => { e.preventDefault(); save.onSave(); }}>
-          <span class="l"><Icon name="wand" size={12} />Save last run as skill…</span>
+          <span class="l"><Icon name="wand" size={14} />Save last run as skill…</span>
           <span class="s">Keeps “{save.title}” in Recipes, as Save as recipe in its run does</span>
         </button>
       )}
@@ -910,7 +910,7 @@ export function MentionMenu({ s, items, active, onPick, empty }: { s: UiState; i
       {note && <div class="muted" style={{ padding: "var(--sp-2) var(--sp-25)" }}>{empty}</div>}
       {items.map((it, i) => (
         <button type="button" role="option" tabIndex={-1} id={suggestionId(i)} aria-selected={i === active} class="mrow" title={it.sub ? `@${it.label}\n${it.sub}` : `@${it.label}`} onMouseDown={(e) => { e.preventDefault(); onPick(it); }}>
-          <span class="l"><BotFaceOf s={s} id={it.kind === "bot" ? it.id : undefined} otherwise={<Icon name={it.icon} size={12} />} /><span class="t">@{it.label}</span></span>
+          <span class="l"><BotFaceOf s={s} id={it.kind === "bot" ? it.id : undefined} otherwise={<Icon name={it.icon} size={14} />} /><span class="t">@{it.label}</span></span>
           {it.sub && <span class="s">{it.sub}</span>}
         </button>
       ))}
@@ -980,11 +980,11 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
   const contextSub = [...context.map((x) => x.label.toLowerCase()), ...(onInsert ? ["a mention or a command"] : [])].join(", ");
   const row = (icon: string, label: string, sub: string, onClick: () => void) => (
     <button type="button" role="menuitem" class="mrow" onClick={onClick}>
-      <span class="l"><Icon name={icon} size={13} />{label}</span>
+      <span class="l"><Icon name={icon} size={14} />{label}</span>
       <span class="s">{sub}</span>
     </button>
   );
-  const back = <button type="button" role="menuitem" class="mrow" data-back onClick={() => setView("main")}><span class="l"><Icon name="left" size={13} />Back</span></button>;
+  const back = <button type="button" role="menuitem" class="mrow" data-back onClick={() => setView("main")}><span class="l"><Icon name="left" size={14} />Back</span></button>;
   return (
     <span style={{ position: "relative" }}>
       <button type="button" ref={opener} class={`pick${hero ? " hero-ib" : ""}`} aria-haspopup="menu" aria-expanded={open} title={hero ? "Add to this message" : undefined} onClick={() => (open ? close() : setOpen(true))} disabled={!!s.attaching}>
@@ -1114,7 +1114,7 @@ function QueuedMessageEditor({ text, onText, onFinish }: { text: string; onText:
       const finished = input.current?.value.trim();
       if (!composingNow.current && finished) onFinish(finished);
     }}>
-      <Icon name="edit" size={13} color="var(--muted)" />
+      <Icon name="edit" size={14} color="var(--muted)" />
       <input
         class="inp"
         aria-label="Edit queued message"
@@ -1147,7 +1147,7 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
     </div>
   ) : st.pauseRequested && st.running ? (
     <div class="queue" role="status">
-      <Icon name="clock" size={13} color="var(--muted)" />
+      <Icon name="clock" size={14} color="var(--muted)" />
       <span class="muted">{st.runId && s.runs[st.runId]?.takenOver ? "You took this run over. It holds until you hand it back." : st.runId && s.runs[st.runId]?.paused ? "Paused. The run holds at its next step." : "Pausing… the run holds at its next step."}</span>
       <span style={{ flex: 1 }} />
       <Button size="sm" kind="ghost" onClick={() => st.runId && void (s.runs[st.runId]?.takenOver ? c.handBack(st.runId) : c.requestResume(st.runId))}>{st.runId && s.runs[st.runId]?.takenOver ? "Hand back" : "Resume"}</Button>
@@ -1191,7 +1191,7 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
   };
   const cancel = s.queueCancel && s.queueCancel.convId === s.conv?.id ? (
     <div class="queue" role="status">
-      {s.queueCancel.state === "cancelling" ? <Spinner size={11} /> : <Icon name="clock" size={13} color="var(--muted)" />}
+      {s.queueCancel.state === "cancelling" ? <Spinner size={11} /> : <Icon name="clock" size={14} color="var(--muted)" />}
       <span class="muted">{CANCEL_TEXT[s.queueCancel.state]}</span>
       <span class="t">{queuedShown(s.queueCancel.text, false)}</span>
     </div>
@@ -1221,7 +1221,7 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
               onKeyDown: (e: KeyboardEvent) => { if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && e.target === e.currentTarget) { e.preventDefault(); move(q.id, e.key === "ArrowUp" ? -1 : 1); } },
             } : {})}>
             {canMove && <span class="ag-queue-pos" aria-hidden="true">{i + 1}</span>}
-            <Icon name={steer ? "up" : "clock"} size={13} color="var(--muted)" />
+            <Icon name={steer ? "up" : "clock"} size={12} color="var(--muted)" />
             <span class="muted">{steer ? "Steers next:" : "Queued:"}</span>
             <span class="t" title={said}>{said}</span>
             {q.reviewedModelRoute && <span class="muted">{q.reviewedModelRoute}</span>}
@@ -1233,17 +1233,17 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
               </button>
             )}
             {canSteer && typeof c.interruptAndSend === "function" && (
-              <IconButton icon="zap" size={13} label={`Interrupt and send now: ${said}`} onClick={() => c.interruptAndSend(q.id)} />
+              <IconButton icon="zap" size={12} label={`Interrupt and send now: ${said}`} onClick={() => c.interruptAndSend(q.id)} />
             )}
             {!st.running && <Button size="sm" kind="ghost" onClick={() => c.session.resume()}>Send now</Button>}
             {canChange && typeof c.updateQueuedMessage === "function" && (
-              <IconButton icon="edit" size={13} label={`Edit queued message: ${said}`} onClick={() => beginEdit(q.id, q.text)} />
+              <IconButton icon="edit" size={12} label={`Edit queued message: ${said}`} onClick={() => beginEdit(q.id, q.text)} />
             )}
             {canMove && <IconButton icon="up" size={12} label={`Move up: ${said}`} disabled={i === 0} onClick={() => move(q.id, -1)} />}
             {canMove && <IconButton icon="down" size={12} label={`Move down: ${said}`} disabled={i === st.queue.length - 1} onClick={() => move(q.id, 1)} />}
-            {canChange && <IconButton icon="x" label={`Remove queued message: ${said}`} size={13} onClick={() => c.removeQueuedMessage(q.id)} />}
+            {canChange && <IconButton icon="x" label={`Remove queued message: ${said}`} size={12} onClick={() => c.removeQueuedMessage(q.id)} />}
             {/* A bot's message is journaled: it is cancelled through the journal (a message a run already took is never "cancelled"). */}
-            {!canChange && typeof c.removeQueued === "function" && <IconButton icon="x" label={`Cancel queued message: ${said}`} size={13} onClick={() => void c.removeQueued(q.id)} />}
+            {!canChange && typeof c.removeQueued === "function" && <IconButton icon="x" label={`Cancel queued message: ${said}`} size={12} onClick={() => void c.removeQueued(q.id)} />}
           </div>
         );
       })}
@@ -1264,7 +1264,7 @@ export function ForeignRunNote({ foreign, stopping, here }: { foreign: ForeignRu
   return (
     <div class="queue ag-foreign-run" role="status" data-foreign-run={foreign.stale ? "stale" : stopping ? "stopping" : foreign.status}>
       {/* A plain muted line: the step at work already holds the one spinner on screen. Only a stale owner gets a mark. */}
-      {foreign.stale && <Icon name="warn" size={13} color="var(--warn-ink)" />}
+      {foreign.stale && <Icon name="warn" size={14} color="var(--warn-ink)" />}
       <span class="muted">{words}</span>
     </div>
   );
@@ -2349,13 +2349,13 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             {/* The one Stop on screen (the header shows the run's state only); ⌘. stops the run from anywhere. */}
             {running && (
               <button type="button" class="send stop" aria-label="Stop" title={shortcutTitle("Stop the run", "Mod+.")} onClick={() => c.stop()}>
-                <Icon name="stop" size={13} />
+                <Icon name="stop" size={14} />
               </button>
             )}
             {foreign && !foreign.stale && (
               <button type="button" class="send stop" aria-label={foreignStopping ? "Stopping" : "Stop"} title={foreignStopping ? foreignSay?.stoppingTitle : foreignSay?.stopTitle}
                 disabled={foreignStopping} onClick={() => void c.stopOpenRun()}>
-                <Icon name="stop" size={13} />
+                <Icon name="stop" size={14} />
               </button>
             )}
             <button type="button" class={`send${text.trim() && !foreign ? "" : " empty"}`} aria-label={running ? words.sendLabel : "Send"} title={running ? words.sendTitle : foreign ? foreignRunWords(foreign.ownerView).sendTitle : "Send"} aria-expanded={running && followUp === "ask" ? askOpen : undefined} disabled={draftLocked || !text.trim() || modelCheckFailed || held || !!s.failedSend || !!foreign} onMouseDown={(e) => e.preventDefault()} onClick={() => submit()}>

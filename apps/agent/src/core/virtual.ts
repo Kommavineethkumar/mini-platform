@@ -439,7 +439,7 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
     });
   }
   if (o.activate) {
-    specs.push({ name: FIND_TOOLS, description: "Find and load the few tools that fit what you want to do, for example \"add an event to the calendar\". Use this first when you need a tool you do not have. Name the action and the thing; one search per kind of thing.", inputSchema: { type: "object", properties: { query: { type: "string", minLength: 2, maxLength: 200 }, limit: { type: "integer", minimum: 1, maximum: 12, description: "Most tools to load. Default 5." } }, required: ["query"] } });
+    specs.push({ name: FIND_TOOLS, description: "Find and load the few tools that fit what you want to do, for example \"add an event to the calendar\". Use this first when you need a tool you do not have. Name the action and the thing. Ask for all the kinds of tools the task needs in one call, one entry each.", inputSchema: { type: "object", properties: { queries: { type: "array", items: { type: "string", minLength: 2, maxLength: 200 }, minItems: 1, maxItems: 6, description: "For example [\"list the files in a folder\", \"read a file\", \"make a note\"]" }, limit: { type: "integer", minimum: 1, maximum: 12, description: "Most tools to load for each. Default 5, or 3 when you ask for several." } }, required: ["queries"] } });
     specs.push({ name: ACTIVATE_TOOLS, description: "Load every tool of whole namespaces. That is a lot of text sent with each later step, so use find_tools unless you need most of an app's tools. Use names from the list of tool namespaces.", inputSchema: { type: "object", properties: { namespaces: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 32 } }, required: ["namespaces"] } });
   }
   if (o.escalate) {

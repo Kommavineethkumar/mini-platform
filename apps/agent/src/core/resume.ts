@@ -1,3 +1,4 @@
+import { dropPictures } from "./liveboard/pictures";
 import { AgentStore, K, unsupportedAtomic, type BotClaim } from "./store";
 import { admitDeadLetterRetry, admitTriggerIdempotency, callerTextBlock, ensureDeadLetter, evaluateBotHandoffs, getDeadLetter, noteTriggerFired, recordTriggerIdempotency, settleRetryingDeadLetter, updateBotHealthAfterRun } from "./bot-engine";
 import { appendBotRunLedger, ledgerEntryFromRun } from "./bot-ledger";
@@ -517,6 +518,7 @@ export async function discardInterruptedRun(store: AgentStore, runId: string): P
   });
   const next: Run = { ...run, steps, status: "stopped", reason: "discarded", endedAt, resume: { ...run.resume, generation: run.resume.generation + 1 } };
   if (!await cas(K.run(runId), run, next)) throw new Error("This run changed before it could be discarded.");
+  await dropPictures(store.kv, runId).catch(() => undefined);
   await publishStatus(store, next);
   return next;
 }

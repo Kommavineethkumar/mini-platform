@@ -72,7 +72,7 @@ export function Preview({ view, name, apps, goal, now = new Date() }: { view: Pr
           )}
           {view === "page" && (
             <div class="onb-win-web">
-              <div class="onb-win-bar"><Icon name="left" size={13} /><Icon name="right" size={13} /><span><Icon name="lock" size={11} />Weekend plans</span></div>
+              <div class="onb-win-bar"><Icon name="left" size={13} /><Icon name="right" size={13} /><span><Icon name="lock" size={12} />Weekend plans</span></div>
               <div class="onb-win-doc"><b /><i /><i /><i class="short" /><div><u /><u /></div><i /><i class="short" /></div>
             </div>
           )}
