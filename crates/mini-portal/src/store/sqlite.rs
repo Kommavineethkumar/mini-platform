@@ -5682,7 +5682,7 @@ impl SqliteTx<'_> {
         )?;
         Ok(())
     }
-    /// `user` sent the work back: what asked them to look at it is read.
+    /// `user` sent the work back, or said that it looks good: what asked them to look at it is read.
     pub fn notifications_reviewed(&mut self, task: &str, user: &str) -> MiniResult<()> {
         self.exec(
             &format!("UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND {}", note_to_reader(&TO_REVIEW)),

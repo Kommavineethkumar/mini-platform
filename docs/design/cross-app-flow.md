@@ -495,6 +495,40 @@ words as a Markdown file, and shares nothing until the person presses **Share fi
 shown as text. Which app they came from stays on this device. With the switch off, in a personal workspace, or for someone who may only look, it says why
 and offers to save the words as a file. See [Shared files](shared-files.md), "Words from other apps".
 
+### Make an app from this
+
+Behind `labs.makeapp` (Labs, "Make an app from this", off). One row, "Make an app from this…", in an app's own menu hands what is open to
+Builder as the `make.app` intent. `sdk/js/src/makeApp.ts` is the whole agreement: `makeAppRequest` builds it, `readAppSeed` reads it, both
+cut to `SEED_LIMITS`. The shell tells Mini's own apps whether to offer the row (`ui/shell/src/frame/makeApp.ts`, the `labs.makeapp`
+command): only with the lab on and Builder installed and turned on. An app asks `makeAppSwitch` or `useMakeApp` in the kit.
+
+What is sent, exact keys: `{ v: 1, id, at, kind, title, text?, cut?, list?, table?, back? }`. `kind` is `note`, `table`, `task`, `tasks`,
+`event`, `file`, `page`, `passage` or `chat`; `text` at most 6,000 characters (`cut` says there was more); `list` at most 80 items of
+`{ text, done? }`; `table` `{ columns: [{ name, type?, choices? }], rows, count }`, the first 5 rows only; `back` the `{ view, params }` that
+opens the thing again, ids only. Who sent it is the `from` the host stamps.
+
+Builder shows it on Start (`apps/builder/src/ui/SeedCard.tsx`) with up to four things it could become (`seedOffers`, named after the table's
+own columns) and the first one's words in the box. Nothing is made or sent to a model before the person presses Make it. The model then
+gets what the card shows, marked as data and not instructions (`materialOf`), for the plan and the first writing; the rows of a table show
+what values look like and are never to be put in the app, which may be shared. The app remembers what it came from in Builder's own `mini.kv`
+(`mini.builder.origins.v1`: app, kind, title and `back`; the words are dropped once the app is built) and opens it again from "Made from
+your note …" and from More. The record stays on this computer and never travels with the app.
+
+| Exit (file) | Entry points | What is sent | What is left out | Tests |
+|---|---|---|---|---|
+| Notes `apps/notes/src/makeAppFrom.ts`, `makeAppThis.ts` | a note's More menu | `note`: its name, words, and its to-dos or points as `list`; `back` `{ noteId }` | tags, dates, where it came from, who else has it | `apps/notes/test/makeAppFrom.test.ts`, `makeAppThis.ui.test.tsx` |
+| Tables `apps/tables/src/makeAppFrom.ts` | the table's More menu | `table`: column names, kinds and choices, the first 5 rows, how many there are; `back` `{ path }` | every other row, filters, where the file is outside `back` | `apps/tables/test/makeAppFrom.test.ts`, `ui.test.tsx` |
+| Files `apps/files/src/makeAppFrom.ts`, `makeAppRow.ts` | a file's More menu | `file`: its name and words, or `table` for a table file on screen; `back` `{ path, show: true }` | code and settings files; a file Files keeps closed (keys and other credentials) is never offered. Words being edited go as they are on screen | `apps/files/test/makeAppFrom.test.ts`, `makeApp.ui.test.tsx` |
+| Board `apps/teamboard/src/makeAppFrom.ts`, `makeAppThis.ts` | an open task's More menu; the board's More menu | `task`: its title, notes and steps, `back` `{ task }`. `tasks`: the open tasks as a `table` (name, status with the board's columns as choices, due, visible fields, labels), or as a `list` when they have only names; `back` `{}` for the personal board, none for a team's (no params name one) | who has a task or made it, comments, approvals, hidden fields, any field or label that is a person's name | `apps/teamboard/test/makeAppFrom.test.ts`, `makeAppThis.ui.test.tsx` |
+| Schedule `apps/schedule/src/makeAppFrom.ts`, `useMakeAppThis.ts` | an open event's More menu | `event`: its title, when it is and how it repeats, how many are invited, its notes and the agenda in them as `list`; `back` `{ eventId, day }` | names, addresses, answers, join links, codes and phone numbers, every other link. An event only the person can see is refused, in words, by the same setting as for a recipe | `apps/schedule/test/make-app-from.test.ts`, `make-app-this.ui.test.tsx` |
+| Browser `apps/browser/src/makeAppFrom.ts`, `makeAppThis.ts`, through `sharePageAction` | the page menus | `page`: the selected words, or the page's one clear table, or its words as "Save page to Notes" reads them; `back` `{ url }` without session fields | a private tab is refused before its address is read, a page still loading or changed meanwhile too | `apps/browser/src/makeAppFrom.test.ts`, `integrations.test.ts`, `integrations.private.test.ts` |
+| Reader `apps/reader/src/makeAppFrom.ts` | More: on a selection, else behind "More…" | `passage`: the selected words, `back` `{ path, page, quote }`; `file`: the PDF's words, `back` `{ path, page }` | the person's notes and review comments; no `back` for a PDF picked from the computer | `apps/reader/test/makeAppFrom.test.ts`, `makeApp.ui.test.tsx` |
+| Agent `apps/agent/src/ui/makeAppFrom.ts`, `MessageMenu.tsx` | an answer's More menu | `chat`: the chat's title, the answer or the part selected; its one table as `table`, or its one list as `list`; `back` `{ conversationId }` | the person's messages, attachments, sources, what steps found and the thinking | `apps/agent/test/make-app-from-answer.test.tsx` |
+| Articles `apps/articles/src/ui/makeAppFrom.ts` | an open article's More menu | `page`: its title and words; `back` `{ site, post }` or `{ saved }` | highlights and the person's notes | `apps/articles/test/ui.makeApp.test.tsx` |
+
+Builder's own tests: `apps/builder/test/seed.test.ts`, `seed.ui.test.tsx`; the shell's: `ui/shell/src/frame/makeApp.ui.test.ts`; the
+agreement's: `sdk/js/test/make-app.test.ts`.
+
 ### Send a contacts file
 
 | Exit (file) | What is sent | To whom | What is left out | Test |
@@ -1118,6 +1152,21 @@ A teammate's Schedule reads its own copy of the shared schedule, so a mark is as
 | `apps/schedule/src/App.tsx` `openOrigin` | "From Canvas" in the event's dialog, for everyone who sees the event | view params `{ go, ws, prj? }`, followed by Canvas as any link | Canvas | the event | `send-to.ui.test.tsx` |
 
 Two people at two computers go through all of it in `tools/e2e/canvas-team-event.e2e.mjs`.
+
+## Canvas and Schedule: the days on a timeline
+
+A timeline on a board (Labs, Canvas setting `labsBoardTime`, off) is a frame that knows the days it covers: the frame shape's one
+optional field `timeline: { v: 1, from, by: "day" | "week" | "month", count }`, read strictly (`timelineOf`,
+`apps/canvas/src/timeline.ts`). A thing on it is dated by the columns it stands in and nothing else says when it is, so a move, Undo and a
+teammate's drag are the new date. A plain text, a line, a node of a mind map and what stands in the ruler have none. The ruler is
+board content: everyone who opens the board sees it, whatever their own switch says. Canvas offers those days as `dates.items`
+([developer/dates-items.md](../../developer/dates-items.md)); Schedule asks for them once the person picked Canvas under "Dates from
+your apps…" (Schedule's Labs setting `labsAppDates`), shows them to that person alone, and keeps nothing.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/canvas/src/worker.ts` `canvas.dates.list.v1`, `timelineDates.ts` | Schedule asks, for a month back and a year on | `{ icon, dates: [{ id, title, day, until?, detail, open }] }`: `title` the thing's first line, `detail` the timeline's name, both cut to 120; `open` the params of the thing's link (`{ go, board?, ws?, prj? }`). Read from this device's copy of the board of the workspace or project in front, and of the person's own boards there (the 12 opened last) | Schedule itself, or the person; any other app and every assistant is refused, also one that works for either | every other line of a thing, who made or moved it, things without words, hidden ones, boards of other places and one the person may no longer open. With the switch off the list is empty and no board is read | `apps/canvas/test/timelineDates.test.ts` |
+| `apps/schedule/src/appDates.ts` | a press on the date in Schedule | the `open` it was given, always to Canvas | Canvas, which follows it as any link | the event list | `timelineDates.test.ts`, `tools/e2e/canvas-timeline.e2e.mjs` |
 
 ## Focus, Schedule and Board
 

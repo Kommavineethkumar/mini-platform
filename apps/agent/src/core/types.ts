@@ -2364,3 +2364,6 @@ export interface Run {
   /** The finished table, every quote already looked for in its source on this device. */
   comparison?: import("./compare").Comparison;
 }
+
+/** What was said in a chat the person brought in from another assistant (core/brought.ts). It is never part of `items`. */
+export interface Conversation { brought?: import("./brought").BroughtChat }
