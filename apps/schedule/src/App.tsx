@@ -119,6 +119,7 @@ import { bindNoter, type Noter } from "./aroundPress";
 import { bindOpener, type Opener } from "./readyPress";
 import { openAll } from "./bringOpen";
 import { offersNotes } from "./aroundMeeting";
+import { undoIs, undoOffered } from "./whoseUndo";
 import { bindCreator, bindUndoer, createAsked, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
 import { aboutSaid, aboutThing, boardTaskOf, dayAsked, planAsked, planDraft, todosOf, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
@@ -911,7 +912,7 @@ export function App() {
     try {
       off = mini.on("command", ({ name, args }) => {
         const action = name === "toast.action" ? (args as { action?: unknown } | undefined)?.action : undefined;
-        if (action === UNDO) undoLast.current?.();
+        if (action === UNDO && undoIs("screen")) undoLast.current?.();
         else if (action === TAKE_BACK) importBack.current?.();
       });
     } catch { /* not hosted yet */ }
@@ -1231,6 +1232,7 @@ export function App() {
 
   /** Says what a change did, with Undo, in the shell's own message; `spokenOnly` is for a host without them. */
   const offerUndo = (it: Undoable<Room>, text: string, spokenOnly: string, rest = 0) => {
+    undoOffered("screen");
     const kept = undos.current.add(it, Date.now());
     window.clearTimeout(restTimer.current);
     if (typeof mini.ui.toast !== "function") setSpoken(spokenOnly);
