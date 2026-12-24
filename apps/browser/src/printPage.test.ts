@@ -15,7 +15,7 @@ describe("Save page as PDF", () => {
 
   it("is offered only where the engine says it can, on a web page that is open", () => {
     expect(canSavePdf(chromium, { url: "https://a.example/" }, { wvId: "wv1" })).toBe(true);
-    // The built-in engine where it prints (macOS): the same entry, served by the system print dialog.
+    // The built-in engine where it prints (macOS and Linux): the same entry, served by the system print dialog.
     expect(canSavePdf({ builtIn: true, features: { page: { evalReturnsValues: true, print: true } } }, { url: "https://a.example/" }, { wvId: "wv1" })).toBe(true);
     // The built-in engine elsewhere and an older host send no flag: nothing is offered that could fail without a word.
     expect(canSavePdf({ features: { page: { evalReturnsValues: true } } }, { url: "https://a.example/" }, { wvId: "wv1" })).toBe(false);

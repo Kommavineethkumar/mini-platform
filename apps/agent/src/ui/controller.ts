@@ -7355,7 +7355,6 @@ export class Controller {
     if (this.state.sessions[id]?.running) throw new Error("Wait for the run to finish first.");
     const saved = await this.store.withBotLock(id, () => this.store.modifyConversation(id, fn), true);
     if (!saved) throw new Error("This chat no longer exists.");
-    this.chatCache.delete(id); // the copy kept for going back to the chat is from before this change
     // The copy kept for switching back is from before this change, and the change does not move the chat in the list.
     this.chatCache.delete(id);
     if (this.state.conv?.id === id) this.set({ conv: this.withListFields(saved) });
