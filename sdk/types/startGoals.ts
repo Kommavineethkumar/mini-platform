@@ -48,6 +48,8 @@ export const START_GOALS: readonly StartGoal[] = [
     words: ["focus", "quiet", "hour", "timer", "concentrate", "deep"], open: [main("focus", "hour")] },
   { id: "sheet", title: "Make sense of a spreadsheet", sub: "Open an Excel or CSV file and ask it something.", icon: "grid", at: "work",
     words: ["spreadsheet", "excel", "csv", "xlsx", "sheet"], also: ["file", "table", "data", "open", "numbers", "chart"], open: first("tables") },
+  { id: "day", title: "Plan today hour by hour", sub: "What you mean to do, in the hours you have left.", icon: "sun", at: "work",
+    words: ["today", "day", "hour", "hourly"], open: [main("capital", "day")] },
   { id: "idea", title: "Sketch out an idea", sub: "A blank canvas, ready for your first thoughts.", icon: "edit", at: "work",
     words: ["sketch", "idea", "draw", "drawing", "brainstorm", "diagram", "canvas", "whiteboard", "mind"], open: [main("canvas", "brainstorm")] },
   { id: "code", title: "Work on code", sub: "An editor, with a terminal beside it.", icon: "code", at: "work",

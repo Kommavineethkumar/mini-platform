@@ -68,6 +68,7 @@ describe("start goals: search by words", () => {
       bills: "bills", "my bills": "bills", subscriptions: "bills", "cancel a subscription": "bills", "packing list": "trip", "plan a holiday": "trip", "plan trip": "trip",
       "learn spanish": "learn", vocabulary: "learn", flashcards: "learn", budget: "spend", "monthly budget": "spend", "where does my money go": "spend",
       excel: "sheet", "open excel file": "sheet", spreadsheet: "sheet", "build a habit": "habit", "morning routine": "habit", "what to cook": "cook", "shopping list": "cook", "dinner ideas": "cook",
+      "plan today": "day", "plan my day": "day",
     };
     for (const [q, id] of Object.entries(means)) expect(found(q)[0], q).toBe(id);
   });
