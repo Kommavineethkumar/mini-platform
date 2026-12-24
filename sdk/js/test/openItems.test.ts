@@ -9,7 +9,7 @@ function bar(rows: SidebarEntry[] = []) {
   const view = () => {
     const on = new Map<string, (a: any) => unknown>();
     return {
-      ask: (c: string, id = "") => on.get(c)?.({ id }),
+      ask: (c: string, id = "", action?: string) => on.get(c)?.({ id, action }),
       sidebar: {
         async upsert(list: SidebarEntry[]) {
           for (const e of list) { const { ownerInstance, ...rest } = e; store.set(e.id, ownerInstance ? e : rest as SidebarEntry); }
@@ -36,7 +36,7 @@ describe("open items", () => {
     const b = bar(), a = make(b, "v1");
     a.items.show({ key: "a.pdf", title: "A", subtitle: "docs", busy: true });
     await a.items.settled();
-    expect(b.store.get("pdf:a.pdf")).toMatchObject({ kind: "item", title: "A", subtitle: "docs", ownerInstance: "v1", state: { active: true, loading: true } });
+    expect(b.store.get("pdf:a.pdf")).toMatchObject({ kind: "item", title: "A", subtitle: "docs", ownerInstance: "v1", actions: [{ id: "close", label: "Close" }], state: { active: true, loading: true } });
   });
 
   it("keeps the item shown before, with no view of its own", async () => {
@@ -91,6 +91,17 @@ describe("open items", () => {
     await a.items.settled();
     expect(b.ids()).toEqual([]);
     expect(a.items.shown()).toBeNull();
+  });
+
+  it("closes from an older shell's menu too, and leaves other rows' actions to the app", async () => {
+    const b = bar(), a = make(b, "v1");
+    a.items.show({ key: "a.pdf", title: "A" });
+    await a.items.settled();
+    expect(await a.ask("action", "pin:1", "close")).toBeUndefined();
+    expect(await a.ask("action", "pdf:a.pdf", "other")).toBeUndefined();
+    expect(await a.ask("action", "pdf:a.pdf", "close")).toEqual({ closed: true });
+    await a.items.settled();
+    expect(b.ids()).toEqual([]);
   });
 
   it("does not take the row from another view that shows the same item", async () => {

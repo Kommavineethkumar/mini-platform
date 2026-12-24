@@ -19,6 +19,8 @@ export const MAX_OPEN_ITEMS = 20;
 /** The host's limit on an entry id (crates/mini-host/src/sidebar.rs). */
 const MAX_ID_BYTES = 200;
 const SETTLE_MS = 120;
+/** Says the row is something open, so Mini gives it a × (CONTRACT § 3.4). */
+const CLOSE = { id: "close", label: "Close" };
 
 export interface OpenItem {
   /** What the item is, unique in the app and workspace: a path, a page id. It is the row's id, after the prefix. */
@@ -101,7 +103,7 @@ export function openItems(host: OpenItemsHost, o: OpenItemsOptions): OpenItems {
 
   const row = (item: OpenItem, id: string): SidebarEntry => ({
     id, kind: "item", title: item.title, ...(item.subtitle ? { subtitle: item.subtitle } : {}), openedAt, lastActiveAt: now(),
-    state: { active: true, ...(item.busy ? { loading: true } : {}) }, ...(host.instance ? { ownerInstance: host.instance } : {}),
+    actions: [CLOSE], state: { active: true, ...(item.busy ? { loading: true } : {}) }, ...(host.instance ? { ownerInstance: host.instance } : {}),
   });
   /** The row of an item no view shows any more. It keeps its words and its place in the list. */
   const release = (id: string) => inTurn(async () => {
@@ -153,6 +155,18 @@ export function openItems(host: OpenItemsHost, o: OpenItemsOptions): OpenItems {
     soon();
   };
 
+  const closeRow = async (id: unknown) => {
+    const key = keyOf(id);
+    if (key === null) return undefined;
+    if (mine?.key === key) {
+      if ((await o.close(key)) === false) { again(); return { closed: false }; }
+      if (mine?.key === key) take(null);
+    }
+    drop(key);
+    return { closed: true };
+  };
+  const again = () => { said = ""; if (mine) soon(); };
+
   const offs = [
     sidebar.on("activate", async ({ id }) => {
       const key = keyOf(id);
@@ -163,16 +177,8 @@ export function openItems(host: OpenItemsHost, o: OpenItemsOptions): OpenItems {
       if (!opened) drop(key);
       return { opened };
     }),
-    sidebar.on("close", async ({ id }) => {
-      const key = keyOf(id);
-      if (key === null) return undefined;
-      if (mine?.key === key) {
-        if ((await o.close(key)) === false) { said = ""; soon(); return { closed: false }; }
-        if (mine?.key === key) take(null);
-      }
-      drop(key);
-      return { closed: true };
-    }),
+    sidebar.on("close", ({ id }) => closeRow(id)),
+    sidebar.on("action", ({ id, action }) => (action === CLOSE.id ? closeRow(id) : undefined)),
     ...(o.create ? [sidebar.on("create", async () => {
       if (taken()) return { another: o.createParams ?? {} };
       await o.create?.();
@@ -184,7 +190,7 @@ export function openItems(host: OpenItemsHost, o: OpenItemsOptions): OpenItems {
     show,
     forget(key) { if (mine?.key === key) take(null); drop(key); },
     leave() { take(null); },
-    again() { said = ""; if (mine) soon(); },
+    again,
     shown: () => mine?.key ?? null,
     async settled() { if (timer) { clearTimeout(timer); send(); } await line; },
     stop() { live = false; clearTimeout(timer); for (const off of offs) off(); },
