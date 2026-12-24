@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Harbour camera</title>
+<style>body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }</style>
+<h1>Harbour camera</h1>
+<video id="v" controls width="480" height="270"><track kind="captions"></video><p><button type="button" id="go">Start</button></p>
+<canvas id="c" width="480" height="270" hidden></canvas>
+<script>
+  const c = document.getElementById("c"), g = c.getContext("2d"), v = document.getElementById("v");
+  let t = 0;
+  setInterval(() => { t += 1; g.fillStyle = "#2a4a6a"; g.fillRect(0, 0, 480, 270); g.fillStyle = "#f2d9a0"; g.fillRect((t * 3) % 480, 120, 40, 30); }, 40);
+  function start() {
+    const ac = new AudioContext(), osc = ac.createOscillator(), vol = ac.createGain(), out = ac.createMediaStreamDestination();
+    osc.frequency.value = 196; vol.gain.value = 0.08; osc.connect(vol).connect(out); osc.start();
+    v.srcObject = new MediaStream([...c.captureStream(25).getVideoTracks(), ...out.stream.getAudioTracks()]);
+    v.play().catch(() => {});
+  }
+  document.getElementById("go").onclick = start;
+  start();
+</script>
+</html>

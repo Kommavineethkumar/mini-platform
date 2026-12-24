@@ -15,6 +15,7 @@ import { workspaceEdit } from "../state/workspaceEdit";
 import { assertiveText, politeText } from "../state/announce";
 import { discussionSheet, wireDiscussions } from "../state/itemDiscussions";
 import { shelfSheet, wireShelf } from "../state/teamShelf";
+import { wireTitles } from "../state/titleFollow";
 import { whenIdle } from "../state/idle";
 import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, QuickStyleMount, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
 import { ShareLayoutDialog } from "./ShareLayoutDialog";
@@ -76,7 +77,7 @@ function DiscussionMount() {
 
 /** The team shelf, in any window. What is on it is read once the window is quiet. */
 function ShelfMount() {
-  useEffect(() => whenIdle(wireShelf), []);
+  useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); }), []);
   return shelfSheet.value ? <TeamShelf /> : null;
 }
 
