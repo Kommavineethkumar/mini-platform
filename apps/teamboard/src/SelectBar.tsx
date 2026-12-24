@@ -13,6 +13,7 @@ import { isDay } from "./plan";
 import { recipesForTasks, useRecipesHere } from "./recipeThis";
 import { before, changeBack, failure, mayHaveSaved, progressWords, rangeOf, resultWords, selectedWords, undoneWords, partOf, whyNot, whyNotBack, withSaved } from "./severalTasks";
 import type { Change, Changed } from "./severalTasks";
+import { TALK_ICON, TALK_LABEL } from "./sessionTalk";
 
 type Kind = Change["kind"];
 interface Result { text: string; notes: string[]; undo: { made: Change; changed: Changed[] } | null }
@@ -222,7 +223,11 @@ export function PickBox({ several, task }: { several: Several; task: Task }) {
 }
 
 /** The bar under the board: how many are selected and what can be done with them, then what happened. */
-export function SelectBar({ several: s, board, people, meId, personal }: { several: Several; board: Board; people: BoardData["people"]; meId: string; personal: boolean }) {
+export function SelectBar({ several: s, board, people, meId, personal, onTalk }: {
+  several: Several; board: Board; people: BoardData["people"]; meId: string; personal: boolean;
+  /** Puts the selected tasks into a live session; absent without Creative. */
+  onTalk?: ((tasks: Task[]) => void) | undefined;
+}) {
   const root = useRef<HTMLElement>(null);
   const [at, setAt] = useState({ x: 0, y: 0 });
   const n = s.selected.length;
@@ -266,6 +271,7 @@ export function SelectBar({ several: s, board, people, meId, personal }: { sever
           {!personal && opener("hand", "Hand to…", "user")}
           {opener("due", "Due date…", "cal")}
           <RunRecipe tasks={s.selected} personal={personal} />
+          {onTalk && <Button size="sm" icon={TALK_ICON} onClick={() => onTalk(s.selected)}>{TALK_LABEL}</Button>}
         </>}
         <Button size="sm" kind="ghost" onClick={() => s.clear(true)}>{n > 0 ? "Clear" : "Cancel"}</Button>
       </div>}
@@ -274,7 +280,7 @@ export function SelectBar({ several: s, board, people, meId, personal }: { sever
       )))}
       {s.menu === "hand" && menu("Hand to", <>
         {people.map((x) => ({ value: assigneeValue({ assignee: `user:${x.id}` as Task["assignee"], assigneeLabel: x.name }), name: names.get(x.id) ?? x.name })).sort(byName).map((x) => (
-          <MenuItem key={x.value} check={all(x.value, "hand")} onClick={() => choose({ kind: "hand", to: x.value }, x.name)}>{x.name}</MenuItem>
+          <MenuItem key={x.value} icon="user" check={all(x.value, "hand")} onClick={() => choose({ kind: "hand", to: x.value }, x.name)}>{x.name}</MenuItem>
         ))}
         <MenuItem icon="x" check={all("", "hand")} onClick={() => choose({ kind: "hand", to: "" }, "nobody")}>Nobody</MenuItem>
       </>)}
@@ -288,7 +294,7 @@ export function SelectBar({ several: s, board, people, meId, personal }: { sever
 /** Hands the selected tasks to Recipes, while it is here (recipeThis.ts). The bar says how many beside it; past 50, the button does. */
 function RunRecipe({ tasks, personal }: { tasks: Task[]; personal: boolean }) {
   const here = useRecipesHere(), go = here ? recipesForTasks(tasks, personal, mini.context?.project) : null;
-  return go && <Button size="sm" icon="play" title={go.label} onClick={go.run}>{tasks.length > SEVERAL_MAX ? go.label : "Run a recipe…"}</Button>;
+  return go && <Button size="sm" icon="wand" title={go.label} onClick={go.run}>{tasks.length > SEVERAL_MAX ? go.label : "Run a recipe…"}</Button>;
 }
 
 function DueForm({ n, start, dated, onSet }: { n: number; start: string; dated: boolean; onSet: (day: string | null) => void }) {

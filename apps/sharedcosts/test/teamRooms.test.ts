@@ -611,6 +611,14 @@ describe("a cost that comes every month", () => {
     for (const m of [asha, ben]) await until(async () => (await months(m)).length === 2);
     expect((await asha.full(flat)).entries).toHaveLength(3);
   });
+  it("has its days in the Schedule of everyone it is for, once they have said who they are", async () => {
+    expect((await ben.run("sharedcosts.dates.list.v1", { from: "2190-03-01", to: "2190-03-31" })).dates).toEqual([]);
+    await ben.groups.iAm(flat, { id: (await ben.full(flat)).people.find((p) => p.name === "Ben")?.id ?? "" });
+    await asha.here("sharedcosts.cost.add.v1", { group: flat, what: "Lessons", amount: 20, date: "2026-11-30", for: ["me"], monthly: true });
+    expect((await asha.run("sharedcosts.dates.list.v1", { from: "2190-03-01", to: "2190-03-31" })).dates).toHaveLength(2);
+    await until(async () => (await ben.full(flat)).entries.length === (await asha.full(flat)).entries.length);
+    for (const m of [asha, ben]) expect((await m.run("sharedcosts.dates.list.v1", { from: "2190-03-01", to: "2190-03-31" })).dates.map((d) => [d.day, d.title, d.open.params]).filter(([, title]) => m === ben || title !== "Lessons, Flat")).toEqual([["2190-03-31", "Net, Flat", { group: flat }]]);
+  });
   it("goes on coming when the group is no longer shared", async () => {
     await asha.groups.stop(flat);
     expect(await months(asha)).toEqual([["2026-10-31", "2026-11-30"]]);

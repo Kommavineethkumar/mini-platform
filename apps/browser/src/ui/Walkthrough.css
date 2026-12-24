@@ -1,0 +1,12 @@
+/* Live walkthrough: the dialog, and the people in the room (Walkthrough.tsx). Tokens only. */
+/* What was saved from this project, and each question it asks: the words on a line of their own, the buttons apart under them. */
+.wt-body { display: flex; flex-direction: column; gap: var(--sp-35); }
+.wt-body p { margin: 0; line-height: var(--lh); }
+.wt-part { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
+.wt-part > :is(p, span, ul, section, .wt-field) { flex: 1 0 100%; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.wt-part > ul { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); padding: 0; list-style: none; }
+.wt-ask { box-sizing: border-box; padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-md)); background: var(--fill); }
+/* The people in the room: each name on the left, what can be done with them after it; one under the other in a narrow pane. */
+.prompt-bar.wt-people { flex-wrap: wrap; justify-content: flex-start; list-style: none; }
+.wt-people > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 520px) { .wt-people > li { flex: 1 0 100%; } .wt-people > li > span:first-child { flex: 1; min-width: 0; } .wt-people > li > [role="status"] { flex: 1 0 100%; } }

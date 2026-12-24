@@ -11,8 +11,9 @@ import { fakeCtx } from "./fake-ctx";
 const at = vi.hoisted(() => ({
   fake: undefined as unknown as ReturnType<typeof import("./fake-ctx").fakeCtx>,
   settings: {} as Record<string, unknown>, collab: undefined as unknown,
-  settingsCbs: new Set<(s: Record<string, unknown>) => void>(),
-  gate: undefined as Promise<void> | undefined,
+  settingsCbs: new Set<(s: Record<string, unknown>) => void>(), contextCbs: new Set<(s: Record<string, unknown>) => void>(),
+  context: { workspace: "local:ws_1", account: "acc_1", org: "org_1" },
+  gate: undefined as Promise<void> | undefined, listing: undefined as Promise<void> | undefined,
   toast: vi.fn(), toastError: vi.fn(), openView: vi.fn(), cap: vi.fn(),
 }));
 vi.mock("../src/api", () => {
@@ -20,7 +21,7 @@ vi.mock("../src/api", () => {
   return {
     explain: (e: unknown) => String((e as Error)?.message ?? e),
     api: {
-      list: async () => (await worker["notes.list.v1"]({}, ctx())).notes,
+      list: async () => { await at.listing; return (await worker["notes.list.v1"]({}, ctx())).notes; },
       get: async (id: string) => (await worker["notes.get.v1"]({ id }, ctx())).note,
       search: async (query: string) => (await worker["notes.search.v1"]({ query, limit: 100 }, ctx())).notes,
       create: (text: string) => worker["notes.create.v1"]({ text }, ctx()),
@@ -34,9 +35,9 @@ vi.mock("../src/api", () => {
 vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
   mini: {
-    context: { workspace: "local:ws_1", account: "acc_1", org: "org_1" }, get settings() { return at.settings; }, get collab() { return at.collab; }, view: { params: {}, slot: "pane" },
+    get context() { return at.context; }, get settings() { return at.settings; }, get collab() { return at.collab; }, view: { params: {}, slot: "pane" },
     kv: { get: async (key: string) => at.fake.store.get(key) ?? null, set: async (key: string, value: unknown) => { at.fake.store.set(key, value); }, list: async () => [] },
-    on: (name: string, cb: (s: Record<string, unknown>) => void) => { if (name !== "settings") return () => {}; at.settingsCbs.add(cb); return () => at.settingsCbs.delete(cb); },
+    on: (name: string, cb: (s: Record<string, unknown>) => void) => { const all = name === "settings" ? at.settingsCbs : name === "context" ? at.contextCbs : undefined; all?.add(cb); return () => all?.delete(cb); },
     handle: () => () => {}, sidebar: { on: () => () => {} }, ui: { setTitle: vi.fn(), toast: at.toast, toastError: at.toastError, openView: at.openView }, cap: at.cap, updateSettings: vi.fn(),
   },
 }));
@@ -62,7 +63,7 @@ const CTRL = { ctrlKey: true };
 beforeEach(() => {
   vi.clearAllMocks();
   at.cap.mockResolvedValue({ actions: [{ id: RUN_ACTIONS.recipe.run, appId: RUN_ACTIONS.recipe.app }] });
-  at.fake = fakeCtx(); at.collab = undefined; at.gate = undefined;
+  at.fake = fakeCtx(); at.collab = undefined; at.gate = undefined; at.listing = undefined; at.context = { ...at.context, workspace: "local:ws_1" };
   put("n_a", "Tiles #kitchen\nBlue", 50); put("n_b", "Shelves\nOak", 40); put("n_c", "Paint\nClay", 30); put("n_d", "Books\nGardens", 20);
 });
 afterEach(() => { render(null, host); });
@@ -174,6 +175,26 @@ describe("jobs", () => {
     open(); await tick();
     expect(result()).toBe("Pinned 1 of 3 notes. Stopped before the rest.");
     expect(["n_b", "n_c", "n_d"].filter((id) => stored(id).pinned)).toHaveLength(1);
+  });
+  it("a job cut short by another workspace leaves none of its notes in that one's list", async () => {
+    await start();
+    await pick("n_b", "n_c");
+    let open = () => {};
+    at.gate = new Promise((r) => { open = () => r(); });
+    await act(async () => { button("Pin")?.click(); }); await tick();
+    at.context = { ...at.context, workspace: "local:ws_2" };
+    open(); await tick();
+    at.fake = fakeCtx(); put("n_x", "Other place\nWords", 5);
+    await act(async () => { for (const cb of at.contextCbs) cb(at.context); }); await tick(20);
+    expect([...host.querySelectorAll("li.pickable button.item .title")].map((t) => t.textContent)).toEqual(["Other place"]);
+    await pick("n_x");
+    // The list is read again after a job; what it shows until then is looked at here.
+    let listed = () => {};
+    at.listing = new Promise((r) => { listed = () => r(); });
+    await press(button("Pin"));
+    expect(result()).toBe("Pinned 1 note.");
+    expect([...host.querySelectorAll("li.pickable button.item .title")].map((t) => t.textContent)).toEqual(["Other place"]);
+    listed(); await tick();
   });
   it("joins in the order asked for, keeps the notes unless told otherwise, and Undo moves only the new one to Trash", async () => {
     await start();

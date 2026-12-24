@@ -22,6 +22,7 @@ import type { TextJoinInput, TextJoinOutput, TextLinesInput, TextLinesOutput } f
 import { type AfterRef, afterWords } from "./chainWords";
 import { EVENTS, eventLabel } from "./events";
 import { type StepWhen, checkEachAsks, stepExtras, wholePath } from "./stepEach";
+import { calendarProblem, calendarWords, daysBack, daysFrom, isCalendarKind, readMonthOn, writeMonthOn } from "./calendar";
 
 /**
  * `note` holds a note's id, `folder` a folder's path inside the workspace ("." is the workspace itself), `task` a Board task's id and
@@ -70,15 +71,20 @@ export interface RecipeStep {
 export type OnFail = "retry" | "carry";
 
 export interface ScheduleForm {
-  /** `event`: no times at all; the routine runs only when its `triggerOnEvent` happens, or what its `when` waits for. */
-  kind: "minutes" | "hours" | "daily" | "weekdays" | "days" | "cron" | "event";
+  /** `monthly`, `weeks` and `once` are read from the calendar (calendar.ts). `event`: no times at all; the routine runs only when its `triggerOnEvent` happens, or what its `when` waits for. */
+  kind: "minutes" | "hours" | "daily" | "weekdays" | "days" | "cron" | "monthly" | "weeks" | "once" | "event";
+  /** Minutes, hours or (kind `weeks`) weeks between two runs. */
   every?: number;
   at?: string;
   days?: number[];
   cron?: string;
+  /** Which day of the month (kind `monthly`): "15", "last day", "first monday", "last working day" (calendar.ts `readMonthOn`). */
+  on?: string;
+  /** "2027-01-04": the day `weeks` counts from, or the day `once` runs. */
+  date?: string;
   /**
    * IANA zone ("America/Los_Angeles") the wall-clock `at` and the weekdays are read in, so a daily 09:00 stays 09:00 across
-   * daylight saving. Applies to daily / weekdays / days. Absent or not a real zone: the routine's fixed `tzOffsetMinutes`
+   * daylight saving. Applies to every kind with an `at`. Absent or not a real zone: the routine's fixed `tzOffsetMinutes`
    * decides, exactly as before. When both are there, `timeZone` wins.
    */
   timeZone?: string;
@@ -184,6 +190,8 @@ export interface Routine {
   skipUntil?: number;
   /** Failed scheduled runs in a row, kept here only for routines whose host entry is re-registered each time (time zones). */
   failures?: number;
+  /** When a one-time routine ran (unix ms): it is off since then, because it is done (calendar.ts, kind `once`). */
+  ranOnce?: number;
   /** "when-needed": only when a run did not finish or found what it was to tell (tellWhen.ts). */
   notify: "toast" | "island" | "when-needed" | "none";
   /** Actions it may run without asking (a subset of the recipe's). Empty: all of the recipe's. */
@@ -291,7 +299,7 @@ export const SKIPPED_NOTE = "Skipped, as you asked";
 export const MAX_HISTORY = 20;
 /** A routine that fails this many times in a row is switched off (the host counts, see schedule.rs `pauseAfterFailures`). */
 export const PAUSE_AFTER_FAILURES = 5;
-export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", listRuns: "list-runs:", team: "team:", teamRuns: "team-runs:" } as const;
+export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", listRuns: "list-runs:", team: "team:", teamRuns: "team-runs:", teamDealt: "team-dealt:" } as const;
 
 export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] = [
   { value: "all", label: "All" },
@@ -929,7 +937,7 @@ export function validateSchedule(f: ScheduleForm): string | null {
   if (f.kind === "cron") return /^\s*\S+(\s+\S+){4}\s*$/.test(f.cron ?? "") ? null : "Cron needs five fields: minute hour day month weekday.";
   if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(f.at ?? "")) return "Pick a time like 08:30.";
   if (f.kind === "days" && !scheduleDays(f).length) return "Pick at least one day.";
-  return null;
+  return calendarProblem(f);
 }
 
 // ---------------------------------------------------------------- IANA time zones (Intl only, no dependencies)
@@ -1023,9 +1031,11 @@ export function wallToInstant(zone: string, y: number, m: number, d: number, h: 
 
 /** The zone a schedule really uses, or undefined (none given, or not a real zone: the fixed offset decides). */
 export const effectiveZone = (f: Pick<ScheduleForm, "timeZone">): string | undefined => (validZone(f.timeZone) ? f.timeZone : undefined);
-/** Does this schedule read its wall-clock time in a real IANA zone (so the host needs a date-exact registration)? */
-export const isZoned = (f: ScheduleForm) => zonedKind(f);
-const zonedKind = (f: ScheduleForm) => !!effectiveZone(f) && (f.kind === "daily" || f.kind === "weekdays" || f.kind === "days");
+/** Does the host need this schedule as exact dates: a wall-clock time in a real IANA zone, or a kind it has no words for (monthly, weeks, once)? */
+export const isZoned = (f: ScheduleForm) => zonedKind(f) || isCalendarKind(f.kind);
+/** The kinds that run at a time of day, so an IANA zone means something for them. */
+export const hasTimeOfDay = (f: ScheduleForm) => f.kind === "daily" || f.kind === "weekdays" || f.kind === "days" || isCalendarKind(f.kind);
+const zonedKind = (f: ScheduleForm) => !!effectiveZone(f) && hasTimeOfDay(f);
 
 const civilOf = (ms: number, zone: string | undefined, tz: number) => {
   const p = zone ? zonedParts(ms, zone) : localParts(ms, tz);
@@ -1040,11 +1050,12 @@ function slotInstant(f: ScheduleForm, zone: string | undefined, tz: number, c: {
   return zone ? wallToInstant(zone, c.y, c.m, c.d, h, min) : Date.UTC(c.y, c.m - 1, c.d, h, min) - tz * 60_000;
 }
 
-/** The latest scheduled instant at or before `at` for a daily / weekdays / days schedule, or undefined (intervals and cron have no calendar to read). */
+/** The latest scheduled instant at or before `at` for a schedule with a time of day, or undefined (intervals and cron have no calendar to read). */
 export function prevRun(f: ScheduleForm, tz: number, at: number): number | undefined {
-  if (validateSchedule(f) || !(f.kind === "daily" || f.kind === "weekdays" || f.kind === "days")) return undefined;
+  if (validateSchedule(f) || !hasTimeOfDay(f)) return undefined;
   const zone = effectiveZone(f);
   const today = civilOf(at, zone, tz);
+  if (isCalendarKind(f.kind)) return daysBack(f, civilAdd(today, 1), 3).map((c) => slotInstant(f, zone, tz, c)).find((t) => t <= at);
   const days = scheduleDays(f);
   for (let i = 1; i >= -9; i--) {
     const c = civilAdd(today, i);
@@ -1061,6 +1072,15 @@ export function prevRun(f: ScheduleForm, tz: number, at: number): number | undef
  * The recurring cron lets a downgraded host continue from the saved entry at that fixed offset.
  */
 export function hostSchedule(f: ScheduleForm, tzOffsetMinutes: number, from: number): { args: Record<string, unknown>; tzOffsetMinutes: number; zoned: boolean } {
+  if (isCalendarKind(f.kind) && !validateSchedule(f)) {
+    const slots = nextRuns(f, tzOffsetMinutes, from, 16);
+    // A one-time schedule whose day is over keeps its day: the host then wakes the routine, which says so (worker.ts).
+    const first = slots[0] ?? prevRun(f, tzOffsetMinutes, from) ?? Math.floor(from / 60_000) * 60_000;
+    const calendarSlots = slots.length ? slots : [first];
+    const off = offsetFor(f, tzOffsetMinutes, first);
+    const p = localParts(first, off);
+    return { args: { cron: `${p.min} ${p.h} ${p.d} ${p.m} *`, calendarSlots }, tzOffsetMinutes: off, zoned: true };
+  }
   if (zonedKind(f) && f.at && !validateSchedule(f)) {
     const calendarSlots = nextRuns(f, tzOffsetMinutes, from, 16);
     const t = calendarSlots[0];
@@ -1079,6 +1099,12 @@ export function hostSchedule(f: ScheduleForm, tzOffsetMinutes: number, from: num
   }
   return { args: scheduleArgs(f), tzOffsetMinutes, zoned: false };
 }
+
+/**
+ * Does the host keep what this routine missed (its durable schedules)? A run that comes once a month, or once, waits for a
+ * pause of background work to end instead of being lost; so does a heartbeat's.
+ */
+export const isDurable = (r: Pick<Routine, "kind" | "schedule">): boolean => isHeartbeat(r) || isCalendarKind(r.schedule.kind);
 
 /** The offset to use for dates in templates: the zone's at `ms` if the schedule has one, else the fixed offset. */
 export function offsetFor(f: ScheduleForm, tzOffsetMinutes: number, ms: number): number {
@@ -1111,6 +1137,7 @@ export function describeWhen(r: Pick<Routine, "schedule" | "triggerOnEvent" | "a
 
 export function describeSchedule(f: ScheduleForm): string {
   switch (f.kind) {
+    case "monthly": case "weeks": case "once": return calendarWords(f);
     case "event": return "When something happens";
     case "minutes": return Number(f.every) === 1 ? "Every minute" : `Every ${f.every} minutes`;
     case "hours": return Number(f.every) === 1 ? "Every hour" : `Every ${f.every} hours`;
@@ -1132,6 +1159,15 @@ export const runsFrom = (r: Pick<Routine, "skipUntil">, now: number): number => 
 export function nextRuns(f: ScheduleForm, tz: number, from: number, n = 3): number[] {
   if (validateSchedule(f) || f.kind === "cron" || f.kind === "event") return [];
   const out: number[] = [];
+  if (isCalendarKind(f.kind)) {
+    const zone = effectiveZone(f);
+    // Two more than asked: today's may be over, and two days can fall on one instant.
+    for (const c of daysFrom(f, civilOf(from, zone, tz), n + 2)) {
+      const t = slotInstant(f, zone, tz, c);
+      if (t > from && t !== out[out.length - 1] && out.length < n) out.push(t);
+    }
+    return out;
+  }
   if (zonedKind(f)) {
     const zone = effectiveZone(f)!;
     const today = civilOf(from, zone, tz);
@@ -1173,7 +1209,8 @@ export function formatWhen(ms: number, tz: number, now: number, zone?: string): 
   if (p.y === tm.y && p.m === tm.m && p.d === tm.d) return `Tomorrow ${hm}`;
   // A weekday name alone is only clear inside the coming week; a week or more ahead it says which date, or "Sun" three times looks like one run.
   const days = Math.round((Date.UTC(p.y, p.m - 1, p.d) - Date.UTC(today.y, today.m - 1, today.d)) / 86_400_000);
-  if (days >= 7) return `${DAY_SHORT[p.wd]} ${p.d} ${MONTH_SHORT[p.m - 1]} ${hm}`;
+  // The same goes for a run a week or more ago, and a year when the date is not of the last or the coming months.
+  if (Math.abs(days) >= 7) return `${DAY_SHORT[p.wd]} ${p.d} ${MONTH_SHORT[p.m - 1]} ${p.y !== today.y && Math.abs(days) > 180 ? `${p.y} ` : ""}${hm}`;
   return `${DAY_SHORT[p.wd]} ${hm}`;
 }
 
@@ -1253,10 +1290,12 @@ export function nextRoutinesWidget(routines: (Routine & { history?: RunRecord[] 
   const limit = typeof input?.limit === "number" && Number.isFinite(input.limit) ? Math.min(20, Math.max(1, Math.floor(input.limit))) : 5;
   const open = (params: Record<string, unknown>) => ({ app: "dev.mini.recipes", view: "main", params: { tab: "routines", ...params } });
   const footer = { text: "Open Recipes", open: open({}) };
-  if (!routines.length) return { kind: "empty", title: "Next routines", updatedAt: now, empty: { text: "Nothing runs by itself yet." }, footer: { text: "Pick a recipe to schedule", open: open({ tab: "recipes" }) }, glance: { text: "No routines yet", icon: "clock" } };
-  const rows = routines.map((r) => {
+  // A one-time routine that is done and well needs nothing: it is not among what runs next.
+  const shown = routines.filter((r) => r.enabled || r.ranOnce === undefined || (r.history?.[0] !== undefined && runFailed(r.history[0])));
+  if (!shown.length) return { kind: "empty", title: "Next routines", updatedAt: now, empty: { text: "Nothing runs by itself yet." }, footer: { text: "Pick a recipe to schedule", open: open({ tab: "recipes" }) }, glance: { text: "No routines yet", icon: "clock" } };
+  const rows = shown.map((r) => {
     const last = lastRan(r.history), failed = last && (last.status === "error" || last.status === "partial") ? last : undefined;
-    return { r, last, failed, next: r.enabled ? nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1)[0] : undefined, rank: !r.enabled ? (r.pausedReason ? 0 : 2) : failed ? 0 : 1 };
+    return { r, last, failed, next: r.enabled ? nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1)[0] : undefined, rank: !r.enabled ? (r.pausedReason || r.ranOnce !== undefined ? 0 : 2) : failed ? 0 : 1 };
   }).sort((a, b) => a.rank - b.rank || (a.next ?? Infinity) - (b.next ?? Infinity) || a.r.createdAt - b.r.createdAt);
   const on = rows.filter((x) => x.r.enabled).length, look = rows.filter((x) => x.rank === 0).length;
   const soonest = rows.find((x) => x.rank === 1 && x.next !== undefined), id = soonest?.r.id;
@@ -1268,11 +1307,11 @@ export function nextRoutinesWidget(routines: (Routine & { history?: RunRecord[] 
     const skip = (label: string, icon: string, done: string, on: boolean): WidgetButton => ({ id: "recipes.routine.skip.v1", label, icon, input: { id: r.id, ...(on ? {} : { skip: false }), expectedRoutine: { updatedAt: r.updatedAt ?? 0, enabled: true } }, done });
     return [
       ...(failed || (r.when && r.eventInputs) ? [] : [run(r.id, "Run now")]),
-      ...(next === undefined ? [] : (r.skipUntil ?? 0) > now ? [skip("Do not skip", "history", "Runs as planned", false)] : [skip("Skip the next run", "right", "The next run is skipped", true)]),
+      ...(next === undefined || r.schedule.kind === "once" ? [] : (r.skipUntil ?? 0) > now ? [skip("Do not skip", "clock", "Runs as planned", false)] : [skip("Skip the next run", "clock", "The next run is skipped", true)]),
       { id: "recipes.routine.pause.v1", label: "Pause", icon: "pause", input: { id: r.id }, done: "Paused", undo: { id: "recipes.routine.resume.v1", input: { id: r.id } } },
     ];
   };
-  const fix = (x: (typeof rows)[number]): WidgetButton | undefined => (!x.r.enabled ? resume(x.r.id) : x.failed && !(x.r.when && x.r.eventInputs) ? run(x.r.id, "Run again") : undefined);
+  const fix = (x: (typeof rows)[number]): WidgetButton | undefined => (!x.r.enabled && x.r.schedule.kind !== "once" ? resume(x.r.id) : x.failed && !(x.r.when && x.r.eventInputs) ? run(x.r.id, "Run again") : undefined);
   // One that needs a look: its button is the widget's own (the menu bar has it too) and its row has room to say why.
   const one = look === 1 && rows[0] ? fix(rows[0]) : undefined;
   const when = soonest?.next === undefined ? "" : `Next: ${formatWhen(soonest.next, soonest.r.tzOffsetMinutes, now, soonest.r.schedule.timeZone)}`;
@@ -1282,7 +1321,7 @@ export function nextRoutinesWidget(routines: (Routine & { history?: RunRecord[] 
       const { r, next, last, failed, rank } = x, button = one && rank === 0 ? undefined : fix(x), more = other(x);
       return {
         id: r.id, title: r.label || titleOf(r.recipeId) || r.recipeId || "Routine",
-        subtitle: !r.enabled ? (r.pausedReason ? r.pausedReason.slice(0, 140) : `Paused · ${describeWhen(r)}`)
+        subtitle: !r.enabled && r.ranOnce === undefined ? (r.pausedReason ? r.pausedReason.slice(0, 140) : `Paused · ${describeWhen(r)}`)
           // The next time stands at the end of the row, so the hour is not said here as well ("Weekdays").
           : failed ? `Failed. ${whyFailed(failed)}` : [next === undefined ? describeWhen(r) : describeWhen(r).replace(/^(Daily|Weekdays) \d{1,2}:\d{2}$/, "$1"), last?.note ? last.note.toLowerCase() : ""].filter(Boolean).join(" · "),
         ...(rank === 0 ? { tint: "danger" as const } : {}),
@@ -1309,6 +1348,16 @@ export interface RoutineCreateInput {
   daily?: string;
   days?: number[];
   weekdays?: boolean;
+  /** A day of the month: a date (15), "last day", "first monday", "last working day". At `at`. */
+  monthly?: string | number;
+  /** Every N weeks from the day `from`, at `at`. */
+  weeks?: number;
+  /** "2027-01-04": the day `weeks` counts from. */
+  from?: string;
+  /** "2027-01-04": run on that day at `at`, then never again. */
+  once?: string;
+  /** The time of day for monthly, weeks and once, "09:00". */
+  at?: string;
   catchUp?: boolean;
   cron?: string;
   notify?: Routine["notify"];
@@ -1446,7 +1495,7 @@ export function summarizeRun(status: RunRecord["status"], steps: StepResult[], r
 
 // ---------------------------------------------------------------- routines made by hand or by the agent
 
-const SCHEDULE_KEYS = ["every", "daily", "cron"] as const;
+const SCHEDULE_KEYS = ["every", "daily", "cron", "monthly", "weeks", "once"] as const;
 
 /** `15m`, `2h` (`2 hrs`, `2 hours`), `1d` or a plain number of minutes → a schedule form. */
 function everyForm(v: unknown): ScheduleForm {
@@ -1466,14 +1515,22 @@ function everyForm(v: unknown): ScheduleForm {
 /** Whether any time was given: an event routine needs none. */
 export const hasSchedule = (a: Record<string, unknown>): boolean => SCHEDULE_KEYS.some((k) => a[k] !== undefined && a[k] !== null && a[k] !== "");
 
-/** The schedule form from the simple arguments an agent gives: exactly one of `every`, `daily` (+ `days` / `weekdays`) or `cron`. */
+/** The schedule form from the simple arguments an agent gives: exactly one of `every`, `daily` (+ `days` / `weekdays`), `cron`, `monthly`, `weeks` (+ `from`) or `once`; the last three take `at`. */
 export function scheduleFromArgs(a: Record<string, unknown>): ScheduleForm {
   const given = SCHEDULE_KEYS.filter((k) => a[k] !== undefined && a[k] !== null && a[k] !== "");
-  if (given.length !== 1) throw new Error("Give exactly one of every (like 30m or 2h), daily (like 08:30, with days or weekdays) or cron.");
+  if (given.length !== 1) throw new Error("Give exactly one of every (like 30m or 2h), daily (like 08:30, with days or weekdays), monthly (like 15 or first monday), weeks (with from), once (a date) or cron.");
   let form: ScheduleForm;
   if (given[0] === "every") form = everyForm(a.every);
   else if (given[0] === "cron") form = { kind: "cron", cron: String(a.cron).trim() };
-  else {
+  else if (given[0] !== "daily") {
+    const at = String(a.at ?? "09:00").trim();
+    if (given[0] === "monthly") {
+      const on = readMonthOn(a.monthly);
+      if (!on) throw new Error('"monthly" is a day of the month: a date like 15, "last day", "first monday" or "last working day".');
+      form = { kind: "monthly", on: writeMonthOn(on), at };
+    } else if (given[0] === "weeks") form = { kind: "weeks", every: Number(a.weeks), date: String(a.from ?? "").trim(), at };
+    else form = { kind: "once", date: String(a.once).trim(), at };
+  } else {
     const at = String(a.daily).trim();
     const days = Array.isArray(a.days) ? a.days.map(Number) : [];
     if (days.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) throw new Error("days are 0 (Sunday) to 6 (Saturday).");

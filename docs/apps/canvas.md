@@ -139,6 +139,8 @@ A shape can remember the page, PDF, note or chat its words came from. Select it 
 
 Link cards, `Quote into Canvas`, and what the Browser, the Reader, Notes and the Agent put on a board have one. On your own board it is kept on the shape. On a board other people can open, only a page's address goes on the shape; a PDF, a note or a chat is about your computer, so its place is kept on this device and nobody else sees a button (`src/shapeSource.ts`, `mini.canvas.sources.v1`, the newest 500).
 
+`Where you used this page` in the Browser and `Where you used this PDF` in the Reader list the boards here that hold a shape or link card from it. A row opens the board at those shapes, with them selected (`src/usedIn.ts`). A PDF on a shared board is found only on the device it was put there from.
+
 ### Frames and what they hold
 
 A frame carries its contents. Moving a frame moves everything inside it, and so does nudging it. Duplicating copies them, and deleting removes them. Shapes keep their position relative to the frame's top-left corner, so dragging a frame's left or top edge to resize it carries the contents with that corner, while dragging the right or bottom edge leaves them where they are.
@@ -751,8 +753,10 @@ On a chat's own board, what the Agent is doing shows on its face: working, waiti
 - **Pause the agent** holds it at its next step, and `Go on` lets it carry on. A task that was started from the board itself can wait a few minutes, and then it stops. **Stop the agent** ends the task, as Stop in the chat does. You can also type "pause the agent", "go on" or "stop the agent". "Pause" alone is for the film.
 - When the Agent asks you something, the question stands above its face with its answers as big keys. Press one, or type your own answer where the question takes one. `Answer later` puts it behind the face, and `See its question` brings it back. Several questions at once, a sign-in and anything else the board cannot show are answered in the chat, which opens beside the board. What you type in the box at the Agent's face is never taken as the answer.
 - When a step needs your approval, the board says which step, and `Look at it` opens Mini's own card. The board never approves anything.
+- A question or an approval from one of its helpers or sub-agents shows in the same place, with the helper's own face and the card it stands on. The answer goes to that helper. When several ask, the first stays until you answer it or put it off, and then the next one shows. Press a helper that asks to open its question.
 - Select a card and type, and what you said stands on paper beside the card: first that the Agent takes it at its next step, then that it has taken it.
-- Drop a text file, a link or some words on a card, or press `Give it a file`. The Agent gets it at its next step, as material and not as instructions. A file can hold 40,000 characters. Pictures and other files go through the chat.
+- Drop a text file, a picture, a link or some words on a card, or press `Give it a file or a picture`. With a card selected you can also paste a screenshot. The Agent gets it at its next step, as material and not as instructions. A file can hold 40,000 characters. Other files go through the chat.
+- A picture stands on its card as a small photo, which says when the Agent has seen it. Mini makes a big one smaller first, so very small print can be lost. A model that cannot look at pictures says so, and so does one that could not open this picture. The task goes on without it. Claude Code, Codex and other agents that Mini starts take words only here.
 
 **Its memory.** The ring around its face is how much of its memory is in use, and the tick on it is the mark at which it compacts: it sums up what is over and goes on with the summary. Press **Memory** in the row to see more.
 
@@ -1385,6 +1389,20 @@ When it is on, each slide (a top-level frame, as presenting uses them) can carry
 - `Copy speaker notes` copies the whole talk in slide order: each slide's number and name, then its notes. Slides without notes are listed by name.
 - On a board you can only view, the notes are shown but not changed. Notes stay on the board when the switch is turned off, and copies of a frame keep them.
 
+## Cards from your other apps
+
+Cards from your other apps is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Cards from your other apps`; the Canvas also lists it under its own settings as `Labs: Cards from your other apps`.
+
+When it is on, a task from Board, a note, an event from Schedule or a file can stand on a board as a card that shows how it is now.
+
+- `Add from your apps…` is in the shapes menu (`Pick a shape`), in the menu a right-click opens on the empty board and in the command menu. It lists your open tasks, recent notes, the events of the next seven days and recent files, each under its app's name, and a search looks in all of them. Up and Down move, `Enter` adds, and several can be added one after another; each is its own step of Undo. An app that is not installed is left out.
+- A card shows the title, one line (who has a task and when it is due, a note's first words, an event's day and time, a file's folder and size) and its state: a task's column or `Done`, how far off an event is, when a note or a file was edited. It is read again when you come back to the board and once a minute while you look at it.
+- Double-click a card, press `Enter` on it, or press the button under it (`Open in Board`) to open the real thing. This works on a board you can only view. The words on a card belong to its app, so they are not edited on the board and the card is not turned into another shape. It can be moved, resized, coloured, copied and deleted like any shape; deleting a card never touches the thing itself.
+- When the thing was deleted the card's edge is dashed and it says so, for example `No longer in Notes`. When its app cannot be asked it says `Notes can't be read now` and keeps the last title.
+- Only the card's title is kept on the board. How the thing is now stays on your screen: it is not saved, and the Agent is not told. A picture you export shows the cards as you see them.
+- On a board other people can open, only tasks from that board's own Board can be added, and a note, event or file pasted there becomes a plain box with its title.
+- With the switch off, cards already on a board show their title and still open, and no other app is asked anything.
+
 ## Keyboard
 
 Every shortcut in the Canvas is listed here, grouped by where it works.
@@ -1479,6 +1497,7 @@ Other behaviour of editing: a new `Text` shape opens for typing immediately; any
 | Drag an end handle of a single selected connector | Re-attach or free that end. |
 | Left-drag with a drawing tool | Draw that shape, or that connector. A click without a drag places the default size. |
 | Double-click a shape | Edit its text. |
+| Double-click a card of another app's thing | Open the thing in its app. Works on a view-only canvas. |
 | Double-click a frame's name | Edit the name. |
 | Press or drag a frame's name | Select the frame, or move it. |
 | Double-click a connector | Edit its label. |

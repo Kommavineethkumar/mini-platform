@@ -129,7 +129,7 @@ export function HandMany({ api, ctx, meId, tasks, today, onChanged, onClose }: {
 
   const footer = asking === "discard" ? <><span class="hm-told" role="alert">Discard what you chose?</span><Button onClick={() => ask("")}>Keep choosing</Button><Button kind="danger" onClick={onClose}>Discard</Button></>
     : asking === "stop" ? <><span class="hm-told" role="alert">{count.left ? `${tasksWord(count.left)} not handed over yet. Stop here?` : "Stop here?"}</span><Button onClick={() => ask("")}>Keep going</Button><Button kind="danger" onClick={() => { gate.current.stop = true; ask(""); }}>Stop</Button></>
-    : asking === "unsent" ? <><span class="hm-told" role="alert">{count.unsent === 1 ? "One note was not sent." : `${count.unsent} notes were not sent.`} Close all the same?</span><Button onClick={() => ask("")}>Go back</Button><Button kind="danger" onClick={onClose}>Close</Button></>
+    : asking === "unsent" ? <><span class="hm-told" role="alert">{count.unsent === 1 ? "One note was not sent." : `${count.unsent} notes were not sent.`} Close all the same?</span><Button onClick={() => ask("")}>Go back</Button><Button kind="danger" onClick={onClose}>Close without sending</Button></>
     : running ? <Button onClick={leave}>Stop</Button>
     : jobs ? <>{count.retry > 0 && <Button onClick={() => void run(rest())}>Try {tasksWord(count.retry)} again</Button>}<Button kind="primary" onClick={leave}>Done</Button></>
     : <>
@@ -186,7 +186,7 @@ function Went({ job, step, name, busy, onNote }: { job: Job; step: Step; name: s
     <li class="hm-row">
       <span class="hm-title">{job.row.task.title}</span>
       <div class="hm-state" data-at={step.at}>
-        {step.at === "done" ? <Icon name="check" size={13} /> : step.at === "working" ? <Spinner label="" /> : step.at === "waiting" ? null : <Icon name="warn" size={13} />}
+        {step.at === "done" ? <Icon name="check" size={14} /> : step.at === "working" ? <Spinner label="" /> : step.at === "waiting" ? null : <Icon name="warn" size={14} />}
         <span class="hm-why">{step.at === "waiting" ? `Waiting to go to ${name}` : step.at === "working" ? `Handing over to ${name}…` : step.at === "done" ? `Handed over to ${name}`
           : step.at === "kept" ? <><b>Not changed.</b> {step.why}</>
           : step.gone ? <><b>Your note was not sent.</b> Somebody else has this task now.</>

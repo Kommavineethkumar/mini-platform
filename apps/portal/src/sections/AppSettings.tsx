@@ -433,7 +433,7 @@ function TemplatesCard({ cfg, writable, scopeName, targetId, openByDefault, onAp
                     <div style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><b style={{ fontSize: "var(--fs-body)" }}>{t.name}</b>{!t.builtin && <Pill kind="agent">Yours</Pill>}{current === t.id && <Pill kind="ok">In use</Pill>}</div>
                     {t.description && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{t.description}</div>}
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 3, alignItems: "center", fontSize: "var(--pt-fs-sm)" }} aria-label="Columns">
-                      {t.columns.map((c, i) => <span key={c.id} style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>{i > 0 && <Icon name="right" size={10} color="var(--faint)" />}{c.name}</span>)}
+                      {t.columns.map((c, i) => <span key={c.id} style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>{i > 0 && <Icon name="right" size={12} color="var(--faint)" />}{c.name}</span>)}
                     </div>
                     <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1)", flex: 1, alignContent: "flex-start" }} aria-label="Fields">
                       {t.fields.length ? t.fields.map((f) => <Pill key={f.id}>{f.name}</Pill>) : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>No custom fields</span>}

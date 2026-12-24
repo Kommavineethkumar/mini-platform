@@ -7,6 +7,9 @@ import type { ContextDraft } from "../core/context-preview";
 import type { ContextReview } from "../core/context-review";
 import type { BotPrecheck } from "../core/bot-precheck";
 import { BOT_STUDIO_FIELDS } from "../core/bot-fields";
+import type { BotLooks } from "../core/bot-looks";
+import type { BotUpdate } from "../core/bot-updates";
+import type { LookActions } from "./controllerLooks";
 import { scheduleTriggerOf } from "../core/bot-schedules";
 import { scheduledRuns, type ScheduledRun } from "../core/schedule-queue";
 import { expandSlashTemplate } from "../core/skills";
@@ -14,6 +17,7 @@ import { loadFileCommands } from "../core/file-commands";
 import { netSnapshotDiffs } from "../core/snapshots";
 import { refreshBg } from "../core/bg-tasks";
 import { activeHandoffScope } from "./handoffScope";
+import { answerParam } from "../core/usedIn";
 import { SEAM_CHAT_GONE, SEAM_ITEM_GONE, seamItemOf, showSeamItem } from "./chatPlace";
 import type { ProjectDraftReview } from "./ProjectDraftChoice";
 import type { ReviewFixOutcome } from "./PlanReviewCards";
@@ -32,7 +36,7 @@ import { indexedSearchKeys, isMiniError, type BesideView, type InitInfo, type Mi
 import { besideChipId, besideRows, noteChip } from "./besideChips";
 import { findNotes, noteChipId } from "./noteMentions";
 import { clearSelection, readSelection, writeSelection } from "./restore";
-import { estimateTokens, shouldCompact } from "../core/compact";
+import { editKept, estimateTokens, keptLines, shouldCompact } from "../core/compact";
 import { RunSlots, remoteSteers, type RemoteCommand } from "../core/control";
 import { createGoal } from "../core/goal";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
@@ -83,7 +87,7 @@ import { setHintState, toolActions, type HintState, type HintStore, type SkillOf
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, titleFrom, updateKv } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { BRING_WORDS, bringChat } from "../core/chatBring";
-import { carryChat } from "../core/team/carry";
+import { CATCH_UP, CATCH_UP_CHARS, carryChat } from "../core/team/carry";
 import type { SharedChat, SharedCopy } from "../core/team/shared";
 import { readChatWithRuns } from "../core/recall";
 import { dropAnswer, dropChatAnswers, keepAnswer, keptWords, readKeptAnswers, type KeptAnswer } from "../core/kept-answers";
@@ -101,6 +105,7 @@ import type { ControllerWork } from "./controllerWork";
 import { HealthActions, type NoticeRead } from "./controllerHealth";
 import { SkillAddActions } from "./controllerSkillAdd";
 import { SetupActions } from "./controllerSetups";
+import { HookActions } from "./controllerHooks";
 import type { ModelCheckActions } from "./controllerModelCheck";
 import type { DiagnoseActions } from "./controllerDiagnose";
 import type { TeamBotActions } from "./controllerTeamBots";
@@ -172,6 +177,7 @@ import { watchStainShellForgot } from "./stainShellForgot";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
 import { foreignLiveRun, foreignRunWords, usageLast7Days, type ForeignRun, type AgentFocus, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
 import { askPair, askProjectNames, projectNamesOn } from "./projectNames";
+import { teamChatsFor } from "./team/look";
 import { chatKinFrom } from "./sidebar";
 
 export * from "./uiState";
@@ -420,6 +426,8 @@ export class Controller {
   private sessionWaiters: (() => void)[] = [];
   /** Bumped on every switch of the open chat: an `open` that finishes after a newer switch does not show its chat. */
   private navSeq = 0;
+  /** The chat the page brings on screen itself, not the person: the last one, at the start or in another workspace (no id: none yet). */
+  broughtBack?: { id?: string };
   private skillListSeq = 0;
   /** Bumped when the skill offer's card appears, moves on or goes away: a draft that finishes after that does not show. */
   private skillOfferSeq = 0;
@@ -524,6 +532,8 @@ export class Controller {
   private readonly skillAdd: SkillAddActions;
   /** Setups (core/setups.ts): the saved choices for one kind of work, picked from the Mode menu's sheet or ⌘K. */
   readonly setups: SetupActions;
+  /** Automatic checks (core/ready-hooks.ts): the ready-made hooks, what they did, and a project's own commands. */
+  readonly hooks: HookActions;
   private disposed = false;
   private memoryRead?: symbol;
   private switching = false;
@@ -638,6 +648,7 @@ export class Controller {
       chatOnScreen: (run) => (this.isViewVisible() && this.state.conv?.id === run.conversationId ? this.state.conv.title : undefined) });
     platform.stainWashes = (runId) => this.stainRecord(runId);
     platform.projectNames = { offered: projectNamesOn, look: askProjectNames, pair: (o, signal) => askPair(o, signal) };
+    platform.teamChats = teamChatsFor(mini, init.app.id);
     platform.surfaceAction = (surfaceId, signal) => this.surfaceWaits.wait(surfaceId, signal);
     this.platform = platform;
     // Stain (labs, round seventy-seven): a copy out of the Agent that holds marked values carries them in a private flavour.
@@ -805,6 +816,11 @@ export class Controller {
       defaults: () => { const { mode, interactionMode } = readSettings(this.mini.settings); return { mode, interactionMode }; },
       newId: () => partId("su"),
     });
+    this.hooks = new HookActions({
+      kv: platform.store, set: (patch) => this.set(patch), isDisposed: () => this.disposed,
+      setting: () => this.mini.settings?.hooks, saveSetting: (hooks) => this.mini.updateSettings({ hooks }),
+      scope: () => ({ workspace: this.state.conv?.projectWorkspace ?? this.mini.context?.workspace, project: this.state.conv?.projectId ?? this.mini.context?.project }),
+    });
     const skillHost = {
       platform,
       getState: () => this.state, set: (patch: Partial<UiState>) => this.set(patch),
@@ -867,6 +883,7 @@ export class Controller {
       ...(liveBoard ? { liveBoard: { ...liveBoard, model: modelFor(this.state.models, pm.provider, pm.model)?.id } } : {}),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: this.maxSteps(),
+      ...(cfg.goOn ? { goOn: true } : {}),
       thinking: picked.thinking,
       contextWindow: reviewedModelRoute
         ? this.state.models.find(m => modelKey(m) === reviewedModelRoute)?.contextWindow
@@ -1254,7 +1271,10 @@ export class Controller {
     ]);
     let id = opts.conversationId;
     if (!id && opts.openLast && convs && !this.disposed && nav === this.navSeq) id = await this.restoredConv(convs);
-    if (id && !this.disposed && nav === this.navSeq) await this.open(id);
+    if (id && !this.disposed && nav === this.navSeq) {
+      if (!opts.conversationId) this.broughtBack = { id };
+      await this.open(id);
+    }
     this.startLiveSync();
     await bgBoot;
   }
@@ -1293,6 +1313,7 @@ export class Controller {
     this.chatCache.clear();
     this.seenInSession.clear();
     this.enterNewChat(false);
+    this.broughtBack = {};
     const reading = { phase: "checking" } as const;
     this.set({ conv: undefined, runs: {}, convs: [], error: undefined, chatListRead: reading,
       tasks: { loaded: false, runs: [], queued: [], days: [], totals: { runs: 0, input: 0, output: 0 }, pausing: [] } });
@@ -1304,7 +1325,9 @@ export class Controller {
     const current = () => !this.disposed && this.selWorkspace === next && nav === this.navSeq;
     if (!convs || !current()) return;
     const id = await this.restoredConv(convs);
-    if (id && current()) await this.open(id, () => !this.disposed && this.selWorkspace === next);
+    if (!id || !current()) return;
+    this.broughtBack = { id };
+    await this.open(id, () => !this.disposed && this.selWorkspace === next);
   }
 
   /** The model list load in flight, if any; a send made before the list arrives waits on it. */
@@ -2572,7 +2595,7 @@ export class Controller {
             if (shown && studio && this.state.conv?.id === id && this.state.conv.bot) this.openBotStudio(id);
             // The hand-off is for that chat: if it could not be opened, or the person moved on while it loaded, it is
             // not put into (or sent from) whichever chat is open instead.
-            if (shown && this.state.conv?.id === id) { this.applyLaunch(launch); this.applyReplayParams(args.params); void this.applyAgentsParams(args.params); }
+            if (shown && this.state.conv?.id === id) { this.showAnswer(args.params); this.applyLaunch(launch); this.applyReplayParams(args.params); void this.applyAgentsParams(args.params); }
             else if (hasLaunch(launch)) this.set({ error: "The chat this hand-off was for could not be opened, so nothing was added or sent." });
           });
         } else if (parseReplayRunLaunch(args.params)) {
@@ -3019,6 +3042,38 @@ export class Controller {
   private botsQuiet(act: (b: BotActions) => Promise<unknown>): void {
     this.bots(act).catch(() => undefined);
   }
+
+  // A bot that looks around by itself (controllerLooks.ts), loaded on first use.
+  private looksLoaded: LookActions | undefined;
+  private looksLoading: Promise<LookActions> | undefined;
+  private loadLooks(): Promise<LookActions> {
+    if (this.looksLoaded) return Promise.resolve(this.looksLoaded);
+    const ctl = this;
+    this.looksLoading ??= import("./controllerLooks").then(({ LookActions }) => (this.looksLoaded = new LookActions({
+      mini: this.mini, store: this.store, kv: this.platform.store,
+      get state() { return ctl.state; }, get disposed() { return ctl.disposed; },
+      set: (patch) => this.set(patch), open: (id) => this.open(id), send: (text, attachments) => this.send(text, { literal: true, attachments }),
+      patchConv: (id, patch) => this.patchConv(id, patch),
+    })), (e: unknown) => { this.looksLoading = undefined; throw e; });
+    return this.looksLoading;
+  }
+  loadBotLooks(): Promise<void> { return this.loadLooks().then((l) => l.load(), () => undefined); }
+  /** The terms a new Start offers; undefined until the models are read, or with none that may be used. */
+  offerBotLooks(): BotLooks | undefined { return this.looksLoaded?.offer(); }
+  saveBotLooks(id: string, terms: BotLooks): Promise<void> { return this.loadLooks().then((l) => l.save(id, terms)); }
+  onlyWhenAsked(id: string): Promise<void> { return this.loadLooks().then((l) => l.stop(id)); }
+  quietBot(id: string, until: number | null | undefined): Promise<void> { return this.loadLooks().then((l) => l.quiet(id, until)); }
+  quietAllBots(until: number | null | undefined): Promise<void> { return this.loadLooks().then((l) => l.quietAll(until)); }
+  tellBot(id: string, text: string): Promise<void> { return this.loadLooks().then((l) => l.tell(id, text)); }
+  untellBot(id: string, text: string): Promise<void> { return this.loadLooks().then((l) => l.untell(id, text)); }
+  stopBotJob(id: string, jobId: string): Promise<void> { return this.loadLooks().then((l) => l.stopJob(id, jobId)); }
+  lookNow(id: string): Promise<string | undefined> { return this.loadLooks().then((l) => l.lookNow(id)); }
+  laterBotUpdate(id: string, uid: string): Promise<number> { return this.loadLooks().then((l) => l.later(id, uid)); }
+  doneBotUpdate(id: string, uid: string): Promise<void> { return this.loadLooks().then((l) => l.done(id, uid)); }
+  usefulBotUpdate(id: string, uid: string): Promise<void> { return this.loadLooks().then((l) => l.useful(id, uid)); }
+  lessLikeThis(id: string, u: BotUpdate): Promise<void> { return this.loadLooks().then((l) => l.lessLikeThis(id, u)); }
+  answerBotUpdate(id: string, u: BotUpdate, answer: string): Promise<boolean> { return this.loadLooks().then((l) => l.answer(id, u, answer)); }
+  setBackgroundCap(usd: number): Promise<void> { return this.loadLooks().then((l) => l.setCap(usd)); }
 
   createBot(...a: Parameters<BotActions["createBot"]>) { return this.bots((b) => b.createBot(...a)); }
   configureBot(...a: Parameters<BotActions["configureBot"]>) { return this.bots((b) => b.configureBot(...a)); }
@@ -8568,6 +8623,21 @@ export class Controller {
     });
   }
 
+  /**
+   * Changes what a chat keeps of its summarized messages: a line gets `text`, goes without it, or `text` alone is added.
+   * `was` is the line as the person saw it, so that a summary made since is never changed by mistake.
+   */
+  async changeKeptLine(id: string, o: { line?: number; was?: string; text?: string }): Promise<void> {
+    const text = o.text?.replace(/\s+/g, " ").trim().slice(0, 500);
+    if (o.line === undefined && !text) return;
+    await this.editConv((c) => {
+      if (o.line !== undefined && keptLines(c.history)?.[o.line] !== o.was) throw new Error("These notes have changed since. Look at them again.");
+      const own = editKept(c.history, o.line === undefined ? { add: [text!] } : text ? { change: [{ line: o.line, text }] } : { drop: [o.line] }, c.tune?.own);
+      if (!own) return false;
+      c.tune = { ...c.tune, own };
+    }, id);
+  }
+
   async unpinContext(id: string): Promise<void> {
     await this.editConv((c) => {
       if (!c.pinnedContext?.some((p) => p.id === id)) return false;
@@ -8981,6 +9051,12 @@ export class Controller {
     this.offerUndo("Removed from kept answers", () => this.changeKeptAnswers((l) => keepAnswer(l, { chat, item, text, at })));
   }
 
+  /** Opened from "Used in" (view param `answer`, core/usedIn.ts): the thread of the chat on screen goes to that answer. */
+  showAnswer(params: unknown): void {
+    const at = answerParam(params);
+    if (at && this.state.conv?.id === at.chat) this.set({ keptOpen: at });
+  }
+
   /** Open the chat a kept answer is in; the thread then scrolls to it (Chat.tsx). */
   async openKeptAnswer(k: Pick<KeptAnswer, "chat" | "item">): Promise<void> {
     if (!this.state.convs.some((x) => x.id === k.chat)) throw new Error("That chat is no longer here.");
@@ -9027,12 +9103,30 @@ export class Controller {
    * Go on with a chat a teammate shared: a chip with its words on a new chat of this person's own (or the new one that is open),
    * with this person's own model, mode and permissions. Nothing is sent until they write. Untrusted, like any page.
    */
-  continueShared(chat: SharedChat, copy: SharedCopy): void {
+  async continueShared(chat: SharedChat, copy: SharedCopy, /** One of this person's own chats to put it in, in place of a new one. */ into?: string): Promise<void> {
     if (this.disposed) return;
-    if (this.openId()) this.newChat();
+    if (into === undefined) { if (this.openId()) this.newChat(); }
+    else {
+      if (this.openId() !== into) await this.open(into);
+      if (this.disposed || this.openId() !== into) return;
+    }
     const { chip, cutFrom } = carryChat(chat, copy, ATTACH_MAX_CHARS);
     if (cutFrom) this.cutAttachments.set(chip, cutFrom);
     this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && a.refId === chip.refId)), chip] });
+  }
+
+  /** Several shared chats in one new chat, with the question about them in its message box. Nothing is sent until the person sends it. */
+  catchUp(chats: readonly { chat: SharedChat; copy: SharedCopy }[]): void {
+    if (this.disposed || !chats.length) return;
+    if (this.openId()) this.newChat();
+    const max = Math.min(ATTACH_MAX_CHARS, Math.floor(CATCH_UP_CHARS / chats.length));
+    const chips = chats.map(({ chat, copy }) => {
+      const { chip, cutFrom } = carryChat(chat, copy, max);
+      if (cutFrom) this.cutAttachments.set(chip, cutFrom);
+      return chip;
+    }), refs = new Set(chips.map((c) => c.refId));
+    this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && refs.has(a.refId))), ...chips] });
+    this.applyLaunch({ prefill: CATCH_UP, attachments: [], send: false, source: "team" });
   }
 
   /** A message a teammate suggested for this person's own chat, put in its message box after what is there. Never sent. */

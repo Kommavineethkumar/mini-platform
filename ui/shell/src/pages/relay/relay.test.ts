@@ -29,7 +29,9 @@ const click = async (label: string) => { await act(() => button(label).click());
 const confirm = async () => { await act(async () => { await confirmDlg.value?.run(); confirmDlg.value = null; }); await settle(); };
 /** The connection cards (SYN-01): a radio group named "How devices reach this computer". */
 const kinds = () => [...root.querySelectorAll<HTMLButtonElement>('[role="radiogroup"][aria-label="How devices reach this computer"] [role="radio"]')];
-const pickKind = async (mode: RelaySnapshot["config"]["mode"]) => { await act(() => kinds().find((b) => b.dataset.name === mode)?.click()); await settle(); };
+/** The cards for a server or a Cloudflare address wait behind one button while the temporary address is in use. */
+const otherWays = async () => { if (button("Other ways to connect")) await click("Other ways to connect"); };
+const pickKind = async (mode: RelaySnapshot["config"]["mode"]) => { await otherWays(); await act(() => kinds().find((b) => b.dataset.name === mode)?.click()); await settle(); };
 
 beforeEach(() => {
   current = snapshot(); sessions = []; toast.mockReset();
@@ -76,14 +78,14 @@ describe("Mini Relay controls", () => {
   });
 
   it("saves before starting and lets a starting tunnel be stopped", async () => {
-    await mount(); await click("Turn on");
+    await mount(); await click("Turn on remote access");
     expect(api.saveRelay).toHaveBeenCalledWith(current.config);
     expect(vi.mocked(api.saveRelay).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(api.startRelay).mock.invocationCallOrder[0]!);
     expect(root.textContent).toContain("Starting…");
     expect(kinds().every((b) => !b.disabled)).toBe(true);
     await click("Turn off");
     expect(api.stopRelay).toHaveBeenCalledOnce();
-    expect(root.textContent).toContain("Remote accessNobody can reach this Mini from outside.Off");
+    expect(root.textContent).toContain("Remote accessNobody can reach this Mini from outside. Turn it on to connect a device.Off");
   });
   it.each(["start", "restart"])("can poll and stop a slow %s before its request settles", async (mode) => {
     let resolve!: (value: unknown) => void;
@@ -97,7 +99,7 @@ describe("Mini Relay controls", () => {
     }
     await mount();
     if (mode === "restart") { await input("DNS transport", "tcp"); await click("Save settings"); }
-    else await click("Turn on");
+    else await click("Turn on remote access");
     await new Promise((r) => setTimeout(r, 2100)); await settle();
     expect(root.textContent).toContain("Starting…");
     expect(api.relay).toHaveBeenCalledTimes(2);
@@ -111,14 +113,14 @@ describe("Mini Relay controls", () => {
     if (mode === "start") await act(() => reject(new Error("Start cancelled")));
     else await act(() => resolve({}));
     await settle();
-    expect(root.textContent).toContain("Remote accessNobody can reach this Mini from outside.Off");
+    expect(root.textContent).toContain("Remote accessNobody can reach this Mini from outside. Turn it on to connect a device.Off");
     expect(root.textContent).not.toContain("Start cancelled");
     expect(toast).not.toHaveBeenCalledWith("Turning on remote access…");
     expect(api.startRelay).toHaveBeenCalledTimes(mode === "start" ? 1 : 0);
   });
   it("validates named tunnels and never fills or resends an existing token", async () => {
     current.config.mode = "named";
-    await mount(); await click("Turn on");
+    await mount(); await click("Turn on remote access");
     expect(api.startRelay).not.toHaveBeenCalled();
     expect(root.textContent).toContain("Enter a public hostname");
     await input("Public hostname", "mini.example.com");
@@ -129,7 +131,7 @@ describe("Mini Relay controls", () => {
     expect(field("Tunnel token").value).toBe("");
     expect(root.textContent).toContain("http://127.0.0.1:17411");
     expect(root.textContent).toContain("Stored securely on this computer");
-    await click("Turn on");
+    await click("Turn on remote access");
     expect(api.saveRelay).toHaveBeenLastCalledWith(expect.not.objectContaining({ tunnelToken: expect.anything() }));
   });
   it("keeps drafts through live refreshes and reports remote errors", async () => {
@@ -147,7 +149,7 @@ describe("Mini Relay controls", () => {
   it("reports failed saves without starting or discarding the input", async () => {
     vi.mocked(api.saveRelay).mockRejectedValue(new Error("Cannot save Relay"));
     await mount(); await pickKind("named"); await input("Public hostname", "mini.example.com"); await input("Tunnel token", "keep-me");
-    await click("Turn on");
+    await click("Turn on remote access");
     expect(api.startRelay).not.toHaveBeenCalled();
     expect(root.textContent).toContain("Cannot save Relay");
     expect(field("Tunnel token").value).toBe("keep-me");
@@ -157,7 +159,7 @@ describe("Mini Relay controls", () => {
     current.capabilities.reason = "Install cloudflared first";
     current.capabilities.dnsProtocols = ["auto", "doh"];
     await mount();
-    expect(button("Turn on").disabled).toBe(true);
+    expect(button("Turn on remote access").disabled).toBe(true);
     expect(root.textContent).toContain("Install cloudflared first");
     expect(button("Check again")).toBeDefined();
     expect([...field("DNS transport").querySelectorAll("option")].map((o) => o.value)).toEqual(["auto", "doh"]);
@@ -278,14 +280,14 @@ describe("Mini Relay controls", () => {
     await click("Revoke Phone");
     expect(api.revokeRelaySession).not.toHaveBeenCalled();
     expect(confirmDlg.value?.title).toBe("Revoke Phone?");
-    expect(confirmDlg.value?.body).toContain("must pair again");
+    expect(confirmDlg.value?.body).toContain("needs a new link");
     expect(confirmDlg.value?.confirm).toBe("Revoke");
     expect(confirmDlg.value?.danger).toBe(true);
     await confirm();
     expect(api.revokeRelaySession).toHaveBeenCalledWith("phone");
     expect(button("Revoke Phone")).toBeUndefined();
     expect(button("Revoke Tablet")).toBeDefined();
-    expect(root.textContent).toContain("1 device is paired. Turning remote access off signs it out.");
+    expect(root.textContent).toContain("1 device is connected. Turning remote access off signs it out.");
     vi.mocked(api.revokeRelaySession).mockRejectedValue(new Error("Could not revoke session"));
     await click("Revoke Tablet"); await confirm();
     expect(root.textContent).toContain("Could not revoke session"); expect(button("Revoke Tablet")).toBeDefined();
@@ -304,7 +306,7 @@ describe("Mini Relay controls", () => {
     vi.mocked(api.relay).mockRejectedValue(new HostError(403, { code: "forbidden", message: "Local shell required" }));
     await mount();
     expect(root.textContent).toContain("on the computer Mini runs on");
-    expect(button("Turn on")).toBeUndefined();
+    expect(button("Turn on remote access")).toBeUndefined();
     await new Promise((r) => setTimeout(r, 2100)); await settle();
     expect(api.relay).toHaveBeenCalledOnce(); expect(api.relaySessions).not.toHaveBeenCalled();
   });
@@ -313,18 +315,19 @@ describe("Mini Relay controls", () => {
     vi.spyOn(api, "pairRelay").mockResolvedValue({ token: "retained", url: "https://mini.example.com/#pair=retained", expiresAt: Date.now() + 300_000, scope: "full" });
     await mount(); await click("Create pairing link");
     await act(() => (root.querySelector('[aria-label="Turn on remote access when Mini starts"]') as HTMLButtonElement).click());
-    expect(root.querySelector(".relay-save")?.textContent).not.toContain("signs paired devices out");
+    expect(root.querySelector(".relay-save")?.textContent).not.toContain("signs connected devices out");
     await click("Save settings");
     expect(root.textContent).toContain("#pair=retained");
     await input("DNS transport", "tcp");
-    expect(root.querySelector(".relay-save")?.textContent).toContain("Saving restarts remote access and signs paired devices out.");
+    expect(root.querySelector(".relay-save")?.textContent).toContain("Saving restarts remote access and signs connected devices out.");
   });
   it.each(["starting", "error"] as const)("shows retained sessions while %s", async (state) => {
     current.status = { ...current.status, state, sessions: 1 };
     sessions = [{ id: "retained", label: "Laptop", scope: "full", createdAt: 1, lastSeenAt: 2, expiresAt: Date.now() + 300_000 }];
     await mount();
     expect(button("Revoke Laptop")).toBeDefined();
-    expect(button("Create pairing link").disabled).toBe(true);
+    // Nothing new can connect until it is on again.
+    expect(button("Create pairing link")).toBeUndefined();
   });
   it("shows unsupported keep-awake, failure and active feedback", async () => {
     current.capabilities.keepAwakeSupported = false;
@@ -373,7 +376,7 @@ describe("plain words and what comes first", () => {
   });
   it("starts with turning it on, and lists the steps only until they are done", async () => {
     await mount();
-    expect(order().slice(0, 3)).toEqual(["relay-connection", "relay-kind", "relay-pair"]);
+    expect(order().slice(0, 3)).toEqual(["relay-connection", "relay-kind", "relay-startup"]);
     expect(needs()).toEqual([]);
     await pickKind("named");
     expect(needs()).toEqual(["Enter your public hostname below.", "Paste the tunnel token from Cloudflare below."]);
@@ -381,6 +384,37 @@ describe("plain words and what comes first", () => {
     expect(needs()).toEqual(["Paste the tunnel token from Cloudflare below."]);
     await input("Tunnel token", "secret");
     expect(needs()).toEqual([]);
+  });
+  it("shows the ways in once it is on, and what is connected once something is", async () => {
+    const has = (id: string) => root.querySelector(`[data-setting="${id}"]`) !== null;
+    await mount();
+    for (const id of ["relay-pair", "relay-link", "relay-sessions", "relay-protocol"]) expect(has(id), id).toBe(false);
+    expect([...root.querySelectorAll("button.primary")].map((b) => b.textContent)).toEqual(["Turn on remote access"]);
+    act(() => render(null, root));
+    current.status = { ...current.status, state: "running", url: "https://mini.example.com", sessions: 1 };
+    sessions = [{ id: "phone", label: "Phone", scope: "full", createdAt: 1, lastSeenAt: 2, expiresAt: Date.now() + 30_000 }];
+    await mount();
+    for (const id of ["relay-pair", "relay-link", "relay-sessions", "relay-protocol"]) expect(has(id), id).toBe(true);
+  });
+  it("once on, puts letting a device in straight after Turn off, with one main button", async () => {
+    current.status = { ...current.status, state: "running", url: "https://mini.example.com" };
+    vi.spyOn(api, "pairRelay").mockResolvedValue({ token: "t", url: "https://mini.example.com/#pair=t", expiresAt: Date.now() + 300_000, scope: "full" });
+    await mount();
+    expect(order().slice(0, 4)).toEqual(["relay-connection", "relay-pair", "relay-address", "relay-kind"]);
+    const main = () => [...root.querySelectorAll(".btn.primary")].map((b) => b.textContent);
+    expect(main()).toEqual(["Create pairing link"]);
+    // What the device may do is said beside the button; changing it is one press away, and opens by itself once it is changed.
+    expect(root.querySelector('[data-setting="relay-pair-link"]')?.textContent).toContain("everything you can do in this Mini");
+    const more = must(root.querySelector<HTMLDetailsElement>('details[data-more="relay-pair-options"]'));
+    expect(more.open).toBe(false);
+    for (const id of ["relay-pair-scope", "relay-pair-remember"]) expect(more.querySelector(`[data-setting="${id}"]`), id).not.toBeNull();
+    await click("Create pairing link");
+    expect(root.querySelector('svg[role="img"]')).not.toBeNull();
+    expect(main()).toEqual([]);
+    expect(button("Create a new link")).toBeDefined();
+    await input("Device access", "read-only");
+    expect(more.open).toBe(true);
+    expect(root.querySelector('[data-setting="relay-pair-link"]')?.textContent).toContain("The device can look, but not change settings");
   });
   it("keeps the technical words under More options", async () => {
     current.config = { ...current.config, dnsEnabled: false };
@@ -397,7 +431,7 @@ describe("plain words and what comes first", () => {
 describe("Choose your connection (SYN-01)", () => {
   it("disables the named card and says why where the host cannot run a named tunnel", async () => {
     current.capabilities.namedSupported = false;
-    await mount();
+    await mount(); await otherWays();
     const named = kinds().find((b) => b.dataset.name === "named");
     expect(named?.disabled).toBe(true);
     expect(named?.textContent).toContain("Your own domain works only on a Mac for now. A temporary address works here.");
@@ -409,11 +443,16 @@ describe("Choose your connection (SYN-01)", () => {
     current.config.mode = "named";
     await mount();
     expect(root.textContent).toContain("Your own domain works only on a Mac for now. A temporary address works here.");
-    expect(button("Turn on").disabled).toBe(true);
+    expect(button("Turn on remote access").disabled).toBe(true);
   });
 
   it("offers the connection as cards, quick, named and direct, and leaves out the local-network choice the host cannot serve", async () => {
     await mount();
+    // The easiest way leads on its own; the others are a press away, and the keyboard lands on the chosen card.
+    expect(kinds()).toHaveLength(0);
+    expect(root.querySelector('[data-setting="relay-kind"]')?.textContent).toContain("Temporary address (easiest)");
+    await otherWays();
+    expect(document.activeElement).toBe(kinds()[0]);
     expect(kinds().map((b) => b.dataset.name)).toEqual(["quick", "named", "direct"]);
     expect(kinds().map((b) => b.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
     expect(root.textContent).not.toContain("This network only");
@@ -437,7 +476,7 @@ describe("Choose your connection (SYN-01)", () => {
   });
 
   it("moves between the cards with the arrow keys", async () => {
-    await mount();
+    await mount(); await otherWays();
     const group = root.querySelector<HTMLElement>('[role="radiogroup"][aria-label="How devices reach this computer"]');
     expect(group).not.toBeNull();
     await act(() => { group?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); }); await settle();
@@ -458,7 +497,7 @@ describe("Choose your connection (SYN-01)", () => {
     await input("Address", "https://mini.example.com");
     expect(api.accounts).toHaveBeenCalledTimes(1);
     expect(root.textContent).not.toContain("connection program");
-    await click("Turn on");
+    await click("Turn on remote access");
     expect(api.saveRelay).toHaveBeenCalledWith(expect.objectContaining({ mode: "direct", publicUrl: "https://mini.example.com" }));
     expect(vi.mocked(api.saveRelay).mock.calls[0]?.[0]).not.toHaveProperty("tunnelToken");
     expect(api.startRelay).toHaveBeenCalledTimes(1);

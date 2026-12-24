@@ -22,6 +22,7 @@ import { Appearance } from "./Appearance";
 import { General } from "./General";
 import { VoiceSettings } from "./Voice";
 import { MenuBarSettings } from "./MenuBar";
+import { RowChanges } from "./RowChanges";
 import { TitledByLayout, focusSettingSoon } from "./SettingsUi";
 import { SECTIONS, SETTINGS_NAV, firstSection, navItemById, navItemOf, sectionEntries, sectionPath, visibleTabs, type Section } from "./nav";
 import { McpServers } from "./McpServers";
@@ -313,7 +314,7 @@ export function SettingsPage(props: PageProps) {
             header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} near={near} sections={searchable} slash={!OWN_FIND.has(section)} inputRef={search} onPick={(h) => { go(h.value, h.row, { focus: true }); setQ(""); }} />
               {partF && !q.trim() && <PartFilterList f={partF} current={{ section, row: partRow }} labelOf={labelOf} onPick={(r) => go(r.section, r.row)} onClear={clearPart} />}</>} />
           <div ref={body} class="set-pane">
-            <div class="set-back-bar"><button ref={back} type="button" class="btn ghost set-back" aria-label="Back to Settings" onClick={toList}>‹ Settings</button></div>
+            <div class="set-back-bar"><button ref={back} type="button" class="btn ghost set-back" aria-label="Back to Settings" onClick={toList}><Icon name="left" size={14} />Settings</button></div>
             <Body max={920} gap={20}>
               {warnings.map((w) => (
                 <Banner role="status" icon="org">{w.message}</Banner>
@@ -334,7 +335,7 @@ export function SettingsPage(props: PageProps) {
               {/* Another section picked (side list, tab, search, link) replaces the body under the page head: it settles into place while
                   the side list and the head stay still (useSettleSm; never on the page's first paint). */}
               <div ref={sectionBox} class="set-section">
-                {picked ? (page ? <SurfacePage key={section} page={page} /> : <div class="muted" style={{ fontSize: "var(--fs-body)" }}>That page is not available. The app may be off, or its page switched off in the Library.</div>) : <TitledByLayout.Provider value={true}><View key={section} {...props} /></TitledByLayout.Provider>}
+                {picked ? (page ? <SurfacePage key={section} page={page} /> : <div class="muted" style={{ fontSize: "var(--fs-body)" }}>That page is not available. The app may be off, or its page switched off in the Library.</div>) : <TitledByLayout.Provider value={true}><RowChanges key={section} section={section} toast={props.toast}>{(turn) => <View key={turn} {...props} />}</RowChanges></TitledByLayout.Provider>}
               </div>
             </Body>
           </div>

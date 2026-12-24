@@ -25,6 +25,8 @@ import {
   type ListPart,
 } from "../core";
 
+import { isCalendarKind } from "../calendar";
+import { onceMissedWords, onceOver } from "../once";
 import { chainProblem, mayOf } from "../chain";
 import { FINISHED } from "../events";
 import { type DeletedItem, deletedItems, deletedReason } from "../recentlyDeleted";
@@ -172,7 +174,9 @@ export const api = {
     try {
       // Rows carry their history and host entry for display; only the routine itself is stored.
       const { history: _h, host: _s, ...r } = row as Routine & { history?: unknown; host?: unknown };
-      if (r.enabled) delete r.pausedReason;
+      if (r.enabled) { delete r.pausedReason; delete r.ranOnce; }
+      // A deleted one-time routine put back after its day has nothing to run for: it comes back off, and says so.
+      if (r.enabled && onceOver(r, Date.now())) { r.enabled = false; r.pausedReason = onceMissedWords(r, Date.now()); }
       // Checked against what is there now, whatever the sheet knew: another window may have made the other half of a circle.
       if (r.enabled && r.triggerOnEvent === FINISHED) {
         const circle = chainProblem(r, await api.routines(), mayOf(await api.list()));
@@ -297,6 +301,7 @@ function hostSchedule(r: Routine) {
     id: r.id,
     ...plan.args,
     catchUp: r.catchUp ?? defaultCatchUp(r.schedule),
+    ...(isCalendarKind(r.schedule.kind) ? { missed: (r.catchUp ?? defaultCatchUp(r.schedule)) ? "once" : "skip" } : {}),
     tzOffsetMinutes: plan.tzOffsetMinutes,
     action: FIRE_ACTION,
     input: { routineId: r.id },

@@ -1,6 +1,6 @@
 // The maker's side of showing an app to the team (docs/design/builder-team-apps.md): what the team gets and a question for them
 // before the first time; after it what they said. A newer version, another question and stopping are each a step of their own from there.
-import { ago, Banner, Button, Checkbox, Dialog, Field, Radio, Select, TextArea } from "@mini/kit";
+import { Banner, Button, Checkbox, Dialog, Field, Radio, Select, TextArea } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { MAX_CHANGED, MAX_QUESTION, type TeamAnswer, type TeamApp, type TeamComment } from "../core/teamApps";
 import { tablesOf } from "../core/app/records";
@@ -13,6 +13,7 @@ import type { AppDraft } from "../core/types";
 import { StopShowing } from "./StopShowing";
 import { TeamAnswers, TeamComments, TeamPicked } from "./TeamComments";
 import { TeamSuggested } from "./TeamSuggested";
+import { agoInside } from "./when";
 import "./TeamApps.css";
 
 export interface TeamDialogProps {
@@ -63,12 +64,15 @@ export interface TeamDialogProps {
   onStop: () => Promise<void>;
   /** Puts these in the box, as one change to ask for. */
   onChange: (list: TeamComment[]) => void;
+  /** Puts the words that a comment suggests into the app; and the comments whose words it has. */
+  onWords: (c: TeamComment) => Promise<void>;
+  worded?: ReadonlySet<string>;
   onDone: (c: TeamComment, done: boolean) => Promise<void>;
   onReply: (c: TeamComment, text: string) => Promise<void>;
   onClose: () => void;
 }
 
-export function TeamDialog({ name, team, number, shown, behind, since = "", app, comments, answers, picks = [], suggested, origin, doing = [], hand, carries, onHand, onKeep, waiting = [], canWrite, busy: making, onShow, onGoTo, onTry, onSee, onTell, onStop, onChange, onDone, onReply, onClose }: TeamDialogProps) {
+export function TeamDialog({ name, team, number, shown, behind, since = "", app, comments, answers, picks = [], suggested, origin, doing = [], hand, carries, onHand, onKeep, waiting = [], canWrite, busy: making, onShow, onGoTo, onTry, onSee, onTell, onStop, onChange, onWords, worded, onDone, onReply, onClose }: TeamDialogProps) {
   // Suggested or shown: chosen before the first time, and kept while the team has it.
   const [suggest, setSuggest] = useState(Boolean(origin));
   const forApp = shown ? Boolean(shown.of) : suggest && Boolean(origin);
@@ -192,12 +196,12 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
   const next = hand?.next;
   const together = Boolean(onSee && app);
   // What a teammate does is left to them.
-  const free = open.filter((c) => !c.work), placed = open.some((c) => c.part && c.version === shown.version);
+  const free = open.filter((c) => !c.work && !worded?.has(c.id)), placed = open.some((c) => c.part && c.version === shown.version);
   // Most of them prefer the version that is not the one here.
   const best = pickLines(picks)[0], back = best && best.version === shown.other?.version ? had : undefined;
   return (
     <Dialog title={`${name} in ${team}`} width={520} onClose={onClose}
-      sub={`${forApp ? `${maker} has your version ${shown.number}, suggested` : `The team has version ${shown.number}, shown`} ${ago(shown.at).toLowerCase()}.${behind ? ` You are on version ${number}.` : ""}`}
+      sub={`${forApp ? `${maker} has your version ${shown.number}, suggested` : `The team has version ${shown.number}, shown`} ${agoInside(shown.at)}.${behind ? ` You are on version ${number}.` : ""}`}
       footer={(
         <>
           {canWrite && <Button kind="ghost" onClick={() => setView("stop")}>Stop showing it…</Button>}
@@ -250,7 +254,7 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
           </div>
         )}
         {comments.length
-          ? <TeamComments comments={comments} number={shown.number} version={shown.version} onChange={(c) => onChange([c])} {...(canWrite ? { onDone: (c, done) => void run(() => onDone(c, done)), onReply: (c, text) => run(() => onReply(c, text)) } : {})} />
+          ? <TeamComments comments={comments} number={shown.number} version={shown.version} onChange={(c) => onChange([c])} onWords={(c) => void run(() => onWords(c))} {...(worded ? { worded } : {})} {...(canWrite ? { onDone: (c, done) => void run(() => onDone(c, done)), onReply: (c, text) => run(() => onReply(c, text)) } : {})} />
           : <p class="muted">{answers.length ? "No comments." : "No comments yet."} {forApp ? `The team finds it beside ${origin?.app.name ?? "the app you copied"}.` : `The team finds the app on Builder's first screen, under “Shown in ${team}”.`}</p>}
       </div>
     </Dialog>

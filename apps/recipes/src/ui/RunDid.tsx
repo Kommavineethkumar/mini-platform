@@ -22,7 +22,7 @@ function Row({ c }: { c: DidStep }) {
   const open = c.open;
   return (
     <li>
-      <span class={`rdid-icon${c.undone ? " undone" : ""}`}><Icon name={c.undone ? "history" : "check"} size={12} /></span>
+      <span class={`rdid-icon${c.undone ? " undone" : ""}`}><Icon name={c.undone ? "undo" : "check"} size={12} /></span>
       <span class="rdid-what">
         <span>{c.label}</span>{c.name && !c.label.includes(c.name) ? <b> {c.name}</b> : null}
         {c.undone && <span class="rc-sub"> · Undone</span>}
@@ -85,7 +85,7 @@ export function RunDid({ run: given, actions, onUndone }: RunDidProps) {
       )}
       {back.length > 0 && !asking && (
         <div class="rdid-undo">
-          <Button size="sm" icon="history" describedBy={`${plan}${stays ? ` ${plan}-stays` : ""}`} busy={busy} disabled={busy} onClick={() => (deleting.length ? setAsking(true) : void undo([]))}>{busy ? "Undoing…" : again ? "Undo the rest" : "Undo this run"}</Button>
+          <Button size="sm" icon="undo" describedBy={`${plan}${stays ? ` ${plan}-stays` : ""}`} busy={busy} disabled={busy} onClick={() => (deleting.length ? setAsking(true) : void undo([]))}>{busy ? "Undoing…" : again ? "Undo the rest" : "Undo this run"}</Button>
           <span class="rc-sub rdid-plan" id={plan}>{undoBack(did)}</span>
         </div>
       )}

@@ -143,7 +143,7 @@ export function EventTrigger({ value, onChange, events = KNOWN_EVENTS, main = fa
               <div class="rc-evt-cap" aria-hidden="true">{g.app}</div>
               {g.items.map((e) => (
                 <button key={e.event} type="button" class="rc-evt-opt" aria-pressed={value === e.event} title={e.event} onClick={() => pick(e.event)}>
-                  <span>{e.label}</span>{value === e.event && <Icon name="check" size={13} />}
+                  <span>{e.label}</span>{value === e.event && <Icon name="check" size={14} />}
                 </button>
               ))}
             </div>
@@ -180,10 +180,10 @@ export function AppTiles({ recipe, installed, catalogue = "pending", size = 24, 
       {apps.slice(0, few).map((a) => {
         const info = appInfo(a);
         const missing = installed && installed.size > 0 && !installed.has(a);
-        return <span key={a} class={`rc-tile${missing ? " missing" : ""}`} style={{ width: size, height: size }} title={tileTitle(info.name, a)}><Icon name={info.icon} size={13} /></span>;
+        return <span key={a} class={`rc-tile${missing ? " missing" : ""}`} style={{ width: size, height: size }} title={tileTitle(info.name, a)}><Icon name={info.icon} size={14} /></span>;
       })}
       {apps.length > few && <span class="rc-tile-n" title={apps.slice(few).map((a) => appInfo(a).name).join(", ")}>+{apps.length - few}</span>}
-      {agent && recipe.prompt.trim() && <span class="rc-tile agent" style={{ width: size, height: size }} title={tileTitle("Uses Mini's agent", AGENT_APP)}><Icon name="agent" size={13} /></span>}
+      {agent && recipe.prompt.trim() && <span class="rc-tile agent" style={{ width: size, height: size }} title={tileTitle("Uses Mini's agent", AGENT_APP)}><Icon name="agent" size={14} /></span>}
     </span>
   );
 }
@@ -195,7 +195,7 @@ export function StepsPreview({ recipe }: { recipe: Recipe }) {
         <li key={i}><span class="n">{i + 1}</span><span><span title={s.action}>{stepName(s)}</span>{s.each || s.when ? <span class="rc-sub"> · {extrasLine(s, recipe.inputs, i)}</span> : null}{s.ask ? <> · <b>asks you first</b></> : null}</span></li>
       ))}
       {recipe.prompt.trim() && (
-        <li><span class="n agent"><Icon name="agent" size={10} /></span><span>Mini's agent does the rest{recipe.actions.length ? <>, using only <span title={recipe.actions.join(", ")}>{recipe.actions.length} {recipe.actions.length === 1 ? "action" : "actions"}</span></> : null}</span></li>
+        <li><span class="n agent"><Icon name="agent" size={12} /></span><span>Mini's agent does the rest{recipe.actions.length ? <>, using only <span title={recipe.actions.join(", ")}>{recipe.actions.length} {recipe.actions.length === 1 ? "action" : "actions"}</span></> : null}</span></li>
       )}
     </ol>
   );
@@ -219,7 +219,7 @@ function stepLine(s: StepResult) {
   const icon = s.status === "ok" ? "check" : s.status === "skipped" ? "minus" : "warn";
   return (
     <div style={{ display: "flex", gap: "var(--sp-15)", alignItems: "baseline" }}>
-      <Icon name={icon} size={11} color={s.status === "ok" ? "var(--ok-ink)" : s.status === "skipped" ? "var(--muted)" : "var(--danger-ink)"} />
+      <Icon name={icon} size={12} color={s.status === "ok" ? "var(--ok-ink)" : s.status === "skipped" ? "var(--muted)" : "var(--danger-ink)"} />
       <span style={{ flex: 1, minWidth: 0 }}>{stepName(s)}{s.error ? <span class="rc-sub"> · {plainWhy(maskSecrets(s.error))}</span> : null}{s.note ? <span class="rc-sub"> · {s.note}</span> : null}</span>
       {s.status !== "skipped" && <span class="rc-mono">{s.ms} ms</span>}
     </div>

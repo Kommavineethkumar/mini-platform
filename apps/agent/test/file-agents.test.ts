@@ -149,10 +149,12 @@ it("caps the child's steps using the file definition", async () => {
   const p = profile(new FakePlatform({ actions: [action("notes.list.v1")], script: [
     [tool("d", "delegate", { task: "Find notes", role: "scout", maxSteps: 20 }), done("tool_use")],
     [tool("r", "notes__list__v1", {}), done("tool_use")],
+    // At its limit the child has one reply left, without tools.
+    [text("One note"), done()],
     [text("Parent done"), done()],
   ] }), md("maxSteps: 1\n"));
   await runTurn(p, { text: "Work", options: opts() });
-  expect(p.requests).toHaveLength(3);
+  expect(p.requests).toHaveLength(4);
   expect(p.invocations.map((i) => i.action)).toEqual(["notes.list.v1"]);
 });
 

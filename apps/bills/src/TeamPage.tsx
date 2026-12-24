@@ -1,6 +1,7 @@
 // One subscription of the team: when it renews, what was decided, who uses it and who looks after it.
-import { Button, IconButton, MenuItem, MenuSep, Popover, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, IconButton, LinkButton, MenuItem, MenuSep, Popover, useKeepFocus, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
+import { agoText, askedText, asksUse, mayAsk, questionOf } from "./asking";
 import { perYear } from "./core";
 import { fullDate } from "./days";
 import { Figures } from "./motion";
@@ -8,6 +9,7 @@ import { capital } from "./outlook";
 import { sayPrice } from "./Price";
 import { howOften, isLong, looksAfter, type Row, stateText } from "./teamSubs";
 import type { TeamSubs } from "./useTeamSubs";
+import { Uses } from "./Uses";
 
 const MENU = 230;
 
@@ -16,10 +18,12 @@ export interface TeamPageProps {
   /** It is on this person's own list too. */
   onOwn?: () => void;
   onKeep: (row: Row) => void; onPlan: (row: Row) => void; onCancelled: (row: Row) => void; onResume: (row: Row) => void;
+  /** Asks everyone whether they use it, or no longer. */
+  onAsk: (row: Row, on: boolean) => void;
   onLookAfter: (row: Row) => void; onEdit: (row: Row) => void; onStop: (row: Row) => void; onUse: (row: Row, uses: boolean | undefined) => void;
 }
 
-export function TeamPage({ row, today, subs, onOwn, onKeep, onPlan, onCancelled, onResume, onLookAfter, onEdit, onStop, onUse }: TeamPageProps) {
+export function TeamPage({ row, today, subs, onOwn, onKeep, onPlan, onCancelled, onResume, onAsk, onLookAfter, onEdit, onStop, onUse }: TeamPageProps) {
   const { me, can, team } = subs, { sub, where } = row, mine = looksAfter(sub, me), over = where === "over", price = (n: number) => sayPrice(n, sub.currency, sub.varies);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const page = useRef<HTMLDivElement>(null);
@@ -27,7 +31,7 @@ export function TeamPage({ row, today, subs, onOwn, onKeep, onPlan, onCancelled,
   const prices = row.past.length ? [{ amount: sub.amount, currency: sub.currency, until: "" }, ...row.past] : [];
   useListMotion(page, [...row.users.map((u) => u.id), ...prices.map((p) => `price ${p.until}`)]);
   const pick = (what: (row: Row) => void) => () => { setMenu(null); what(row); };
-  const days = sub.cancelDays, uses = row.users.find((u) => u.id === me.id)?.uses;
+  const days = sub.cancelDays, question = questionOf(row, today), ask = can && asksUse(row, me, today);
   const facts = [
     ["In a year", price(perYear(sub, sub.amount))],
     ["Next payment", !over && fullDate(row.next)],
@@ -49,22 +53,16 @@ export function TeamPage({ row, today, subs, onOwn, onKeep, onPlan, onCancelled,
         <IconButton icon="more" label={`More for ${sub.name}`} haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - MENU, y: r.bottom + 4 }); }} />
       </div>}
       {!mine && where === "decide" && <p class="hint">{`${sub.owner.name} decides. Say below whether you use it.`}</p>}
-      {(!over || row.users.length > 0) && <section>
-        <h3 class="bi-group">Who uses it</h3>
-        {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-        {row.users.length > 0 ? <ul class="bi-users" role="list">{row.users.map((u) => <li key={u.id} data-flip-key={u.id}><span>{u.id === me.id ? "You" : u.name}</span><span class="muted">{u.uses ? (u.id === me.id ? "use it" : "uses it") : u.id === me.id ? "don't need it" : "doesn't need it"}</span></li>)}</ul>
-          : <p class="muted">Nobody has said yet.</p>}
-        {can && !over && <fieldset class="bi-use"><legend class="sr-only">Do you use it</legend>
-          <Button size="sm" pressed={uses === true} onClick={() => onUse(row, uses === true ? undefined : true)}>I use it</Button>
-          <Button size="sm" pressed={uses === false} onClick={() => onUse(row, uses === false ? undefined : false)}>I don't need it</Button></fieldset>}
-      </section>}
+      {(!over || row.users.length > 0) && <Uses users={row.users} me={me} can={can && !over} ask={ask} ago={(u) => agoText(u, row, today)} onUse={(uses) => onUse(row, uses)}
+        asked={question && <p class="hint bi-ask">{askedText(row, me, today)}{can && mine && <>{" "}<LinkButton size="inline" onClick={() => onAsk(row, false)}>Stop asking</LinkButton></>}</p>}
+        {...(can && mayAsk(row, me, today) ? { onAsk: () => onAsk(row, true) } : {})} />}
       <dl class="bi-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       {prices.length > 0 && <section>
         <h3 class="bi-group">Prices</h3>
         <ul class="bi-prices">{prices.map((p, i) => <li key={p.until} data-flip-key={`price ${p.until}`}><span>{p.until ? `Until ${fullDate(p.until)}` : `Since ${fullDate(row.past[0]?.until ?? "")}`}</span><span class="num">{sayPrice(p.amount, p.currency, i === 0 && sub.varies)}</span></li>)}</ul>
       </section>}
       {sub.about && <section><h3 class="bi-group">Good to know</h3><p class="bi-note">{sub.about}</p></section>}
-      <p class="hint">{`Everyone in ${team} sees this page. Bills never pays or cancels anything itself${isLong(sub) || over ? "." : ", and does not ask about one that is paid this often."}`}</p>
+      <p class="hint">{`Everyone in ${team} sees this page. Bills never pays or cancels anything itself${isLong(sub) || over ? "." : ", and does not remind you to decide about one that is paid this often."}`}</p>
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${sub.name}`} onClose={() => setMenu(null)}>
         {onOwn && <MenuItem icon="cal" onClick={() => { setMenu(null); onOwn(); }}>Open it in my bills</MenuItem>}
         {sub.owner.id !== me.id && <MenuItem icon="user" onClick={pick(onLookAfter)}>Look after it myself</MenuItem>}

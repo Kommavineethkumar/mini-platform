@@ -21,8 +21,13 @@ const goodAction = (v: unknown) => v === undefined || v === null || (isObj(v) &&
 export const WIDGET_ACTIONS_MAX = 3;
 /** The latest `endsAt` (year 2100), as for an activity's times. */
 const WIDGET_ENDS_AT_MAX = 4_102_444_800_000;
+/** What an IANA zone looks like. Whether it exists is asked where the time is drawn. */
+const WIDGET_CLOCK = /^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+){0,2}$/;
 /** Most entries a row's "More" menu may have (`items[].more`). */
 export const WIDGET_ROW_MORE_MAX = 4;
+/** Longest `hint` of such an entry, in characters. */
+export const WIDGET_HINT_MAX = 24;
+const goodHint = (v: unknown) => v === undefined || v === null || (typeof v === "string" && Array.from(v).length <= WIDGET_HINT_MAX);
 
 /** Why `v` is not valid `WidgetData`, or null when it is. Mirrors `mini-host/src/widgets.rs`. */
 export function checkWidgetData(v: unknown): string | null {
@@ -40,11 +45,15 @@ export function checkWidgetData(v: unknown): string | null {
       for (const k of ["subtitle", "icon", "badge", "id"]) if (!optStr(it, k)) return `items[${i}].${k} must be a string`;
       if (it.tint !== undefined && it.tint !== null && !(WIDGET_TINTS as readonly unknown[]).includes(it.tint)) return `items[${i}].tint must be one of ${WIDGET_TINTS.join(", ")}`;
       if (it.time !== undefined && it.time !== null && !isNum(it.time)) return `items[${i}].time must be a time in milliseconds`;
+      if (it.clock !== undefined && it.clock !== null && !(typeof it.clock === "string" && it.clock.length <= 64 && WIDGET_CLOCK.test(it.clock))) return `items[${i}].clock must be a time zone such as Asia/Tokyo`;
       if (!goodOpen(it.open)) return `items[${i}].open needs app`;
       if (!goodAction(it.action)) return `items[${i}].action needs id and label`;
       if (it.more !== undefined && it.more !== null) {
         if (!Array.isArray(it.more) || it.more.length > WIDGET_ROW_MORE_MAX) return `items[${i}].more must be a list of at most ${WIDGET_ROW_MORE_MAX}`;
-        for (const [j, a] of it.more.entries()) if (!isObj(a) || !goodAction(a)) return `items[${i}].more[${j}] needs id and label`;
+        for (const [j, a] of it.more.entries()) {
+          if (!isObj(a) || !goodAction(a)) return `items[${i}].more[${j}] needs id and label`;
+          if (!goodHint(a.hint)) return `items[${i}].more[${j}].hint must be at most ${WIDGET_HINT_MAX} characters`;
+        }
       }
     }
   }
@@ -83,6 +92,7 @@ export function checkWidgetData(v: unknown): string | null {
     if (!isObj(v.footer) || typeof v.footer.text !== "string") return "footer needs text";
     if (!goodOpen(v.footer.open)) return "footer.open needs app";
   }
+  if (v.chosen !== undefined && v.chosen !== null && !(isObj(v.chosen) && optStr(v.chosen, "text") && optStr(v.chosen, "gone"))) return "chosen needs text or gone";
   return null;
 }
 

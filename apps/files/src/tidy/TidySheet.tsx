@@ -133,7 +133,7 @@ export function TidySheet({ folder, last, onBack, onTidy, onClose }: {
     return <section key={group.id} class={`tidy-group${taking && can.length ? "" : " left"}`} aria-label={title}>
       <div class="tidy-head">
         <Checkbox checked={taking} disabled={!can.length} onChange={() => leave(can.map((file) => file.path), taking)} label={<span class="sr-only">Move files into {title}</span>} />
-        <Icon name="folder" size={15} />
+        <Icon name="folder" size={14} />
         {naming === group.id
           ? <input class="inp tidy-name" aria-label="Folder name" aria-invalid={!!group.problem} value={group.name} ref={(el) => { if (el && el.ownerDocument.activeElement !== el && !el.dataset.met) { el.dataset.met = "1"; el.focus(); el.select(); } }}
               onInput={(e) => rename(group.id, e.currentTarget.value)} onBlur={() => { if (!group.problem) setNaming(undefined); }}
@@ -143,14 +143,14 @@ export function TidySheet({ folder, last, onBack, onTidy, onClose }: {
                 if (e.key === "Escape") setNames((before) => { const next = new Map(before); next.delete(group.id); return next; });
                 if (e.key === "Escape" || !group.problem) { setNaming(undefined); e.currentTarget.closest("section")?.querySelector<HTMLElement>("input[type=checkbox]")?.focus(); }
               }} />
-          : <><h3 title={title}>{title}</h3><IconButton icon="edit" size={13} label={`Rename the folder ${title}`} onClick={() => setNaming(group.id)} /></>}
+          : <><h3 title={title}>{title}</h3><IconButton icon="edit" size={14} label={`Rename the folder ${title}`} onClick={() => setNaming(group.id)} /></>}
         <span class="toolbar-grow" />
         <span class="tidy-count">{group.exists && !group.problem && <span class="tidy-exists">Existing folder</span>}{group.problem || group.moving === group.files.length ? plural(group.files.length, "file") : `${group.moving} of ${plural(group.files.length, "file")}`}</span>
       </div>
       {group.problem && <p class="tidy-wrong" role="alert"><Icon name="warn" size={12} /> {group.problem}</p>}
       <ul>{shown.map((file) => <li key={file.path} class={file.clash || file.out ? "left" : undefined}>
         <Checkbox checked={!file.out && !file.clash} disabled={!!file.clash} onChange={(take) => leave([file.path], !take)}
-          label={<span class="tidy-file"><Icon name={fileIcon({ kind: "file", name: file.name })} size={13} /><span class="tidy-file-name" title={file.name}>{file.name}</span>{file.clash && <span class="tidy-clash">{file.clash}</span>}</span>} />
+          label={<span class="tidy-file"><Icon name={fileIcon({ kind: "file", name: file.name })} size={14} /><span class="tidy-file-name" title={file.name}>{file.name}</span>{file.clash && <span class="tidy-clash">{file.clash}</span>}</span>} />
       </li>)}</ul>
       {files.length > shown.length || all ? <button type="button" class="tidy-more" aria-expanded={all} onClick={() => toggleOpen(group.id)}>{all ? "Show fewer" : `Show ${files.length - shown.length} more`}</button> : null}
     </section>;

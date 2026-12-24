@@ -4,16 +4,20 @@ import { useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton, MenuItem, Popover, ProgressLine, RollingTally } from "@mini/kit";
 import { leftWords, progressWords, resultWords, type JobResult } from "./job";
 import type { Running } from "./useJob";
+import { SESSION_ICON, SESSION_MANY_LABEL, SESSION_ONE_LABEL } from "../sessionAbout";
 
-const MENU_WIDTH = 232;
+const MENU_WIDTH = 248;
 
-export function PickBar({ count, note, busy, pinned, shared, onPin, onTag, onJoin, onSave, onTrash, onAll, onClear, recipe }: {
+export function PickBar({ count, note, busy, pinned, shared, onPin, onTag, onJoin, onSave, onTrash, onSession, onAll, onClear, recipe }: {
   count: number; note: string; busy: boolean;
   /** Every picked note is pinned, so the button unpins them. */
   pinned: boolean;
   /** Notes of a shared space: they can be saved as files, and nothing else. */
   shared: boolean;
-  onPin: () => void; onTag: (from: HTMLElement) => void; onJoin: () => void; onSave: () => void; onTrash: () => void; onAll: () => void; onClear: () => void;
+  onPin: () => void; onTag: (from: HTMLElement) => void; onJoin: () => void; onSave: () => void; onTrash: () => void;
+  /** A live session about the picked notes; absent without Creative. */
+  onSession?: (() => void) | undefined;
+  onAll: () => void; onClear: () => void;
   /** "Run a recipe on these…", while Recipes is here. */
   recipe?: { label: string; run: () => void };
 }) {
@@ -32,7 +36,8 @@ export function PickBar({ count, note, busy, pinned, shared, onPin, onTag, onJoi
       <IconButton icon="x" label="Let go of picked notes" onClick={onClear} />
       {menu && <Popover up x={menu.x} y={menu.y} width={MENU_WIDTH} label="Picked notes" onClose={() => { setMenu(undefined); more.current?.focus({ preventScroll: true }); }}>
         {!shared && <MenuItem icon="download" onClick={() => choose(onSave)}>{count === 1 ? "Save as a Markdown file" : "Save as Markdown files"}</MenuItem>}
-        {recipe && <MenuItem icon="play" onClick={() => choose(recipe.run)}>{recipe.label}</MenuItem>}
+        {recipe && <MenuItem icon="wand" onClick={() => choose(recipe.run)}>{recipe.label}</MenuItem>}
+        {!shared && onSession && <MenuItem icon={SESSION_ICON} onClick={() => choose(onSession)}>{count === 1 ? SESSION_ONE_LABEL : SESSION_MANY_LABEL}</MenuItem>}
         <MenuItem icon="list" onClick={() => choose(onAll)}>Pick all shown</MenuItem>
       </Popover>}
     </div>

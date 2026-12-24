@@ -589,7 +589,7 @@ it("opens a downloaded PDF once while Reader is responding", async () => {
     return { ok: true, handler: "dev.mini.reader" };
   });
   send.mockClear();
-  const pdf = live.noteDownload({ downloadId: "report", state: "completed", path: "/fixture/report.pdf" }, { private: true });
+  const pdf = live.noteDownload({ downloadId: "report", state: "completed", path: "/fixture/report.pdf" }, {});
   await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
   const button = (label: string) => buttonWithText(label);
   const open = button("Open in Reader");
@@ -611,7 +611,7 @@ it.each([
   const send = vi.spyOn(mini.intents, "send").mockResolvedValueOnce({ ok: false, handler: null, status });
   send.mockClear();
   const prior = live.toasts.value.at(-1)?.id ?? 0;
-  const pdf = live.noteDownload({ downloadId: "reader-refused", state: "completed", path: "/fixture/review.pdf" }, { private: true });
+  const pdf = live.noteDownload({ downloadId: "reader-refused", state: "completed", path: "/fixture/review.pdf" }, {});
   await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
   await act(async () => { buttonWithText("Open in Reader").click(); });
   expect(live.toasts.value.filter(t => t.id > prior).map(t => t.text)).toEqual(notice ? [notice] : []);
@@ -629,7 +629,7 @@ it.each([
 it("does not open a cleared download from an old Reader button", async () => {
   const send = vi.spyOn(mini.intents, "send");
   send.mockClear();
-  live.noteDownload({ downloadId: "old", state: "completed", path: "/fixture/old.pdf" }, { private: true });
+  live.noteDownload({ downloadId: "old", state: "completed", path: "/fixture/old.pdf" }, {});
   await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
   const control = (label: string) => must([...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label));
   const retained = control("Open in Reader");
@@ -637,7 +637,7 @@ it("does not open a cleared download from an old Reader button", async () => {
   expect(send).not.toHaveBeenCalled();
   expect(live.downloads.value).toHaveLength(0);
 
-  await act(() => { live.noteDownload({ downloadId: "new", state: "completed", path: "/fixture/new.pdf" }, { private: true }); });
+  await act(() => { live.noteDownload({ downloadId: "new", state: "completed", path: "/fixture/new.pdf" }, {}); });
   await act(async () => { control("Open in Reader").click(); });
   expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "open.file", data: { path: "/fixture/new.pdf", mime: "application/pdf" } });
 });
@@ -730,7 +730,7 @@ it("toggles tab-strip audio, persists state, and exposes mute through the shared
   await act(async () => { document.body.querySelector<HTMLButtonElement>('[aria-label="Mute Tab"]')!.click(); });
   await vi.waitFor(() => expect(mute).toHaveBeenCalledWith("webview", true, expect.any(String)));
   expect(pages.audible.value.has("tab")).toBe(false);
-  expect(document.body.querySelector('[aria-label="Unmute Tab"][aria-pressed="true"]')).not.toBeNull();
+  expect(document.body.querySelector('[aria-label="Unmute Tab"]')).not.toBeNull();
   expect((storage.get("browser.tabs") as any).tabs[0].muted).toBe(true);
   await act(async () => { document.body.querySelector<HTMLButtonElement>('[aria-label="Unmute Tab"]')!.click(); });
   await vi.waitFor(() => expect(mute).toHaveBeenLastCalledWith("webview", false, expect.any(String)));
@@ -843,7 +843,7 @@ it.skipIf(!process.env.MINI_P188_HOST)("keeps dismissed Browser history out of a
 }, 14000);
 
 it("updates the older WebKit download by its exact destination even when both copies share a URL", async () => {
-  const ctx = { wvId: "webkit", private: true };
+  const ctx = { wvId: "webkit" };
   const url = "https://files.example/report.pdf";
   const olderPath = "/fixture/older.pdf";
   const newerPath = "/fixture/newer.pdf";

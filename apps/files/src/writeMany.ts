@@ -43,6 +43,8 @@ export interface WriteManyHost {
   recent(ctx: WorkerCtx, path: string, bytes: number): Promise<void>;
   /** A new, listed Trash item's id and time, and the folder of Trash it goes in. */
   slot(ctx: WorkerCtx): Promise<{ id: string; slot: string; at: number }>;
+  /** What Files keeps about a file goes along to where it is now. */
+  moved(ctx: WorkerCtx, from: string, to: string): Promise<unknown>;
   kv: {
     get<T>(ctx: WorkerCtx, key: string): Promise<T | null>;
     set(ctx: WorkerCtx, key: string, value: unknown): Promise<unknown>;
@@ -203,7 +205,7 @@ export function writeManyActions(host: WriteManyHost) {
         // Listed first, so what is moved can always be put back.
         await host.kv.set(ctx, TRASH_PREFIX + id, item);
         await inTurns(back, async (leaf) => {
-          try { await ctx.cap("host.fs", "rename", { path: host.hostPath(joinPath(folder, leaf)), to: host.hostPath(`${inside}/${leaf}`) }); moved++; }
+          try { await ctx.cap("host.fs", "rename", { path: host.hostPath(joinPath(folder, leaf)), to: host.hostPath(`${inside}/${leaf}`) }); moved++; await host.moved(ctx, joinPath(folder, leaf), `${inside}/${leaf}`); }
           catch (error) { left.push({ name: leaf, reason: why(error) }); const file = kept.files.find((f) => f[0] === leaf); if (file) still.push(file); }
         });
         if (!moved) {

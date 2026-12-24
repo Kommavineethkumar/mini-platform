@@ -650,6 +650,10 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rdid-fold > .rc-more { padding-bottom: var(--sp-1); }
 .rc-hist > .rdid-fold:not(:first-child) > .h { border-top: 1px solid var(--hair); }
 
+/* More choices in a routine's schedule (ui/CalendarFields.tsx) */
+.rc-cal-more { margin-top: var(--sp-2); }
+.rc-next ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+
 /* Why a run started, under its line in the history. */
 .rc-why { display: block; color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
 

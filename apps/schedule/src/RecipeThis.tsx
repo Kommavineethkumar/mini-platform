@@ -37,7 +37,7 @@ export function RecipeThis({ id, title, onlyMe, alone = false }: { id: string; t
   };
   const all = (
     <>
-      <Button type="button" size="sm" kind="ghost" icon="play" onClick={press}>Run a recipe on this…</Button>
+      <Button type="button" size="sm" kind="ghost" icon="wand" onClick={press}>Run a recipe on this…</Button>
       {refused && <p class="mn-said" role="status">{WHY_NOT}</p>}
     </>
   );

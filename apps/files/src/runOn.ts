@@ -20,7 +20,7 @@ export function runOnPicked(rows: readonly { path: string; kind: string }[], hos
   if (!some) return [];
   const folders = some.data.things.filter((t) => t.kind === "folder").length, files = some.data.things.length - folders;
   const title = [files ? `${files} ${files === 1 ? "file" : "files"}` : "", folders ? `${folders} ${folders === 1 ? "folder" : "folders"}` : ""].filter(Boolean).join(" and ");
-  return [{ key: "run-on-picked", label: some.label, icon: "play", onSelect: () => hand(host, { kind: "several", title, ...some.data }) }];
+  return [{ key: "run-on-picked", label: some.label, icon: "wand", onSelect: () => hand(host, { kind: "several", title, ...some.data }) }];
 }
 
 interface RunOnHost { send(req: { intent: string; data: Record<string, unknown> }): Promise<SendResult | null>; failed(text: string): void }
@@ -30,5 +30,5 @@ const hand = (host: RunOnHost, data: Record<string, unknown>) => { void host.sen
 /** The menu row, or none for a file whose contents Files keeps closed (keys and other credentials). */
 export function runOnRows(kind: RunOn["kind"], path: string, host: RunOnHost): MoreRow[] {
   if (path && pathSafety(path).blocked) return [];
-  return [{ key: `run-on-${kind}`, label: RUN_ON_LABEL[kind], icon: "play", onSelect: () => hand(host, runOn(kind, path)) }];
+  return [{ key: `run-on-${kind}`, label: RUN_ON_LABEL[kind], icon: "wand", onSelect: () => hand(host, runOn(kind, path)) }];
 }
