@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.96.0",
+  "version": "1.100.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3036,6 +3036,43 @@
       "handler": "worker"
     },
     {
+      "id": "browser.readLater.ready.v1",
+      "title": "Get a few saved pages ready to read",
+      "description": "Chooses a few pages of the person's Read later list at the time they set, keeps their words on this device, and tells the person once. Mini runs it by itself while that is on, and the Browser's own page runs it on the person's press. Refused for agents and other apps; it hands back only how many pages are ready.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "do": {
+            "type": "string",
+            "enum": [
+              "now",
+              "swap"
+            ],
+            "description": "now: choose some at once. swap: another page in the place of id. What is due when left out."
+          },
+          "id": {
+            "type": "string",
+            "description": "swap: the row on Read later"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ready": {
+            "type": "number"
+          }
+        }
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Gets a few saved pages ready to read"
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 300000
+    },
+    {
       "id": "browser.prices.read.v1",
       "title": "Read the prices on a page",
       "description": "Looks at a public page once and answers every price on it that is paid again and again, with its plan and how often it is paid. For an app that follows a price page. The page is read signed in nowhere, and nothing is kept.",
@@ -3404,6 +3441,26 @@
       "handler": "ui"
     },
     {
+      "id": "browser.page.pointOut.v1",
+      "title": "Point out selected words to the team",
+      "description": "Shows the words selected on the page in the front tab, to point them out to the team in front with a word of your own. Nothing is shared until you press Point out. Private tabs are refused. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": { "kind": "text", "template": "Shows the selected words, for you to point out to the team" },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
       "id": "browser.page.readAloud.v1",
       "title": "Read this page aloud",
       "description": "Has Voice read the article on the page in the front tab aloud, beside the page and without its menus. It gives nothing back. Private tabs and pages with no article are refused. Only a person can run this, from the command bar.",
@@ -3714,6 +3771,29 @@
       "preview": {
         "kind": "text",
         "template": "Asks when these pages should open by themselves"
+      },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.readLater.ask.v1",
+      "title": "Have a few saved pages ready",
+      "description": "Opens the dialog that asks when a few pages of Read later should be ready to read, such as every day at 8:00, and how many. It changes nothing before you press Set time, and hands back nothing about any page. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Asks when a few saved pages should be ready"
       },
       "sideEffect": "local",
       "handler": "ui"
@@ -4657,7 +4737,7 @@
       "id": "net.fetch",
       "hosts": ["*"],
       "publicOnly": true,
-      "reason": "Check the pages you asked Mini to watch or to get something from, and those your team watches that you asked to be told of. Only those pages are asked for, when you asked or on the schedule you chose, and no cookies are sent"
+      "reason": "Check the pages you asked Mini to watch or to get something from, those your team watches that you asked to be told of, and pages of Read later you want ready to read. Only those pages are asked for, when you asked or on the schedule you chose, and no cookies are sent"
     },
     {
       "id": "model",

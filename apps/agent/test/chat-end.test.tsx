@@ -23,13 +23,14 @@ function open() {
   act(() => { render(<Thread />, root); });
   const node = root.querySelector<HTMLElement>(".scroll"), thread = root.querySelector(".thread");
   if (!node || !thread) throw new Error("no thread");
-  let top = 600;
-  Object.defineProperties(node, { scrollHeight: { get: () => high }, clientHeight: { value: 400 }, scrollTop: { get: () => top, set: (v: number) => { top = Math.min(v, high - 400); } } });
+  let top = 600, box = 400;
+  Object.defineProperties(node, { scrollHeight: { get: () => high }, clientHeight: { get: () => box }, scrollTop: { get: () => top, set: (v: number) => { top = Math.min(v, high - box); } } });
   const told = () => { node.dispatchEvent(new Event("scroll")); };
   told();
   // A browser moves a thread that got shorter than where it stands, and tells the scroll later.
-  const size = (to: number) => { high = to; top = Math.min(top, high - 400); watched.get(thread)?.(); };
-  return { node, size, told, thread };
+  const size = (to: number) => { high = to; top = Math.min(top, high - box); watched.get(thread)?.(); };
+  const boxed = (to: number) => { box = to; top = Math.min(top, high - box); watched.get(node)?.(); };
+  return { node, size, told, thread, boxed };
 }
 
 describe("a chat's end", () => {
@@ -44,6 +45,21 @@ describe("a chat's end", () => {
     size(800); size(950); told(); frame(); frame();
     expect(node.scrollTop).toBe(550);
     size(1200); frame(); expect(node.scrollTop).toBe(800);
+  });
+
+  it("stays when more came before its own move to the end was told", () => {
+    const { node, size, told } = open();
+    size(1100); frame(); expect(node.scrollTop).toBe(700);
+    size(1300); told(); frame(); frame();
+    expect(node.scrollTop).toBe(900);
+    node.scrollTop = 700; told(); size(1500); frame();
+    expect(node.scrollTop).toBe(700);
+  });
+
+  it("stays when its own box gets shorter, as when a line comes over the message box", () => {
+    const { node, boxed, told } = open();
+    boxed(300); frame(); expect(node.scrollTop).toBe(700);
+    node.scrollTop = 300; told(); boxed(200); frame(); expect(node.scrollTop).toBe(300);
   });
 
   it("lets go of a person who went up, also while an answer is written", () => {

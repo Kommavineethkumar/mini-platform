@@ -74,7 +74,7 @@ const alwaysActive = (a: ActionInfo) => (a.appId === AGENT_APP_ID && OWN_TOOLS.h
 const isPlatformGuide = (a: ActionInfo) => a.appId === PLATFORM_APP_ID && a.id === PLATFORM_GUIDE_ACTION;
 /** A Platform tools action an allowlist must name even when it only reads. The guide is documentation and stays open. */
 const platformGated = (a: ActionInfo) => a.appId === PLATFORM_APP_ID && !isPlatformGuide(a);
-export const PLATFORM_NAMESPACE_HINT = "platform holds Mini's own capabilities (web requests, run a program, git, storage, reminders, notifications, the launcher).";
+export const PLATFORM_HINT = "Platform tools holds Mini's own abilities (web requests, running a program, git, storage, AI models, reminders, notifications, the activity log, the launcher).";
 
 export interface ToolFilter {
   mode: Mode;
@@ -120,23 +120,20 @@ export function actionNamespace(a: ActionInfo): string {
   return a.id.split(".", 1)[0] || a.appId;
 }
 
-/** The tools a run has from its first step whatever else is loaded: they are left out of the catalog's counts. */
-export const residentActions = (offered: readonly ActionInfo[]): Set<string> => new Set(offered.filter(alwaysActive).map((a) => a.id));
+/** How a run that loads its tools on the way gets at the apps in its list. `canvas`: how it draws on Canvas (`drawHint`), said beside an app whose own tools only read. */
+export function progressiveCatalog(offered: readonly ActionInfo[], canvas = ""): string {
+  const has = (namespace: string) => offered.some((a) => !alwaysActive(a) && actionNamespace(a) === namespace);
+  return [
+    "Most tools of the installed apps are not loaded yet. Call find_tools with a few words about what you want to do to load the tools for it, or activate_tools with app names to load every tool of an app.",
+    has("platform") ? PLATFORM_HINT : "",
+    canvas && has("canvas") ? canvas : "",
+  ].filter(Boolean).join(" ");
+}
 
-/** `canvas`: how this run draws on Canvas (`drawHint`), said beside an app whose own tools only read. */
-export function progressiveCatalog(actions: ActionInfo[], activeActions: Set<string>, activeNamespaces: Set<string>, canvas = ""): string {
-  const counts = new Map<string, number>();
-  const previouslyUsed = new Set<string>();
-  for (const a of actions) {
-    const namespace = actionNamespace(a);
-    if (activeActions.has(a.id)) previouslyUsed.add(namespace);
-    else if (!activeNamespaces.has(namespace)) counts.set(namespace, (counts.get(namespace) ?? 0) + 1);
-  }
-  const groups = [...counts].sort(([a], [b]) => Number(previouslyUsed.has(b)) - Number(previouslyUsed.has(a)) || a.localeCompare(b));
-  if (!groups.length) return "";
-  const shown = groups.map(([name, count]) => `${name} (${count})`);
-  const hint = counts.has("platform") ? ` ${PLATFORM_NAMESPACE_HINT}` : "";
-  return `Additional tool namespaces: ${shown.join(", ")}. Call find_tools with a few words about what you want to do to load the tools for it, or activate_tools with namespace names to load every tool of an app.${hint}${canvas && counts.has("canvas") ? ` ${canvas}` : ""}`;
+/** The namespaces of the apps or outside services that `asked` names, each as the person knows it ("Board") or by its namespace ("teamboard", "mcp.tickets"). */
+export function namespacesOf(offered: readonly ActionInfo[], asked: readonly string[]): Set<string> {
+  const names = new Set(asked.map((x) => x.trim().toLowerCase()).filter(Boolean));
+  return new Set(offered.filter((a) => names.has(actionNamespace(a).toLowerCase()) || names.has((a.appName ?? "").trim().toLowerCase())).map(actionNamespace));
 }
 
 /** Build the initially active subset of `allTools` when progressive tool discovery is enabled. */

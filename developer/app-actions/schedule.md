@@ -701,6 +701,11 @@ const out = await ctx.invoke("schedule.event.change.v1", { id: "<its id>" });
 | `minutes` | number | How long it lasts, at least 5. |
 | `title` | string | A new name, up to 120 characters. |
 | `notes` | string | New notes in place of the old ones. Empty takes them away. |
+| `from` | object | Another thing in an app that the event is for now, as in schedule.event.create.v1, such as the trip that stays with the person once a shared one ends. An app can name only its own things. |
+| `from.app` | string | The app's id, like dev.mini.trips. |
+| `from.title` | string | What the thing is called there. |
+| `from.view` | string | The app's view that opens it. |
+| `from.params` | object | The ids that open it there, such as a trip's id. |
 
 **What comes back**
 

@@ -218,10 +218,14 @@ const postsNow = (posts: readonly ParsedPost[]): { n: number; newest: string[] }
 /** A page that sells something and shows no price: its own script may still draw it. */
 const priceless = (p: Reading): boolean => { const r = readShopText(p); return sells(r) && !r.price && !r.choices.length && r.stock.state !== "out"; };
 
+/** Most sites of one list that an engine takes. A longer one still counts in full for every address Mini asks for itself. */
+const SITES_MAX = 2000;
 /** Whether the organisation's rules keep Mini from a page. Asked of the address, and again of the one the page ended up at. */
 export function blockedFor(ctx: Pick<Ctx, "policy">, who: WatchOwner): Blocked {
   const policy = parsePolicy({ policy: ctx.policy });
-  return Object.assign((url: string) => !!blockedBy(url, { agent: who.kind === "agent" }, policy), { sites: policy.blockedDomains.flatMap((d) => { const site = d.split("/")[0]; return site ? [site] : []; }) });
+  const agent = who.kind === "agent", hosts = (list: readonly string[]) => list.flatMap((d) => { const site = d.split("/")[0]; return site ? [site] : []; }).slice(0, SITES_MAX);
+  const sites = hosts(policy.blockedDomains), only = agent ? hosts(policy.agentDomains) : [];
+  return Object.assign((url: string) => !!blockedBy(url, { agent }, policy), { held: { ...(sites.length ? { sites } : {}), ...(only.length ? { only } : {}), ...(policy.httpsOnly ? { httpsOnly: true as const } : {}) } });
 }
 
 type Ran = { watch: Watch; check: Check; events: WatchEvent[] };
@@ -380,7 +384,7 @@ export async function tellDue(ctx: Ctx) {
   return tellPerson(ctx, wakes.length ? Math.min(...wakes) : null);
 }
 /** Mini itself: its schedule, or the person in the Browser's own view. */
-function onlyMini(ctx: Ctx): void {
+export function onlyMini(ctx: Ctx): void {
   const a = ctx.actor;
   if (ctx.task || !(a?.kind === "system" || a?.kind === "user" || (a?.kind === "app" && a.appId === BROWSER))) throw fail("forbidden", "Mini runs this by itself.");
 }
