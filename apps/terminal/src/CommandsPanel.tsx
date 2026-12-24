@@ -19,6 +19,8 @@ export interface CommandsPanelProps {
   onGo(e: CmdEntry): void;
   onCopyCommand(e: CmdEntry): void;
   onCopyOutput(e: CmdEntry): void;
+  /** Both, as one Markdown code block. */
+  onCopyBoth(e: CmdEntry): void;
   /** Never presses Enter. */
   onPutAtPrompt(e: CmdEntry): void;
   /** Labs, Cover secrets on screen: how a command is shown. What is copied is the real one. */
@@ -122,6 +124,7 @@ export function CommandsPanel(p: CommandsPanelProps) {
         <Popover x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)} label="Command">
           {menuEntry.command !== null && <MenuItem icon="copy" onClick={pick(p.onCopyCommand)}>Copy command</MenuItem>}
           <MenuItem icon="doc" onClick={pick(p.onCopyOutput)}>Copy output</MenuItem>
+          {menuEntry.command !== null && <MenuItem icon="code" onClick={pick(p.onCopyBoth)}>Copy command and output</MenuItem>}
           {p.onFilterOutput && <MenuItem icon="filter" onClick={pick(p.onFilterOutput)}>Filter the output…</MenuItem>}
           {menuEntry.command !== null && <MenuItem icon="term" onClick={pick(p.onPutAtPrompt)} sub="It does not run until you press Enter">Put at the prompt</MenuItem>}
           {p.onShare && <MenuItem icon="share" onClick={pick(p.onShare)}>Share…</MenuItem>}
