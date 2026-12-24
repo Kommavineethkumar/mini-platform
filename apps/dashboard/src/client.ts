@@ -164,7 +164,7 @@ export function parseAgentId(v: unknown): RequestAgentId | undefined {
   return { short, text, ...(outside ? { outside: true as const } : {}) };
 }
 
-/** A request's summary: the host writes an app that asks by its id ("dev.mini.checkin wants to …"), which is said by its name here. */
+/** A request's summary: the host names the app that asks. An older one wrote its id ("dev.mini.checkin wants to …"), which is said by its name here. */
 function askedBy(summary: unknown, actor: Record<string, unknown>): string | undefined {
   const s = str(summary, 300), id = actor.kind === "app" ? str(actor.appId, 200) : undefined;
   return s && id && s.startsWith(`${id} `) ? `${appNameFromId(id)}${s.slice(id.length)}` : s;
