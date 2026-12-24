@@ -12,6 +12,7 @@ export const BACK_MAX = 2000;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const line = (v: unknown, max: number): string => (typeof v === "string" ? [...v.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()].slice(0, max).join("").trim() : "");
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
 // ------------------------------------------------------------------ what cannot wait
 
 export interface DueTask { id: string; title: string; due: string; /** The project it is in; null for the workspace's own. */ project: { id: string; name: string } | null }
