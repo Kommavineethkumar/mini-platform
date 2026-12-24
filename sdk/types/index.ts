@@ -1131,6 +1131,11 @@ export type BridgeMessage =
   // Projects (labs): what a drag from such an app's list stands for, so a project in the sidebar can take it. The drag itself carries a mark
   // only. No items: the drag is over.
   | { mini: 1; type: "project.carry"; items: PickItem[] }
+  // Your events from other workspaces (labs, core setting `labs.otherSchedules`): Schedule names the days it shows (at most 42), and the shell
+  // answers that view alone with `command labs.otherSchedules.places {places}`, titles and times of the person's own events elsewhere, or `{}`
+  // while someone else may be looking. `open` opens one where it lives, only in a place that view was told about. Heard only from Schedule.
+  | { mini: 1; type: "schedule.others"; from: string; to: string }
+  | { mini: 1; type: "schedule.others.open"; place: string; id: string; day: string }
   // Stain (labs, the Agent's `labsStain`): a press on a mark in a Notes or Editor Preview. The value and site exactly as the shell
   // told that frame with `command labs.stain {on, values}`; the shell only opens its "What Stain kept" sheet focused on that value,
   // only from Notes or the Editor, with the lab on, for a value it told that frame. The press itself forgets nothing.

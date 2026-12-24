@@ -68,17 +68,19 @@
     }
   },
   "dev.mini.bills": {
-    "version": "0.10.0",
+    "version": "0.11.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
           "spending.add.v1",
           "spending.linked.v1",
-          "spending.linked.update.v1"
+          "spending.linked.update.v1",
+          "schedule.about.list.v1"
         ]
       },
       "notify": {},
       "schedule": {},
+      "shell.views": {},
       "storage.kv": {}
     }
   },
@@ -156,10 +158,16 @@
     }
   },
   "dev.mini.chores": {
-    "version": "0.10.0",
+    "version": "0.11.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "schedule.about.list.v1"
+        ]
+      },
       "notify": {},
       "schedule": {},
+      "shell.views": {},
       "storage.kv": {}
     }
   },
@@ -230,7 +238,7 @@
     }
   },
   "dev.mini.files": {
-    "version": "1.17.0",
+    "version": "1.18.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -325,7 +333,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.39.0",
+    "version": "1.40.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -384,7 +392,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.18.0",
+    "version": "1.19.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -498,7 +506,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.32.0",
+    "version": "0.34.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -614,11 +622,12 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.10.1",
+    "version": "0.11.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
           "schedule.event.create.v1",
+          "schedule.about.list.v1",
           "sharedcosts.groups.list.v1",
           "sharedcosts.costs.list.v1"
         ]
@@ -630,7 +639,7 @@
     }
   },
   "dev.mini.vault": {
-    "version": "1.9.0",
+    "version": "1.10.0",
     "permissions": {
       "storage.kv": {},
       "vault": {}

@@ -29,7 +29,7 @@ export function readSpot(data: Record<string, unknown>, spots: readonly Spot[]):
  * Runs inside the preview frame, from its source text, so it closes over nothing. `spots` (paths, numbered from 1) draws the marks and
  * keeps them on their parts while the app moves; a press on one posts `spot` with its number and never reaches the app. While a part is
  * being selected (`point`) the marks let every press through. `people` rings what others have selected, under their name, for as long as they
- * have; `reach` brings a part into view. They are for the pointer only: the list of comments has the same for the keyboard.
+ * have; `reach` brings a part into view; `reword` puts other words in the place of a part's own, until it is told otherwise. They are for the pointer only: the list of comments has the same for the keyboard.
  */
 export function bootSpots(win: Window, cfg: { channel: string; max: number }) {
   const doc = win.document;
@@ -37,6 +37,8 @@ export function bootSpots(win: Window, cfg: { channel: string; max: number }) {
   let paths: string[] = [];
   let people: { path: string; name: string; colour: string; on: string }[] = [];
   let through = false;
+  let wording: { path: string; was: string; to: string } | null = null;
+  let changed: { node: Node; had: string; set: string } | null = null;
   let layer: HTMLElement | null = null;
   let due = 0;
   let watching = false;
@@ -91,7 +93,28 @@ export function bootSpots(win: Window, cfg: { channel: string; max: number }) {
     }
     layer.replaceChildren(...marks);
   };
-  const again = () => { if ((paths.length || people.length) && !due) due = win.setTimeout(draw, 60); };
+  const reword = () => {
+    // Its own words come back first, where the app has not written others by now.
+    if (changed && (!wording || !changed.node.isConnected)) { if (changed.node.nodeValue === changed.set) changed.node.nodeValue = changed.had; changed = null; }
+    if (!wording) return;
+    if (changed && changed.node.nodeValue !== changed.set) changed = null;
+    if (!changed) {
+      const el = find(wording.path), walk = el && doc.createTreeWalker(el, 4);
+      for (let n = walk?.nextNode(); n; n = walk?.nextNode()) {
+        const had = n.nodeValue || "";
+        if (had.replace(/\s+/g, " ").trim() === wording.was) { changed = { node: n, had, set: had }; break; }
+      }
+    }
+    if (!changed) return;
+    const lead = /^\s*/.exec(changed.had) || [""], trail = /\s*$/.exec(changed.had) || [""], set = lead[0] + wording.to + trail[0];
+    if (changed.node.nodeValue === set) return;
+    changed.set = set;
+    changed.node.nodeValue = set;
+  };
+  const again = () => {
+    if (wording) reword();
+    if ((paths.length || people.length) && !due) due = win.setTimeout(draw, 60);
+  };
   const watch = () => {
     if (watching) return;
     watching = true;
@@ -121,6 +144,13 @@ export function bootSpots(win: Window, cfg: { channel: string; max: number }) {
       people = d.people.slice(0, 12);
       if (people.length) watch();
       draw();
+    } else if (d.type === "reword") {
+      const next = typeof d.path === "string" && typeof d.was === "string" && typeof d.to === "string" ? { path: d.path, was: d.was, to: d.to } : null;
+      // Another part: this one's own words come back first.
+      if (wording && next && (wording.path !== next.path || wording.was !== next.was)) { wording = null; reword(); }
+      wording = next;
+      reword();
+      if (wording) watch();
     } else if (d.type === "reach" && typeof d.path === "string") {
       const el = find(d.path), at = el && seen(el), r = el?.getBoundingClientRect();
       if (el && r && (!at || at.bottom - at.top < Math.min(r.height, 40))) el.scrollIntoView({ block: "center", inline: "nearest" });
