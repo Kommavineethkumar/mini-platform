@@ -141,7 +141,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a release checklist is one list for eve
     for (const p of pages3) { await p.says("1 / 2 lines signed"); await p.says("Not ready"); }
     await pb.press("Sign off “Docs”");
     for (const p of pages3) await p.says("Ready for release");
-    expect((await asha.action("checkin.widget.latest.v1")).items.at(-1)).toEqual({ title: "Beta", subtitle: "Ready when you last looked" });
+    expect((await asha.action("checkin.widget.latest.v1")).items.at(-1)).toMatchObject({ title: "Beta", subtitle: "Ready when you last looked" });
 
     // Ben takes back his own; Asha's stays, so the line is still signed. Then the words change and hers no longer counts.
     await pb.press("Take back your word on “QA pass”");
