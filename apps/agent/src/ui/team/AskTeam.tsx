@@ -85,7 +85,7 @@ function AskForm({ desk, team, parts, from, onDone, onClose }: { desk: AskDesk; 
       <TextArea label="Question" rows={4} value={text} disabled={busy} onInput={(v) => setText(v.slice(0, ASK_CHARS))} />
       {choices.length > 0 && <div class="tc-offer"><p class="tc-says">They can pick from</p><ul>{choices.map((x, i) => <li key={i}>{x}</li>)}</ul></div>}
       <p class="tc-says">Everyone in {team} can read this and answer it, and nothing else from this chat goes with it. Your agent gets no answer until you send one.</p>
-      {!live && !busy && <p class="tc-note" role="status">{desk.state === "loading" ? `Connecting to ${team}…` : "You're offline. You can ask when you're connected."}</p>}
+      {!live && !busy && <p class="tc-note" role="status">{desk.state === "loading" ? `Connecting to ${team}…` : "You are offline. You can ask when you are back online."}</p>}
       {error && <Banner tone="danger" role="alert">{error}</Banner>}
     </div>
   </Dialog>, document.body);

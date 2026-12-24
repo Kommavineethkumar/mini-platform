@@ -6,7 +6,7 @@
 // A row's place is read from where the app says it opens (`open.params`), through `parseSource`, so an address loses what can
 // carry a session and a path stays a path. A row that names no place is offered only when it is private words its app can give
 // in full (Agent memory): a skill or a document's title is nothing to quote.
-import { parseSource, sourceKey, type SourceRef } from "@mini/sdk";
+import { parseSource, sourceKey, sourceView, type SourceRef } from "@mini/sdk";
 import type { KeptItem, KeptOpen, KeptProvider } from "@mini/sdk/kept";
 import { isTrashed, titleOf, type NoteView } from "../core";
 import { digestOf, type Digest } from "../related/model";
@@ -21,6 +21,10 @@ export interface Gathered {
   words: string;
   /** The app gave the start of longer words. */
   cut: boolean;
+  /** A page listed by its first highlight: asked about, it is a row for each of them. */
+  first?: true;
+  /** Where the words searched for stand, when the app found them in what the row does not show. */
+  match?: string;
   /** The page's or PDF's title; for private words, what their app calls them ("Memory"). */
   title: string;
   place: SourceRef | null;
@@ -59,14 +63,15 @@ const ENDS = /[.!?…]["'”’)\]]*$/;
 /**
  * The words of a row whose place has a quote. An app shows them in its title or its snippet, cut with "…" to fit, and hands
  * the start of them, with nothing to say that it is only the start, to find the passage by. So the shown text wins when it is
- * whole; past that the longest start is used, and counts as cut unless it closes a sentence.
+ * whole; past that the longest start is used. It counts as cut unless it closes a sentence, and always where the app can be asked
+ * for the rest (`more`), since a passage can go on after one.
  */
-function wordsOf(item: KeptItem, quote: string): { words: string; cut: boolean; inTitle: boolean } {
+function wordsOf(item: KeptItem, quote: string, more: boolean): { words: string; cut: boolean; inTitle: boolean } {
   const q = flat(quote), title = stem(item.title), snippet = stem(item.snippet ?? "");
   const inTitle = together(title, q), shown = inTitle ? item.title : together(snippet, q) ? item.snippet ?? "" : "";
   if (shown && !/…$/.test(shown.trim())) return { words: flat(shown), cut: false, inTitle };
   const words = stem(shown).length > q.length ? stem(shown) : q;
-  return { words, cut: !!shown && !ENDS.test(words), inTitle };
+  return { words, cut: more || (!!shown && !ENDS.test(words)), inTitle };
 }
 
 /** Another app's row as something to add, or null when there is nothing in it to quote or cite. */
@@ -75,6 +80,7 @@ export function fromKept(item: KeptItem, provider: KeptProvider, source: { label
   const base = {
     key: `${provider.appId}\n${item.source}\n${item.id}`, via: provider.appName, at: item.updatedAt ?? 0, private: priv,
     ...(source?.icon ? { icon: source.icon } : {}), open: { app: provider.appId, ...item.open },
+    ...(item.match ? { match: item.match } : {}),
     ...(provider.item ? { ask: { provider, source: item.source, id: item.id } } : {}),
   };
   if (!place) {
@@ -84,11 +90,11 @@ export function fromKept(item: KeptItem, provider: KeptProvider, source: { label
   const kind = place.kind === "page" ? "web" : "pdf";
   const name = place.kind === "page" ? siteOf(place.url) : place.kind === "document" ? fileOf(place.path) : "";
   if (!place.quote) return { ...base, kind, words: "", cut: false, title: item.title || name, place };
-  const { words, cut, inTitle } = wordsOf(item, place.quote);
+  const { words, cut, inTitle } = wordsOf(item, place.quote, !!provider.item);
   // With the words as its title, the page or PDF is named beside them; a title cut to fit gives way to the file's own name.
   const beside = inTitle ? item.scope ?? item.snippet ?? "" : item.title;
   const title = place.kind === "document" && /…$/.test(beside.trim()) ? name : beside || name;
-  return { ...base, kind, words, cut, title, place };
+  return { ...base, kind, words, cut, title, place, ...(kind === "web" && !inTitle ? { first: true as const } : {}) };
 }
 
 /** The quotes other notes hold with where they came from, newest note first. The open note's own are in front of the person. */
@@ -136,6 +142,9 @@ export function whereOf(g: Gathered): string {
   return parts.filter(Boolean).join(" · ");
 }
 
+/** The view a row opens in: the app that keeps it when it shows the page itself (Articles), else the page's or PDF's own app. */
+export const ownView = (g: Gathered): ({ app: string } & KeptOpen) | null => (g.open && (!g.place || g.open.app !== sourceView(g.place).app) ? g.open : null);
+
 const KIND_ORDER: readonly GatherKind[] = ["web", "pdf", "notes", "app"];
 /** The kinds to choose between, with a name each; none when there is one kind only. */
 export function kindsOf(rows: readonly Gathered[]): { kind: GatherKind; label: string }[] {
@@ -146,15 +155,15 @@ export function kindsOf(rows: readonly Gathered[]): { kind: GatherKind; label: s
 }
 
 /** What a search looks in: the words, the title, where it is, and the note it stands in. */
-const hayOf = (g: Gathered): string => `${g.words} ${whereOf(g)} ${g.title} ${g.place?.kind === "page" ? g.place.url : g.place?.kind === "document" ? g.place.path : ""}`.toLowerCase();
+const hayOf = (g: Gathered): string => `${g.words} ${g.match ?? ""} ${whereOf(g)} ${g.title} ${g.place?.kind === "page" ? g.place.url : g.place?.kind === "document" ? g.place.path : ""}`.toLowerCase();
 
 /** The rows of a search: each word somewhere in it, or its own app found it (`found`). Rows whose words hold them all lead. */
 export function searchRows(rows: readonly Gathered[], query: string, found: ReadonlySet<string> = new Set()): Gathered[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return [...rows];
   const rank = (g: Gathered): number => {
-    const said = g.words.toLowerCase();
-    if (said && words.every((w) => said.includes(w))) return 0;
+    const said = `${g.words} ${g.match ?? ""}`.toLowerCase();
+    if (g.words && words.every((w) => said.includes(w))) return 0;
     const hay = hayOf(g);
     return words.every((w) => hay.includes(w)) ? 1 : found.has(g.key) ? 2 : 9;
   };

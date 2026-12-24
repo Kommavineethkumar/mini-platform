@@ -144,7 +144,7 @@ import { useNavigation } from "./navigation";
 import { boardDid, useSharedBoard } from "./sharedBoard";
 import { useBoardHistory, type BoardHistory } from "./useBoardHistory";
 import { WayBar } from "./WayBar";
-import { DELETE_NOTICE_MS, deletedText } from "./deleteNotice";
+import { DELETE_NOTICE_MS, deletedText, hiddenText } from "./deleteNotice";
 import {
   APP_NAME, APPS_PATH, HANDOFF_SEEN_KEY, type BoardArrival, addSeen, arrivalOps, arrivalRefusal, arrivalSentence, arrivalSize, handoffId, readBoardArrival, readSeen, sentRefusal,
   openApp, selectionOutline, SENDER_ICON, sendTo, sourceLine, toBuilder, toCreative, type Back, type CanvasBack, type SenderKey,
@@ -168,6 +168,8 @@ import { readSent, sentAppIcon, sentAppName, sentId, type SentBack, type SentIn 
 import { readSentBoard, sentBoardOps, sentProblem, sentSentence, sentSize, sentSource, shareOf, type SentBoard } from "./sentBoard";
 import { StudyWays, studyLinksChanged, useStudyLinks } from "./StudyWays";
 import { useBoardTasks } from "./MakeTask";
+import { useMeetingBoard } from "./MeetingBoard";
+import { meetingView } from "./meetingFrames";
 import { usePlanTime, type PlanTime } from "./PlanTime";
 import { READER_APP, keepStudyLinks, linksFor, readStudyArrival, readStudyLinks, readerParams, STUDY_LINKS_KEY, studyRefusal, studySentence, studyWays, type StudyArrival, type StudyWay } from "./studyArrival";
 import { treeToBoard } from "./graphBoard";
@@ -175,6 +177,7 @@ import { anyVotes, colourCount, lineUpLab, lineUpOps, lineUpWords, planLineUp, p
 import type { LineUpNoteProps } from "./LineUpNote";
 import { listNotesLab } from "./listNotes";
 import { useListNotes } from "./useListNotes";
+import { asTyped, linesPasted, pasteOffer, splitNoteOps } from "./pasteLines";
 import { speakerNotesLab } from "./speakerNotes";
 import { useSpeakerNotes } from "./useSpeakerNotes";
 import { findLab, findMatches, matchFrame, sameIds, matchWords, selectWords, startIndex, stepIndex, viewFor, type FindLook, type FindMatch } from "./find";
@@ -275,7 +278,7 @@ export function App() {
   const conflictId = useRef(0);
   const [toast, setToast] = useState<string | null>(null);
   // The notice after a delete that offers Undo. It goes as soon as any other step lands in the undo history.
-  const [deleted, setDeleted] = useState<{ n: number; at: number } | null>(null);
+  const [deleted, setDeleted] = useState<{ n: number; at: number; /** Hidden, not deleted. */ hid?: boolean } | null>(null);
   const deleteLanding = useRef(false);
   // The notice after a hand-off landed on the board (Put on a board, handoff.ts): where it came from, Undo, and the way back.
   // Like the delete notice, it goes as soon as any other step lands in the undo history.
@@ -285,6 +288,8 @@ export function App() {
   const [boardArrival, setBoardArrival] = useState<BoardArrived | null>(null);
   const [said, say] = useState("");
   const [layersOpen, setLayersOpen] = useState(false);
+  const layersOpenRef = useRef(layersOpen);
+  layersOpenRef.current = layersOpen;
   const [chatOpen, setChatOpenState] = useState(() => { try { return wantsChat(mini.view.params); } catch { return false; /* not hosted yet */ } });
   const [feedbackOpen, setFeedbackOpenState] = useState(false);
   const [workshopOpen, setWorkshopOpenState] = useState(false);
@@ -360,8 +365,11 @@ export function App() {
     linkOpen.current(args);
     startAsked.current(args);
     inStepHint.current(args);
+    meetingAsked.current(args);
     if (!sentActs.current(args, false)) void arrivalActs.current(args);
   }), []);
+  /** A board for a meeting (MeetingBoard.tsx): "Open its board" pressed in Schedule while Canvas is open. */
+  const meetingAsked = useRef<(params: unknown) => void>(() => {});
   /** Put on a board, for words and pages from any app (sentBoard.ts): set each render below. False for params that carry none. */
   const sentActs = useRef<(params: unknown, first: boolean) => boolean>(() => false);
   /** Hand-offs (handoff.ts): put what another app sent on the board (set each render below, once the board helpers exist). */
@@ -545,6 +553,8 @@ export function App() {
   const studyPinsRef = useRef<HTMLDivElement>(null);
   /** Tasks made from the board (MakeTask.tsx): the layer of marks that say where they stand. */
   const taskPinsRef = useRef<HTMLDivElement>(null);
+  /** Meetings that have their frame here (MeetingBoard.tsx): the layer of the marks above them. */
+  const meetingPinsRef = useRef<HTMLDivElement>(null);
   /** Time set aside for shapes (Labs, PlanTime.tsx): the layer of its marks, and what is known of them (set each render below). */
   const planPinsRef = useRef<HTMLDivElement>(null), planTime = useRef<PlanTime | null>(null);
   /** Where a shape came from (useShapeSources.tsx): the layer of the button under the one selected shape. */
@@ -722,7 +732,7 @@ export function App() {
 
   // Drawing (useDrawLoop.ts): at most once per animation frame, and only when something changed.
   const { invalidate, arrive, leave, rejoin, glide, grow, light, halo, moved, localRect, pinsRef, placePins } = useDrawLoop({
-    roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, taskPinsRef, planPinsRef, sourcePinsRef, palette, canvasRect, frameReq, dirty,
+    roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, taskPinsRef, planPinsRef, sourcePinsRef, meetingPinsRef, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
     mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => overview.paint(), plain: () => nav.presenting, deps: [pins, vp, rs.entries],
     flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot, measureRef, measureHot, focusLook, votes: voteDrawn, findLook,
@@ -875,6 +885,31 @@ export function App() {
     finishText(id, text);
     nextNote(id);
     return true;
+  };
+  /** Lines pasted into the note being typed in (pasteLines.ts): offered as notes of their own while the note holds them as pasted. */
+  const [pasted, setPasted] = useState<{ id: ShapeId; text: string; room: CanvasRoom | null } | null>(null);
+  const pastedLines = (id: ShapeId, text: string) => {
+    if (!readOnly && store.current.doc.get(id)?.kind === "sticky" && linesPasted(text)) setPasted({ id, text, room: roomRef.current });
+  };
+  useEffect(() => { setPasted((p) => (p && (p.room !== room || (editing && (editing !== p.id || !draft.includes(asTyped(p.text))))) ? null : p)); }, [draft, editing, room]);
+  useEffect(() => {
+    if (!pasted || editing) return;
+    const t = setTimeout(() => setPasted(null), 2 * DELETE_NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [pasted, editing]);
+  const splitPasted = () => {
+    const p = pasted;
+    setPasted(null);
+    if (!p || readOnly || p.room !== roomRef.current) return;
+    if (mode.current.kind === "editingText" && mode.current.id === p.id) finishText(p.id, draft);
+    canvasRef.current?.focus({ preventScroll: true });
+    if (mode.current.kind !== "idle") return;
+    const made = splitNoteOps(store.current, p.id, p.text, nextId);
+    if (!made || !fits(made.ops.length)) return;
+    if (!commit(made.ops)) return;
+    setSelection(made.top);
+    const b = selectionBounds(store.current, new Map(), made.top), st = stageRef.current, v = vpRef.current;
+    if (b && st && (b.x < v.x || b.y < v.y || b.x + b.w > v.x + st.clientWidth / v.zoom || b.y + b.h > v.y + st.clientHeight / v.zoom)) easeTo(viewToShow(b, st.clientWidth, st.clientHeight, v, ZOOM_MIN, ZOOM_MAX));
   };
   const besideNote = useRef(nextNote);
   besideNote.current = nextNote;
@@ -1158,14 +1193,22 @@ export function App() {
       if (left.length !== selRef.current.length) setSelection(left);
     }
     sayEdit(flagWords(names, flag, on));
+    // With Layers closed nothing on screen says where they went: the notice does, with the way back.
+    if (flag === "hidden" && on && !layersOpenRef.current) { deleteLanding.current = true; setDeleted({ n: ops.length, at: Date.now(), hid: true }); }
   };
   const flagAct = useRef(flagLayer);
   flagAct.current = flagLayer;
   // The way back without looking for the row: offered only while something is locked or hidden.
   useEffect(() => {
     const having = (is: (s: Shape | undefined) => boolean) => (ctx: CommandContext) => !ctx.presenting && needsEditable(ctx) && [...ctx.doc.values()].some(is);
+    const picked = (flag: LayerFlag, is: (s: Shape | undefined) => boolean) => ({
+      enabled: (ctx: CommandContext) => !ctx.presenting && needsEditable(ctx) && ctx.selection.some((id) => !is(ctx.doc.get(id))),
+      run: () => flagAct.current([...selRef.current], flag, true),
+    });
     const all = (flag: LayerFlag) => () => flagAct.current([...store.current.doc.keys()], flag, false);
     const undo = [
+      commands.register({ id: "layers.lock", label: "Lock selection", keywords: ["lock", "in place", "fix", "pin", "layers"], ...picked("locked", isLocked) }),
+      commands.register({ id: "layers.hide", label: "Hide selection", keywords: ["hide", "invisible", "layers"], ...picked("hidden", isHidden) }),
       commands.register({ id: "layers.unlockAll", label: "Unlock everything", keywords: ["lock", "locked", "layers"], enabled: having(isLocked), run: all("locked") }),
       commands.register({ id: "layers.showAll", label: "Show everything hidden", keywords: ["hide", "hidden", "visible", "layers"], enabled: having(isHidden), run: all("hidden") }),
     ];
@@ -1666,8 +1709,9 @@ export function App() {
     else setToast("Select two shapes to join them.");
     return true;
   };
-  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, mindKey: mind.key });
-  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, mindKey: mind.key };
+  const putToolDown = (): boolean => { if (toolRef.current === "select") return false; setTool("select"); return true; };
+  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, putToolDown, mindKey: mind.key });
+  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, frame: frameSelection, borrowKey, sayKey, laserKey, cheerKey, peekKey, focusKey, hopKey, zoom: zoomKey, pan, resize, place, putToolDown, mindKey: mind.key };
   useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
   // Pour (Labs): the hovering Add menu at the top of the board; null while the Canvas's `labsPour` switch is off.
   const pour = useBoardPour({
@@ -2907,8 +2951,27 @@ export function App() {
     placeMarks: () => placePins(moved()), say: sayDone, focus: () => canvasRef.current?.focus({ preventScroll: true }),
   });
   planTime.current = plan;
+  // A meeting from Schedule has a frame here, made on the first "Open its board" (MeetingBoard.tsx): on the place's own board only.
+  const meetings = useMeetingBoard({
+    collab, kv, room: !copyBoard && roomBoard === copyBoard && rs.status !== "loading" ? room : null, asked: meetingAsked, elsewhere: !!copyBoard, home: () => { past.close(); setCopyBoard(null); },
+    layout: () => store.current, doc: store.current.doc, selection, readOnly, hidden: nav.presenting || past.open, layer: meetingPinsRef, stage: stageRef, vp, place: () => placePins(moved()), say: sayDone, announce: say,
+    blocked: () => {
+      if (mode.current.kind === "editingText" && editing) finishText(editing, draft);
+      return past.isOpen() ? "Canvas is showing an earlier version of this board. Close Board history" : nav.presenting ? "Canvas is presenting this board. Stop presenting"
+        : mode.current.kind !== "idle" ? "Finish what you are doing on the board" : null;
+    },
+    fits, middle: viewMiddle, nextId,
+    commit: async (ops) => { travelled.current = null; const saving = edits.current?.commitConfirmed(ops); arriveLanding.current = !!saving; return (await saving) ?? "not-started"; },
+    show: (frame, start) => {
+      const s = stageRef.current, see = meetingView(store.current, frame, { w: s?.clientWidth ?? 0, h: s?.clientHeight ?? 0, zoomMin: ZOOM_MIN }, start);
+      setTool("select"); setSelection([see.type ?? frame]);
+      if (see.vp) easeTo(see.vp);
+      if (see.type) dispatch({ type: "edit", id: see.type });
+    },
+    landed: (text, sub) => { setDeleted(null); setLanded({ text, sub, from: "canvas", icon: "cal", at: Date.now() }); },
+  });
   return (<>
-    <BoardView tasks={tasks} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+    <BoardView tasks={tasks} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });
@@ -2961,7 +3024,7 @@ export function App() {
       voteNote={running ? <VotePill run={running} mine={myDots.length} voted={votedCount(votedBy)} onShow={() => voteAct.current.show()} onEnd={() => voteAct.current.end()} onClear={() => voteAct.current.clear()} /> : null}
       timer={timerOn ? <TimerPill mine={myTimer} peers={room && room.scope.kind !== "personal" ? rs.peers : []} onAdd={() => timerAct.current.add()} onStop={() => timerAct.current.stop()} /> : null}
       peek={peekOn ? <PeekLayer handle={peekHandle} canvasRef={canvasRef} vpRef={vpRef} easeTo={easeTo} board={boardBox} frameUnder={frameUnder} zoomMin={ZOOM_MIN} /> : null}
-      deleted={deleted && deletedText(deleted.n)} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}
+      deleted={deleted && (deleted.hid ? hiddenText : deletedText)(deleted.n)} deletedIcon={deleted?.hid ? "eyeoff" : "trash"} undoDelete={undoDelete} dismissDeleted={() => setDeleted(null)}
       landed={landed && {
         text: landed.text, sub: landed.sub, ...(landed.ask ? { ask: landed.ask.label } : {}), icon: landed.icon ?? SENDER_ICON[landed.from ?? "notes"],
         // With a trail the sender's own chip is the way back, so the notice keeps one button for it.
@@ -2982,7 +3045,7 @@ export function App() {
           openReview={(frame) => void sendSelection("creative", undefined, frame as ShapeId)}
           openTalk={(frame) => { const cards = keptCompare(store.current.doc, frame as ShapeId)?.talk ?? []; void sendSelection("creative", { frame: frame as ShapeId, cards, open: true }); }} />}
         <StudyWays ways={studyHere} layer={studyPinsRef} place={() => placePins(moved())} under={(id) => planTime.current?.under(id) ?? 0} open={openInReader} />
-        {tasks.marks}{plan.marks}
+        {tasks.marks}{plan.marks}{meetings}
         {sources.current.node}{dropping}
       </>}
       sessionNews={sessionNews.news ? { arrival: sessionNews.news.key, text: newsText(sessionNews.news.count, sessionNews.news.title), onBring: () => void bringIn(), focus: hint.focus === sessionNews.news.key, onFocused: hint.focused }
