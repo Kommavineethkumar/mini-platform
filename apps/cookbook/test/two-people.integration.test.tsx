@@ -159,6 +159,13 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one cookbook, and who would like what",
     await asha.says("Took Dal off the shared dishes.");
     await asha.press("Undo");
     await ben.says("Cook the lentils."); await vic.says("Planned for today");
+
+    // Asha shares another one, and Ben fills the week with it: today has something already, so it goes on tomorrow.
+    await asha.press("Share your dishes"); await inDialog("Soup"); await inDialog("Share 1 dish"); await vic.says("Soup");
+    await ben.press("This week"); await ben.press("More");
+    (await until("the way to fill it", () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes("Fill the empty days")))).click();
+    await inDialog("Plan 1 dinner");
+    await vic.says("Planned for tomorrow"); await asha.press("This week"); await until("both dinners at Asha's", () => asha.control("More for Soup") && asha.control("More for Dal"));
     for (const p of [asha, ben, vic]) p.close();
   } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
 }, 60_000);

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import { eaterKey } from "../src/notEaten";
 import { cookKey, dinnerKey, dishKey, eatKey, shoppedKey } from "../src/dinners";
+import { teamDishKey, wishKey } from "../src/teamDishes";
 import worker from "../src/worker";
 import { fakeSchedule } from "./schedule";
 import { createTeam } from "./teamRoom";
@@ -357,6 +358,70 @@ describe("when the week cannot be changed or reached", () => {
     team.state.unreachable = true;
     await open();
     expect(text()).toContain("Mini cannot reach your team just now");
+  });
+});
+
+describe("filling the empty days", () => {
+  const shares = async (id: string, name: string, more = {}): Promise<void> => { await act(async () => { team.put("dishes", "asha", teamDishKey(id), { ...dal, name, who: { id: "asha", name: "Asha" }, own: id, ...more }); }); await settle(); };
+  const rows = (): string[] => [...document.querySelectorAll(".fills li")].map((li) => `${li.querySelector(".words")?.textContent} | ${li.querySelector(".muted")?.textContent?.replaceAll(" · , ", " · ")}`);
+  const ask = async (): Promise<void> => { await press("More"); await press("Fill the empty days"); };
+  it("suggests a dish for each empty day, lets each be another one or stay empty, plans the rest in one go and takes them back", async () => {
+    await shares("d1", "Soup"); await shares("d2", "Pasta"); await shares("d3", "Curry"); await shares("d4", "Pie");
+    await act(async () => { team.put("dishes", "asha", wishKey("d3", "asha"), { name: "Asha" }); }); await settle();
+    for (const n of [25, 26, 27, 28]) await dinner(`x${n}`, "Leftovers", { date: `2026-12-${n}` });
+    await open(); await ask();
+    expect(rows()).toEqual(["Curry | Today · Asha would like this", "Pasta | Tuesday · Not planned yet", "Pie | Wednesday · Not planned yet"]);
+    await press("Another dish for Tuesday");
+    expect(rows()[1]).toBe("Soup | Tuesday · Not planned yet"); expect(rows()[2]).toBe("Pie | Wednesday · Not planned yet");
+    expect(document.querySelector("[role=dialog] [role=status]")?.textContent).toBe("Tuesday: Soup");
+    await press("Pie"); await write("For how many", "3"); await press("Plan 2 dinners");
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(meals().filter((m) => !m.includes("Leftovers"))).toEqual(["Thursday: Curry, for 3", "Tuesday: Soup, for 3"]);
+    expect(team.all("dinners").filter((e) => e.value.from).map((e) => e.value.from).sort()).toEqual(["d1", "d3"]);
+    expect(h.did).toHaveBeenCalledWith("planned 2 dinners");
+    expect(text()).toContain("Planned 2 dinners.");
+    await press("Undo");
+    expect(meals().every((m) => m.includes("Leftovers"))).toBe(true); expect(ids()).toHaveLength(4);
+  });
+  it("offers it on an empty week, and starts from as many people as last time", async () => {
+    await shares("d1", "Soup"); await dinner("old", "Dal", { date: "2026-12-10", serves: 5 }, dal);
+    await open(); await press("Fill the empty days");
+    expect((find("For how many") as HTMLInputElement).value).toBe("5"); expect(text()).toContain("6 days stay empty, because there are no more shared dishes to suggest.");
+    expect(has("Another dish for today")).toBe(false);
+    await press("Plan 1 dinner");
+    expect(text()).toContain("Planned Soup for 5, today.");
+  });
+  it("does not suggest what someone does not eat, and says so", async () => {
+    await shares("d1", "Satay", { ingredients: ["100 g peanuts"] });
+    await act(async () => { team.put("eaters", "asha", eaterKey("asha"), { name: "Asha", words: ["nuts"] }); }); await settle();
+    await open(); await ask();
+    expect(rows()).toEqual([]); expect(text()).toContain("Every shared dish is planned already, or has something in it that someone here does not eat."); await press("Close");
+    await shares("d2", "Soup"); await ask();
+    expect(rows()).toEqual(["Soup | Today · Not planned yet"]); expect(text()).toContain("1 dish has something in it that someone here does not eat, so it is not suggested.");
+  });
+  it("follows what teammates do meanwhile, and keeps the dialog with what went wrong", async () => {
+    await shares("d1", "Soup"); await shares("d2", "Pasta");
+    await open(); await ask();
+    await dinner("a1", "Eating out");
+    expect(rows()).toEqual(["Pasta | Tomorrow · Not planned yet", "Soup | Saturday · Not planned yet"]);
+    await write("For how many", "0"); await press("Plan 2 dinners");
+    expect(text()).toContain("Choose for how many: a whole number from 1 to"); await write("For how many", "2");
+    team.state.refuse = Object.assign(new Error("x"), { code: "collab_offline" });
+    await press("Plan 2 dinners");
+    expect(text()).toContain("Mini cannot reach your team just now."); expect(rows()).toHaveLength(2); expect(ids()).toEqual(["d:a1"]);
+  });
+  it("is not offered on one's own week, without shared dishes, or when no day is empty", async () => {
+    const offered = async (): Promise<boolean> => { await press("More"); const yes = has("Fill the empty days"); await press("More"); return yes; };
+    await open(); expect(await offered()).toBe(false);
+    await shares("d1", "Soup"); expect(await offered()).toBe(true);
+    await press("Yours"); expect(await offered()).toBe(false); await press("Flat 4");
+    for (const n of [24, 25, 26, 27, 28, 29, 30]) await dinner(`x${n}`, "Leftovers", { date: `2026-12-${n}` });
+    expect(await offered()).toBe(false);
+  });
+  it("is not offered to a viewer", async () => {
+    team.say(team.scope({ role: "viewer" })); await shares("d1", "Soup");
+    await open(); expect(has("Fill the empty days")).toBe(false);
+    await press("More"); expect(has("Fill the empty days")).toBe(false); expect(has("Remind me in the morning")).toBe(true);
   });
 });
 
