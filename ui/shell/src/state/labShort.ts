@@ -303,7 +303,6 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   recipeideas: "Offers a recipe for things you do again and again.",
   recipefile: "Save a recipe as a file, or check and add one you were sent.",
   stepfails: "Choose if a recipe stops, tries again or carries on when a step fails.",
-  practicerun: "See what each step of a recipe would do before it changes anything.",
   routineweek: "See when your routines run over the next seven days.",
   rundetail: "See what each step of a run returned and what is new since last time.",
   // Notes

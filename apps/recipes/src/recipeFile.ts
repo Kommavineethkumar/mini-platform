@@ -43,7 +43,7 @@ export interface RecipeFile {
 
 /** The values a file would carry for the recipe's inputs, for the person to look over first. */
 export const fileDefaults = (recipe: Recipe): { label: string; value: string }[] =>
-  recipe.inputs.filter((i) => i.default && !secretInput(i)).map((i) => ({ label: i.label, value: noSecrets(i.default ?? "") }));
+  recipe.inputs.filter((i) => i.default && i.type !== "note" && !secretInput(i)).map((i) => ({ label: i.label, value: noSecrets(i.default ?? "") }));
 
 const secretInput = (i: RecipeInput): boolean => secretKey(i.name) || secretKey(i.label);
 
@@ -63,10 +63,12 @@ export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean }): Recipe
   };
   const inputs = recipe.inputs.map((i) => {
     const secret = !!i.default && secretInput(i);
-    if (secret) say(`The value filled in for “${i.label}”, which looks like a password or key.`);
+    const own = !!i.default && i.type === "note"; // a note's id means nothing to anyone else
+    if (own) say(`The note chosen for “${i.label}”, which is yours alone. Whoever opens the file picks one of theirs.`);
+    else if (secret) say(`The value filled in for “${i.label}”, which looks like a password or key.`);
     return {
       name: i.name, label: words(i.label, `the input “${i.name}”`), type: i.type, ...(i.required ? { required: true } : {}),
-      ...(o.defaults && i.default && !secret ? { default: words(i.default, `the value of “${i.label}”`) } : {}),
+      ...(o.defaults && i.default && !secret && !own ? { default: words(i.default, `the value of “${i.label}”`) } : {}),
       ...(i.options ? { options: i.options.map((x) => words(x, `the input “${i.name}”`)) } : {}),
       ...(i.placeholder ? { placeholder: words(i.placeholder, `the input “${i.name}”`) } : {}),
     };

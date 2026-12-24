@@ -1409,9 +1409,9 @@
     {
       "key": "labsPractice",
       "type": "boolean",
-      "title": "Labs: Practice run",
-      "description": "A Practice button beside Run in a recipe goes through its steps without changing anything. Steps that only read are really read; every other step shows what it would send. Off by default; also in Settings › Labs.",
-      "default": false
+      "title": "Preview before running",
+      "description": "A Preview button beside Run in a recipe that changes something goes through its steps without changing anything. Steps that only read are really read; every other step shows what it would write or send.",
+      "default": true
     },
     {
       "key": "labsRoutineWeek",

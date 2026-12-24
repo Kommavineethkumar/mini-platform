@@ -52,7 +52,7 @@ The names here are the design hub's. On screen each lab has a plain name (`ui/sh
 | What changed between two PDFs | Reader app setting `labsCompare` | Reader, More › Compare with another version… | Off: checked in unit tests on made-up and fixture PDFs; not yet seen in a running Mini |
 | Dates, amounts and duties | Reader app setting `labsKeyFacts` | Reader, More › Dates, amounts and duties | Off: works by rules and duties are English only; not yet seen in a running Mini |
 | Terms explained | Reader app setting `labsTerms` | Reader, point at a term, and More › Terms in this PDF | Off: the card's place on a drawn page needs a look in a running Mini |
-| Practice run | Recipes app setting `labsPractice` | Recipes, open a recipe: Practice beside Run | Off: checked against a stand-in host; not yet seen in a running Mini |
+| Practice run | Recipes app setting `labsPractice` | Recipes, open a recipe that changes something: Preview beside Run | Out of Labs: on for everyone as **Preview**, checked in a running Mini. Its setting ("Preview before running", in the Library's page for Recipes) keeps the key, so whoever had turned it off stays off |
 | Your week of routines | Recipes app setting `labsRoutineWeek` | Recipes, Routines: Week | Off: custom cron routines show only their next run; not yet seen in a running Mini |
 | What this run found | Recipes app setting `labsRunDetail` | Recipes, Routines: open a routine and press a run | Off: results that history had to shorten are shown but not compared; not yet seen in a running Mini |
 | The desk at this hour | Core setting `labs.deskhour` | The first empty pane | Off: covered by unit tests only |
