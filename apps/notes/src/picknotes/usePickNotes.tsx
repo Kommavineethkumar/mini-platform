@@ -237,8 +237,8 @@ export function usePickNotes(refs: NotesRefs, host: PickHost): PickNotes {
     if (!JoinSheet) import("./JoinSheet").then((m) => setJoinSheet(() => m.default), () => { setJoining(false); refuse("Notes could not open this. Try again."); });
   };
   const all = () => {
-    const n = host.rows?.length ?? 0, newest = host.through === undefined ? ((notesRef.current?.length ?? 0) >= LISTED ? LISTED : null) : host.through;
-    picks.all(host.query.trim() ? (n >= FOUND ? `The best ${FOUND} matches are listed. There may be more.` : "") : host.own && newest!host.whole && (notesRef.current?.length ?? 0) >= LISTED ? `Notes lists the newest ${newest}. Search to reach older ones.` : "");
+    const n = host.rows?.length ?? 0, newest = host.through === undefined ? (!host.whole && (notesRef.current?.length ?? 0) >= LISTED ? LISTED : null) : host.through;
+    picks.all(host.query.trim() ? (n >= FOUND ? `The best ${FOUND} matches are listed. There may be more.` : "") : host.own && newest ? `Notes lists the newest ${newest}. Search to reach older ones.` : "");
   };
   const clear = () => { picks.clear(); focusRow(); };
 

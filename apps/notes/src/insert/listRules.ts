@@ -25,7 +25,7 @@ const lineFrom = (text: string, pos: number) => text.lastIndexOf("\n", pos - 1) 
 const lineTo = (text: string, pos: number) => { const i = text.indexOf("\n", pos); return i < 0 ? text.length : i; };
 
 /** The smallest edit that turns `was` into `now`, with the caret (or the selection) at `from`..`to` of it. */
-export function editTo(was: string, now: string, from: number, to = from): Edit {
+function editTo(was: string, now: string, from: number, to = from): Edit {
   const most = Math.min(was.length, now.length);
   let head = 0;
   while (head < most && was[head] === now[head]) head++;
@@ -81,7 +81,7 @@ export function enterIn(text: string, from: number, to: number): Edit | null {
 const typed = (from: number, to: number, insert: string): Edit => ({ from, to, insert, selFrom: from + insert.length, selTo: from + insert.length });
 
 /** The lines from `i` that go with the item on line `i`: it, and what is set in further than it. */
-export function withChildren(lines: readonly string[], i: number, at: Item): number {
+function withChildren(lines: readonly string[], i: number, at: Item): number {
   let end = i + 1;
   while (end < lines.length) {
     const line = lines[end] ?? "";

@@ -250,7 +250,7 @@ export interface Written {
 const headed = (p: Part, level: number): string => (level === p.was ? p.body : p.body.replace(LEVEL, (_, before: string) => before + "#".repeat(level)));
 
 /** Gives each new note a name that a `[[link]]` finds, and that no other note has. */
-export function namer(taken: Iterable<string>): (title: string) => string {
+function namer(taken: Iterable<string>): (title: string) => string {
   const used = new Set([...taken].map((t) => t.trim().toLowerCase()));
   return (title) => {
     let base = title.replace(/[[\]|]/g, "").replace(/\s+/g, " ").trim() || "Untitled part";

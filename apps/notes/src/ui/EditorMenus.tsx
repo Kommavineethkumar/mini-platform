@@ -15,7 +15,6 @@ import type { TemplateMenu } from "../templates/useTemplates";
 import { MOVE_KEY } from "../movewords/key";
 import { RUN_STARTERS } from "../runs/starters";
 import { GATHER_KEYS } from "../gather/useGatherPanel";
-import { MOVE_KEY } from "../move/key";
 import { KindPicker } from "./KindMenu";
 import { copyFormatted } from "./copyFormatted";
 import type { NoteFiles } from "./NoteFiles";
@@ -33,7 +32,7 @@ export function focusMore() {
 
 type At = { x: number; y: number };
 
-export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, find, comments, onAskRead, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, boardWords, onRunRecipe, onSources, onAddToTask, onStickies, onSession, onGather, onArrange, onMovePart, onTemplate, onConnections, onBringBack, onMoveWords, selected, sendTo }: {
+export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, find, comments, onAskRead, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, boardWords, onRunRecipe, onSources, onAddToTask, onStickies, onSession, onGather, onArrange, onTemplate, onConnections, onBringBack, onMoveWords, selected, sendTo }: {
   sel: Sel; current: NoteView | undefined; draft: string; readOnly: boolean; team: boolean; personalCopy: boolean; deleting: string | null;
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
@@ -76,8 +75,6 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   onTemplate?: () => void;
   /** The notes this one links with, both ways (labs). Absent: not offered. */
   onConnections?: () => void;
-  /** Move the chosen words, or what the caret is in, to another note (labs). Absent: not offered. */
-  onMovePart?: () => void;
   /** Put the open note on a task of Board (addWork.ts). Absent where nobody else on that board could open it. */
   onAddToTask?: () => void;
 }) {
@@ -108,7 +105,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
     count(true, true, true, slides, files.pick, onStickies, onSession),
     count(canAlso, canShare, onAddToTask, onBoard || (board && !onAddToTask)),
     count(onFollowUp, onTemplate, onRunRecipe, onSources, onPublish && current),
-    count(onArrange, onMovePart, onMoveWords, onBringBack, onConnections, files.print),
+    count(onArrange, onMoveWords, onBringBack, onConnections, files.print),
   ];
   const front = count(canKind, find, onGather, comments, onAskRead, true, true, true, setAgentAccess && current, canDelete);
   let wait = 0;
@@ -151,7 +148,6 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
     {onTemplate && <MenuItem icon="doc" disabled={!draft.trim()} onClick={() => { close(); onTemplate(); }}>Make a template…</MenuItem>}
     {onRunRecipe && <MenuItem icon="play" disabled={!draft.trim()} onClick={() => { close(); onRunRecipe(); }}>Run a recipe on this…</MenuItem>}
   </>;
-  const moveRow = onMovePart && <MenuItem icon="move" shortcut={formatShortcut(MOVE_KEY)} disabled={!draft.trim()} onClick={() => { close(); setTimeout(onMovePart, 0); }}>Move words to a note…</MenuItem>;
   const moveRow = onMoveWords && <MenuItem icon="move" shortcut={formatShortcut(MOVE_KEY)} onClick={() => { close(); setTimeout(onMoveWords, 0); }}>Move to another note…</MenuItem>;
   const bringBackRow = onBringBack && <MenuItem icon="clock" onClick={() => { close(); setTimeout(onBringBack, 0); }}>Bring back…</MenuItem>;
   const arrangeRow = onArrange && <MenuItem icon="list" onClick={() => { close(); onArrange(); }}>Arrange the parts…</MenuItem>;
@@ -169,7 +165,6 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {find && <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} onClick={() => { close(); setTimeout(find, 0); }}>Find in this note</MenuItem>}
           {onGather && <MenuItem icon="bookmark" shortcut={formatShortcut(GATHER_KEYS)} onClick={() => { close(); setTimeout(onGather, 0); }}>Add from your sources…</MenuItem>}
           {wait < 4 && arrangeRow}
-          {wait < 4 && moveRow}
           {wait < 4 && moveRow}
           {wait < 4 && bringBackRow}
           {comments && <MenuItem icon="chat" onClick={() => { close(); setTimeout(comments, 0); }}>Comments on the text</MenuItem>}

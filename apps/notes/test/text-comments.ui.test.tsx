@@ -120,13 +120,13 @@ describe("comments on the text of a team note", () => {
     expect(bars()).toEqual([]);
   });
   it.each([[false, "Chosen words"], [true, "Format"]])("with Reword on and the format bar %s, Comment comes first in the one bar", async (labsFormat, name) => {
-    mocks.settings = { labsNoteComments: true, labsReword: true, labsMovePart: true, labsFormat };
+    mocks.settings = { labsNoteComments: true, labsReword: true, labsFormat };
     const { asha } = await two();
     await asha.key(asha.text, "ArrowRight", { shiftKey: true });
     await asha.select("the red balloon"); await asha.do(() => { document.dispatchEvent(new Event("selectionchange")); }); await tick(260);
     const bars = () => [...document.querySelectorAll(".nc-bubble, .format-bar")];
     expect(bars().map((b) => b.getAttribute("aria-label"))).toEqual([name]);
-    expect([...(bars()[0]?.querySelectorAll(".format-more") ?? [])].map((b) => b.textContent)).toEqual(labsFormat ? ["Comment"] : ["Comment", "Reword", "Move to…"]);
+    expect([...(bars()[0]?.querySelectorAll(".format-more") ?? [])].map((b) => b.textContent)).toEqual(labsFormat ? ["Comment"] : ["Comment", "Suggest a change", "Reword"]);
     await asha.press("Comment", bars()[0]);
     expect(asha.box("Your comment")).toBeTruthy();
     expect(bars()).toEqual([]);

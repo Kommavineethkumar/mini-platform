@@ -5,7 +5,6 @@ import { Checkbox } from "@mini/kit";
 import { TASK_LINE, safeUrl } from "./core";
 import { INLINE_RE, trimBareLinkTail } from "./inline";
 import { FoldMark, foldId } from "./parts/FoldMark";
-import { PeekLink, type Peek } from "./move/LinkPeek";
 import type { FoldView } from "./parts/folds";
 import type { NotePicture } from "./pictures/model";
 import { citesOf } from "./sources/parse";
@@ -18,8 +17,6 @@ export interface MarkdownProps {
   onToggleTask?: (line: number, checked: boolean) => void;
   /** A `[[Note Title]]` was pressed. */
   onWikiLink?: (title: string) => void;
-  /** What a `[[Note Title]]` leads to, for a short look at it when the pointer or the keyboard rests there (Labs). Without it there is none. */
-  peek?: (title: string) => Peek;
   /** A `#tag` was pressed (lower-cased, as `extractTags` reports it). */
   onTag?: (tag: string) => void;
   /** Whether a note with this title exists: links to missing notes are shown as such. */
@@ -133,7 +130,6 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
       // Nowhere to go from here (Trash, an earlier version, the words of another link): its words alone, nothing to press.
       if (!c.onWikiLink) { out.push(<span>{(m[4] ?? title).trim()}</span>); continue; }
       const missing = c.hasNote ? !c.hasNote(title) : false;
-      if (c.peek) { out.push(<PeekLink title={title} missing={missing} peek={c.peek} onOpen={() => c.onWikiLink?.(title)}>{(m[4] ?? title).trim()}</PeekLink>); continue; }
       out.push(
         <button type="button" class={`md-wiki${missing ? " missing" : ""}`} title={missing ? `Create “${title}”` : `Open “${title}”`} onClick={() => c.onWikiLink?.(title)}>
           {(m[4] ?? title).trim()}
@@ -344,7 +340,6 @@ export class Markdown extends Component<MarkdownProps> {
       next.text !== p.text ||
       next.onToggleTask !== p.onToggleTask ||
       next.onWikiLink !== p.onWikiLink ||
-      next.peek !== p.peek ||
       next.onTag !== p.onTag ||
       next.hasNote !== p.hasNote ||
       next.readOnly !== p.readOnly ||

@@ -2911,13 +2911,6 @@
       "default": false
     },
     {
-      "key": "labsMovePart",
-      "type": "boolean",
-      "title": "Labs: Move words to another note",
-      "description": "Choose words in a note and press Move to…, or press Cmd+Shift+J (Ctrl+Shift+J on Windows and Linux) with the caret in a list item or a section. They go to another note, at its end or under one of its headings, or to a new one, and a link can stay in their place. The panel shows exactly what goes, and one Undo puts both notes back. In the preview, resting on a link shows a short look at the note it leads to. Works on this device; notes shared with a team stay in that team. Off by default; also in Settings › Labs.",
-      "default": false
-    },
-    {
       "key": "labsNoteTables",
       "type": "boolean",
       "title": "Labs: Tables that are easy to fill in",

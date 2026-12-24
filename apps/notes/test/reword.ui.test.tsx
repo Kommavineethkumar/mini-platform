@@ -141,13 +141,13 @@ describe("the new words", () => {
     expect(box().value).toBe(was);
   });
   it("while the new words are there no bar comes over them, whatever else is on; the format bar's keys go on", async () => {
-    const all = { labsReword: true, labsFormat: true, labsMovePart: true };
+    const all = { labsReword: true, labsFormat: true };
     await start(all); await reword(LINE, "Clearer"); expect($(".reword-card")).not.toBeNull();
     await drag("Call"); await wait(250); expect($(".format-bar")).toBeNull();
     await key("b", { ctrlKey: true }); expect(box().value).toContain("**Call**"); expect($(".reword-card")).not.toBeNull();
     await flip({ ...all, labsFormat: false }); await drag("Call"); await wait(250); expect($(".format-bar")).toBeNull();
     await press("Leave as it was"); await drag("Call"); await wait(250);
-    expect([...document.querySelectorAll(".format-bar button")].map(named)).toEqual(["Reword", "Move to…"]);
+    expect([...document.querySelectorAll(".format-bar button")].map(named)).toEqual(["Reword"]);
   });
   it("corrections: each kept or left out, with the arrows between them", async () => {
     mocks.answer = () => say("We receive the keys on 3 May, and the rent is $1,200.");

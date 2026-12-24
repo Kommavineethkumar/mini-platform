@@ -50,7 +50,7 @@ export interface FormatBarProps {
   noteId: string | null;
   /** The text is not the person's to change now (view only, being deleted, or two versions to choose from). */
   blocked: boolean;
-  /** The buttons of other features (labs: reword/, move/), the one used most first: they stand in this bar, so there is one. */
+  /** The buttons of other features (labs, reword/), the one used most first: they stand in this bar, so there is one. */
   more?: readonly MoreButton[];
   /** What one of them opened is there: no bar at the words meanwhile, and the keys still work. */
   away?: boolean;

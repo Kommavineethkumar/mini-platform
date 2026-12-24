@@ -45059,8 +45059,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.44.0",
-    "sha256": "d0294da9ea311528bb947cb26edbd66f1652f73a3b7e221a031e4f57be2c6026",
-    "size": 823994,
+    "sha256": "86d136fdbae6efa83962ac9026f9092390dd823e79f07c04977e48c584e9c6f9",
+    "size": 865663,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -46924,6 +46924,28 @@
           "handler": "worker"
         },
         {
+          "id": "notes.widget.todoNotes.v1",
+          "title": "Notes a widget can show",
+          "description": "The notes edited last that have open to-dos, to choose one from for the To-dos widget. To find notes, use notes.search.v1.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "choices": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "choices"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "notes.new.v1",
           "title": "Start a new note",
           "description": "Opens an empty note in the Notes view, ready to type. Needs the Notes view to be open.",
@@ -47600,6 +47622,20 @@
             "dashboard"
           ],
           "privacy": "private",
+          "options": [
+            {
+              "id": "note",
+              "label": "Note",
+              "kind": "choice",
+              "choices": [
+                {
+                  "value": "",
+                  "label": "Every note"
+                }
+              ],
+              "from": "notes.widget.todoNotes.v1"
+            }
+          ],
           "preview": {
             "kind": "list",
             "title": "To-dos in notes",
@@ -47672,6 +47708,7 @@
                   {
                     "id": "notes.todo.reword.v1",
                     "label": "Move to tomorrow",
+                    "hint": "Fri 25 Dec",
                     "icon": "cal",
                     "input": {
                       "id": "n_b",
@@ -47684,6 +47721,7 @@
                   {
                     "id": "notes.todo.reword.v1",
                     "label": "Move to next week",
+                    "hint": "Mon 28 Dec",
                     "icon": "cal",
                     "input": {
                       "id": "n_b",
@@ -48049,13 +48087,6 @@
           "default": false
         },
         {
-          "key": "labsMovePart",
-          "type": "boolean",
-          "title": "Labs: Move words to another note",
-          "description": "Choose words in a note and press Move to…, or press Cmd+Shift+J (Ctrl+Shift+J on Windows and Linux) with the caret in a list item or a section. They go to another note, at its end or under one of its headings, or to a new one, and a link can stay in their place. The panel shows exactly what goes, and one Undo puts both notes back. In the preview, resting on a link shows a short look at the note it leads to. Works on this device; notes shared with a team stay in that team. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
           "key": "labsNoteTables",
           "type": "boolean",
           "title": "Labs: Tables that are easy to fill in",
@@ -48143,7 +48174,7 @@
           "key": "labsNoteComments",
           "type": "boolean",
           "title": "Labs: Comments on the text",
-          "description": "In a team's shared note, choose some words and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they can reply, name each other with @, and resolve. A teammate you name is told in their inbox, and pressing it leads to the comment. A comment stays with its words while the text around them changes, and is kept with the words it was about when they are removed. Your own notes have none. Off by default; also in Settings › Labs.",
+          "description": "In a team's shared note, choose some words and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they can reply, name each other with @, and resolve. You can also suggest a change: write other words for the ones you chose, and a teammate accepts them into the note or declines, and you hear which. A teammate you name is told in their inbox, and pressing it leads to the comment. A comment stays with its words while the text around them changes, and is kept with the words it was about when they are removed. Your own notes have none. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -48158,6 +48189,34 @@
           "type": "boolean",
           "title": "Labs: Live windows",
           "description": "A Creative session's link on a line of its own in a note's preview becomes a small window on the session: its lanes filling up, new cards arriving as people write them, who is there, and Hop in to open it beside the note. Creative's Live windows switch must be on too. The note's text never changes. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsLiveMarks",
+          "type": "boolean",
+          "title": "Labs: Text that looks like what it means",
+          "description": "While you write a note, headings stand out, bold looks bold, links and tags take their colours, ticked to-dos fade, and the marks around them step back. The note stays plain text, letters keep their place, and Preview is the same as before. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsBringBack",
+          "type": "boolean",
+          "title": "Labs: Bring a note back later",
+          "description": "Adds “Bring back…” to a note's More menu. Say tomorrow, next week or any day, and a few words on why if you like. That day the note stands at the top of the notes list until you press Done or choose another day. Nothing pops up and nothing leaves this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsMoveWords",
+          "type": "boolean",
+          "title": "Labs: Move words to another note",
+          "description": "Choose some lines in a note, then “Move to another note…” in the menu or by its key. Type to find the note, pick the heading to put them under or the end, and see how it will read. The words leave here and arrive there in one step, and one Undo puts both notes back. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsCards",
+          "type": "boolean",
+          "title": "Labs: See your notes as cards",
+          "description": "Adds a Cards view to the notes list. It lays your notes out as cards with their first lines, open to-dos and first picture, pinned ones first, grouped by day, tag or kind. Filters and search work as in the list. Press a card to open the note, and Back returns you to the same place. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],

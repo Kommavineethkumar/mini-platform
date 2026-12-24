@@ -14,8 +14,6 @@ export interface Writer {
   /** Give the note `make(its text)`; null from it leaves the note alone. `title` names it in words. */
   change: (id: string, title: string, make: (text: string) => string | null) => Promise<Changed>;
   create: (text: string) => Promise<NoteView | { why: string }>;
-  /** A note's newest text, to look before a change; `why` when it can't be read or changed now. */
-  read: (id: string, title: string) => Promise<{ text: string } | { why: string }>;
   /** Take back a note made here, while it is as it was made. Answers why not, or null. */
   unmake: (id: string, title: string, text: string) => Promise<string | null>;
 }
@@ -36,7 +34,7 @@ export function useWriter(
     const ws = workspace.current, source = store.current, room = roomRef.current;
     return { ws, source, room, here: () => ws === workspace.current && ws === mini.context?.workspace && source === store.current };
   };
-  const VIEW_ONLY = "View only: notes can't be changed here.", MOVED = "The workspace changed, so nothing was changed.";
+  const VIEW_ONLY = "View only: links can't be changed here.", MOVED = "The workspace changed, so nothing was changed.";
 
   const newest = async (id: string, name: string, at: ReturnType<typeof from>): Promise<Note | string> => {
     if (at.room) {
@@ -84,13 +82,6 @@ export function useWriter(
     }
   });
 
-  const read: Writer["read"] = (id, title) => inTurn(async () => {
-    const at = from();
-    if (selRef.current.kind === "note" && selRef.current.id === id) return { text: draftRef.current };
-    const cur = await newest(id, `“${title}”`, at);
-    return !at.here() ? { why: MOVED } : typeof cur === "string" ? { why: cur } : { text: cur.text };
-  });
-
   const create: Writer["create"] = (text) => inTurn(async () => {
     const at = from();
     if (readOnlyRef.current) return { why: VIEW_ONLY };
@@ -116,5 +107,5 @@ export function useWriter(
       return null;
     } catch (e) { return explain(e); }
   });
-  return { change, read, create, unmake };
+  return { change, create, unmake };
 }
