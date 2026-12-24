@@ -46,7 +46,7 @@ export function PageRuns({ runs, snippets, onGo, onRemove }: Props) {
       <ul class="sf-ran-people" aria-label="How this page ran for people">
         {runs.map((r) => (
           <li key={r.key}>
-            <p class="sf-p"><strong>{r.mine ? "You" : r.by}</strong> <span class="sf-muted">{when(r)}</span></p>
+            <p class="sf-p"><strong dir="auto">{r.mine ? "You" : r.by}</strong> <span class="sf-muted">{when(r)}</span></p>
             <RunBody run={r} snippets={snippets} onGo={onGo} />
             {r.mine && onRemove && <Button size="sm" onClick={() => remove(r)}>Remove how it ran for me</Button>}
           </li>

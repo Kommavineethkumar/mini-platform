@@ -42,6 +42,9 @@ export const cleanText = (s: string): string => s.replace(/\r\n?/g, "\n").replac
 export const cleanLine = (s: string, most: number): string =>
   Array.from(cleanText(s).replace(/[\n\t]/g, " ").replace(/[\u200b\u200e\u200f\u2060]/g, "")).slice(0, most).join("");
 
+/** What a teammate is called on screen. One who calls themselves "You" would read as the reader. */
+export const calledBy = (name: string): string => { const by = cleanLine(name, 60).replace(/\s+/g, " ").trim(); return !by || /^you$/i.test(by) ? "A teammate" : by; };
+
 /** Why the room must not take this entry, or null. */
 export function entryProblem(key: string, value: unknown): string | null {
   const at = readKey(key), e = value as Record<string, unknown> | null;
@@ -69,7 +72,7 @@ export function pagesOf(entries: readonly { id: string; value: TeamEntry; at: nu
     const k = readKey(id);
     if (!k || entryProblem(id, value)) continue;
     if (k.part) parts.push({ page: k.page, part: k.part, value: value as PartEntry, at });
-    else { const v = value as PageEntry; pages.set(k.page, { id: k.page, title: cleanLine(v.title, TITLE_MOST), by: cleanLine(v.by, 60).trim(), snippets: [], updated: at, parts: [] }); }
+    else { const v = value as PageEntry; pages.set(k.page, { id: k.page, title: cleanLine(v.title, TITLE_MOST), by: v.by.trim() && calledBy(v.by), snippets: [], updated: at, parts: [] }); }
   }
   for (const { page, part, value, at } of parts) {
     const p = pages.get(page);

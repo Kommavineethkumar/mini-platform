@@ -34,7 +34,7 @@ export function PinnedCopy({ copy, label }: { copy: Copy; label: string }) {
     <section class="sf-pin-copy" aria-label={label} tabIndex={0}>
       {spec.kind === "table" ? <StillTable spec={spec} caption={rowsSaid(copy, spec.rows.length)} />
         : spec.kind === "list" ? <StillView still={spec} caption={rowsSaid(copy, spec.rows.length)} />
-        : spec.kind === "text" ? <><pre class="mo-text">{spec.text}</pre>{cut && <p class="sf-muted">{cut}</p>}</>
+        : spec.kind === "text" ? <><pre class="mo-text" dir="auto">{spec.text}</pre>{cut && <p class="sf-muted">{cut}</p>}</>
         : <Drawing copy={copy} spec={spec} cut={cut} />}
     </section>
   );
@@ -100,7 +100,7 @@ function PinBody({ pin, mine, old, session, onRemove }: BodyProps) {
     <div class="sf-pin">
       {beside ? (
         <div class="sf-pin-sides">
-          <div><h4>{pin.by}</h4>{theirs}</div>
+          <div><h4 dir="auto">{pin.by}</h4>{theirs}</div>
           <div><h4>{old ? "Yours, from before the snippet changed" : "Yours"}</h4>{own && <PinnedCopy copy={own} label="Yours" />}</div>
         </div>
       ) : theirs}

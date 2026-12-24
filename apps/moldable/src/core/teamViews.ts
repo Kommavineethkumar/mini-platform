@@ -2,7 +2,7 @@
 // view's script as text. Nothing here runs it. Everything read was written by someone else's device: it is checked, bounded and
 // cleaned, and who shared it is the room's word, never the entry's. Pure.
 import { coverLines } from "@mini/kit/src/secretCover";
-import { cleanLine, cleanText, ENTRY_MOST, entryBytes, TITLE_MOST } from "./teamPages";
+import { calledBy, cleanLine, cleanText, ENTRY_MOST, entryBytes, TITLE_MOST } from "./teamPages";
 
 export interface ViewEntry { v: 1; title: string; /** What it shows, in the sharer's words. */ about: string; source: string; /** What the sharer was called then. */ by: string }
 export interface TeamView {
@@ -48,8 +48,7 @@ export function viewsOf(entries: readonly { id: string; value: unknown; by: stri
     if (keyOwner(e.id) !== e.by || n >= MINE_MOST || out.length >= LIST_MOST || viewProblem(e.id, e.value)) continue;
     count.set(e.by, n + 1);
     const { title, about, source, by } = entryOf(e.value as ViewEntry, (e.value as ViewEntry).by), mine = e.by === me;
-    // A teammate who calls themselves "You" would read as oneself.
-    out.push({ key: e.id, title, about, source, by: mine ? "You" : /^you$/i.test(by) || !by ? "A teammate" : by, mine, waiting: !!e.pending });
+    out.push({ key: e.id, title, about, source, by: mine ? "You" : calledBy(by), mine, waiting: !!e.pending });
   }
   return out.sort((a, b) => a.title.localeCompare(b.title) || (a.key < b.key ? -1 : 1));
 }

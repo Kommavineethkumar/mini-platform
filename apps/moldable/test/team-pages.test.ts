@@ -66,6 +66,11 @@ describe("shared notebook pages as entries", () => {
     }
   });
 
+  it("lets nobody be called what the reader is", () => {
+    const by = (name: string) => pagesOf([{ id: pageKey("w_1"), value: { v: 1, title: "A", by: name }, at: 1 }], {})[0]?.by;
+    expect([" You ", "y\u200bou", "Kim\nLee", "Kim", ""].map(by)).toEqual(["A teammate", "A teammate", "Kim Lee", "Kim", ""]);
+  });
+
   it("counts what goes in words", () => {
     expect(countWords(page().snippets)).toBe("1 text, 1 script and 1 example");
     expect(countWords([newSnippet("text"), newSnippet("text")])).toBe("2 texts");

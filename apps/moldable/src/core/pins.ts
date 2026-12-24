@@ -5,7 +5,7 @@
 import { coverLines } from "@mini/kit/src/secretCover";
 import { peekView } from "./peek";
 import { specToText } from "./render";
-import { cleanLine, cleanText, entryBytes } from "./teamPages";
+import { calledBy, cleanLine, cleanText, entryBytes } from "./teamPages";
 import { sourceMark } from "./teamViews";
 import { asSpec, preview, RAW_ID, text, type Tone, type ViewDef, type ViewSpec } from "./views";
 
@@ -112,9 +112,8 @@ function reading(key: string, value: unknown): (Copy & { mark: string; by: strin
   if (read === undefined) {
     read = null;
     if (!pinProblem(key, value)) {
-      const e = value as PinEntry, { spec } = copyOf(asSpec(e.spec)), [had, across] = sizeOf(spec), of = more(e.of, had), wide = more(e.wide, across), by = cleanLine(e.by, 60).trim();
-      // A teammate who calls themselves "You" would read as oneself.
-      read = { spec, ...(of ? { of } : {}), ...(wide ? { wide } : {}), mark: e.mark, by: !by || /^you$/i.test(by) ? "A teammate" : by };
+      const e = value as PinEntry, { spec } = copyOf(asSpec(e.spec)), [had, across] = sizeOf(spec), of = more(e.of, had), wide = more(e.wide, across);
+      read = { spec, ...(of ? { of } : {}), ...(wide ? { wide } : {}), mark: e.mark, by: calledBy(e.by) };
     }
     readings.set(value, read);
   }
