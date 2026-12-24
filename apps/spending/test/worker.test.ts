@@ -78,7 +78,7 @@ describe("adding", () => {
   });
   it.each([
     [{}, "Give text like “12.50 lunch”, or an amount."],
-    [{ text: "lunch" }, "Start with the amount, like 12.50 lunch."],
+    [{ text: "lunch" }, "Start with the amount, like 600 lunch."],
     [{ text: 5 }, "text must be text, like “12.50 lunch”."],
     [{ amount: -5 }, "amount must be a number above 0, like 12.5. For a refund, keep it above 0 and set moneyBack."],
     [{ amount: "5" }, "amount must be a number above 0, like 12.5. For a refund, keep it above 0 and set moneyBack."],
@@ -299,9 +299,35 @@ describe("files", () => {
     await run("spending.import.v1", { text: all.csv, name: all.name });
     expect((await run("spending.export.v1", {})).csv).toBe(all.csv);
   });
+  it("takes several files at once, adds what they share once, and takes them back together", async () => {
+    const a = "Date,Description,Amount\n2026-11-28,TESCO,-12.40\n2026-12-01,BUS,-3\n", b = "Date,Description,Amount\n2026-12-01,BUS,-3\n2026-12-02,TAXI,-9\n";
+    const files = [{ name: "nov.csv", text: a }, { name: "dec.csv", text: b }];
+    const p = await run("spending.import.preview.v1", { files });
+    expect(p).toMatchObject({ adds: 3, alreadyHere: 1, hasTheirCategories: false, files: [{ name: "nov.csv", rows: 2 }, { name: "dec.csv", rows: 2 }] });
+    const r = await run("spending.import.v1", { files });
+    expect(r).toMatchObject({ added: 3, alreadyHere: 1, message: "Added 3 entries from 2 files. 1 row is already here, so it is not added again." });
+    expect((await run("spending.import.undo.v1", { id: r.id })).message).toBe("Took back 3 entries from 2 files.");
+    expect(await refusal("spending.import.v1", { files: [files[0], { name: "odd.csv", text: "hello" }] })).toMatch(/^odd\.csv: No columns/);
+    const us = [{ name: "a.csv", text: "Date,Description,Amount\n03/04/2026,A,-1\n" }, { name: "b.csv", text: "Date,Description,Amount\n03/25/2026,B,-1\n" }];
+    expect((await run("spending.import.preview.v1", { files: us })).files[0]).toMatchObject({ dayFirst: false, dayExample: { date: "2026-03-04" } });
+    expect((await run("spending.import.preview.v1", { files: us.map((f) => ({ ...f, dayFirst: true })) })).files[0]).toMatchObject({ dayFirst: true, dayExample: { date: "2026-04-03" } });
+    for (const bad of [[], "x", Array.from({ length: 25 }, () => files[0]), [null], [{ text: 5 }]]) expect(await refusal("spending.import.v1", { files: bad })).not.toBe("it went through");
+  });
+  it("brings another app's categories only when asked, and takes back the ones nothing uses", async () => {
+    const text = "Date,Merchant,Category,Account,Original Statement,Notes,Amount,Tags\n2026-10-03,Vet,Pets,A,X,,-30,\n2026-11-03,Gin,Bars,A,X,,-9,\n2026-12-03,Book,Hobby,A,X,,-9,\n";
+    const names = async (): Promise<string[]> => (await run("spending.setup.v1", {})).categories.map((c) => c.name).slice(9);
+    expect(await run("spending.import.preview.v1", { text, theirCategories: false })).toMatchObject({ newCategories: [], hasTheirCategories: true, files: [{ from: "Monarch" }] });
+    expect((await run("spending.import.preview.v1", { text })).newCategories).toEqual(["Pets", "Bars", "Hobby"]);
+    const r = await run("spending.import.v1", { text, name: "monarch.csv" });
+    expect(await names()).toEqual(["Pets", "Bars", "Hobby", "Other"]);
+    await run("spending.add.v1", { amount: 5, what: "Leash", category: "Pets" });
+    await run("spending.limit.set.v1", { limit: 40, category: "Bars" });
+    expect((await run("spending.import.undo.v1", { id: r.id })).message).toBe("Took back 3 entries from monarch.csv. A category it brought went too.");
+    expect(await names()).toEqual(["Pets", "Bars", "Other"]);
+  });
   it("says what is wrong with a file, and changes nothing", async () => {
     expect(await refusal("spending.import.v1", { text: "hello" })).toContain("No columns for a date and an amount");
-    expect(await refusal("spending.import.preview.v1", {})).toBe("text must be the content of a CSV file.");
+    expect(await refusal("spending.import.preview.v1", {})).toBe("text must be the content of the file.");
     const many = `date,what,amount\n${Array.from({ length: 2600 }, (_, i) => `2026-12-02,shop ${i},1\n`).join("")}`;
     expect(await refusal("spending.import.v1", { text: many })).toBe("December 2026 would have more than 2500 entries, the most a month holds. Nothing was added.");
   });
@@ -460,7 +486,7 @@ describe("the launcher and the widget", () => {
     const empty = await run("spending.widget.month.v1", {});
     expect(checkWidgetData(empty)).toBeNull();
     expect(empty.empty?.text).toBe("Nothing written down in December yet.");
-    expect(empty.add).toMatchObject({ field: "text", placeholder: "12.50 lunch" });
+    expect(empty.add).toMatchObject({ field: "text", placeholder: "600 lunch" });
     await host.run(worker, empty.add?.id ?? "", { [empty.add?.field ?? ""]: "12 coffee" });
     const typed = await run("spending.widget.month.v1", {});
     expect(typed).toMatchObject({ value: "₹12", add: { id: "spending.add.v1" }, glance: { text: "1 entry today" } });

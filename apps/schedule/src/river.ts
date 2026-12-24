@@ -75,7 +75,7 @@ export function reachesOf(stones: Stone[], win: Reach): { open: Stretch[]; narro
   const open: Stretch[] = [];
   const narrows: Narrow[] = [];
   for (let i = 0; i + 1 < cuts.length; i++) {
-    const a = cuts[i]!, b = cuts[i + 1]!;
+    const a = cuts[i], b = cuts[i + 1];
     const here = inWin.filter((s) => s.from < b && s.to > a);
     if (here.length === 0) {
       const last = open[open.length - 1];

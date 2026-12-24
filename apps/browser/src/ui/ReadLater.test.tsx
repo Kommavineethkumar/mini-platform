@@ -35,6 +35,25 @@ beforeEach(async () => {
 });
 afterEach(() => { render(null, root); root.remove(); document.body.innerHTML = ""; });
 
+describe("the way into a saved copy and back", () => {
+  it("settles what was opened, and the list that took its place, only when a press asked for it", async () => {
+    const proto = HTMLElement.prototype as unknown as { animate?: unknown };
+    const played: string[] = [];
+    proto.animate = function (this: HTMLElement) { played.push(this.className); return { cancel() {}, finish() {}, addEventListener() {} }; };
+    try {
+      const reader = { prefs: { theme: "auto", size: 18, width: "normal", font: "serif" }, onPrefs() {} } as never;
+      await seed(item(1, { copyAt: Date.now() }));
+      await act(async () => { render(h(ReadLaterPage, { viewerId: "v", reader, onOpen, onOpenTeam }), root); await wait(20); });
+      expect(played).toEqual([]);
+      await act(async () => { need(root.querySelector<HTMLElement>(".rl-row .lnk")).click(); await wait(); });
+      expect(played.filter((c) => c === "rl-read")).toHaveLength(1);
+      played.length = 0;
+      await press("Back to Read later");
+      expect(played).toEqual(["int"]);
+    } finally { delete proto.animate; laterReading.value = {}; }
+  });
+});
+
 describe("the page", () => {
   it("says how to fill an empty list, with no choices that do not apply", async () => {
     await show();

@@ -59,8 +59,19 @@ describe("quick filters", () => {
     const group = host.querySelector('[aria-label="Quick filters"]')!;
     const chips = [...group.querySelectorAll("button")];
     expect(chips.map((c) => c.textContent)).toEqual(["With to-dos1"]);
-    await act(async () => { chips[0]!.click(); }); await tick();
+    await act(async () => { chips[0].click(); }); await tick();
     expect([...host.querySelectorAll(".item .title")].map((t) => t.textContent)).toEqual(["Shop"]);
+  });
+
+  it("lets go of a filter that a new note does not fit, so the note is in the list once it is saved", async () => {
+    await act(async () => { render(<App />, host); }); await tick();
+    const pressed = () => host.querySelector('[aria-label="Quick filters"] button[aria-pressed="true"]');
+    await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="Quick filters"] button')!.click(); }); await tick();
+    expect(pressed()?.textContent).toBe("With to-dos1");
+    await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="New note"]')!.click(); }); await tick();
+    expect(host.querySelector("textarea")).toBeTruthy();
+    expect(pressed()).toBeNull();
+    expect([...host.querySelectorAll(".item .title")].map((t) => t.textContent)).toEqual(expect.arrayContaining(["First", "Shop"]));
   });
 
   it("opens with a quick filter on from a deep link's filter param", async () => {

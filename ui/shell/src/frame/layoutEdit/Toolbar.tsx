@@ -60,7 +60,7 @@ export function ScopeBar() {
       <div class="ed-scopebar" role="radiogroup" aria-label="Edit scope">
         {SCOPES.map(([k, t], j) => (
           <button key={k} type="button" role="radio" aria-checked={k === s.kind} tabIndex={j === i ? 0 : -1} title={t}
-            onClick={() => { if (k !== s.kind) setScope(scopeOf(k)); }} onKeyDown={(e) => radioKeys(e as unknown as KeyboardEvent, j, SCOPES.length, (x) => setScope(scopeOf(SCOPES[x]![0])))}>
+            onClick={() => { if (k !== s.kind) setScope(scopeOf(k)); }} onKeyDown={(e) => radioKeys(e as unknown as KeyboardEvent, j, SCOPES.length, (x) => setScope(scopeOf(SCOPES[x][0])))}>
             <EdIcon name={SCOPE_ICON[k]} size={18} /><span>{t}</span>
           </button>
         ))}

@@ -90,6 +90,17 @@ describe("asking", () => {
     await press(named(box(), "Ask Ben"));
     expect(lines(on("a"))).toEqual(["Waiting for Ben: The price"]);
   });
+  it("asks before the words for them are lost, and closes at once while there are none", async () => {
+    await open(sharedRoom([card("a")]), ASHA);
+    const leave = async () => { await act(async () => { must(document.activeElement, "the keyboard").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await settle(); };
+    await askAbout("a"); await choose(BEN.id); await leave();
+    expect(dialog()).toBeNull();
+    await askAbout("a"); await type(box().querySelector("input"), "The price");
+    await leave();
+    expect(document.body.textContent).toContain("Leave without saving?");
+    await press([...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Keep editing"));
+    expect(box().querySelector("input")?.value).toBe("The price");
+  });
   it("does not ask twice, also when a teammate asked at the same moment", async () => {
     const shared = sharedRoom([card("a")]);
     await open(shared, ASHA);

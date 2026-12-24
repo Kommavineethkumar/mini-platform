@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.20.0",
+  "version": "1.21.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1078,6 +1078,13 @@
       "default": false
     },
     {
+      "key": "labsSeeValue",
+      "type": "boolean",
+      "title": "Labs: See a value when it runs",
+      "description": "Put the cursor on a variable, or select a value, and choose Show this value when it runs. The Editor adds one line of code that prints it. Run the program in Terminal and the value stands beside that line, with how often it ran and the last few values. Take the line out again with the same key, or take them all out of the project in one press. Works in JavaScript, TypeScript, Python, Go, Rust, Ruby, PHP and shell scripts. Values are not kept anywhere, and files that may hold secrets are left out. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsYourPage",
       "type": "boolean",
       "title": "Labs: Your page, checked as you save",
@@ -1215,6 +1222,10 @@
     {
       "id": "editor.front",
       "version": "1.0.0"
+    },
+    {
+      "id": "editor.camein",
+      "version": "1.0.0"
     }
   ],
   "consumes": [
@@ -1225,6 +1236,11 @@
     },
     {
       "id": "coding.site",
+      "range": "^1.0.0",
+      "optional": true
+    },
+    {
+      "id": "coding.values",
       "range": "^1.0.0",
       "optional": true
     },

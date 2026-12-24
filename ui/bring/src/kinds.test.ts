@@ -33,6 +33,29 @@ describe("tables", () => {
   ];
   for (const [name, text, want] of cases) it(name, () => expect(says(kindOfText("export.csv", text))).toBe(want));
 
+  it("knows the files of banks and other money apps", () => {
+    const cases: [string, string, string][] = [
+      ["a.qfx", "OFXHEADER:100\nDATA:OFXSGML\n\n<OFX><STMTTRN><TRNAMT>-1</STMTTRN><STMTTRN></STMTTRN></OFX>", "Bank or card statement, 2 payments -> spending"],
+      ["a.ofx", '<?xml version="1.0"?>\n<?OFX OFXHEADER="200"?><OFX></OFX>', "Bank or card statement, 0 payments -> spending"],
+      ["a.qif", "!Type:Bank\nD1/2/26\nT-5\n^\n", "Payments from Quicken or a bank, 1 payment -> spending"],
+      ["r.csv", csv("Account,Flag,Date,Payee,Category Group/Category,Category Group,Category,Memo,Outflow,Inflow,Cleared", "a,,1/2/2026,Shop,,,,,1,0,"), "Spending from YNAB, 1 row -> spending"],
+      ["m.csv", csv("Date,Merchant,Category,Account,Original Statement,Notes,Amount,Tags", "2026-01-02,Shop,,,,,-1,"), "Spending from Monarch, 1 row -> spending"],
+      ["t.csv", csv("Date,Description,Original Description,Amount,Transaction Type,Category,Account Name,Labels,Notes", "1/2/2026,Shop,SHOP,1,debit,Food,Visa,,"), "Spending from Mint, 1 row -> spending"],
+    ];
+    for (const [name, text, want] of cases) expect(says(kindOfText(name, text)), name).toBe(want);
+  });
+  it("knows workouts, books and films", () => {
+    const cases: [string, string][] = [
+      [csv("Date,Workout Name,Duration,Exercise Name,Set Order,Weight,Reps,Distance,Seconds,Notes,Workout Notes,RPE", "2026-12-01 18:00:00,A,1h,Squat,1,5,5,0,0,,,"), "Workouts from Strong, 1 set -> workouts"],
+      [csv("title,start_time,end_time,description,exercise_title,superset_id,exercise_notes,set_index,set_type,weight_kg,reps,distance_km,duration_seconds,rpe", "A,1 Dec 2026,,,Squat,,,0,normal,5,5,,,"), "Workouts from Hevy, 1 set -> workouts"],
+      [csv("Date,Exercise,Category,Weight (kgs),Reps,Distance,Distance Unit,Time", "2026-12-01,Squat,Legs,5,5,,,"), "Workouts, 1 set -> workouts"],
+      [csv("Book Id,Title,Author,My Rating,Date Read,Date Added,Bookshelves,Exclusive Shelf", "1,Dune,F,5,2026/12/01,2026/11/01,,read"), "Books from Goodreads, 1 book -> watchread"],
+      ['"## Vehicle"\n"Name","DistUnit","FuelUnit"\n"Swift","0","0"\n"## Log"\n"Data","Odo (km)","Fuel (litres)","Full"\n"2026-12-01","1","2","1"\n', "Fill-ups -> vehicles"],
+      [csv("Date,Odometer (km),Litres,Cost", "2026-12-01,1,2,3"), "Fill-ups, 1 row -> vehicles"],
+      [csv("Date,Name,Year,Letterboxd URI", "2026-12-01,Alien,1979,https://boxd.it/x"), "Films from Letterboxd, 1 film -> watchread"],
+    ];
+    for (const [text, want] of cases) expect(says(kindOfText("x.csv", text))).toBe(want);
+  });
   it("says it is not sure when the columns settle nothing", () => {
     expect(says(kindOfText("x.csv", csv("Alpha,Beta", "1,2")))).toBe("Table, 1 row -> board/belongings/flashcards ?");
     expect(says(kindOfText("x.csv", csv("Name,Price", "Lamp,2")))).toBe("Table, 1 row -> spending/bills/belongings ?");
@@ -102,7 +125,7 @@ describe("names and bytes", () => {
   it("knows files nobody else makes, and those Mini cannot read", () => {
     expect(says(kindOfName("mini-backup-2026-12-24.minibackup"))).toBe("Backup of Mini -> restore");
     expect(says(kindOfName("Spanish.apkg"))).toBe("Anki deck, packed -> nobody");
-    expect(says(kindOfName("a/b/Budget.xlsx"))).toBe("Spreadsheet -> files");
+    expect(says(kindOfName("a/b/Budget.ods"))).toBe("Spreadsheet -> files");
     expect(says(kindOfName("x.kdbx"))).toBe("Locked password file -> nobody");
     expect(kindOfName("notes.md")).toBeNull();
   });

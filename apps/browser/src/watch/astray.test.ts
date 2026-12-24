@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { READ_SCRIPT } from "./core/page";
+import { NEVER_KV_KEY } from "../core/lookAgain";
 import { loadPage } from "./load";
-import { watchActions, type Ctx } from "./worker";
+import { blockedFor, watchActions, type Ctx } from "./worker";
 
 // Where a page leads: a redirect, or its own script, to a site the organisation blocks or to the person's own network.
 const PAGE = "https://shop.example/a", TEXT = `${"The hall is open every evening this week.\n".repeat(20)}Sold out`;
@@ -39,10 +40,116 @@ describe("a page that leads elsewhere", () => {
   });
 });
 
+describe("a page opened out of sight", () => {
+  /** An engine that keeps the page where it was: it reads as the shell its script left, and `list` says why. */
+  function heldBack(stayedOut: string | undefined, text = "") {
+    const opened: any[] = [];
+    const cap = vi.fn(async (capability: string, op: string, args: any = {}): Promise<any> => {
+      switch (`${capability}/${op}`) {
+        case "net.fetch/request": return { status: 200, url: args.url, headers: { "content-type": "text/html" }, size: 10, body: "<div id=root></div>" };
+        case "host.webview/create": opened.push(args); return { id: "wv_1" };
+        case "host.webview/list": return { webviews: [{ id: "wv_0", stayedOut: "site" }, { id: "wv_1", ...(stayedOut ? { stayedOut } : {}) }] };
+        case "host.webview/eval": return { result: args.script === READ_SCRIPT ? { ready: "complete", bytes: 1, url: PAGE, title: "Shop", text, extra: [], data: [], password: false } : null };
+        case "storage.kv/get": return { value: null };
+        default: return {};
+      }
+    });
+    return { cap, opened };
+  }
+  it("tells the engine where it may not go: the person's own network and the organisation's list", async () => {
+    const m = heldBack(undefined, TEXT), no = blockedFor({ policy: { browser: { blockedDomains: ["Blocked.example/x", "*.worse.example"] } } }, { kind: "person" });
+    expect(await loadPage(m, PAGE, { blocked: no })).toMatchObject({ ok: true });
+    expect(m.opened[0].stayOut).toEqual({ ownNetwork: true, sites: ["blocked.example", "*.worse.example"] });
+  });
+  it("of a watch an agent set up may go only where the organisation lets an agent act, and a person's anywhere", async () => {
+    const policy = { browser: { httpsOnly: true }, agent: { domains: ["shop.example", "*.docs.example"] } };
+    for (const [kind, held] of [["agent", { only: ["shop.example", "*.docs.example"], httpsOnly: true }], ["person", { httpsOnly: true }]] as const) {
+      const m = heldBack(undefined, TEXT); await loadPage(m, PAGE, { blocked: blockedFor({ policy }, { kind }) });
+      expect(m.opened[0].stayOut).toEqual({ ownNetwork: true, ...held });
+    }
+  });
+  it.each([["site", "blocked"], ["ownNetwork", "not_public"], [undefined, "empty"]])("that was kept from an address (%s) and shows nothing says why: %s", async (why, problem) => {
+    expect(await loadPage(heldBack(why), PAGE)).toMatchObject({ ok: false, problem });
+  });
+  it("whose own connection was refused never answers, and is not waited for until its time is up", async () => {
+    const m = heldBack("ownNetwork"), cap = m.cap, from = Date.now();
+    const deaf = vi.fn(async (c: string, op: string, args: any) => (op === "eval" ? { result: null } : cap(c, op, args)));
+    expect(await loadPage({ cap: deaf }, PAGE)).toMatchObject({ ok: false, problem: "not_public" });
+    expect(Date.now() - from).toBeLessThan(4_000);
+  });
+  it("is read as it stands when it has something to say all the same", async () => {
+    expect(await loadPage(heldBack("ownNetwork", TEXT), PAGE)).toMatchObject({ ok: true, reading: { url: PAGE } });
+  });
+});
+
 describe("a link that lets somebody in", () => {
   it.each(["https://app.example/magic-link/9f3ab2c4d5e6f7a8b9", "https://app.example/a?access_token=abc123"])("%s is neither watched nor asked for", async (url) => {
     const m = mini({}), ctx: Ctx = { cap: m.cap, actor: { kind: "user" } };
     for (const run of [watchActions["browser.watch.create.v1"], watchActions["browser.watch.try.v1"], watchActions["browser.prices.read.v1"]]) await expect(run({ url }, ctx)).rejects.toMatchObject({ code: "invalid_input", detail: { reason: "sign_in_link" } });
     expect(m.did).not.toContain("net.fetch/request");
+  });
+});
+
+describe("a redirect", () => {
+  const READ = `<title>Hall</title><p>${TEXT}</p>`;
+  /** `ways`: where each address sends Mini on to. An address that is not in it is the page. */
+  function site(ways: Record<string, string>, never: string[] = [], shown?: string[]) {
+    const asked: string[] = [], did: string[] = [];
+    let look = 0;
+    const cap = vi.fn(async (capability: string, op: string, args: any = {}): Promise<any> => {
+      did.push(`${capability}/${op}`);
+      switch (`${capability}/${op}`) {
+        case "net.fetch/request": {
+          asked.push(args.url);
+          expect(args.followRedirects).toBe(false);
+          const to = ways[args.url];
+          return to ? { status: 302, url: args.url, headers: { location: to }, size: 5, body: "" } : { status: 200, url: args.url, headers: { "content-type": "text/html" }, size: 10, body: shown ? "<div id=root></div>" : READ };
+        }
+        case "host.webview/create": return { id: "wv_1" };
+        case "host.webview/eval": { const at = shown?.[Math.min(look++, shown.length - 1)]; return { result: args.script === READ_SCRIPT ? { ready: "complete", bytes: 1, url: at, title: "Hall", text: TEXT, extra: [], data: [], password: false } : null }; }
+        case "storage.kv/get": return { value: args.key === NEVER_KV_KEY && never.length ? { v: 1, hosts: never } : null };
+        default: return {};
+      }
+    });
+    return { cap, asked, did };
+  }
+
+  it("is followed step by step, also when it is written short, and the page keeps the address it ended at", async () => {
+    const m = site({ [PAGE]: "/b", "https://shop.example/b": "https://www.shop.example/c" });
+    expect(await loadPage(m, PAGE)).toMatchObject({ ok: true, bytes: 20, reading: { url: "https://www.shop.example/c" } });
+    expect(m.asked).toEqual([PAGE, "https://shop.example/b", "https://www.shop.example/c"]);
+  });
+  it("to a site the organisation blocks is not taken: that site is never asked", async () => {
+    const m = site({ [PAGE]: "/b", "https://shop.example/b": "https://blocked.example/x" });
+    expect(await loadPage(m, PAGE, { blocked })).toMatchObject({ ok: false, problem: "blocked" });
+    expect(m.asked).toEqual([PAGE, "https://shop.example/b"]);
+    expect(m.did).not.toContain("host.webview/create");
+  });
+  it("that goes round and round ends", async () => {
+    const m = site({ [PAGE]: PAGE });
+    expect(await loadPage(m, PAGE, { allowed: { loadMs: 600, loadBytes: 1e6 } })).toMatchObject({ ok: false });
+    expect(m.asked).toHaveLength(6);
+  });
+  it("to a site the person never keeps gives nothing of it, and one through it is no trouble", async () => {
+    const ends = site({ [PAGE]: "https://diary.example/x" }, ["diary.example"]), r = await loadPage(ends, PAGE);
+    expect(r).toEqual({ ok: false, problem: "never_kept", bytes: 15 });
+    expect(ends.did).not.toContain("host.webview/create");
+    const passes = site({ [PAGE]: "https://diary.example/x", "https://diary.example/x": "https://shop.example/b" }, ["diary.example"]);
+    expect(await loadPage(passes, PAGE)).toMatchObject({ ok: true, reading: { url: "https://shop.example/b" } });
+  });
+  it("made by the page's own script is held to the same list", async () => {
+    const ends = site({}, ["diary.example"], ["https://diary.example/x"]), r = await loadPage(ends, PAGE);
+    expect(r).toMatchObject({ ok: false, problem: "never_kept" });
+    expect(JSON.stringify(r)).not.toContain("Sold out");
+    expect(await loadPage(site({}, ["diary.example"], ["https://diary.example/x", "https://shop.example/b"]), PAGE)).toMatchObject({ ok: true, reading: { url: "https://shop.example/b" } });
+  });
+  it("to a sign-in on such a site still says that the page asks for a sign-in", async () => {
+    const door = "https://accounts.google.com/signin";
+    expect(await loadPage(site({ [PAGE]: door }, [], [door]), PAGE)).toMatchObject({ ok: false, problem: "sign_in" });
+  });
+  it("is not even looked for once the page's own site is on the list", async () => {
+    const m = site({}, ["shop.example"]);
+    expect(await loadPage(m, PAGE)).toEqual({ ok: false, problem: "never_kept", bytes: 0 });
+    expect(m.asked).toEqual([]);
   });
 });

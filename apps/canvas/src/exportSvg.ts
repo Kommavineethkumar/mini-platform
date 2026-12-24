@@ -182,6 +182,9 @@ const withPicture = (write: ShapeWriter): ShapeWriter => (s, box, cx, id) => {
   return out;
 };
 
+/** A shape with an outline: a picture stays one whatever shape an older build made of it, and any other has its words. */
+const outlined = (write: ShapeWriter): ShapeWriter => withPicture(labelled(write));
+
 /** A text shape: its box, then its text wrapped to the box's width, each line placed as the canvas places it, clipped to the box. */
 const text: ShapeWriter = (s, box, cx, id) => {
   const out = rect(s, box, cx, id);
@@ -230,8 +233,8 @@ const frame: ShapeWriter = (s, box, cx, id) => {
  * compile; a kind this build has never heard of (a newer teammate's shape) has no entry and is skipped.
  */
 export const SHAPE_WRITERS: Record<BoxKind, ShapeWriter> = {
-  rect: withPicture(labelled(rect)), ellipse: labelled(ellipse), text, frame,
-  diamond: labelled(diamond), pill: labelled(pill), hexagon: labelled(hexagon), cylinder: labelled(cylinder), sticky: labelled(rect),
+  text, frame, rect: outlined(rect), ellipse: outlined(ellipse), diamond: outlined(diamond), pill: outlined(pill), hexagon: outlined(hexagon),
+  cylinder: outlined(cylinder), sticky: outlined(rect),
 };
 
 const writerOf = (kind: string): ShapeWriter | undefined => (Object.hasOwn(SHAPE_WRITERS, kind) ? SHAPE_WRITERS[kind as BoxKind] : undefined);

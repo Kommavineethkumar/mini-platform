@@ -12,6 +12,7 @@ import { useExit } from "./exit";
 import { focusFree, focusNear, focusPlace, type FocusPlace } from "./focusPlace";
 import { BusyButton } from "./pending";
 import { ariaKeyShortcuts } from "./platform";
+import { IN_FRONT, markBehind, stacksMarkThemselves } from "./toastsBehind";
 
 export interface ToastAction {
   label: string; kind?: "" | "primary" | "danger" | "ghost"; run: () => void | Promise<unknown>;
@@ -213,6 +214,18 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
   }, [ids]);
   const pageHidden = usePageHidden(!!pauseWhenHidden);
   const paused = (!!pauseOnHover && (hovered || focused)) || (focused && byKey.current) || pageHidden;
+  // Behind a dialog or the command bar from the frame it opens in: an observer is told before anything is painted.
+  useLayoutEffect(() => {
+    stacksMarkThemselves();
+    const el = regionRef.current;
+    if (!el || !ids) return;
+    markBehind(el);
+    const mo = new MutationObserver((records) => {
+      for (const r of records) for (const n of [...r.addedNodes, ...r.removedNodes]) if (n instanceof Element && (n.matches(IN_FRONT) || n.querySelector(IN_FRONT))) return markBehind(el);
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+    return () => { mo.disconnect(); el.removeAttribute("data-behind"); };
+  }, [ids]);
   // The live region stays mounted while empty: screen readers announce what is added to a region that already exists,
   // and often miss a region that arrives together with its first toast. Unnamed while empty, so it is no landmark.
   // The stack steps aside while a menu, popover or the palette is open over it.
@@ -241,7 +254,7 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
   const ys = order.map((t) => { const v = y; y += (heights[String(t.id)] ?? 44) + GAP; return v; });
   const total = Math.max(0, y - GAP);
   const folded = Math.max(0, order.length - max);
-  const fh = heights[String(order[0]!.id)] ?? 44;
+  const fh = heights[String(order[0].id)] ?? 44;
   const goTo = goShortcut ? goCard(order) : undefined;
   return (
     <section ref={regionRef} class={`mini-toasts${open ? " open" : ""}${center ? " center" : ""}`} aria-label={label} aria-live="polite"
@@ -264,9 +277,9 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
       // Escape that no toast took (a request stays until it is answered) only gives the keyboard back.
       onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing && (cameFrom.current || goBack.current)) { e.stopPropagation(); giveBack(); } }}
       style={{ height: open ? Math.min(total, innerHeight - 32) : 0, pointerEvents: open ? "auto" : "none" }}>
-      {folded > 0 && <span class="more" aria-hidden="true" style={{ bottom: (heights[String(order[0]!.id)] ?? 44) + 6 + Math.min(max - 1, order.length - 1) * 10 }}>{folded} more</span>}
+      {folded > 0 && <span class="more" aria-hidden="true" style={{ bottom: (heights[String(order[0].id)] ?? 44) + 6 + Math.min(max - 1, order.length - 1) * 10 }}>{folded} more</span>}
       {order.map((t, i) => (
-        <ToastCard key={t.id} t={t} i={i} y={ys[i]!} hidden={!open && i >= max} behind={!open && i > 0} fh={fh} z={100 - i}
+        <ToastCard key={t.id} t={t} i={i} y={ys[i]} hidden={!open && i >= max} behind={!open && i > 0} fh={fh} z={100 - i}
           refFn={(el) => { if (el) refs.current.set(String(t.id), el); else refs.current.delete(String(t.id)); }}
           ms={toastDuration(t, undoWindowMs)} paused={paused} pauseOnHover={!!pauseOnHover} countdown={!!countdown} goShortcut={t === goTo ? goShortcut : undefined}
           onDismiss={(reason) => onDismiss(t.id, reason)} />

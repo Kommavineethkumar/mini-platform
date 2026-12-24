@@ -1,7 +1,8 @@
 // Make a how-to guide (Labs, `labsGuide`): the editor over the page area. It reads as the guide will read: the title, then each step with its
 // sentence to write in and its picture under it. A picture opens large to change its covers, its ring or its crop (PictureEditor.tsx).
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { BusyButton, Button, Dialog, Icon, IconButton, MenuItem, MenuSep, useFlip } from "@mini/kit";
+import { mini } from "../mini";
+import { BusyButton, Button, Dialog, Icon, IconButton, mayWriteHere, MenuItem, MenuSep, useFlip } from "@mini/kit";
 import { coveredCount } from "../markup/out";
 import { covers, keptArea, meet, type Doc, type Rect } from "../markup/model";
 import { occlude } from "../shell";
@@ -113,7 +114,7 @@ function Editor({ g }: { g: GuideState }) {
       </div>
       {more && (
         <Popup label="More ways to keep it" x={more.x} y={more.y} width={232} onClose={() => setMore(null)}>
-          <MenuItem icon="kanban" onClick={() => { setMore(null); setAlso(""); askTask(); }}>Add as a task…</MenuItem>
+          {mayWriteHere(mini) && <MenuItem icon="kanban" onClick={() => { setMore(null); setAlso(""); askTask(); }}>Add as a task…</MenuItem>}
           <MenuItem icon="doc" onClick={() => { setMore(null); setAlso(""); void saveAsPage(); }}>Save as a page</MenuItem>
           <MenuItem icon="copy" onClick={() => { setMore(null); setAlso(""); void copySteps(); }}>Copy the steps as text</MenuItem>
         </Popup>

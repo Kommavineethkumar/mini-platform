@@ -21,7 +21,14 @@ import type { ListedToday, Planned } from "./todayPicks";
 import { dueSoonWidget, labelChoices, myOpenWidget, todayWidget, notInOrganisation, personalUnreadable } from "./widgets";
 import type { Chosen, TaskWidget } from "./widgets";
 import { tasksScreen } from "./launcherScreen";
+import { FORMS_ROOM, entriesOf, readForms, seenBy } from "./forms";
+import { TEAM_ONLY, answeredTask, formsScreen, keepRequest, listForms, pickForm, placeOf, readAnswers, type FormRooms, type FormsList } from "./formActions";
 import { boardPageLinks } from "./pageLinks";
+import { EVENTS, daysAsked, neverOpened, readAhead } from "./roomAhead";
+import { roomAnswer } from "./roomAnswer";
+import type { RoomAnswer } from "./roomAnswer";
+import { elsewhereOf } from "./roomElsewhere";
+import { roomOf } from "./room";
 import { boardReport, type BoardReport } from "./report";
 import { keepWork, linkedAsked, linkedWork, madeAsked, privateLinks, roomEntries, sharedLinks, tasksOfWork, workAsked, workGiven, type LinkedWork, type LinkStore, type WorkTasks } from "./workTasks";
 import { changePrivate, privateKey, readPrivate } from "./privateWork";
@@ -44,6 +51,7 @@ export type Actions = {
     output: { board: { workspace: string | null; project: string | null; projectId?: string; columns: { id: string; name: string }[]; doneColumn?: string; readOnly?: true; finishOnBoard?: true }; tasks: SlimTask[] };
   };
   "teamboard.task.get.v1": { input: { id: string; comments?: boolean; project?: string }; output: OneTask };
+  "teamboard.room.v1": { input: { project?: string } | undefined; output: RoomAnswer };
   "teamboard.report.v1": { input: { days?: number; project?: string; assignee?: string } | undefined; output: BoardReport };
   "teamboard.work.tasks.v1": { input: { from?: string; back: Record<string, unknown>; tasks?: string[] }; output: WorkTasks };
   "teamboard.work.linked.v1": { input: { from: string; board?: string }; output: LinkedWork };
@@ -79,6 +87,12 @@ export type Actions = {
   "teamboard.import.v1": { input: FileIn & { milestone?: boolean }; output: ImportOut };
   "teamboard.import.undo.v1": { input: { id: string }; output: { removed: number; kept: number; message: string } };
   "teamboard.export.v1": { input: { project?: string } | undefined; output: ExportOut };
+  "teamboard.forms.list.v1": { input: { project?: string } | undefined; output: FormsList };
+  "teamboard.request.send.v1": {
+    input: { form: string; answers: Record<string, unknown>; fields?: Record<string, unknown>; project?: string };
+    output: { task: SlimTask; /** Whether the person follows the task, and finds it under "Your requests". */ follows: boolean; listed: boolean; seenBy: string };
+  };
+  "teamboard.launcher.forms.v1": { input: { query?: string } | undefined; output: LauncherAnswer };
   "teamboard.launcher.tasks.v1": { input: { query?: string; mine?: boolean; filter?: string } | undefined; output: LauncherAnswer };
 };
 
@@ -130,6 +144,10 @@ export function capClient(ctx: Pick<WorkerCtx, "cap" | "context">): PortalClient
     },
   };
 }
+
+/** A press on a widget's row, or its Undo, that a teammate was ahead of. The portal names its own field ("A teammate changed column"); this says what a person sees. */
+const sinceDrawn = (e: unknown, moved: boolean): unknown => ((e as { code?: string })?.code === "conflict" && /^A teammate changed /.test(String((e as Error).message))
+  ? Object.assign(new Error(moved ? "A teammate moved this task in the meantime, so it stays where they put it." : "A teammate changed the date in the meantime, so theirs stays."), { code: "conflict" }) : e);
 
 /**
  * Which agent or app is acting, for the "by <agent>" note on tasks and comments. People get no note. A title or notes written
@@ -253,10 +271,24 @@ async function workRoom(ctx: WorkerCtx): Promise<(readonly [string, unknown])[]>
   const r = await capClient(ctx).request<{ entries?: Record<string, unknown> }>("GET", workRoomPath(ctx.context as Ctx));
   return Object.entries(r?.entries ?? {});
 }
-function workRoomPath(ctx: Ctx): string {
+const workRoomPath = (ctx: Ctx): string => roomPath(ctx, WORK_ROOM);
+function roomPath(ctx: Ctx, room: string): string {
   const [org, project] = [ctx.org, ctx.project].map((id) => encodeURIComponent(bare(id)));
-  return `/orgs/${org}/collab/${project ? `project/${project}` : `workspace/${encodeURIComponent(bare(ctx.workspace))}`}/${APP_ID}/${WORK_ROOM}`;
+  return `/orgs/${org}/collab/${project ? `project/${project}` : `workspace/${encodeURIComponent(bare(ctx.workspace))}`}/${APP_ID}/${room}`;
 }
+
+/** The rooms with a team board's request forms (formActions.ts), of the current board or of a project's. */
+function formRooms(ctx: WorkerCtx, project: string | undefined): FormRooms {
+  const at = (room: string) => roomPath({ ...(ctx.context as Ctx), ...(project === undefined ? {} : { project: project.trim() }) }, room);
+  return {
+    read: async (room) => entriesOf(await capClient(ctx).request("GET", at(room))),
+    async put(room, id, value) {
+      const r = await capClient(ctx).request<{ applied?: unknown[] }>("POST", `${at(room)}/ops`, { ops: [{ op: "set", id, value, ifSeq: 0 }] });
+      if (r?.applied?.length !== 1) throw new Error("The entry was not taken.");
+    },
+  };
+}
+const teamOnly = (ctx: WorkerCtx): void => { if (isPersonal(ctx)) throw Object.assign(new Error(TEAM_ONLY), { code: "conflict" }); };
 
 /** An import by action changes this device's board only: on a shared one, a person adds them in Board and watches it go. */
 function importBoard(ctx: WorkerCtx) {
@@ -388,6 +420,16 @@ async function todays(ctx: WorkerCtx): Promise<{ day: string; raw: unknown; pick
   return { day, raw, picks, data: picks.length ? await need(ctx).board() : null };
 }
 
+/** One page of the organisation's tasks: the most the portal gives at once. */
+const ORG_PAGE = 500;
+const ROOM_WAIT_MS = 5_000;
+/** An answer the rest can do without: null when it is refused or takes too long. */
+async function soon<T>(asked: Promise<T>): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ROOM_WAIT_MS); });
+  try { return await Promise.race([asked.catch(() => null), late]); } finally { clearTimeout(timer); }
+}
+
 /** A widget's whole read may take five seconds; without Notes' answer by then the tasks are shown alone. */
 const NOTES_WAIT_MS = 3_000;
 /** How the picked to-dos stand in their notes, asked only when one is picked on a personal board. Null: no answer, or no Notes. */
@@ -476,6 +518,33 @@ export default defineWorker<Actions>({
   },
 
   /** "Search tasks" and "My open tasks" in Mini's launcher. Both sorts of board filter by `q` themselves. */
+  async "teamboard.forms.list.v1"(input, ctx) {
+    teamOnly(ctx);
+    // The board first: it says no to a project of another workspace before anything of it is read.
+    const data = await boardOf(ctx, needIn(ctx, input?.project), input?.project);
+    return listForms(data, formRooms(ctx, input?.project), () => makeMe(ctx)("me"));
+  },
+
+  async "teamboard.request.send.v1"(input, ctx) {
+    teamOnly(ctx);
+    const api = needIn(ctx, input?.project), data = await boardOf(ctx, api, input?.project), rooms = formRooms(ctx, input?.project);
+    if (!data.can.write) throw Object.assign(new Error("You can view this board but not add to it, so you cannot send a request here. In Board, open the form and press “Ask for access…”."), { code: "forbidden" });
+    const form = pickForm(readForms(await rooms.read(FORMS_ROOM)), input?.form), me = await makeMe(ctx)("me");
+    const task = answeredTask(form, readAnswers(form, input?.answers, (v) => dueOf(v) ?? ""), data), fields = fieldsInput(data.board.fields ?? [], input?.fields, data.people, me), viaApp = viaAppOf(ctx.actor);
+    const made = await api.createTask({ ...task, ...(fields ? { fields } : {}), via: viaOf(ctx.actor), ...(viaApp ? { viaApp } : {}) });
+    ctx.log("sent a request", made.id);
+    const kept = await keepRequest(rooms, made.id, bare(me), form);
+    await tell(ctx, eventsOf(null, made, undefined));
+    return { task: slimTask(made, data.board.columns, 600, data.board.fields ?? [], data.people), ...kept, seenBy: seenBy(placeOf(data)) };
+  },
+
+  /** "Make a request" in Mini's launcher: the forms of the board that is open. Mini filters them as the person types. */
+  async "teamboard.launcher.forms.v1"(_input, ctx) {
+    if (isPersonal(ctx)) return formsScreen([], null);
+    const [data, forms] = await Promise.all([need(ctx).board(), formRooms(ctx, undefined).read(FORMS_ROOM)]);
+    return formsScreen(readForms(forms), data);
+  },
+
   async "teamboard.launcher.tasks.v1"(input, ctx) {
     const query = typeof input?.query === "string" ? input.query.trim() : "";
     const mine = input?.mine === true;
@@ -503,7 +572,7 @@ export default defineWorker<Actions>({
       .filter((t: Task) => !col || t.column === col)
       .filter((t: Task) => !want || matchesFieldFilter(visibleFields(defs), t.fields, want, data.people))
       .slice(0, limit)
-      .map((t: Task) => ({ ...slimTask(t, data.board.columns, 600, defs, data.people), ...(isUntouchedStarter(t) ? {} : { createdAt: t.createdAt }), ...blockedFacts(t, done) }));
+      .map((t: Task) => ({ ...slimTask(t, data.board.columns, 600, defs, data.people), ...(isUntouchedStarter(t) ? { starter: true as const } : { createdAt: t.createdAt }), ...blockedFacts(t, done) }));
     const doneColumn = data.board.reviewWorkflow?.doneColumn;
     // The Portal lets only a person finish a task (`via_cannot_finish`): an app or agent that asks is told, so it offers no "done".
     const finishOnBoard = data.can.write && !!data.board.workspace && !!viaOf(ctx.actor);
@@ -537,6 +606,21 @@ export default defineWorker<Actions>({
     }
     // One person's report does not repeat their name, and a personal board has only one person.
     return boardReport(data, input, Date.now(), !isPersonal(ctx) && (!who || direct === "bots" || direct === "mybots"));
+  },
+
+  /** Who has room, as the view on the board shows it (roomAnswer.ts). Only reads, as the person asking: their board, what Schedule tells them, and the other boards they may open. */
+  async "teamboard.room.v1"(input, ctx) {
+    if (isPersonal(ctx)) throw Object.assign(new Error("Who has room is for a team's board. This one is personal."), { code: "invalid_input" });
+    const api = needIn(ctx, input?.project), today = dayString(new Date());
+    const [data, meId, said, rows] = await Promise.all([
+      boardOf(ctx, api, input?.project), makeMe(ctx)("me").catch(() => ""),
+      soon(Promise.resolve().then(() => ctx.invoke<unknown>(EVENTS, daysAsked(today)))), soon(api.orgTasks({ limit: ORG_PAGE })),
+    ]);
+    const here = ctx.context as Ctx, at = input?.project ? { ...here, project: input.project } : here;
+    // More than one page is asked person by person only in the view, where somebody waits for it.
+    const elsewhere = rows && rows.length < ORG_PAGE ? elsewhereOf({ rows, missed: new Set() }, data.people, data.tasks, at) : null;
+    const room = roomOf({ tasks: data.tasks, columns: data.board.columns, doneColumn: boardDoneColumn(data.board), people: data.people, meId: "", today });
+    return roomAnswer({ room, people: data.people, meId, ahead: said === null ? null : readAhead(said, data.people, meId, today), elsewhere, today, unopened: neverOpened(said) });
   },
 
   /** The tasks an item is linked to (workTasks.ts). Only reads, as the person: their board, its room, or their own links on this device. */
@@ -645,7 +729,7 @@ export default defineWorker<Actions>({
     if (via && risk && risk !== "high" && !isPersonal(ctx)) mayLower(before);
     const viaApp = viaAppOf(ctx.actor);
     const { base, index } = input, seen = base && typeof base === "object" ? { ...("column" in base ? { column: base.column } : {}), ...("due" in base ? { due: base.due } : {}) } : undefined;
-    const task = await api.updateTask(id, { ...patch, ...(seen ? { base: seen } : {}), ...(column && Number.isSafeInteger(index) && (index as number) >= 0 ? { index } : {}), ...(column && data.board.reviewWorkflow ? { workflowRevision: data.board.reviewWorkflow.revision } : {}), ...(via ? { via } : {}), ...(via && viaApp ? { viaApp } : {}) });
+    const task = await api.updateTask(id, { ...patch, ...(seen ? { base: seen } : {}), ...(column && Number.isSafeInteger(index) && (index as number) >= 0 ? { index } : {}), ...(column && data.board.reviewWorkflow ? { workflowRevision: data.board.reviewWorkflow.revision } : {}), ...(via ? { via } : {}), ...(via && viaApp ? { viaApp } : {}) }).catch((e) => { throw seen ? sinceDrawn(e, column !== undefined) : e; });
     ctx.log("updated task", id);
     if (was) await tell(ctx, eventsOf(was, task, data.board));
     const same = was && seen && (column === undefined || was.column === task.column) && (patch.due === undefined || (was.due ?? null) === (task.due ?? null));
@@ -708,7 +792,11 @@ export default defineWorker<Actions>({
   },
 
   async "teamboard.import.undo.v1"(input, ctx) {
-    const { store } = importBoard(ctx), done = await undoImport(personalBoard(store, ctx.context as Ctx).change, input?.id);
+    const { store } = importBoard(ctx), done = await undoImport(personalBoard(store, ctx.context as Ctx).change, input?.id, async () => {
+      const [room, own] = await Promise.all([workRoom(ctx), workerStore(ctx).get(privateKey(ctx.context as Ctx))]);
+      const links = [sharedLinks(roomEntries(room)), privateLinks(readPrivate(own))];
+      return (task) => links.some((l) => (l.get(task)?.length ?? 0) > 0);
+    });
     ctx.log("took back imported tasks", done.removed);
     return done;
   },

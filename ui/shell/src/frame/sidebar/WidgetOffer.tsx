@@ -29,7 +29,7 @@ export function WidgetOffer() {
   const no = (e: Event) => { moveOn(e); settleWidgetOffer(); momentKnown("widget"); };
   return (
     <div class="sw-offer">
-      <button type="button" class="sw-add" onClick={add} title={`Adds ${names}`}><Icon name="plus" size={13} /><span class="t">{o.title}: add {o.widgets.length} widgets</span></button>
+      <button type="button" class="sw-add" onClick={add} title={`Adds ${names}`}><Icon name="plus" size={13} /><span class="t">Add {o.widgets.length} widgets: {o.title}</span></button>
       <button type="button" class="sw-plus" aria-label="No, thanks" title="No, thanks" onClick={no}><Icon name="x" size={12} /></button>
     </div>
   );

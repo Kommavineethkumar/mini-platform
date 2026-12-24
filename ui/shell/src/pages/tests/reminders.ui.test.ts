@@ -8,6 +8,7 @@ import { apps, toasts } from "../../state/store";
 import { invalidateLoadCache } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import * as reminderOpen from "../../state/reminderOpen";
+import platform from "../../../../../apps/platform/manifest.json";
 import { waitsAgain, wentOff } from "../../state/reminderWent";
 import { RemindersPage } from "../reminders";
 import { putOffTimes } from "../reminders/logic";
@@ -60,7 +61,7 @@ it("adds what is typed and says it first", async () => {
 });
 it("changes the words and leaves the moment as it was", async () => {
   await mount();
-  const was = list[0]!.nextAt!;
+  const was = list[0].nextAt!;
   await press("Change 5-minute timer");
   type("What", "Eggs");
   act(() => { root.querySelector(".rem-edit")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
@@ -140,7 +141,7 @@ it("refuses a time that has passed, in words", async () => {
 });
 it("takes one off, and Undo puts it back", async () => {
   await mount();
-  const was = list[0]!;
+  const was = list[0];
   await press("Take off 5-minute timer");
   expect(names()).toEqual(["Drink water"]);
   act(() => { toasts.value.find((t) => t.action === "Undo")!.onAction!(); });
@@ -159,6 +160,13 @@ it("without Platform tools it says so and where to go", async () => {
   expect(root.textContent).toContain("Reminders need Platform tools");
   await press("Open in the Library");
   expect(navigate).toHaveBeenCalledWith("library", { appId: "dev.mini.platform" });
+});
+it("leads to where the person sets what this evening and tomorrow morning mean", async () => {
+  await mount();
+  await press("Evening and morning times");
+  const row = "reminderEvening";
+  expect(navigate).toHaveBeenCalledWith("library", expect.objectContaining({ appId: "dev.mini.platform", section: "settings", row }));
+  expect(platform.settings.map((s) => s.key)).toContain(row);
 });
 it("opened at one of them, marks its row and takes the keyboard there", async () => {
   apps.value = [{ id: "dev.mini.platform", enabled: true, manifest: { name: "Platform tools", views: [] } }] as never;
@@ -202,14 +210,14 @@ describe("putting one off", () => {
   });
   it("puts it off from its row, keeps what it is about, and Undo gives it its time back", async () => {
     const about = { app: "dev.mini.notes", params: { noteId: "n1" } }, was = Date.now() + 10 * 60_000;
-    list = [{ id: "sam", text: "Call Sam", when: "Once", nextAt: was, about }, list[1]!] as never;
+    list = [{ id: "sam", text: "Call Sam", when: "Once", nextAt: was, about }, list[1]] as never;
     await mount();
     expect(button("Put off Drink water")).toBeUndefined();
     await press("Put off Call Sam");
     expect(button("Put off Call Sam").getAttribute("aria-expanded")).toBe("true");
     const rows = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
     expect(rows.at(-1)!.textContent).toMatch(/^(Tomorrow morning|In 1 hour)/);
-    const morning = rows.find((r) => r.textContent!.startsWith("Tomorrow morning"))!, due = new Date(); due.setDate(due.getDate() + 1); due.setHours(9, 0, 0, 0);
+    const morning = rows.find((r) => r.textContent.startsWith("Tomorrow morning"))!, due = new Date(); due.setDate(due.getDate() + 1); due.setHours(9, 0, 0, 0);
     act(() => morning.click());
     await settle();
     expect(calls.at(-1)).toEqual({ action: "platform.reminder.set.v1", input: { id: "sam", text: "Call Sam", at: due.toISOString(), about } });
@@ -223,7 +231,7 @@ describe("putting one off", () => {
 describe("skipping the next one", () => {
   const vit = { id: "vit", text: "Vitamins", when: "Daily at 09:00", daily: "09:00" };
   const morning = (days: number) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(9, 0, 0, 0); return d.getTime(); };
-  const pick = async (name: string) => { await press("More for Vitamins"); act(() => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent!.startsWith(name))!.click(); }); await settle(); };
+  const pick = async (name: string) => { await press("More for Vitamins"); act(() => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent.startsWith(name))!.click(); }); await settle(); };
   const host = () => vi.spyOn(api, "invoke").mockImplementation(async (r) => {
     const input = r.input as { skip?: boolean };
     if (!r.action.includes(".set.")) return { status: "ok", invocation: "i", output: { reminders: list } } as never;
@@ -261,7 +269,7 @@ describe("skipping the next one", () => {
     expect(toasts.value.at(-1)!.text).toMatch(/^Not skipped\. Next: tomorrow, 9:00.AM$/);
   });
   it("is not offered on one that comes once, once a year, or that Mini cannot set again", async () => {
-    list = [list[0]!, { ...vit, id: "y", text: "Renew", when: "Every year", daily: undefined, repeats: "year", nextAt: morning(9) }, list[1]!] as never;
+    list = [list[0], { ...vit, id: "y", text: "Renew", when: "Every year", daily: undefined, repeats: "year", nextAt: morning(9) }, list[1]] as never;
     await mount();
     for (const name of ["5-minute timer", "Renew", "Drink water"]) expect(button(`More for ${name}`)).toBeUndefined();
   });

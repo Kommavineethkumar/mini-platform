@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { collabScopeKey, type CollabRole, type CollabScope } from "@mini/types";
-import type { MiniCollab } from "@mini/sdk";
+import { mini, type MiniCollab } from "@mini/sdk";
 
 const mocks = vi.hoisted(() => ({ collab: undefined as unknown }));
 vi.mock("@mini/sdk", async (actual) => {
@@ -255,7 +255,7 @@ describe("following a presenter", () => {
     await shows(asha, null);
     expect(view()).toBeNull();
     expect(notices()).toEqual([]);
-    expect(el.querySelector('.canvas-app > [aria-live="polite"]')?.textContent).toBe("Asha stopped presenting.");
+    expect(mini.ui.toast).toHaveBeenLastCalledWith("Asha stopped presenting.");
     expect(net.log).toHaveLength(writes);
   });
 
@@ -269,7 +269,7 @@ describe("following a presenter", () => {
     await cross();
     expect(view()).toBeNull();
     expect(notices()).toEqual([]);
-    expect(el.querySelector('.canvas-app > [aria-live="polite"]')?.textContent).toBe("Lost contact with Ben’s presentation.");
+    expect(el.querySelector(".toast-wrap")?.textContent).toContain("Lost contact with Ben’s presentation.");
     expect(net.log).toHaveLength(writes);
   });
 

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { sayAmount, typedAmount, useMoney } from "./amounts";
 import { currencyOf } from "@mini/types/currencies";
 import { fullDate } from "./days";
-import { readMoney, toDecimal } from "./money";
+import { readMoney, toDecimal } from "@mini/sdk/money";
 import type { BillOut, PastPayment } from "./outlook";
 import { explain } from "./useBills";
 import type { Spending } from "./useSpending";

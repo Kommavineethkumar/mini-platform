@@ -1,0 +1,95 @@
+// The rules of a workspace or project (sdk/types/teamRules.ts has what they may say): reading them with the board's columns and people,
+// keeping one, switching one off, and what they did. Every change can be taken back from its notice, and one a teammate has changed
+// since is left as it is, and said. Loaded with the dialog or the first rule that may run.
+import type { CollabScope, MiniEvent } from "@mini/types";
+import type { CoreEntry, CoreOp } from "@mini/types/coreRoom";
+import { RULES_MAX, cleanRule, offFor, offId, ruleId, ruleValue, rulesOf, runsOf, type Rule, type RuleWords, type Run } from "@mini/types/teamRules";
+import { api } from "../api/client";
+import { readCoreRoom, writeCoreRoom } from "./coreRooms";
+import { NotKept, whyNotKept } from "./firstStepsStore";
+import { labelsOf, placeOf, type Place } from "./ruleDraft";
+import { eventIn } from "./itemDiscussions";
+import { randomWord } from "./starterValues";
+import { placePath } from "./starters";
+import { toast } from "./store";
+
+export const rulesSession = `rules-${randomWord(12)}`;
+
+// Its answer has the columns and people beside its tasks: asked with a filter, it brings only a few of those.
+export const readPlace = async (scope: CollabScope): Promise<Place> => placeOf(await api.portal<unknown>(scope.account ?? "", "GET", `${placePath(scope)}/board?assignee=me`));
+/** The labels tasks have here, to choose from: only the form asks for them. */
+export const readLabels = async (scope: CollabScope): Promise<string[]> => labelsOf(await api.portal<unknown>(scope.account ?? "", "GET", `${placePath(scope)}/board`));
+
+export interface Rules { rules: Rule[]; runs: Run[]; /** This person has rules off for what they do. */ off: boolean; place: Place }
+export async function readRules(scope: CollabScope): Promise<Rules> {
+  const [rules, runs, place] = await Promise.all([readCoreRoom(scope, "rules"), readCoreRoom(scope, "ruleruns"), readPlace(scope)]);
+  const entries = rules?.entries ?? [];
+  return { rules: rulesOf(entries), runs: runsOf(runs?.entries ?? []), off: !!offFor(entries, scope.self?.id ?? ""), place };
+}
+
+const CHANGED = "A teammate changed this rule while you had it open. Save again to put yours in its place, or go back to leave theirs.";
+export interface Kept { id: string; seq: number; was: unknown }
+async function write(scope: CollabScope, id: string, op: CoreOp, was: unknown): Promise<Kept> {
+  try {
+    forgetRules(scope.key);
+    const mine = (await writeCoreRoom(scope, "rules", rulesSession, [op]))?.applied.find((a) => a.i === 0);
+    if (!mine) throw new NotKept(CHANGED);
+    // Taken out, it counts as not there: the Portal puts a rule back over 0.
+    return { id, seq: op.op === "set" ? mine.seq : 0, was };
+  } catch (e) { throw whyNotKept(e, scope); }
+}
+/** They do the same, whoever added them. */
+export const sameRule = (a: RuleWords, b: RuleWords): boolean => JSON.stringify([a.when, a.does]) === JSON.stringify([b.when, b.does]);
+/** Keep a rule, switched on: a new one, or `was` with other words. Throws `NotKept` with the reason. */
+export async function keepRule(scope: CollabScope, words: RuleWords, was: Rule | null): Promise<Kept> {
+  const clean = cleanRule(words);
+  if (!clean) throw new NotKept("Say what starts the rule and what it does.");
+  if (was) return write(scope, was.id, { op: "set", id: ruleId(was.id), value: ruleValue({ ...clean, on: was.on, by: was.by, pos: was.pos }), ifSeq: was.seq }, was.value);
+  try {
+    // Teammates may have added some since this was opened.
+    const rules = rulesOf((await readCoreRoom(scope, "rules"))?.entries ?? []);
+    if (rules.some((r) => sameRule(r, clean))) throw new NotKept("Your team has this rule already.");
+    if (rules.length >= RULES_MAX) throw new NotKept(`${RULES_MAX} rules are the most in one place. Take one out first.`);
+    const id = randomWord(12), by = { id: scope.self?.id ?? "", name: scope.self?.name || "A teammate" };
+    return await write(scope, id, { op: "set", id: ruleId(id), value: ruleValue({ ...clean, on: true, by, pos: Math.max(0, ...rules.map((r) => r.pos)) + 1 }), ifSeq: 0 }, null);
+  } catch (e) { throw whyNotKept(e, scope); }
+}
+/** Switch a rule on or off for everybody. What it says stays as it was kept, a part this Mini does not know too. */
+export const turnRule = (scope: CollabScope, r: Rule, on: boolean): Promise<Kept> => write(scope, r.id, { op: "set", id: ruleId(r.id), value: { ...(r.value as object), on }, ifSeq: r.seq }, r.value);
+export const dropRule = (scope: CollabScope, r: Rule): Promise<Kept> => write(scope, r.id, { op: "del", id: ruleId(r.id), ifSeq: r.seq }, r.value);
+/** Put a rule back as it was, unless somebody has changed it since. */
+export async function undoRule(scope: CollabScope, kept: Kept): Promise<void> {
+  forgetRules(scope.key);
+  try {
+    const id = ruleId(kept.id), r = await writeCoreRoom(scope, "rules", rulesSession, [kept.was ? { op: "set", id, value: kept.was, ifSeq: kept.seq } : { op: "del", id, ifSeq: kept.seq }]);
+    toast(r?.applied.length ? "The rules are as they were" : "Somebody has changed this rule since, so it stays as it is");
+  } catch (e) { toast(whyNotKept(e, scope).message, { icon: "warn" }); }
+}
+/** Rules for what this person does, on or off. Only their own word counts, and only for them. */
+export async function rulesForMe(scope: CollabScope, on: boolean): Promise<void> {
+  const id = offId(scope.self?.id ?? "");
+  forgetRules(scope.key);
+  try {
+    if (!(await writeCoreRoom(scope, "rules", rulesSession, [on ? { op: "del", id } : { op: "set", id, value: { v: 1, off: true } }]))) throw new NotKept("That was not kept. Try again.");
+  } catch (e) { throw whyNotKept(e, scope); }
+}
+
+// ---------------------------------------------------------------- for the rules that run
+
+/** Read again after this long even when nothing was heard of a change. */
+const FRESH_MS = 10 * 60_000;
+const known = new Map<string, { scope: CollabScope; at: number; entries: Promise<CoreEntry[]> }>();
+/** The entries of the rules' room, as last read. */
+export function rulesIn(scope: CollabScope): Promise<CoreEntry[]> {
+  const have = known.get(scope.key);
+  if (have && Date.now() - have.at < FRESH_MS) return have.entries;
+  const entries = readCoreRoom(scope, "rules").then((r) => r?.entries ?? []), now = { scope, at: Date.now(), entries };
+  known.set(scope.key, now);
+  entries.catch(() => { if (known.get(scope.key) === now) known.delete(scope.key); });
+  return entries;
+}
+export function forgetRules(key?: string): void { if (key) known.delete(key); else known.clear(); }
+/** Somebody changed the rules of a place, or may have. */
+export function rulesChanged(ev: MiniEvent): void {
+  for (const [key, k] of known) if (ev.type === "events.lagged" || (ev.type === "portal.resync" ? !ev.account || ev.account === k.scope.account : eventIn(ev, k.scope))) known.delete(key);
+}

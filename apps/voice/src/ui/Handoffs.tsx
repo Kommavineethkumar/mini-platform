@@ -8,7 +8,7 @@ import { ANSWER_MOST, forBoard, isDone, pointOf, stillOpen, type Answer, type Ha
 import { questionPlace, type HandoffTeam } from "../session/handoffTeam";
 import { openOnBoard } from "../session/handoffBoard";
 import { Group } from "./DebriefParts";
-import { useKeepFocus } from "./keepFocus";
+import { useKeepFocus } from "@mini/kit/src/keepFocus";
 import { ListenButton, ListenNotes, Read } from "./Listening";
 import { SpeakBox } from "./SpeakBox";
 import { tell } from "./tell";

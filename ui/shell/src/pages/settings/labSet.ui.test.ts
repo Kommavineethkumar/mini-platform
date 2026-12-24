@@ -52,14 +52,14 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); });
 
-it("holds ten switches from three apps, in one row that says what they give and how many are on", async () => {
+it("holds twelve switches from three apps, in one row that says what they give and how many are on", async () => {
   perApp[EDITOR_APP] = { labsCommit: true, labsRun: true };
   await mount();
-  expect(coding.labs).toHaveLength(10);
+  expect(coding.labs).toHaveLength(12);
   expect(head().textContent).toContain(coding.gives);
-  expect(head().textContent).toContain("2 of 10 on");
+  expect(head().textContent).toContain("2 of 12 on");
   expect(isOpen()).toBe(false);
-  expect(inSet().querySelectorAll('[role="switch"]')).toHaveLength(10);
+  expect(inSet().querySelectorAll('[role="switch"]')).toHaveLength(12);
 });
 
 it("turns on what is off, says so once, and one Undo leaves the ones that were on", async () => {
@@ -67,14 +67,14 @@ it("turns on what is off, says so once, and one Undo leaves the ones that were o
   await mount();
   await press("Turn on all");
   expect(keysOn()).toEqual(allKeys);
-  expect(head().textContent).toContain("10 of 10 on");
+  expect(head().textContent).toContain("12 of 12 on");
   expect(button("Turn on all")).toBeUndefined();
   expect(props.toast).toHaveBeenCalledTimes(1);
   const [text, action] = must(props.toast.mock.lastCall, "a notice") as [string, { label: string; run: () => void }];
-  expect([text, action.label]).toEqual(["Coding: 9 switches on.", "Undo"]);
+  expect([text, action.label]).toEqual(["Coding: 11 switches on.", "Undo"]);
   act(() => action.run()); await settle();
   expect(keysOn()).toEqual(["labsCommit"]);
-  expect(head().textContent).toContain("1 of 10 on");
+  expect(head().textContent).toContain("1 of 12 on");
 });
 
 it("has one button: on while something is off, then off; one that is partly on is turned off from inside", async () => {
@@ -106,7 +106,7 @@ it("opens its switches when one could not be turned on, and says how many", asyn
   refuse = (_, key) => (key === "labsGitMarks" ? new HostError(400, { code: "invalid_input", message: "Unknown setting labsGitMarks." } as never) : null);
   await mount();
   await press("Turn on all");
-  expect(props.toast.mock.lastCall?.[0]).toBe("Coding: 9 switches on. 1 switch could not be turned on. Its row says why.");
+  expect(props.toast.mock.lastCall?.[0]).toBe("Coding: 11 switches on. 1 switch could not be turned on. Its row says why.");
   expect(isOpen()).toBe(true);
   expect(inSet().textContent).toContain("This needs a newer");
 });
@@ -125,7 +125,7 @@ it("is found by \"coding\", in Settings search and in the page's own field", asy
   await mount();
   const field = must(root.querySelector<HTMLInputElement>('input[aria-label="Find a switch"]'), "the field");
   act(() => { field.value = "coding"; field.dispatchEvent(new Event("input", { bubbles: true })); }); await settle();
-  expect(head().textContent).toContain("0 of 10 on");
+  expect(head().textContent).toContain("0 of 12 on");
   expect(root.textContent).not.toContain("No switches match");
 });
 

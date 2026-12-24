@@ -13,7 +13,7 @@ describe("X-ray, first step: other sites of a page", () => {
       o("wss://live.chat.example", 1, ["websocket"]),
     ] });
     expect(x.sites.map((s) => [s.site, s.count])).toEqual([["ads.test", 7], ["fonts.example", 2], ["chat.example", 1]]);
-    const ads = x.sites[0]!;
+    const ads = x.sites[0];
     expect(ads).toEqual({ site: "ads.test", count: 7, failed: 1, kinds: ["image", "script"], origins: ["https://px.ads.test", "https://ads.test"] });
     expect(x.requests).toBe(10);
     expect(xraySummary(x)).toBe("3 other sites, 10 requests");

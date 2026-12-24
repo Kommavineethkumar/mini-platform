@@ -2,7 +2,9 @@
 // state, see islandActivities.ts) and handed to the surfaces that live outside the main window: the menu bar popover and the notch
 // island. Those surfaces only draw it and say what the person pressed (`GlanceAct`); the main shell checks each press against the
 // model it last published (`glanceAllows`) before doing anything. Pure: no signals, no host calls.
+import * as MINI from "@mini/types/appIds";
 import { glanceOf, type ApprovalRequest, type RequestKind, type Risk } from "@mini/types";
+import { readLength, readWidgetWhen, type WidgetWhen } from "@mini/types/widgetWhen";
 import type { PresentedActivity } from "@mini/sdk/island";
 import { cardFor, hostCard, inPlace as cellsAllowInPlace, requestStainHint, safeText, type ApprovalCard, type CardCell, type OfferId, type UndoState } from "./trustModel";
 import { askerOf } from "./askWords";
@@ -218,7 +220,7 @@ export type GlanceAct =
   /** Open a widget's row in place, or fold it again. One is open at a time. */
   | { kind: "unfold"; appId: string; widget: string; on: boolean }
   /** A line typed in the unfolded widget's own box, for its `add` action (named by id) and nothing else. */
-  | { kind: "widgetAdd"; appId: string; widget: string; id: string; text: string; /** `YYYY-MM-DD`: the day read out of the words, for a box that takes one. */ day?: string }
+  | { kind: "widgetAdd"; appId: string; widget: string; id: string; text: string; /** `YYYY-MM-DD`: the day read out of the words, for a box that takes one. */ day?: string; /** The same for a time with its repeat, and for a length in minutes. */ when?: WidgetWhen; minutes?: number }
   | { kind: "open"; target: GlanceTarget }
   /** Words typed in the menu bar's box: ask the Agent (with what the person copied, if they added it), start an app draft, or save a note. */
   | { kind: "ask"; to: GlanceAskTo; text: string; /** Chat only: the bot it is for. */ bot?: string; /** Chat only. */ files?: GlanceFile[] }
@@ -347,7 +349,7 @@ function unnamed(a: GlanceActivity): GlanceActivity {
 }
 
 /** The Agent's old-style island entry: the menu bar lists its runs themselves (`work`), so this would say the same run twice. */
-const AGENT_ENTRY = "dev.mini.agent/@island";
+const AGENT_ENTRY = `${MINI.agent}/@island`;
 /** What the menu bar lists as at work beside the runs, and how many are really going (a finished one is shown for a moment, not counted). */
 export function menubarActivities(m: GlanceModel): { shown: GlanceActivity[]; going: number } {
   const shown = m.activities.filter((a) => a.key !== AGENT_ENTRY);
@@ -487,7 +489,7 @@ export function glanceAllows(model: GlanceModel, act: GlanceAct): boolean {
       return model.widgets.some((w) => w.appId === act.appId && w.widget === act.widget && isIt(w.button)) || !!under?.actions.some(isIt);
     }
     case "unfold": return !act.on || !!model.unfolds?.includes(widgetKey(act));
-    case "widgetAdd": { const add = openUnder(model, act)?.add; return add?.id === act.id && (act.day === undefined || add.day === true); }
+    case "widgetAdd": { const add = openUnder(model, act)?.add; return add?.id === act.id && (act.day === undefined || add.day === true) && (act.when === undefined || add.when === true) && (act.minutes === undefined || add.minutes === true); }
     // One question at a time: a new one waits for the answer on screen (or its Stop).
     case "ask": return !!model.ask?.includes(act.to) && (act.to === "agent" || act.bot === undefined) && knowsBot(model, act.bot) && !(act.to === "agent" ? model.chat?.busy : model.made?.busy);
     case "steer": return model.chat?.busy === true;
@@ -536,7 +538,8 @@ export function parseGlanceAct(raw: unknown): GlanceAct | null {
     case "widgetAdd": {
       const text = parseAddText(raw.text);
       return text && id(raw.appId) && id(raw.widget) && id(raw.id) && (raw.day === undefined || (typeof raw.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.day)))
-        ? { kind: "widgetAdd", appId: raw.appId, widget: raw.widget, id: raw.id, text, ...(raw.day === undefined ? {} : { day: raw.day }) } : null;
+        && (raw.when === undefined || readWidgetWhen(raw.when)) && (raw.minutes === undefined || readLength(raw.minutes))
+        ? { kind: "widgetAdd", appId: raw.appId, widget: raw.widget, id: raw.id, text, ...(raw.day === undefined ? {} : { day: raw.day }), ...(raw.when === undefined ? {} : { when: readWidgetWhen(raw.when) }), ...(raw.minutes === undefined ? {} : { minutes: readLength(raw.minutes) }) } : null;
     }
     case "open": {
       const t = raw.target;

@@ -4,6 +4,7 @@ Build, pack and test helpers for Mini apps. Everything here is plain Node (ESM, 
 
 | Path | What it does |
 | --- | --- |
+| `chromium-pack.mjs` | The Chromium pack's pinned version: `check` (in the gate) fails when it is 22 days old, `pnpm chromium:update` moves it to the current stable one and tries it. See [chromium-update.md](../docs/dev/chromium-update.md) |
 | `pack-apps.mjs` | Zips built apps into `packages/.local/<appId>.minipkg` and writes `packages/.local/catalog.json` |
 | `create-app.mjs` | Scaffolds a new app from `templates/app` |
 | `pack-sdk.mjs` | Packs `@mini/types`, `@mini/sdk` and `@mini/kit` as installable files, for an app outside this repository (`developer/outside.md`) |
@@ -168,6 +169,7 @@ Every step runs even after a failure. One line per step (`PASS|FAIL|MISSING <ste
 | Step | Command | In |
 |------|---------|----|
 | `check-case` | `node tools/check-case.mjs` | `--fast` and default |
+| `keyboard-reach` | `node tools/keyboard-reach.mjs`: nothing in the shell, the kit or an app can be pressed with a mouse only. A plain element with a click handler needs a role, a `tabIndex` or a key handler, or a comment that says where the same is done with keys (`keys-ok: ...`) | `--fast` and default |
 | `check-look-adoption` | `node tools/check-look-adoption.mjs --structure`: the app stylesheets' look hooks, without git history (the zero-change proof is `pnpm check:look-adoption`, on a branch). Besides the slots, fallbacks and twins it fails a control whose fill is hooked but whose radius (or shadow) is not, for every pair of `tools/look-adoption-fills.mjs` (row, card, tile, group, button, segmented, thumb, badge, chip: all strict); `--report` shows the "half" column, which counts only pairs set to `strict: false` (none). A rest `background: transparent` (or `none`, `inherit`) is not an un-hooked twin of a hooked hover or selected fill, a radius may fall back to a token the stylesheet declares from kit tokens (`--r-in`), and a rule split out of a shared rule is proved against each of its selectors in the merge-base. The accepted forms are in the comment at the top of `tools/check-look-adoption.mjs` | `--fast` and default |
 | `typecheck` | `pnpm typecheck` | `--fast` and default |
 | `lint` | `pnpm lint` | `--fast` and default |

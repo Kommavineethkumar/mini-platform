@@ -4,7 +4,7 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isCollabPermissionError, mini } from "@mini/sdk";
-import { Button, ErrorNote, frameHidden, IconButton, Pill, Segmented, Spinner, LinkButton } from "@mini/kit";
+import { Avatar, Button, ErrorNote, frameHidden, IconButton, Pill, Segmented, Spinner, LinkButton } from "@mini/kit";
 import { clipChoice, clipOps } from "./clip";
 import type { EditConfirmation } from "./edits";
 import { MAX_COMMENT, newThread, noteId, textProblem, type Author, type Note, type Thread, type ThreadId, type ThreadView } from "./feedback";
@@ -561,7 +561,7 @@ function PinnedComments(p: ReviewPanelProps & {
         <ol class="review-threads" aria-label="Threads pinned here">
           {p.threads.map((v) => (
             <li key={v.id} class="chat-msg" data-resolved={v.value.resolved && !v.pending ? "" : undefined}>
-              <div class="chat-meta">{v.value.author ? <span class="chat-who">{v.value.author.id === p.me.id ? "You" : v.value.author.name || "Someone"}</span> : <QuestionFrom />}
+              <div class="chat-meta fb-by">{v.value.author ? <><Avatar name={v.value.author.name || "?"} size={22} /><span class="chat-who">{v.value.author.id === p.me.id ? "You" : v.value.author.name || "Someone"}</span></> : <QuestionFrom />}
                 {v.pending ? <Pill kind="warn">Awaiting confirmation</Pill> : v.value.resolved ? <Pill kind="ok" icon="check">Resolved</Pill> : v.replies.length > 0 && <span>{v.replies.length === 1 ? "1 reply" : `${v.replies.length} replies`}</span>}</div>
               <p class="chat-body">{v.value.text}</p>
             </li>
@@ -668,7 +668,7 @@ export function NextVersion(p: NextVersionProps) {
         {p.draft?.status === "drafting" && (
           <p class="chat-note review-drafting" role="status"><Spinner /> Mini is drawing the next version from {plural(p.open, "comment")}…</p>
         )}
-        {p.draft?.status === "problem" && <p class="chat-note" role="alert">{p.draft.problem}</p>}
+        {p.draft?.status === "problem" && <ErrorNote error={p.draft.problem} />}
         {ready ? (
           <>
             {ready.proposal.summary && <p class="review-summary">{ready.proposal.summary}</p>}
@@ -772,7 +772,7 @@ function PieceMark(p: { s: Piece; mark?: string; dashed?: boolean }) {
   const shape = s.kind === "ellipse"
     ? <ellipse cx={s.x + s.w / 2} cy={s.y + s.h / 2} rx={s.w / 2} ry={s.h / 2} fill={fill} stroke={line} vector-effect="non-scaling-stroke" />
     : <rect x={s.x} y={s.y} width={s.w} height={s.h} fill={s.kind === "frame" ? "none" : fill} stroke={s.kind === "frame" ? "var(--hair3)" : line} vector-effect="non-scaling-stroke" />;
-  const words = s.kind === "text" && s.text?.trim() ? s.text.trim().split("\n")[0]!.slice(0, 60) : "";
+  const words = s.kind === "text" && s.text?.trim() ? s.text.trim().split("\n")[0].slice(0, 60) : "";
   return (
     <g transform={turn}>
       {shape}

@@ -112,6 +112,7 @@ pub mod card; // Trust: the approval card the host builds for a request (TRUST-S
 pub mod sidebar;
 pub mod skills;
 pub mod state;
+mod starter; // the folder Mini makes for a workspace that has none, with two short notes in it
 pub mod terminals_quit; // the quit prompt's host half: keep the running terminals or end them
 pub mod surfaces; // AK7: the person's surface picker, status data, surface tokens
 pub mod guest; // Trust: guests, external agents over MCP (TRUST-HOST.md Part 5)
@@ -440,6 +441,7 @@ impl HostBuilder {
             portal_reads: Mutex::new(Default::default()),
             people_here: Mutex::new(Default::default()),
             cross_reads: Mutex::new(Default::default()),
+            idle_rounds: Mutex::new(Default::default()),
             mcp: mcp_client::McpHub::new(&self.profile_dir),
             background: background::Shared::default(),
             links: links::Inbox::default(),

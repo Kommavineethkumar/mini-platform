@@ -9,12 +9,17 @@ import { GROUPS, endsSoon, groupOf, inOrder, lineOf, sentence, wants, type Watch
 import { troubleOf, type Fix } from "../watch/core/trouble";
 import { MINUTE } from "../watch/core/types";
 import type { ShownWatch } from "../watch/worker";
-import { askWatch, checkNow, followWatch, hasLog, keepWatch, loadNoticesOutside, loadWatched, noticesOutside, openModels, openNoticeSettings, openPermissions, pauseAll, pauseWatch, removeWatch, removeWatches, setRightAway, watched, watchedStatus, WATCHED_LABEL } from "../watchPages";
+import { askWatch, checkNow, followWatch, hasLog, HISTORY_LABEL, historyShown, keepWatch, loadNoticesOutside, loadWatched, noticesOutside, openModels, openNoticeSettings, openPermissions, pauseAll, pauseWatch, removeWatch, removeWatches, setRightAway, watched, watchedStatus, WATCHED_LABEL } from "../watchPages";
 import { loadWatchOffers, setWatchOffersOn, watchOffersOn } from "../watchOffer";
 import { Found, Popup, SiteTile, anchorBelow } from "./common";
 import { focusFell } from "./focusFell";
 import { ListFilterField } from "./ListFilterField";
 import { ROW_MENU_WIDTH, bookmarkSearchText, copyAddress } from "./Pages";
+import { signedWatches } from "../signedWatch";
+import { openSigned } from "../signedWatchRun";
+import { SignedRows, foundIn } from "./SignedWatch";
+import { VisitedChanges } from "./VisitedChanges";
+import { WatchHistory } from "./WatchHistory";
 import { WatchLog } from "./WatchLog";
 import "./ReadLater.css";
 import "./Watch.css";
@@ -47,6 +52,7 @@ function actOf(w: ShownWatch, now: number, open: (w: ShownWatch) => void): Act {
   if (group === "over") return { label: "Watch again", icon: "refresh", run: () => keepWatch(w) };
   if (group === "paused") return { label: "Resume", icon: "play", run: () => pauseWatch(w, false) };
   if (group === "trouble") return fixOf(w, open) ?? { label: "Check now", icon: "refresh", run: () => checkNow(w) };
+  if (w.file?.held && !w.file.held.wait) return { label: "See why", icon: "info", run: () => askWatch({ url: w.url, watch: w }) };
   if (endsSoon(w, now)) return { label: "Keep watching", icon: "clock", run: () => keepWatch(w) };
   return { label: "Pause", icon: "pause", run: () => pauseWatch(w, true) };
 }
@@ -63,6 +69,7 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
   const [search, setSearch] = useState("");
   const words = useMemo(() => bookmarkSearchText(search).split(/\s+/).filter(Boolean), [search]);
   const rows = useMemo(() => inOrder(all.filter((w) => { const text = words.length ? bookmarkSearchText(`${w.title} ${w.url} ${w.ask} ${wants(w)}`) : ""; return words.every((x) => text.includes(x)); })), [all, words]);
+  const signedFound = signedWatches.value.some((w) => foundIn(w, words));
   const [allOver, setAllOver] = useState(false);
   const groups = GROUPS.map((g) => ({ ...g, rows: rows.filter((w) => groupOf(w) === g.id) })).filter((g) => g.rows.length);
   const on = all.filter((w) => w.status === "on"), paused = all.filter((w) => w.status === "paused"), over = all.filter((w) => groupOf(w) === "over");
@@ -74,6 +81,10 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
   const [kept, setKept] = useState(false), [log, setLog] = useState<string | null>(null);
   const menuId = menu?.id ?? null, logRow = log ? all.find((w) => w.id === log) : undefined;
   useEffect(() => { setKept(false); if (!menuId) return; let live = true; void hasLog(menuId).then((yes) => { if (live) setKept(yes); }); return () => { live = false; }; }, [menuId]);
+  // How one of them has changed takes the place of the list, and gives it back where it was.
+  const history = historyShown.value, historyRow = history ? all.find((w) => w.id === history) : undefined;
+  useEffect(() => () => { historyShown.value = null; }, []);
+  const leaveHistory = () => { const id = history; historyShown.value = null; requestAnimationFrame(() => { (links().find((el) => el.dataset.watch === id) ?? heading.current)?.focus(); }); };
   const pick = (run: () => unknown) => () => { closeMenu(); run(); };
 
   // A press can move a row to another group, or take it off: the keyboard goes along with it, else to the row now in its place.
@@ -103,16 +114,17 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
   const add = <Button kind="primary" size="sm" icon="plus" onClick={() => askWatch({ url: "" })}>Watch a page</Button>;
   const pageActs = on.length > 1 || paused.length > 1 || over.length > 0, offers = watchOffersOn.value;
   const offer = async () => { if (!(await setWatchOffersOn(!offers))) mini.ui.toastError("That couldn’t be saved. Try again."); };
+  if (historyRow) return <div class="int"><div class="int-in rl-page wp-page" data-testid="watched-history"><WatchHistory key={historyRow.id} watch={historyRow} onBack={leaveHistory} /></div></div>;
   return (
     <div class="int"><div ref={page} class="int-in rl-page wp-page" data-testid="watched-pages">
       <PageHead icon="eye" title={<span ref={heading} tabIndex={-1}>{WATCHED_LABEL}</span>} count={on.length || undefined}
-        right={<span class="wp-head">{all.length > 0 && add}<IconButton icon="more" label="More for all pages" haspopup="menu" expanded={!!menu && menu.id === null}
+        right={<span class="wp-head">{(all.length > 0 || signedWatches.value.length > 0) && add}<IconButton icon="more" label="More for all pages" haspopup="menu" expanded={!!menu && menu.id === null}
           onClick={(e) => { const opener = e.currentTarget as HTMLElement; setMenu({ id: null, ...anchorBelow(opener, ROW_MENU_WIDTH), opener }); }} /></span>} />
       {noticesOutside.value === false && on.length > 0 && <Banner tone="info" action={<Button size="sm" onClick={openNoticeSettings}>Turn on notifications</Button>}>Notifications are off, so Mini tells you only inside its own window.</Banner>}
       {slow && <p role="status">Loading your watched pages…</p>}
       {status === "unavailable" && <div><p role="alert">Couldn’t load your watched pages.</p><Button size="sm" onClick={() => { heading.current?.focus({ preventScroll: true }); void loadWatched(); }}>Try again</Button></div>}
-      {(all.length > WATCHED_SEARCH_FROM || search) && <div class="rl-tools"><ListFilterField value={search} onInput={setSearch} label="Search watched pages" placeholder="Search watched pages" count={words.length ? `${rows.length} found` : undefined} /></div>}
-      {status === "ready" && !rows.length && (words.length
+      {(all.length + signedWatches.value.length > WATCHED_SEARCH_FROM || search) && <div class="rl-tools"><ListFilterField value={search} onInput={setSearch} label="Search watched pages" placeholder="Search watched pages" count={words.length ? `${rows.length + signedWatches.value.filter((w) => foundIn(w, words)).length} found` : undefined} /></div>}
+      {status === "ready" && !rows.length && !signedFound && (words.length
         ? <Empty icon="search" title="No matching pages" sub="Try fewer words." action={<Button size="sm" onClick={() => { setSearch(""); requestAnimationFrame(() => { if (focusFell()) (page.current?.querySelector<HTMLElement>(".rl-tools input") ?? heading.current)?.focus(); }); }}>Show all pages</Button>} />
         : <Empty icon="eye" title="No watched pages yet" sub="Tell Mini what to look for on a page. It checks for you and tells you when it happens." action={add} />)}
       {menu && !menuRow && menu.id === null && (
@@ -126,8 +138,9 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
       )}
       {menu && menuRow && (
         <Popup x={menu.x} y={menu.y} width={ROW_MENU_WIDTH} label="Page actions" onClose={closeMenu}>
-          {menuRow.rule.kind !== "answer" && <MenuItem icon="edit" shortcut="E" onClick={() => { const w = menuRow; closeMenu(); askWatch({ url: w.url, title: w.title, watch: w }); }}>Edit…</MenuItem>}
-          <MenuItem icon="list" onClick={pick(() => setLog(menuRow.id))}>{kept ? "Log…" : "Keep a log…"}</MenuItem>
+          {menuRow.rule.kind !== "answer" && <MenuItem icon="edit" shortcut="E" onClick={() => { const w = menuRow; closeMenu(); askWatch({ url: w.url, title: w.title, watch: w }); }}>{menuRow.table ? "Table in Tables…" : "Edit…"}</MenuItem>}
+          <MenuItem icon="history" onClick={() => { const { id } = menuRow; setMenu(null); historyShown.value = id; }}>{HISTORY_LABEL}</MenuItem>
+          {!menuRow.table && <MenuItem icon="list" onClick={pick(() => setLog(menuRow.id))}>{kept ? "Log…" : "Keep a log…"}</MenuItem>}
           {groupOf(menuRow) !== "over" && <MenuItem icon="bell" check={menuRow.tell === "notice"} onClick={pick(() => void setRightAway(menuRow, menuRow.tell !== "notice"))}>Tell me right away</MenuItem>}
           {groupOf(menuRow) !== "over" && <MenuItem icon="refresh" onClick={pick(() => void act(menuRow, () => checkNow(menuRow)))}>Check now</MenuItem>}
           {menuRow.status === "on" && actOf(menuRow, now, onOpen).label !== "Pause" && <MenuItem icon="pause" onClick={pick(() => void act(menuRow, () => pauseWatch(menuRow, true)))}>Pause</MenuItem>}
@@ -153,6 +166,8 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
             </section>
           );
         })}
+        <SignedRows words={words} onOpen={(w) => void openSigned(w).catch((e) => mini.ui.toastError((e as Error).message))} />
+        {!words.length && <VisitedChanges />}
       </div>
     </div></div>
   );

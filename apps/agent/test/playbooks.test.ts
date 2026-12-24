@@ -21,7 +21,7 @@ import {
   reviewPlaybookRun,
   usedActions,
   schemaHash,
-  PlaybookError,
+  type PlaybookError,
 } from "../src/core/playbooks";
 import { MemoryKv } from "../src/core/store";
 import { previewServiceFixtureAction } from "../src/core/shared-action-fixture";
@@ -56,8 +56,8 @@ describe("Prompt 42: capture a finished run's method", () => {
   it("copies the approved plan structure and declared inputs, with the author's values turned into placeholders", () => {
     const draft = capturePlaybook(authorRun(), captureOptions());
     expect(draft.steps.map((s) => s.id)).toEqual(["read", "compare", "draft"]);
-    expect(draft.steps[0]!.text).toBe("Read both briefs: {{brief_a}} and {{brief_b}}.");
-    expect(draft.steps[1]!.verification).toBe("Every criterion has a value for both briefs.");
+    expect(draft.steps[0].text).toBe("Read both briefs: {{brief_a}} and {{brief_b}}.");
+    expect(draft.steps[1].verification).toBe("Every criterion has a value for both briefs.");
     expect(draft.summary).toBe("Weigh {{brief_a}} against {{brief_b}} and draft a note.");
     expect(draft.params.map((p) => [p.name, p.type, p.required])).toEqual([["brief_a", "brief", true], ["brief_b", "brief", true], ["audience", "choice", false]]);
     // Only tools that actually ran ok are pinned; the denied publish attempt and the model turn are not.
@@ -83,7 +83,7 @@ describe("Prompt 42: capture a finished run's method", () => {
     expect(code(() => capturePlaybook(authorRun({ status: "running" }), captureOptions()))).toBe("not_finished");
     expect(code(() => capturePlaybook(authorRun({ plan: { ...authorRun().plan!, approvedAt: undefined, status: "draft" } }), captureOptions()))).toBe("plan_not_approved");
     const leaky = authorRun();
-    leaky.plan!.steps[1]!.text = `Use key ${AUTHOR_TOKEN} to fetch the budget sheet.`;
+    leaky.plan!.steps[1].text = `Use key ${AUTHOR_TOKEN} to fetch the budget sheet.`;
     expect(code(() => capturePlaybook(leaky, captureOptions()))).toBe("credential");
     expect(code(() => capturePlaybook(authorRun(), { ...captureOptions(), catalog: [docsRead] }))).toBe("unknown_tool");
     expect(code(() => capturePlaybook(authorRun(), { ...captureOptions(), reviewPoints: [{ id: "x", name: "Nope", afterStep: "missing", holds: [] }] }))).toBe("bad_review_point");
@@ -129,7 +129,7 @@ describe("Prompt 42: a teammate runs the playbook on fresh briefs", () => {
     expect(r.allowedActions.sort()).toEqual(["docs.read.v1", "notes.create.v1"]);
     expect(r.plan.status).toBe("approved");
     expect(r.plan.steps.map((s) => [s.id, s.status])).toEqual([["read", "pending"], ["compare", "pending"], ["draft", "pending"]]);
-    expect(r.plan.steps[0]!.text).toBe(`Read both briefs: ${TEAM_BRIEF_A.title} and ${TEAM_BRIEF_B.title}.`);
+    expect(r.plan.steps[0].text).toBe(`Read both briefs: ${TEAM_BRIEF_A.title} and ${TEAM_BRIEF_B.title}.`);
     expect(r.prompt).toContain(TEAM_BRIEF_A.body);
     expect(r.prompt).toContain(TEAM_BRIEF_B.body);
     expect(r.prompt).toContain('Review point "Review the decision note"');
@@ -270,7 +270,7 @@ describe("Prompt 42: review the new result, version used and upgrade", () => {
       params: [...captureOptions().params, { name: "deadline", type: "text", label: "Decision deadline", required: false }],
       reviewPoints: [...captureOptions().reviewPoints, { id: "review_compare", name: "Check the comparison table", afterStep: "compare", holds: ["local"] }],
     });
-    draft2.steps[1] = { ...draft2.steps[1]!, text: "Compare cost, owner, risk, timeline and {{deadline}} side by side." };
+    draft2.steps[1] = { ...draft2.steps[1], text: "Compare cost, owner, risk, timeline and {{deadline}} side by side." };
     const rev2 = await publishPlaybook(p.store, draft2, { projectId: PROJECT, id: p.rev.id, role: "member", note: "add deadline and a comparison check", now: T0 + 20 * 60_000 });
     expect(rev2.revision).toBe(2);
     expect(rev2.hash).not.toBe(p.rev.hash);

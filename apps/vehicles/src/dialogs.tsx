@@ -4,7 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { explain } from "./api";
 import { type Book, distanceText, distanceWord, type FillRow, fuelWords, type Kind, type PaperRow, rateOf, readNumber, type VehicleRow, type WorkRow } from "./core";
-import { CURRENCIES } from "./currencies";
+import { CURRENCIES } from "@mini/types/currencies";
 import { addMonths, isDay } from "./days";
 import { readPrice, toDecimal, toKept } from "./money";
 import { sayMoney } from "./viewMoney";
