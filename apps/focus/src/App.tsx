@@ -665,6 +665,9 @@ export function App() {
     {state && <KeptPages key={draftWorkspace} lab={sites} onSay={setAnnouncement} />}
   </>;
 
+  // Sites that wait (labs): under Start. After a block it stands last, so the break and the block's task come first.
+  const sitesRow = state && <SitesRow key={`${draftWorkspace} sites`} lab={sites} state="setup" disabled={starting} />;
+
   // Motion (docs/design/design-system/motion.md): the stage settles when the person starts, finishes or cancels a block. A block
   // that ends by itself does not move anything. What stands under the stage follows it, and a finished block joins the list.
   const page = useRef<HTMLElement>(null), stage = useRef<HTMLElement>(null);
@@ -742,7 +745,7 @@ export function App() {
         ? composing && !plan.full && <button type="button" class={plan.canStart ? "sec-btn" : "btn primary cta"} onClick={addToPlan} disabled={starting}><Icon name="plus" size={14} stroke={1.6} />Add to plan</button>
         : <button type="button" class="btn primary cta" onClick={() => start()} disabled={starting || timerUnavailable}><Icon name="play" size={14} stroke={1.6} />{starting ? "Starting focus…" : completed ? `Start another ${minutes}m` : `Start ${minutes}m focus`}</button>}
       <NextEventLine events={events} minutes={dialMinutes} soon={breakTime} disabled={starting || timerUnavailable} {...(planning || breakUntil !== undefined ? {} : { onUntil: (minutes: number) => start({ title: "", minutes }) })} />
-      {state && <SitesRow key={draftWorkspace} lab={sites} state="setup" disabled={starting} />}
+      {!completed && sitesRow}
       {plan.ready && state && !planning && <BlockPlanStart lab={plan} disabled={starting} onOpen={() => { plan.open(); toIntention(); setAnnouncement("Planning a few blocks. Add each one with its length."); }} onUndo={toIntention} />}
       {planning && <>
         {afterBlock}
@@ -779,6 +782,7 @@ export function App() {
           </div>)}
       </details>}
       {!planning && afterBlock}
+      {completed && sitesRow}
     </section>}
     {parkLab && !active && state && draftWorkspace && <ParkedList key={draftWorkspace} parked={parked} workspace={draftWorkspace} project={mini.context?.project} shared={!!mini.context?.org} />}
     {inFocus && <InFocusView key={draftWorkspace} focus={inFocus} canJoin={!!state && !active} onJoin={joinIn} onLost={() => card.current?.querySelector<HTMLElement>(".cta")?.focus()} />}

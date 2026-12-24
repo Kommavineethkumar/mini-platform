@@ -77,8 +77,9 @@ describe("choosing the sites", () => {
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Add a site");
     await press("youtube.com"); await type("https://www.example.com/a/b?c"); await type("x.com");
     const chips = () => [...root.querySelectorAll(".sites-chips .chip")].map((c) => c.textContent), order = chips();
-    expect(order).toEqual([...STARTERS, "example.com"]);
-    expect(ticked()).toEqual(["youtube.com", "x.com", "example.com"]);
+    // What was typed stands before what is only offered, and a press moves nothing.
+    expect(order).toEqual(["example.com", ...STARTERS]);
+    expect(ticked()).toEqual(["example.com", "youtube.com", "x.com"]);
     expect(stored()).toEqual({ sites: ["youtube.com", "example.com", "x.com"] });
     await press("example.com");
     expect(ticked()).toEqual(["youtube.com", "x.com"]);
@@ -87,6 +88,9 @@ describe("choosing the sites", () => {
     expect(line()).toBe("Sites that wait: youtube.com, x.com and example.com.");
     expect(document.activeElement?.textContent).toBe("Change");
     expect(root.querySelectorAll(".cta")).toHaveLength(1);
+    // The next time the editor opens, the person's own sites come first and what is only offered after them.
+    await press("Change the sites that wait");
+    expect(chips()).toEqual(["youtube.com", "x.com", "example.com", ...STARTERS.filter((s) => s !== "youtube.com" && s !== "x.com")]);
   });
 
   it("says plainly what is no site, keeps the words, and takes back the note as they change", async () => {
@@ -130,6 +134,14 @@ describe("while a block runs", () => {
     vi.setSystemTime(T + 15 * MIN); await control("resume"); await control("extend");
     expect(await now()).toMatchObject({ waits: { until: T + 40 * MIN } });
     await control("cancel");
+    expect(await now()).toEqual({});
+  });
+
+  it("ended sooner, before the next event, they wait only until the new end", async () => {
+    await start(); await flush();
+    await as({ kind: "user" }, "focus.session.extend.v1", { endsAt: new Date(T + 20 * MIN).toISOString() }); await flush();
+    expect(await now()).toMatchObject({ waits: { until: T + 20 * MIN } });
+    vi.setSystemTime(T + 20 * MIN);
     expect(await now()).toEqual({});
   });
 
@@ -199,6 +211,15 @@ describe("kept for you", () => {
     expect(root.querySelector(".kept-pages")).toBeNull();
     await start(); await keep("one"); await control("cancel");
     expect(root.querySelector(".kept-pages h3")?.textContent).toBe("Kept for you: 1 page");
+  });
+
+  it("comes after what a finished block asks about its Board task", async () => {
+    const s = host.store().get("focus.session") as { startedAt: string };
+    host.store().set("focus.taskLink", { startedAt: s.startedAt, taskId: "tsk_1", place: { workspace: "local:one" } });
+    await act(async () => { host.emit("storage.changed", { appId: "dev.mini.focus", workspace: "local:one", key: "focus.taskLink" }); });
+    await keep("one"); await control("complete");
+    expect([...root.querySelectorAll(".cta, .done-row, .task-after, .kept-pages, .sites-row")].map((e) => [...e.classList].at(-1) === "next-card" ? "kept-pages" : [...e.classList].at(-1))).toEqual(["cta", "done-row", "task-after", "kept-pages", "sites-row"]);
+    expect(root.querySelectorAll(".btn.primary")).toHaveLength(1);
   });
 
   it("clears in one press, with a way back", async () => {

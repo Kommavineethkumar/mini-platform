@@ -92,11 +92,13 @@ function SitesEditor({ lab, onDone }: { lab: SitesWaitLab; onDone: () => void })
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [said, setSaid] = useState("");
-  // The order holds while the editor is open: nothing moves under the pointer, and a new site joins the end, beside the field.
-  const [order, setOrder] = useState<string[]>(() => [...lab.sites, ...STARTERS.filter((s) => !hasSite(lab.sites, s))]);
+  // The person's own sites first, then the ones that are only offered. The order holds while the editor is open, so nothing moves
+  // under the pointer at a press; a site that was typed joins the end of their own.
+  const [own, setOwn] = useState<string[]>(lab.sites);
+  const [offered] = useState<string[]>(() => STARTERS.filter((s) => !hasSite(lab.sites, s)));
   const input = useRef<HTMLInputElement>(null), box = useRef<HTMLElement>(null), composing = useRef(false);
   useLayoutEffect(() => { if (box.current && personActed()) settle(box.current, SETTLE_SM); input.current?.focus(); }, []);
-  const all = [...order, ...lab.sites.filter((s) => !hasSite(order, s))];
+  const known = [...own, ...offered], all = [...own, ...lab.sites.filter((s) => !hasSite(known, s)), ...offered];
   const full = lab.sites.length >= SITES_MAX;
   const add = () => {
     const text = input.current?.value ?? draft;
@@ -106,7 +108,7 @@ function SitesEditor({ lab, onDone }: { lab: SitesWaitLab; onDone: () => void })
     if (full) { setError(`${SITES_MAX} sites wait, the most Focus keeps. Turn one off to make room.`); return; }
     setDraft(""); setError("");
     if (hasSite(lab.sites, got.site)) { setSaid(`${got.site} already waits.`); return; }
-    setOrder((s) => (hasSite(s, got.site) ? s : [...s, got.site]));
+    setOwn((s) => (hasSite(known, got.site) ? s : [...s, got.site]));
     setSaid(`${got.site} waits from now on.`);
     void lab.add(got.site);
   };

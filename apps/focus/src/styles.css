@@ -607,10 +607,12 @@ body {
 @media (forced-colors: active) { .dial.last .arc { stroke: Highlight; } }
 
 /* Sites that wait while you focus: one line under Start, its editor, and the pages that were kept (SitesWait.tsx). */
-.sites-row { display: grid; justify-items: center; gap: var(--sp-05); }
+/* The sentence and its two links read as one line where the window has room, and stack in the middle where it has not. */
+.sites-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: var(--sp-3); row-gap: var(--sp-05); width: max-content; max-width: min(540px, calc(100vw - 2 * var(--sp-4))); /* style-ok: wider than the timer card, so one line holds both */ }
+.sites-row [role="alert"] { flex-basis: 100%; max-width: none; }
 .btn.sites-choose { font-weight: var(--fw-regular); }
-.sites-acts { display: flex; flex-wrap: wrap; justify-content: center; column-gap: var(--sp-4); }
-.sites-acts .btn { font-weight: var(--fw-regular); }
+.sites-acts { display: flex; flex-wrap: wrap; justify-content: center; column-gap: var(--sp-3); }
+.sites-acts .btn { font-weight: var(--fw-medium); }
 .sites-edit { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-25); width: 100%; max-width: 340px; padding: var(--sp-4); justify-items: center; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair2)); }
 .sites-edit h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); text-align: center; }
 .sites-how { margin: calc(-1 * var(--sp-15)) 0 0; font-size: var(--fs-sm); line-height: var(--lh-tight); color: var(--muted); text-align: center; text-wrap: balance; }

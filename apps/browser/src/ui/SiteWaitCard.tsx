@@ -6,6 +6,7 @@ import { Button, LinkButton, SETTLE_SM, settle } from "@mini/kit";
 import { ANYWAY_MIN, type Wait } from "../core/sitesWait";
 import { displayHost } from "../core/url";
 import type { Tab } from "../core/types";
+import { owners } from "../pages";
 import { tabs } from "../state";
 import { sitesClock } from "../sitesWait";
 import { isKept, openNow, wayBack } from "../sitesWaitLive";
@@ -28,7 +29,8 @@ function Ring({ wait, url }: { wait: Wait; url: string }) {
 }
 
 export function SiteWaitCard({ tab, wait, onError }: { tab: Tab; wait: Wait; onError(e: unknown): void }) {
-  void tabs.value; // the way back follows the other tabs
+  // The way back follows the other tabs, also one that another pane showed until a moment ago (its hold on it runs out after a while).
+  void tabs.value; void owners.value; void sitesClock.value;
   const box = useRef<HTMLElement>(null);
   useLayoutEffect(() => { if (box.current) settle(box.current, SETTLE_SM); }, []);
   // A page left the keyboard with it when it was covered. The card takes it, and no button does, so a key pressed for the page opens nothing.

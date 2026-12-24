@@ -9,7 +9,7 @@ type Input = { id?: string; url?: string; title?: string; opened?: boolean };
 const h = vi.hoisted(() => ({
   store: new Map<string, unknown>(), listeners: new Map<string, Set<Heard>>(), calls: [] as { action: string; input: Input }[],
   waits: undefined as unknown, focusGone: false, slow: null as Promise<void> | null, keeps: true,
-  openView: vi.fn(async () => {}), media: vi.fn(async () => {}), ready: true,
+  openView: vi.fn(async () => {}), media: vi.fn(async () => {}), ready: true, params: {} as Record<string, unknown>,
 }));
 const fire = (name: string, e?: unknown) => { for (const fn of [...(h.listeners.get(name) ?? [])]) fn(e); };
 const wv = vi.hoisted(() => ({
@@ -21,7 +21,7 @@ vi.mock("../tabActions", async (orig) => ({ ...(await orig<typeof import("../tab
 vi.mock("../media", () => ({ controlTabMedia: h.media }));
 vi.mock("../mini", () => ({
   standalone: false, isVisible: () => true, iframeRect: async () => ({ x: 0, y: 0, w: 900, h: 700 }), refreshRect: async () => ({ x: 0, y: 0, w: 900, h: 700 }), hostRole: async () => "desktop",
-  viewId: () => "main", viewInstance: () => "i1", viewParams: () => ({}), ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }), openBrowserView: vi.fn(), windowScale: () => 1,
+  viewId: () => "main", viewInstance: () => "i1", viewParams: () => h.params, ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }), openBrowserView: vi.fn(), windowScale: () => 1,
   mini: {
     app: { id: "dev.mini.browser" }, context: { workspace: "local:one" },
     on: (name: string, fn: Heard) => {
@@ -41,7 +41,9 @@ vi.mock("../mini", () => ({
   },
 }));
 
-const { tabs } = await import("../state");
+const { boot, tabs } = await import("../state");
+const { KV } = await import("../core/types");
+const { openTab } = await import("../tabActions");
 const { audible } = await import("../pageAudio");
 const { blockedTabs } = await import("../orgPolicy");
 const P = await import("../pages");
@@ -70,7 +72,7 @@ const FILM = tab("film", "https://www.youtube.com/watch?v=1", { title: "Last yea
 
 beforeEach(async () => {
   vi.useFakeTimers({ now: T });
-  h.store.clear(); h.listeners.clear(); h.calls.length = 0; h.waits = undefined; h.focusGone = false; h.slow = null; h.keeps = true;
+  h.store.clear(); h.listeners.clear(); h.calls.length = 0; h.waits = undefined; h.focusGone = false; h.slow = null; h.keeps = true; h.params = {};
   h.media.mockClear(); h.openView.mockClear(); wv.create.mockClear(); wv.navigate.mockClear(); wv.back.mockClear();
   audible.value = new Set(); blockedTabs.value = {}; P.pages.value = {}; P.visible.value = true;
   W.resetSitesWaitForTests();
@@ -163,6 +165,15 @@ describe("the card", () => {
     await press("Back to Autumn plan");
     expect(tabs.peek().activeId).toBe("doc");
     expect(text()).toBe("page");
+  });
+
+  it("names the page another pane showed once that pane has let it go", async () => {
+    P.owners.value = { doc: { instance: "other", at: Date.now() } };
+    await go("film");
+    // This pane has never had it in front, so nothing here remembers it either.
+    expect(text()).toContain("Back to Focus");
+    P.owners.value = {}; await settle();
+    expect(text()).toContain("Back to Autumn plan");
   });
 
   it("goes back within the tab when that is where they were, leaving the page before as it was", async () => {
@@ -296,5 +307,34 @@ describe("the page under the card", () => {
     await press("Open it anyway"); await settle(1000);
     expect(asked()).toBe(1);
     for (const s of stops) s();
+  });
+});
+
+describe("whichever way a page comes in front", () => {
+  const asked = (url: string) => (wv.create.mock.calls as unknown as [{ url: string }][]).filter(([a]) => a.url === url).length;
+  let stops: (() => void)[] = [];
+  beforeEach(() => { h.waits = block(); stops = P.startPageEffects(); });
+  afterEach(() => { for (const s of stops) s(); });
+
+  it("a link opened from Reader, or by any other app, waits like one opened here, and the site is not asked for", async () => {
+    await word(true);
+    await act(async () => { await openTab("https://youtube.com/watch?v=9"); }); await settle(1000);
+    expect(text()).toContain("Waiting until");
+    expect(asked("https://youtube.com/watch?v=9")).toBe(0);
+    expect(keeps().map((k) => k.url)).toEqual(["https://youtube.com/watch?v=9"]);
+  });
+
+  // A pane beside this one, and Mini after a restart, are a new document that reads its tabs from what is stored.
+  it.each([["a tab that comes back after a restart", {}, "film"], ["a tab shown in a split pane", { tabId: "film" }, "doc"]])("%s waits from the start", async (_, params, stored) => {
+    await act(async () => { tabs.value = { ...tabs.peek(), tabs: [], activeId: null }; });
+    h.store.set(KV.tabs, { tabs: [DOC, FILM], groups: [], activeId: stored, rev: 1 }); h.params = params;
+    await word(true);
+    await act(async () => { await boot({ wipePrivate: false }); }); await settle(1000);
+    expect(tabs.peek().activeId).toBe("film");
+    expect(text()).toContain("Waiting until");
+    expect(asked(FILM.url)).toBe(0);
+    await focusSays(undefined); await settle(1000);
+    expect(text()).toBe("page");
+    expect(asked(FILM.url)).toBe(1);
   });
 });
