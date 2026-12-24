@@ -5,6 +5,7 @@ import { checkManifest } from "@mini/sdk/vite";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 import { WALK, isNoWorkspaceError, projectWidget, scanChanged, type FsListEntry } from "../src/widgets";
+import { WORKSPACE } from "../src/paths";
 
 // Noon on the machine's own clock: "today" is the local day.
 const NOW = new Date(2027, 0, 15, 12).getTime();
@@ -128,7 +129,7 @@ describe("editor.widget.project.v1", () => {
     expect(w.title).toBe("proj");
     expect(w.items.map((i: any) => i.id)).toEqual(["a.ts", "src/b.ts"]);
     expect(calls.every((c) => (c.cap === "host.fs" && (c.op === "stat" || c.op === "list")) || (c.cap === "storage.kv" && c.op === "get"))).toBe(true);
-    expect(calls[0]).toMatchObject({ op: "stat", path: "${workspace}" });
+    expect(calls[0]).toMatchObject({ op: "stat", path: WORKSPACE });
   });
   it("begins with the line edited last, and opens there; not when that file is gone", async () => {
     const files = [{ path: "src/b.ts", mtime: NOW - 10 }, ...Array.from({ length: 8 }, (_, i) => ({ path: `f${i}.ts`, mtime: NOW - 20 - i }))];

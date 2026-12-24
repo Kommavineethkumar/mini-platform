@@ -70,7 +70,7 @@ export function widgetTitlesFor(bp: string, name: string): Record<string, string
   return {};
 }
 
-const sentence = (s: string) => { const t = s.trim().replace(/\s+/g, " ").replace(/[.!?]+$/, ""); return t ? (titleCase(t) + ".").slice(0, 300) : ""; };
+const sentence = (s: string) => { const t = s.trim().replace(/\s+/g, " ").replace(/[.!?]+$/, ""); return t ? (`${titleCase(t)}.`).slice(0, 300) : ""; };
 const hostsIn = (text: string) => parseHosts((text.match(/\b(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?=[\s/,.;:)]|$)/gi) ?? []).map((h) => h.replace(/^https?:\/\//i, "")).join(" "));
 
 /** How many of each blueprint's words the sentence uses, in the order of SIGNALS. */

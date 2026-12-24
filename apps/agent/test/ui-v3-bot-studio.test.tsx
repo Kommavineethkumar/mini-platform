@@ -15,13 +15,13 @@ import { useCtl } from "../src/ui/common";
 import { Controller } from "../src/ui/controller";
 import { action, done, text, tool } from "./fake";
 
-type Invoke = (action: string, input: any) => any;
+type Invoke = (action: string, input: unknown) => unknown;
 const ACTIONS = [action("notes.create.v1", "local"), action("notes.list.v1")];
 
 function stub(o: { invoke?: Invoke; script?: ModelChunk[][] } = {}) {
   const data = new Map<string, unknown>();
-  const invoked: { action: string; input: any }[] = [];
-  const caps: { cap: string; op: string; arg: any }[] = [];
+  const invoked: { action: string; input: unknown }[] = [];
+  const caps: { cap: string; op: string; arg: unknown }[] = [];
   const script = [...(o.script ?? [])];
   const mini = {
     context: { workspace: "test" }, settings: {}, on: () => () => {},
@@ -42,7 +42,7 @@ function stub(o: { invoke?: Invoke; script?: ModelChunk[][] } = {}) {
     actions: { list: async () => ACTIONS },
     activity: { list: async () => [] },
     ui: { setTitle() {}, island() {}, toast() {}, openView() {} },
-    invoke: async (a: string, input: any) => { invoked.push({ action: a, input }); return o.invoke ? o.invoke(a, input) : { status: "ok", output: {} }; },
+    invoke: async (a: string, input: unknown) => { invoked.push({ action: a, input }); return o.invoke ? o.invoke(a, input) : { status: "ok", output: {} }; },
   };
   return { mini, data, invoked, caps };
 }

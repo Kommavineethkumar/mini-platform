@@ -126,7 +126,7 @@ export class Bridge {
 
   on(type: string, cb: Handler): () => void {
     let set = this.handlers.get(type);
-    if (!set) this.handlers.set(type, (set = new Set()));
+    if (!set) { set = new Set(); this.handlers.set(type, set); }
     set.add(cb);
     return () => set!.delete(cb);
   }

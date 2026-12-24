@@ -8,11 +8,11 @@ import { Controller } from "../src/ui/controller";
 
 function stub() {
   const data = new Map<string, unknown>();
-  const listeners = new Map<string, Set<(v: any) => void>>();
-  const views: any[] = [];
+  const listeners = new Map<string, Set<(v: unknown) => void>>();
+  const views: unknown[] = [];
   const mini = {
     context: { workspace: "test" }, settings: {},
-    on(ev: string, cb: (v: any) => void) {
+    on(ev: string, cb: (v: unknown) => void) {
       let set = listeners.get(ev);
       if (!set) { set = new Set(); listeners.set(ev, set); }
       const mine = set;
