@@ -6,8 +6,11 @@
 //   const can = useCanAddToProject();             // draw the command only while this is true
 //   const problem = addToProject([{ id, title }]); // from the menu row; a sentence to show, or null
 //
+// The Browser alone may also name a page no tab is open for, by its address with no sign-in part in it: `{ url, title }`.
+//
 // The shell keeps the list of apps that may (ui/shell/src/frame/projectPickFrames.ts `MAY_PICK`).
-import { CARRY_MARK, CARRY_SAID, isPickId, PICK_ASKED, PICK_LAB, PICK_MAX, type PickItem } from "@mini/types/projectPick";
+import { isCleanPageUrl } from "@mini/types/pageAddress";
+import { CARRY_MARK, CARRY_SAID, isPickId, PICK_ASKED, PICK_LAB, PICK_MAX, type PickItem, type PickNamed } from "@mini/types/projectPick";
 import { createLabSwitch } from "./labSwitch";
 
 const may = createLabSwitch(PICK_LAB);
@@ -19,7 +22,7 @@ export const useCanAddToProject = may.use;
 export const setCanAddToProject = may.set;
 
 export const ADD_TO_PROJECT = "Add to project…";
-export type { PickItem };
+export type { PickItem, PickNamed };
 
 const tell = (msg: Record<string, unknown>) => { if (window.parent !== window) window.parent.postMessage({ mini: 1, ...msg }, "*"); };
 
@@ -33,12 +36,12 @@ function menuPlace(): { x: number; y: number } | undefined {
  * Ask Mini to add these to a project; nothing is added until the person picks one there. Answers a sentence to show when some
  * could not be asked for, else null.
  */
-export function addToProject(items: readonly PickItem[]): string | null {
+export function addToProject(items: readonly PickNamed[]): string | null {
   const [first] = items;
   if (!may.isOn() || !first) return null;
   if (items.length > PICK_MAX.items) return `Only ${PICK_MAX.items} can be added at a time. Pick fewer, then try again.`;
-  const good = items.filter((i) => isPickId(i.id)), left = items.length - good.length, at = menuPlace();
-  if (good.length) tell({ type: PICK_ASKED, items: good.map(({ id, title }) => ({ id, title })), ...(at ? { at } : {}) });
+  const good = items.filter((i) => (i.url === undefined ? isPickId(i.id) : isCleanPageUrl(i.url))), left = items.length - good.length, at = menuPlace();
+  if (good.length) tell({ type: PICK_ASKED, items: good.map(({ id, url, title }) => (url === undefined ? { id, title } : { url, title })), ...(at ? { at } : {}) });
   if (!left) return null;
   return items.length === 1 ? `${first.title} can't go in a project, because its path is too long.` : `${left} of ${items.length} ${left === 1 ? "is left out, because its path is" : "are left out, because their paths are"} too long.`;
 }

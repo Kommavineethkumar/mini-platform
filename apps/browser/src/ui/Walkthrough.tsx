@@ -193,7 +193,7 @@ async function openStep(room: WalkthroughRoom, follower: Follower, nav: FollowNa
         if (!current() || !stillWalkthroughTab()) return;
         await navigate(tabId, step.url);
       }
-    } else tabId = await openTab(step.url, { private: identityFor(room.scope).private });
+    } else tabId = await openTab(step.url, { private: identityFor(room.scope).private, elsewhere: true });
     nav.tab = tabId;
     if (!current()) return;
     const loaded = await waitLoaded(tabId, STEP_LOAD_MS);

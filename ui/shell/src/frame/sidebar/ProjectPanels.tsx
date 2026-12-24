@@ -9,10 +9,11 @@ import { labProjects } from "../../state/labSignals";
 import { searchWorkspace, type CrossHit } from "../../state/crossSearch";
 import { byId, canHold, hasItem, holds, itemKey, PROJECT_COLORS, projectColor } from "../../state/projects";
 import { FIND_KINDS, fileWords, itemsOfHits, pathOf } from "../../state/projectSearch";
-import { addFound, addToProject, currentProject, deleteProjectWithUndo, editProject, enterProject, newProject, openEnvSheet, openTeamSpace, pairedWith, pairSheet, projectPick, projects, removeFromProject, removeRow, renamingProject, toggleProjectApp } from "../../state/projectsStore";
+import { addFound, addToProject, currentProject, deleteProjectWithUndo, editProject, enterProject, newProject, openEnvSheet, openTeamSpace, pairedWith, pairSheet, projectPick, projects, removeFromProject, removeRow, renamingProject, setKeep, toggleProjectApp } from "../../state/projectsStore";
 import { appName, entries } from "../../state/sidebar";
-import { activeContext } from "../../state/store";
+import { activeContext, appById } from "../../state/store";
 import { colorOf, keyOf, timeOf, type SbEntry } from "../../state/sidebarModel";
+import { BROWSER_APP } from "../premendedPortal";
 import { ProjectTile } from "./Projects";
 import { EntryIcon } from "./rows";
 import { MORE_LABEL, useMoreFold } from "../menuFold";
@@ -26,7 +27,7 @@ export function ProjectMenu({ at, onClose, onAbout, onAsk, pages }: { at: PanelA
   if (!p) return null;
   const run = (f: () => void) => () => { onClose(); f(); };
   const asks = pairedWith(p).length;
-  const saved = p.items.length > 0 || p.apps.length > 0 || !!p.about || !p.team;
+  const saved = p.items.length > 0 || p.apps.length > 0 || !!p.about || !!p.keep || !p.team;
   return (
     <Popover x={at.x} y={at.y} width={224} onClose={onClose} label={p.name}>
       {!onAbout && <MenuItem icon="popout" onClick={run(() => enterProject(p.id))}>Open</MenuItem>}
@@ -35,6 +36,7 @@ export function ProjectMenu({ at, onClose, onAbout, onAsk, pages }: { at: PanelA
       {p.team && <MenuItem icon="flag" sub="Board, milestones and people" onClick={run(() => openTeamSpace(p))}>Open the team's space</MenuItem>}
       {onAbout && <MenuItem icon="gear" onClick={run(() => openEnvSheet(p.id))}>Environment…</MenuItem>}
       {onAsk && <MenuItem icon="agent" sub="You see it before it is sent" onClick={run(onAsk)}>Ask the Agent about it…</MenuItem>}
+      {appById.value.get(BROWSER_APP)?.enabled && <MenuItem icon="bookmark" check={!!p.keep} sub={p.team ? "Only you see them, not your team" : "A page goes in once you stay on it"} onClick={run(() => setKeep(p.id, !p.keep))}>Keep pages I open here</MenuItem>}
       {asks > 0 && <MenuItem icon="chat" onClick={run(() => { pairSheet.value = p.id; })}>{asks === 1 ? "Can ask 1 project…" : `Can ask ${asks} projects…`}</MenuItem>}
       {pages && pages.closed > 0 && <MenuItem icon="popout" onClick={run(pages.bringBack)}>{pages.closed === 1 ? "Open its closed page" : `Open its ${pages.closed} closed pages`}</MenuItem>}
       {pages && pages.open > 0 && <MenuItem icon="x" sub={pages.open === 1 ? "It stays in the project" : "They stay in the project"} onClick={run(pages.putAway)}>{pages.open === 1 ? "Close its page" : `Close its ${pages.open} pages`}</MenuItem>}

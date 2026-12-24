@@ -44,6 +44,8 @@ export interface Project {
   envAsked?: true;
   /** The person's projects it may ask and that may ask it, by id: written on both. One that is gone counts for nothing. */
   asks?: string[];
+  /** The person turned on "Keep pages I open here" (state/projectKeep.ts). Off unless they did. */
+  keep?: true;
   openedAt: number;
   createdAt: number;
 }
@@ -80,6 +82,9 @@ export function nextColor(list: readonly Pick<Project, "color">[]): string {
 }
 
 // ---------------------------------------------------------------- what may go in
+
+/** A private tab: the Browser gives it no address and says so under it. */
+export const isPrivateTab = (e: Pick<SbEntry, "private" | "subtitle">): boolean => !!e.private || /(?:^|· )Private(?:$| ·)/.test(e.subtitle ?? "");
 
 /** A row a project may hold. Never a private or hidden one, a run (its chat is the thing), or a row that only repeats a link. */
 export function canHold(e: SbEntry): boolean {
@@ -270,7 +275,7 @@ export function restoreItems(s: ProjectsState, id: string, was: readonly Project
     return back.length ? { ...p, items: [...p.items, ...back].sort((a, b) => a.addedAt - b.addedAt).slice(0, MAX_ITEMS) } : p;
   });
 }
-export const updateProject = (s: ProjectsState, id: string, patch: Partial<Pick<Project, "name" | "color" | "about" | "openedAt" | "env" | "envAsked">>): ProjectsState =>
+export const updateProject = (s: ProjectsState, id: string, patch: Partial<Pick<Project, "name" | "color" | "about" | "openedAt" | "env" | "envAsked" | "keep">>): ProjectsState =>
   put(s, id, (p) => {
     const n: Project = { ...p, ...patch };
     n.name = cleanName(n.name) || p.name;
@@ -278,6 +283,7 @@ export const updateProject = (s: ProjectsState, id: string, patch: Partial<Pick<
     const about = (n.about ?? "").trim().slice(0, MAX_ABOUT);
     if (about) n.about = about; else delete n.about;
     if (!n.env) delete n.env;
+    if (!n.keep) delete n.keep;
     return (Object.keys({ ...p, ...n }) as (keyof Project)[]).every((k) => p[k] === n[k]) ? p : n;
   });
 /** The two may ask each other: the person said so once (`on`), or took it back. */
@@ -452,7 +458,7 @@ function parseProject(v: unknown): Project | null {
   const team = str(o.team, 200), env = readEnv(o.env);
   return {
     id, name, color: (PROJECT_COLORS as readonly unknown[]).includes(o.color) ? (o.color as string) : PROJECT_COLORS[0], ...(about ? { about } : {}), apps, items,
-    ...(team ? { team } : {}), ...(env ? { env } : {}), ...(o.envAsked === true ? { envAsked: true as const } : {}), ...(asks.length ? { asks } : {}), openedAt: time(o.openedAt), createdAt: time(o.createdAt),
+    ...(team ? { team } : {}), ...(env ? { env } : {}), ...(o.envAsked === true ? { envAsked: true as const } : {}), ...(asks.length ? { asks } : {}), ...(o.keep === true ? { keep: true as const } : {}), openedAt: time(o.openedAt), createdAt: time(o.createdAt),
   };
 }
 

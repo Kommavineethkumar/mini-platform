@@ -85,7 +85,10 @@ export function openPages(ask: PagesAsk, o: { keptOnly?: boolean; left?: number 
     const ids = new Set(mine.map((m) => m.id));
     const fromRing = new Map(ring.flatMap((r) => (r.tabId && ids.has(r.tabId) ? [[r.tabId, r.closedAt] as const] : [])));
     if (fromRing.size) await changeRing((list) => list.filter((r) => !(r.tabId && ids.has(r.tabId)))).catch(() => {});
-    if (mine.some((m) => m.rec)) await forgetProjectTabs((r) => ids.has(r.tabId) && r.closedAt <= now);
+    if (mine.some((m) => m.rec)) {
+      const was = new Set(mine.map((m) => m.asked)); // a page put in without a tab has one now, under the tab's own id
+      await forgetProjectTabs((r) => (ids.has(r.tabId) || was.has(r.tabId)) && r.closedAt <= now);
+    }
     if (mine.length && ask.pages.length > 1) {
       const step: Opened = { workspace, at: now, ids: [...ids], front: was.activeId, groups, ring: fromRing };
       notice ??= createLinkNotice({ toast: (text, action) => mini.ui.toast(text, action), on: (fn) => mini.on("command", fn) });

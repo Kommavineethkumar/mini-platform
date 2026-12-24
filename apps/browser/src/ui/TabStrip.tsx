@@ -3,12 +3,13 @@ import { Fragment } from "preact";
 import { memo } from "preact/compat";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useComputed } from "@preact/signals";
-import { Icon, IconButton, MenuItem, MenuSep, formatShortcut, isApplePlatform, useListMotion, useScrollEdges } from "@mini/kit";
+import { Icon, IconButton, MenuItem, MenuSep, formatShortcut, isApplePlatform, useCanAddToProject, useListMotion, useScrollEdges } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
 import { canPlace, type Owners } from "../core/ownership";
-import { RENAME_ACTION, RENAME_GROUP_ACTION, RENAME_RESET_ACTION, tabActions } from "../core/sidebar";
+import { READ_GROUP_LATER_ACTION, READ_LATER_ACTION, RENAME_ACTION, RENAME_GROUP_ACTION, RENAME_RESET_ACTION, tabActions } from "../core/sidebar";
 import { findTab, findTabIndex, tabSummary } from "../core/tabs";
 import { tabMenuKey } from "../core/tabMenuKeys";
+import { addLabel, mayAddFrom, namedPages, type PageToAdd, tabToAdd } from "../core/toProject";
 import { isWebUrl } from "../core/url";
 import { handleSidebarCommand } from "../sidebar";
 import { quietToast } from "../live";
@@ -21,6 +22,7 @@ import type { Group, Tab } from "../core/types";
 import { engines, menuCtx } from "../engines/registry";
 import { activate, newTab, newTabInSplit } from "../tabActions";
 import { closeTabWithUndo } from "../closeUndo";
+import { addPages } from "../toProject";
 import { anchorBelow, Popup, SiteTile, titleOf } from "./common";
 import { askingLines } from "../askPulse";
 import { stripAsking } from "../core/askPulse";
@@ -34,6 +36,7 @@ type StripMenu = { id: string; x: number; y: number; keyboardOpener?: HTMLElemen
 /** Option on a Mac, Alt elsewhere: the key that makes the + button open its tab in a split. */
 const ALT = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌥" : "Alt";
 const TAB_MENU_WIDTH = 220;
+const ADD_TAB = "project:tab", ADD_GROUP = "project:group";
 /** Tab menu rows shown at rest; every other row waits behind "More…" in its usual order, and Close stays last. */
 const DAILY_TAB_IDS = new Set(["pause", "resume", "takeover", "home", "place", "pin", "unpin", "duplicate", "copyLink", "readLater", "unsnooze"]);
 /** Mute or Unmute is a daily row only when the tab is making sound or already muted. */
@@ -222,7 +225,17 @@ export const TabStrip = memo(function TabStrip() {
       setRenameAsk({ id: t.id, current: titleOf(t), hasName: !!t.name, returnFocus, sameTab });
     }
   };
+  const canAdd = useCanAddToProject();
+  /** The pages of a group that can go in a project, in the group's order. */
+  const groupToAdd = (group: string | null | undefined): PageToAdd[] => !group ? [] : tabs.peek().tabs.filter((t) => t.group === group && !t.peek && mayAddFrom(t)).map((t) => tabToAdd(t, titleOf(t)));
   const runMenuAction = (menu: StripMenu, action: string) => {
+    if (action === ADD_TAB || action === ADD_GROUP) {
+      const t = currentStripTab(menu.id);
+      // Asked before the menu goes, so Mini's picker opens in its place.
+      if (t && mayAddFrom(t)) addPages(action === ADD_TAB ? [tabToAdd(t, titleOf(t))] : groupToAdd(t.group));
+      closeMenu(menu);
+      return;
+    }
     if (!closeMenu(menu) || !currentStripTab(menu.id)) return;
     if (action === RENAME_ACTION) {
       // The name is asked for first; nothing is sent until Save.
@@ -333,6 +346,13 @@ export const TabStrip = memo(function TabStrip() {
           {/* "Reset name" is left out of the menu, as in the sidebar's: the rename prompt offers it for a tab that has a name. "Rename group…" is the sidebar's alone for now: it needs a name. */}
           {(() => {
             const listed = tabActions(mt, tabs.value, engines.value.length > 1 ? menuCtx(engineOfTab) : undefined, false, undefined, 0, undefined, false, true).filter((a) => a.id !== RENAME_RESET_ACTION && a.id !== RENAME_GROUP_ACTION);
+            // Labs, Projects: beside the rows most like them. Mini asks which project, so these two are not sidebar actions.
+            const put = (after: string, id: string, pages: readonly PageToAdd[], what?: string) => {
+              const at = listed.findIndex((a) => a.id === after), { named, more } = namedPages(pages);
+              if (canAdd && at >= 0 && mayAddFrom(mt) && mayAddFrom(activeTab.value) && named.length) listed.splice(at + 1, 0, { id, label: addLabel(named.length + more, what) });
+            };
+            put(READ_LATER_ACTION, ADD_TAB, [tabToAdd(mt, titleOf(mt))]);
+            put(READ_GROUP_LATER_ACTION, ADD_GROUP, groupToAdd(mt.group), "this group");
             const close = listed.find((a) => a.id === "close");
             const all = listed.filter((a) => a.id !== "close");
             const sounding = audible.value.has(mt.id);

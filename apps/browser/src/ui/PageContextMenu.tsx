@@ -8,6 +8,7 @@ import { isWebUrl } from "../core/url";
 import { Popup } from "./common";
 import { isCurrentPageActionSource, pageActionChanged, type PageActionSource } from "../integrations";
 import { PageActions } from "./PageActions";
+import { AddToProjectItem } from "./ToProject";
 import type { HitTest } from "../webview";
 import { gravityOn } from "../gravity";
 import { pagePlaceItems } from "../core/pagePlace";
@@ -92,6 +93,8 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
   const openLinkRow = <MenuItem icon="plus" onClick={() => run(() => openTab(hit.linkUrl!, { after: tabId, parentId: tabId, private: privateTab }))}>Open link in new tab</MenuItem>;
   // Read later never holds a page of a private tab, so its links are not offered there either.
   const laterLinkRow = tab && !privateTab ? <MenuItem icon="clock" onClick={() => run(() => saveLinkForLater(hit.linkUrl ?? "", tab))}>Read link later</MenuItem> : null;
+  // Labs, Projects: the link's page, without opening it. It keeps the profile of the page it is on.
+  const projectLinkRow = <AddToProjectItem pages={[{ url: hit.linkUrl ?? "", title: "", profile: tab?.profile }]} from={tab} onDone={claim} />;
   const copyLinkRow = <MenuItem icon="link" onClick={() => copy(hit.linkUrl!)}>Copy link address</MenuItem>;
   // A PDF, behind the link or as the page itself: the one app that reads it is a press away (openPdf.ts, never from a private tab).
   const linkedPdf = pdfInLink(tab, hit.linkUrl);
@@ -105,6 +108,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
       {!linkedImage && previewRow}
       {linkOpenAtRest && openLinkRow}
       {laterAtRest && laterLinkRow}
+      {laterAtRest && projectLinkRow}
       {!linkedImage && copyLinkRow}
     </>}
     {imageSrc && <>
@@ -133,6 +137,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
       {copyLinkRow}
     </>}
     {hasLink && !laterAtRest && laterLinkRow}
+    {hasLink && !laterAtRest && projectLinkRow}
     {hasLink && <MenuItem icon="columns" onClick={() => run(async () => {
         if (tabs.peek().activeId !== tabId) return;
         let stayed = true;

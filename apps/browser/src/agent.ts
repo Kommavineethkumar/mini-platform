@@ -32,7 +32,7 @@ export async function openAction(input: { url?: unknown }, ctx?: UiHandlerCtx) {
     return { opened: true, tabId: result.tabId };
   }
   await assertAllowed(input.url, { agent: false });
-  return { opened: true, tabId: await openTab(input.url) };
+  return { opened: true, tabId: await openTab(input.url, { elsewhere: true }) };
 }
 
 /** Every UI-handled agent action, registered at boot before its code loads. A test checks this against `WRAPPED` and the manifest. */

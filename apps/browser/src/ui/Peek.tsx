@@ -5,6 +5,7 @@ import { activeTab, dispatch, noteVisit, tabs } from "../state";
 import { hidePageNow, owners, pages, visible } from "../pages";
 import { closeActions, splitTab } from "../tabActions";
 import { peekLink } from "../peekLink";
+import { personOpened } from "../toProject";
 import { hostOf } from "../core/url";
 import { canPlace, type Owners } from "../core/ownership";
 import { viewInstance } from "../mini";
@@ -34,6 +35,7 @@ export async function keepPeek(tab: Tab, split: boolean) {
   const kept = latest.tabs.find(t => t.id === tab.id);
   if (!kept) return;
   noteVisit(kept, kept.url, kept.title);
+  if (!kept.openedBy) personOpened(kept);
   if (!landing) return;
   // The preview is kept, but saving it may have waited while the person moved elsewhere.
   if (latest.activeId !== landing.id || kept.url !== tab.url ||

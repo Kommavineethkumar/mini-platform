@@ -5,6 +5,9 @@
 //
 // Whose things they are comes from the frame, never from the message. Only the frame the person is using may open the picker, only for the
 // workspace in front, and nothing is said or heard with the lab off, while presenting or locked, or with someone beside the person.
+//
+// The Browser alone may name a page by its address (a link, a bookmark, a page visited), and is held to more: nothing while a private or
+// an agent's tab is in front, no agent's tab, and no tab the sidebar does not list (`mayName`).
 import { effect } from "@preact/signals";
 import { CARRY_SAID, PICK_ASKED, PICK_LAB, type PickItem } from "@mini/types/projectPick";
 import { labProjects } from "../state/labSignals";
@@ -12,9 +15,11 @@ import { toShellRect } from "../state/lasso";
 import { liveFrames } from "../state/liveFrames";
 import { onlyYou, projectCarry, projectPick, projectsLocked } from "../state/projectsStore";
 import { entries } from "../state/sidebar";
+import { isPrivateTab } from "../state/projects";
 import type { SbEntry } from "../state/sidebarModel";
 import { activeContext } from "../state/store";
 import { allFrames, onFrameReady, post, tapFrameMessages, type FrameCtx } from "./bridge";
+import { BROWSER_APP } from "./premendedPortal";
 import { frameHasKeyboard } from "./runKeys";
 
 /**
@@ -22,7 +27,7 @@ import { frameHasKeyboard } from "./runKeys";
  * give the ids its own sidebar rows have, which must open again from `sidebar.activate` when the thing is closed. One that has private
  * things must leave them out itself: the shell knows a row is private only while it is listed.
  */
-export const MAY_PICK: ReadonlySet<string> = new Set(["dev.mini.files", "dev.mini.reader"]);
+export const MAY_PICK: ReadonlySet<string> = new Set(["dev.mini.files", "dev.mini.reader", BROWSER_APP]);
 
 const on = () => labProjects.value && !projectsLocked.value && onlyYou.value;
 const told = new WeakMap<FrameCtx, boolean>();
@@ -32,10 +37,23 @@ function tell(ctx: FrameCtx, now: boolean): void {
   post(ctx, { type: "command", name: PICK_LAB, args: { on: now } });
 }
 
-/** The app's things as rows: the one the sidebar lists, else one with the id and name the app gave. */
+/**
+ * The app's things as rows: the one the sidebar lists, else one with the id and name the app gave. A page named by its address is a
+ * tab that is not open, as one found by the project's own search is (state/projectSearch.ts).
+ */
 export function rowsOf(appId: string, items: readonly PickItem[]): SbEntry[] {
   const live = entries.peek();
-  return items.map(({ id, title }) => live.find((e) => e.appId === appId && e.id === id) ?? { appId, id, kind: "item", title: title || "Untitled" });
+  return items.map(({ id, title, url }) => url ? { appId, id, kind: "tab" as const, title: title || "Untitled", url }
+    : live.find((e) => e.appId === appId && e.id === id) ?? { appId, id, kind: "item", title: title || "Untitled" });
+}
+
+/** What the Browser may name now. Another app may not name an address at all. */
+function mayName(appId: string, items: readonly PickItem[]): boolean {
+  if (appId !== BROWSER_APP) return items.every((i) => !i.url);
+  const tabs = entries.peek().filter((e) => e.appId === BROWSER_APP);
+  const front = tabs.find((e) => e.selected);
+  if (front && (isPrivateTab(front) || front.state?.agent)) return false;
+  return items.every((i) => !!i.url || tabs.some((e) => e.id === i.id && !e.state?.agent));
 }
 
 const WIDTH = 244, DROP = 56;
@@ -64,7 +82,7 @@ export function wireProjectPickFrames(): void {
     if ((msg.type !== PICK_ASKED && msg.type !== CARRY_SAID) || !MAY_PICK.has(ctx.appId)) return;
     if (msg.type === CARRY_SAID && !msg.items.length) { projectCarry.value = []; return; }
     const workspace = activeContext.peek()?.workspace;
-    if (!on() || !workspace || ctx.context?.workspace !== workspace) return;
+    if (!on() || !workspace || ctx.context?.workspace !== workspace || !mayName(ctx.appId, msg.items)) return;
     if (msg.type === CARRY_SAID) { projectCarry.value = rowsOf(ctx.appId, msg.items); return; }
     if (frameHasKeyboard(ctx)) projectPick.value = { rows: rowsOf(ctx.appId, msg.items), ...placeOver(msg.at) };
   });

@@ -271,7 +271,8 @@ function PickUp({ p }: { p: Project }) {
 /** The apps of the project as one band: each as wide as its share, and a press opens it. */
 function Band({ p }: { p: Project }) {
   const share = new Map(stripesOf(p).map((s) => [s.appId, s.n] as const));
-  const apps = appsOf(p);
+  // A project that keeps what is opened in the Browser has the Browser, before its first page too: its piece of the band says so.
+  const apps = [...new Set([...appsOf(p), ...(p.keep ? [BROWSER_APP] : [])])];
   if (!apps.length) return null;
   const front = focused.value?.appId;
   return (
@@ -279,10 +280,12 @@ function Band({ p }: { p: Project }) {
     <div class="pj-band" role="group" aria-label="Apps in this project">
       {apps.map((id) => {
         const n = share.get(id) ?? 0, app = appById.value.get(id);
-        const words = `${appName(id)}${n ? `, ${n} in this project` : ""}`;
+        const keeps = !!p.keep && id === BROWSER_APP;
+        const words = `${appName(id)}${n ? `, ${n} in this project` : ""}${keeps ? ". Pages you open here are kept" : ""}`;
         return (
           <button key={id} type="button" class="pj-app" data-front={front === id ? "" : undefined} aria-label={`Open ${words}`} title={`Open ${words}`} style={{ flexGrow: Math.max(1, n), "--app": appColor(id) }} onClick={() => showApp(id)}>
             <AppIcon src={api.iconUrl(id)} size={18} fallback={app ? categoryIcon(app) : "box"} />
+            {keeps && <span class="pj-keeps" aria-hidden="true"><Icon name="bookmark" size={9} stroke={2.2} /></span>}
           </button>
         );
       })}

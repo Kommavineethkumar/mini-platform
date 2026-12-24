@@ -146,6 +146,9 @@ import { SiteWaitCard } from "./SiteWaitCard";
 import { TabsNoteOffer } from "./TabsNoteOffer";
 import { tabsNoteOffer } from "../tabsNoteOffer";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
+import { AddToProjectItem } from "./ToProject";
+import { tabToAdd } from "../core/toProject";
+import { personOpened } from "../toProject";
 import { focusPageSearch } from "./pageSearch";
 import { useRecentTabs } from "./useRecentTabs";
 import { LoginOfferChip, LoginOfferPanel } from "./LoginOffer";
@@ -1273,6 +1276,7 @@ export function Main() {
     const t = activeTab.value;
     if (!t) { void openTab(url).catch(toastErr); return; }
     setReader(t.id, null);
+    if (t.url === "mini://newtab") personOpened(t); // an empty tab may have been there since before
     if (atChange) { void openAtChange(t.id, url, () => navigate(t.id, url)).catch(toastErr); return; }
     void navigate(t.id, url).catch(toastErr);
   }
@@ -1991,6 +1995,7 @@ export function Main() {
           {web && !tab?.private && (toRead
             ? <MenuItem icon="check" onClick={() => { setMenu(null); void markTabRead(tab); }}>Mark as read</MenuItem>
             : <MenuItem icon="book" shortcut={formatShortcut(SAVE_LATER_KEY)} onClick={() => { setMenu(null); void saveTabForLater(tab?.id); }}>Read page later</MenuItem>)}
+          {web && tab && <AddToProjectItem pages={[tabToAdd(tab, titleOf(tab))]} from={tab} onDone={() => setMenu(null)} />}
           <MenuSep />
           {!moreAll ? <MenuItem icon="more" onClick={() => { focusMoreRevealed.current = true; setMoreAll(true); }}>More…</MenuItem> : <>
             <span ref={moreRevealed} hidden />

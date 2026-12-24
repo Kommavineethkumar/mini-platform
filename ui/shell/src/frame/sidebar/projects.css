@@ -62,6 +62,8 @@
 .pj-app:hover { background: color-mix(in srgb, var(--app) 26%, var(--sb-fill)); }
 .pj-app[data-front] { background: color-mix(in srgb, var(--app) 32%, var(--sb-fill)); }
 .pj-app:focus-visible { outline-offset: -2px; }
+/* "Keep pages I open here" is on: a small mark on the Browser's piece */
+.pj-keeps { position: absolute; top: var(--sp-05); right: var(--sp-05); display: grid; place-items: center; width: 14px; height: 14px; color: var(--sb-label2); pointer-events: none; }
 
 /* ---- its environment: asked once, then a line that opens it */
 .pj-env { align-self: flex-start; display: inline-flex; align-items: center; gap: var(--sp-15); max-width: 100%; min-height: var(--hit-sm, 24px); padding: 0 var(--sp-2) 0 var(--sp-15); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--sb-label2); font: inherit; font-size: var(--fs-meta); }

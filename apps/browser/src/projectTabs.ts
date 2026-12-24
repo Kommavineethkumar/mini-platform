@@ -13,7 +13,24 @@ export const projectTabIds = signal<ReadonlySet<string> | null>(null);
 
 /** Listen for the shell. Call before the handshake, so nothing said right after it is missed. */
 export const watchProjectTabs = (m: LabCommandSource): (() => void) =>
-  m.on("command", (cmd) => { if (cmd?.name === PROJECT_PAGES_COMMAND) projectTabIds.value = parseProjectPages(cmd.args); });
+  m.on("command", (cmd) => {
+    if (cmd?.name !== PROJECT_PAGES_COMMAND) return;
+    projectTabIds.value = parseProjectPages(cmd.args);
+    settleAsked();
+  });
+
+/** Pages the person asked to put in a project, by the id they get there: kept only once the shell says one is in. The last ask counts. */
+let asked: { workspace: string | undefined; recs: readonly ProjectTab[] } | null = null;
+export function rememberIfAdded(recs: readonly ProjectTab[]): void { asked = recs.length ? { workspace: mini.context?.workspace, recs } : null; }
+function settleAsked(): void {
+  const ids = projectTabIds.peek();
+  if (!asked || !ids) return;
+  if (asked.workspace !== mini.context?.workspace) { asked = null; return; }
+  const inside = asked.recs.filter((r) => ids.has(r.tabId));
+  if (!inside.length) return;
+  asked = null;
+  void rememberProjectTabs(inside);
+}
 
 let queue: Promise<unknown> = Promise.resolve();
 const serial = <T>(fn: () => Promise<T>): Promise<T> => { const p = queue.then(fn, fn); queue = p.catch(() => {}); return p; };

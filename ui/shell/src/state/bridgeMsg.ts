@@ -30,7 +30,7 @@ import { isSwipeDir, type SwipeDir } from "@mini/types/swipes";
 import { ACTION_DID, parseActionDid, type ActionDid } from "@mini/types/actionDid";
 import { ENV_PROPOSED, envProposalOf, type EnvProposal } from "@mini/types/projectEnv";
 import { NAMES_ASKED, PAIR_ASKED } from "@mini/types/projectNames";
-import { CARRY_SAID, PICK_ASKED, parsePick, parsePickItems, type PickAsk, type PickItem } from "@mini/types/projectPick";
+import { CARRY_SAID, isPickId, OPENED_SAID, PICK_ASKED, parsePick, parsePickItems, type PickAsk, type PickItem } from "@mini/types/projectPick";
 import { GRAVITY_FRONT, parseGravityFront, type GravityFrontMessage } from "./gravityFrontMsg";
 import { GRAVITY_SOON, parseGravitySoon, type GravitySoonMessage } from "./gravitySoonMsg";
 import { GRAVITY_PLACE, parseGravityPlace, type GravityPlaceMessage } from "./gravityPlacePaneMsg";
@@ -155,6 +155,8 @@ export type AppMessage =
   | ({ type: "project.pick" } & PickAsk)
   /** Projects (labs): what a drag that started in an app's list stands for; no items when it is over (frame/projectPickFrames.ts). */
   | { type: "project.carry"; items: PickItem[] }
+  /** Projects (labs): the tab the person has just opened in the Browser themselves (frame/projectKeepFrames.ts). */
+  | { type: "project.opened"; id: string }
   /** Stain (labs): a press on a mark in a Notes or Editor Preview, the value and site the shell told that frame (frame/stainNotes.ts). */
   | { type: "stain.show"; value: string; origin: string }
   /** Stain (labs, round one hundred and one): the Agent's memory sheet forgot a value it put into Mini; the relays ask again (frame/stainNotes.ts). */
@@ -532,6 +534,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const items = parsePickItems(d.items, 0);
       return items ? { type: CARRY_SAID, items } : null;
     }
+    case OPENED_SAID: // Projects (labs): read only from the Browser, while the person's project keeps what they open (frame/projectKeepFrames.ts)
+      return isPickId(d.id) ? { type: OPENED_SAID, id: d.id } : null;
     case "stain.show": // Stain (labs): read only from Notes or the Editor, with the lab on, for a value the shell told that frame (frame/stainNotes.ts)
       return stainValue(d.value) && stainOrigin(d.origin) ? { type: "stain.show", value: d.value, origin: d.origin } : null;
     case "stain.forgot": // Stain (labs): carries nothing; heard only from an Agent frame, and only makes the Notes and Editor relays ask the Agent again (frame/stainNotes.ts)

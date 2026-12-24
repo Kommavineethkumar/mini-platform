@@ -12,6 +12,7 @@ import { minutesLeftOf } from "../core/laterCopy";
 import { LATER_COPIES_MAX, isWaiting, laterOrderOf, midSentence, minutesWords, orderLater, removeLater, restoreLater, savedWords, setLaterRead, type LaterItem, type LaterList, type LaterOrder } from "../core/readLater";
 import { SAVE_LATER_KEY } from "../core/tabMenuKeys";
 import { mini } from "../mini";
+import { AddToProjectItem } from "./ToProject";
 import { changeReadLater, laterPrefs, laterReading, loadReadLater, readLater, readLaterStatus, setLaterPrefs, setLaterReading, shownName } from "../readLater";
 import { askTeamPage, laterSide, teamPagesStatus, teamPlace } from "../teamPages";
 import { teamNewsCount } from "../teamPassages";
@@ -65,7 +66,7 @@ export function ReadLaterPage(props: Opens & { onOpenTeam(url: string, behind?: 
   );
 }
 
-function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, heading, cameFrom }: Opens & { heading: RefObject<HTMLSpanElement>; cameFrom: { current: string | undefined } }) {
+function MyPages({ viewerId, viewerPrivate, reader, onOpen, onOpenBackground, onOpenBeside, heading, cameFrom }: Opens & { heading: RefObject<HTMLSpanElement>; cameFrom: { current: string | undefined } }) {
   // Labs, Projects: only the pages of the project the person is in. Unread, the search and the order then work inside it.
   const project = useProjectOnly(readLater.value.items, pageOf);
   const all = project.list, status = readLaterStatus.value, { order } = laterPrefs.value;
@@ -203,6 +204,7 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
           {onOpenBackground && <MenuItem icon="plus" onClick={() => { closeMenu(); onOpenBackground(menuRow); }}>Open in new tab</MenuItem>}
           {onOpenBeside && <MenuItem icon="split" onClick={() => { closeMenu(); onOpenBeside(menuRow.url); }}>Open beside this tab</MenuItem>}
           <MenuItem icon="copy" onClick={() => { closeMenu(); void copyAddress(menuRow.url); }}>Copy address</MenuItem>
+          <AddToProjectItem pages={[{ url: menuRow.url, title: shownName(menuRow), profile: menuRow.profile }]} from={{ private: !!viewerPrivate, agent: false }} onDone={closeMenu} />
           {teamPagesStatus.value === "ready" && !teamPlace.value.readOnly && <MenuItem icon="users" onClick={() => { closeMenu(); askTeamPage({ url: menuRow.url, title: shownName(menuRow) }); }}>Add to team reading list…</MenuItem>}
           <MenuItem icon="trash" onClick={() => { closeMenu(); remove(menuRow); }}>Remove</MenuItem>
         </Popup>

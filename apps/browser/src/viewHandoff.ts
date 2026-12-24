@@ -1,7 +1,7 @@
 import { cardWish, openTabOfSite } from "./core/cardWish";
 import { cardEditAsked, siteCardsOn } from "./siteCards";
 import { owners, pages, takePageCommitted } from "./pages";
-import { activate, openTab, reopenClosedTab, switchableTabs } from "./tabActions";
+import { activate, openTab as openTabHere, reopenClosedTab, switchableTabs } from "./tabActions";
 import { recentTabs } from "./core/recentTabs";
 import { dispatch, refreshTabs, tabs } from "./state";
 import { isWebUrl } from "./core/url";
@@ -15,6 +15,9 @@ import { rowOrder, tabIndexOf, tabPinnedOf } from "./core/tabPlace";
 import { openedByOfParams } from "./core/kinOpened";
 import { APP_ID } from "./widgets";
 import { passageQuote, tabShowing } from "./core/openQuote";
+
+/** A tab opened here was asked for elsewhere: another app, another view or Mini itself. It is not one the person opened in the Browser. */
+const openTab = (url: string, opts: Parameters<typeof openTabHere>[1] = {}) => openTabHere(url, { ...opts, elsewhere: true });
 
 /**
  * Which delivery this is (the SDK's `ViewHandoff`). `id`: a pop-out window's id for the hand-off; it can arrive again
@@ -166,7 +169,7 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
   }
   // Open beside requests an independent start page even when another pane owns the active tab.
   if (params.fresh === true && params.tabId === undefined && params.url === undefined) {
-    if (!opts.resume) await openTab("mini://newtab");
+    if (!opts.resume) await openTabHere("mini://newtab"); // an empty tab: what it opens is typed there
     return;
   }
   if (params.fresh === true && typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url)) {

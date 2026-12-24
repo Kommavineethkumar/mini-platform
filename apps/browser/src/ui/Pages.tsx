@@ -27,6 +27,8 @@ import { mini } from "../mini";
 import { peekLink } from "../peekLink";
 import { forgetSaves } from "../collect/door";
 import { activeTab, allHistory, bm, bookmarks, bookmarksRead, clearHistory, clearHistorySince, history, hostHistory, hostHistoryStatus, loadBookmarks, loadHostHistory, mutateBookmarks, reconcileBookmarks, restoreHistory, searchChoice, tabs, uid } from "../state";
+import type { PageToAdd } from "../core/toProject";
+import { AddToProjectButton, AddToProjectItem } from "./ToProject";
 import { Found, Popup, SiteBadge, SiteTile, anchorBelow, placeOf } from "./common";
 import { copyText } from "../clipboard";
 import { allSitesFor, siteSearchPanel, siteSearches } from "../siteSearches";
@@ -669,7 +671,7 @@ function menuOpens(menu: RowMenu, id: string) {
 }
 
 /** The menu of a page in one of Mini's own lists: the other places it can open and its address, then what that list adds. */
-function PageRowMenu({ menu, label, url, ways, children }: { menu: RowMenu; label: string; url: string; ways: OpenWays; children?: ComponentChildren }) {
+function PageRowMenu({ menu, label, url, ways, add, children }: { menu: RowMenu; label: string; url: string; ways: OpenWays; /** Labs, Projects: the page to add, and the tab the list is in. */ add?: { page: PageToAdd; from: ListViewer | undefined }; children?: ComponentChildren }) {
   if (!menu.at) return null;
   const { background, beside } = ways;
   return (
@@ -677,6 +679,7 @@ function PageRowMenu({ menu, label, url, ways, children }: { menu: RowMenu; labe
       {background && <MenuItem icon="plus" onClick={menu.pick(() => background(url))}>Open in new tab</MenuItem>}
       {beside && <MenuItem icon="split" onClick={menu.pick(() => beside(url))}>Open beside this tab</MenuItem>}
       <MenuItem icon="copy" onClick={menu.pick(() => copyAddress(url))}>Copy address</MenuItem>
+      {add && <AddToProjectItem pages={[add.page]} from={add.from} onDone={menu.close} />}
       {children}
     </Popup>
   );
@@ -1220,7 +1223,8 @@ export function HistoryPage({ onOpen, onOpenAtChange, onOpenBackground, viewer, 
       {onReopenGroup && !viewer?.private && !viewer?.agent && !narrowed && !project.on && !choosing && !confirm &&
         <ClosedGroupsList groups={closedGroups ?? []} onReopen={onReopenGroup} />}
       {menuRow && <PageRowMenu menu={rowMenu} label="Page actions" url={menuRow.url}
-        ways={{ background: onOpenBackground && ((u) => onOpenBackground(u, menuRow.by === "you" ? menuRow.profile : undefined)) }}>
+        ways={{ background: onOpenBackground && ((u) => onOpenBackground(u, menuRow.by === "you" ? menuRow.profile : undefined)) }}
+        add={menuRow.by === "you" ? { page: { url: menuRow.url, title: menuRow.title, profile: menuRow.profile }, from: viewer } : undefined}>
         {!findBookmark(bookmarks.value, menuRow.url) && <MenuItem icon="bookmark" onClick={rowMenu.pick(() => bookmarkPage({ url: menuRow.url, title: menuRow.title, private: viewer?.private }))}>Add to bookmarks</MenuItem>}
         {historySite(menuRow.url) && historySite(menuRow.url) !== site && <MenuItem icon="history" onClick={rowMenu.pick(() => showSite(historySite(menuRow.url)))}>More from this site</MenuItem>}
         <MenuSep />
@@ -1885,6 +1889,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
                 else void openGroup(folderRecord.name, groupUrls);
               }}>Open as a group</Button>
             )}
+            {folderRecord && !selecting && !search.trim() && !project.on && <AddToProjectButton pages={items} from={viewer} />}
             {!selecting && items.length > 1 && <span ref={selectButton} class="bm-select"><Button size="sm" title="Choose several bookmarks to move, open or remove together" onClick={startSelecting}>Select</Button></span>}
           </div>
           {selecting && <fieldset class="bm-picked" aria-label="Selected bookmarks">
@@ -1893,6 +1898,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
               {b.folders.length > 0 && <div class="bm-picked-move"><Select ariaLabel="Move the selected bookmarks to a folder" value="" onChange={(v) => { if (v) void fileTicked(v === "none" ? null : v); }}
                 options={[{ value: "", label: "Move to…" }, { value: "none", label: "Unfiled" }, ...b.folders.map((f) => ({ value: f.id, label: f.name }))]} /></div>}
               {onOpenBackground && <Button size="sm" disabled={opening} onClick={() => void openTicked()}>{tickedItems.length > OPEN_ALL_CAP ? `Open the first ${OPEN_ALL_CAP}` : "Open"}</Button>}
+              <AddToProjectButton pages={tickedItems} from={viewer} />
               <Button size="sm" icon="trash" onClick={() => void removeTicked()}>Remove</Button>
             </>}
             <span class="bm-picked-end">
@@ -1902,7 +1908,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
           </fieldset>}
           {openProblem && <p role="alert">{openProblem}</p>}
           {groupOpened && <p role="status" class="said">{groupOpened}</p>}
-          {menuRow && <PageRowMenu menu={rowMenu} label="Bookmark actions" url={menuRow.url} ways={ways}>
+          {menuRow && <PageRowMenu menu={rowMenu} label="Bookmark actions" url={menuRow.url} ways={ways} add={{ page: menuRow, from: viewer }}>
             {onEdit && <MenuItem icon="edit" onClick={rowMenu.pick(() => onEdit(menuRow))}>Edit bookmark…</MenuItem>}
           </PageRowMenu>}
           {openAllAsk && createPortal(<OpenAllDialog name={openAllAsk.name} total={openAllAsk.urls.length} asGroup={openAllAsk.asGroup} onOpen={confirmOpenAll} onClose={() => setOpenAllAsk(null)} />, document.body)}

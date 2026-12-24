@@ -34,6 +34,7 @@ import { allowedForTask, askWhereOn, endFinishedTasks, noteAnsweredAsBefore } fr
 import { followPopupEvent, notePopup } from "./askPopup";
 import { noteDownloadStart } from "./askDownload";
 import { noteTrailSaved } from "./projectTrail";
+import { personOpened } from "./toProject";
 import { endPopupOpenerMarks } from "./askPopupMarks";
 import { endPageMarks } from "./askPageMarks";
 import { endBeforeMarks, markAsBefore } from "./askBeforeMarks";
@@ -2923,6 +2924,8 @@ function onEvent(e: WebviewEvent) {
         const id = uid("t");
         const front = !tab.agent && visible.value && activeTab.value?.id === tabId;
         void dispatch({ type: "open", id, url: e.url, private: tab.private, agent: tab.agent, activate: front, now: Date.now(), after: tabId, parentId: tabId, ...(tab.agent && tab.run ? { run: tab.run } : {}), ...(tab.profile ? { profile: tab.profile } : {}) });
+        // In front, it is the link the person pressed; a pop-up behind the page is the page's own.
+        if (front) personOpened({ id, private: tab.private });
         const host = hostOf(e.url) || "a page";
         const plain = front ? `${host} opened in a new tab` : `${host} opened a pop-up in the background`;
         const action = front ? { label: "Back", run: () => { void dispatch({ type: "activate", id: tabId, now: Date.now() }); } } : { label: "Show", run: () => { void dispatch({ type: "activate", id, now: Date.now() }); } };

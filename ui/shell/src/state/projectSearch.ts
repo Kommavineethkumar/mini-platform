@@ -1,6 +1,7 @@
 // Finding things that are not open for a project (labs.projects): the workspace search the palette uses, and each app's own read-only
 // search action, asked as the person. What comes back as something a project can point at.
 import { openItemId } from "@mini/sdk/openItems";
+import { pageItemId } from "@mini/types/projectPick";
 import type { CrossHit, CrossKind } from "./crossSearch";
 import { EDITOR_APP, FILES_APP, hasItem, OPEN_PREFIX, pageUrl, READER_APP, type Project, type ProjectItem } from "./projects";
 
@@ -19,7 +20,7 @@ export function itemOfHit(h: CrossHit, now: number): ProjectItem | null {
     case "bookmark": case "history": {
       const url = pageUrl(h.url);
       // No tab has it yet: it is known by its address, and takes the tab's id once it is opened.
-      return url ? { ...at, id: `page:${url}`.slice(0, 2048), kind: "tab", url } : null;
+      return url ? { ...at, id: pageItemId(url), kind: "tab", url } : null;
     }
     default: return null;
   }

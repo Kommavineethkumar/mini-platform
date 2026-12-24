@@ -4,7 +4,8 @@
 //
 // Never a private, an Agent's or a Peek tab: a record starts as a `closedEntry`, which has none of them. The address is kept as a
 // project keeps it (`pageUrl`), with no sign-in in it.
-import { pageUrl } from "@mini/types/pageAddress";
+import { isCleanPageUrl, pageUrl } from "@mini/types/pageAddress";
+import { pageItemId } from "@mini/types/projectPick";
 import { CLOSED_CAP, isTabId, readClosed, type ClosedTab } from "./closed";
 import type { Tab, TabsState } from "./types";
 
@@ -22,10 +23,18 @@ export interface ProjectTab extends ClosedTab {
 
 // ---------------------------------------------------------------- the list
 
+/** The id a project has for a page that was put in without a tab of its own (`pageItemId`): a link, a bookmark, a visit. */
+const isPageItemId = (v: unknown): v is string => typeof v === "string" && v.startsWith("page:") && isCleanPageUrl(v.slice(5));
+/** The record of such a page, so it opens in the project profile it is from. */
+export function linkTabOf(url: string, title: string, profile: string, now: number): ProjectTab | null {
+  const clean = pageUrl(url);
+  return clean ? { url: clean, title, profile, closedAt: now, tabId: pageItemId(clean) } : null;
+}
+
 /** The record a project keeps of a tab that closes. `scroll` and `before` are given where the closed ring's own are not enough. */
 export function projectTabOf(e: ClosedTab, o: { lastActive?: number; scroll?: { x: number; y: number }; before?: string[] } = {}): ProjectTab | null {
   const url = pageUrl(e.url);
-  if (!url || !isTabId(e.tabId)) return null;
+  if (!url || !(isTabId(e.tabId) || isPageItemId(e.tabId))) return null;
   const { home, ...rest } = e;
   const homeUrl = home && pageUrl(home.url);
   const scroll = e.scroll ?? o.scroll;
@@ -59,7 +68,8 @@ export function readProjectTabs(raw: unknown): { list: ProjectTab[]; keep: boole
   const seen = new Set<string>();
   const list = o.tabs.slice(0, PROJECT_TABS_CAP).flatMap((r: unknown) => {
     const e = readClosed([r])[0]; // the ring's own checks, a record at a time
-    const rec = e && projectTabOf(e, { lastActive: Number((r as { lastActive?: unknown }).lastActive) });
+    const { tabId } = r as { tabId?: unknown }; // the ring knows only tabs
+    const rec = e && projectTabOf(isPageItemId(tabId) ? { ...e, tabId } : e, { lastActive: Number((r as { lastActive?: unknown }).lastActive) });
     if (!rec || seen.has(rec.tabId)) return [];
     seen.add(rec.tabId);
     return [rec];

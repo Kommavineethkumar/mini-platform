@@ -15,7 +15,7 @@ import { glanceAudience } from "./glanceSafeStore";
 import { labProjects } from "./labSignals";
 import { openUrl } from "./openUrl";
 import {
-  addItems, addProject, addRows, briefOf, byId, canHold, cleanName, deleteProject, emptyProjects, followLive, freeName, holds, itemKey, keysFor, listProjects, looseOf, MAX_PROJECTS, newProjectId, nextColor, noteShare, paired, pairProjects, followMoves,
+  addItems, addProject, addRows, briefOf, byId, canHold, cleanName, deleteProject, emptyProjects, followLive, freeName, heldBy, holds, itemKey, keysFor, listProjects, looseOf, MAX_PROJECTS, newProjectId, nextColor, pageUrl, noteShare, paired, pairProjects, followMoves,
   outside, parseProjects, removeItems, restoreItems, serializeProjects, toggleApp, updateProject,
   type Project, type ProjectItem, type ProjectsState, type TeamProject,
 } from "./projects";
@@ -77,6 +77,12 @@ export const onlyYou = computed(() => { const a = audienceContext.value; return 
 const entered = signal<{ since: number; before: ReadonlySet<string> }>({ since: Date.now(), before: new Set() });
 /** Offered things the person said no to, for as long as this window stays in the project. */
 const passed = signal<ReadonlySet<string>>(new Set());
+/** What the person took out or said no to since they came in, by row and by address, so "Keep pages I open here" never puts it back in. */
+let refused = new Set<string>();
+const refuse = (x: Pick<SbEntry, "appId" | "id" | "url">) => { refused.add(keyOf(x)); const u = pageUrl(x.url); if (u) refused.add(u); };
+export const isRefused = (e: Pick<SbEntry, "appId" | "id" | "url">): boolean => refused.has(keyOf(e)) || refused.has(pageUrl(e.url) ?? "");
+/** This window's visit to the project it is in: a new object each time it comes into one. */
+export const visit = computed<object>(() => entered.value);
 /** What is in front or was opened since, and is not in the project yet. */
 export const offeredRows = computed<SbEntry[]>(() => {
   const p = currentProject.value;
@@ -234,6 +240,7 @@ export function enterProject(id: string) {
   if (currentId.peek() !== p.id) batch(() => {
     entered.value = { since: Date.now(), before: new Set(entries.peek().map(keyOf)) };
     passed.value = new Set();
+    refused = new Set();
     setCurrent(p.id);
   });
   // Only noted for a project that is saved: looking at a team's project keeps nothing.
@@ -274,7 +281,31 @@ export function addToProject(id: string, rows: readonly SbEntry[], o: { quiet?: 
   commit(r.state);
   const text = `Added ${r.added.length === 1 ? named(rows.filter((e) => canHold(e))) : things(r.added.length)} to ${p?.name}.`;
   announce(text);
-  if (!o.quiet) toast(`Added to ${p?.name}.`, { icon: "folder", action: "Undo", undo: true, onAction: () => { commit(removeItems(projectsState.peek(), target, new Set(r.added.map(itemKey)))); } });
+  if (!o.quiet) toast(`Added to ${p?.name}.`, { icon: "folder", action: "Undo", undo: true, onAction: () => takeBack(target, r.added) });
+  return true;
+}
+/** Undo of putting things in. */
+function takeBack(id: string, added: readonly ProjectItem[]) {
+  if (id === currentId.peek()) added.forEach(refuse);
+  commit(removeItems(projectsState.peek(), id, new Set(added.map(itemKey))));
+}
+
+/**
+ * "Keep pages I open here": put in the page the person has stayed on (frame/projectKeepFrames.ts decides that). Said only when `say`,
+ * the first time in a visit. Answers whether it went in.
+ */
+export function keepPage(id: string, e: SbEntry, say: boolean): boolean {
+  const p = projectsState.peek().projects.find((x) => x.id === id);
+  if (!p?.keep || projectsLocked.peek()) return false;
+  const r = addRows(projectsState.peek(), id, [e], Date.now());
+  if (r.full) refuse(e); // once is enough to hear of
+  if (r.full && say) toast(`${find(id)?.name ?? "This project"} is full, so this page did not go in.`, { icon: "warn" });
+  if (!r.added.length || !commit(r.state)) return !!r.full;
+  if (say) {
+    const text = `This page is now in ${find(id)?.name}, and so are others you open here.`;
+    announce(`${text} Undo available`);
+    toast(text, { icon: "folder", ttl: UNDO_MS, action: "Undo", undo: true, onAction: () => takeBack(id, r.added) });
+  }
   return true;
 }
 
@@ -300,6 +331,7 @@ export const setShareOf = (id: string, key: string, shareId: string | undefined)
 export function removeFromProject(id: string, keys: ReadonlySet<string>) {
   const p = find(id);
   const was = p?.items.filter((i) => keys.has(itemKey(i))) ?? [];
+  if (p && p.id === currentId.peek()) for (const i of was) { refuse(i); const live = heldBy(p, entries.peek()).find((h) => h.item === i)?.live; if (live) refuse(live); }
   const still = p?.id === currentId.peek() && was.some((i) => sharedKeys.peek().has(itemKey(i)));
   if (!p || !was.length || !commit(removeItems(projectsState.peek(), p.id, keys))) return;
   announce(`Taken out of ${p.name}`);
@@ -308,11 +340,15 @@ export function removeFromProject(id: string, keys: ReadonlySet<string>) {
 export const removeRow = (id: string, e: SbEntry) => { const p = find(id); if (p) removeFromProject(id, keysFor(p, e)); };
 export const inProject = (p: Project, e: SbEntry): boolean => holds(p, e);
 
-export function passOver(e: SbEntry) { passed.value = new Set([...passed.peek(), keyOf(e)]); }
+export function passOver(e: SbEntry) { refuse(e); passed.value = new Set([...passed.peek(), keyOf(e)]); }
 
 export function editProject(id: string, patch: Parameters<typeof updateProject>[2]): boolean {
   const target = own(id);
   return !!target && commit(updateProject(projectsState.peek(), target, patch));
+}
+/** "Keep pages I open here", on or off. A team's project then keeps them on this device too: nothing is shared by it. */
+export function setKeep(id: string, on: boolean): void {
+  if (editProject(id, { keep: on ? true : undefined })) announce(on ? "Keeping pages you open here" : "Not keeping pages you open here");
 }
 /** The environment sheet: which project's, what it starts with when that is not what is saved, and whether the Agent proposed it. */
 export const envSheet = signal<{ id: string; at: number; env?: ProjectEnv; fromAgent?: boolean } | null>(null);

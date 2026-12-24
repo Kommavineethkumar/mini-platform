@@ -64,7 +64,7 @@ function pageDriver(tabId: string | undefined, profile: string | undefined, onTa
       const before = tab ? await ask<unknown>("hello").then((r) => r.doc, () => "") : "";
       const from = Date.now();
       if (!tab) {
-        tab = await openTab(url, { profile: profile ?? null });
+        tab = await openTab(url, { profile: profile ?? null, elsewhere: true });
         onTab(tab);
         const t = tabs.peek().tabs.find((x) => x.id === tab);
         // A Browser that is not on screen opens no page by itself.

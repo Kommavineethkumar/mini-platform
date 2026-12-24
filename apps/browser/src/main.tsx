@@ -10,7 +10,7 @@ import { quietToast } from "./live";
 import { boot, refreshTabs, tabs } from "./state";
 import { anchorIn, evalIn, owners, pages } from "./pages";
 import { ownerOf } from "./core/ownership";
-import { Button, ErrorNote, watchProjectHere } from "@mini/kit";
+import { Button, ErrorNote, watchProjectHere, watchProjectPick } from "@mini/kit";
 import { Main, mainMounted } from "./ui/Main";
 import { laterPageOf } from "./readLater";
 import { loadAlways, loadEngines, loadRules } from "./engines/registry";
@@ -44,6 +44,7 @@ import { watchSiteCards } from "./siteCards";
 import { gravityOn, watchGravity } from "./gravity";
 import { watchPlaceMarks } from "./placeMarks";
 import { watchProjectTabs } from "./projectTabs";
+import { watchProjectKeep } from "./toProject";
 import { postShell } from "./shell";
 import { watchPagePlaceUndo } from "./pagePlaceRun";
 import { watchSitesWait } from "./sitesWait";
@@ -73,6 +74,9 @@ watchKinPage(mini);
 watchProjectHere(mini);
 // And which tabs are in any project, so what is kept of one that closes outlasts recently closed tabs (projectTabs.ts).
 watchProjectTabs(mini);
+// Whether "Add to project…" may be offered, and whether the project the person is in keeps the pages they open (toProject.ts).
+watchProjectPick(mini);
+watchProjectKeep(mini);
 
 // The layout editor's page script is loaded lazily only when site layout editing starts (~40 KB off boot chunk).
 setRuntimeSource(() => import("@mini/sdk/layout-edit.iife?raw").then((m) => m.default));
