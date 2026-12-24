@@ -78,5 +78,9 @@ describe("a watched page that breaks", () => {
     expect(m.watch().problem).toBeUndefined();
     shop.price = "15.00";
     expect(await m.later(2)).toMatchObject({ matched: 1 });
+    // Renamed once, it can still move: another page in its place is no news about this one.
+    shop.way = "moved";
+    expect(await m.later(2)).toMatchObject({ checked: 1, matched: 0 });
+    expect(m.watch().problem?.code).toBe("moved");
   });
 });

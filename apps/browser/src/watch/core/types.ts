@@ -178,7 +178,7 @@ export interface Memory {
   lines: string[];
   at: number;
   via: Via;
-  /** Where the address led then: some lead on to another page every time. */
+  /** Where the address led when it first showed this page: some lead on to another page every time. */
   url?: string;
 }
 

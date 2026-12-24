@@ -1,7 +1,7 @@
 // One check, from what was read to what is told: the only place that decides that a watch matched, failed or ends. Pure, so every case
 // is a test. watch/worker.ts reads the page, asks the model when `look` says so, and saves what `settle` answers.
 import { nextAfterFail, nextCheck } from "./cadence";
-import { lasting, muchLess, readingProblem } from "./health";
+import { lasting, muchLess, readingProblem, stillThere } from "./health";
 import { overdue } from "./trouble";
 import { cut, hostName } from "./page";
 import { diffLines, judge, told, type Diff, type Verdict } from "./rule";
@@ -37,6 +37,8 @@ export interface Look {
   problem?: ProblemCode;
   /** `moved`: where to. */
   to?: string;
+  /** Where the page is at home: the address it had when it was first this page, however often the site has renamed it since. */
+  home?: string;
   /** Against the check before; absent at the first, and when the page was read in another way than then. */
   diff?: Diff;
   /** Only a second look can tell. */
@@ -49,6 +51,10 @@ export interface Look {
 export function look(w: Watch, memory: Memory | undefined, now: Reading): Look {
   const problem = readingProblem(now, w.url, memory);
   if (problem) return { problem, ...(problem === "moved" ? { to: now.url } : {}) };
+  const seen = judged(w, memory, now);
+  return { ...seen, home: memory?.url && memory.via === now.via && stillThere(memory.lines, now.lines) >= 0.5 ? memory.url : now.url };
+}
+function judged(w: Watch, memory: Memory | undefined, now: Reading): Look {
   const less = muchLess(memory, now);
   if (less && w.confirm?.why !== "less") return { less: true };
   const diff = memory && memory.via === now.via ? diffLines(memory.lines, now.lines) : undefined;
@@ -98,7 +104,7 @@ export function settle(w: Watch, seen: Look, now: Reading, verdict: Verdict | nu
   const result: Check["result"] = matched ? "match" : verdict.met === null ? "unsure" : first && !verdict.met ? "first" : verdict.met ? "true" : "no";
   return {
     watch, check: { at: o.now, result, via: now.via, ms: o.ms, ...lines, ...(verdict.met && verdict.quote ? { quote: verdict.quote } : {}) },
-    memory: { lines: now.lines, at: o.now, via: now.via, url: now.url }, events, notice,
+    memory: { lines: now.lines, at: o.now, via: now.via, url: seen.home ?? now.url }, events, notice,
   };
 }
 
