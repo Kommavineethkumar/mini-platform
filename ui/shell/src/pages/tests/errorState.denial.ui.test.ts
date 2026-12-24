@@ -119,7 +119,7 @@ describe("the error card", () => {
     const e = new HostError(403, { code: "denied_by_rule", message: "Your organisation doesn't allow openai models here.", detail: { policy: "models.allowedProviders" } } as never);
     await mount(h(ErrorState, { error: humanError(e), cause: e }));
     expect(root.querySelector("[data-denial]")?.getAttribute("data-denial")).toBe("policy");
-    expect(fact(1)).toMatch(/^Your organization doesn't allow openai models here\. /);
+    expect(fact(1)).toMatch(/^Your organisation doesn't allow openai models here\. /);
     expect(rules).not.toHaveBeenCalled();
   });
 });
