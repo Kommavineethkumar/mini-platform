@@ -79,6 +79,7 @@ export type LabId =
   | "listnotes"
   | "speakernotes"
   | "boardtime"
+  | "boardthings"
   | "porthole"
   | "leash"
   | "desktop"
@@ -228,6 +229,7 @@ export type LabId =
   | "designpick"
   | "practice"
   | "pagechecks"
+  | "pagecalls"
   | "testrows"
   | "testcompare"
   | "testwatch"
@@ -425,7 +427,7 @@ export type LabId =
   | "picknotes"
   | "tidytags"
   | "noteparts"
-  | "noteformat" | "livemarks" | "bringback" | "movewords" | "notecards"
+  | "noteformat" | "livemarks" | "bringback" | "movewords" | "notecards" | "keptlists" | "reword"
   | "editpicture"
   | "morekinds"
   | "filefinder" | "fileflags" | "foldersetup" | "newhere"
@@ -447,7 +449,7 @@ export type LabId =
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
-  | "collectpage" | "earliertimes" | "afterwards" | "during" | "acrossday";
+  | "collectpage" | "earliertimes" | "afterwards" | "during" | "nextSteps" | "acrossday";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
