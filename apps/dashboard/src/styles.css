@@ -279,7 +279,7 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .pin-foot .pin-ticks > * { vertical-align: middle; }
 /* A pinned task: its tick, its words, and one quiet row with the column and the day. */
 .pin-task > .pin-task-main { flex-direction: row; align-items: flex-start; gap: var(--sp-2); }
-.pin-task-main > .wv-tick { box-sizing: border-box; margin-top: 2px; }
+.pin-task-main > .wv-tick { box-sizing: border-box; margin-top: var(--sp-05); }
 .pin-task-main > .wv-tick[data-on] { color: var(--raised); background: var(--ok); border-color: var(--ok); }
 .pin-task-tx { min-width: 0; flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); }
 .pin-task-t { max-width: 100%; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: 1.35; text-align: start; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
