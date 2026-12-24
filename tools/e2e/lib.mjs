@@ -161,8 +161,8 @@ export async function openSettingsTab(page, section, name) {
 /** Wait for the saved switch values, not the disabled placeholders. Kin is a core lab even on hosts with no apps. */
 export async function openLabsTab(page) {
   await openSettingsTab(page, "Advanced", "Labs");
+  await openLabsMore(page); // the groups start folded, and a folded switch is not visible
   await page.locator('.set-layout:visible [data-setting="lab-kin"] [role=switch]:enabled').waitFor();
-  await openLabsMore(page);
 }
 
 /** Mini's own shell at `url`: click the app's button (`name`) in the sidebar, or in All apps when it is not pinned, and return
