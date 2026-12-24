@@ -170,6 +170,10 @@
 .pal-sec-app { display: flex; align-items: center; gap: var(--sp-15); }
 .pal-sec-count { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: var(--fw-regular); }
 
+/* Linux: nothing is blurred behind the floating windows, so their card is solid, and nothing shows around its corners. */
+html.mini-linux:has(.palette.standalone), html.mini-linux:has(.palette.standalone) body { background: transparent; }
+html.mini-linux .palette.standalone { box-sizing: border-box; background: var(--sheet); }
+
 /* The bar is text over whatever the page holds, so its material lets through less than the kit's regular one (4%): without a
    blur behind it (a computer that draws without the graphics card) the page's words showed through the rows. Mixed from the
    two tokens, so a look's own material and the opaque fallbacks still apply. One class more than native.css's `.palette`. */

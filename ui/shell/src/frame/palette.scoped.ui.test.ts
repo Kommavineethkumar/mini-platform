@@ -4,6 +4,7 @@
 // with the Agent's pane focused, its skills are rows, and choosing one asks that pane to start it.
 import { keyWord } from "@mini/kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { enterWord } from "@mini/kit";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { InvokeRequest } from "@mini/types";
@@ -155,7 +156,7 @@ describe("the Agent's skills as palette rows (SRC-21)", () => {
   it("runs the skill when its whole name is typed and Return is pressed, and says so on the row and in the footer", async () => {
     focusAgent();
     await open("triage");
-    expect(option("/triage")?.textContent).toContain(`Press ${keyWord("Enter")} to run it · Sort the inbox`);
+    expect(option("/triage")?.textContent).toContain(`Press ${enterWord()} to run it · Sort the inbox`);
     expect(root.textContent).toContain("Runs /triage in the Agent now. Nothing else is sent.");
     await act(async () => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
     await flush();
@@ -167,7 +168,7 @@ describe("the Agent's skills as palette rows (SRC-21)", () => {
   it("only fills the box for a partial name, and the row does not promise a run", async () => {
     focusAgent();
     await open("tria");
-    expect(option("/triage")?.textContent).not.toContain(`Press ${keyWord("Enter")}`);
+    expect(option("/triage")?.textContent).not.toContain(`Press ${enterWord()}`);
     expect(root.textContent).toContain("Puts /triage at the start of the Agent's message box");
     await act(async () => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
     await flush();

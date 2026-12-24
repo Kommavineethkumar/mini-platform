@@ -4,6 +4,7 @@ import {
   patchWidgetStyle, placementsOf, PLACEMENT_LABEL, storableWidgetStyle, supportsPlacement, updatedAgo, WIDGET_BUDGET,
   type CatalogEntry, type CatalogWidget, type RedactedWidget, type WidgetData, type WidgetInfo, type WidgetPlacement, type WidgetSize, type WidgetState, type WidgetStyle,
 } from "@mini/types";
+import { onLinux } from "./desktopWords";
 import type { ShellApp } from "../api/client";
 import { GLANCE_WIDGETS_MAX } from "./glanceModel";
 
@@ -141,7 +142,9 @@ export function filterGallery(all: GalleryWidget[], q: string, placement: Widget
 
 /** Where a widget can be added. `team` is the organisation's Dashboard layout (D4) and is offered to people who may change it. */
 export type Target = "topbar" | "menubar" | "sidebar" | "dashboard" | "team";
-export const TARGET_LABEL: Record<Target, string> = { topbar: "Add to top bar", menubar: "Add to menu bar", sidebar: "Add to sidebar", dashboard: "Add to Dashboard", team: "Add to team layout" };
+/** Where a menu bar widget shows, by the name this desktop gives it: on Linux, the panel Mini's tray icon opens. */
+export const TRAY = onLinux("tray panel", "menu bar");
+export const TARGET_LABEL: Record<Target, string> = { topbar: "Add to top bar", menubar: `Add to ${TRAY}`, sidebar: "Add to sidebar", dashboard: "Add to Dashboard", team: "Add to team layout" };
 
 export interface TargetChoice { target: Target; label: string; enabled: boolean; why?: string }
 
@@ -165,7 +168,7 @@ export function targetsFor(w: GalleryWidget, o: { teamLayout: boolean; canEditTe
     out.push({
       target: "menubar", label: TARGET_LABEL.menubar,
       enabled: !o.menubarFull && !o.alreadyInMenubar && !w.needsInput,
-      why: o.alreadyInMenubar ? "Already in the menu bar." : o.menubarFull ? `The menu bar holds at most ${GLANCE_WIDGETS_MAX} widgets.` : w.needsInput ? `${w.title} needs settings first. Add it to the Dashboard to set it up.` : undefined,
+      why: o.alreadyInMenubar ? `Already in the ${TRAY}.` : o.menubarFull ? `The ${TRAY} holds at most ${GLANCE_WIDGETS_MAX} widgets.` : w.needsInput ? `${w.title} needs settings first. Add it to the Dashboard to set it up.` : undefined,
     });
   }
   out.push({

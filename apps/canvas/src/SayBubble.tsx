@@ -3,6 +3,7 @@
 import { isApplePlatform } from "@mini/kit";
 import type { JSX } from "preact";
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { isApplePlatform } from "@mini/kit";
 import type { CollabPeer } from "@mini/types";
 import { SAY_FADE_MS, SAY_LINGER_MS, SAY_MAX, cleanSay, liveSay } from "./cursorSay";
 

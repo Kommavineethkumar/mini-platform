@@ -4,11 +4,15 @@
 // it is now. Nothing shows, and nothing is read, with the switch off or in a private tab; Agent visits, pages already looked at and
 // never-store sites wear nothing.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isApplePlatform } from "@mini/kit";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { DEFAULT_SETTINGS, type HistoryEntry, type Settings, type Tab, type TabsState } from "../core/types";
 import type { SnapshotKv } from "../core/lookAgain";
+
+// The keys a tooltip names, as this platform calls them.
+const ALT = isApplePlatform() ? "Option" : "Alt";
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 const tabs = signal<TabsState>({ tabs: [], groups: [], activeId: null, rev: 0 });

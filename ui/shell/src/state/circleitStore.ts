@@ -14,6 +14,7 @@
 // command bar, and ⌘Z while the shell's focus is not in a field).
 import { formatShortcut } from "@mini/kit";
 import { batch, signal } from "@preact/signals";
+import { formatShortcut, isApplePlatform } from "@mini/kit";
 import { broadcast, callFrame, frameById, handleCentrally } from "../frame/bridge";
 import { frameEl } from "../frame/layoutEdit/pointFrame";
 import { announce } from "./announce";

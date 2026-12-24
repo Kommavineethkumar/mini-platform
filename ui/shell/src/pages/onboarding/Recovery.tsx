@@ -6,7 +6,7 @@ import { Button, ErrorNote, Field, Icon, Segmented, Spinner, textPx, Checkbox, p
 import { api, type DataProtectionStatus, type RecoveryDoc } from "../../api/client";
 import { humanError } from "../common/errors";
 import { useAction } from "../common/hooks";
-import { canContinue, keyKeeper, keyLines, lockText, passphraseProblem, recoveryKeyHint, recoveryKeyShape, recoveryView } from "./recoveryModel";
+import { canContinue, keyKeeper, keyLines, lockText, passphraseProblem, recoveryKeyHint, recoveryKeyShape, recoveryView, keychainWord } from "./recoveryModel";
 import "./recovery.css";
 
 /** Save text as a file through a temporary link (works in the desktop webview and the browser). */

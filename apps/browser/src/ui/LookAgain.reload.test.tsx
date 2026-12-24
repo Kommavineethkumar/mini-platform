@@ -4,11 +4,15 @@
 // Option-click only reloads. With the switch off, on a page with nothing kept or in a private tab it is plain Reload, as always.
 import { altName } from "../core/keyNames";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isApplePlatform } from "@mini/kit";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import { DEFAULT_SETTINGS, type Settings, type Tab, type TabsState } from "../core/types";
 import type { SnapshotKv } from "../core/lookAgain";
+
+// The keys a tooltip names, as this platform calls them.
+const ALT = isApplePlatform() ? "Option" : "Alt";
 
 // A missing element should fail the test with a clear message.
 function must<T>(value: T | null | undefined, what = "value"): T {

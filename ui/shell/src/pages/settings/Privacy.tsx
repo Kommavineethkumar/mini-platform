@@ -11,7 +11,7 @@ import { useAction, useLoad } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { LockedPanel, PassphraseSetup, RecoveryKeyBox, downloadText } from "../onboarding/Recovery";
-import { daysLabel, parseDays, passphraseProblem } from "../onboarding/recoveryModel";
+import { daysLabel, keychainWord, parseDays, passphraseProblem } from "../onboarding/recoveryModel";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { LockSection } from "./PrivacyLock";
 import { BackupSection } from "./PrivacyBackup";

@@ -81,11 +81,11 @@ describe("sentences", () => {
 
 describe("where the key to your data is", () => {
   it("is Windows data protection on Windows, and never a keychain", () => {
-    const said = (p: "windows" | "mac") => [lockText("os_key_lost", undefined, p), lockText("os_access_denied", undefined, p), lockText("needs_passphrase", "no store", p)].map((t) => `${t.title} ${t.sub}`).join(" ");
+    const said = (p: "windows" | "mac") => [lockText("os_key_lost", undefined, p === "mac" ? "keychain" : p), lockText("os_access_denied", undefined, p === "mac" ? "keychain" : p), lockText("needs_passphrase", "no store", p === "mac" ? "keychain" : p)].map((t) => `${t.title} ${t.sub}`).join(" ");
     expect(said("windows")).not.toMatch(/keychain/i);
     expect(lockText("os_access_denied", undefined, "windows").title).toBe("Windows did not give Mini the key");
     expect(keyKeeper("windows").here).toBe("Windows data protection");
-    expect(lockText("os_access_denied", undefined, "mac").title).toBe("The keychain said no");
+    expect(lockText("os_access_denied", undefined, "keychain").title).toBe("The keychain said no");
     expect(said("mac")).toMatch(/this computer's keychain is missing/);
     const none = { backend: "none" } as Parameters<typeof levelNote>[1];
     on("windows");

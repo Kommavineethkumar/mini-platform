@@ -297,7 +297,7 @@ pub enum WindowOp {
     FirstPaint,
     /// A pop-out only: close it and open its view again in the main window.
     MoveBack,
-    /// A pop-out only: the native window title follows the view's title.
+    /// The native window title follows the view's title: a pop-out's everywhere, the main window's on Linux.
     Title(String),
     /// Follow the shell's theme (macOS: the window's `NSAppearance`, so vibrancy and the traffic lights match).
     Appearance(Appearance),
@@ -305,7 +305,7 @@ pub enum WindowOp {
     /// Reduce transparency in Settings), or follow the system again. macOS only; nothing elsewhere.
     ForceGlass(bool),
     /// The main window's ground: the scheme and the stage colour the shell paints, kept for the next start's first frame.
-    Ground { rgb: [u8; 3], dark: bool },
+    Ground(crate::window_state::Ground),
     /// Windows: save the backdrop for the next start (`Some`), or just ask what it is (`None`). Either way the
     /// host answers with `window.__MINI_SHELL__.backdrop(...)`. Ignored elsewhere.
     Backdrop(Option<crate::window_state::Backdrop>),
@@ -1057,7 +1057,8 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
                     Some("light") => false,
                     _ => return Err(MiniError::invalid("scheme must be light or dark.")),
                 };
-                Ok(ShellIpc::Window(WindowOp::Ground { rgb, dark }))
+                let edge = v.get("edge").and_then(|o| o.as_str()).and_then(crate::window_state::Ground::parse_hex);
+                Ok(ShellIpc::Window(WindowOp::Ground(crate::window_state::Ground { rgb, dark, edge })))
             }
             Some("backdrop") => match v.get("value") {
                 None | Some(Value::Null) => Ok(ShellIpc::Window(WindowOp::Backdrop(None))),
@@ -1515,7 +1516,11 @@ mod tests {
         assert!(parse(r#"{"type":"viewport","w":0,"h":10}"#).is_err());
         assert_eq!(parse(r#"{"type":"window","op":"appearance","value":"dark"}"#).unwrap(), ShellIpc::Window(WindowOp::Appearance(Appearance::Dark)));
         assert!(parse(r#"{"type":"window","op":"appearance","value":"pink"}"#).is_err());
-        assert_eq!(parse(r##"{"type":"window","op":"ground","value":"#ebebea","scheme":"light"}"##).unwrap(), ShellIpc::Window(WindowOp::Ground { rgb: [235, 235, 234], dark: false }));
+        assert_eq!(parse(r##"{"type":"window","op":"ground","value":"#ebebea","scheme":"light"}"##).unwrap(), ShellIpc::Window(WindowOp::Ground(crate::window_state::Ground { rgb: [235, 235, 234], dark: false, edge: None })));
+        assert_eq!(
+            parse(r##"{"type":"window","op":"ground","value":"#fafafb","scheme":"light","edge":"#f2f2f3"}"##).unwrap(),
+            ShellIpc::Window(WindowOp::Ground(crate::window_state::Ground { rgb: [250, 250, 251], dark: false, edge: Some([242, 242, 243]) }))
+        );
         assert!(parse(r##"{"type":"window","op":"ground","value":"red","scheme":"light"}"##).is_err());
         assert!(parse(r##"{"type":"window","op":"ground","value":"#ebebea"}"##).is_err());
         use crate::unfold_dock::{Motion, Pref};

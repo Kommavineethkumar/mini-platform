@@ -4,6 +4,7 @@
 // the lab off the palette has no reel and asks every source as before.
 import { formatShortcut } from "@mini/kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { formatShortcut } from "@mini/kit";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { apps, layout, paletteOpen } from "../state/store";

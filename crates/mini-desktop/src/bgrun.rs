@@ -359,6 +359,17 @@ impl BgRuntime {
         self.draw_look();
     }
 
+    /// A tray host came or went: put the icon up, or take it down, and let Settings know which it is.
+    #[cfg(target_os = "linux")]
+    pub fn tray_host_changed(&mut self) {
+        let host = tray::host_available();
+        if host.is_err() && self.tray.take().is_some() {
+            tracing::info!("the system tray is gone, and Mini's icon with it");
+        }
+        self.set_tray_fact(host);
+        self.apply(self.snap.clone());
+    }
+
     fn set_tray_fact(&self, tray: Result<(), String>) {
         let mut f = self.facts.lock().unwrap_or_else(|p| p.into_inner());
         if f.tray != tray {

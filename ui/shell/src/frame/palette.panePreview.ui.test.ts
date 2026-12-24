@@ -8,6 +8,7 @@
 // floating palette or with the lab off.
 import { formatShortcut } from "@mini/kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { formatShortcut } from "@mini/kit";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { ActionInfo } from "@mini/types";

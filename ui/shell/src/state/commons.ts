@@ -7,6 +7,8 @@
 // focused pane (state/store.ts `focusView`), the one signal ⌘K and everything that acts on "this pane" already follow.
 import { formatShortcut } from "@mini/kit";
 
+import { formatShortcut } from "@mini/kit";
+
 /** How the cards stand around you. */
 export type Arrangement = "arc" | "ring" | "wall";
 export const ARRANGEMENTS: readonly Arrangement[] = ["arc", "ring", "wall"];

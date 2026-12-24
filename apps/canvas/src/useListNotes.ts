@@ -7,6 +7,7 @@
 // being edited or a dialog is left alone, and so is one on a board the person can only view.
 import { formatShortcut } from "@mini/kit";
 import { useEffect, useRef } from "preact/hooks";
+import { isApplePlatform } from "@mini/kit";
 import { commands, needsEditable, type CommandContext } from "./commands";
 import { mermaidKind } from "./graph/mermaid";
 import { copyListWords, listNotesOps, listNotesWords, listText, readList } from "./listNotes";

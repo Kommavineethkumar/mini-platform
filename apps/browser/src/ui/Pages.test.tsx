@@ -2,9 +2,14 @@
 // The start page is never empty: an address field that opens what was typed, starter tiles and an import on a fresh
 // install, a shield card in a private tab. And the bookmark file reader those imports go through.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isApplePlatform } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { MiniApiError } from "@mini/sdk";
+
+// The keys a tooltip names, as this platform calls them.
+const ALT = isApplePlatform() ? "Option" : "Alt";
+const CTRL = isApplePlatform() ? "Cmd- or Ctrl" : "Ctrl";
 
 const store = new Map<string, unknown>();
 const startCall = vi.hoisted(() => vi.fn());

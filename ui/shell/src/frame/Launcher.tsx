@@ -7,7 +7,7 @@
 // Kept calm (docs/dev/SIMPLE_FIRST.md): All apps leaves out what Pinned and Recent already show (search still finds every app),
 // the field says how many apps there are, and the footer holds Library, Manage apps and More…, which shows the keyboard tips.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, Kbd, formatShortcut, useExit, useFocusScope, useOverlayHold, keyWord } from "@mini/kit";
+import { Button, Icon, Kbd, formatShortcut, useExit, useFocusScope, useOverlayHold, keyWord, enterWord } from "@mini/kit";
 import { numberedTiles, tileDigit, type LauncherApp } from "../state/launcherModel";
 import { arrangeApp, arrangeFor, arrangeOptionsFor, launcher, launcherApps, launcherDrag, launcherGroups, movePin, openApp, reorderPin, wireLauncher, type LauncherGroupId } from "../state/launcher";
 import { DRAG_THRESHOLD, pinIndexAt, zoneAt, type ArrangeOption } from "../state/launcherArrange";
@@ -41,7 +41,7 @@ function searchSaid(q: string, results: LauncherApp[] | null): string {
   if (!results) return "";
   const [top] = results;
   if (!top) return `Nothing matches "${q.trim()}".`;
-  return `${results.length} ${results.length === 1 ? "app matches" : "apps match"}. ${keyWord("Enter")} opens ${top.app.manifest.name}.`;
+  return `${results.length} ${results.length === 1 ? "app matches" : "apps match"}. ${enterWord()} opens ${top.app.manifest.name}.`;
 }
 
 /** The launcher's nearest tile in a direction, by geometry (the grid wraps with the window, so rows and columns are not fixed). */

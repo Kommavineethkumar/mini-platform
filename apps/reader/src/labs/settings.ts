@@ -5,10 +5,12 @@ import { mini } from "@mini/sdk";
 
 /** The tools that open in the panel beside the page, one at a time. */
 export type LabKind = "compare" | "facts" | "terms" | "beside" | "tables";
-export type LabSwitches = Record<LabKind, boolean>;
+/** Those, and the one that has no panel: what a reference points to. */
+export type LabSwitch = LabKind | "references";
+export type LabSwitches = Record<LabSwitch, boolean>;
 
-const KEYS: Record<LabKind, string> = { compare: "labsCompare", facts: "labsKeyFacts", terms: "labsTerms", beside: "labsPageBeside", tables: "labsCopyTable" };
-const KINDS = Object.keys(KEYS) as LabKind[];
+const KEYS: Record<LabSwitch, string> = { compare: "labsCompare", facts: "labsKeyFacts", terms: "labsTerms", beside: "labsPageBeside", tables: "labsCopyTable", references: "labsReferences" };
+const KINDS = Object.keys(KEYS) as LabSwitch[];
 
 /** Anything but `true` is off. */
 export const labSwitches = (settings: unknown): LabSwitches => {
