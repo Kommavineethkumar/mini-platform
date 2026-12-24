@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { menuGroupNames, openMenuGroup } from "../test-support/moreMenu";
 
 const evalIn = vi.hoisted(() => vi.fn());
 vi.mock("../shell", async (orig) => ({ ...(await orig<typeof import("../shell")>()), postShell: () => {} }));
@@ -221,6 +222,7 @@ describe("adding the page's own site", () => {
   const menuRow = async () => {
     await press("More");
     await act(async () => { need(row("More…"), "More…").click(); await wait(); });
+    if (menuGroupNames().includes("More for this page")) await openMenuGroup("More for this page");
     const found = ["Add this site’s search…", "Change this site’s search…"].find((l) => row(l));
     await act(async () => { need(document.activeElement).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await wait(); });
     return found;

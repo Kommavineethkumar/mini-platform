@@ -25,6 +25,7 @@ import "./teamSheet.css";
 import { ItemLinkChip } from "./ItemLinkChip";
 import { CommentMenu, DecidedRows, Decisions, TaskForm, TaskMade } from "./ItemOutcomes";
 import { AskForm, QuestionCard, WaitingQuestion } from "./ItemQuestion";
+import { LookOnly } from "./LookOnly";
 import { useMentions, usePeople } from "./MentionList";
 import { StatusHint } from "./StatusHint";
 import { TellMe } from "./TellMe";
@@ -144,7 +145,7 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
       {t?.status === "ready" && (t.canWrite
         ? task ? <TaskForm key={task.id} t={t} item={item} title={title} m={task} nameOf={(a) => nameOf(t, a)} onDone={closeTask} /> : hand ? <Hand t={t} item={item} onDone={closeHand} />
           : asking ? <AskForm key={ref} t={t} title={titleOf(item) || item.title} onDone={() => { toComment.current = false; setAsking(false); }} /> : <Composer key={ref} t={t} item={item} still={toComment.current} put={put} onAsk={() => setAsking(true)} />
-        : <p class="idisc-foot idisc-quiet">You can read this discussion but not write in it.</p>)}
+        : <LookOnly scope={item.scope} item={title} class="idisc-foot">You can read this discussion but not write in it.</LookOnly>)}
     </>
   );
 }

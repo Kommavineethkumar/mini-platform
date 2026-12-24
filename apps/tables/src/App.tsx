@@ -1,6 +1,6 @@
 // Tables: open a CSV or Excel file, find, sort, type, save. The desk (desk.ts) holds the files; this file draws it, listens to Mini
 // and to the keys, and shows one line at a time about what needs saying.
-import { Banner, Button, Dialog, Field, Icon, ProgressLine, Spinner, useDelayed, useKeepFocus, useMakeApp } from "@mini/kit";
+import { asksFirstStep, Banner, Button, Dialog, Field, Icon, ProgressLine, Spinner, useDelayed, useKeepFocus, useMakeApp } from "@mini/kit";
 import { makeAppRequest, mini } from "@mini/sdk";
 import { useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { libraryPage, takenWords } from "./access";
@@ -9,6 +9,7 @@ import { capBack, capLost, everyPlace, listenToasts, placeOf, workspaceNow } fro
 import { Bar, sheetName, SheetTabs } from "./Bar";
 import { Bring, type Bringing } from "./Bring";
 import type { OpenFile } from "./desk";
+import { EXAMPLE_QUESTION, exampleTable } from "./example";
 import { MAX_BYTES, Stopped, TooBig } from "./disk";
 import { tableSeed } from "./makeAppFrom";
 import { MadeDialog, madeLine, PasteDialog, RefusedDialog } from "./Making";
@@ -67,6 +68,8 @@ export function App() {
   const [tidying, setTidying] = useState<{ at?: number } | null>(null);
   /** A second table is being chosen, or stands beside this one (Bring.tsx). */
   const [bringing, setBringing] = useState<Bringing | null>(null);
+  /** How often Mini asked for the first step (`startWith: "first"`): the start screen shows it while nothing is open. */
+  const [first, setFirst] = useState(0);
   const [sourceSeen, setSourceSeen] = useState<string[]>([]);
   const [formulasSeen, setFormulasSeen] = useState<string[]>([]);
   const root = useRef<HTMLDivElement>(null), fileInput = useRef<HTMLInputElement>(null), findInput = useRef<HTMLInputElement>(null);
@@ -139,6 +142,8 @@ export function App() {
     setPasting(true);
   };
   const given = async (data: unknown) => { setFinding(false); try { await desk.make(readGiven(data, Date.now())); } catch (e) { problem(e); } };
+  /** The example with its first question asked, so there is an answer to look at right away. */
+  const tryExample = async () => { setFinding(false); try { await desk.make(exampleTable(new Date())); if (!desk.view()?.asked) await asker.ask(EXAMPLE_QUESTION); } catch (e) { problem(e); } };
   const addColumn = async () => { const c = await desk.addColumn(); if (c !== null) requestAnimationFrame(() => grid.current?.name(c)); };
   const insertRow = async (row: number, below: boolean) => { const r = await desk.insertRow(row, below); if (r !== null) requestAnimationFrame(() => { grid.current?.reveal(r, 0); grid.current?.focus(); }); };
   /** Whether this file takes columns is asked before the person has chosen any. */
@@ -157,7 +162,7 @@ export function App() {
   useEffect(() => {
     const offs = [
       listenToasts(),
-      mini.onViewParams((params) => { const data = givenIn(params); if (data !== undefined) return now.current.given(data); const path = pathIn(params); if (path) return now.current.open(path, answerIn(params)); }),
+      mini.onViewParams((params) => { if (asksFirstStep(params)) setFirst((n) => n + 1); const data = givenIn(params); if (data !== undefined) return now.current.given(data); const path = pathIn(params); if (path) return now.current.open(path, answerIn(params)); }),
       mini.on("context", () => { for (const p of everyPlace()) p.desk.flush(); setWorkspace(workspaceNow()); }),
       mini.on("lifecycle", ({ state }) => {
         if (state !== "active") { for (const p of everyPlace()) p.desk.flush(); return; }
@@ -255,6 +260,7 @@ export function App() {
     if (n?.kind === "changed") return <Banner layout="bleed" tone="warn" title={`${file.name} changed on disk since you opened it.`} action={<>{way("copy")}{way("look")}</>}>Your {count(unsaved, "change")} {unsaved === 1 ? "is" : "are"} still here, and nothing was saved over it.</Banner>;
     if (n?.kind === "aside") return <Banner layout="bleed" tone="info" title={`Your ${count(n.cells, "change")} ${n.cells === 1 ? "was" : "were"} made in an earlier version of this file.`}
       action={<><Button size="sm" onClick={() => void desk.putBack()}>Put {n.cells === 1 ? "it" : "them"} back</Button><Button size="sm" kind="ghost" onClick={() => desk.leaveOut()}>Leave {n.cells === 1 ? "it" : "them"} out</Button></>}>Rows may have moved, so look {n.cells === 1 ? "it" : "them"} over if you put {n.cells === 1 ? "it" : "them"} back.</Banner>;
+    if (file.made?.example) return <Banner layout="bleed" tone="info" role="note" action={<Button size="sm" onClick={() => { desk.discard(file); comeBack(0); }}>Remove the example</Button>}>This is an example to try things on. Ask it something, or open a table of your own.</Banner>;
     if (file.made?.source && !sourceSeen.includes(file.id)) return <Banner layout="bleed" tone="info" role="note" onDismiss={() => setSourceSeen((s) => [...s, file.id])}>{madeLine(file.made.source, view?.base.rows ?? 0)}</Banner>;
     if (file.readOnly) return <Banner layout="bleed" tone="info" role="note" icon={file.readOnly === "computer" ? "info" : "lock"} action={way("copy")}>{{
       computer: "This file is outside your workspace, so it opens to read. Save a copy to change it.",
@@ -276,7 +282,7 @@ export function App() {
       <div class="line">{line()}</div>
       {/* The work area: asking first, then the table, which gives way to an answer (beside it where there is room, below it where not). */}
       <main class="work" data-answer={ready && view?.asked ? "" : undefined} data-rows={ready && view?.asked && view.chosen !== null ? "" : undefined} aria-label={file ? file.name : "Tables"}>
-        {!file ? <Start key={workspace ?? ""} place={place} turn={turn} taken={gate.closed} onOpen={(p) => void open(p)} onPick={() => fileInput.current?.click()} onNew={() => void begin()} onPaste={() => void startPaste()} onMade={(m) => void desk.make(m)} />
+        {!file ? <Start key={workspace ?? ""} place={place} turn={turn} taken={gate.closed} onOpen={(p) => void open(p)} onPick={() => fileInput.current?.click()} onNew={() => void begin()} onPaste={() => void startPaste()} onMade={(m) => void desk.make(m)} first={first} onExample={() => void tryExample()} />
           : file.status === "opening" ? <Opening file={file} onStop={() => { desk.stopOpening(file); comeBack(0); }} />
             : file.status === "failed" ? <div class="center" role="alert"><Icon name="warn" size={22} /><p>{file.problem}</p>
               <div class="center-ways">{file.path && <Button kind="primary" onClick={() => void open(file.path)}>Try again</Button>}<Button onClick={() => { desk.close(file); home(); }}>Choose another file</Button></div></div>
