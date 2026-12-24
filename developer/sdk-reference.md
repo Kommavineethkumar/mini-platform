@@ -254,6 +254,7 @@ Needs the `condense` capability. Shortens text for display only (developer/capab
 | --- | --- |
 | `mini.condense.text(req: CondenseRequest): Promise<CondenseResult>` | Shorten `text` to `level`. Text already that short comes back as it is without a call (`unchanged: true`). |
 | `mini.condense.peek(text: string, level: CondenseLevel, kind?: CondenseKind, keep?: readonly string[]): CondenseResult \| undefined` | A kept answer for this text and level, if there is one: lets a view draw it at once without waiting. |
+| `mini.condense.translate(req: TranslateRequest): Promise<TranslateResult>` | Put passages into another language, for display. The answer has one entry per passage, `null` where the model lost it. Not kept in memory here: the caller knows how long a page's words may stay. |
 | `mini.condense.forget(): void` | Drop every kept answer (for example when the person changes their default model). |
 <!-- sdk:end -->
 
@@ -505,7 +506,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `title` | `string` | The first line. |
 | `subtitle?` | `string` | A second line. |
 | `accent?` | `string` | Pinned tab: the site's colour as `#rrggbb`, drawn as a soft tint and thin ring on the selected tile. Anything else is dropped; hidden on private rows. |
-| `badge?` | `string` | Engine label shown beside the row status. |
+| `badge?` | `string` | The Browser: the engine that draws this tab, only when it is not the one new tabs open in. Drawn as a dot while open tabs use two engines, and named in the row's tooltip. |
 | `ownerInstance?` | `string` | Mounted view instance that owns this entry. |
 | `icon?` | `string` | `data:` URL (SVG/PNG, ≤ 8 KB) or a path inside the app's package. |
 | `url?` | `string` | Tabs: the page URL (shown as the domain). |
