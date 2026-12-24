@@ -18,7 +18,7 @@ fieldset.capture-group > :not(legend) { clear: both; }
 fieldset.capture-group > :not(legend) ~ * { margin-top: var(--sp-2); }
 fieldset.capture-group > :not(legend) ~ .capture-preview { margin-top: var(--sp-3); }
 .capture-preview {
-  margin: var(--sp-1) 0 0; padding: var(--sp-2) var(--sp-3); border-left: 2px solid var(--hair3); border-radius: 0 var(--r-xs) var(--r-xs) 0;
+  margin: var(--sp-1) 0 0; padding: var(--sp-2) var(--sp-3); border-inline-start: 2px solid var(--hair3); border-start-end-radius: var(--r-xs); border-end-end-radius: var(--r-xs);
   background: var(--raised); color: var(--ink2); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere;
   max-height: 160px; overflow: auto; user-select: text;
 }

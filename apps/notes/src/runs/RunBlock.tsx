@@ -79,7 +79,7 @@ function actionWords(action: string): string {
 const modeName = (mode: RecipeNoteDraft["mode"]): string => (mode === "read" ? "Look only" : mode === "full" ? "Run every step" : "Make changes in Mini");
 
 /** A problem's words, with what the engine put between backticks drawn as code (still plain text, never markup). */
-const withCode = (s: string) => s.split("`").map((part, i, all) => (i % 2 && i < all.length - 1 ? <code key={i}>{part}</code> : i % 2 ? `\`${part}` : part));
+const withCode = (s: string) => s.split(/(?<!`)`(?!`)/).map((part, i, all) => (i % 2 && i < all.length - 1 ? <code key={i}>{part}</code> : i % 2 ? `\`${part}` : part));
 
 const SHOW_RUNS = 5;
 
