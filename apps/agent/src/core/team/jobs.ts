@@ -56,14 +56,15 @@ const must = (desk: Desk, room = desk.list) => {
   if (room.readOnly) throw new ShareProblem(LOOK_ONLY);
   if (room.status !== "live") throw new ShareProblem(OFFLINE);
 };
-/** Add one entry, now or not at all. */
+/** Add one entry, now or not at all. `only`: any teammate could add this one, and the first has it. */
 async function add(room: ListRoom, id: string, value: unknown, only?: "new"): Promise<void> {
   let stored = false;
   await room.batch([{ op: "set", id, value, ...(only ? { ifSeq: 0 } : {}) }], { onApplied: () => { stored = true; } });
   if (stored) return;
   // It only waits on this device. The person is told it did not work, so it must not go out by itself later.
-  await room.batch([{ op: "del", id }]).catch(() => {});
-  throw new ShareProblem(OFFLINE);
+  // Where a teammate may have added it meanwhile, only an entry that nobody has is taken back: anything else there is theirs.
+  await room.batch([{ op: "del", id, ...(only ? { ifSeq: 0 } : {}) }]).catch(() => {});
+  throw new ShareProblem(only ? UNSURE : OFFLINE);
 }
 const nowOf = (desk: Desk) => (desk.now ?? Date.now)();
 const loosen = (desk: Desk, room: string, drop?: true) => desk.device.change("loose", (all) => { all[room] = { at: nowOf(desk), ...(drop ? { drop } : {}) }; });
