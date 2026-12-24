@@ -135,7 +135,7 @@ import { ExampleDetail, TryHint } from "./palette/SheetBits";
 import { openViews } from "./palette/openNowLive";
 import { ActionsMenu, type RowAction } from "./picker/Actions";
 import { useHeldHeight } from "./palette/heldHeight";
-import { LayersContext, heldOn, keyIs, moveBy, type Layers } from "./picker/keys";
+import { LayersContext, composing, heldOn, keyIs, moveBy, type Layers } from "./picker/keys";
 import { kindWord, needsNoHeading } from "./picker/kind";
 import { LOOK_ID, isElsewhere, isElsewhereGroup, useElsewhere } from "./palette/elsewhere";
 import { WorkspaceMosaic } from "./sidebar/WorkspaceMosaic";
@@ -2224,8 +2224,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   };
 
   const onKey = (e: KeyboardEvent) => {
-    // Let the input method use Enter and the vertical arrows to choose text, not a palette result.
-    if (e.target === input.current && (e.key === "Enter" || e.key === "ArrowUp" || e.key === "ArrowDown") && (e.isComposing || e.keyCode === 229)) return;
+    // Let the input method use Enter, Tab, the arrows and the page keys to choose text, not a palette result.
+    if (e.target === input.current && composing(e)) return;
     // ⌥C copies the selected row's call line (the `code` is read, since ⌥C types "ç" on a Mac keyboard); with the calls
     // shown, so does the copy key while nothing is selected in the field.
     const field = e.currentTarget as HTMLInputElement | null;
