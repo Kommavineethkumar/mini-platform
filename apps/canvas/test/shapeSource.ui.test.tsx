@@ -263,7 +263,7 @@ describe("sources on the board", () => {
     const first = shapes().length;
     await arrive({ id: "abcdefgh5678", from: "notes", title: "Cells", groups: [{ title: "Notes", items: [...items, { text: "three", from: NOTE }] }] });
     expect(shapes()).toHaveLength(first);
-    expect(document.body.textContent).toContain("2 of its 3 notes are on this board already. 1 is new or changed.");
+    expect(document.body.textContent).toContain("1 is new or changed. 2 are here already.");
     await press(button("Add what is new"));
     // A title, the line under it, a frame and the one new sticky.
     expect(shapes()).toHaveLength(first + 4);
@@ -271,7 +271,7 @@ describe("sources on the board", () => {
     await press(button("Undo"));
     expect(shapes()).toHaveLength(first);
     await arrive({ id: "abcdefgh9012", from: "notes", title: "Cells", groups: [{ title: "Notes", items }] });
-    expect(document.body.textContent).toContain("All of this note is on this board already.");
+    expect(document.body.textContent).toContain("All of it is on this board already.");
     await press(button("Add all of it again"));
     expect(shapes()).toHaveLength(first * 2);
   });

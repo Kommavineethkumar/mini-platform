@@ -22,7 +22,7 @@ const boardOf = (shapes: Record<string, Shape>): WordsBoard => {
   return { doc: l.doc, tree: l.tree, bounds: (id) => l.bounds(id), sourceOf: (id) => sourceOf(l.doc.get(id), false), frameName: () => "Frame 1" };
 };
 const all = (shapes: Record<string, Shape>, o: WriteUpOptions = { title: "My space" }) => writeUp(boardOf(shapes), Object.keys(shapes) as ShapeId[], o);
-const text = (w: WriteUp | null, order?: string[], max?: number) => { const u = must(w); return writeUpText(chosen(u, order ?? u.parts.map((p) => p.id)), u.origins, max).text; };
+const text = (w: WriteUp | null, order?: string[], max?: number) => { const u = must(w); return writeUpText(u.title, chosen(u, order ?? u.parts.map((p) => p.id)), u.origins, max).text; };
 
 describe("frames and what is in them", () => {
   it("are headings from left to right, with notes as list items and text boxes as paragraphs", () => {
@@ -62,6 +62,11 @@ describe("what stands outside the frames", () => {
     expect(text(all({ "a:1": box("text", "Harbours", 0, 0, { h: 30 }), "a:3": frame("Walls", 0, 120) }, { title: "Trip", named: true }))).toBe("## Harbours\n\n## Walls");
   });
 
+  it("says a name once when the first frame is called what the note is", () => {
+    const shapes = { "a:1": frame("Tides", 0, 0), "a:2": box("sticky", "high", 20, 20, inside("a:1")), "a:3": frame("Next", 600, 0) };
+    expect(text(all(shapes, { title: "Tides", named: true }))).toBe("- high\n\n## Next");
+    expect(text(all(shapes, { title: "Tides", named: true }), ["a:3", "a:1"])).toBe("## Next\n\n## Tides\n\n- high");
+  });
   it("is a part of its own for each short text box above a column", () => {
     const w = all({
       "a:1": box("text", "To do", 0, 0, { h: 30 }), "a:2": box("sticky", "wash", 0, 50), "a:3": box("sticky", "dry", 0, 160),
@@ -82,6 +87,13 @@ describe("sources, links and quotes", () => {
       "> roasted within 48 hours", "> cooled fast", "> — Source: [Beans (new)](https://tideline.example/beans_%282026%29) · via Browser",
       "> ATP", "> — Source: Cells · papers/cells.pdf, page 3 · via Reader",
       "- [Beans (new)](https://tideline.example/beans_%282026%29)\n- from my note\n- me too", "> — Source: Ideas · via Notes",
+    ].join("\n\n"));
+  });
+  it("take the marks off a passage put here from another app, and keep the person's own words beside it, not in it", () => {
+    const from = { source: PAGE };
+    expect(text(all({ "a:1": box("sticky", "“roasted within 48 hours”", 0, 0, from), "a:2": box("sticky", "Check this\n\n“cooled\n\nfast”\n\nand why", 0, 120, from) }))).toBe([
+      "> roasted within 48 hours", "> — Source: [Beans (new)](https://tideline.example/beans_%282026%29) · via Browser", "Check this",
+      "> cooled\n>\n> fast", "> — Source: [Beans (new)](https://tideline.example/beans_%282026%29) · via Browser", "and why",
     ].join("\n\n"));
   });
   it("read back in Notes as the same places, each quote with its own words", () => {

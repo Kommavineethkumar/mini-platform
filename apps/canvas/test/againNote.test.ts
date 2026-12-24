@@ -26,16 +26,16 @@ describe("againOn", () => {
     const board = put(new Map(), FIRST), got = again(FIRST, board);
     expect(got).toMatchObject({ known: 3, total: 3, fresh: null });
     expect(got?.shapes.map((id) => (board.get(id) as BoxShape).text)).toEqual(["“holds back”", "Ask  Ada", "Read"]);
-    expect(got && againWords(got)).toBe("All of this note is on this board already.");
+    expect(got && againWords(got)).toBe("All of it is on this board already.");
     // A note too long for a board says so when it is sent: the rest of it is not here.
     const long = again({ ...FIRST, about: "50 more did not fit on the board." }, board);
-    expect(long && againWords(long)).toBe("All of this note that fits on a board is on this one already.");
+    expect(long && againWords(long)).toBe("All of it that fits is on this board already.");
   });
   it("offers what is new, under its own headings, each with its place", () => {
     const board = put(new Map(), FIRST);
     const got = again(note([{ title: "Walls", items: ["“holds back”", "Ask Ada", "“new”"], sources: [PAGE, NOTE, PAGE] }, { title: "Next", items: ["Read twice"], sources: [NOTE] }]), board);
     expect(got?.fresh).toMatchObject({ title: "Harbours", about: "Only what is new. 2 notes were on this board already.", groups: [{ title: "Walls", items: ["“new”"], sources: [PAGE] }, { title: "Next", items: ["Read twice"], sources: [NOTE] }] });
-    expect(got && againWords(got)).toBe("2 of its 4 notes are on this board already. 2 are new or changed.");
+    expect(got && againWords(got)).toBe("2 are new or changed. 2 are here already.");
   });
   it("goes by the words where the place is not known: a shared board on another device, a team's note", () => {
     // The note's id never goes on a shared board, so there a sticky says nothing about where it came from.

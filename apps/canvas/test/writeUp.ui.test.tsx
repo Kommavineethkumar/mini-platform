@@ -29,7 +29,7 @@ const dialog = () => document.querySelector<HTMLElement>("[role=dialog]");
 const button = (name: string) => { const b = [...document.querySelectorAll<HTMLButtonElement>("[role=dialog] button")].find((x) => (x.getAttribute("aria-label") ?? x.textContent) === name); if (!b) throw new Error(`no ${name}`); return b; };
 const press = async (b: HTMLElement) => { await act(async () => { b.click(); }); await tick(); };
 const open = async (source = SOURCE) => { await act(async () => { render(<Board source={source} />, host); }); const b = host.querySelector<HTMLElement>("#open"); if (b) await press(b); };
-const made = () => (mocks.call.mock.calls.at(-1)?.[1] as { text: string }).text;
+const made = () => String((mocks.call.mock.calls.at(-1)?.[1] as { text?: string } | undefined)?.text);
 
 beforeEach(() => { team = false; mocks.apps = [{ id: "dev.mini.notes" }]; mocks.call.mockReset().mockResolvedValue({ id: "n_1" }); mocks.openView.mockReset(); });
 afterEach(() => { act(() => { render(null, host); }); });

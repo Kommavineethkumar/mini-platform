@@ -9,9 +9,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { mini, sourceLabel } from "@mini/sdk";
-import { Button, Checkbox, Dialog, ErrorNote, Field, IconButton } from "@mini/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Field, Icon, IconButton } from "@mini/kit";
 import { appProblem, APP_ID, APP_NAME, line, openApp, type SendHost } from "./handoff";
-import { chosen, partHeading, writeUpText, type WriteBlock, type WritePart, type WriteRow, type WriteUp } from "./writeUp";
+import { chosen, LOOSE_TITLE, partHeading, writeUpText, type WriteBlock, type WritePart, type WriteRow, type WriteUp } from "./writeUp";
 import "./writeUp.css";
 
 export const WRITE_UP_LABEL = "Write up as a note…";
@@ -33,7 +33,7 @@ export interface WriteSource {
 
 /** What Notes' action takes for a new note: its title, the text, and the way back. */
 export const createParams = (s: WriteSource, title: string, parts: readonly WritePart[], workspace?: string) => ({
-  text: `${title}\n\n${writeUpText(parts, s.draft.origins).text}`.trim(), app: APP_NAME.canvas, sourceTitle: s.board,
+  text: `${title}\n\n${writeUpText(title, parts, s.draft.origins).text}`.trim(), app: APP_NAME.canvas, sourceTitle: s.board,
   back: { view: "main", params: s.back }, ...(workspace ? { expectedWorkspace: workspace } : {}),
 });
 /**
@@ -41,7 +41,7 @@ export const createParams = (s: WriteSource, title: string, parts: readonly Writ
  * has its own heading and everything under it is one level smaller.
  */
 export function sheetParams(s: WriteSource, title: string, parts: readonly WritePart[], existing: boolean) {
-  const { text } = writeUpText(parts, s.draft.origins, undefined, existing ? 3 : 2);
+  const { text } = writeUpText(title, parts, s.draft.origins, undefined, existing ? 3 : 2);
   return {
     intent: "share.text", from: CANVAS,
     data: { title, text: existing ? `## ${title}\n\n${text}` : text, back: { view: "main", params: s.back }, ...(existing ? { into: "existing" } : {}) },
@@ -67,8 +67,8 @@ export function WriteUpDialog({ source, team, create, sheet, onClose }: WriteUpP
   const alive = useRef(true), working = useRef(false), list = useRef<HTMLUListElement>(null), moved = useRef<{ id: string; by: number } | null>(null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const parts = useMemo(() => chosen(draft, order.filter((id) => !without.has(id))), [draft, order, without]);
-  const left = useMemo(() => writeUpText(parts, draft.origins).left, [parts, draft]);
-  const nameOf = (p: WritePart) => p.title ?? "Outside the frames";
+  const left = useMemo(() => writeUpText(draft.title, parts, draft.origins).left, [parts, draft]);
+  const nameOf = (p: WritePart) => p.title ?? LOOSE_TITLE;
   const byId = useMemo(() => new Map(draft.parts.map((p) => [p.id, p])), [draft]);
 
   const move = (id: string, by: number) => {
@@ -134,6 +134,7 @@ export function WriteUpDialog({ source, team, create, sheet, onClose }: WriteUpP
             </ul>
           </fieldset>
         )}
+        <Left wordless={draft.wordless} over={left} />
         <div>
           <span class="lbl" id="write-up-preview">Preview</span>
           {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a long preview is scrolled from the keyboard */}
@@ -141,7 +142,6 @@ export function WriteUpDialog({ source, team, create, sheet, onClose }: WriteUpP
             {nothing ? <p class="muted">Nothing is ticked. Tick a part to put it in the note.</p> : <Preview title={line(title) || draft.title} parts={parts} />}
           </section>
         </div>
-        <Left wordless={draft.wordless} over={left} />
         <span class="sr-only" role="status">{said}</span>
         <ErrorNote error={problem} />
       </div>
@@ -164,7 +164,7 @@ function Preview({ title, parts }: { title: string; parts: readonly WritePart[] 
   let shown = 0, more = false;
   for (const [i, p] of parts.entries()) {
     if (shown >= PREVIEW_MOST) { more = true; break; }
-    const head = partHeading(p, i), blocks = p.blocks.slice(0, PREVIEW_MOST - shown);
+    const head = partHeading(p, i, title), blocks = p.blocks.slice(0, PREVIEW_MOST - shown);
     more ||= blocks.length < p.blocks.length;
     shown += blocks.length + 1;
     out.push(<div key={p.id}>{head && <h4>{head}</h4>}{blocks.map((b, k) => <Block key={k} b={b} />)}</div>);
@@ -176,7 +176,7 @@ function Block({ b }: { b: WriteBlock }) {
   return (
     <>
       {b.kind === "text" ? b.text && <p>{b.text}</p> : b.kind === "quote" ? b.texts.map((t, i) => <blockquote key={i}>{t}</blockquote>) : (
-        <ul>{b.rows.slice(0, PREVIEW_MOST).map((r, i) => <li key={i} style={{ marginInlineStart: `calc(${Math.min(6, r.depth)} * var(--sp-4))` }} data-tick={r.tick === undefined ? undefined : r.tick ? "done" : "open"}><RowText r={r} /></li>)}</ul>
+        <ul>{b.rows.slice(0, PREVIEW_MOST).map((r, i) => <li key={i} style={{ marginInlineStart: `calc(${Math.min(6, r.depth)} * var(--sp-4))` }} data-tick={r.tick === undefined ? undefined : ""}><RowText r={r} /></li>)}</ul>
       )}
       {(b.from ?? []).map((s) => <p key={sourceLabel(s)} class="write-up-from">From {sourceLabel(s)}</p>)}
     </>
@@ -184,7 +184,7 @@ function Block({ b }: { b: WriteBlock }) {
 }
 function RowText({ r }: { r: WriteRow }) {
   const [first = "", ...rest] = r.text.split("\n");
-  return <>{r.tick !== undefined && <span class="sr-only">{r.tick ? "Done: " : "Not done: "}</span>}{r.url ? <span class="write-up-link">{first}</span> : first}{rest.length > 0 && `\n${rest.join("\n")}`}</>;
+  return <>{r.tick !== undefined && <span class="write-up-tick" data-done={r.tick ? "" : undefined}>{r.tick && <Icon name="check" size={9} />}<span class="sr-only">{r.tick ? "Done: " : "Not done: "}</span></span>}{r.url ? <span class="write-up-link">{first}</span> : first}{rest.length > 0 && `\n${rest.join("\n")}`}</>;
 }
 
 // ------------------------------------------------------------------ on the board

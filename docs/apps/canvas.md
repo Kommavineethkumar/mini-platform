@@ -311,7 +311,13 @@ Below the scope is `Transparent background`, a check item. Off (the default), th
 | `Copy as PNG` | Puts the PNG on the clipboard so it can be pasted into another app. |
 | `Download PowerPoint` | Saves the frames as a PowerPoint file (`.pptx`) that PowerPoint, Keynote, Google Slides and LibreOffice open. It is listed only when what you chose holds a frame, and says how many slides you get. |
 
-`Save to Notes` opens Notes' sheet with the words of what you chose as one Markdown note, and nothing is saved until you press Save there. Frames are headings, stickies and shapes are bullets, text boxes are paragraphs, and a passage with a source is a quote. Under anything that came from somewhere is one line that says where (`> — Source: [Title](address) · via Browser`), as Notes writes it. The note is named for the frame, for the text that heads the selection, or for the board. Shapes with no words are left out, and a board too long for one note says how many notes did not fit. Without a selection the command menu's `Save to Notes` takes the whole board. (`Put in Notes`, a Labs button, is something else: the same sticky living in both apps.)
+`Write up as a note…` turns what you chose into a note, which you look over first. The dialog has the title, the parts of the board with a tick and two arrows each (leave one out, change the order), and a preview. `Make the note` makes it and opens it beside the board; `Add to a note…` opens Notes' sheet, where you pick the note. In a team's workspace the first button is `Continue in Notes`, because there the sheet asks whether the note is yours or the team's. The board is only read, so this is there on a view-only board too. Without a selection the command menu's `Write up as a note…` takes the whole board. (`Put in Notes`, a Labs button, is something else: the same sticky living in both apps.)
+
+- Frames are headings, read in rows from the left, or column by column when the columns stand further apart than what is in them (`src/readingFlow.ts`). A frame in a frame is a smaller heading. What stands outside the frames comes first; a short text box right above other shapes heads a part of its own.
+- A sticky or shape is a list item, with its own bullets and `[x]` ticks, and votes that show on the board behind its words. A text box is a paragraph, a mind map a list with levels, a link's card the link. A passage is a quote with one line under it that says where it is from (`> — Source: [Title](address) · via Browser`), as Notes writes it.
+- An arrow is a line `A → B`, only when both ends have words and both are in the note. A line with no head is left out.
+- Shapes with no words are counted in the dialog, and shapes hidden in Layers are left out. A board too long for one note says how many notes did not fit.
+- The note is named for the board when you named it, else for the one frame, or the text that heads what you chose. Under it Notes shows `From Canvas: <board>`, which opens the board at those shapes (kept on this device, beside the note).
 
 The three picture items are greyed out when the chosen scope holds nothing to draw. While a PNG is being made, the item you pressed reads `Exporting…` with a small spinner (it stands still when the system asks for less motion), every export item is greyed out so one press makes one file, and the menu keeps its size; the menu closes when the picture is ready. An SVG is written at once, so the menu simply closes. Then a notice at the bottom of the board says how it went, without taking the focus: `Saved as canvas-board.png` (the real file name, see below) or `Copied as PNG.`. It is read out once, politely, and leaves by itself after 5 seconds or with its `Dismiss` button; a problem or the note after a delete takes its place. When nothing could be exported the warning says `Nothing to export. Choose what to export and try again.` (`Nothing to copy. Choose what to copy and try again.` for the clipboard), `Could not export. Try again.`, or for the clipboard `Could not copy the picture here. Download the PNG instead.`
 
@@ -372,7 +378,7 @@ There are no section headings. The menu is one list. When the search box is empt
 | `Start from a layout…`, `Add layout: Brainstorm`, `Add layout: Retro`, `Add layout: Flow`, `Add layout: User journey` | You can edit the board. |
 | `Zoom to fit`, `Zoom in`, `Zoom out` | Always (except while presenting). |
 | `Make an app from this`, `Start a session about this`, `Ask the Agent about this`, `Send to…` | Something is selected (not while presenting). See [Hand-offs](#hand-offs-to-builder-and-creative-and-from-them). |
-| `Save to Notes` | The board has shapes (not while presenting). |
+| `Write up as a note…` | The board has shapes (not while presenting). |
 | `Open where this came from` | One shape is selected and it came from somewhere. |
 | `Forget where this came from` | The same, and you can edit. |
 | `Make an app from this`, `Start a session about this` | Something is selected (not while presenting). See [Hand-offs](#hand-offs-to-builder-and-creative-and-from-them). |
@@ -422,7 +428,7 @@ same words and icons those apps use ([cross-app flow](../design/cross-app-flow.m
   again.`; an app that is not installed or is turned off is said in words.
 - `Send to…` (in `More`, after those, and in the command menu) sends the selection's words, one list item each and a heading per frame,
   to an app picked in Mini's chooser; for one link's card, it sends the page. The words go without their source lines, since the other
-  app may make something of each line: `Save to Notes` and `Ask the Agent about this` carry the sources. It leads back to the shapes.
+  app may make something of each line: `Write up as a note…` and `Ask the Agent about this` carry the sources. It leads back to the shapes.
 - `Put on a board` from any other app (its `Send to…`, words or a page): words land as a heading, `From Notes · <day>` in the quiet ink
   under it, a sticky note per list item or paragraph, a text box per long paragraph, and a frame per heading inside them (at most 8
   frames and 100 notes and boxes; the notice says how many more did not fit). A page lands as the card a pasted link makes, with its
@@ -1728,7 +1734,9 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 | Copy, cut and paste of shapes | `apps/canvas/src/boardClipboard.ts`, `useBoardClipboard.ts` |
 | Links as cards, and drops | `apps/canvas/src/linkCards.ts`, `useBoardDrops.tsx` |
 | Where a shape came from | `apps/canvas/src/shapeSource.ts`, `useShapeSources.tsx`, `edits.ts` (`prepare`) |
-| Save to Notes, Ask the Agent about this | `apps/canvas/src/boardWords.ts` |
+| Write up as a note | `apps/canvas/src/writeUp.ts`, `readingFlow.ts`, `WriteUpDialog.tsx` |
+| Ask the Agent about this | `apps/canvas/src/boardWords.ts` |
+| The same note put on the board again | `apps/canvas/src/againNote.ts` |
 | The right-click menu | `apps/canvas/src/BoardContextMenu.tsx`, `BoardView.tsx` |
 | Changing a shape's kind | `apps/canvas/src/reshape.ts` |
 | A frame round shapes, and off again | `apps/canvas/src/framing.ts`, `edits.ts` (`mixedStages`) |

@@ -74,6 +74,13 @@ export function rowsOf(words: string): WriteRow[] {
   return rows;
 }
 
+/** The passage in what a sticky with a quote says (the SDK's `boardQuote` puts it in quotation marks), and the person's own words around it. */
+export function passageOf(words: string): { before: string; quote: string; after: string } {
+  const paras = words.split(/\n{2,}/), from = paras.findIndex((p) => p.startsWith("“")), to = paras.reduce((last, p, i) => (p.endsWith("”") ? i : last), -1);
+  if (from < 0 || to < from) return { before: "", quote: words, after: "" };
+  return { before: paras.slice(0, from).join("\n\n"), quote: paras.slice(from, to + 1).join("\n\n").slice(1, -1).trim(), after: paras.slice(to + 1).join("\n\n") };
+}
+
 const sameSource = (a: readonly SourceRef[] | undefined, b: readonly SourceRef[] | undefined): boolean =>
   (a ?? []).map(sourceLine).join("\n") === (b ?? []).map(sourceLine).join("\n");
 
@@ -168,7 +175,12 @@ export function writeUp(b: WordsBoard, ids: readonly ShapeId[], o: WriteUpOption
       return;
     }
     const from = under(source), kept = from.length ? { from } : {};
-    if (source?.quote && own) add(part.blocks, { kind: "quote", texts: [voted(own, votes)], from });
+    if (source?.quote && own) {
+      const { before, quote, after } = passageOf(own);
+      if (before) add(part.blocks, { kind: "text", text: before });
+      add(part.blocks, { kind: "quote", texts: [voted(quote, votes)], from });
+      if (after) add(part.blocks, { kind: "text", text: after });
+    }
     else if (own && s.kind !== "text") add(part.blocks, { kind: "list", rows: rowsOf(voted(own, votes)), ...kept });
     else if (own || from.length) add(part.blocks, { kind: "text", text: voted(own, votes), ...kept });
   };
@@ -214,7 +226,7 @@ export function writeUp(b: WordsBoard, ids: readonly ShapeId[], o: WriteUpOption
       continue;
     }
     if (head) {
-      now = { id, title: line(text(id)), blocks: [], arrows: [], count: 1 };
+      now = { id, title: line(text(id)), blocks: [], arrows: [], count: 0 };
       seen(id, now);
       parts.push(now);
       continue;
@@ -260,8 +272,11 @@ export function chosen(w: WriteUp, order: readonly string[]): WritePart[] {
   });
 }
 
-/** The heading a part has where it stands: what is outside the frames needs one only when something comes before it. */
-export const partHeading = (p: WritePart, i: number): string | null => p.title ?? (i ? LOOSE_TITLE : null);
+/**
+ * The heading a part has where it stands under the note's title: what is outside the frames needs one only when something comes before
+ * it, and a first frame called what the note is called says it once.
+ */
+export const partHeading = (p: WritePart, i: number, title: string): string | null => (i ? p.title ?? LOOSE_TITLE : p.title === title ? null : p.title);
 
 const label = (s: string): string => line(s).replace(/\[/g, "(").replace(/\]/g, ")");
 const row = (r: WriteRow): string => {
@@ -289,11 +304,11 @@ function fitting(b: WriteBlock, room: number): { text: string; left: number } {
 
 /** The note's text under its title, and how many items did not fit. Past the first that does not, nothing more is taken.
  * `level` is how deep a part's heading is. */
-export function writeUpText(parts: readonly WritePart[], origins: readonly SourceRef[] = [], max = WRITE_UP_MAX, level = 2): { text: string; left: number } {
+export function writeUpText(title: string, parts: readonly WritePart[], origins: readonly SourceRef[] = [], max = WRITE_UP_MAX, level = 2): { text: string; left: number } {
   const out: string[] = [];
   let size = 0, left = 0;
   for (const [i, p] of parts.entries()) {
-    const head = partHeading(p, i), blocks: WriteBlock[] = head ? [{ kind: "heading", text: head, depth: 2 }, ...p.blocks] : p.blocks;
+    const head = partHeading(p, i, title), blocks: WriteBlock[] = head ? [{ kind: "heading", text: head, depth: 2 }, ...p.blocks] : p.blocks;
     for (const block of blocks) {
       const b = block.kind === "heading" ? { ...block, depth: block.depth + level - 2 } : block;
       const fit = fitting(b, left ? 0 : max - size - 2);

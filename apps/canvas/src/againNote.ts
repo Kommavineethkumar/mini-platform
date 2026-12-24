@@ -51,7 +51,7 @@ export function againOn(h: BoardArrival, doc: Doc, sourceOf: (id: ShapeId) => So
 
 /** The line under the notice: what is here, and what adding would add. */
 export function againWords(a: Again): string {
-  if (!a.fresh) return a.cut ? "All of this note that fits on a board is on this one already." : "All of this note is on this board already.";
+  if (!a.fresh) return a.cut ? "All of it that fits is on this board already." : "All of it is on this board already.";
   const left = a.total - a.known;
-  return `${a.known} of its ${a.total} notes are on this board already. ${left} ${left === 1 ? "is" : "are"} new or changed.`;
+  return `${left} ${left === 1 ? "is" : "are"} new or changed. ${a.known} ${a.known === 1 ? "is" : "are"} here already.`;
 }
