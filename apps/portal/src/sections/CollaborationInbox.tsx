@@ -269,7 +269,7 @@ function InboxRows({ s, org, rows, chats, extra }: { s: Session; org: string; ro
         tabIndex={item.kind === "message" ? -1 : undefined} ref={showAll && it.key === firstExtraMessage ? expandedMessage : undefined}>
         <Pill kind={pill.tone}>{pill.label}</Pill>
         <div class="pt-need-body">
-          <b>{words.who}</b> {words.action} {item.kind === "message" && !item.title?.trim() ? "a direct message" : <b>{title}</b>}
+          <b>{words.who}</b>{item.kind === "task_assigned" && item.via ? ` via ${item.via}` : ""} {words.action} {item.kind === "message" && !item.title?.trim() ? "a direct message" : <b>{title}</b>}
           {destination && <span class="pt-need-due" id={destinationId}>{destination}</span>}
           {((item.kind === "task" && !helps && look?.note !== "") || item.kind === "message") && <p>{readable(item.kind === "message" ? linked?.text ?? asRead(item).body : look?.note ?? progressRead(item.body), namesOf(s))}</p>}
           {!!it.more && !item.readAt && <span class="pt-need-due">{moreWords(it.more)}</span>}

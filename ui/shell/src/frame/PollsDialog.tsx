@@ -9,16 +9,16 @@ import { askedRoom, loadAsked } from "../state/askedRoom";
 import { canMakeTask, openTask } from "../state/itemTask";
 import { STANDS, nextMoved, readNext, standsOf } from "../state/lookBackStore";
 import { QUESTION_MAX, closeChoices, readyQuestion } from "../state/itemQuestionLogic";
-import { waitsWords, whoCanAnswer, type Asked } from "../state/pollWaits";
+import { waitsWords } from "../state/pollWaits";
 import { YES_NO, askPoll, closePoll, closePolls, draftIn, dropPoll, keepDraftIn, makeOfPoll, mayAnswer, pollsHere, pollsSheet, reopenPoll, sawPolls, taskWords, type PollDraft } from "../state/pollsStore";
 import { placeName, placeWord } from "../state/starters";
 import { randomWord } from "../state/starterValues";
 import { eventTaps, toast } from "../state/store";
-import { readLists } from "../state/whoCanSeeStore";
 import { focusFrontView } from "./focusReturn";
 import { PlaceTask } from "./PlaceTask";
 import { PollCard } from "./PollCard";
 import { AnswerFields } from "./QuestionAnswers";
+import { useWhoCanAnswer } from "./useWhoCanAnswer";
 import "./teamSheet.css";
 import "./polls.css";
 
@@ -52,9 +52,8 @@ function Sheet({ scope, at, asking }: { scope: CollabScope; at?: string; asking:
   useEffect(() => { if (tasks) void readNext(scope); }, [scope.key, tasks]);
   useEffect(() => { eventTaps.add(nextMoved); return () => { eventTaps.delete(nextMoved); }; }, []);
 
-  // Who a poll of one's own still waits for. The lists are read when there is one, and nothing is said without them.
-  const [asked, setAsked] = useState<readonly Asked[]>([]), waits = may && !!polls?.open.some((c) => c.poll.by === scope.self?.id);
-  useEffect(() => { if (waits) readLists(scope).then((l) => { if (live.current) setAsked(whoCanAnswer(l, scope)); }, () => { /* said without it */ }); }, [scope.key, waits]);
+  // Who a poll of one's own still waits for. Nothing is said without the lists of the place.
+  const asked = useWhoCanAnswer(scope, may && !!polls?.open.some((c) => c.poll.by === scope.self?.id));
 
   const change = (d: Partial<PollDraft>) => { const next = { ...draft, ...d }; setDraft(next); keepDraftIn(scope, next); setError(undefined); };
   /** Do something to a poll of one's own; the reason stands in the dialog when it did not get in. */

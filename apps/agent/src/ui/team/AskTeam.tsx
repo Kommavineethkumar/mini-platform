@@ -14,6 +14,7 @@ import { type AskDesk, askTitle, useTeamAsks } from "./askDesk";
 import { useRoom } from "../motion";
 import type { AskPart } from "./askHere";
 import type { Door } from "./door";
+import { whenHere } from "./told";
 import "./team.css";
 
 export interface AskTeamProps { c: Controller; door: Door; from: { chat: string; step: string }; parts: readonly AskPart[]; /** Those not asked yet. */ left: readonly AskPart[]; asked: readonly (readonly [string, Asked])[]; asking: boolean; /** The one just asked. */ fresh?: string; onAsked: (id?: string) => void; onUse: (part: AskPart, reply: Reply) => void }
@@ -24,6 +25,8 @@ export function AskTeam({ c, door, from, parts, left, asked, asking, fresh, onAs
   // One that was closed or taken down can be asked again.
   const gone = desk.state === "live" ? asked.filter(([id]) => !shown.some((x) => x.ask.id === id)).map(([id]) => id).join(" ") : "";
   useEffect(() => { if (gone) void desk.forget(gone.split(" ")).then(door.noted, () => {}); }, [gone]);
+  const said = shown.map(({ ask }) => ask.replies.length).join();
+  useEffect(() => shown.some(({ ask }) => ask.replies.length) ? whenHere(() => { for (const { ask } of shown) desk.seen(ask); }) : undefined, [said]);
   // The question is what is shared here, so Mini's own "Hand to a teammate" and discussion are about it.
   const last = shown.at(-1)?.ask, shared = c.mini.shared, title = last && askTitle(last);
   useEffect(() => {
