@@ -7,6 +7,7 @@
 import { computed, effect, signal, untracked } from "@preact/signals";
 import { collabScopeKey, type CollabScope, type ContextsTree, type MiniEvent } from "@mini/types";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
+import { DID_SHELF } from "@mini/types/teamActivity";
 import { HostError, explain } from "../api/client";
 import { announce } from "./announce";
 import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom, type CoreOp } from "./coreRooms";
@@ -198,7 +199,7 @@ export async function keepForTeam(v: Pick<SharedView, "scope" | "appId" | "viewI
       return { set: [{ id, app: v.appId, view: v.viewId, key: v.key, title: v.title, by, at, pos: firstPos(shelfOrder(now.values())), seq: 0 }] };
     });
   } catch (e) { refused("Not kept.", e); return false; }
-  if (!there) itemDid(v, "put it on the team shelf");
+  if (!there) itemDid(v, DID_SHELF);
   toast(there ? "It is on the team shelf already" : `${v.title} is on the team shelf`, shelfSheet.peek() ? {} : { action: "Show shelf", onAction: () => openShelf(v.scope) });
   return true;
 }
@@ -293,11 +294,15 @@ export interface ShelfRow {
   open: () => boolean;
 }
 
+/** Why an item of this app cannot be opened here, as a sentence; undefined when it can. */
+export const blockedWords = (app: { enabled: boolean; manifest: { name: string } } | undefined): string | undefined =>
+  !app ? "Its app is not installed here." : app.enabled !== true ? `${app.manifest.name} is turned off here.` : undefined;
+
 /** Until the shelf was asked for, what this computer saw last, so that a page drawn at the start has it from its first paint. */
 export function rowsOf(scope: CollabScope): ShelfRow[] {
   return shelfOrder((shelfOf(scope)?.entries ?? lastSeen(scope)).values()).map((e) => {
     const app = appById.value.get(e.app), title = shownTitle(scope, e);
-    const blocked = !app ? "Its app is not installed here." : app.enabled !== true ? `${app.manifest.name} is turned off here.` : undefined;
+    const blocked = blockedWords(app);
     return {
       id: e.id, key: e.key, title, appId: e.app, ...(app ? { app: app.manifest.name } : {}), ...(e.note ? { note: e.note } : {}),
       by: `${e.by.id === scope.self?.id ? "you" : e.by.name}${e.via ? ` via ${e.via}` : ""}`, at: e.at, ...(blocked ? { blocked } : {}),

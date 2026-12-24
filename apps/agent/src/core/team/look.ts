@@ -54,7 +54,7 @@ function lineOf(text: string, words: readonly string[]): string {
 }
 
 /** How well a chat fits: how many of the words it holds anywhere, then how many its name and note hold. */
-function fit(chat: SharedChat, copy: SharedCopy | undefined, words: readonly string[]): { score: number; lines: string[] } {
+function matchOf(chat: SharedChat, copy: SharedCopy | undefined, words: readonly string[]): { score: number; lines: string[] } {
   const head = fold(`${chat.title}\n${chat.note ?? ""}\n${chat.by.name}`), said = (copy?.turns ?? []).map((t) => ({ t, low: fold(t.text) }));
   const inHead = words.filter((w) => head.includes(w)), all = words.filter((w) => inHead.includes(w) || said.some((s) => s.low.includes(w)));
   if (!all.length) return { score: 0, lines: [] };
@@ -152,7 +152,7 @@ export async function lookInChats(desk: LookDesk, ask: LookAsk, own: string | un
       }
     }));
     if (signal?.aborted) return { is: "offline" };
-    const fits = rows.map((chat) => ({ chat, ...fit(chat, copies.get(chat.id), words) })).filter((f) => f.score > 0)
+    const fits = rows.map((chat) => ({ chat, ...matchOf(chat, copies.get(chat.id), words) })).filter((f) => f.score > 0)
       .sort((a, b) => b.score - a.score || b.chat.updatedAt - a.chat.updatedAt);
     return {
       is: "list", ...(ask.find ? { find: ask.find } : {}), chats: fits.slice(0, LISTED).map((f) => listed(desk, f.chat, f.lines)),

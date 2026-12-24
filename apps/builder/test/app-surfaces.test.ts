@@ -179,7 +179,7 @@ describe("the manifest of an app that uses the conventions", () => {
     const notes = surfaceNotes(d.app!).join(" ");
     expect(notes).toContain("widget");
     expect(notes).toContain("asks you first");
-    expect(notes).toContain("Settings, Running");
+    expect(notes).toContain("Settings, under Background tasks");
     expect(notes).not.toMatch(/storage\.kv|background\.|worker|manifest/);
   });
 

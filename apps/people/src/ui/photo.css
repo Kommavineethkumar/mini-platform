@@ -6,7 +6,7 @@
 .pp-photo { position: relative; display: block; flex: none; padding: 0; border: 0; border-radius: var(--r-round); background: transparent; }
 .pp-photo:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-strong); }
 /* A small mark says that it can be pressed, when a pointer or the keyboard is on it. */
-.pp-photo-mark { position: absolute; inset-block-end: 0; inset-inline-end: 0; display: grid; place-items: center; width: var(--hit-sm); height: var(--hit-sm); border-radius: var(--r-round); background: var(--raised); box-shadow: 0 0 0 var(--bw) var(--hair2); color: var(--ink2); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.pp-photo-mark { position: absolute; inset-block-end: 0; inset-inline-end: 0; display: grid; place-items: center; width: var(--hit-sm); height: var(--hit-sm); border-radius: var(--r-round); background: var(--raised); box-shadow: var(--card-shadow); color: var(--ink2); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .pp-photo:is(:hover, :focus-visible, [aria-expanded="true"], [data-over]) > .pp-photo-mark { opacity: 1; }
 /* A picture is held over People, and lands here. */
 .pp-photo[data-over]::after { content: ""; position: absolute; inset: calc(-1 * var(--sp-1)); border: var(--bw-strong) dashed var(--a-drop-edge); border-radius: var(--r-round); background: var(--a-drop); pointer-events: none; }

@@ -2,6 +2,12 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-24: Whose words a memory is, and what the person settles (extends D17)
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D162 | Words that are not the person's | (Builder's call; the owner asked that text from pages and files does not become a trusted memory unnoticed.) (1) A note the agent saves is the person's own when nearly all of its words are in one message they typed in that chat; it is saved quietly as before (D17). (2) Any other note saved after the chat read a **web page**, in this turn or an earlier one, waits under To check and is not used until the person saves it. (3) One saved after reading a **file or another app** is used, but marked `unconfirmed` for the model, kept out of the written one-pager, and listed under To check until the person keeps it. (4) Notes that disagree, and notes whose date has passed or that nobody confirmed for 180 days, are listed there too; the person picks one, keeps both, or says it is still true. (5) A forgotten or declined note leaves a one-way mark of its words, so the agent does not save it again on its own for a year (30 days when declined); saying it again brings it back. Undo for all of this is held in the open sheet only. | `apps/agent/src/core/memory/upkeep.ts` and `heard.ts`, the engine's `confirm`, `settle`, `bothRight`, `useAgain`, `tracked` and `putBack`, and the Memory sheet's To check. Everything is worked out on the device from the run records, with no model call. The memory eval counts a planted page fact that becomes active (`poisoning.subtleActive`): it was 1 and must now be 0. |
+
 ## 2026-12-24: Projects hold things from any app (see [design/projects.md](design/projects.md))
 
 | # | Topic | Decision | Consequence |
