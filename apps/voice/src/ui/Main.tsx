@@ -28,7 +28,7 @@ import { CallClock, ClosingCountdown, HistoryList, ListenTimer } from "./LiveBit
 import { MAIN_AGENT, type CallWith } from "../core/call";
 import { COPY_LABEL, COPIED, COPY_FAILED, copyWords, keepView, mayBeCut, wordsToSend } from "../core/liveBits";
 import type { AskResult } from "../core/ownCalls";
-import { isKeptRow } from "../core/recent";
+import { isKeptRow, KEEP_COUNTS } from "../core/recent";
 import { appLabel, readArrival } from "../core/readAloud";
 import { ReadAloud } from "./Reader";
 import { sendTo } from "./sendTo";
@@ -214,7 +214,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
     // Serialize local edits so each save completes before the next begins.
     saves.current = saves.current.then(async () => {
       try {
-        const result = await mini.updateSettings(patch);
+        const result = await mini.updateSettings(patch.keepCount ? { ...patch, keepCount: String(patch.keepCount) } : patch);
         saved.current = readSettings(result);
         kept = true;
         // "Keep my last 5 transcripts" turned off: what was kept goes at once (the session view does the same when it hears it).
@@ -415,7 +415,7 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, showMes
   const who: CallWith = bot ? { id: bot.id, title: bot.title, kind: "bot" } : MAIN_AGENT;
   const call = s.phase === "error" ? null : s.call;
   const messages = useMessages();
-  const recent = useRecent(s.history, cfg.keepRecent);
+  const recent = useRecent(s.history, cfg.keepRecent, v.call);
   // Nothing said and nothing left yet: the page says what it is for, and what else there is to do here.
   const fresh = idle && recent.length === 0 && messages.length === 0;
   const chats = useChats(s, v.call);
@@ -567,7 +567,7 @@ function PackRow({ p, act }: { p: SpeechPack; act: (op: "install" | "cancel" | "
 }
 
 /** The settings "More voice options" holds: when one of them is not at its default, the fold opens by itself. */
-const FOLDED: readonly (keyof VoiceSettings)[] = ["wake", "afterReply", "autoSend", "noiseGate", "inputDevice", "speakProvider", "voice", "rate", "narrate", "narration"];
+const FOLDED: readonly (keyof VoiceSettings)[] = ["keepCount", "wake", "afterReply", "autoSend", "noiseGate", "inputDevice", "speakProvider", "voice", "rate", "narrate", "narration"];
 
 function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView; host: Host; cfg: VoiceSettings; save: (p: Partial<VoiceSettings>) => Promise<boolean>; err: string | null; focus?: SettingsRow | null; onDone: () => void }) {
   const [providers, setProviders] = useState<SpeechProvider[]>([]);
@@ -672,13 +672,14 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
         </div>
         <div class="vwide"><SettingRow title="Language" sub="Used for recognition and replies. Automatic lets the model detect it." control={<Select label="Language" width={210} value={cfg.language} options={LANGUAGES} onChange={(x) => save({ language: x })} />} /></div>
         <SettingRow title="Speak replies" sub={canSpeak || !looked ? "Read Mini's answers and confirmations aloud." : <>This device has no voice of its own. <LinkButton size="inline" onClick={openModels}>Add a text-to-speech model in Settings › Models</LinkButton></>} control={<Toggle on={canSpeak && cfg.speakReplies} label="Speak replies" disabled={!canSpeak} onChange={(x) => save({ speakReplies: x })} />} />
-        <SettingRow title="Keep my last 5 transcripts" sub="The words of your last 5 requests, when you said them and which bot they went to, for Recent and the Voice widget. They stay in Mini and no recording is kept. Turning this off deletes them." control={<Toggle on={cfg.keepRecent} label="Keep my last 5 transcripts" onChange={(x) => save({ keepRecent: x })} />} />
+        <SettingRow title={`Keep my last ${cfg.keepCount} transcripts`} sub={`The words of your last ${cfg.keepCount} requests, when you said them and which bot they went to, for Recent and the Voice widget. They stay in Mini and no recording is kept. Turning this off deletes them.`} control={<Toggle on={cfg.keepRecent} label={`Keep my last ${cfg.keepCount} transcripts`} onChange={(x) => save({ keepRecent: x })} />} />
         <Disclosure class="vmore" title="More voice options" sub="Listening, speaking and speech on this device" open={moreOpen} onToggle={setMoreOpen}>
           <h3 class="packs-h vgroup-h">Listening</h3>
           <SettingRow first title="When a session starts" sub="Listen at once, or wait until you tap the microphone." control={<Select label="When a session starts" width={150} value={cfg.wake} options={[{ value: "listen", label: "Listen at once" }, { value: "tap", label: "Wait for a tap" }]} onChange={(x) => save({ wake: x as VoiceSettings["wake"] })} />} />
           <SettingRow title="After Mini answers" sub="Close, or keep listening for more." control={<Select label="After Mini answers" width={150} value={cfg.afterReply} options={[{ value: "close", label: "Close" }, { value: "listen", label: "Keep listening" }]} onChange={(x) => save({ afterReply: x as VoiceSettings["afterReply"] })} />} />
           <SettingRow title="Send after I stop talking" sub="Send what you said after two seconds of silence." control={<Toggle on={cfg.autoSend} label="Send after I stop talking" onChange={(x) => save({ autoSend: x })} />} />
           <SettingRow title="Ignore noise and echo" sub="Learn the room's noise and skip Mini's own voice, so a fan or the speakers do not count as you talking." control={<Toggle on={cfg.noiseGate} label="Ignore noise and echo" onChange={(x) => save({ noiseGate: x })} />} />
+          {cfg.keepRecent && <SettingRow title="How many transcripts to keep" sub="More lets you find something you said days ago. Fewer deletes the older ones." control={<Select label="How many transcripts to keep" width={150} value={String(cfg.keepCount)} options={KEEP_COUNTS.map((n) => ({ value: String(n), label: `The last ${n}` }))} onChange={(x) => save({ keepCount: Number(x) as VoiceSettings["keepCount"] })} />} />}
           {showDevice && (
             <div class="vwide" data-voice-row="device">
               <SettingRow title="Input device" sub="Microphone to record from." control={<Select label="Input device" width={190} value={cfg.inputDevice} options={deviceOptions} onChange={(x) => save({ inputDevice: x })} />} />
