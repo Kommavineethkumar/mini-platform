@@ -107,7 +107,7 @@ it("reads the lines as tasks, and adds the ones that are kept, one after another
   expect(sent).toEqual([{ title: "Send the slides", column: "todo", assignee: "user:zoe", due: "2026-03-13" }, { title: "Book the big room", column: "todo" }].map((x) => expect.objectContaining(x)));
   expect(dialog()).toBeNull();
   expect(onBoard("new1") && onBoard("new2")).toBeTruthy();
-  expect(h.toast).toHaveBeenCalledWith("2 tasks added to To do");
+  expect(document.querySelector(".tb-undo-msg")?.textContent).toBe("2 tasks added to To do");
 });
 
 it("puts a name or a date back into the title, and going back to the text keeps what was edited", async () => {
