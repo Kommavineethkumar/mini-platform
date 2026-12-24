@@ -3,7 +3,7 @@ import type { Actor, ApprovalRequest, Decision, QuestionAnswer, QuestionDetail, 
 import { actorIcon, actorLabel, actorSub, type AppNames } from "../common/actors";
 import { dayHeading } from "../common/format";
 import { numbersMasked } from "../../state/stainNumber";
-import { cardFor, hostCard } from "../../state/trustModel";
+import { cardFor, hostCard, vaultOp } from "../../state/trustModel";
 import { capabilityInfo } from "../common/capabilities";
 
 export type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
@@ -69,7 +69,7 @@ export function decisionsFor(kind: RequestKind, r?: ApprovalRequest): DecisionBu
     case "question":
       return []; // answered with the question form, or cancelled with its own button
     case "credential":
-      return [{ decision: "deny", label: DONT_ALLOW }, { decision: "allow_once", label: "Fill once", primary: true }, { decision: "allow_task", label: "Allow for this task" }, { decision: "allow_always", label: "Always allow here" }];
+      return [{ decision: "deny", label: DONT_ALLOW }, { decision: "allow_once", label: !r || vaultOp(r) === "fill" ? "Fill once" : "Allow once", primary: true }, { decision: "allow_task", label: "Allow for this task" }, { decision: "allow_always", label: "Always allow here" }];
     case "agent_connect":
       return [{ decision: "deny", label: "Don't connect" }, { decision: "allow_once", label: "Connect", primary: true }];
     case "install":

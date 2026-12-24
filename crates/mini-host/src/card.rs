@@ -460,7 +460,8 @@ fn who_of(r: &ApprovalRequest, app: Option<&str>) -> CardWho {
     let (kind, name) = match &r.actor {
         Actor::External { name, .. } => ("external", if name.is_empty() { "An external agent".into() } else { name.clone() }),
         Actor::Agent { .. } => (if r.via.as_deref() == Some("mcp") { "external" } else { "agent" }, "Agent".into()),
-        Actor::App { app_id } => ("app", app.map(String::from).unwrap_or_else(|| app_id.clone())),
+        // An app that asks through another one's action (the Browser saves a login through Vault's) is the one named.
+        Actor::App { app_id } => ("app", text_of(&r.detail["callerName"]).or_else(|| app.map(String::from)).unwrap_or_else(|| app_id.clone())),
         Actor::User => ("app", "You".into()),
         Actor::System => ("app", app.unwrap_or("Mini").to_string()),
     };
@@ -493,6 +494,86 @@ fn capitalised(s: &str) -> String {
 }
 
 // ---------------------------------------------------------------- the card
+
+/// The cells of a card about the vault.
+struct VaultCells {
+    /// `None`: not one of the vault's own operations.
+    what: Option<CardCell>,
+    where_: CardCell,
+    undo: UndoCell,
+    /// The site it is about, which the card checks for look-alike letters.
+    host: Option<String>,
+}
+
+/// The vault operation a request asks for (`fill`, `saveLogin`…): from its capability id, never from the asker's words. A
+/// credential request that names none is a fill, the only one there was at first. `None` for any other action.
+fn vault_op(r: &ApprovalRequest) -> Option<&str> {
+    match r.action.as_deref() {
+        // Vault's own action for the Browser's "Save login" offer: it hands the login to `saveLogin` as it came.
+        Some("vault.login.save.v1") => Some("saveLogin"),
+        Some(a) => a.strip_prefix("cap:vault."),
+        None if r.kind == RequestKind::Credential => Some("fill"),
+        None => None,
+    }
+}
+
+/// What, Where and Undo in true words for each vault operation (`vaultCells` in the shell has the same table). A yes here may hand
+/// out, replace or delete a login, so the card says which. It names the site, the sign-in name and an item's own name, as the
+/// request's summary does, and never a password, a code, a note or any other field.
+fn vault_cells(r: &ApprovalRequest, s: &Seen, asker: &str) -> VaultCells {
+    let d = &r.detail;
+    let input = if d["input"].is_object() { &d["input"] } else { &d["args"] };
+    let host = s.host.clone().or_else(|| text_of(&input["site"]).as_deref().and_then(host_of));
+    let named = |key: &str| text_of(&input[key]).map(|t| t.chars().filter(|c| !c.is_control()).take(80).collect::<String>());
+    let what = |text: &str, sub: Option<&str>| Some(cell(text, sub, false, 40));
+    let at = |sub: Option<&str>, otherwise: &str, unknown: bool| match &host {
+        Some(h) => cell(&format!("Vault · {h}"), sub, false, 40),
+        None => cell(otherwise, sub, unknown, 40),
+    };
+    let gone = |sub: &str| undo(UndoState::No, "Can't be undone", Some(sub));
+    let (what, where_, undo) = match vault_op(r) {
+        Some("fill") => (
+            what("Fill a saved login", None),
+            at(Some("The agent never sees the value"), "Vault · site not shown", true),
+            gone("The site receives the login"),
+        ),
+        Some("saveLogin") => {
+            let name = named("username");
+            let (words, back) = match d["replaces"].as_bool() {
+                Some(true) => ("Save a new password for this login", gone("It replaces the password saved now")),
+                Some(false) => ("Save a new login", undo(UndoState::Undoable, "Delete it in Vault", None)),
+                None => ("Save a login", gone("It may replace a saved password")),
+            };
+            (what(words, name.as_deref()), at(Some("The password is kept in Vault"), "Vault · site not shown", true), back)
+        }
+        Some("create") => (
+            what("Add an item to Vault", named("name").as_deref()),
+            at(Some("What it holds is kept in Vault"), "Vault · your saved items", false),
+            undo(UndoState::Undoable, "Delete it in Vault", None),
+        ),
+        Some("delete") => (what("Delete a saved item", None), at(None, "Vault · item not named", true), gone("The item is removed for good")),
+        Some("list") => (
+            what("Read the names of your items", Some("Names, sites and sign-in names")),
+            at(Some("Passwords stay in Vault"), "Vault · all your items", false),
+            undo(UndoState::Readonly, "Read only", None),
+        ),
+        Some("totpCode") => (
+            what("Show a 2FA code", None),
+            at(Some(&format!("{asker} gets the code")), "Vault · login not named", true),
+            gone(&format!("{asker} can use it to sign in")),
+        ),
+        // Another operation of the vault, or an action that only sounds like one: nothing is claimed of it.
+        op => {
+            let place = if op.is_some() { "Vault" } else { s.app.as_deref().unwrap_or("Mini") };
+            let where_ = match &host {
+                Some(h) => cell(&format!("{place} · {h}"), None, false, 60),
+                None => cell(&format!("{place} · site not shown"), None, true, 60),
+            };
+            (None, where_, no_undo_unknown())
+        }
+    };
+    VaultCells { what, where_, undo, host }
+}
 
 /// What a call adds to its request beyond the request itself.
 #[derive(Debug, Default)]
@@ -768,15 +849,14 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
             kind_undo = undo(UndoState::Undoable, "Closes when the task ends", Some("Revoke any time"));
         }
         ActionKind::Credential => {
-            what = known("Fill a saved login");
-            where_ = match &s.host {
-                Some(h) => cell(&format!("Vault · {h}"), Some("The agent never sees the value"), false, 40),
-                None => cell("Vault · site not shown", Some("The agent never sees the value"), true, 40),
-            };
-            if s.host.as_deref().is_some_and(is_mixed_script) {
+            let v = vault_cells(r, &s, &who_of(r, app_name.as_deref()).name);
+            // An action that only sounds like a login (Vault's own aside) keeps its own title: Mini does not know what it does.
+            what = v.what.unwrap_or(what);
+            where_ = v.where_;
+            if v.host.as_deref().is_some_and(is_mixed_script) {
                 flags.push(CardFlag::MixedScript);
             }
-            kind_undo = undo(UndoState::No, "Can't be undone", Some("The site receives the login"));
+            kind_undo = v.undo;
         }
         ActionKind::Connect => {
             // TRUST-SPEC.md 7: what the tool list exposes after approval is unchanged; each pane still asks.
@@ -1178,6 +1258,81 @@ mod tests {
             installed_at: 0,
             dir: Default::default(),
         }
+    }
+
+    /// The card for an app's vault call, with the request made as `ask_for_capability` makes it.
+    fn vault_card(op: &str, args: Value, extra: Value, task: Option<&str>) -> ApprovalCard {
+        let mut detail = json!({ "op": op, "args": args, "appName": "Keys" });
+        for (k, v) in extra.as_object().unwrap() {
+            detail[k.as_str()] = v.clone();
+        }
+        let actor = Actor::App { app_id: "dev.test.keys".into() };
+        let r = dispatch::new_request(RequestKind::Credential, &actor, Some("dev.test.keys"), Some(&format!("cap:vault.{op}")), Some("vault"), "x".into(), detail, Risk::Low, task);
+        build(&r, &CardInputs::default()).unwrap()
+    }
+
+    #[test]
+    fn each_vault_operation_says_what_it_does_and_only_a_fill_says_fill() {
+        let login = json!({ "site": "https://shop.test/sign-in", "username": "ava" });
+        let cells = |c: &ApprovalCard| (c.what.text.clone(), c.r#where.text.clone(), c.undo.text.clone(), c.undo.sub.clone().unwrap_or_default());
+        let of = |a: &str, b: &str, c: &str, d: &str| (a.to_string(), b.to_string(), c.to_string(), d.to_string());
+
+        let c = vault_card("saveLogin", login.clone(), json!({ "replaces": true }), None);
+        assert_eq!(cells(&c), of("Save a new password for this login", "Vault · shop.test", "Can't be undone", "It replaces the password saved now"));
+        assert_eq!((c.title.as_str(), c.what.sub.as_deref(), c.undo.state), ("Save a new password for this login", Some("ava"), UndoState::No));
+        let c = vault_card("saveLogin", login.clone(), json!({ "replaces": false }), None);
+        assert_eq!(cells(&c), of("Save a new login", "Vault · shop.test", "Delete it in Vault", ""));
+        // Mini could not look (the vault is locked): it does not promise that nothing is lost.
+        let c = vault_card("saveLogin", login, json!({}), None);
+        assert_eq!(cells(&c), of("Save a login", "Vault · shop.test", "Can't be undone", "It may replace a saved password"));
+        assert_eq!(c.undo.state, UndoState::No);
+
+        let c = vault_card("create", json!({ "kind": "note", "name": "Door code" }), json!({}), None);
+        assert_eq!(cells(&c), of("Add an item to Vault", "Vault · your saved items", "Delete it in Vault", ""));
+        assert_eq!(c.what.sub.as_deref(), Some("Door code"));
+        let c = vault_card("delete", json!({ "id": "vit_1" }), json!({}), None);
+        assert_eq!(cells(&c), of("Delete a saved item", "Vault · item not named", "Can't be undone", "The item is removed for good"));
+        assert_eq!((c.undo.state, c.r#where.unknown), (UndoState::No, Some(true)));
+        let c = vault_card("list", json!({}), json!({}), None);
+        assert_eq!(cells(&c), of("Read the names of your items", "Vault · all your items", "Read only", ""));
+        let c = vault_card("totpCode", json!({ "itemId": "vit_1" }), json!({}), None);
+        assert_eq!(cells(&c), of("Show a 2FA code", "Vault · login not named", "Can't be undone", "Keys can use it to sign in"));
+        assert_eq!(c.r#where.sub.as_deref(), Some("Keys gets the code"), "never that nobody sees it");
+        let c = vault_card("fill", json!({ "webviewId": "wv_1", "itemId": "vit_1" }), json!({ "site": "shop.test" }), None);
+        assert_eq!(cells(&c), of("Fill a saved login", "Vault · shop.test", "Can't be undone", "The site receives the login"));
+        assert_eq!(c.r#where.sub.as_deref(), Some("The agent never sees the value"));
+    }
+
+    #[test]
+    fn a_vault_card_is_high_risk_offers_no_task_yes_and_shows_no_secret() {
+        for op in ["fill", "saveLogin", "create", "delete", "list", "totpCode", "use"] {
+            let args = json!({ "site": "shop.test", "username": "ava", "name": "password: hunter2", "password": "hunter2", "totpSecret": "JBSWY3DP", "notes": "hunter2", "id": "vit_1" });
+            let c = vault_card(op, args, json!({}), Some("t1"));
+            assert_eq!((c.kind, c.risk, c.risk_class.as_deref()), (ActionKind::Credential, Risk::High, Some("credential")), "{op}");
+            assert_eq!(c.offers.iter().map(|o| o.id).collect::<Vec<_>>(), [OfferId::Deny, OfferId::Once], "{op}");
+            let text = serde_json::to_string(&c).unwrap();
+            assert!(!text.contains("hunter2") && !text.contains("JBSWY3DP") && !text.contains("vit_1"), "{op}: {text}");
+            assert!(op == "fill" || !text.contains("Fill a saved login") && !text.contains("The site receives the login"), "{op}: {text}");
+        }
+        // The site of a login to save is checked for look-alike letters, as the site of a fill always was.
+        let c = vault_card("saveLogin", json!({ "site": "xn--shp-hra.test" }), json!({}), None);
+        assert_eq!(c.flags, [CardFlag::MixedScript]);
+    }
+
+    #[test]
+    fn a_vault_card_names_the_app_that_asked_and_claims_nothing_of_an_action_it_does_not_know() {
+        let c = vault_card("saveLogin", json!({ "site": "shop.test" }), json!({ "callerName": "Browser" }), None);
+        assert_eq!(c.who.name, "Browser");
+        // Vault's own action is the same operation.
+        let vault = app("Vault", vec![]);
+        let save = def("vault.login.save.v1", SideEffect::Local, json!({}), json!(null));
+        let c = card_for(&vault, &save, json!({ "site": "shop.test", "username": "ava" }), None, None, &Own::default());
+        assert_eq!((c.what.text.as_str(), c.r#where.text.as_str(), c.undo.sub.as_deref()), ("Save a login", "Vault · shop.test", Some("It may replace a saved password")));
+        // An action that only sounds like a login keeps its own title, and Mini says that it cannot tell what it changes.
+        let team = app("Team", vec![]);
+        let rotate = def("team.rotate.token.v1", SideEffect::External, json!({}), json!(null));
+        let c = card_for(&team, &rotate, json!({}), None, None, &Own::default());
+        assert_eq!((c.what.text.as_str(), c.r#where.text.as_str(), c.undo.unknown, c.risk), ("Rotate", "Team · site not shown", Some(true), Risk::High));
     }
 
     /// The card an agent's call in `task` gets, built as the dispatcher builds it.

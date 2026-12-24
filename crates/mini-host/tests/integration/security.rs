@@ -1349,22 +1349,24 @@ async fn the_save_login_card_says_when_a_saved_password_will_be_replaced() {
         .create(serde_json::from_value(json!({ "kind": "login", "site": "https://Example.com/login", "username": "ava", "password": "the-old-password" })).unwrap())
         .unwrap();
     let mut events = t.ws().await;
-    let mut summary_for = async |site: &str, username: &str| {
+    let mut asked_for = async |site: &str, username: &str| {
         let save = json!({ "site": site, "username": username, "password": "the-new-password" });
         let call = tokio::spawn(call_h("POST", t.url("/api/v1/cap/vault/saveLogin"), Some(app.clone()), Some(save), vec![]));
         let ev = next_event(&mut events, |e| e["type"] == "request.created" && e["request"]["action"] == "cap:vault.saveLogin").await;
         assert!(!ev.to_string().contains("the-new-password") && !ev.to_string().contains("the-old-password"), "{ev}");
         t.decide(ev["request"]["id"].as_str().unwrap(), "deny").await;
         call.await.unwrap();
-        ev["request"]["summary"].as_str().unwrap().to_string()
+        let card = &ev["request"]["detail"]["card"];
+        assert_eq!((&card["kind"], &card["risk"], &card["where"]["text"]), (&json!("credential"), &json!("high"), &json!(format!("Vault · {site}"))), "{card}");
+        (ev["request"]["summary"].as_str().unwrap().to_string(), format!("{} / {}", card["what"]["text"], card["undo"]["text"]))
     };
-    assert_eq!(
-        summary_for("example.com", "ava").await,
-        "dev.test.keys wants to save the login “ava” for example.com to your vault. This replaces the password already saved for it."
-    );
+    let (summary, card) = asked_for("example.com", "ava").await;
+    assert_eq!(summary, "dev.test.keys wants to save the login “ava” for example.com to your vault. This replaces the password already saved for it.");
+    assert_eq!(card, r#""Save a new password for this login" / "Can't be undone""#);
     // Another sign-in name or another site is a new login: nothing is replaced, and the card does not say so.
-    assert_eq!(summary_for("example.com", "ben").await, "dev.test.keys wants to save the login “ben” for example.com to your vault");
-    assert_eq!(summary_for("other.example", "ava").await, "dev.test.keys wants to save the login “ava” for other.example to your vault");
+    let new = r#""Save a new login" / "Delete it in Vault""#;
+    assert_eq!(asked_for("example.com", "ben").await, ("dev.test.keys wants to save the login “ben” for example.com to your vault".into(), new.into()));
+    assert_eq!(asked_for("other.example", "ava").await, ("dev.test.keys wants to save the login “ava” for other.example to your vault".into(), new.into()));
     t.host.stop().await.unwrap();
 }
 

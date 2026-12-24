@@ -339,7 +339,10 @@ export const UNDO_TONE: Record<UndoState, "ok" | "warn" | "danger" | "neutral"> 
 export const isTabAction = (action?: string): boolean => /^browser\.tabs\./.test(action ?? "");
 
 /** The kind's words for the review dialog: a tab action is not "Open site". */
-export const kindTitleFor = (kind: ActionKind, action?: string): string => (kind === "site" && isTabAction(action) ? "Your tabs" : KIND_TITLE[kind]);
+export const kindTitleFor = (kind: ActionKind, action?: string): string =>
+  kind === "site" && isTabAction(action) ? "Your tabs" : kind === "credential" ? VAULT_TITLE[vaultOp({ action, kind: "credential" }) ?? ""] ?? KIND_TITLE.credential : KIND_TITLE[kind];
+/** A vault request that uses no login: it changes the vault, or reads from it. */
+const VAULT_TITLE: Record<string, string> = { saveLogin: "Change your vault", create: "Change your vault", delete: "Change your vault", list: "Read your vault", totpCode: "Read your vault" };
 
 const tabUndo = (action: string): UndoCell | undefined => {
   if (!isTabAction(action)) return undefined;
@@ -421,11 +424,12 @@ const cell = (text: string, sub?: string, extra: Partial<CardCell> = {}, max = 4
 const undoCell = (state: UndoState, text: string, sub?: string, extra: Partial<UndoCell> = {}): UndoCell => ({ ...cell(text, sub), state, ...extra });
 const NO_UNDO = (sub = "Mini can't tell what this changes"): UndoCell => undoCell("no", "Can't be undone", sub, { unknown: true });
 
-function whoOf(r: Pick<ApprovalRequest, "actor" | "via">, appName?: string): ApprovalCard["who"] {
+function whoOf(r: Pick<ApprovalRequest, "actor" | "via"> & { detail?: unknown }, appName?: string): ApprovalCard["who"] {
   const a = (r.actor ?? { kind: "system" }) as ApprovalRequest["actor"];
   if (a.kind === "external") return { kind: "external", name: a.name || "An external agent" };
   if (a.kind === "agent") return { kind: r.via === "mcp" ? "external" : "agent", name: "Agent" };
-  if (a.kind === "app") return { kind: "app", name: appName ?? a.appId };
+  // An app that asks through another one's action (the Browser saves a login through Vault's) is the one named.
+  if (a.kind === "app") return { kind: "app", name: (isRecord(r.detail) ? str(r.detail.callerName) : undefined) ?? appName ?? a.appId };
   if (a.kind === "user") return { kind: "app", name: "You" };
   return { kind: "app", name: appName ?? "Mini" };
 }
@@ -769,6 +773,44 @@ function hostShown(c: ApprovalCard): ApprovalCard {
   };
 }
 
+/** The vault operation a request asks for, from its capability id and never from the asker's words (`vault_op` in the host's card.rs). */
+export function vaultOp(r: Pick<ApprovalRequest, "action" | "kind">): string | undefined {
+  if (r.action === "vault.login.save.v1") return "saveLogin";
+  if (r.action?.startsWith("cap:vault.")) return r.action.slice("cap:vault.".length);
+  return !r.action && r.kind === "credential" ? "fill" : undefined;
+}
+
+/**
+ * What, Where and Undo for each vault operation, in the host's own words (`vault_cells` in card.rs), for a request with no host card.
+ * Only a fill sends a login to a site; the others save, delete, list or show something, and the card says which.
+ */
+function vaultCells(r: ApprovalRequest, s: Seen, asker: string): { what: string; where: CardCell; undo: UndoCell; host?: string } {
+  const d = isRecord(r.detail) ? r.detail : {};
+  const input = isRecord(d.input) ? d.input : isRecord(d.args) ? d.args : {};
+  const host = s.host ?? hostOf(str(input.site));
+  const at = (sub?: string, otherwise = "Vault · site not shown", unknown = true) =>
+    cell(host ? `Vault · ${host}` : otherwise, sub, host || !unknown ? {} : { unknown: true });
+  const gone = (sub: string) => undoCell("no", "Can't be undone", sub);
+  switch (vaultOp(r)) {
+    case "fill": return { what: "Fill a saved login", where: at("The agent never sees the value"), undo: gone("The site receives the login"), host };
+    case "saveLogin": {
+      const where = at("The password is kept in Vault");
+      if (d.replaces === true) return { what: "Save a new password for this login", where, undo: gone("It replaces the password saved now"), host };
+      if (d.replaces === false) return { what: "Save a new login", where, undo: undoCell("undoable", "Delete it in Vault"), host };
+      return { what: "Save a login", where, undo: gone("It may replace a saved password"), host };
+    }
+    case "create": return { what: "Add an item to Vault", where: at("What it holds is kept in Vault", "Vault · your saved items", false), undo: undoCell("undoable", "Delete it in Vault"), host };
+    case "delete": return { what: "Delete a saved item", where: at(undefined, "Vault · item not named"), undo: gone("The item is removed for good"), host };
+    case "list": return { what: "Read the names of your items", where: at("Passwords stay in Vault", "Vault · all your items", false), undo: undoCell("readonly", "Read only"), host };
+    case "totpCode": return { what: "Show a 2FA code", where: at(`${asker} gets the code`, "Vault · login not named"), undo: gone(`${asker} can use it to sign in`), host };
+    default: {
+      // Another operation of the vault, or an action that only sounds like one: nothing is claimed of it.
+      const place = r.action?.startsWith("cap:vault.") ? "Vault" : s.app ?? "Mini";
+      return { what: KIND_TITLE.credential, where: cell(host ? `${place} · ${host}` : `${place} · site not shown`, undefined, host ? {} : { unknown: true }), undo: NO_UNDO(), host };
+    }
+  }
+}
+
 /** The Where of a web search, which has no site yet. */
 export const SEARCH_WHERE = "Browser · your search engine";
 /** The dialog's line for what kind of action a card is: a search is not "Open site". */
@@ -902,11 +944,11 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
       break;
     }
     case "credential": {
-      const host = s.host;
-      what = cell(r.summary || "Fill a saved login");
-      where = cell(host ? `Vault · ${host}` : "Vault · site not shown", "The agent never sees the value", host ? {} : { unknown: true });
-      if (host && isMixedScript(host)) flags.push("mixed_script");
-      undo = undoCell("no", "Can't be undone", "The site receives the login");
+      const v = vaultCells(r, s, whoOf(r, s.app).name);
+      what = cell(r.summary || v.what);
+      where = v.where;
+      if (v.host && isMixedScript(v.host)) flags.push("mixed_script");
+      undo = v.undo;
       break;
     }
     case "connect": {

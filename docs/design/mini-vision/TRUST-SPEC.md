@@ -192,7 +192,7 @@ Legend: **O** Allow once, **T** Allow for this task, **T·** Allow for this task
 | Install | - | O D | O D |
 | External agent enters a pane | O T A D | O T· A D | O D |
 
-Other request kinds: **credential** (vault fill; high risk, but the agent never sees the value) O T· D, site-bound; **connect** (new guest agent) "Connect" and "Don't connect", nothing lasting beyond the connection itself, which is a ledger line; **update**: O D; **question**: unchanged (answered, not allowed).
+Other request kinds: **credential** (any use of the vault, always high risk; What, Where and Undo name the operation, and only a fill says that a site receives the login, `vault_cells` in card.rs) O T· D, site-bound; **connect** (new guest agent) "Connect" and "Don't connect", nothing lasting beyond the connection itself, which is a ledger line; **update**: O D; **question**: unchanged (answered, not allowed).
 
 Why these cells:
 

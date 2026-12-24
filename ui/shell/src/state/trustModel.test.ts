@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ApprovalRequest, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
 import {
-  alwaysLimits, bindOf, cardFor, guestBadge, guestWaiting, waitLeft, cardFromLegacy, commandRisk, decideRefusal, displayedRisk, expiryFor, kindLabel, kindOf, narrowForRefusal, lineFromHost, lineFromRule, looksLikeSecret, matrixCell, middleEllipsis,
+  alwaysLimits, bindOf, cardFor, guestBadge, guestWaiting, waitLeft, cardFromLegacy, commandRisk, decideRefusal, displayedRisk, expiryFor, kindLabel, kindOf, kindTitleFor, narrowForRefusal, lineFromHost, lineFromRule, looksLikeSecret, matrixCell, middleEllipsis,
   offersFor, placeChoices, placeIsSite, riskForKind, safeText, sentenceFor, spokenCells, stainNote, stainOf, stainSwapsOf, stainValueLines, stainValueRows, statusOf, ownAddressesOf, swapRefusalText, swapsOnMiniCard, visibleControls, type ActionKind, type ApprovalCard,
   type Offer, type OfferOpts,
 } from "./trustModel";
@@ -208,6 +208,33 @@ describe("the card", () => {
     expect(ids2({ task: undefined, detail: { input: { to: ["a@b.example"] }, bind: { kind: "recipient", value: "a@b.example" } } })).toEqual(["deny", "once"]);
     // A credential fill is always high, and the host gives it no task yes, bind or not.
     expect(cardFor(req({ kind: "credential", task: "t1", detail: { host: "northwind.example", bind: { kind: "site", value: "northwind.example" } } })).offers.map((o) => o.id)).toEqual(["deny", "once"]);
+  });
+
+  it("says what each vault operation does, and that a login goes to a site only for a fill", () => {
+    const vault = (op: string, args: object = {}, extra: object = {}) => cardFor(req({ kind: "credential", action: `cap:vault.${op}`, summary: "", detail: { op, args, appName: "Keys", ...extra } }));
+    const login = { site: "https://shop.test/sign-in", username: "ava" };
+    const of = (c: ReturnType<typeof cardFor>) => [c.what.text, c.where.text, c.undo.state, c.undo.sub];
+    expect(of(vault("saveLogin", login, { replaces: true }))).toEqual(["Save a new password for this login", "Vault · shop.test", "no", "It replaces the password saved now"]);
+    expect(of(vault("saveLogin", login, { replaces: false }))).toEqual(["Save a new login", "Vault · shop.test", "undoable", undefined]);
+    expect(of(vault("saveLogin", login))).toEqual(["Save a login", "Vault · shop.test", "no", "It may replace a saved password"]);
+    expect(of(vault("create", { kind: "note", name: "Door" }))).toEqual(["Add an item to Vault", "Vault · your saved items", "undoable", undefined]);
+    expect(of(vault("delete", { id: "vit_1" }))).toEqual(["Delete a saved item", "Vault · item not named", "no", "The item is removed for good"]);
+    expect(of(vault("list"))).toEqual(["Read the names of your items", "Vault · all your items", "readonly", undefined]);
+    expect(of(vault("totpCode", { itemId: "vit_1" }))).toEqual(["Show a 2FA code", "Vault · login not named", "no", "App can use it to sign in"].map((t) => t.replace("App", vault("totpCode").who.name)));
+    expect(of(vault("fill", {}, { site: "shop.test" }))).toEqual(["Fill a saved login", "Vault · shop.test", "no", "The site receives the login"]);
+    for (const op of ["fill", "saveLogin", "create", "delete", "list", "totpCode", "use"]) {
+      const c = cardFor(req({ kind: "credential", action: `cap:vault.${op}`, task: "t1", risk: "low", detail: { op, args: { ...login, password: "hunter2", id: "vit_1" } } }));
+      expect([c.kind, c.risk, c.offers.map((o) => o.id)]).toEqual(["credential", "high", ["deny", "once"]]);
+      expect(JSON.stringify(c)).not.toMatch(/hunter2|vit_1/);
+      if (op !== "fill") expect(JSON.stringify(c)).not.toMatch(/Fill a saved login|The site receives the login/);
+    }
+    expect(vault("saveLogin", { site: "sh\u00f6p.test" }).flags).toEqual(["mixed_script"]);
+    expect(["saveLogin", "delete", "list", "totpCode", "fill"].map((op) => kindTitleFor("credential", `cap:vault.${op}`))).toEqual(["Change your vault", "Change your vault", "Read your vault", "Read your vault", "Use a saved login"]);
+  });
+
+  it("names the app that asked when it saves a login through Vault", () => {
+    const c = cardFor(req({ kind: "credential", action: "cap:vault.saveLogin", actor: { kind: "app", appId: "dev.mini.browser" }, detail: { appName: "Vault", callerName: "Browser", args: { site: "shop.test" } } }));
+    expect(c.who.name).toBe("Browser");
   });
 
   it("binds a medium run or edit to the folder the host names", () => {

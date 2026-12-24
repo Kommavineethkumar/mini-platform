@@ -497,12 +497,16 @@ fn task_of(actor: &Actor) -> Option<&str> {
 
 /// Whether the vault already holds a login for the site and sign-in name a `saveLogin` call names (the one whose password
 /// the call would replace). False when the vault is locked or cannot be read: the call fails there, and nothing is replaced.
-async fn saved_login_exists(state: &S, args: &Value) -> bool {
+async fn saved_login_exists(state: &S, args: &Value) -> Option<bool> {
     let text = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or("").to_string();
     let (profile, site, username) = (state.profile.clone(), text("site"), text("username"));
-    tokio::task::spawn_blocking(move || mini_caps::vault::Vault::open(&profile).is_ok_and(|v| !v.logins_for(&site, username.trim()).is_empty()))
-        .await
-        .unwrap_or(false)
+    tokio::task::spawn_blocking(move || {
+        let vault = mini_caps::vault::Vault::open(&profile).ok().filter(|v| !v.status().locked)?;
+        Some(!vault.logins_for(&site, username.trim()).is_empty())
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 async fn ask_for_capability(
@@ -516,6 +520,14 @@ async fn ask_for_capability(
 ) -> MiniResult<()> {
     let side = side_effect_of(state, cap, op);
     let who = if actor.is_agentic() { actor.name() } else { app.manifest.name.clone() };
+    // Another app asking through this one's own action (the Browser's offer, through Vault) is named: the person answers that app.
+    let caller = match actor {
+        Actor::App { app_id } if app_id != &app.id => {
+            Some(crate::apps::find_app(state, app_id).ok().flatten().map_or_else(|| app_id.clone(), |a| a.manifest.name))
+        }
+        _ => None,
+    };
+    let replaces = if (cap, op) == ("vault", "saveLogin") { saved_login_exists(state, args).await } else { None };
     let summary = match (cap, op) {
         ("vault", "create") => {
             let kind = args.get("kind").and_then(Value::as_str).unwrap_or("vault");
@@ -528,13 +540,9 @@ async fn ask_for_capability(
         // The Browser's "Save login" offer (through Vault's `vault.login.save.v1`): the site and the sign-in name, never the password.
         ("vault", "saveLogin") => {
             let text = |key: &str| args.get(key).and_then(Value::as_str).map(|s| s.chars().filter(|c| !c.is_control()).take(80).collect::<String>()).filter(|s| !s.trim().is_empty());
-            // Another app saving through Vault's own action (the Browser's offer) is named: the person answers that app.
-            let (who, through) = match actor {
-                Actor::App { app_id } if app_id != &app.id => {
-                    let caller = crate::apps::find_app(state, app_id).ok().flatten().map_or_else(|| app_id.clone(), |a| a.manifest.name);
-                    (caller, format!(", through {}", app.manifest.name))
-                }
-                _ => (who.clone(), String::new()),
+            let (who, through) = match &caller {
+                Some(caller) => (caller.clone(), format!(", through {}", app.manifest.name)),
+                None => (who.clone(), String::new()),
             };
             let asked = match (text("site"), text("username")) {
                 (Some(site), Some(name)) => format!("{who} wants to save the login “{name}” for {site} to your vault{through}"),
@@ -542,7 +550,7 @@ async fn ask_for_capability(
                 _ => format!("{who} wants to save a login to your vault{through}"),
             };
             // Vault keeps one login per site and sign-in name: when it holds this one, allowing changes its password.
-            if saved_login_exists(state, args).await {
+            if replaces == Some(true) {
                 format!("{asked}. This replaces the password already saved for it.")
             } else {
                 asked
@@ -562,6 +570,14 @@ async fn ask_for_capability(
         ),
         _ => Value::Null,
     };
+    let mut detail = json!({ "op": op, "args": shown_args, "appName": app.manifest.name });
+    // For the card's own words (card.rs `vault_cells`): who asks, and whether a password saved now goes.
+    if let Some(caller) = caller {
+        detail["callerName"] = json!(caller);
+    }
+    if let Some(replaces) = replaces {
+        detail["replaces"] = json!(replaces);
+    }
     let mut req = dispatch::new_request(
         kind,
         actor,
@@ -569,7 +585,7 @@ async fn ask_for_capability(
         Some(&format!("cap:{cap}.{op}")),
         Some(cap),
         summary,
-        json!({ "op": op, "args": shown_args, "appName": app.manifest.name }),
+        detail,
         dispatch::risk_for(side),
         task_of(actor),
     );
