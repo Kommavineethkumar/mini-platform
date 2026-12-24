@@ -104,7 +104,7 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
         {onOwn && <MenuItem icon="box" onClick={() => { setMenu(null); onOwn(); }}>Open it under Yours</MenuItem>}
         {item.fault ? !fixes && <MenuItem icon="check" onClick={pick(onWorks)}>It works again</MenuItem> : <MenuItem icon="warn" onClick={pick(onBroken)}>Say it does not work…</MenuItem>}
         {!holder && !lost && !row.look && <MenuItem icon="search" onClick={pick((r) => onLooked(r, false))}>I can't find it</MenuItem>}
-        {keeper && !care && <MenuItem icon="calendar" onClick={pick(onCare)}>Write down its regular care…</MenuItem>}
+        {keeper && !care && <MenuItem icon="cal" onClick={pick(onCare)}>Write down its regular care…</MenuItem>}
         {me.manages && !row.offer && mayLookAfter(row, me) && <MenuItem icon="user" onClick={pick(onLookAfter)}>Look after it myself</MenuItem>}
         {mayOffer(row, me) && <MenuItem icon="users" onClick={pick(onOffer)}>Find someone to look after it</MenuItem>}
         {keeper && <><MenuItem icon="edit" onClick={pick(onEdit)}>{`Change what ${team} sees…`}</MenuItem><MenuItem icon="lock" danger onClick={pick(onStop)}>Stop sharing</MenuItem></>}

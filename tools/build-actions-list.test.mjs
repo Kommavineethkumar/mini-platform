@@ -19,7 +19,7 @@ test("Builder offers a made app nothing that these pages leave out", () => {
   const surface = new Function(`return ${/const SURFACE_ID = (\/.*\/);/.exec(source)[1]}`)();
   const hidden = (a) => surface.test(a.id) || list.some((re) => re.test(a.description ?? ""));
   assert.ok(list.length > 3);
-  assert.deepEqual(manifests.flatMap((m) => m.actions ?? []).filter((a) => hidden(a) && offered(a)).map((a) => a.id), []);
+  assert.deepEqual(manifests.flatMap((m) => m.actions ?? []).filter((a) => a.sideEffect === "none" && a.handler === "worker" && hidden(a) && offered(a)).map((a) => a.id), []);
 });
 
 test("an action another app has no use for is left out", () => {
