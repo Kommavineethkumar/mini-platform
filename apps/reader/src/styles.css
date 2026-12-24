@@ -746,7 +746,7 @@ button.reader-at:hover { background: var(--hover); }
 .studyMarks[data-peer-hue][data-focused] .studyDot { box-shadow: 0 0 0 2px var(--page-bg), 0 0 0 3.5px var(--study-ink); /* style-ok: a ring around the mark whose card is open, not a shadow */ }
 .team-bar { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
 .team-bar:empty { display: none; }
-.team-who, .team-note, .team-text { margin: 0; overflow-wrap: anywhere; }
+.team-line, .team-who, .team-note, .team-text { margin: 0; overflow-wrap: anywhere; }
 .team-who { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; min-height: 24px; font-size: var(--fs-sm); }
 .team-who .peer-chip { flex: none; min-width: 18px; height: 18px; padding: 0; box-shadow: none; /* style-ok: the ring is for chips that overlap, these do not */ }
 .team-who .tool { flex: none; width: 24px; height: 24px; margin-left: auto; }
