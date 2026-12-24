@@ -25,7 +25,7 @@
   min-height: var(--field-h);
   padding: calc(var(--sp-1) + var(--bw)) var(--sp-25);
   font-size: var(--field-fs);
-  line-height: 1.45;
+  line-height: var(--lh);
   letter-spacing: var(--track-body);
   overflow-wrap: anywhere;
 }
@@ -35,7 +35,7 @@
 .voice .task-who > select.inp { flex: 0 1 180px; width: auto; min-width: 0; }
 .voice .task-note { flex: 1 1 200px; margin: 0; }
 .voice .task-row + .task-row { margin-top: var(--sp-15); }
-.voice .excerpt { padding: var(--sp-05) 0; line-height: 1.45; overflow-wrap: anywhere; }
+.voice .excerpt { padding: var(--sp-05) 0; line-height: var(--lh); overflow-wrap: anywhere; }
 .voice .excerpt.removed .mini-check > span:last-child { color: var(--muted); }
 .voice .deb-fix { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .voice .deb-fix > .inp { flex: 1 1 130px; width: auto; min-width: 0; }
@@ -46,7 +46,7 @@
 .voice .deb-item-h { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: var(--sp-05) var(--sp-2); }
 .voice .deb-item-h > .muted { grid-column: 2; font-size: var(--fs-sm); }
 .voice .deb-item-h strong { font-weight: var(--fw-semibold); overflow-wrap: anywhere; min-width: 0; }
-.voice .deb-notes { margin-top: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--fill); font-size: var(--fs-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.voice .deb-notes { margin-top: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--fill); font-size: var(--fs-sm); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* As tall as the list of places that takes its room when there are projects too. */
 .voice .deb-field > p { display: flex; align-items: center; min-height: var(--field-h); font-size: var(--fs-body); }
 .voice .deb-draft .deb-where { margin-top: calc(-1 * var(--sp-25)); }
@@ -76,7 +76,7 @@
 .voice .ho-back { margin-inline-start: calc(-1 * var(--sp-2)); }
 .voice .vcard.ho-card { gap: var(--sp-5); padding: var(--sp-4); }
 .voice .ho-card .title { text-wrap: pretty; }
-.voice .ho-lines { margin: 0; padding-inline-start: var(--sp-4); display: grid; gap: var(--sp-1); line-height: 1.5; overflow-wrap: anywhere; }
+.voice .ho-lines { margin: 0; padding-inline-start: var(--sp-4); display: grid; gap: var(--sp-1); line-height: var(--lh); overflow-wrap: anywhere; }
 .voice .ho-items, .voice .ho-answers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .voice .ho-item { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) 0; border-top: 1px solid var(--line); }
 .voice .ho-item:last-child { padding-bottom: 0; }
@@ -84,14 +84,14 @@
 .voice .ho-item[tabindex]:focus { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-1); border-radius: var(--r-sm); }
 .voice .ho-line { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); min-width: 0; }
 .voice .ho-line > :last-child:not(.ho-text) { flex: none; }
-.voice .ho-text { flex: 1; min-width: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.voice .ho-text { flex: 1; min-width: 0; line-height: var(--lh); overflow-wrap: anywhere; }
 .voice .ho-answers { gap: var(--sp-25); padding-inline-start: var(--sp-3); border-inline-start: 2px solid var(--line); }
 .voice .ho-answers strong { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .voice .ho-when { color: var(--muted); font-size: var(--fs-sm); }
 .voice .ho-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
 .voice .ho-form { display: flex; flex-direction: column; gap: var(--sp-2); }
 .voice .ho-note { color: var(--ink); }
-.voice .ho-words { padding: var(--sp-1) var(--sp-2); line-height: 1.6; }
+.voice .ho-words { padding: var(--sp-1) var(--sp-2); line-height: var(--lh-loose); }
 .voice .ho-foot { margin-inline-start: calc(-1 * var(--sp-2)); }
 @media (forced-colors: active) { .voice .ho-new::before { forced-color-adjust: none; background: Highlight; } }
 

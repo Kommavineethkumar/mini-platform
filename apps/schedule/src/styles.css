@@ -40,7 +40,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The smallest phones: the week's number alone took a whole line. */
 @container sched-app (max-width: 340px) { .schedule-app .bar > .range + :not(.grow) { position: absolute; clip-path: inset(50%); } }
 .schedule-app .bar .group { display: inline-flex; align-items: center; gap: var(--sp-05); }
-.schedule-app .range { margin: 0 var(--sp-1); font: inherit; font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-tight); white-space: nowrap; }
+.schedule-app .range { margin: 0 var(--sp-1); font: inherit; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); white-space: nowrap; }
 /* The days on screen are a button: a press goes to any date. It lines up as the plain title did. */
 .schedule-app .range button { display: inline-flex; align-items: center; gap: var(--sp-1); margin: 0 calc(-1 * var(--sp-1)); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
 .schedule-app .range button:hover, .schedule-app .range button[aria-expanded="true"] { background: var(--hover); }
@@ -87,7 +87,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .grid:has(.ev-body[aria-keyshortcuts]:focus-visible) .keys-line { display: block; }
 .schedule-app .grid-head { flex: none; display: flex; border-bottom: 1px solid var(--hair); background: var(--ground); }
 .schedule-app .gutter { flex: none; position: relative; width: var(--gutter); }
-.schedule-app .day-head { flex: 1; min-width: 0; display: flex; align-items: baseline; justify-content: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-1); border-left: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: 0.04em; }
+.schedule-app .day-head { flex: 1; min-width: 0; display: flex; align-items: baseline; justify-content: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-1); border-left: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
 .schedule-app .day-head .dom { color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .schedule-app .day-head.today .dom { min-width: 22px; padding: 1px var(--sp-15); border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); text-align: center; }
 .schedule-app .day-head.today { color: var(--ink); }
@@ -141,7 +141,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .start-said svg { flex: none; align-self: flex-start; margin-top: var(--icon-top-12); }
 .schedule-app .start-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); min-height: var(--hit); }
 .schedule-app .week-blocks { flex: none; padding: var(--sp-25) var(--sp-35); border-bottom: 1px solid var(--hair); background: var(--raised); }
-.schedule-app .week-blocks h2 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.schedule-app .week-blocks h2 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
 .schedule-app .wb-sub { margin: var(--sp-05) 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
 .schedule-app .wb-list { display: grid; margin: 0; border: 0; padding: 0; min-width: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-15) var(--sp-3); font-variant-numeric: tabular-nums; }
 @media (min-width: 820px) { .schedule-app .wb-list { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
@@ -187,7 +187,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- agenda */
 .schedule-app .agenda { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-1) var(--sp-35) var(--sp-5); }
 .schedule-app .agenda-free { display: inline-block; margin: var(--sp-05) 0 var(--sp-15); padding: 0 var(--sp-2); font-size: var(--fs-sm); border: 1px solid var(--hair); border-radius: var(--r-pill); font-weight: var(--fw-regular); color: var(--muted); }
-.schedule-app .agenda-day h2 { margin: var(--sp-35) 0 var(--sp-1); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.schedule-app .agenda-day h2 { margin: var(--sp-35) 0 var(--sp-1); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .schedule-app .agenda-day ul { margin: 0; padding: 0; list-style: none; }
 .schedule-app .row { position: relative; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05) var(--sp-15) var(--sp-05) var(--bw-heavy); border-radius: 0; border-bottom: 1px solid var(--hair); }
 /* The kind's stripe is each row's own mark: it stops short of the lines, so the stripes of a day do not run into one bar. */
@@ -208,7 +208,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .event-form { display: flex; flex-direction: column; gap: var(--sp-3); }
 .event-form .kind-row { display: flex; flex-direction: column; gap: var(--sp-1); }
 .event-form .kind-row > .mini-seg { align-self: flex-start; max-width: 100%; }
-.event-form .lbl { color: var(--muted); font-size: var(--fs-sm); }
+.event-form .lbl { color: var(--ink); font-size: var(--fs-sm); }
 .kind-item { display: inline-flex; align-items: center; gap: 5px; }
 .event-form .when-row { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: var(--sp-2); align-items: start; }
 .event-form .when-row.whole { grid-template-columns: 1fr 1fr; }
@@ -338,7 +338,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    stone is an event in its kind's colour; a narrow pulls the banks in where events overlap. 72px an hour (RIVER_PX). */
 .schedule-app .river-view { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(200px, 280px) 1fr; grid-template-rows: 1fr auto; }
 .schedule-app .river-side { grid-row: 1 / span 2; min-height: 0; overflow-y: auto; padding: var(--sp-2) var(--sp-25); border-right: 1px solid var(--hair); background: var(--side); }
-.schedule-app .river-side h2 { margin: var(--sp-2) 0 var(--sp-1); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.schedule-app .river-side h2 { margin: var(--sp-2) 0 var(--sp-1); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .schedule-app .river-hint, .schedule-app .river-empty { margin: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }
 .schedule-app .river-tasks, .schedule-app .river-free { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); }
 .schedule-app .river-task { display: flex; align-items: stretch; gap: var(--sp-05); }
@@ -404,7 +404,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* Which way the river runs: a small choice at the top of the side list. */
 .schedule-app .river-direction { display: flex; align-items: center; gap: var(--sp-15); margin: var(--sp-1) 0 var(--sp-15); }
-.schedule-app .river-direction .lbl { color: var(--muted); font-size: var(--fs-sm); }
+.schedule-app .river-direction .lbl { color: var(--ink); font-size: var(--fs-sm); }
 
 /* Check-ins are buoys: a small round marker floating on the water at its time, beside the stones rather than in their lane. */
 .schedule-app .river-buoy { position: absolute; right: var(--sp-1); transform: translateY(-50%); display: inline-flex; align-items: center; gap: var(--sp-05); max-width: max(var(--bank), 96px); min-width: 0; padding: var(--sp-05) var(--sp-15); border: 1px solid var(--progress); border-radius: var(--r-pill); background: var(--raised); color: var(--progress-ink); font: inherit; font-size: var(--fs-micro); font-weight: var(--fw-semibold); cursor: pointer; box-shadow: var(--card-shadow); }
@@ -452,7 +452,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .river-compact > .btn { align-self: flex-start; }
 .schedule-app .river-islands { display: flex; flex-direction: column; gap: var(--sp-1); }
 .schedule-app .river-islands-say { margin: 0; padding-left: var(--sp-15); border-left: 3px solid var(--progress); font-size: var(--fs-sm); }
-.schedule-app .river-islands-now { color: var(--danger); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.schedule-app .river-islands-now { color: var(--danger-ink); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .schedule-app .river-isle { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: var(--sp-1) var(--sp-15); border: 1px solid var(--k); border-radius: var(--r-md); background: var(--k-wash); color: var(--k-ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
 .schedule-app .river-isle.past { border-style: dashed; color: var(--ink2); }
 .schedule-app .river-isle.live { border-width: 2px; }
@@ -562,7 +562,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A quiet button under words starts where they do, whatever its own edge. */
 .talk-under > .btn.ghost, .talk-step .talk-point > .btn.ghost { margin-inline-start: calc(-1 * var(--sp-2)); }
 .talk-steps { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
-.talk-sub { margin: 0; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.talk-sub { margin: 0; color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .talk-who { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9em), 1fr)); gap: var(--sp-2); }
 @media (max-width: 420px) { .talk-who { grid-template-columns: minmax(0, 1fr); } }
 
@@ -593,7 +593,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .import-over { color: var(--danger-ink); }
 .import-cals { display: flex; flex-direction: column; gap: var(--sp-2); width: 100%; max-height: 220px; padding-bottom: var(--sp-1); overflow-y: auto; overflow-wrap: anywhere; }
 .import-cals > * { flex: none; }
-.import-choice > span { padding: 0 0 var(--sp-1); color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.import-choice > span { padding: 0 0 var(--sp-1); color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .import-choice { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
 .import-skipped { margin: 0; padding-left: var(--sp-4); color: var(--ink2); font-size: var(--fs-sm); max-height: 220px; overflow-y: auto; overflow-wrap: anywhere; }
 
@@ -818,6 +818,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .said-found { flex: none; display: flex; flex-direction: column; padding: var(--sp-2) var(--sp-35); border-bottom: 1px solid var(--hair); }
 .said-head { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .said-list { margin: 0; padding: 0; list-style: none; }
+/* The meeting beside another app (MeetingBeside.tsx): one narrow column. */
+.beside { gap: var(--sp-4); padding: var(--sp-4); overflow-y: auto; }
+.bs-head { display: flex; flex-direction: column; gap: var(--sp-2); }
+.bs-title { margin: 0; font-size: var(--fs-lead); font-weight: 600; overflow-wrap: anywhere; }
+.bs-when { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.bs-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 /* "Your next steps" (NextStepsDialog.tsx). A tick strikes the words through and leaves the row where it is. */
 .next-steps { display: flex; flex-direction: column; gap: var(--sp-4); }
 .ns-list { margin: var(--sp-1) 0 0; padding: 0; list-style: none; }
@@ -979,7 +985,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .fit-slipped h3 { margin-bottom: var(--sp-05); color: var(--ink); }
 .schedule-app .fit-slip { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-15) 0; border-bottom: 1px solid var(--hair); }
 .schedule-app .fit-slip:last-child { border-bottom: 0; }
-.schedule-app .fit-slip-text { flex: 1; min-width: 0; }
+.schedule-app .fit-slip-text { flex: 1; min-width: 0; line-height: var(--lh-tight); letter-spacing: var(--track-head); }
 .schedule-app .fit-body .fit-open { margin-top: var(--sp-05); }
 .schedule-app .fit-open li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); font-size: var(--fs-sm); }
 .schedule-app .fit-open li::before { content: "·"; margin-inline-end: var(--sp-1); color: var(--muted); }
@@ -1142,7 +1148,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .clash-mark { flex: none; display: inline-flex; color: var(--warn-ink); }
 .schedule-app .mark.clash-said { color: var(--ink2); white-space: normal; }
 .schedule-app .places-line { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); padding: var(--sp-1) var(--sp-35); border-bottom: 1px solid var(--hair); }
-.schedule-app .places-line .place-chip { min-width: 0; max-width: 100%; }
+.schedule-app .places-line .place-chip { min-width: 0; max-width: 100%; line-height: var(--lh-tight); letter-spacing: var(--track-title); }
 .schedule-app .places-line .mini-chip-t { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .schedule-app .places-note { min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
 .schedule-app .places-clash { margin-left: auto; }
