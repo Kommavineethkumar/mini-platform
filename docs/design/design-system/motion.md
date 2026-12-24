@@ -160,6 +160,12 @@ and down when it shrank, 0.6em and never more than 12 px, so large type moves as
 `PageHead`'s `count` do this by themselves (`RollingTally`), but only as the answer to a press: a count that a sync or a
 search changed is simply the new count.
 
+**Loading becomes loaded**: put a skeleton in `Waiting` (`arrive.tsx`), a plain `div` that knows when it went. If it was on
+screen for `FEEDBACK_MS.reveal` (200 ms) or more, what takes its place fades in over `--dur-enter`, standing still: text
+about to be read does not move. A shorter wait adds nothing, and a refresh with content on screen draws no skeleton, so it
+never fades. Content with an entrance of its own keeps that one. Reduced motion keeps the fade; off does nothing.
+A shared loading component can call `useHandover(ref)` itself.
+
 **A note that something went wrong**: `ErrorNote` rises in over `--dur-enter` as `Banner` does (`mini-line-in`, 3 px).
 Reduced motion keeps the fade.
 
@@ -245,6 +251,7 @@ page gets neither the kit tooltip nor a visible system one (its name is still an
 | Tooltip (icon-only controls) | fades in by opacity, `--dur-fast`, after 500 ms rest or at once on keyboard focus | none | no fade under reduced and off; the system `title` over a native page |
 | Badges and counts | pop once when the number changes | | sidebar app badge, pinned-item badge, inbox badge |
 | The count on a filter chip or beside a page's title | the digits that changed roll in | none | only after a press, never while typing |
+| A skeleton that becomes the real thing (Notes, Recipes, Board, the Agent's chat, the Dashboard, the Portal, the shell's pages) | the content fades in where it stands, `--dur-enter` | none | only after a wait of 200 ms or more, never on a refresh (`Waiting`) |
 | An error note in a form or a page (`ErrorNote`) | rises in 3 px, `--dur-enter` | none | as a Banner; reduced keeps the fade |
 | A copy button (`IconSwapButton`: replies in the Terminal and the menu bar, the Agent's code, tables and commands) | the icon turns into a tick, and back after a moment | | |
 | Drag and drop | existing lift, drop zones, settle | | unchanged |
