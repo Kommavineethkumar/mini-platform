@@ -23,6 +23,8 @@ export interface SaidView extends Pick<HandoffsView, "phase" | "status" | "canWr
   /** What is written and not sent yet, for this workspace. In memory only, and kept while Voice is open. */
   draft: Draft;
   write(d: Draft): void;
+  /** This one went: what was written since stays. */
+  sent(d: Draft): void;
   /** What is typed or said as an answer to a message, kept until it is shared; null lets go of it. */
   writeAnswer(message: string, text: string | null): void;
   speech: Speech;
@@ -41,11 +43,11 @@ export function useSaid(speech: Speech, host: Host, reader: Reader): SaidView {
   const { where, again, retry } = useTeamHere();
   const [team, setTeam] = useState<SayTeam | null>(null), [failed, setFailed] = useState(false);
   const [known, setKnown] = useState<Known | null>(null);
-  /** Counts what changed outside of the state here: the room, a draft, an answer that came back. */
-  const [turn, setTurn] = useState(0);
+  /** Counts the room's changes (`list` is read again for each), and those of the drafts and answers. */
+  const [turn, setTurn] = useState(0), [, setWritten] = useState(0);
   const [answers] = useState<SaidView["answers"]>(() => new Map());
   const [drafts] = useState(() => new Map<string, Draft[]>());
-  const more = () => setTurn((n) => n + 1);
+  const more = () => setWritten((n) => n + 1);
 
   useEffect(() => {
     if (!where) return;
@@ -55,7 +57,7 @@ export function useSaid(speech: Speech, host: Host, reader: Reader): SaidView {
     void import("../session/sayTeam").then((m) => m.openSayTeam(mini.collab)).then(async (t) => {
       if (!live || !t) { t?.close(); if (live) setFailed(true); return; }
       open = t;
-      offs.push(t.onChange(more));
+      offs.push(t.onChange(() => setTurn((n) => n + 1)));
       const was = await mini.kv.get<unknown>(heardKey(t.key)).catch(() => undefined);
       if (!live) return;
       offs.push(t.onUnsent((u) => {
@@ -93,11 +95,14 @@ export function useSaid(speech: Speech, host: Host, reader: Reader): SaidView {
   }, []);
   const look = useCallback(() => { const n = now.current; if (n.known && n.fresh && !frameHidden()) keep({ ...n.known, looked: n.newest }); }, []);
   const listen = useListen(speech, host, reader, list, heard);
-  const mineToWrite = team ? drafts.get(team.key) ?? [] : [];
+  // Read when they are changed, not when this was drawn: a message that was refused may have joined them since.
+  const drafted = () => (team && drafts.get(team.key)) || [];
+  const redraft = (next: Draft[]) => { if (team) drafts.set(team.key, next); more(); };
   return {
     phase: !where ? "none" : team ? "open" : failed ? "failed" : "opening", team, list, status: team?.status() ?? "loading", canWrite: !!team?.canWrite(), fresh, look, retry, answers, isNew, heard, listen, speech,
-    draft: mineToWrite[0] ?? NOTHING,
+    draft: drafted()[0] ?? NOTHING,
     writeAnswer(message, text) { if (text === null) answers.delete(message); else answers.set(message, { text }); more(); },
-    write(d) { if (!team) return; const rest = mineToWrite.slice(1); drafts.set(team.key, d.text.trim() || d.to.trim() || !rest.length ? [d, ...rest] : rest); more(); },
+    write(d) { const rest = drafted().slice(1); redraft(d.text.trim() || d.to.trim() || !rest.length ? [d, ...rest] : rest); },
+    sent(d) { redraft(drafted().filter((x) => x !== d)); },
   };
 }

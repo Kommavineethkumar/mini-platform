@@ -148,12 +148,12 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
   );
 
   if (said && message) {
-    return <div class="vbody debrief"><MessagePage key={message.key} v={said} message={message.message} overDraft={drafting} onBack={(what = "") => { setLeft({ key: message.key, said: what }); setOpen(null); }} /></div>;
+    return <div class="vbody debrief"><MessagePage key={message.key} at={message.key} v={said} message={message.message} overDraft={drafting} onBack={(what = "") => { setLeft({ key: message.key, said: what }); setOpen(null); }} /></div>;
   }
   if (v && page) {
     return (
       <div class="vbody debrief">
-        <HandoffPage key={page.key} v={v} handoff={page.handoff} point={page.point} overDraft={drafting} onBack={(said = "") => { setLeft({ key: page.key, point: page.point, said }); setOpen(null); }} />
+        <HandoffPage key={page.key} at={page.key} v={v} handoff={page.handoff} point={page.point} overDraft={drafting} onBack={(said = "") => { setLeft({ key: page.key, point: page.point, said }); setOpen(null); }} />
       </div>
     );
   }

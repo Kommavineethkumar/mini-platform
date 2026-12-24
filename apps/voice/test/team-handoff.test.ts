@@ -2,7 +2,7 @@
 // it comes back, and two people in one room.
 import { describe, expect, it } from "vitest";
 import { buildDraft, buildPreview, editLine, handoffNotes, renameTerm, setExcerptRemoved, setKeepTranscript, setProject, setTaskFor, taskFor, type Draft } from "../src/core/debrief";
-import { ENTRY_MOST, KEEP_MOST, LINE_MOST, TRANSCRIPT_MOST, answerKey, byteLength, entryProblem, handoffKey, markKey, namesMe, parseKey, plain, readContent, readHandoffs, stillOpen, takeKey, toTrim, type HandoffContent, type RoomEntry } from "../src/core/teamHandoff";
+import { ANSWER_MOST, ENTRY_MOST, KEEP_MOST, LINE_MOST, TRANSCRIPT_MOST, answerKey, byteLength, entryProblem, handoffKey, markKey, namesMe, parseKey, plain, readContent, readHandoffs, stillOpen, takeKey, toTrim, type HandoffContent, type RoomEntry } from "../src/core/teamHandoff";
 import { DebriefSession, teamProject, type DebriefPlatform } from "../src/session/debrief";
 import { HANDOFFS_ROOM, openHandoffTeam, type HandoffTeam } from "../src/session/handoffTeam";
 import { PERSONAL, portal, scopeOf } from "./teamRoom";
@@ -271,6 +271,22 @@ describe("two people in one workspace", () => {
     const holders = [mine(sam), mine(kim)].map((x) => x.tasks[0].taken);
     expect(holders.map((t) => t?.mine).sort()).toEqual([false, true]);
     expect(heard).toEqual(holders[0]?.mine ? [] : ["Kim"]);
+  });
+
+  it("holds back an answer that looks like a secret or is too long, as a message is held back", async () => {
+    const { net, sam, kim } = await both(), h = await sam.share("d1", CONTENT), before = net.rows.size;
+    await expect(kim.answer(h, "q1", "The password is hunter2hunter2")).rejects.toThrow("looks like a secret");
+    await expect(kim.answer(h, "q1", "a ".repeat(ANSWER_MOST))).rejects.toThrow("too long");
+    expect(net.rows.size).toBe(before);
+  });
+
+  it("gives back what waited since before Voice was closed, though it is refused before anyone here listens", async () => {
+    const net = portal(); net.refuse = "forbidden";
+    net.left = [{ op: "set", id: handoffKey("usr_sam", "d1"), value: { v: 1, by: "Sam", ...CONTENT } }, { op: "set", id: answerKey(handoffKey("usr_kim", "k1"), "q1", "usr_sam"), value: { v: 1, by: "Sam", text: "I do" } }];
+    const sam = must(await openHandoffTeam(net.collab(scopeOf("Sam")))), back: unknown[] = [];
+    await new Promise((r) => setTimeout(r, 5));
+    sam.onReturned((r) => back.push(r));
+    expect(back).toMatchObject([{ content: { title: "Friday" } }, { place: `${handoffKey("usr_kim", "k1")}~q1`, text: "I do" }]);
   });
 
   it("keeps a person's newest and clears the rest as they share", async () => {

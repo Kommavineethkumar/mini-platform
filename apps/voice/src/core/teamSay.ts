@@ -46,18 +46,23 @@ export function messageEntryProblem(id: string, v: unknown): string | null {
 
 /** The messages in a room, newest first, each with its answers. `now` stands in for the time of what still waits here. */
 export function readTeamMessages(entries: readonly RoomEntry[], me: { id: string; name: string }, now: number): TeamMessage[] {
-  const good = entries.flatMap((e) => { const k = parseMessageKey(e.id); return k && k.writer === e.by && !messageEntryProblem(e.id, e.value) ? [{ k, e, v: e.value as Record<string, unknown> }] : []; });
+  const good = entries.flatMap((e) => {
+    const k = parseMessageKey(e.id), v = e.value;
+    if (!k || k.writer !== e.by || !isRec(v) || v.v !== 1) return [];
+    const text = plain(v.text, k.kind === "t" ? MESSAGE_MOST : ANSWER_MOST);
+    return text ? [{ k, e, v, text }] : [];
+  });
   const by = (e: RoomEntry, v: Record<string, unknown>) => (e.by === me.id ? "You" : plain(v.by, 80) || "A teammate");
   const at = (e: RoomEntry) => (e.pending || !(e.at > 0) ? now : e.at);
   const answers = new Map<string, Answer[]>();
-  for (const { k, e, v } of good) {
+  for (const { k, e, v, text } of good) {
     if (k.kind !== "r") continue;
-    answers.set(k.message, [...(answers.get(k.message) ?? []), { key: e.id, by: by(e, v), mine: e.by === me.id, text: plain(v.text, ANSWER_MOST), at: at(e), waiting: !!e.pending }]);
+    answers.set(k.message, [...(answers.get(k.message) ?? []), { key: e.id, by: by(e, v), mine: e.by === me.id, text, at: at(e), waiting: !!e.pending }]);
   }
-  return good.filter(({ k }) => k.kind === "t").map(({ e, v }): TeamMessage => {
+  return good.filter(({ k }) => k.kind === "t").map(({ e, v, text }): TeamMessage => {
     const to = plain(v.to, TO_MOST), mine = e.by === me.id;
     return {
-      key: e.id, by: by(e, v), mine, at: at(e), text: plain(v.text, MESSAGE_MOST), to, forMe: !mine && !!to && namesMe(to, me.name), waiting: !!e.pending,
+      key: e.id, by: by(e, v), mine, at: at(e), text, to, forMe: !mine && !!to && namesMe(to, me.name), waiting: !!e.pending,
       answers: (answers.get(e.id) ?? []).sort((a, b) => a.at - b.at || a.key.localeCompare(b.key)),
     };
   }).sort((a, b) => Number(b.waiting) - Number(a.waiting) || b.at - a.at || a.key.localeCompare(b.key));
