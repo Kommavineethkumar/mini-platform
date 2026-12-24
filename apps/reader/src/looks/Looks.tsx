@@ -3,6 +3,7 @@
 // the switch on, for a review of the project in front.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, LinkButton, peerHue, peerShape } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import { useSteady } from "../live/panelHooks";
 import { didReview } from "../live/useSharedReview";
 import type { Note, ReviewClient, ReviewView } from "../review";
@@ -41,6 +42,7 @@ export function Looks(p: LooksProps) {
   const [asking, setAsking] = useState(false);
   /** The line being written, or null. One begun for an earlier revision and never changed was only a look at the old answer. */
   const line = p.draft && (p.draft.rev === review.latestRevision || lineUnsent(p.draft)) ? p.draft.text : null;
+  const lost = lineUnsent(p.draft) ? p.draft?.text.trim() : "";
   /** The form was asked for just now: only then does it take the keyboard. */
   const opened = useRef(false);
   const [error, setError] = useState("");
@@ -143,6 +145,18 @@ export function Looks(p: LooksProps) {
             )}
           </div>
         ))}
+
+      {/* The round was closed while its answer was being written: the words are shown until the person is done with them. */}
+      {round?.closed && lost && (
+        <div class="look-mine">
+          <p class="note-status" role="status">Your answer was not sent, because this round was closed:</p>
+          <p class="look-line">{lost}</p>
+          <div class="look-acts">
+            <Button size="sm" icon="copy" onClick={() => void navigator.clipboard.writeText(lost).then(() => mini.ui.toast("Copied"), () => mini.ui.toastError("This could not be copied. Select the words and copy them."))}>Copy</Button>
+            <LinkButton size="inline" onClick={() => { p.onDraft(null); finished(); }}>Put away</LinkButton>
+          </div>
+        </div>
+      )}
 
       {may && room.canWrite && (
         <div class="look-acts">
