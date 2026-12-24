@@ -25,6 +25,7 @@ import {
 
 import { type DeletedItem, deletedItems, deletedReason } from "../recentlyDeleted";
 import { KEPT_RECIPE, type KeptRoutine } from "../undo";
+import { type EarlierVersion, earlierVersions } from "../versions";
 
 const recipes = mini.typed<RecipesActions>();
 export const NOTES_APP = "dev.mini.notes";
@@ -78,6 +79,8 @@ export const api = {
     const [keptRecipes, keptRoutines, list, rows] = await Promise.all([keptUnder(KEPT_RECIPE), keptUnder(KEY.kept), now.recipes ?? api.list(), now.routines ?? api.routines()]);
     return deletedItems(keptRecipes, keptRoutines, { recipes: new Set(list.map((r) => r.id)), routines: new Set(rows.map((r) => r.id)) }, Date.now());
   },
+  /** The earlier versions of a recipe to go back to, latest first (../versions.ts). */
+  versions: async (recipe: Recipe): Promise<EarlierVersion[]> => earlierVersions(recipe, await keptUnder(`${KEPT_RECIPE}${recipe.id}:`), Date.now()),
   /**
    * Put one back as it was. A recipe's routines that were paused because it was deleted run again; one that can't be turned
    * on stays paused in the list, where its switch is. Returns how many run again.

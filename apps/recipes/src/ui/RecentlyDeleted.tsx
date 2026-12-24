@@ -61,7 +61,7 @@ export function RecentlyDeleted({ onClose, onPutBack }: { onClose: () => void; o
           <ul class="rd">
             {items.map((d, i) => (
               <li key={d.kind + d.id}>
-                <Icon name={d.kind === "recipe" ? "wand" : "clock"} size={14} />
+                <span class="rd-ic"><Icon name={d.kind === "recipe" ? "wand" : "clock"} size={14} /></span>
                 <span class="rd-main">
                   <span class="rd-t">{d.title}</span>
                   <span class="rc-sub">{d.kind === "recipe" ? "Recipe" : `Routine${d.when ? `, ${d.when}` : ""}`}</span>
