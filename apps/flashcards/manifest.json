@@ -2504,7 +2504,7 @@
       "preview": {
         "kind": "list",
         "title": "Flashcards",
-        "subtitle": "decks, 12 cards",
+        "unit": "cards",
         "glance": {
           "text": "12 cards",
           "icon": "layers"
@@ -2529,7 +2529,7 @@
             "icon": "layers"
           }
         ],
-        "value": 3,
+        "value": 12,
         "footer": {
           "text": "Review 12 cards",
           "open": {
