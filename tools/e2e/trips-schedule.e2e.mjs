@@ -59,14 +59,17 @@ try {
   await check("deleting the trip takes them off, and Undo brings both back", async () => {
     await pick("Delete trip");
     await until([]);
-    // The notice about the move is still up under this one.
+    // The notice about the move may still be up behind this one, with an Undo of its own.
     await frame.getByText("Deleted: Lisbon with Asha").waitFor();
     await snap(page, "trips-schedule-deleted");
-    await frame.getByRole("button", { name: "Undo" }).last().click();
+    await frame.locator(".mini-toast", { hasText: "Deleted: Lisbon with Asha" }).getByRole("button", { name: "Undo" }).click();
     await until([[day(2), day(6)]]);
   });
   await check("Take off Schedule leaves the trip", async () => {
-    if (!(await frame.getByRole("tab", { name: "Packing" }).count())) await frame.getByText("Lisbon with Asha").first().click();
+    await frame.getByText("Deleted: Lisbon with Asha").waitFor({ state: "detached" });
+    // Undo brings the trip back on the list. The list's own way in is the trip's name.
+    await frame.getByText("Lisbon with Asha").first().click();
+    await frame.getByRole("tab", { name: "Packing" }).waitFor();
     await pick("Take off Schedule");
     await until([]);
     await frame.getByText("Tram 28").waitFor();
