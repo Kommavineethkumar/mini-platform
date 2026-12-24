@@ -317,6 +317,23 @@ describe("toasts", () => {
     expect(at()?.getAttribute("aria-label")).toBe("Dismiss");
   });
 
+  it("the key pressed in an app's frame goes to the app's own toast, which waits there, and the same key goes back", async () => {
+    const ask = () => { const e = new CustomEvent("mini:toast", { cancelable: true }); act(() => { window.dispatchEvent(e); }); return e.defaultPrevented; };
+    const gone = vi.fn();
+    stack([]);
+    expect(ask()).toBe(false); // the shell is asked instead
+    stack([{ ...undo(1), duration: 60 }, { ...undo(2), duration: 60 }], { onDismiss: gone });
+    act(() => el("#work").focus());
+    expect(ask()).toBe(true);
+    expect(at()?.textContent).toBe("Undo 2");
+    await settle(700);
+    expect(gone).not.toHaveBeenCalled();
+    expect(ask()).toBe(true);
+    expect(at()).toBe(el("#work"));
+    await settle(700);
+    expect(gone).toHaveBeenCalled();
+  });
+
   it("focusToast never lands on a request's answer: on an Undo beside it, else on the request's card, and Escape leaves it", () => {
     const ask: StackToast = { id: "req:1", kind: "needs", text: "Allow?", dismissible: false, actions: [{ label: "Allow once", run: () => {} }] };
     stack([undo(1), ask]);

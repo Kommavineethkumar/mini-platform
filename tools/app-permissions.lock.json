@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.36.0",
+    "version": "1.37.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -164,7 +164,7 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.5.0",
+    "version": "0.6.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -253,7 +253,7 @@
     }
   },
   "dev.mini.flashcards": {
-    "version": "0.6.0",
+    "version": "0.7.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -483,7 +483,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.3.1",
+    "version": "0.4.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -587,15 +587,18 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.4.0",
+    "version": "0.5.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
-          "schedule.event.create.v1"
+          "schedule.event.create.v1",
+          "sharedcosts.groups.list.v1",
+          "sharedcosts.costs.list.v1"
         ]
       },
       "notify": {},
       "schedule": {},
+      "shell.views": {},
       "storage.kv": {}
     }
   },

@@ -145,6 +145,29 @@ describe("a deck that somebody else shares", () => {
     await change(() => team.put(ROOM, "deck", { name: "Spanish A1", from: "asha", who: "Asha" }));
     expect(title()).toBe("Spanish A1");
   });
+  it("says what others added and changed since the person last looked, once, and lists only that on wish", async () => {
+    ashas(); await open(); await press("Add Spanish to my decks"); await heard();
+    expect(text()).not.toContain("since you");
+    await press("All decks"); await change(() => { team.put(ROOM, "c:card00", { front: "uno, una", back: "one", who: "Cy" }, "cy"); for (const w of ["tres", "cuatro"]) team.put(ROOM, `c:card${w}`, { front: w, back: `${w} back`, who: "Asha" }); });
+    expect(text()).toContain("4 cards · With Studio · 2 added, 1 changed since you looked");
+    await press("Spanish"); await heard();
+    expect(text()).toMatch(/(Asha and Cy|Cy and Asha) added 2 cards and changed 1 since you last looked\./);
+    await press("Show them"); expect(document.querySelectorAll(".cards > li")).toHaveLength(3); expect(text()).toContain("3 cards of 4"); expect(text()).toContain("Changed by Cy"); expect(text()).toContain("Added by Asha");
+    await press("Show all cards"); expect(document.querySelectorAll(".cards > li")).toHaveLength(4);
+    // One that comes in while the person is there joins them.
+    await change(() => team.put(ROOM, "c:cardnew", { front: "cinco", back: "five", who: "Asha" })); expect(text()).toContain("added 3 cards and changed 1");
+    await press("All decks"); await heard(); expect(text()).not.toContain("since you looked");
+    await press("Spanish"); await heard(); expect(text()).not.toContain("since you last looked");
+    // Nobody hears that they looked: only the list was told how many cards there are.
+    expect(team.state.writes.filter((w) => !JSON.stringify(w).includes(`"d:${S}"`))).toEqual([]);
+  });
+  it("does not take a page that nobody sees for a look", async () => {
+    ashas(); await open(); await press("Add Spanish to my decks"); await heard(); await emit("visibility", false);
+    await change(() => team.put(ROOM, "c:cardnew", { front: "tres", back: "three", who: "Asha" }));
+    expect((await run<{ decks: { team?: object }[] }>("flashcards.decks.list.v1", {})).decks[0]?.team).toMatchObject({ news: { added: 1, changed: 0 } });
+    await emit("visibility", true); await heard(); expect(text()).toContain("Asha added 1 card since you last looked.");
+    expect((await run<{ decks: { team?: object }[] }>("flashcards.decks.list.v1", {})).decks[0]?.team).not.toHaveProperty("news");
+  });
   it("can be kept as a copy, and joined again with Undo", async () => {
     ashas(); await open(); await press("Add Spanish to my decks"); await heard();
     await press("More"); expect(has("Stop sharing")).toBe(false); await press("Keep my own copy"); await heard();

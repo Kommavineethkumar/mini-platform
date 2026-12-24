@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.36.0",
+    "version": "1.37.0",
     "sha256": "ed1d08d922a0f8b5439f09d098ae5b15e9ee1f33dbd2e6819d100abcd3b9db8f",
     "size": 1907801,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.36.0",
+      "version": "1.37.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5417,14 +5417,14 @@
           "key": "backgroundAi",
           "type": "boolean",
           "title": "Let Mini read finished runs with a cheaper model",
-          "description": "Coming with judged signals: today this switch does nothing and Mini sends no run to any model. Later, Mini will send a short digest of a finished run (never tool arguments or output) to the model you choose below, only up to your daily limit. Turning it off stops every such call. Turn it on in the Issues tab: it shows the model and its price first, and a model typed here is not used until you have confirmed it there. The Issues tab also shows the digest in a preview.",
+          "description": "Lets you press What went wrong? on a finished run: Mini then sends a short digest of that run (never tool arguments or output), and for a bot its instructions, to the model you choose below, up to your daily limit. Nothing is sent on its own. Turning it off stops every such call. Turn it on in the Issues tab: it shows the model and its price first, and a model typed here is not used until you have confirmed it there. The Issues tab also shows the digest in a preview.",
           "default": false
         },
         {
           "key": "backgroundModel",
           "type": "string",
           "title": "Model for background reading (provider::model)",
-          "description": "The one model Mini would use for the switch above. Empty means none is chosen: the Issues tab suggests one and Mini never picks it for you. A model typed here is used only after you confirm it, with its price, in the Issues tab. A model with no known price is refused, unless it is an Ollama model.",
+          "description": "The one model Mini uses for the switch above. Empty means none is chosen: the Issues tab suggests one and Mini never picks it for you. A model typed here is used only after you confirm it, with its price, in the Issues tab. A model with no known price is refused, unless it is an Ollama model.",
           "default": ""
         },
         {
@@ -27092,8 +27092,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.15.0",
-    "sha256": "b58e754c20a13560f14f675400441c05cf348c0808abb51053603dbe42c9b84e",
-    "size": 415902,
+    "sha256": "f447d89010e85f4c44d85f8337e914fad0c4b6fa257f036b07adc660fc93a41d",
+    "size": 416231,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -57564,8 +57564,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.14.0",
-    "sha256": "893e66975ac9880c4caa94c2aa2ed428369193eb938d29d649c3bc1a654327a1",
-    "size": 529781,
+    "sha256": "dd4fc3e6b7398e017c964b14643ee07819cb80f00ffa20708b7d12a15963ff14",
+    "size": 530060,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
