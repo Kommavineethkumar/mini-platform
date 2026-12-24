@@ -15,6 +15,7 @@ import {
 import { OtherTeams } from "./OtherTeams";
 import { factsOf, fitsStill, lookAgain, openThere, sendToOther, whereWords, type OtherBoard } from "./otherForms";
 import { shortDay } from "./plan";
+import { onlyHere } from "./offlineBoard";
 import { APP_ID, type NewTask } from "./portal";
 import type { FormPlace, FormStore } from "./useForms";
 import type { TakeBack } from "./useSavedViews";
@@ -37,6 +38,8 @@ export interface RequestFormsProps {
   start?: { start: string | null };
   /** Makes the task. Throws, with the reason in words, when it was not made. */
   onSend: (task: NewTask, form: RequestForm) => Promise<Task>;
+  /** The id a task that was made without a connection has, once it is sent. */
+  sentAs?: (task: string) => string | undefined;
   onOpen: (task: string) => void;
   onClose: () => void;
 }
@@ -71,7 +74,7 @@ export function RequestForms(p: RequestFormsProps) {
   const form = at.is === "fill" || at.is === "edit" ? p.store.list.find((f) => f.id === at.id) : undefined;
   if (at.is === "fill" && (form || p.store.known || stays)) { held.current = at; return <FillForm key={at.id} p={p} form={form} onBack={list} onSent={(task, sent) => setAt({ is: "sent", task, form: sent })} />; }
   if (at.is === "edit" && (p.store.mayWrite || stays)) { held.current = at; return <EditForm key={at.id ?? "new"} p={p} place={place} form={form} onBack={list} />; }
-  if (at.is === "sent") return at.there ? <Sent p={over(at.there)} task={at.task} form={at.form} there={at.there} onAgain={others} /> : <Sent p={p} task={p.tasks.find((t) => t.id === at.task.id) ?? at.task} form={at.form} onAgain={list} />;
+  if (at.is === "sent") return at.there ? <Sent p={over(at.there)} task={at.task} form={at.form} there={at.there} onAgain={others} /> : <Sent p={p} task={p.tasks.find((t) => t.id === (p.sentAs?.(at.task.id) ?? at.task.id)) ?? at.task} form={at.form} onAgain={list} />;
   if (at.is === "others") return <OtherTeams ctx={p.ctx} onBack={list} onClose={p.onClose} onPick={(b, picked, data, me) => setAt({ is: "ask", form: picked, there: { at: b, data, me } })} onOpen={(r) => { p.onClose(); openThere(r.target, r.task.id, (o) => mini.ui.openView(o)); }} />;
   if (at.is === "ask") {
     const { there, form: theirs } = at, now = { ...there };
@@ -238,13 +241,14 @@ function FillForm({ p, form: now, elsewhere, onBack, onSent }: { p: RequestForms
 function Sent({ p, task, form, there, onAgain }: { p: RequestFormsProps; task: Task; form: RequestForm; there?: There; onAgain: () => void }) {
   const column = p.columns.find((c) => c.id === task.column)?.name, who = p.people.find((x) => `user:${x.id}` === task.assignee || x.id === task.assignee);
   const facts = [column && `In ${column}`, who && `Given to ${who.id === p.meId ? "you" : who.name}`, task.due && `Due ${shortDay(task.due)}`].filter(Boolean).join(" · ");
+  const waits = onlyHere(task.id);
   return (
-    <Dialog title={there ? `Your request is on the ${p.place} board` : "Your request is on the board"} sub={form.name} width={440} onClose={p.onClose} first=".df .btn.primary"
+    <Dialog title={waits ? "Your request waits here" : there ? `Your request is on the ${p.place} board` : "Your request is on the board"} sub={form.name} width={440} onClose={p.onClose} first=".df .btn.primary"
       footer={<><Button onClick={onAgain}>Ask for something else</Button><span class="grow" /><Button onClick={() => p.onOpen(task.id)}>Open the task</Button><Button kind="primary" onClick={p.onClose}>Done</Button></>}>
       <div class="rf rf-sent">
-        <p class="rf-sent-t"><Icon name="check" size={16} /><strong>{task.title}</strong></p>
+        <p class={`rf-sent-t${waits ? " waits" : ""}`}><Icon name={waits ? "cloudoff" : "check"} size={16} /><strong>{task.title}</strong></p>
         {facts && <p class="muted">{facts}</p>}
-        <p>{there && !there.follows ? "You do not follow this task yet. Open it and press Follow to be told when it moves or is finished."
+        <p>{waits ? "You are offline. It goes to the board as soon as you are online again, and you follow it from then on." : there && !there.follows ? "You do not follow this task yet. Open it and press Follow to be told when it moves or is finished."
           : `You follow this task now. Mini tells you when it moves, changes hands, gets a comment or is finished, and it stays under ${there ? "Ask another team, in Request forms" : "Your requests here"}.`}</p>
       </div>
     </Dialog>

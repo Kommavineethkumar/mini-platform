@@ -9,6 +9,7 @@ import {
   formOf, formProblem, newFormId, readForms, requestKey, requestOf, requestProblem, requestsByTask, sameForm,
   type FormDraft, type FormEntry, type Named, type RequestForm, type RequestsByTask, type StoredRequest,
 } from "./forms";
+import { atOnce } from "./roomNow";
 import type { TakeBack } from "./useSavedViews";
 import { useTakeBack } from "./useTakeBack";
 import { useTidyWork } from "./useTidyWork";
@@ -33,6 +34,8 @@ export interface FormStore {
   told(text: string, back: TakeBack): void;
   /** This person's request became this task. False when that could not be kept: the task is there all the same. */
   asked(task: string, form: Named): Promise<boolean>;
+  /** `asked` can be kept now. */
+  mayAsk: boolean;
   forget(task: string): void;
 }
 
@@ -97,11 +100,6 @@ export function useForms({ on, ctx, meId, canWrite, tasks, isGone }: {
       await r.remove(id).catch(() => {});
       return new No(FORMS_OFFLINE);
     };
-    /** Now or not at all: a change that waited on this device would be called saved, and be lost if a teammate changed the form first. */
-    const atOnce = async (r: CollabRoom<FormEntry, never>, op: { op: "set"; id: string; value: FormEntry; ifSeq: number } | { op: "del"; id: string; ifSeq: number }) => {
-      if (!r.writeNow) throw new Error("This Mini cannot change a form.");
-      await r.writeNow(op, () => live.current.room === r);
-    };
     /** Write over the form that is still `as` it was, and over nothing newer. */
     const over = (id: string, as: (now: FormEntry) => boolean, make: (r: CollabRoom<FormEntry, never>, now: FormEntry) => FormEntry) => write<RequestForm>(async (r) => {
       for (let again = false; ; again = true) {
@@ -109,7 +107,7 @@ export function useForms({ on, ctx, meId, canWrite, tasks, isGone }: {
         if (!now) return new No(FORM_GONE);
         if (!as(now.value)) return new No(FORM_CHANGED);
         const value = make(r, now.value);
-        try { await atOnce(r, { op: "set", id, value, ifSeq: now.seq }); return { ...value, id }; }
+        try { await atOnce(r, { op: "set", id, value, ifSeq: now.seq }, () => live.current.room === r); return { ...value, id }; }
         // A teammate was first. What they changed is here now, and it may leave these words as they were.
         catch (e) { if (again || !["collab_conflict", "collab_invalid"].includes(String(codeOf(e)))) throw e; }
       }
@@ -127,7 +125,7 @@ export function useForms({ on, ctx, meId, canWrite, tasks, isGone }: {
         const seen = r.get(form.id), was = seen?.value;
         if (!was) return new No(FORM_GONE);
         if (was.at !== form.at) return new No(FORM_CHANGED);
-        await atOnce(r, { op: "del", id: form.id, ifSeq: seen.seq });
+        await atOnce(r, { op: "del", id: form.id, ifSeq: seen.seq }, () => live.current.room === r);
         return async () => (await write<true>(async (to) => (to.scope.key !== r.scope.key || to.get(form.id) ? true : put(to, form.id, was)))) === true;
       }),
     };
@@ -145,5 +143,5 @@ export function useForms({ on, ctx, meId, canWrite, tasks, isGone }: {
   const mayWrite = canWrite && known && !rs.readOnly;
   const links = useMemo(() => new Map([...requests].map(([task, r]) => [task, [r]] as const)), [requests]);
   useTidyWork({ on: mayWrite && requests.size > 0, tasks, isGone, forget, read: () => { const r = live.current.asks; return r && { links, same: () => live.current.asks === r }; } });
-  return { list, known, mayWrite, requests, ...acts.current, told, asked, forget };
+  return { list, known, mayWrite, mayAsk: !!asks && !qs.readOnly, requests, ...acts.current, told, asked, forget };
 }

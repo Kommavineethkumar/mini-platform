@@ -177,16 +177,32 @@ it.skipIf(off)("a request written offline is sent once, when the person is back"
   await pb.write("What do you need?", "A poster");
   await ben.offline();
   await pb.press("Send request");
-  await until("the reason", () => pb.root.querySelector('[role="dialog"] .mini-error, [role="dialog"] [role="alert"]'), 40_000).catch((e: Error) => { throw new Error(`${e.message}\n${pb.root.textContent}`); });
-  expect(pb.field("What do you need?")?.value).toBe("A poster");
+  await until("“waits here”", () => pb.root.textContent?.includes("Your request waits here"), 40_000).catch((e: Error) => { throw new Error(`${e.message}\n${pb.root.textContent}`); });
   await ben.online();
-  await until("Ben is back", async () => tasksOf(t, b, ben).then(() => true), 40_000);
-  await pb.press("Send request");
-  await pb.says("Your request is on the board");
+  await until("“on the board”", () => pb.root.textContent?.includes("Your request is on the board"), 60_000).catch((e: Error) => { throw new Error(`${e.message}\n${pb.root.textContent}`); });
   expect((await tasksOf(t, b, ben)).map((x) => x.title)).toEqual(["A poster"]);
   await pb.press("Ask for something else");
   await pb.says("Your requests");
 }, 120_000);
+
+it.skipIf(off)("a request that waited while the board was closed is this person's request all the same, for everybody", async () => {
+  const { t, a } = await start(["Asha", "Ben"]);
+  const ben = t.of("Ben"), b = await ben.mini(BOARD), pb = await pageOf(b);
+  await pb.forms();
+  await pb.press("Design request");
+  await pb.write("What do you need?", "A poster");
+  await ben.offline();
+  await pb.press("Send request");
+  await until("“waits here”", () => pb.root.textContent?.includes("Your request waits here"), 40_000).catch((e: Error) => { throw new Error(`${e.message}\n${pb.root.textContent}`); });
+  await pb.close();
+  await ben.online();
+  const again = await pageOf(b);
+  await until("the task", async () => (await tasksOf(t, a, t.of("Asha"))).length, 60_000).catch((e: Error) => { throw new Error(`${e.message}\n${again.root.textContent}`); });
+  const [task] = await tasksOf(t, b, ben), asks = await a.collab.room<{ person: string; form: { name: string } }>("board.requests"), follows = await a.collab.room("board.follows");
+  await until("whose request it is", () => asks.entries().some((e) => e.id.includes(task?.id ?? "?") && e.value.person === ben.id && e.value.form.name === "Design request"), 30_000);
+  await until("that Ben follows it", () => follows.entries().some((e) => e.id.includes(task?.id ?? "?") && e.id.includes(ben.id)), 30_000);
+  expect(await tasksOf(t, b, ben)).toHaveLength(1);
+}, 150_000);
 
 it.skipIf(off)("another team's form that was shut or changed meanwhile is not sent to as it was", async () => {
   const { t, asha, a, room } = await start(["Asha", "Ben"]);

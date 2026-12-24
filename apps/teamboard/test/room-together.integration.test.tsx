@@ -120,16 +120,16 @@ it.skipIf(off)("nobody gets a task after they left, and what they had can be han
   await until("Cy has it", async () => (await now(two.id)).assignee === `user:${cy.id}`);
 }, 90_000);
 
-it.skipIf(off)("a hand-over that is offline changes nothing later, and says so", async () => {
+it.skipIf(off)("a hand-over made offline waits, and leaves the task with whoever a teammate gives it to meanwhile", async () => {
   const { t, asha, a, make } = await start(["Asha", "Ben"]);
   const { id } = await make("Poster"), ben = t.of("Ben"), b = await ben.mini(BOARD);
   const now = async () => (await b.portal.request<{ task: Task }>(ben.account, "GET", `tasks/${id}`)).task;
   const pa = await roomOf(a);
   await asha.offline();
   await pa.give("Poster", "Ben");
-  await until("the reason", () => pa.problems.length, 40_000);
+  await until("“once you are online”", () => pa.has("“Poster” goes to Ben once you are online."), 40_000);
   await b.portal.request(ben.account, "PATCH", `tasks/${id}`, { assignee: `user:${asha.id}` });
   await asha.online();
-  await new Promise((r) => setTimeout(r, 4000));
+  await until("what became of it", () => document.body.textContent?.includes("Changed by someone else while you were offline") && !pa.has("goes to Ben"), 40_000).catch((e: Error) => { throw new Error(`${e.message}\n${document.body.textContent}`); });
   expect((await now()).assignee).toBe(`user:${asha.id}`);
 }, 90_000);
