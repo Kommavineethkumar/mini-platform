@@ -225,16 +225,24 @@ shell test suite.
   `text/plain`, and `application/x-mini-download` with name and location), never the address it came from. Every drag has
   buttons: Open (PDFs only, through the existing `open.file` intent to Reader, only on a press), Copy location, Put on the
   shelf. Nothing is ever opened or run on its own.
+- One press takes a finished download into the person's work: a copy goes in the workspace's folder (in the folder of the
+  project the page belongs to, else in `downloads`, or `PDFs` for a PDF as Reader has it, said under the button before the press; another folder can be typed) and
+  opens in the app for it: a table in Tables, a PDF in Reader, text or code in Editor, anything else shown in Files. A file
+  that can run is only shown. The next press opens the same copy. The download itself stays where it was saved. The same
+  button is on the rows of the Downloads list. A PDF link opens in Reader by itself as before (Settings › Browser › PDF links),
+  from this copy. An older Mini, without `keepDownload`, keeps the buttons it had.
 - The shelf: recent finished downloads (7 days, at most 8), opened from the strip or from Shelf in the Downloads list.
   Taking one off the shelf keeps it in the Downloads list and the file where it was saved; only its id is stored
   (`browser.downloadShelf`, never for private downloads).
-- Missing: filing into a folder (the Browser has no file-system access and Files takes no drops yet, so "file it" is
-  Copy location or a drag into an app that accepts a path), dragging to Finder or the system file manager as a real file
+- Missing: a list to pick the folder from (the Browser may not list the workspace's folder, so its path is typed), the
+  project's folder while the sidebar is not in that project (the shell tells the Browser of the project it is in only),
+  dragging to Finder or the system file manager as a real file
   (needs an OS drag from the host), pinning a card "beside its link" in the page, and handing a file to the Agent inbox.
   Not yet tried in a running Mini, where a drop onto another app's pane depends on the engine passing HTML drags between
   frames.
 - Code: apps/browser/src/core/landing.ts (rules), landing.ts (live state), ui/Landing.tsx (strip and cards), the Shelf
-  button in ui/Downloads.tsx, `downloadChanges` and `openDownloadInReader` in live.ts; Labs entry in ui/shell/src/state/labs.ts.
+  button in ui/Downloads.tsx, `downloadChanges` and `openDownloadInReader` in live.ts; core/keepDownload.ts, keepDownload.ts and ui/KeepDownload.tsx
+  (the copy), `keepDownload` in crates/mini-host/src/engines/kept_downloads.rs and crates/mini-caps/src/keep.rs; Labs entry in ui/shell/src/state/labs.ts.
 
 ## Seasons (`start.html#seasons`)
 - Switch: Settings › Labs › Seasons (`labs.seasons`), off by default.
