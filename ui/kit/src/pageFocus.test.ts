@@ -112,6 +112,25 @@ describe("the control turns itself off", () => {
   });
 });
 
+describe("a row is moved by its own button", () => {
+  const rows = '<ul id="rows"><li id="a"><button id="au" disabled>Move a up</button><button id="ad">Move a down</button></li><li id="b"><button id="bu">Move b up</button><button id="bd">Move b down</button></li></ul>';
+  it("keeps the keyboard on that button", async () => {
+    document.body.innerHTML = rows;
+    $("bu").focus(); key("Enter");
+    // The engines take the keyboard off what is moved; here that is done by hand.
+    $("bu").blur(); $("rows").insertBefore($("b"), $("a"));
+    await pass(1);
+    expect(at()).toBe("bu");
+  });
+  it("goes to the other direction when the row has reached the end", async () => {
+    document.body.innerHTML = rows;
+    $("bu").focus(); key("Enter");
+    turnOff("bu");
+    await pass(PLACE_WAIT_MS + 60);
+    expect(at()).toBe("bd");
+  });
+});
+
 describe("an app's own build", () => {
   it("keeps the file, though nothing is imported from it by name", () => {
     expect(kit.sideEffects).toContain("src/pageFocus.ts");
