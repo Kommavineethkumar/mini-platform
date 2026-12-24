@@ -49,14 +49,13 @@ const letGo = (id: string) => { const { [id]: _was, ...rest } = returned.peek();
 const backRows = computed<StartUpdate[]>(() => {
   const when = returned.value;
   return tabs.value.tabs.flatMap((t) => {
-    // A page that waited for a change says so on its tab, so it is news here however it came back, and with what is new on it.
-    const changed = t.snoozeBack && t.snoozeBack.why !== "date" ? t.snoozeBack : undefined;
-    const at = when[t.id] ?? changed?.at;
+    // A page that waited for a change says so on its tab: it is news here also when it came back with no view open, and with what is new.
+    const waited = t.snoozeBack, at = when[t.id] ?? waited?.at;
     if (at === undefined || t.snoozedUntil || t.lastActive > at || t.private || t.agent) return [];
     return [{
       id: t.id, kind: "back" as const, url: t.url, title: pageTitle(t), at,
-      ...(changed ? { what: backLine(changed) } : {}),
-      open: () => activate(t.id), dismiss: () => { letGo(t.id); if (t.snoozeBack) void dispatch({ type: "snoozeSeen", id: t.id, what: "snoozeBack" }); },
+      ...(waited ? { what: backLine(waited) } : {}),
+      open: () => activate(t.id), dismiss: () => { letGo(t.id); if (waited) void dispatch({ type: "snoozeSeen", id: t.id, what: "snoozeBack" }); },
     }];
   });
 });

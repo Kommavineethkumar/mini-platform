@@ -1081,7 +1081,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
         const idx = findTabIndex(tabs, item.id), t = idx < 0 ? undefined : nth(tabs, idx);
         // Opened, closed or snoozed again meanwhile: the person's word stands.
         if (!t || t.snoozeChange?.since !== item.since) continue;
-        tabs = replaceTabAt(tabs, idx, item.back ? { ...t, ...awake(t), snoozeBack: item.back, lastActive: a.now } : { ...t, snoozeChange: undefined });
+        tabs = replaceTabAt(tabs, idx, item.back ? { ...t, ...awake(t), snoozeBack: item.back, lastActive: item.back.at } : { ...t, snoozeChange: undefined });
       }
       return tabs === s.tabs ? s : bump(s, { tabs });
     }

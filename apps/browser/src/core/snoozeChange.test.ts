@@ -127,7 +127,7 @@ describe("on a tab", () => {
     expect(new Date(until).getHours()).toBe(9);
     expect(tab(gone())).toMatchObject({ snoozedUntil: until, snoozeChange: { since: NOW, latest: true }, snoozeSpot: spot });
     const s = run(gone(), { type: "snoozeChanged", items: [{ id: "a", since: NOW, back }], now: NOW + 9 });
-    expect(tab(s)).toMatchObject({ snoozedUntil: null, snoozeBack: back, lastActive: NOW + 9 });
+    expect(tab(s)).toMatchObject({ snoozedUntil: null, snoozeBack: back, lastActive: back.at });
     expect(tab(s).snoozeChange).toBeUndefined();
     expect(s.activeId).toBe("b"); // it does not push itself in front
     expect(tab(run(s, { type: "snoozeSeen", id: "a", what: "snoozeBack" })).snoozeBack).toBeUndefined();
