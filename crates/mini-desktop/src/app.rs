@@ -1172,6 +1172,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::Window(WindowOp::Title(t)) => native.set_pop_title(&win, &t),
                         ShellIpc::Window(WindowOp::Float(on)) => native.set_pop_float(&win, on),
                         ShellIpc::Window(WindowOp::FullScreen(on)) => native.set_full_screen(&win, on),
+                        ShellIpc::Window(WindowOp::PageKeyboard(instance)) => native.focus_page_of(&win, &instance),
                         ShellIpc::Windows => {
                             native.push_windows(Some(&win));
                             // A shell that has just loaded (or reloaded in full screen) learns the window's state too.

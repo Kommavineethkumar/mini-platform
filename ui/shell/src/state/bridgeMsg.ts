@@ -62,7 +62,7 @@ export type AppMessage =
   // With "Mod+," an app that named its parts says whether the pointer points at it, and at which part (`@mini/types/pointParts`).
   | { type: "shell.key"; combo: ShellKey; point?: ShellKeyPoint }
   | { type: "shell.hyper"; code: string }
-  // A lab key (the cue sheet's ⌘⇧G, the Commons' ⌘⇧H) pressed in the frame while the shell keeps it there; the name only (@mini/types/shellKeys).
+  // A lab key (the cue sheet's ⌘⇧G, the Commons' ⌘⇧H, the desk's ⌘⇧D) pressed in the frame while the shell keeps it there; the name only (@mini/types/shellKeys).
   | { type: "shell.labkey"; combo: LabKey }
   | { type: "shell.run"; key: string }
   // The Glide chord pressed in the frame while the lab is on (@mini/types/shellKeys): what happened, never the key event.
@@ -317,6 +317,11 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
   if (!isObj(d) || d.mini !== 1 || typeof d.type !== "string") return null;
   // Before the generic `id` check: a layout region id may be up to 400 characters.
   if (d.type.startsWith("layoutEdit.")) return parseLayoutEditMessage(d);
+  // Here too: `id` is the row the view shows, and null says it shows none ("New chat"), which the generic check refuses.
+  if (d.type === "sidebar.shows") {
+    const row = d.id === null ? null : str(d.id, LIMITS.id);
+    return row === undefined || row === "" ? null : { type: "sidebar.shows", id: row };
+  }
   const id = optStr(d.id, LIMITS.id);
   if (id === null) return null;
 
@@ -494,11 +499,6 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const sub = optStr(d.subtitle, LIMITS.title);
       if (title === undefined || sub === null) return null;
       return { type: "setTitle", title, subtitle: sub };
-    }
-    case "sidebar.shows": {
-      if (d.id === null) return { type: "sidebar.shows", id: null };
-      const id = str(d.id, LIMITS.id);
-      return id ? { type: "sidebar.shows", id } : null;
     }
     case "island": {
       const state = str(d.state, 40);

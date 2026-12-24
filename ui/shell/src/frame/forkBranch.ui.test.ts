@@ -7,7 +7,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { TAPE_KEY } from "../state/deskTape";
 import { __resetTapeForTests, rewindOpen } from "../state/deskTapeStore";
-import { forkFromMoment } from "../state/forkMomentStore";
+import { backFromFork, forkFromMoment } from "../state/forkMomentStore";
 import { labFork, labTape } from "../state/labs";
 import { columns, type ViewItem } from "../state/layout";
 import { emptyHistory } from "../state/layoutHistory";
@@ -88,6 +88,27 @@ describe("Fork from here in Rewind the desk", () => {
     expect(rewindOpen.value).toBe(false);
     expect(currentRoom.value?.name).toBe("Fork of Research at 10:00 AM");
     expect(columns(layout.value).map((c) => c.appId)).toEqual(["browser", "notes"]);
+  });
+});
+
+describe("a moment that was forked before", () => {
+  it("says so in Rewind the desk and opens the fork you have, or makes another", () => {
+    labFork.value = true;
+    saveAsRoom({ name: "Write" });
+    vi.advanceTimersByTime(SAVE_DELAY + 100);
+    const first = must(forkFromMoment("a"));
+    vi.advanceTimersByTime(SAVE_DELAY + 100);
+    backFromFork(first.id);
+    vi.advanceTimersByTime(SAVE_DELAY + 100);
+    rewindOpen.value = true;
+    act(() => render(h(RewindDeskMount, {}), root));
+    expect(button("Open that fork")).toBeUndefined(); // the scrubber opens on another moment
+    key(must(root.querySelector('[role="slider"]')), "Home");
+    expect(root.querySelector("#dt-fork-sub")?.textContent).toBe("You forked this moment before, as “Fork of Research at 10:00 AM”. Fork from here makes another one.");
+    act(() => { must(button("Open that fork")).click(); });
+    expect(rewindOpen.value).toBe(false);
+    expect(currentRoom.value?.id).toBe(first.id);
+    expect(roomsState.value.rooms).toHaveLength(2);
   });
 });
 

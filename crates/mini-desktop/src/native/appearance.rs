@@ -237,6 +237,15 @@ impl Native {
         }
     }
 
+    /// Give the keyboard to the page view `instance` shows in window `id`, if it shows one: the person left the sidebar by key for
+    /// the page they came from, or for one they opened there. A view with no page on screen changes nothing.
+    pub fn focus_page_of(&self, id: &str, instance: &str) {
+        let page = self.registry.ids_for_instance(instance).into_iter().find(|p| self.registry.get(p).is_some_and(|e| e.visible && e.window == id));
+        if let Some(child) = page.and_then(|p| self.children.get(&p)) {
+            let _ = child.view.focus();
+        }
+    }
+
     /// Tell window `id`'s shell whether the window is key (`key`), so it dims its chrome while the window is not. macOS
     /// only: the shells of other platforms are never told, and keep their chrome as it is. Windows without a shell of
     /// their own (palette, menu bar popover, island) are not in the table and are skipped.
