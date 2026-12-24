@@ -50,6 +50,12 @@ Widget, Readiness, Problems and Ship panes are still there, under More, For deve
 **Publish** says whether this Mini already has the app and which of the chat's versions it is, what the app will be able to do, and has one main
 button: `Add to my Mini`, or `Update in my Mini` with `Open` beside it. When the version on screen is the one installed, `Open` is the main button. In an organisation project, sharing is a second button.
 
+**After it is published** an app can go on changing. `Change in Builder`, in the app's own menu and in its Library settings, opens it
+here. People keep the version they have until you publish again: the header says which one that is, and Publish lists what is new
+since. When a version would hide something people have put in, Publish and Share say what, and `Ask Builder to keep it` writes the ask
+for you. `Earlier versions` in Publish puts one you published before back on screen; publish it to give it to people
+([how it works](../design/builder-updates.md)).
+
 Each change in the chat ends with one quiet line: `Version 3`, whether it is `On screen` or `Undone`, when, `Show changes` and
 `Go back`. While the first version is made, the stage lists the steps and, once Builder has planned it, what the app will do. An
 ask that comes to nothing stays in the chat with why, `Try again` and `Change what I asked`. Once an app has seven changes, all
