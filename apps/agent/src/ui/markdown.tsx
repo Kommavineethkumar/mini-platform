@@ -13,20 +13,34 @@ import { tableTsv } from "./tableText";
 const SAFE_URL = /^(https?:|mailto:)/i;
 const WEB_URL = /^https?:/i;
 const WORD = /[A-Za-z0-9]/;
-const INLINE_HINT = /[`*_~[]|https?:\/\//;
-const INLINE_PATTERN = "(`[^`\\n]+`)|(\\*\\*[^*\\n]+\\*\\*)|(\\[[^\\]\\n]+\\]\\([^)\\s]+\\))|(https?:\\/\\/[^\\s)<>\"']+[^\\s)<>\"'.,;:!?])|(\\*[^*\\n]+\\*|_[^_\\n]+_)|(~~[^~\\n]+~~)";
+const INLINE_HINT = /[`*_~[\\]|https?:\/\/|<br/i;
+/** A link's address: one pair of round brackets inside it is part of it (`…/Tide_(water)`), and a title may follow it. */
+const DEST = "[^()\\s]*(?:\\([^()\\s]*\\)[^()\\s]*)*";
+const TITLE = "(?:[ \\t]+(?:\"[^\"\\n]*\"|'[^'\\n]*'))?";
+const INLINE_PATTERN = [
+  "(`[^`\\n]+`)", // 1 code
+  "(\\*\\*\\*[^*\\s](?:[^*\\n]*[^*\\s])?\\*\\*\\*)", // 2 bold and italic
+  "(\\*\\*(?!\\s)(?:[^*\\n]|\\*(?!\\*))+\\*\\*|__[^_\\s](?:[^_\\n]*[^_\\s])?__)", // 3 bold, which may hold *italic*
+  `(!?\\[(?:[^\\[\\]\\n]|\\[[^\\[\\]\\n]*\\])*\\]\\(${DEST}${TITLE}\\))`, // 4 link or picture
+  "(https?:\\/\\/(?:[^\\s()<>\"']|\\([^\\s()<>\"']*\\))*(?:[^\\s()<>\"'.,;:!?]|\\([^\\s()<>\"']*\\)))", // 5 bare address
+  "(\\*[^*\\s](?:[^*\\n]*[^*\\s])?\\*|_[^_\\s](?:[^_\\n]*[^_\\s])?_)", // 6 italic: no space just inside the marks
+  "(~~[^~\\n]+~~)", // 7 struck out
+  "(\\\\[\\\\`*_{}\\[\\]()#+.!~|<>-])", // 8 a mark written to be read as itself: \\*
+  "(<br\\s*\\/?>\\n?)", // 9 line break
+].join("|");
+const LINK_PARTS = new RegExp(`^!?\\[(.*)\\]\\((${DEST})${TITLE}\\)$`);
 const INLINE_RE_POOL = [
-  new RegExp(INLINE_PATTERN, "g"),
-  new RegExp(INLINE_PATTERN, "g"),
-  new RegExp(INLINE_PATTERN, "g"),
-  new RegExp(INLINE_PATTERN, "g"),
+  new RegExp(INLINE_PATTERN, "gi"),
+  new RegExp(INLINE_PATTERN, "gi"),
+  new RegExp(INLINE_PATTERN, "gi"),
+  new RegExp(INLINE_PATTERN, "gi"),
 ];
 
 function inline(text: string, key = 0, depth = 0): ComponentChildren[] {
   if (!text) return [];
   if (!INLINE_HINT.test(text)) return [text];
   const out: ComponentChildren[] = [];
-  const re = INLINE_RE_POOL[depth] ?? new RegExp(INLINE_PATTERN, "g");
+  const re = INLINE_RE_POOL[depth] ?? new RegExp(INLINE_PATTERN, "gi");
   re.lastIndex = 0;
   let last = 0;
   let m: RegExpExecArray | null;
@@ -34,21 +48,31 @@ function inline(text: string, key = 0, depth = 0): ComponentChildren[] {
   const nest = (s: string) => (depth < 3 ? inline(s, 0, depth + 1) : s);
   while ((m = re.exec(text))) {
     const t = m[0];
-    // snake_case_names are not emphasis: an underscore pair counts only when it stands apart from a word.
-    if (m[5] && t[0] === "_" && (WORD.test(text[m.index - 1] ?? "") || WORD.test(text[m.index + t.length] ?? ""))) continue;
+    // snake_case_names and 2*3*4 are not emphasis: a pair counts only when it stands apart from the words around it.
+    if ((m[3] || m[6]) && !t.startsWith("**")) {
+      const before = WORD.test(text[m.index - 1] ?? "");
+      const after = WORD.test(text[m.index + t.length] ?? "");
+      if (t[0] === "_" ? before || after : before && after) { re.lastIndex = m.index + 1; continue; }
+    }
     if (m.index > last) out.push(text.slice(last, m.index));
     if (m[1]) out.push(<code key={k++} class="md-code">{t.slice(1, -1)}</code>);
-    else if (m[2]) out.push(<strong key={k++}>{nest(t.slice(2, -2))}</strong>);
-    else if (m[3]) {
-      const i = t.indexOf("](");
-      const label = t.slice(1, i);
-      const href = t.slice(i + 2, -1);
-      out.push(!SAFE_URL.test(href) ? label : WEB_URL.test(href)
-        ? <AnswerLink key={k++} href={href} title={label}>{label}</AnswerLink>
-        : <a key={k++} href={href} target="_blank" rel="noopener noreferrer">{label}</a>);
-    } else if (m[4]) out.push(<AnswerLink key={k++} href={t}>{t}</AnswerLink>);
-    else if (m[5]) out.push(<em key={k++}>{nest(t.slice(1, -1))}</em>);
-    else if (m[6]) out.push(<del key={k++}>{nest(t.slice(2, -2))}</del>);
+    else if (m[2]) out.push(<strong key={k++}><em>{nest(t.slice(3, -3))}</em></strong>);
+    else if (m[3]) out.push(<strong key={k++}>{nest(t.slice(2, -2))}</strong>);
+    else if (m[4]) {
+      const [, words = "", href = ""] = LINK_PARTS.exec(t) ?? [];
+      // A picture is named and linked, never loaded: loading it would tell its site that the answer was read.
+      const label = words || (t[0] === "!" ? "Picture" : href);
+      // Bold or code inside the words is shown as such; an address in them stays plain, so no link sits in a link.
+      const shown = /[`*~\\]/.test(label) && !/https?:|\]\(/i.test(label) ? nest(label) : label;
+      const plain = typeof shown === "string" ? label : label.replace(/[`*~\\]/g, "");
+      out.push(!SAFE_URL.test(href) ? <Fragment key={k++}>{shown}</Fragment> : WEB_URL.test(href)
+        ? <AnswerLink key={k++} href={href} title={plain}>{shown}</AnswerLink>
+        : <a key={k++} href={href} target="_blank" rel="noopener noreferrer">{shown}</a>);
+    } else if (m[5]) out.push(<AnswerLink key={k++} href={t}>{t}</AnswerLink>);
+    else if (m[6]) out.push(<em key={k++}>{nest(t.slice(1, -1))}</em>);
+    else if (m[7]) out.push(<del key={k++}>{nest(t.slice(2, -2))}</del>);
+    else if (m[8]) out.push(t[1]);
+    else if (m[9]) out.push(<br key={k++} />);
     last = m.index + t.length;
   }
   if (last < text.length) out.push(text.slice(last));
@@ -218,16 +242,11 @@ function list(lines: string[], start: number, depth: number, key: number): { nod
     }
     const m = LIST.exec(line);
     if (m && !RULE.test(line)) {
-      const ind = indentOf(m[1]);
-      if (ind < base) break;
-      if (ind >= base + 2 && items.length && depth < MAX_DEPTH) {
-        const sub = list(lines, i, depth + 1, items[items.length - 1].children.length);
-        items[items.length - 1].children.push(sub.node);
-        i = sub.next;
-        continue;
-      }
+      // Fewer spaces, or numbers after bullets (or the other way round): another list starts here.
+      if (indentOf(m[1]) < base || (items.length && indentOf(m[1]) < base + 2 && /\d/.test(m[2]) !== ordered)) break;
       const t = TASK.exec(m[3]);
-      items.push(t ? { text: t[2], task: t[1] !== " ", children: [] } : { text: m[3], children: [] });
+      const item: Item = t ? { text: t[2], task: t[1] !== " ", children: [] } : { text: m[3], children: [] };
+      items.push(item);
       i++;
       continue;
     }
