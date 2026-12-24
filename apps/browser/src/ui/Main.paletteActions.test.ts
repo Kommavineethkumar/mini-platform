@@ -144,7 +144,9 @@ describe("the manifest and the registration", () => {
     // A page's text leaves for the person's model.
     expect(entry(IDS.translate)?.sideEffect).toBe("external");
     expect(entry(IDS.tidy)?.description).toContain("Count tabs as inactive after (days)");
-    expect((manifest as { version: string }).version).toBe("1.42.0");
+    // The app list offers this same version: a push that raises one and not the other leaves people on the old one.
+    const listed = JSON.parse(readFileSync("../../packages/catalog.json", "utf8")) as Array<{ packageId: string; manifest: { version: string } }>;
+    expect((manifest as { version: string }).version).toBe(listed.find((e) => e.packageId === "dev.mini.browser")?.manifest.version);
     // Export is already a command bar action.
     expect(entry("browser.tabs.export.v1")?.handler).toBe("worker");
   });
