@@ -656,6 +656,18 @@ fn invoke_key_arg(args: &Value) -> MiniResult<Option<String>> {
 }
 
 /// `from_view`: called by an open view, not by a worker. Only then can its word that the person is there count (ask_every.rs).
+/// The request `request` names, when the calling app put it up. Any other is as one that is not there.
+fn own_request(state: &S, call: &CapCall) -> MiniResult<mini_contract::ApprovalRequest> {
+    let id = call.args.get("request").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("request is required"))?;
+    let r = dispatch::get_request(state, id)?;
+    let mine = call.app_id.as_deref();
+    let owned = match &r.actor {
+        Actor::App { app_id } | Actor::Agent { app_id, .. } => Some(app_id.as_str()) == mine,
+        _ => false,
+    } || r.app_id.as_deref() == mine && r.actor == call.actor;
+    if owned { Ok(r) } else { Err(MiniError::not_found("No such request.")) }
+}
+
 async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall, from_view: bool) -> MiniResult<CapOutput> {
     match call.op.as_str() {
         "invoke" => {
@@ -697,19 +709,16 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall, from_view:
         }
         "wait" => {
             // Same as GET /api/v1/requests/{id}/wait, for workers (no HTTP).
-            let id = call.args.get("request").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("request is required"))?;
-            let r = dispatch::get_request(state, id)?;
-            let mine = call.app_id.as_deref();
-            let owned = match &r.actor {
-                Actor::App { app_id } | Actor::Agent { app_id, .. } => Some(app_id.as_str()) == mine,
-                _ => false,
-            } || r.app_id.as_deref() == mine && r.actor == call.actor;
-            if !owned {
-                return Err(MiniError::not_found("No such request."));
-            }
+            let id = own_request(state, &call)?.id;
             let timeout = call.args.get("timeoutMs").and_then(|v| v.as_u64()).unwrap_or(30_000);
-            let r = dispatch::wait_request(state, id, timeout).await?;
+            let r = dispatch::wait_request(state, &id, timeout).await?;
             Ok(CapOutput::Json(serde_json::to_value(r).map_err(|e| MiniError::internal(e.to_string()))?))
+        }
+        // The caller no longer needs an answer: the request leaves the person's list, unless it was answered first.
+        "withdraw" => {
+            let id = own_request(state, &call)?.id;
+            dispatch::withdraw_request(state, &id);
+            Ok(CapOutput::Json(json!({ "status": dispatch::get_request(state, &id)?.status })))
         }
         // Skills (CONTRACT § 3.9): names and descriptions, then one skill's text by id. No path is ever taken.
         "skillsForResume" => {

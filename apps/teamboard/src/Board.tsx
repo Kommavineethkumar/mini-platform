@@ -8,7 +8,7 @@ import { tellFirstDone } from "@mini/sdk/firstDone";
 import type { Context } from "@mini/types";
 import { userAddress, type Address } from "@mini/types";
 import { Banner, AppIcon, Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, MenuGroup, MenuItem, MenuSep, PageHead, Pill, Popover, Segmented, RollingNumber, Skeleton, inShell, mayShareHere, useListMotion, useMakeApp, useMenuGroups, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
-import { FILTERABLE, GROUPABLE, agentNames, assignedUserId, assigneeName, bare, canForce, inOrganisation, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
+import { FILTERABLE, GROUPABLE, agentNames, assignedUserId, assigneeName, assigneeValue, bare, canForce, inOrganisation, isAssignedTo, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task, TaskGroup } from "./core";
 import { apiFor, readBoardForInspection, whoAmI } from "./api";
 import { useAskedLater } from "./useAskedLater";
@@ -1309,6 +1309,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
     void sync(true);
     return saved;
   };
+  /** From a task's menu: one that nobody has becomes the person's own. */
+  const takeTask = async (t: Task) => {
+    if (!meId || assigneeValue(t) || !await handTask(t, `user:${meId}`)) return;
+    setUndo({ kind: "mine", id: t.id, title: t.title, expires: Date.now() + UNDO_MS });
+    say(`${t.title} is assigned to you`);
+  };
   /** What a change of several tasks marked done, until it ends. */
   const finishedNow = useRef<Task[]>([]);
   /** Change several tasks (Labs): one of them, through the same saves as its own card. Throws when it was not saved or not confirmed. */
@@ -1849,6 +1855,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (u.kind === "delete") { void undoDelete(u); return; }
     if (u.kind === "added") { void undoAdded(u); return; }
     if (u.kind === "project") { void undoProject(u); return; }
+    if (u.kind === "mine") {
+      const now = tasks.find((t) => t.id === u.id);
+      if (!now || !isAssignedTo(now, meId)) mini.ui.toast("This task was changed since, so it stays as it is.");
+      else void handTask(now, null).then((back) => { if (back) say(undoAnnouncement(u)); });
+      return;
+    }
     if (u.kind === "due") {
       const now = tasks.find((t) => t.id === u.id);
       if (!now || (now.due ?? null) !== u.to) mini.ui.toast("This task has a newer date. The earlier change was not undone.");
@@ -2682,7 +2694,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {data && <SelectBar several={several} board={data.board} people={people} meId={meId} personal={personal}
         onTalk={canTalk ? (picked) => void talkInSession(selectionTitle(picked, data.board), asOnScreen(picked), say) : undefined} />}
       {undo && (
-        <div class="tb-undo" role="group" aria-label={undo.kind === "delete" ? "Undo delete" : undo.kind === "due" ? "Undo date change" : undo.kind === "project" ? "Undo project" : undo.kind === "added" ? "Undo adding" : undo.kind === "time" ? "Time on your schedule" : undo.kind === "freed" ? "Undo freeing the time" : "Undo move"} key={(!undo.kind && undo.since) || undo.expires} data-undo={undo.id} data-time={timeOf(undo) || (undo.kind === "added" && undo.plan) ? "" : undefined}>
+        <div class="tb-undo" role="group" aria-label={undo.kind === "delete" ? "Undo delete" : undo.kind === "due" ? "Undo date change" : undo.kind === "mine" ? "Undo assigning" : undo.kind === "project" ? "Undo project" : undo.kind === "added" ? "Undo adding" : undo.kind === "time" ? "Time on your schedule" : undo.kind === "freed" ? "Undo freeing the time" : "Undo move"} key={(!undo.kind && undo.since) || undo.expires} data-undo={undo.id} data-time={timeOf(undo) || (undo.kind === "added" && undo.plan) ? "" : undefined}>
           <span class="tb-undo-msg">{undo.kind === "time" ? leftSaid(undo.time, today, undo.title) : <>{undoMessage(undo)}{undoOver > 0 && ` · ${undoOver} over`}{(undo.kind === "added" && undo.made.length > 1) || !undo.title ? null : <span class="muted"> · {undo.title}</span>}</>}</span>
           {!undo.kind && undo.time && <span class="tb-undo-time">{leftSaid(undo.time, today)}</span>}
           {undo.kind === "added" && undo.plan && <span class="tb-undo-time">{planSaid(undo.plan, today)}</span>}
@@ -2696,7 +2708,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {linePlan.panel}
       <FinishedBar finished={finished} />
       <CardMenu menu={cardMenu} tasks={tasks} columns={columns} done={doneColumn} today={today}
-        onMove={(id, c) => void doMove(id, c)} onDue={(t, d) => void reschedule(t, d)} />
+        onMove={(id, c) => void doMove(id, c)} onDue={(t, d) => void reschedule(t, d)} onTake={!personal && meId ? (t) => void takeTask(t) : undefined} />
       {surface.picker}
       <div class="tb-sr" aria-live="polite" aria-atomic="true">{announce}</div>
     </div>
