@@ -284,7 +284,7 @@ function StillOpen({ store, go, wrap, w, team, today, days, steps, chosen, setCh
         <Popover x={menu.x} y={menu.y} width={PICK_WIDTH} label={`What happens to ${menu.item.title}`} onClose={() => closeMenu(false)}>
           {(menu.item.canMove ? days : []).map((d) => <MenuItem key={d.id} check={choiceOf(menu.item, chosen, days) === d.id} sub={d.sub} onClick={() => { choose(menu.item, d.id); closeMenu(true); }}>{d.label}</MenuItem>)}
           <MenuItem check={choiceOf(menu.item, chosen, days) === "leave"} onClick={() => { choose(menu.item, "leave"); closeMenu(true); }}>Leave as it is</MenuItem>
-          {menu.item.passed && <><MenuSep /><MenuItem icon="cal" sub="Opens Schedule" onClick={() => { const { item } = menu; const c = choiceOf(item, chosen, days), day = days.find((d) => d.id === c) ?? days[0]; closeMenu(false); if (item.passed && day) go(planAgain(item, item.passed, day.day, Date.now())); }}>Plan a time again</MenuItem></>}
+          {menu.item.passed && <><MenuSep /><MenuItem icon="cal" sub="in Schedule" onClick={() => { const { item } = menu; const c = choiceOf(item, chosen, days), day = days.find((d) => d.id === c) ?? days[0]; closeMenu(false); if (item.passed && day) go(planAgain(item, item.passed, day.day, Date.now())); }}>Plan again</MenuItem></>}
           {menu.item.canDone && <><MenuSep /><MenuItem check={choiceOf(menu.item, chosen, days) === "done"} onClick={() => { choose(menu.item, "done"); closeMenu(true); }}>It is done</MenuItem></>}
         </Popover>
       )}

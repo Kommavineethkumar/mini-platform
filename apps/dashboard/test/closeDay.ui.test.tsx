@@ -129,12 +129,12 @@ it("a task whose time passed today can be planned again from its choices, on the
   await mount(h);
   expect(says()).toMatch(/Draft the talkPlanned for 11:00.* today/);
   await press("Draft the talk: Tomorrow. Change");
-  await press(/^Plan a time again/);
+  await press(/^Plan again, in Schedule/);
   expect(h.opened.at(-1)).toEqual({ app: "dev.mini.schedule", view: "main", params: { planFor: { app: "dev.mini.teamboard", task: "t1", title: "Draft the talk", minutes: 45, start: "2026-01-15T11:00" }, at: at(17).getTime() } });
   await press("Draft the talk: Tomorrow. Change");
   await press(/^Next week/);
   await press("Draft the talk: Next week. Change");
-  await press(/^Plan a time again/);
+  await press(/^Plan again, in Schedule/);
   expect(h.opened.at(-1)).toMatchObject({ params: { planFor: { start: "2026-01-19T11:00" } } });
   expect(sent).toEqual([]);
 });
