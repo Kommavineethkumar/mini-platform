@@ -58,6 +58,18 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 Any exit not in this table was not found by grep for `intents.send`, `openView(`, `setData(`, `writeText`, `ctx.cap(` and `kv.set`. Whoever adds an exit adds a row and a test.
 
+## Send to…
+
+One moment every hand-off by intent passes through: the shell's chooser (`ui/shell/src/frame/IntentChooser.tsx`, pure half in
+`ui/shell/src/state/intents.ts`), proved by `tools/e2e/send-to.e2e.mjs`.
+
+- **What goes is shown first**, as plain text (`sendPreview`): the title, where it is or when, then the first of its words. A link being opened shows its whole address.
+- **The app used last with that intent comes first**, marked "Last used" (`lastFirst`). Kept on this device only, as handler ids per intent (`mini.intents.last.v1`), never what was sent. It never sends by itself: that is "Always use this for …".
+- **An app that cannot take it yet is not offered** (`usable`): Remote takes a page or a text only while a device is paired. A handler that depends on something adds a line to `NEEDS` and, if it is new, a fact to `ReadyFacts`.
+- **Keys:** ↑ ↓, Home, End, ⌘1 to ⌘9, Enter, Escape, and typing an app's name (`typeAhead`).
+- **After an action** the notice says "Sent to Board." and offers Open when the receiver's manifest says which view shows what it made (`intents[].result`, CONTRACT § 3.8). The host answers that to the shell alone; the sending app is not told.
+- **The way back:** a sender may add `back: {view, params}`, ids only, so the receiver can say "From Notes" and go back there. The app is always the host-told `from` (CONTRACT § 3.8, `parseIntentBack`).
+
 ## Canvas, Creative and Builder
 
 Three apps that make things together hand work to each other with one press. The same words and the same icon name each

@@ -26,6 +26,7 @@ beforeEach(() => {
   delivered.length = 0;
   reply.mockClear();
   fetchMock.mockClear();
+  localStorage.clear(); // the app sent to last comes first (state/intents.ts LAST_KEY)
   vi.stubGlobal("fetch", fetchMock);
   document.body.append(root);
   act(() => render(h(IntentChooser, {}), root));
