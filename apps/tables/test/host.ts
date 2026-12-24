@@ -63,7 +63,7 @@ export class FakeHost {
         case "read": {
           if (!node) throw fail("not_found", "file not found");
           const bytes = node.bytes.slice(a.offset ?? 0, (a.offset ?? 0) + (a.length ?? 0));
-          return { data: btoa(String.fromCharCode(...bytes)), size: node.bytes.length, offset: a.offset, length: bytes.length };
+          return { data: Buffer.from(bytes).toString("base64"), size: node.bytes.length, offset: a.offset, length: bytes.length };
         }
         case "create":
           if (node) throw fail("conflict", "a file with that name already exists");

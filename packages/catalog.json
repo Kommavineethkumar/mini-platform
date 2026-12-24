@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.95.0",
-    "sha256": "1112859b0193da1fb0cafdabbfeb636de57f2275dd008719ee3d23c084bae205",
-    "size": 3144686,
+    "version": "1.96.0",
+    "sha256": "25d1da7fb6c353e851dde8106eecae7be6357982ed72d16365f08b821d3405d8",
+    "size": 3051302,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.95.0",
+      "version": "1.96.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19736,14 +19736,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.90.0",
-    "sha256": "ea053576a5b739f43ab228d97409e3250896034197265d6611fb1a6e452a1c73",
-    "size": 1801117,
+    "version": "1.91.0",
+    "sha256": "694dd59e9daf73b53a0983ee2543bdb5b15c0ba357c95f79764da8eb03838084",
+    "size": 1820105,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.90.0",
+      "version": "1.91.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -24876,6 +24876,52 @@
           "handler": "ui"
         },
         {
+          "id": "browser.tabs.groupBack.v1",
+          "title": "Back to where this group came from",
+          "description": "Opens the note, event or other thing the tab group in front was opened from, in the app it is in (Labs, Open links together). It hands back nothing about it. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Opens what this tab group was opened from"
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
+          "id": "browser.page.use.v1",
+          "title": "Add from this page…",
+          "description": "Opens a list of what Mini recognises on the page in front: events, recipes, people, addresses and tables, each with a button that hands it to the app that keeps it (Labs, Add from a page). It hands back nothing about the page. Not in the assistant's tabs. Only a person can run this, from the command bar.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            }
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Opens the list of what is on the page"
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
           "id": "browser.tabs.pageSet.v1",
           "title": "Open pages at a set time",
           "description": "Opens the dialog that asks when the pages of the tab group in front, or tabs of your choice, should open by themselves, such as every weekday at 9:00. It changes nothing before you press Set time, and hands back nothing about any page. Only a person can run this, from the command bar.",
@@ -25905,6 +25951,11 @@
             "http",
             "https"
           ]
+        },
+        {
+          "intent": "open.links",
+          "title": "Open links together",
+          "view": "main"
         }
       ],
       "capabilities": [
@@ -25918,7 +25969,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Ask the Agent about the page you are reading, put highlights or a tab group on a board in Canvas, take the highlights of a page into a session in Creative, open your Dashboard or what a widget on the new tab page shows, and open Recipes with a page to run one on it or to save your open tabs in a note every week."
+          "reason": "Ask the Agent about the page you are reading, put highlights or a tab group on a board in Canvas, take the highlights of a page into a session in Creative, open your Dashboard or what a widget on the new tab page shows, open Recipes with a page to run one on it or to save your open tabs in a note every week, and go back to the note or event a tab group was opened from (Labs)."
         },
         {
           "id": "condense",
@@ -26338,6 +26389,13 @@
           "default": false
         },
         {
+          "key": "labsPageOffers",
+          "type": "boolean",
+          "title": "Labs: Add from a page: events, people, recipes",
+          "description": "Lists what a page has on it, like an event, a recipe, a person, an address or a table, each with one button that hands it to the app that keeps it, already filled in. The page is read on this device when you open the list, and nothing is sent until you press. In a private tab you can only copy, and the Agent's tabs are never read for this. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
           "key": "labsTyped",
           "type": "boolean",
           "title": "Labs: Keep what you type",
@@ -26414,14 +26472,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.18.0",
-    "sha256": "4bb5988e7f3bcb5307a0a5e27c5e01a4a3f263c5dc9cc086a8c369ddaaedf603",
-    "size": 1376431,
+    "version": "1.19.0",
+    "sha256": "8295b5ae3089d32e00a9f5efd788a0870a66c18803781d60e930e847b1726fd8",
+    "size": 1310184,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.18.0",
+      "version": "1.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -43363,14 +43421,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.28.0",
-    "sha256": "868a87569d5a1121dddaa56811db81219276ab433be869e92d49ba1963ff659f",
-    "size": 1555589,
+    "version": "1.29.0",
+    "sha256": "2b0d39453f086e532d13fdad2677f7de82ff056adaa4d0787d5adf9f236489fa",
+    "size": 1454401,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.28.0",
+      "version": "1.29.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -65792,14 +65850,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.71.1",
-    "sha256": "6d1039e3d2381801c0d9de1e11b2d75fd13c418cb5591b2337b2edbe6a2a8106",
-    "size": 1211693,
+    "version": "1.73.0",
+    "sha256": "a0731e1c227ad5fcbcda2b6a249ba9129f551616aa0b05ce83c731687e289378",
+    "size": 1095842,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.71.1",
+      "version": "1.73.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -83992,14 +84050,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.34.2",
-    "sha256": "3de00bec8c35e8ef208b5532b5c2986913e9da6ae20e099e295ce6723416dd30",
-    "size": 674259,
+    "version": "1.35.0",
+    "sha256": "d9666b2c4cc3a716ffa469deda73395afe041f99d2ba64eec003a728cb54013e",
+    "size": 662069,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.34.2",
+      "version": "1.35.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -84347,6 +84405,10 @@
               "inputs": {
                 "type": "object",
                 "description": "Input values by name"
+              },
+              "since": {
+                "type": "integer",
+                "description": "When the card this was pressed on was made, in unix milliseconds. If it has run since then, this press is left out."
               },
               "alone": {
                 "type": "boolean",
@@ -86332,6 +86394,10 @@
               "id": {
                 "type": "string"
               },
+              "since": {
+                "type": "integer",
+                "description": "When the card this was pressed on was made, in unix milliseconds. If it has run since then, this press is left out."
+              },
               "alone": {
                 "type": "boolean",
                 "description": "Do not start the routines that wait for this one. Recipes sets it itself for a run that another recipe's step asks for."
@@ -87870,14 +87936,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.81.0",
-    "sha256": "9f9c0d3be876fdc781ddd813c8f6a8c0fc9f3d7fbc97b384771e5feeb057d1e8",
-    "size": 582976,
+    "version": "0.82.0",
+    "sha256": "59199201b1f034305b7982879267dcba0f553e46cd3b396beb217fc9a1507e71",
+    "size": 639783,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.81.0",
+      "version": "0.82.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -101692,14 +101758,14 @@
   },
   {
     "packageId": "dev.mini.tables",
-    "version": "0.14.0",
-    "sha256": "ca29228bc0c456ab69baffd0e045670ede6662f825004e95c216b195022d1962",
-    "size": 596185,
+    "version": "0.15.0",
+    "sha256": "85b14b0ad9d4f418e8bf4f014d4ac02ea78c83e6fdd6265834b552d31211e89d",
+    "size": 567504,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
       "name": "Tables",
-      "version": "0.14.0",
+      "version": "0.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -102288,6 +102354,10 @@
                 "type": "string",
                 "description": "Where the table is, or nothing when it could not be made"
               },
+              "why": {
+                "type": "string",
+                "description": "Why it could not be made, as one word. noFolder: the workspace has no folder yet"
+              },
               "words": {
                 "type": "string"
               }
@@ -102319,6 +102389,10 @@
                 "items": {
                   "type": "object"
                 }
+              },
+              "why": {
+                "type": "string",
+                "description": "noFolder: the workspace has no folder, so there are none"
               }
             },
             "required": [
@@ -102592,14 +102666,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.49.0",
-    "sha256": "25824d210342736a1f6fcb71b1856cac84e42880b6c7780d832d52f9ea143a89",
-    "size": 928498,
+    "version": "1.50.0",
+    "sha256": "2512ee07dd8113fc44d3f2de7d3995a4af9916f0c9761d530530ce63dd68901a",
+    "size": 808985,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.49.0",
+      "version": "1.50.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -104993,7 +105067,7 @@
           "key": "labsWhoHasRoom",
           "type": "boolean",
           "title": "Labs: Who has room",
-          "description": "Adds Who has room to the More menu of an organisation's board: everyone on the board by name, with how many tasks they have open, in progress, due in the next 7 days, overdue and blocked, and a bar to compare. Press a number to see those tasks. Tasks nobody has are at the top, and you can hand one to a person there, with an undo; they get the board's usual notice. It counts tasks on this board only, not how big they are or work elsewhere, and ranks nobody. Off by default; also in Settings › Labs.",
+          "description": "Adds Who has room to the More menu of an organisation's board: everyone on the board by name, with how many tasks they have open, in progress, due in 7 days, overdue and blocked. Beside each name stand the next two weeks: days away, hours busy and tasks due, as people share them in Schedule, and never what an event is about. Press a number or a day to see more. Tasks nobody has are at the top, and you can hand one to a person there, with an undo; they get the board's usual notice. It counts tasks on this board only, not how big they are or work elsewhere, and ranks nobody. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
