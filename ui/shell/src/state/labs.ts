@@ -174,6 +174,10 @@ export type LabId =
   | "exthole"
   | "designpick"
   | "practice"
+  | "pagechecks"
+  | "testrows"
+  | "testcompare"
+  | "testwatch"
   | "pagemarkup"
   | "islandcc"
   | "runcard"
@@ -244,7 +248,7 @@ export type LabId =
   | "termsexplained"
   | "pagebeside"
   | "copytable"
-  | "pdfreferences"
+  | "pdfreferences" | "readaloud" | "formblanks" | "chaptertime"
   | "liveahead"
   | "findtime"
   | "holdfocus"
@@ -339,7 +343,6 @@ export type LabId =
   | "translate"
   | "comparepages"
   | "newsshort"
-  | "pagechecks"
   | "pageguide"
   | "jsonview"
   | "logview"
@@ -349,7 +352,7 @@ export type LabId =
   | "cleanpapers"
   | "widgetglance"
   | "repeatweek"
-  | "weekwent"
+  | "appdates" | "weekwent"
   | "picknotes"
   | "tidytags"
   | "noteparts"
@@ -365,7 +368,7 @@ export type LabId =
   | "repeatrun"
   | "printnote"
   | "teamnote"
-  | "foldercheckpoint";
+  | "foldercheckpoint" | "comparesourcesprintnote";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -416,6 +419,7 @@ export const VOICE_APP = "dev.mini.voice";
 export const READER_APP = "dev.mini.reader";
 export const RECIPES_APP = "dev.mini.recipes";
 export const ARTICLES_APP = "dev.mini.articles";
+export const TESTING_APP = "dev.mini.testing";
 export const EDITOR_APP = "dev.mini.editor";
 export const FILES_APP = "dev.mini.files";
 export const NOTES_APP = "dev.mini.notes";
@@ -434,7 +438,7 @@ export const BUILDER_LAB_APP = BUILDER_APP;
  * The apps that own a lab switch, by the name Mini shows them under. A lab's switch can only name an app listed here
  * (`LabApp`), so a lab in a new app does not compile until the app has a name to show.
  */
-export const LAB_APP_NAMES = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [CREATIVE_APP]: "Creative", [MOLDABLE_APP]: "Moldable", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal", [CAPITAL_APP]: "Capital", [SCHEDULE_APP]: "Schedule", [SYSMON_APP]: "System Monitor", [REMOTE_APP]: "Remote", [VOICE_APP]: "Voice", [READER_APP]: "Reader", [EDITOR_APP]: "Editor", [FILES_APP]: "Files", [NOTES_APP]: "Notes", [FOCUS_APP]: "Focus", [TEAMBOARD_APP]: "Board", [CHECKIN_APP]: "Check-ins", [DASHBOARD_APP]: "Dashboard", [RECIPES_APP]: "Recipes", [ARTICLES_APP]: "Articles" } as const;
+export const LAB_APP_NAMES = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [CREATIVE_APP]: "Creative", [MOLDABLE_APP]: "Moldable", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal", [CAPITAL_APP]: "Capital", [SCHEDULE_APP]: "Schedule", [SYSMON_APP]: "System Monitor", [REMOTE_APP]: "Remote", [VOICE_APP]: "Voice", [READER_APP]: "Reader", [EDITOR_APP]: "Editor", [FILES_APP]: "Files", [NOTES_APP]: "Notes", [FOCUS_APP]: "Focus", [TEAMBOARD_APP]: "Board", [CHECKIN_APP]: "Check-ins", [DASHBOARD_APP]: "Dashboard", [RECIPES_APP]: "Recipes", [ARTICLES_APP]: "Articles", [TESTING_APP]: "Tests" } as const;
 export type LabApp = keyof typeof LAB_APP_NAMES;
 
 /** A group on the Labs page: a part of Mini itself, or an app. */
@@ -1190,10 +1194,31 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: READER_APP, key: "labsReferences" },
   },
   {
+    id: "readaloud",
+    name: "Read a PDF aloud",
+    sentence: "Listen to a PDF from the page you are on, with the sentence being read marked, using only a voice on this computer.",
+    where: "Reader, open a PDF, More › Read aloud",
+    switch: { kind: "app", app: READER_APP, key: "labsReadAloud" },
+  },
+  {
+    id: "formblanks",
+    name: "Blanks in a form",
+    sentence: "List the fields of a PDF form that are still empty, the required ones first, and go to each with one press.",
+    where: "Reader, open a PDF form, More › Blanks in this form",
+    switch: { kind: "app", app: READER_APP, key: "labsFormBlanks" },
+  },
+  {
+    id: "chaptertime",
+    name: "Time left in this chapter",
+    sentence: "See how long the chapter you are reading still takes, and how long each chapter takes in Contents.",
+    where: "Reader, the reading progress at the bottom right, and Contents",
+    switch: { kind: "app", app: READER_APP, key: "labsChapterTime" },
+  },
+  {
     id: "pdfreviewmarks",
     name: "Review notes on the page",
-    sentence: "With a review open, the passages people wrote about are underlined on the page, with a numbered marker in the margin. Press one to open the comment, or press a comment to see its place.",
-    where: "Reader, with a review open: a marker in the margin, or a comment in the panel",
+    sentence: "With a review open, the passages people wrote about are underlined on the page, with a numbered marker in the margin. Press one to open the comment, or press a comment to see its place. You can also ask teammates to look at a review, and see who says it looks good or needs changes.",
+    where: "Reader, with a review open: a marker in the margin, or a comment in the panel, and \"Ask teammates to look…\" at its top; what waits for you is on Reader's start screen in a project",
     switch: { kind: "app", app: READER_APP, key: "labsReviewMarks" },
   },
   {
@@ -1542,7 +1567,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "wrapup",
     name: "Wrap up the day",
-    sentence: "From 4 PM until midnight, a card lists what got done today, to read or copy. Your tasks that were for today and are still open go to the next working day in one press, or next week, or stay, or are marked done, with Undo; on a team's board your team sees the new due dates. It shows what is first on Schedule tomorrow and takes one line for the next day, and in the morning one line says what came along. A task whose time today has passed can be planned again, and a check-in started.",
+    sentence: "From 4 PM until midnight, a card lists what got done today, to read or copy. Tasks for today that are still open go to the next working day in one press, or next week, or stay, or are marked done, with Undo; on a team's board your team sees the new due dates. It shows what is first on Schedule tomorrow and takes one line for the next day, and in the morning one line says what came along. A task whose time today has passed can be planned again, and a check-in started.",
     where: "The top of the Dashboard, from 4 PM",
     switch: { kind: "app", app: DASHBOARD_APP, key: "labsWrapup" },
   },
@@ -1856,6 +1881,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Repeat a week lists the single events of a week that you host or are on, and makes the ones you tick again in another week at the same times, with one undo.",
     where: "Schedule, More menu: Repeat a week…",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsRepeatWeek" },
+  },
+  {
+    id: "appdates",
+    name: "Dates from your apps",
+    sentence: "Trips, the days bills are paid, chores, birthdays and planned dinners show beside your events, from the apps you pick. Press one to open it in its app. Only you see them.",
+    where: "Schedule, More menu: Dates from your apps…",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsAppDates" },
   },
   {
     id: "weekwent",
@@ -2746,6 +2778,33 @@ export const LABS: readonly Lab[] = [
     sentence: "In the Browser, record what you do on a page, like signing up, and run it again whenever you like. Each run says pass or fail, with a picture of the step that failed. Passwords, cards and codes are never recorded, private tabs never are, and no model is used.",
     where: "Browser menu: \"Record a page check\" and \"Page checks\"",
     switch: { kind: "app", app: BROWSER_APP, key: "labsPageChecks" },
+  },
+  // Run once for each row: Tests' own setting (apps/testing src/core/rows.ts, table.ts, src/ui/Rows.tsx). Off, no way to give a table is
+  // shown, a table given before is not used, and a check compares with what is typed in it.
+  {
+    id: "testrows",
+    name: "Run once for each row",
+    sentence: "Give a collection in Tests a table of values, pasted from a spreadsheet or a .csv file. Run all goes through it once for each row, up to 200, and shows what passed. When failed rows share a value, it says so. Passwords and keys in the table are not saved.",
+    where: "Tests: a collection's More, \"Runs and ways to run\", then \"Once for each row\"",
+    switch: { kind: "app", app: TESTING_APP, key: "labsRows" },
+  },
+  // Compare two servers: Tests' own setting (apps/testing src/core/compare.ts, src/ui/Compare.tsx). Off, the view cannot be opened and
+  // nothing is sent twice.
+  {
+    id: "testcompare",
+    name: "Compare two servers",
+    sentence: "Send the same collection in Tests to two servers, such as the test one and the live one, and see which answers differ, each in a sentence. What changes on every call is left out. Only requests that read are sent, unless you say yes to the others.",
+    where: "Tests: a collection's More, \"Runs and ways to run\", then \"Compare two servers\"",
+    switch: { kind: "app", app: TESTING_APP, key: "labsCompare" },
+  },
+  // Tests that run by themselves: Tests' own setting (apps/testing src/core/watch.ts, src/watch.ts, src/ui/Watch.tsx). Off, no time is set, and
+  // one that is left does nothing and is taken away the next time it comes.
+  {
+    id: "testwatch",
+    name: "Tests that run by themselves",
+    sentence: "A collection in Tests runs from every 15 minutes to once a day while Mini is open. You are told when it starts failing and when it works again. A request that changes data, or that Mini would ask you about, is never sent by itself. No agent and no model is used.",
+    where: "Tests: a collection's More, \"Runs and ways to run\", then \"Run by itself\"",
+    switch: { kind: "app", app: TESTING_APP, key: "labsWatchTests" },
   },
   // Compare pages (docs/design/compare-pages.md): the Browser's own setting (apps/browser compareOpen.ts, comparePages.ts, core/compare*.ts,
   // ui/ComparePages.tsx). Off, no menu row is offered, no page is read and nothing is kept.

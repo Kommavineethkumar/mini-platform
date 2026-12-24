@@ -30,7 +30,7 @@ describe("what leads", () => {
   it.each([
     // the thing itself
     ["browser", "Browser"], ["terminal", "Terminal"], ["notes", "Notes"], ["settings", "Settings"], ["vault", "Vault"], ["focus", "Focus"], ["board", "Board"], ["agent", "Agent"],
-    ["recipes", "Recipes"], ["reader", "Reader"], ["library", "Library"], ["te", "Terminal"], ["ag", "Agent"], ["inbox", "Open inbox"], ["themes", "Themes"], ["widget gallery", "Widget gallery"],
+    ["recipes", "Recipes"], ["reader", "Reader"], ["library", "Library"], ["ter", "Terminal"], ["ag", "Agent"], ["inbox", "Open inbox"], ["themes", "Themes"], ["widget gallery", "Widget gallery"],
     // the word people have for it
     ["web", "Browser"], ["todo", "Board"], ["code", "Editor"], ["shell", "Terminal"], ["command line", "Terminal"], ["pdf", "Reader"], ["password", "Vault"], ["timer", "Focus"], ["pomodoro", "Focus"],
     ["meeting", "Schedule"], ["meetings", "Schedule"], ["calendar", "Schedule"], ["preferences", "Settings"], ["screenshot", "Capture an area of the screen"], ["whiteboard", "Canvas"], ["dark mode", "Settings · Appearance › Look"],
@@ -42,6 +42,8 @@ describe("what leads", () => {
     // several words
     ["new note", "Start a new note"], ["delete note", "Delete a note"], ["empty trash", "Empty Trash"], ["trash empty", "Empty Trash"],
   ])("%s: %s", (q, title) => { expect(titles(q)[0]).toBe(title); });
+
+  it("te: the two apps that start with it, Tests and Terminal", () => { expect(titles("te").slice(0, 2).sort()).toEqual(["Terminal", "Tests"]); });
 
   it.each([
     ["tms", "Open a terminal session"], ["fullscreen", "Hide side panels"], ["color", "Theme strength: Low"], ["colour", "Theme strength: Low"],

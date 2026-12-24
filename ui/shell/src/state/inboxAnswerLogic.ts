@@ -73,7 +73,15 @@ export interface Target {
   parentId?: string | undefined;
   /** The reader already said "I have this". */
   taken?: boolean;
+  /** Why "I have this" is not true any more: the work moved on. A reply can still go. */
+  moved?: string | undefined;
 }
+
+/** What "I have this" meets when it is not with the reader now. */
+export const movedOn = (holder: { id: string; name?: string | null } | null | undefined, me: string): string | undefined =>
+  holder === undefined || holder?.id === me ? undefined : holder?.name ? `${holder.name} has this now.` : "This is no longer with you.";
+/** The person a task is with. A bot's task is with nobody here. */
+export const holderOf = (task: TaskNow): { id: string; name?: string | null } | null => { const id = personOf(task.assignee); return id ? { id, name: task.assigneeLabel ?? null } : null; };
 
 const personOf = (a: unknown): string | undefined => { const p = typeof a === "string" ? addressParts(a) : null; return p?.kind === "user" && p.host === null ? p.id : undefined; };
 

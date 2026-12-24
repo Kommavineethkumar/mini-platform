@@ -329,7 +329,7 @@ it.each([true, false])("retires a Schedule grid draft when team write access cha
     columns.getBoundingClientRect = () => new DOMRect(0, 0, 700, 24 * HOUR_PX);
     await act(() => fire(first, "pointerdown", 9, pointerId));
     await act(() => fire(window, "pointermove", 10, pointerId));
-    expect(host.querySelector(".ghost")).not.toBeNull();
+    expect(host.querySelector(".ev.ghost")).not.toBeNull();
   };
   const button = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
   const title = () => host.querySelector<HTMLInputElement>('input[placeholder="What is it?"]');
@@ -339,7 +339,7 @@ it.each([true, false])("retires a Schedule grid draft when team write access cha
     await draw(41);
     shared.readOnly = true;
     await act(() => render(<App />, host));
-    const ghostAfterAccessChange = host.querySelector(".ghost");
+    const ghostAfterAccessChange = host.querySelector(".ev.ghost");
     await act(() => fire(window, "pointerup", 10));
     expect(title(), "the old drag did not review the current audience").toBeNull();
     expect(ghostAfterAccessChange).toBeNull();
