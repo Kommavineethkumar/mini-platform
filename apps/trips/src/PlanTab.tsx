@@ -2,7 +2,7 @@
 import { Button, Disclosure, IconButton, ListRow, MenuItem, MenuSep, Pill, Popover, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { plural } from "./core";
-import { addDays, dateText, dayTitle } from "./days";
+import { addDays, dateText, dayName, dayTitle } from "./days";
 import { ToSchedule } from "./dialogs";
 import { ItemForm } from "./ItemForm";
 import { AddSection, dots, TypeIcon } from "./parts";
@@ -19,11 +19,11 @@ const flipOf = (e: Entry): string => (e.kind === "booking" ? `${e.id} ${e.what ?
 
 function EntryRow({ entry, timed, date, onOpen, onMenu, onShift }: { entry: Entry; /** Keeps the place for a time. */ timed: boolean; /** For one outside the trip's days. */ date?: string; onOpen: () => void; onMenu: (e: MouseEvent, days: boolean) => void; onShift: (by: 1 | -1) => void }) {
   const booked = entry.kind === "booking";
-  const facts = booked ? dots("Booking", entry.what, entry.code && `Code ${entry.code}`) : entry.note;
+  const facts = [date, ...(booked ? ["Booking", entry.what, entry.code && `Code ${entry.code}`] : [entry.note])];
   return (
     <li data-id={entry.id} data-flip-key={flipOf(entry)}>
       <ListRow size="lg" wrap data-col="open" title={entry.text} onClick={onOpen}
-        lead={timed && <span class="tr-time num">{entry.time ?? ""}</span>} sub={facts || date ? <span class="tr-lines">{dots(date, facts)}</span> : undefined}
+        lead={timed && <span class="tr-time num">{entry.time ?? ""}</span>} sub={facts.some(Boolean) ? <span class="tr-lines">{dots(...facts)}</span> : undefined}
         aria-keyshortcuts={booked ? undefined : "Alt+ArrowUp Alt+ArrowDown"}
         onKeyDown={(e) => { if (!booked && e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); onShift(e.key === "ArrowUp" ? -1 : 1); } }}
         actions={booked ? <span class="tr-kind"><TypeIcon type={entry.type} /></span>
@@ -68,14 +68,15 @@ export function PlanTab({ data, desk, onBooking, onDates }: { data: TripOut; des
     return to && inTrip(to) ? to : undefined;
   };
   const list = (entries: readonly Entry[], dated = false) => entries.length > 0 && (
-    <ul class="tr-card" onKeyDown={moveRows}>
+    // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+    <ul role="list" class="tr-card" onKeyDown={moveRows}>
       {entries.map((e) => <EntryRow key={`${e.id} ${e.day} ${e.what}`} entry={e} timed={entries !== ideas || ideas.some((i) => i.time)} date={dated && e.day ? dateText(e.day, today) : undefined}
         onOpen={() => (e.kind === "booking" ? onBooking(e.id) : setEditing(e))} onMenu={(ev, picking) => setMenu({ ...under(ev, MENU), entry: e, days: picking })}
         onShift={(by) => { const to = beside(e, by); if (to) void move(e, to); }} />)}
     </ul>
   );
   const part = (d: Day) => (
-    <AddSection key={d.day} title={d.title} add={`Add to ${d.title}`} placeholder="09:30 train to Pisa" onAdd={add(d.day)}
+    <AddSection key={d.day} title={d.title} spoken={dayName(d.day)} add={`Add to ${dayName(d.day)}`} placeholder="09:30 train to Pisa" onAdd={add(d.day)}
       aside={d.today ? <Pill>Today</Pill> : <span class="tr-aside">Day {d.number}</span>}>{list(d.entries)}</AddSection>
   );
 
@@ -91,7 +92,7 @@ export function PlanTab({ data, desk, onBooking, onDates }: { data: TripOut; des
       {days.filter((d) => !before.includes(d)).map(part)}
       {outside.length > 0 && (
         <section class="tr-part" aria-label={days.length ? "Outside these dates" : "On their own dates"}>
-          <header class="tr-part-head"><h3>{days.length ? "Outside these dates" : "On their own dates"}</h3></header>
+          <header class="tr-part-head"><h2>{days.length ? "Outside these dates" : "On their own dates"}</h2></header>
           {list(outside, true)}
         </section>
       )}

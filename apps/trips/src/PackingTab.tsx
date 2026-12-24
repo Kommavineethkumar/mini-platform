@@ -57,7 +57,7 @@ export function PackingTab({ data, desk, starting, onStart }: { data: TripOut; d
     const packed = ticks.get(i.id) ?? i.packed;
     return (
       <li key={i.id} data-flip-key={i.id} data-packed={packed ? "" : undefined}>
-        <span data-col="tick" class="tr-grow"><Checkbox checked={packed} onChange={(v) => tick(i, v)} label={<>{i.name}{i.amount > 1 && <span class="tr-amount num"><span class="sr-only">, </span>× {i.amount}</span>}</>} /></span>
+        <span data-col="tick" class="tr-grow"><Checkbox checked={packed} onChange={(v) => tick(i, v)} label={<>{i.name}{i.amount > 1 && <span class="tr-amount num"><span class="sr-only">, {i.amount}</span><span aria-hidden="true">× {i.amount}</span></span>}</>} /></span>
         <span data-col="menu"><IconButton icon="more" label={`More for ${i.name}`} haspopup="menu" onClick={(e) => setMenu({ ...under(e, MENU), item: i })} /></span>
       </li>
     );
@@ -66,8 +66,9 @@ export function PackingTab({ data, desk, starting, onStart }: { data: TripOut; d
     const items = whole?.items ?? [], done = items.filter((i) => ticks.get(i.id) ?? i.packed).length;
     return (
       <AddSection key={g.name.toLowerCase()} title={g.name} open={g.name === fresh} fresh={g.name === fresh && !items.length && all.length > 0} add={`Add to ${g.name}`} placeholder="3 socks" onAdd={add(g.name)}
-        aside={items.length > 0 && <span class="tr-aside num"><RollingTally value={done} /> of <RollingTally value={items.length} /></span>}>
-        {g.items.length > 0 && <ul class="tr-card tr-pack" onKeyDown={moveRows}>{g.items.map(row)}</ul>}
+        aside={items.length > 0 && <span class="tr-aside num"><span aria-hidden="true"><RollingTally value={done} /> of <RollingTally value={items.length} /></span><span class="sr-only">{progressText({ packed: done, total: items.length })}</span></span>}>
+        {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+        {g.items.length > 0 && <ul role="list" class="tr-card tr-pack" onKeyDown={moveRows}>{g.items.map(row)}</ul>}
       </AddSection>
     );
   };
@@ -101,14 +102,16 @@ export function PackingTab({ data, desk, starting, onStart }: { data: TripOut; d
     <div ref={box} class="tr-parts">
       {all.length > 0 && <div class="tr-progress">
         <div class="tr-bar">
-          <p class="tr-grow tr-count num" aria-live="polite">{packed === all.length ? progressText({ packed, total: all.length }) : <><RollingTally value={packed} /> of <RollingTally value={all.length} /> packed</>}</p>
+          {/* The digits roll one by one, so what is said stands beside them, whole. */}
+          <p class="tr-grow tr-count num"><span aria-hidden="true">{packed === all.length ? progressText({ packed, total: all.length }) : <><RollingTally value={packed} /> of <RollingTally value={all.length} /> packed</>}</span><span class="sr-only" role="status">{progressText({ packed, total: all.length })}</span></p>
           {packed === all.length ? <Button size="sm" onClick={() => void untickAll(data, desk)}>Untick all</Button>
             : (packed > 0 || away) && <Chip pressed={!!away} onClick={() => setAway(away ? null : new Set(all.filter((i) => i.packed).map((i) => i.id)))}>Left to pack first</Chip>}
         </div>
         <span class="tr-track" aria-hidden="true"><span style={{ width: `${(packed / all.length) * 100}%` }} /></span>
       </div>}
       {shown.map((g) => part(g, whole.get(g.name)))}
-      {back.length > 0 && <section class="tr-part" aria-label="Already packed"><header class="tr-part-head"><h3>Already packed</h3></header><ul class="tr-card tr-pack">{back.map(row)}</ul></section>}
+      {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+      {back.length > 0 && <section class="tr-part" aria-label="Already packed"><header class="tr-part-head"><h2>Already packed</h2></header><ul role="list" class="tr-card tr-pack">{back.map(row)}</ul></section>}
       {naming === null ? <div><Button size="sm" kind="ghost" icon="plus" onClick={() => setNaming("")}>Add a group</Button></div> : (
         <fieldset class="tr-add" aria-label="New group" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setNaming(null); } }}>
           <div class="tr-grow"><Field ariaLabel="Name of the group" placeholder="Snorkelling" value={naming} onInput={setNaming} autoFocus onEnter={() => { setFresh(naming.trim() || null); setNaming(null); }} /></div>

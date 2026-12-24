@@ -19,7 +19,7 @@ export function BookingForm({ booking, found, trip, onSave, onBack, onClose }: {
   const [v, setV] = useState<BookingValues>(() => ({ type: given?.type ?? "other", ...(Object.fromEntries(TEXT_FIELDS.map((k) => [k, (given as Partial<BookingValues> | undefined)?.[k] ?? ""])) as Record<(typeof TEXT_FIELDS)[number], string>) }));
   /** Until the person picks a kind, a title like "Hotel Giotto" or "Train to Pisa" picks it. */
   const [chosen, setChosen] = useState(!!given?.type);
-  const { busy, error, save } = useSaving(() => onSave(v));
+  const { busy, error, errorId, wrong, save } = useSaving(() => onSave(v));
   const set = <K extends keyof BookingValues>(k: K) => (value: BookingValues[K]) => setV((all) => ({ ...all, [k]: value }));
   const words = momentsOf(v.type), missed = found ? SOUGHT.filter(([k]) => !found[k]).map(([, say]) => say) : [];
   return (
@@ -35,7 +35,7 @@ export function BookingForm({ booking, found, trip, onSave, onBack, onClose }: {
           </div>
         </div>}
         <div class="tr-row tr-row-title">
-          <Field label="Title" value={v.title} onInput={(title) => setV((all) => ({ ...all, title, ...(chosen ? {} : { type: typeOf(title) ?? "other" }) }))} placeholder={TITLES[v.type]} onEnter={save} autoFocus />
+          <Field label="Title" {...wrong(v.title)} value={v.title} onInput={(title) => setV((all) => ({ ...all, title, ...(chosen ? {} : { type: typeOf(title) ?? "other" }) }))} placeholder={TITLES[v.type]} onEnter={save} autoFocus />
           <Select label="Kind" value={v.type} onChange={(type) => { setChosen(true); set("type")(type); }} options={BOOKING_TYPES.map((t) => ({ value: t, label: TYPE_NAMES[t] }))} />
         </div>
         <fieldset class="tr-row"><legend class="lbl">{words.start}</legend>
@@ -56,7 +56,7 @@ export function BookingForm({ booking, found, trip, onSave, onBack, onClose }: {
           </div>
         </Disclosure>
         {!trip.from && !v.from && <p class="hint">A booking with a day also shows on the plan.</p>}
-        <ErrorNote error={error} />
+        <ErrorNote id={errorId} error={error} />
       </div>
     </Dialog>
   );
