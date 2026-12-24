@@ -323,7 +323,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .reader .center.err > svg { color: var(--danger-ink); } /* the line above had taken the red off a PDF that did not open */
 
 .reader[data-status="idle"] { --stage: var(--ground); color: var(--ink); }
-.reader[data-status="idle"] .stage { background: var(--ground); display: flex; flex-direction: column; justify-content: center; }
+.reader[data-status="idle"] .stage { background: var(--ground); display: flex; flex-direction: column; justify-content: safe center; /* a page taller than the window starts at the top, or its top could not be scrolled to */ }
 
 .empty-state {
   box-sizing: border-box;
