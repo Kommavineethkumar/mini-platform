@@ -292,6 +292,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("dates: Asha adds one, everyone counts t
     // Removed for everyone, and back for everyone.
     await b.press("More for Release 2.4"); await b.item("Remove for everyone");
     await until("gone everywhere", () => [a, b, v].every((x) => x.card() === null));
+    // The Undo of what came before may still be there until the Portal has this.
+    await until("its own Undo", () => b.p.root.textContent?.includes("Release 2.4 is removed for everyone."));
     await b.press("Undo");
     await until("back everywhere", () => [a, b, v].every((x) => x.lines() === "in 3 days: Release 2.4"));
 
@@ -677,6 +679,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("duties: two people change the same turn
     // Removed by Ben, gone for all; his Undo brings it back with the turns that were handed over.
     await b.pick("More for Support", "Remove for everyone");
     await until("gone", () => [a, b, v].every((x) => x.lines().length === 0));
+    // The Undo of what came before may still be there until the Portal has this.
+    await until("its own Undo", () => b.p.root.textContent?.includes("Support is removed for everyone."));
     await b.press("Undo");
     await until("back", () => [a, b, v].every((x) => x.lines()[0]?.startsWith("Support: Cleo, for ")));
   } finally { for (const p of pages) p.leave(); await t.end(); }

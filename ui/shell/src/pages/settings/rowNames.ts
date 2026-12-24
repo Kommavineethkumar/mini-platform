@@ -33,13 +33,13 @@ export const ROW_NAMES: Readonly<Record<string, string>> = {
   // about
   "licence": "Mini licence", "notice": "Notice", "third-party": "Third-party software", "engine-packs": "Engine packs", "system-components": "System components", "data-location": "Where your data lives", "data-logs": "Log files", "data-uninstall": "Uninstalling Mini", "data-delete": "Deleting your data", "app-update": "Updates", "app-update-auto": "Check automatically", "about-version": "Version", "about-build": "Build", "about-host": "Host", "about-engine": "Engine", "app-update-manual": "How updates install",
   // agent
-  "agent-mode": "Default mode", "trust": "Trust", "rules": "Rules", "add-rule": "Add rule",
+  "agent-mode": "Default mode", "agent-apps": "Apps agents may use", "trust": "Trust", "rules": "Rules", "add-rule": "Add rule",
   // models
   "add-acp": "Add an assistant", "detected-rescan": "Look for assistants again", "agent-harness": "Which assistant runs your chats", "agent-harness-add": "Set up another assistant", "providers": "AI services", "add-provider": "Connect an AI service", "routing": "Which model does what", "routing-chat": "Chat and quick answers", "routing-agent": "Agent tasks", "routing-code": "Code and review", "routing-private": "Private tabs and vault",
   // agents
   "connected-agents": "Connected agents", "connect-mcp-stdio": "Any other assistant", "connect-agent": "Connect an agent", "connect-claude-code": "Claude Code", "connect-mcp-http": "Any other assistant by web address", "agent-requests": "Requests", "connect-codex": "Codex", "connect-cursor": "Cursor", "connect-claude-code-http": "Claude Code by web address", "connect-agent-tools": "What it can use once you connect it", "agent-abilities-list": "What agents can do", "agent-abilities": "What agents can do with Mini", "platform-tools": "Platform tools", "agent-abilities-rules": "Mini asks first",
   // mcp-servers
-  "mcp-servers-list": "Servers", "add-server": "Add server", "mcp-secrets": "Keys and tokens", "agent-ids-issuer": "Issuer address", "agent-ids-discovery": "Discovery document", "agent-ids-keys": "Public keys", "agent-ids-rotate": "Signing key", "agent-ids-live": "IDs alive now", "agent-ids-recent": "Recent IDs",
+  "mcp-servers-list": "Services and programs", "add-server": "Add tools", "mcp-secrets": "Keys and tokens", "agent-ids-issuer": "Issuer address", "agent-ids-discovery": "Discovery document", "agent-ids-keys": "Public keys", "agent-ids-rotate": "Signing key", "agent-ids-live": "IDs alive now", "agent-ids-recent": "Recent IDs",
   // vault
   "vault-items": "Your items",
   // privacy

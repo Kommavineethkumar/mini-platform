@@ -145,14 +145,14 @@ it("an empty project says what to do, and starts only what is here; a note made 
   expect(titles(card(N))).toEqual(["Note made"]);
 });
 
-it("starts a chat and a tab, and a terminal in place of the note where the project has a folder", () => {
+it("starts a chat and a tab, and a terminal in place of the note where the project has a folder", async () => {
   apps.value = [app(A, "Agent", "agent"), app(N, "Notes"), app(B, "Browser"), app(T, "Terminal")];
   const id = must(newProject([], { name: "Trip", enter: true }));
   show();
   const starts = () => [...root.querySelectorAll(".home-start button")].map((b) => b.textContent);
   expect(starts()).toEqual(["New chat", "New note", "New tab"]);
   press(button("New tab"));
-  expect(sb.make).toHaveBeenCalledWith({ make: "tab" });
+  await vi.waitFor(() => expect(sb.make).toHaveBeenCalledWith({ make: "tab" }), { timeout: 4000 }); // its code loads on the press
   act(() => { sb.entries.value = [tab("made")]; });
   expect(currentProject.value?.items.map((i) => i.id)).toEqual(["made"]);
   act(() => { editProject(id, { env: { kind: "development", folder: "/work/trip", vars: [], setup: [] } }); });

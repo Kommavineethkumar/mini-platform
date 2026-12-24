@@ -264,18 +264,19 @@ describe("PDF in Reader: a PDF dropped into the box", () => {
     };
     await act(async () => { render(<Composer c={c as never} s={base as never} />, root); });
     await act(() => { must(root.querySelector<HTMLElement>(".composer")).dispatchEvent(dropOf(...files)); });
-    return set;
+    return { set, attachDocumentFiles: c.attachDocumentFiles };
   }
   const pdf = new File(["%PDF"], "report.pdf", { type: "application/pdf" });
 
-  it("is not read, and the message points at the chip when there is one", async () => {
-    const set = await drop(withRow, pdf);
-    expect(set).toHaveBeenCalledWith({ error: OFFICE_ATTACH.pdfDropped });
-    expect(OFFICE_ATTACH.pdfDropped).toBe("A dropped PDF can't be read yet. Open it in the Reader, then choose Add, Add context, PDF in Reader.");
+  it("is attached like a Word file, with the Reader or without it", async () => {
+    for (const sources of [withRow, []]) {
+      const { set, attachDocumentFiles } = await drop(sources, pdf);
+      expect(attachDocumentFiles).toHaveBeenCalledWith([pdf]);
+      expect(set).not.toHaveBeenCalled();
+    }
   });
 
-  it("keeps the old refusal when the Reader is not installed, and for other files", async () => {
-    expect(await drop([], pdf)).toHaveBeenCalledWith({ error: OFFICE_ATTACH.refused });
-    expect(await drop(withRow, new File(["x"], "notes.txt"))).toHaveBeenCalledWith({ error: OFFICE_ATTACH.refused });
+  it("other files are refused as before", async () => {
+    expect((await drop(withRow, new File(["x"], "notes.txt"))).set).toHaveBeenCalledWith({ error: OFFICE_ATTACH.refused });
   });
 });

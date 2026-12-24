@@ -179,6 +179,6 @@
   .creative-app .pin.open { border: 2px solid Highlight; }
   .creative-app .pin.done { border: 2px dashed ButtonText; }
   .creative-app .pin-dot, .creative-app .pin-bubble.fresh::after { forced-color-adjust: none; background: Highlight; box-shadow: none; }
-  .pin-people { border: 1px solid CanvasText; }
+  .pin-people, .creative-app .pin-dock, .creative-app .pin-error { border: 1px solid CanvasText; }
   .pin-people > [role="option"][aria-selected="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }

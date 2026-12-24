@@ -8,13 +8,12 @@ Agree on check-in days and on questions of your team’s own, share project chec
 | --- | --- | --- |
 | [Draft a check-in](#draft-a-check-in) | Writes the words of a check-in from the person’s tasks, without posting: finished since their last check-in (or in the last 7 days), up to 7 likely next, and blocked. | Reads |
 | [Read earlier check-ins](#read-earlier-check-ins) | Lists check-ins of the project or workspace in front, newest first: id, who wrote it, day, health and text. | Reads |
-| [Who has what while somebody is away](#who-has-what-while-somebody-is-away) | What teammates who are away handed over in this project, the day each is back, who has or was asked to take each thing, and what is with nobody. | Reads |
+| [Show who has what while somebody is away](#show-who-has-what-while-somebody-is-away) | What teammates who are away handed over in this project, the day each is back, who has or was asked to take each thing, and what is with nobody. | Reads |
 | [Preview a weekly project check](#preview-a-weekly-project-check) | Shows what a weekly check of a team project would gather (overdue test tasks and reviews left waiting), who would read it and when it runs. | Reads |
 | [List weekly project checks](#list-weekly-project-checks) | Lists the weekly project checks with their ids: when each runs next, what each run gathered, what failed and who saw the result. | Reads |
 | [Change one of my check-ins](#change-one-of-my-check-ins) | In the person’s own workspace only. | Changes |
 | [Bring back a deleted check-in](#bring-back-a-deleted-check-in) | In the person’s own workspace only. | Changes |
 | [Pause or resume a weekly project check](#pause-or-resume-a-weekly-project-check) | Pauses a weekly project check, or resumes it. | Changes |
-| [Remind on a check-in day](#remind-on-a-check-in-day) | For Mini itself: runs on the timer a person turned on. | Changes |
 | [Post a check-in](#post-a-check-in) | Posts a check-in. | Sends |
 | [Run a weekly project check](#run-a-weekly-project-check) | Runs a weekly project check now for this week, or again for a week that failed. | Sends |
 | [Approve a weekly check’s digest](#approve-a-weekly-checks-digest) | Only the person who owns the check can do this, in Check-ins; an agent is refused. | Sends |
@@ -86,7 +85,7 @@ const out = await ctx.invoke("checkin.list.v1", {});
 | `older` | boolean | true when there may be older ones that Mini did not read. |
 | `canChange` | boolean | Whether checkin.update.v1 and checkin.delete.v1 work here. |
 
-## Who has what while somebody is away
+## Show who has what while somebody is away
 
 `checkin.handovers.list.v1`
 
@@ -234,32 +233,6 @@ const out = await ctx.invoke("checkin.check.pause.v1", { checkId: "<its id>", pa
 | `paused` (needed) | boolean | true to pause it, false to resume it. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
-
-## Remind on a check-in day
-
-`checkin.days.remind.v1`
-
-For Mini itself: runs on the timer a person turned on. For a project's check-in days it shows one line in Mini half an hour before, unless they have checked in, said Not today or are away by their own Schedule. In a personal workspace it shows one line at the time they chose, unless they have checked in that day. Called any other way it does nothing.
-
-**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
-
-```js
-const out = await ctx.invoke("checkin.days.remind.v1", {});
-```
-
-**What it takes**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `who` | string | At most 200 characters. |
-| `zone` | string | At most 64 characters. |
-| `place` | string | At most 200 characters. |
-
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `shown` | boolean |  |
 
 ## Post a check-in
 

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.85.1",
+  "version": "1.92.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -129,7 +129,7 @@
           "botModel": { "type": "string", "maxLength": 200 },
           "botAllowedActions": { "type": "array", "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 100, "description": "An action pattern: letters, digits and . _ - : * (notes.*, teamboard.task.create.v1, *)." } },
           "persona": { "type": "string", "enum": ["concise", "thorough", "friendly", "skeptical", "custom"], "description": "How the bot writes and how much it checks." },
-          "fallbackModel": { "type": "string", "maxLength": 200, "description": "Model id to switch to when the bot's own model keeps failing." },
+          "fallbackModel": { "type": "string", "maxLength": 200, "description": "Backup model: goes on when the bot's own model is busy or down." },
           "thinking": { "type": "string", "enum": ["off", "on", "hard"] },
           "maxSteps": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Most tool calls in one run of the bot." },
           "tokenBudget": { "type": "integer", "minimum": 0, "maximum": 10000000, "description": "Tokens one run of the bot may use. 0 turns the limit off." },
@@ -452,7 +452,7 @@
           },
           "fallbackModel": {
             "type": "string",
-            "description": "Model id to switch to when the run's model keeps failing. Defaults to the app setting."
+            "description": "Backup model for when the run's model is busy or down. Used only when it is from the same AI service or is the backup chosen in Settings; else that one."
           },
           "handoffDepth": {
             "type": "integer",
@@ -3571,7 +3571,7 @@
     {
       "id": "agent.coming.list.v1",
       "title": "List what's coming up",
-      "description": "Lists what is coming up on some days, in date order, from every app that holds dates: events in Schedule, trips, reminders, tasks on the Board, to-dos in Notes, bills, birthdays, chores, dinners, habits and things to return. One call in place of one for each app. Use it when the person asks what is coming up, about their week, or what they have on a day. It also says what is late and which apps could not be read. Today and the next six days unless from and to say otherwise.",
+      "description": "Lists what is coming up on some days, in date order, from every app that holds dates: events in Schedule, trips, reminders, tasks on the Board, to-dos in Notes, bills, shared costs, birthdays, chores, dinners, habits and things to return, with what a team shares in Chores and Bills. One call in place of one for each app. Use it when the person asks what is coming up, about their week, or what they have on a day. It also says what is late and which apps could not be read. Today and the next six days unless from and to say otherwise.",
       "input": {
         "type": "object",
         "properties": {
@@ -3585,6 +3585,10 @@
           },
           "tzOffsetMinutes": {
             "type": "integer",
+            "description": "Filled in by the Agent. Leave it out."
+          },
+          "timeZone": {
+            "type": "string",
             "description": "Filled in by the Agent. Leave it out."
           },
           "unattended": {
@@ -3810,6 +3814,13 @@
               ]
             }
           },
+          "teamListNotOpened": {
+            "type": "array",
+            "description": "Apps whose list shared with the team was not opened on this computer lately, so nothing of it is here. Say so only when the person asks about the team or whether this is everything",
+            "items": {
+              "type": "string"
+            }
+          },
           "onlyInSchedule": {
             "type": "array",
             "description": "Apps that show their dates to the person in Schedule and to no assistant. Mention them only when asked whether this is everything",
@@ -3926,6 +3937,306 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "agent.report.write.v1",
+      "title": "Write a report from facts in several apps",
+      "description": "Writes a trip report, a monthly review, a status update or another summary as a note. Put every figure, date and name from an app in the text as {{name}} and say in facts where it is read. Mini reads it, copies or works it out, and puts its source under the text. Never type or add up such a figure yourself: it is refused. Look at each action's answer first, for its field names, and take a total the app gives over adding up rows. A list or table fact stands on a line of its own.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "What the document is called"
+          },
+          "text": {
+            "type": "string",
+            "description": "Markdown with headings and your own words, and {{name}} where each fact goes"
+          },
+          "facts": {
+            "type": "array",
+            "maxItems": 40,
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Short, like spent. The text says {{spent}}"
+                },
+                "action": {
+                  "type": "string",
+                  "description": "Id of an action that only reads, like spending.month.v1"
+                },
+                "input": {
+                  "type": "object",
+                  "description": "Its input. Name the month, the trip or the ids, so that it means the same when it is read again"
+                },
+                "value": {
+                  "type": "string",
+                  "description": "Path of one value in the answer, like trip.dates"
+                },
+                "quote": {
+                  "type": "string",
+                  "description": "Instead of value: exact words of a page, file or note, copied from it"
+                },
+                "rows": {
+                  "type": "string",
+                  "description": "Instead of value: path of a list, like entries"
+                },
+                "where": {
+                  "type": "array",
+                  "description": "Only rows that pass every test",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "field": {
+                        "type": "string"
+                      },
+                      "is": {},
+                      "not": {},
+                      "has": {
+                        "type": "string"
+                      },
+                      "from": {},
+                      "to": {}
+                    },
+                    "required": [
+                      "field"
+                    ]
+                  }
+                },
+                "calc": {
+                  "type": "string",
+                  "enum": [
+                    "sum",
+                    "count",
+                    "average",
+                    "min",
+                    "max",
+                    "list",
+                    "table",
+                    "difference",
+                    "share",
+                    "change"
+                  ],
+                  "description": "With rows: sum, count, average, min, max, list or table. With of: sum, difference (first minus the rest), average, share (first in % of second), change (% from first to second)"
+                },
+                "field": {
+                  "type": "string",
+                  "description": "The number in each row, for sum, average, min and max"
+                },
+                "show": {
+                  "type": "array",
+                  "description": "The fields a list or table draws: a name, or {field, title, as}",
+                  "items": {}
+                },
+                "sort": {
+                  "type": "string",
+                  "description": "Field to sort by. -field for the highest first"
+                },
+                "most": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "description": "At most this many rows"
+                },
+                "of": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Instead of action: names of facts above that it is worked out from"
+                },
+                "as": {
+                  "type": "string",
+                  "enum": [
+                    "text",
+                    "number",
+                    "money",
+                    "date",
+                    "time",
+                    "duration",
+                    "percent"
+                  ],
+                  "description": "How it is written. money finds the currency in the answer; duration is minutes"
+                },
+                "currency": {
+                  "type": "string",
+                  "description": "Path of the currency, or a code, when the answer has no currency field"
+                }
+              },
+              "required": [
+                "name"
+              ]
+            }
+          },
+          "id": {
+            "type": "string",
+            "description": "A note to add this to, instead of a new one"
+          },
+          "heading": {
+            "type": "string",
+            "description": "With id: the heading to add it under"
+          }
+        },
+        "required": [
+          "text",
+          "facts"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The note's id"
+          },
+          "said": {
+            "type": "string",
+            "description": "What was written, with each fact's value"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 120000
+    },
+    {
+      "id": "agent.report.refresh.v1",
+      "title": "Update the facts of a report",
+      "description": "Reads the facts of a report made with agent.report.write.v1 again and puts the new values in its note. What the person wrote or changed stays, and the answer names it. Says what changed.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The note's id"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "changed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "kept": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Facts the person wrote over"
+          },
+          "notRead": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "why": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "said": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 120000
+    },
+    {
+      "id": "agent.report.facts.v1",
+      "title": "Facts of the open note",
+      "description": "For Notes: whether the open note is a document with facts, and its text with them read again. Answers only Notes, for the person.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "description": "The note's text now. Left out, only says whether it has facts"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "known": {
+            "type": "boolean"
+          },
+          "at": {
+            "type": "number",
+            "description": "ms time they were last read"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          },
+          "changed": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "kept": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "notRead": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "known"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker",
+      "timeoutMs": 120000
     },
     {
       "id": "agent.receipt.review.v1",
@@ -4909,7 +5220,7 @@
     },
     { "key": "commands", "type": "string", "title": "Command files", "description": "Profile command files as a JSON list of {filename, content}.", "default": "" },
     { "key": "agents", "type": "string", "title": "Agent files", "description": "Profile agent files as a JSON list of {filename, content}. Each content is Markdown with frontmatter.", "default": "" },
-    { "key": "hooks", "type": "string", "title": "Hooks", "description": "For developers. The easy way is in the Agent: More, then Automatic checks, where ready-made ones are switches. This is the same setting as version 1 JSON, for hooks of your own. Personal hooks run before .mini/hooks.json project hooks. Fix invalid JSON before starting a new turn; the current turn stays read-only.", "default": "" },
+    { "key": "hooks", "type": "string", "title": "Hooks", "description": "For developers. The easy way is in the Agent: More, then Your rules, where you write rules in plain words and the ready-made ones are switches. This is the same setting as version 1 JSON, for hooks of your own. Personal hooks run before .mini/hooks.json project hooks. Fix invalid JSON before starting a new turn; the current turn stays read-only.", "default": "" },
     {
       "key": "defaultMode",
       "type": "enum",
@@ -4932,8 +5243,8 @@
     {
       "key": "fallbackModel",
       "type": "string",
-      "title": "Fallback model",
-      "description": "A model id from Settings › Models to switch to when the chosen model keeps failing. Empty: no fallback.",
+      "title": "Backup model",
+      "description": "Goes on by itself when your model is busy, over its limit or down. Your chat is then sent to that model. Empty: Mini waits, and asks you.",
       "default": ""
     },
     {

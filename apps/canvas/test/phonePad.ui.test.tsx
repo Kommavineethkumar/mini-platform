@@ -2,10 +2,14 @@
 // Presenting from the paired phone: Present mode puts Back, Next, the slide and its notes on it (`mini.phone`) and goes where it is told.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PhonePad } from "@mini/sdk";
 import type { ShapeId } from "../src/model";
 import { PresentMode, type PresentModeProps } from "../src/PresentMode";
+import { loadEvery } from "../src/late";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 const F1 = "p1:1" as ShapeId, F2 = "p1:2" as ShapeId, F3 = "p1:3" as ShapeId;
 const names: Record<string, string> = { [F1]: "Welcome", [F2]: "Numbers", [F3]: "Next steps" };

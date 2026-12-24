@@ -339,6 +339,7 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 /* The card opens its checkpoint, or shows what an item in Trash is: it answers the pointer as a row does. */
 .checkpoint-card:has(> button.checkpoint-main:hover) { background-image: linear-gradient(var(--hover), var(--hover)); }
 .checkpoint-card.inspected { box-shadow: 0 0 0 var(--bw-md) var(--ink); }
+@media (forced-colors: active) { .checkpoint-card.inspected { outline: 2px solid Highlight; outline-offset: -2px; } }
 /* Restore shows on the card in use (hover, focus, inspected); it stays in the tab order and clickable at rest. */
 .checkpoint-card .checkpoint-restore { opacity: 0; transition: opacity var(--dur-fast); }
 .checkpoint-card:hover .checkpoint-restore, .checkpoint-card:focus-within .checkpoint-restore, .checkpoint-card.inspected .checkpoint-restore { opacity: 1; }
@@ -353,6 +354,7 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 .diff-panel { margin-top: var(--sp-3); border-top: 1px solid var(--hair); padding-top: var(--sp-25); }
 .diff-panel > strong { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .diff-panel pre { max-height: 38vh; overflow: auto; padding: var(--sp-2) var(--sp-25); border-radius: 7px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink2); font-family: var(--mono); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (forced-colors: active) { .diff-panel pre { border: 1px solid CanvasText; } }
 .restore-copy { color: var(--muted); }
 .hidden-narrow { display: none !important; }
 .narrow .file-column { flex: 1; border-right: 0; }
