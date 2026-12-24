@@ -10,6 +10,7 @@ import { eventCooldown, eventWhen, fillFor, knownEvent, startsItself, suggestedF
 import { InputsForm, initialValues } from "./Detail";
 import { useHeld } from "./drafts";
 import { BurstLine, EventInputs, type WhenKind, WhenSwitch } from "./EventWhen";
+import { useFocusBack } from "./focus";
 import { AppTiles, type CatalogueStatus, EventTrigger, RunResult } from "./parts";
 import { ScheduleFields, ScheduleMoreControls, tzName, useActiveSheet, useScheduleFields } from "./scheduleFields";
 
@@ -43,6 +44,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   const setValues = (next: Record<string, string>) => { currentValues.current = next; paintValues(next); };
   const [busy, setBusy] = useState<"save" | "remove" | null>(null);
   const mutating = useRef(false);
+  useFocusBack(busy !== null);
   const { active, close } = useActiveSheet(onClose);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<Routine | undefined>(routine);

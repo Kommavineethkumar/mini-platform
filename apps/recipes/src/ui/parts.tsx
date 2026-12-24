@@ -1,11 +1,12 @@
 import { Button, Field, Icon, Pill } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Recipe, type RunRecord, type StepResult, AGENT_APP, KNOWN_EVENTS, appInfo, eventChoice, eventGroups, formatWhen, deviceTzOffset, looksLikeEvent } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { isRetired, knownEvent } from "../events";
 import { extrasLine } from "../stepEach";
-import { focusFell } from "./focus";
+import { focusFell, useRowKeys } from "./focus";
 import { RunDid } from "./RunDid";
 
 /** What the existing action lookup established for display, not whether an app is installed or allowed to run. */
@@ -129,7 +130,7 @@ export function EventTrigger({ value, onChange, events = KNOWN_EVENTS, main = fa
       {!open && value && isRetired(value) && <div class="rc-err">No app tells Mini about this now, so it never starts the routine. Choose something else to wait for.</div>}
       {!open && known?.needs && <div class="rc-sub">{known.needs}</div>}
       {open && (
-        <div class="rc-evt-pick">
+        <EventPick>
           {events.length > EVENTS_SEARCH && <Field ariaLabel="Search events" value={q} onInput={setQ} placeholder="Search events" icon="search" />}
           {groups.map((g) => (
             // biome-ignore lint/a11y/useSemanticElements: WebKit counts a fieldset's legend twice in a column and leaves a gap
@@ -148,11 +149,19 @@ export function EventTrigger({ value, onChange, events = KNOWN_EVENTS, main = fa
             {value && !main && <Button size="sm" kind="ghost" onClick={() => pick("")}>No event</Button>}
             <Button size="sm" kind="ghost" onClick={() => { if (events.includes(value)) onChange(""); setOther(true); setOpen(false); setQ(""); }}>Another event…</Button>
           </div>
-        </div>
+        </EventPick>
       )}
       {other && !open && <Field label="Event name" value={value} onInput={onChange} mono placeholder="app.thing.happened" />}
     </fieldset>
   );
+}
+
+/** The open list of events: its rows are one Tab stop, whatever app they are under. */
+function EventPick({ children }: { children: ComponentChildren }) {
+  const box = useRef<HTMLDivElement>(null);
+  const keys = useRowKeys(box, ".rc-evt-opt");
+  // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys between the rows inside, whichever has focus
+  return <div ref={box} class="rc-evt-pick" {...keys}>{children}</div>;
 }
 
 export function AppTiles({ recipe, installed, catalogue = "pending", size = 24, agent = true }: {
