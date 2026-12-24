@@ -1,3 +1,4 @@
+import { SEND_TO, sendFileText, sendTextRequest, sendTo } from "@mini/sdk/sendTo";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Fragment, type ComponentChildren } from "preact";
 import { mini } from "@mini/sdk";
@@ -1765,6 +1766,14 @@ export function App() {
   const pathCopyPreview = previewRequest.current, pathCopyWorkspace = mini.context?.workspace;
   const copyPath = () => selection ? copyText(selection, () =>
     mounted.current && previewRequest.current === pathCopyPreview && mini.context?.workspace === pathCopyWorkspace) : false;
+  /** "Send to…": the open file's words (prose as written, code as a block) to an app the person picks. Not while it is being
+   *  edited here, and not for a file with no text to show: a picture or a PDF is opened or copied, not read out. */
+  const sendable = !edit && !!rawText(preview)?.trim();
+  const sendFile = async (file: string) => {
+    const name = basename(file), focused = document.activeElement;
+    const req = sendTextRequest({ text: sendFileText(rawText(preview) ?? "", /[^.]\.([^.]+)$/.exec(name)?.[1] ?? ""), title: name, back: { view: "main", params: { path: file } } });
+    if (req) await sendTo(mini, req, () => { if (focused instanceof HTMLElement && focused.isConnected) focused.focus({ preventScroll: true }); });
+  };
   const openCheckpoints = useCallback(() => { setCheckpointOpen(true); void loadCheckpointList(selection ?? undefined); }, [loadCheckpointList, selection]);
   useLayoutEffect(() => mini.handle("files.checkpoint.open.v1", async () => {
     openCheckpoints();
@@ -2127,9 +2136,10 @@ export function App() {
       ...editorRow(file, preview, () => preview.kind === "html" && !edit ? undefined : changed.line() ?? lineInView(previewBody.current), unsaved),
       terminalRow(file, "file"),
       ...askRow(file, () => edit ? currentDraft.current : rawText(preview), unsaved),
+      ...(sendable ? [{ key: "send-file", label: SEND_TO, icon: "send" as const, onSelect: () => void sendFile(file) }] : []),
     ];
+    const copyTo: MoreRow = { key: "copy-file", label: "Copy to…", icon: "copy", disabled: itemBusy, onSelect: () => openPicker("Copy", file) };
     const change = [
-      { key: "copy-file", label: "Copy to…", icon: "copy", disabled: itemBusy, onSelect: () => openPicker("Copy", file) },
       { key: "move-file", label: "Move to…", icon: "move", disabled: itemBusy, onSelect: () => openPicker("Move", file) },
     ];
     const groups = (name: MoreRow[], twin: MoreRow[]): MoreRow[][] => [go, [
@@ -2142,11 +2152,11 @@ export function App() {
     ], [...twin, ...change], [
       { key: "trash-file", label: "Move to Trash", icon: "trash", disabled: itemBusy, onSelect: () => trashItem(file) },
     ]];
-    // All of it while it fits; else the rarer ones wait behind "More…".
-    const all = groups([copyName], [duplicate]);
+    // All of it while it fits; else the rarer ones wait behind "More…", the other way to copy too when "Send to…" is there.
+    const all = groups([copyName], [duplicate, copyTo]);
     const run = [...(foreign ? [] : contactsRow(file, unsaved)), ...runOnRows("file", file, runOnHost), ...toTaskRows("file", file, runOnHost)];
     if (roomFor(past.length, all, run.length > 0)) return { groups: [...all.slice(0, 1), past, ...all.slice(1)], extra: run };
-    return { groups: groups([], []), extra: [...past, copyName, duplicate, ...run] };
+    return sendable ? { groups: groups([], []), extra: [...past, copyName, duplicate, copyTo, ...run] } : { groups: groups([], [copyTo]), extra: [...past, copyName, duplicate, ...run] };
   };
   const crumbs = <>{path && <IconButton icon="left" label="Go to parent folder" onClick={(e) => {
     // The button goes away at the workspace root; keep focus on the bar instead of dropping it to the page.

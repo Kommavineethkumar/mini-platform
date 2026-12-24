@@ -34,12 +34,12 @@ describe("team guidelines in the room", () => {
     await expect(keepGuide(amy, AMY, "  ", 0, signal)).rejects.toThrow("Write the guidelines first.");
     await keepGuide(amy, AMY, ` ${WORDS.replace("\n", "\r\n")} `, 0, signal);
     await expect.poll(() => guideOf((ben as Entries).entries())?.guide.text).toBe(WORDS);
-    const seen = guideOf((ben as Entries).entries())!.seq;
+    const seen = guideOf((ben as Entries).entries())?.seq ?? -1;
     await expect(keepGuide(ben, BEN, "Mine", 0, signal)).rejects.toThrow("Someone changed this a moment ago.");
     await keepGuide(ben, BEN, "Ben's", seen, signal);
     await expect.poll(() => guideOf((amy as Entries).entries())?.guide.by.name).toBe("Ben");
     await expect(removeGuide(amy, seen, signal)).rejects.toThrow("Someone changed this a moment ago.");
-    await removeGuide(amy, guideOf((amy as Entries).entries())!.seq, signal);
+    await removeGuide(amy, guideOf((amy as Entries).entries())?.seq ?? -1, signal);
     await expect.poll(() => (ben as Entries).entries().length).toBe(0);
     // Written again after they were removed.
     await keepGuide(ben, BEN, "Again", 0, signal);
@@ -93,7 +93,7 @@ describe("what a run follows", () => {
     await ready;
     const preview = await previewContext(p, { text: "go", options: options() }), item = preview.items.find((x) => x.label === GUIDE_NAME);
     expect(item).toMatchObject({ kind: "instruction", reason: "Guidelines your team wrote and you turned on" });
-    await runTurn(p, { text: "go", contextReview: reviewFrom(preview, [item!.id]), options: options() });
+    await runTurn(p, { text: "go", contextReview: reviewFrom(preview, [item?.id ?? ""]), options: options() });
     expect(JSON.stringify(p.requests[0])).not.toContain("24 December");
   });
 });

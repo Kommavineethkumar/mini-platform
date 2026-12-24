@@ -359,6 +359,19 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 @media (hover: none) { .tb-find-key { display: none; } }
 .tb-find input[type="search"]::-webkit-search-cancel-button { display: none; }
 .tb-count { font-size: var(--fs-sm); white-space: nowrap; }
+/* The board's samples: what they are, and "Set up a project" (ProjectSetup.tsx). */
+.tb-samples { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-25); padding: var(--sp-25) var(--sp-4) 0; color: var(--muted); font-size: var(--fs-sm); }
+.ps { display: flex; flex-direction: column; gap: var(--sp-35); }
+.ps-plan { padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
+.ps-plan h3 { margin: 0 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.ps-plan ul { margin: 0; padding: 0; list-style: none; }
+.ps-plan li { display: flex; align-items: baseline; gap: var(--sp-2); padding: var(--sp-1) 0; font-size: var(--fs-body); }
+.ps-plan .col-dot { align-self: center; }
+.ps-plan .col-dot[data-column="doing"] { --hue: var(--progress); }
+.ps-plan .col-dot[data-column="done"] { --hue: var(--ok); }
+.ps-title { flex: 1; min-width: 0; }
+.ps-when { flex: none; color: var(--muted); font-size: var(--fs-sm); }
+.ps-plan p { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); }
 .tb-nomatch { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4) 0; color: var(--muted); font-size: var(--fs-sm); }
 /* While the filters are open their button stays pressed in, so what opened the row below is plain. */
 .tb-bar > .btn[aria-expanded="true"] { background: var(--sel-strong); box-shadow: inset 0 0 0 1px var(--sel-strong-line); }

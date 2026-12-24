@@ -134,7 +134,7 @@ export async function person(name, portalUrl, invite, at) {
       }, 30000);
     },
     share: async () => { if (await view.getByRole("heading", { name: "Settings", exact: true }).first().isVisible()) await view.getByRole("button", { name: "Builder", exact: true }).first().click(); await frame(BUILDER).getByRole("button", { name: "Share", exact: true }).click(); await view.getByRole("dialog").first().waitFor({ timeout: 20000 }); await until("what is shared now", async () => /Who gets it|You are not in a team/.test(await box().innerText())); },
-    picture: async (file) => { await sleep(300); await view.screenshot({ path: join(out, `${file}.png`) }); },
+    picture: async (file, of = view) => { await sleep(300); await of.screenshot({ path: join(out, `${file}.png`) }); },
   };
   people.push(self);
   return self;

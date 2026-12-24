@@ -102,7 +102,7 @@ The attachment told again holds this run only: its errors, "(new)" beside one th
 | Exit (file:line) | What is sent | To whom | How a private tab is excluded | Test |
 |---|---|---|---|---|
 | `integrations.ts:14` `sharePageAction` (Ask Agent, Notes, Editor, Voice, Recipe: `:16`, `:26`, `:28`, `:29`) | URL, title, selection, page text (to Recipes: URL and title only, see "Run a recipe on this" below; to Notes: `{capture: {url, title, selection \| text, textCut?, app, prefer}, kinFrom?, kinPage?}`, up to 20,000 characters of page text, shown in Notes' "Save to Notes" sheet and saved only when the person presses Save there) | the chosen app, `ask.agent`, Notes' `capture` view (`openView`), `dev.mini.editor`, Voice, Recipes | refuses before reading the page (`:14`), toast | `integrations.private.test.ts` |
-| `core/share.ts:6` `shareData` and `ui/Main.tsx:375-378` `sharePage` (`share.url`) | URL, title, 2000-char Reader excerpt | the app the person picks in the chooser | `shareData` returns null for a private tab (`:8`); `sharePage` toasts | `core/share.test.ts` |
+| `core/share.ts:6` `shareData` and `ui/Main.tsx:375-378` `sharePage` (`share.url`) | URL, title, 2000-char Reader excerpt | the app the person picks in the chooser ("Send to…", below) | `shareData` returns null for a private tab (`:8`); `sharePage` toasts | `core/share.test.ts` |
 | `core/share.ts:41` `teammateShare` (menu item in `ui/Main.tsx`) | link and excerpt | a teammate, through the Portal | returns null for a private tab | `core/share.test.ts` |
 | `core/share.ts:19` `askParams` and `ui/Main.tsx:383-386` (Reader's ask) | Reader article (URL, title, text) | `dev.mini.agent` | returns null for a private tab; toast | `core/share.test.ts` |
 | `core/share.ts:133` `buildPacket`, `:182` `packetShare`, `ui/PacketDialog.tsx:45` | URL, title, note, excerpt | a Portal project | candidate with `private` is excluded (`:145`), named only as "private page" | `core/packet.test.ts` |
@@ -134,6 +134,29 @@ page has loaded, selects them and lights their paragraph. When the words are gon
 an http(s) page is ignored. Nothing goes back to the app that asked (`passageOpen.test.ts`, `viewHandoff.passage.test.ts`).
 
 Any exit not in this table was not found by grep for `intents.send`, `openView(`, `setData(`, `writeText`, `ctx.cap(` and `kv.set`. Whoever adds an exit adds a row and a test.
+
+## Send to… (words from the apps you read and work in)
+
+One row, the same everywhere: the kit's `send` icon and **Send to…**, in the thing's own menu beside the
+rows that name one place ("Ask the Agent…", "Save to Notes"), there only when it applies. It sends `share.text` (a page: `share.url`) with `choose: true`, so the person always picks
+who takes it, and the data is exactly `{ text, title, back? }`. `back` is `{ view, params }` in the app that sends, ids only and at
+most 4 KB; the app it belongs to is the host-told `from`, never something in the data. `@mini/sdk/sendTo` builds the request and says
+the one thing Mini has not said itself: cancelled is silent and gives the keyboard back, a send that never reached an app is one plain
+line. Text is at most 200,000 characters; a cut is said in the text.
+
+| Exit (file) | Entry point | What is sent | `back` | Left out | Tests |
+|---|---|---|---|---|---|
+| Agent, an answer: `apps/agent/src/ui/sendTo.ts` `sendAnswer` | the answer's ⋯ menu (a finished answer only) | the answer as Copy reply copies it, an open code block closed; the part selected in the answer's own text, as the Markdown behind it, so a picked checklist keeps its boxes; then what it read as "Copy with sources" writes it (`withSources` over `keptSources`: nothing from a private tab); the title is the answer's heading, else the question, else the chat's | `{ conversationId, seamItem, seam: true }`: the chat, at that answer | steps, what a tool returned, reasoning, attachments, a selection over any of them (the whole answer goes instead) | `apps/agent/test/sendTo.ui.test.tsx` |
+| Agent, a chat: `sendChat` | the chat's menu in the chat list | the title, the day, what was asked and answered (`chatMarkdown` without steps) | `{ conversationId }` | as above, and the names of what was attached | as above |
+| Reader, a passage: `apps/reader/src/sendTo.ts` `passageRequest` | More, with words selected on the pages | the passage as a quote in whole paragraphs, then `[Title, p. 12]` (both pages for one that runs over two) as Copy citation writes it, at most 20,000 characters | `{ path, page }`; none for a PDF picked from the computer | the rest of the page, other pages, review comments | `apps/reader/test/sendTo.test.ts`, `app-keys.test.tsx` |
+| Reader, kept excerpts: `apps/reader/src/sendTo.ts` `excerptsRequest` | Study's More (Labs), for this PDF or the ones ticked in All PDFs | exactly what "Copy excerpts" writes (`study/share.ts` `excerptsMarkdown`) | `{ path }` when they are from one PDF | the files' paths, ids, boxes, colours, times, recall | `apps/reader/test/sendTo.test.ts` |
+| Terminal: `apps/terminal/src/sendTo.ts` `outputRequest` | More and the right-click menu | the selected output, else what the last finished command printed, as a block; at most its last 300 lines and 40,000 characters, and an exit code other than 0; what was left out is said | `{ sessionId, seam: true }` | values that look like a secret (`secretCover.ts`, with or without the lab, also when only the value was selected) read `[covered]`; the command, the person's and the computer's name, the folder's path | `apps/terminal/test/sendTo.ui.test.ts`, `more-menu.ui.test.tsx` |
+| Files: `apps/files/src/App.tsx` `sendFile` | the open file's More, for a file with text, not while it is edited there | the text: prose, CSV and TSV as written, anything else as a block that names its language | `{ path }` | pictures, PDFs and other files with no text have no row | `apps/files/test/file-ops.ui.test.tsx` |
+| Editor: `apps/editor/src/sendTo.ts` `fileRequest` | More, with a text file open | the selection, else the whole file as it is in the Editor now, saved or not; prose as written, code as a block | `{ path, line? }`; none for a draft that is no file yet | other files | `apps/editor/test/sendTo.ui.test.tsx` |
+| Browser, a page: `apps/browser/src/ui/Main.tsx` `sharePage` | the "…" menu, "Send to…" (it was "Share page…") | `share.url` `{ url, title, excerpt? }` | `{ url }` | a private tab is refused, as in the table above | `core/share.test.ts`, `ui/Main.sharePageReceipt.test.ts` |
+| Browser, a highlight: `ui/Highlights.tsx` `share` | the highlight's send button | `share.text` `{ title, text, url, sourceTitle, app }` | `{ url }` | the thought written beside it; a private tab keeps no highlights | `ui/Highlights.test.tsx` |
+| Browser, selected words: `apps/browser/src/integrations.ts` `sharePageAction("sendSelection")` | the right-click menu on a page or in Reader mode, with words selected | `share.text` `{ title, text, url, sourceTitle, app }`, at most 4,000 characters read from a page | `{ url }` | the rest of the page; not offered in a private tab, and refused there | `integrations.test.ts`, `integrations.private.test.ts`, `ui/PageContextMenu.declutter.test.tsx` |
+| Any app but the Browser's pages, selected words: the shell's selection card, `ui/shell/src/state/lassoActions.ts` `send-to` | "Send to…" beside a selection (it can be turned off in Settings with the card's other shortcuts) | `share.text` `{ text, title?, sourceTitle?, url?, app }`, the words the app reported, at most what the SDK reports | none: the shell does not know the app's view | a password field's or a private tab's selection is never reported | `ui/shell/src/state/lasso.test.ts` |
 
 ### What the Reader sends out
 
@@ -227,7 +250,7 @@ private tabs out before it builds anything.
 One moment every hand-off by intent passes through: the shell's chooser (`ui/shell/src/frame/IntentChooser.tsx`, pure half in
 `ui/shell/src/state/intents.ts`), proved by `tools/e2e/send-to.e2e.mjs`.
 
-- **An app that cannot take it yet is not offered** (`usable`): Remote takes a page or a text only while a phone is paired. A handler that depends on something adds a line to `NEEDS` and, if it is new, a fact to `ReadyFacts`.
+- **An app that needs a step first says which** (`offered`): with no phone paired, Remote stands last with "Pair a phone first", and picking it keeps what was sent and opens pairing. Where Remote cannot work at all (this Mini is open on another device, or the host will not say) it is not offered. A handler of this kind is one line in `NEEDS`.
 - **After an action** the notice says "Sent to Board." and offers Open when the receiver's manifest says which view shows what it made (`intents[].result`, CONTRACT § 3.8). The host answers that to the shell alone; the sending app is not told.
 - **The way back:** a sender may add `back: {view, params}`, ids only, so the receiver can say "From Notes" and go back there. The app is always the host-told `from` (CONTRACT § 3.8, `parseIntentBack`).
 
@@ -461,7 +484,20 @@ stay in the thing's own app or on the clipboard. Two hand it to another app:
 | Exit (file) | What is sent | To | Private state left out | Tests |
 |---|---|---|---|---|
 | `hitActions.ts` `saveAsNote`, "Save it as a note" on a bookmark or a visited page | `notes.create.v1` with `{ text, url, sourceTitle, expectedWorkspace? }`: the page's title and its address | Notes | a bookmark made in a private tab (`private` in `browser.bookmarks.list.v1`, listed only to the person) is not offered it; private visits are never in history | `hitActions.test.ts`, `palette.hitActions.ui.test.ts` |
+| `fileActions.ts` `terminal`, "Open in Terminal here" on a file or folder | `open.terminal` with `{ cwd }`: the folder's path in the workspace and no command | Terminal | what Files hides or blocks (dot names, keys, credentials) is never listed in the launcher (`pathWalk.ts`), so it has no such row | `palette.pathWalk.ui.test.ts` |
 | `hitActions.ts` `task`, "Start a focus block on it" on a board task | `focus.session.start.v1` with `{ title, linkedTaskId, expectedWorkspace? }`: the task's title and id | Focus | nothing but those: no notes, assignee or day | `hitActions.test.ts` |
+
+## A person, from the launcher
+
+Type a teammate's name in the launcher (⌘K). The row and its preview only read: who is in the workspace, their tasks, the events you
+share and your own direct messages with them (`ui/shell/src/state/people.ts` says what is kept of each answer, `frame/palette/usePeople.ts`
+asks). From Keep in touch only the name, when you last talked and whether a number or an email is kept are used; notes, gift ideas,
+circles and past talks are dropped. Two presses hand something on:
+
+| Exit (file) | What is sent | To | Private state left out | Tests |
+|---|---|---|---|---|
+| `palette/people.ts` `personVerbs`, "Message Sam" | `openView` of the Portal with `{ section: "messages", conversation }`, or `{ section: "messages", to }`: the email or name the workspace lists | Portal, which opens the conversation or a new message to them; the person writes and sends it there | nothing is written or sent; never for someone from Keep in touch | `palette.people.ui.test.ts`, `messagesParam.test.ts` |
+| `palette/usePeople.ts` `contact`, "Copy their phone number" or "Copy their email" for someone from Keep in touch | that one detail | the clipboard | read on the press only (`keepintouch.person.get.v1` with `contact`); never on the row | `palette.people.ui.test.ts` |
 
 ## Several found things, from the launcher
 
@@ -484,7 +520,10 @@ app holds is sent as that app (`POST /api/v1/intents/deliver`, `from` = the app 
 app it was selected in, as the Lasso card sends it; the host checks both as for any send. Words the person typed or copied have no
 sending app, and the host delivers only as an installed one, so no app is named in its place: `sendOwn` (`frame/IntentChooser.tsx`)
 offers only handlers that open a view, and the shell opens that view itself with `params: { intent, data }` and no `from`. Every row
-is checked against the workspace in front before and after the read. Left out while Mini is locked and in the floating launcher.
+is checked against the workspace in front before and after the read. Left out while Mini is locked. The floating launcher has no
+window for the chooser: it sends the main window `{ kind: "send", hit | words }`, which names the thing (id, kind, title, app,
+address or reference, workspace) or holds the words, never what is in the thing; the main window works everything out again
+(`sendTo.ts` `runSendPayload`), reads the content and shows the chooser. Words too long for that message (7,000 bytes) are refused in words.
 
 | Row | Read with | What is sent (`data`, exact keys) | Private state left out | Test |
 |---|---|---|---|---|
@@ -775,6 +814,18 @@ is only ever the person's press: the Dashboard has no action that starts it, so 
 | `apps/dashboard/src/core/closeDay.ts` `planAgain` | "Plan again", in the choices of a task and once it was moved | view params `{ planFor: { app, task, title, minutes, start }, at }`, the same hour on the day the task goes to | Schedule, which fills in its form and saves nothing until Create event | the task's notes, people, labels and due date | `apps/dashboard/test/closeDay.test.ts`, `closeDay.ui.test.tsx` |
 | the same file `writeCheckin`, read by `apps/checkin/src/fromDay.ts` `dayAsked` | "Write a check-in" | view params exactly `{ fromDay: "YYYY-MM-DD", at }` | Check-ins, which gathers the day itself and opens its list with what was finished today picked; a draft that is there stays, and nothing is posted | every word of the day. Any date but today's, or an `at` more than two minutes away, is ignored; the same ask twice gathers once. A time set aside for a Board task is not offered as a meeting, and a bot's tasks are left out | `apps/checkin/test/from-day.test.ts`, `from-day.ui.test.tsx` |
 
+## Habits, Flashcards and Focus: a habit that ticks itself
+
+A habit can be ticked by what was done in another app: "Tick it for me" under More details, when cards were answered in Flashcards or a block
+was finished in Focus, for all of them or only those with some words in their name. Habits asks when it is opened or comes back to the front,
+and before the evening reminder; there is no timer. It only ever adds: a day someone ticked by hand stays, and what was undone comes back
+only when more is done. Each count is taken once, across windows (`counted`, compare-and-swap).
+
+| Exit (file) | Entry point | What is sent (exact) | To | What stays | Tests |
+|---|---|---|---|---|---|
+| `apps/habits/src/follow.ts` `ASKS` | opening Habits, coming back to it, its reminder | nothing about habits: `flashcards.answered.v1` with `{}`, `focus.digest.list.v1` with `{ sinceDays: 7, limit: 200 }` | Flashcards, Focus | every habit, and which of them follows an app (a shared habit goes to teammates without it) | `apps/habits/test/follow.test.ts`, `ui.test.tsx` |
+| `apps/flashcards/src/worker.ts` `flashcards.answered.v1` | another app asks | for each of the last 7 days: `date`, `answers`, and `decks: [{ id, name, answers }]` | the app that asks | the cards, which ones were answered, and how well they are known | `apps/flashcards/test/worker.test.ts` |
+
 ## Voice: read aloud, and what you said goes on
 
 Voice takes `share.text` and `share.url` ("Read aloud", its main view) and sends `share.text` with Mini's chooser (`choose: true`).
@@ -821,6 +872,7 @@ each event. It never goes into the event, a shared room, an action's answer or t
 |---|---|---|
 | Asking the other apps, only while the search in an event is open (`bringFind.ts`) | what the person typed, to `notes.search.v1`, `files.search.v1` and `builder.apps.list.v1`; nothing typed is sent to `notes.list.v1`, `browser.tabs.list.v1`, `browser.bookmarks.list.v1`, `reader.library.list.v1` and `editor.files.recent.v1`, whose answers are filtered here | rows marked `private` or `blocked` and an Agent's tabs are left out; an app has 2.5 s, and one that is missing or refuses is not in the list |
 | What is kept of a pick | its title, and a page's address, a file's path in the workspace, or a view and its params (ids only, 4096 bytes) | `readThing`, on every read: https pages on the public web, paths that stay in the workspace, no Mini page |
+| "Have it ready there" in the New event form that a sent item opened (`readyFor.ts`) | nothing more than the item's own `back` or `url`, which goes on the list of the meeting the person picks | the same `readThing`; plain words, which lead back to nothing, are not offered it; from Browser the page is kept and not the tab |
 | Opening (`bringOpen.ts`) | pages through `openLinksAsGroup`; a PDF to the Reader `{ path }`; another file by `open.file` or `show.file`; the rest by `openView` with the kept params | the app that opens it decides, each time, whether the person may see it |
 
-Tests: `apps/schedule/test/bring.test.ts`, `bring.ui.test.tsx`.
+Tests: `apps/schedule/test/bring.test.ts`, `bring.ui.test.tsx`, `ready-for.test.ts`, `ready-for.ui.test.tsx`.
