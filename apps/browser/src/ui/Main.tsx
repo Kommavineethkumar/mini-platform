@@ -29,6 +29,7 @@ import { quietToast } from "../live";
 import { canCloseDuplicateTabs, canCloseUnpinned, closeDuplicatesWithUndo, closeTabWithUndo, closeUnpinnedWithUndo } from "../closeUndo";
 import { PALETTE_ACTION_IDS, runPaletteAction } from "../paletteActions";
 import { startReadPages } from "../agentReadPages";
+import { learnMinutes, markTabRead, saveTabForLater, startReadLater, waitingRow } from "../readLater";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
 import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, uid, wakeSnoozed } from "../state";
@@ -79,6 +80,7 @@ const LazyWalkthroughBar = lazyModule(() => import("./Walkthrough").then((m) => 
 const LazyWalkthroughDialog = lazyModule(() => import("./Walkthrough").then((m) => m.WalkthroughDialog));
 // BRW-19: mini://extensions, the v1 answer to "add an extension".
 const LazyExtensionsPage = lazyModule(() => import("./ExtensionsPage").then((m) => m.ExtensionsPage));
+const LazyReadLaterPage = lazyModule(() => import("./ReadLater").then((m) => m.ReadLaterPage));
 const LazyReaderView = lazyModule(() => import("./Reader").then((m) => m.ReaderView));
 const LazyTypesetView = lazyModule(() => import("./Typeset").then((m) => m.TypesetView));
 const LazyRewriteView = lazyModule(() => import("./Rewrite").then((m) => m.RewriteView));
@@ -132,7 +134,8 @@ import { PageContextMenu, type PageMenu } from "./PageContextMenu";
 import { pendingSwitches, requestEngine, startPendingSwitches } from "../engines/switch";
 import { focusSurface } from "../engines/offscreen";
 import { isAway } from "../core/place";
-import { agentStorageShortcut, backToPinShortcut, inspectShortcut, markdownLinkShortcut, newTabInGroupShortcut } from "../engines/input";
+import { agentStorageShortcut, backToPinShortcut, inspectShortcut, markdownLinkShortcut, newTabInGroupShortcut, readLaterShortcut } from "../engines/input";
+import { SAVE_LATER_KEY } from "../core/tabMenuKeys";
 import { allowTabDrop, dropTab } from "../tabDrag";
 import { OffscreenPages } from "./Offscreen";
 import { HandsLayer } from "./HandsLayer";
@@ -576,6 +579,7 @@ export function Main() {
     // Command bar actions (Close unpinned tabs, Tidy inactive tabs, Mute or unmute this site): the menu rows' own code, person only.
     for (const id of PALETTE_ACTION_IDS) stops.push(mini.handle(id, (_input: unknown, ctx?: UiHandlerCtx) => runPaletteAction(id, ctx)));
     stops.push(startReadPages());
+    stops.push(startReadLater());
     // The shell's top band draws this view's bar (docs/design/browser-chrome-in-topbar.md): it says when, and sends its presses here.
     const offHosted = mini.handle("toolbar.hosted", async (a: { on?: boolean; tabs?: boolean }) => {
       if (!a?.on) idleBlank.current = null;
@@ -785,6 +789,7 @@ export function Main() {
         break;
       }
       case "browser.bookmark": void toggleBookmark(); break;
+      case "browser.readLater": void saveTabForLater(activeTab.peek()?.id); break;
       // BRW-18: ⌘Y (Ctrl+H off a Mac) opens History, as in other browsers.
       case "browser.history": void openInternal("history").catch(toastErr); break;
       case "browser.zoomIn": changePageZoom("in"); break;
@@ -858,6 +863,7 @@ export function Main() {
     }
     if (agentStorageShortcut(e)) { e.preventDefault(); runCommand("browser.agentStorage"); return; }
     if (markdownLinkShortcut(e)) { e.preventDefault(); if (!e.repeat) runCommand("browser.copyMarkdownLink"); return; }
+    if (readLaterShortcut(e)) { e.preventDefault(); if (!e.repeat) runCommand("browser.readLater"); return; }
     if (newTabInGroupShortcut(e)) { e.preventDefault(); if (!e.repeat) runCommand("browser.newTabInGroup"); return; }
     if (backToPinShortcut(e) && !document.querySelector('[role="dialog"]')) { e.preventDefault(); runCommand("browser.backToPin"); return; }
     const inspection = inspectShortcut(e);
@@ -925,6 +931,8 @@ export function Main() {
 
   // --- page actions
   const bookmarked = tab ? findBookmark(bookmarks.value, tab.url) : undefined;
+  /** The page in front waits on the Read later list: the menus offer "Mark as read" instead of saving it again. */
+  const toRead = !!waitingRow(tab);
   async function toggleBookmark() {
     if (bookmarkAsk) return;
     const t = activeTab.value;
@@ -997,6 +1005,7 @@ export function Main() {
         return;
       }
       setReader(t.id, { state: "ready", article, source: request.source, position: { top: 0 } });
+      learnMinutes(t, article.minutes);
     } catch (e) {
       if (readerFor(t.id) !== request) return;
       setReader(t.id, null);
@@ -1243,7 +1252,7 @@ export function Main() {
     color: info?.color,
     canBack: info?.canBack, canForward: info?.canForward, loading: !!info?.loading,
     engineBadge: badge?.label, engineName: shortName(engInfo), tabCount: summary.visibleNonPrivateCount + (tab && !tab.peek && !tab.snoozedUntil && tab.private ? 1 : 0),
-    bookmarked: !!bookmarked, reader: rd ? (rd.state === "ready" ? "ready" : "loading") : "off", zoom: zoomed,
+    bookmarked: !!bookmarked, waitsToBeRead: toRead, reader: rd ? (rd.state === "ready" ? "ready" : "loading") : "off", zoom: zoomed,
     downloadsBusy: busy, downloadsUnseen: unseen, closedCount: closed, inspectable, print: canSavePdf(engInfo, tab, info) ? printLabel(engInfo) : undefined, standalone, canShare: !!shareData(tab),
     walkthroughOn: walkthroughOn(),
     designPick: canPointOut,
@@ -1337,6 +1346,7 @@ export function Main() {
         case "site": pop("site", 300); break;
         case "focusPage": focusSurface(info?.wvId); break;
         case "bookmark": await toggleBookmark(); break;
+        case "readLater": if (toRead) await markTabRead(tab); else await saveTabForLater(tab?.id); break;
         case "reader": await toggleReader(); break;
         case "readerSettings": openReaderSettings(popupAt(anchor, 280, innerWidth)); break;
         case "zoom": case "zoom:reset": changePageZoom("reset"); break;
@@ -1355,6 +1365,7 @@ export function Main() {
         case "menu:reopen": runCommand("browser.reopenClosedTab"); break;
         case "menu:history": await openInternal("history"); break;
         case "menu:bookmarks": await openInternal("bookmarks"); break;
+        case "menu:readLater": await openInternal("readlater"); break;
         case "menu:copyLink": if (tab) await copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); break;
         case "menu:share": await sharePage(); break;
         case "menu:walkthrough": if (!walkthroughOn()) setWalkthroughOpen(true); break;
@@ -1607,6 +1618,8 @@ export function Main() {
             onOpenBackground={(u, after) => openTab(u, { after: after ?? tab?.id, activate: false })} onOpenBeside={beside}
             onOpenGroup={tab?.private ? undefined : (name, urls) => openFolderAsGroup({ name, urls, viewerId: tab?.id })}
             onOpenAtChange={(u) => void openNewTabAtChange(u, tab?.profile, () => openTab(u, { after: tab?.id })).catch(toastErr)} />}
+          {internal === "readlater" && <LazyReadLaterPage viewerId={tab?.id} onOpen={(x) => void openTab(x.url, { after: tab?.id, profile: x.profile ?? null }).catch(toastErr)}
+            onOpenBackground={(x) => void openTab(x.url, { after: tab?.id, activate: false, profile: x.profile ?? null }).catch(toastErr)} onOpenBeside={beside} />}
           {internal === "extensions" && <LazyExtensionsPage />}
           {/* Gathered highlights (Labs): marking passages in Reader, never on a private tab. Nothing changes with the switch off. */}
           {/* Typeset Reader (Labs): the same article set as a typeset page with notes in the margin; never marks a private tab. It scales
@@ -1719,6 +1732,7 @@ export function Main() {
           <MenuSep />
           <MenuItem icon="history" shortcut={isApplePlatform() ? "⌘Y" : "Ctrl+H"} onClick={() => { setMenu(null); void openInternal("history"); }}>History</MenuItem>
           <MenuItem icon="bookmark" onClick={() => { setMenu(null); void openInternal("bookmarks"); }}>Bookmarks</MenuItem>
+          <MenuItem icon="book" onClick={() => { setMenu(null); void openInternal("readlater"); }}>Read later</MenuItem>
           <MenuItem icon="download" onClick={() => { setMenu(null); runCommand("browser.downloads"); }}>{busy ? `Downloads, ${busy} in progress` : "Downloads"}</MenuItem>
           <MenuSep />
           {web && (
@@ -1740,6 +1754,9 @@ export function Main() {
             if (!current()) { quietToast("The page or workspace changed. Reopen More to copy the current address."); return; }
             void copyAndToast(source.url, "Link copied", "Couldn't copy the link", current);
           }}>Copy link</MenuItem>
+          {web && !tab?.private && (toRead
+            ? <MenuItem icon="check" onClick={() => { setMenu(null); void markTabRead(tab); }}>Mark as read</MenuItem>
+            : <MenuItem icon="book" shortcut={formatShortcut(SAVE_LATER_KEY)} onClick={() => { setMenu(null); void saveTabForLater(tab?.id); }}>Read this page later</MenuItem>)}
           <MenuSep />
           {!moreAll ? <MenuItem icon="more" onClick={() => { focusMoreRevealed.current = true; setMoreAll(true); }}>More…</MenuItem> : <>
             <span ref={moreRevealed} hidden />
@@ -1807,7 +1824,7 @@ export function Main() {
       {menu?.kind === "exthole" && tab && holeAt && (
         <Popup label="The extension-shaped hole" x={menu.x} y={menu.y} width={320} onClose={() => setMenu(null)}>
           <HolePanel tab={tab} run={(script) => evalIn(tab.id, script)} onDone={() => setMenu(null)}
-            onMenu={(kind) => setMenu({ kind, x: menu.x, y: menu.y })} onBookmarks={() => void openInternal("bookmarks").catch(toastErr)} />
+            onMenu={(kind) => setMenu({ kind, x: menu.x, y: menu.y })} onReadLater={() => void openInternal("readlater").catch(toastErr)} />
         </Popup>
       )}
       {menu?.kind === "identity" && <LazyIdentityPanel tab={tab ?? undefined} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onAdd={() => setProfileDialog({ kind: "add" })} onClear={(key) => setProfileDialog({ kind: "clear", key })} />}
@@ -1897,7 +1914,7 @@ export function Main() {
     if (id) readerJump.value = { tabId, url, started: false, at: Date.now() };
   }
 
-  async function openInternal(page: "history" | "bookmarks") {
+  async function openInternal(page: "history" | "bookmarks" | "readlater") {
     const url = `mini://${page}`;
     // Opening the tool is not a request to bring a snoozed tab back early.
     const existing = tabs.value.tabs.find((t) => t.url === url && !t.private && !t.snoozedUntil);

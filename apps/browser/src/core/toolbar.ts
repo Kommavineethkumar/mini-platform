@@ -5,6 +5,7 @@ import type { ToolbarItem, ToolbarMenuEntry, ToolbarState, ToolbarSuggestion } f
 import type { Suggestion } from "./suggest";
 import { completion } from "./suggest";
 import { fieldText, securityOf } from "./url";
+import { SAVE_LATER_KEY } from "./tabMenuKeys";
 import { LOOK_AGAIN_LABEL, lookAgainTitle } from "./lookAgain";
 
 /** The `toolbar.item` id the band sends when its Reload is Look again (the same as the Browser's own button: reload, then show changes). */
@@ -41,6 +42,8 @@ export interface ToolbarInput {
   engineName: string;
   tabCount: number;
   bookmarked: boolean;
+  /** The page is on the Read later list and not read yet: the item offers "Mark as read" in place of saving it. */
+  waitsToBeRead?: boolean;
   reader: "off" | "loading" | "ready";
   zoom: number;
   downloadsBusy: number;
@@ -99,6 +102,7 @@ const MENU_REOPEN_ENABLED: ToolbarMenuEntry = { id: "menu:reopen", label: "Reope
 const MENU_REOPEN_DISABLED: ToolbarMenuEntry = { id: "menu:reopen", label: "Reopen closed tab", icon: "history", shortcut: "Mod+Shift+T", disabled: true };
 const MENU_HISTORY: ToolbarMenuEntry = { id: "menu:history", label: "History", icon: "history" };
 const MENU_BOOKMARKS: ToolbarMenuEntry = { id: "menu:bookmarks", label: "Bookmarks", icon: "bookmark" };
+const MENU_READ_LATER: ToolbarMenuEntry = { id: "menu:readLater", label: "Read later", icon: "book" };
 const MENU_SEP_2: ToolbarMenuEntry = { id: "s2", kind: "sep" };
 const MENU_COPY_LINK: ToolbarMenuEntry = { id: "menu:copyLink", label: "Copy link", icon: "link" };
 const MENU_SHARE_ON: ToolbarMenuEntry = { id: "menu:share", label: "Share page…", icon: "send" };
@@ -168,6 +172,11 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   if (i.bookmarked) bookmark.active = true;
   if (!i.web) bookmark.disabled = true;
   list.push(bookmark);
+  // A page item, so it is in More at rest and can be put in the bar with Customize toolbar. Its place never holds a private tab's page.
+  const later: ToolbarItem = { id: "readLater", name: "Read later", title: i.waitsToBeRead ? "Mark as read" : "Read this page later", icon: i.waitsToBeRead ? "check" : "book", default: "menu", shortcut: SAVE_LATER_KEY };
+  if (i.waitsToBeRead) delete later.shortcut;
+  if (!i.web || i.isPrivate) later.disabled = true;
+  list.push(later);
   const downloads: ToolbarItem = { id: "downloads", name: "Downloads", title: i.downloadsBusy ? `Downloads, ${i.downloadsBusy} in progress` : "Downloads", icon: "download", default: i.downloadsBusy || i.downloadsUnseen ? "band" : "menu" };
   if (i.downloadsBusy) downloads.dot = "busy"; else if (i.downloadsUnseen) downloads.dot = "new";
   list.push(downloads);
@@ -200,6 +209,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
     MENU_NEW_PRIVATE,
     MENU_HISTORY,
     MENU_BOOKMARKS,
+    MENU_READ_LATER,
     MENU_SEP_2,
   ];
   if (i.web) m.push({ id: "zoom", kind: "zoom", label: "Zoom", sub: `${Math.round(i.zoom * 100)}%` });

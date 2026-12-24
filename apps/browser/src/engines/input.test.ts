@@ -1,7 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { InputQueue, SCROLL_END_MS, ScrollGesture, agentStorageShortcut, backToPinShortcut, buttonName, inspectShortcut, isAppShortcut, keyEvent, markdownLinkShortcut, modifiers, mouseEvent, newTabInGroupShortcut, toPage, wheelEvent, type InputEvent, type ScrollMark } from "./input";
+import { InputQueue, SCROLL_END_MS, ScrollGesture, agentStorageShortcut, backToPinShortcut, buttonName, inspectShortcut, isAppShortcut, keyEvent, markdownLinkShortcut, modifiers, mouseEvent, newTabInGroupShortcut, readLaterShortcut, toPage, wheelEvent, type InputEvent, type ScrollMark } from "./input";
 
 const mods = (o: Partial<Record<"altKey" | "ctrlKey" | "metaKey" | "shiftKey", boolean>> = {}) => ({ altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...o });
+
+describe("Read this page later (⇧⌘B)", () => {
+  const press = (key: string, code: string, mods: Partial<Record<"metaKey" | "ctrlKey" | "shiftKey" | "altKey", boolean>>) => ({ key, code, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...mods });
+  it("is the Browser's, by the letter typed, and ⌘B and Ctrl+Alt+Shift+B stay the page's", () => {
+    for (const mods of [{ metaKey: true, shiftKey: true }, { ctrlKey: true, shiftKey: true }]) {
+      expect(readLaterShortcut(press("B", "KeyB", mods))).toBe(true);
+      expect(isAppShortcut(press("B", "KeyB", mods))).toBe(true);
+      expect(readLaterShortcut(press("И", "KeyB", mods))).toBe(true);
+      expect(readLaterShortcut(press("X", "KeyB", mods))).toBe(false);
+    }
+    expect(isAppShortcut(press("b", "KeyB", { metaKey: true }))).toBe(false);
+    expect(readLaterShortcut(press("B", "KeyB", { ctrlKey: true, altKey: true, shiftKey: true }))).toBe(false);
+  });
+});
 
 describe("input mapping (from the Chromium spike)", () => {
   it("packs modifiers like CDP: Alt 1, Ctrl 2, Meta 4, Shift 8", () => {

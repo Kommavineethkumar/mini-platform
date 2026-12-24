@@ -38,6 +38,7 @@ const BROWSER_MENU_ITEMS: NativeAppMenuItem[] = [
   { id: "browser.reader", label: "Toggle Reader", shortcut: "Shift+r" },
   { id: "browser.bookmark", label: "Bookmark Page", shortcut: "d" },
   { id: "browser.copyMarkdownLink", label: "Copy Page Link as Markdown", shortcut: "Alt+Shift+c" },
+  { id: "browser.readLater", label: "Read Page Later", shortcut: "Shift+b" },
   { id: "browser.history", label: "Show History", shortcut: "y" },
   { id: "browser.downloads", label: "Show Downloads", shortcut: "Shift+j" },
   { separator: true },
@@ -49,13 +50,13 @@ const BROWSER_MENU_ITEMS: NativeAppMenuItem[] = [
   { id: "browser.zoomIn", label: "Zoom In", shortcut: "=" },
   { id: "browser.zoomOut", label: "Zoom Out", shortcut: "-" },
   { id: "browser.zoomReset", label: "Actual Size", shortcut: "0" },
-  { separator: true },
+  // No line here: the menu holds `MAX_MENU_ITEMS`, lines included, and Read Page Later took the last place.
   { id: "browser.inspect", label: "Developer Tools", shortcut: "Shift+i" },
   { id: "browser.inspectPick", label: "Inspect Element", shortcut: "Shift+c" },
   { id: "browser.agentStorage", label: "Agent Storage", shortcut: "Alt+k" },
 ];
 
-const BROWSER_MENU_DUPLICATES = new Set(["browser.page.copyMarkdownLink.v1"]);
+const BROWSER_MENU_DUPLICATES = new Set(["browser.page.copyMarkdownLink.v1", "browser.page.readLater.v1"]);
 
 export function buildNativeAppMenu(
   f: ViewItem | null | undefined,
