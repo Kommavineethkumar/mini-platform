@@ -79,7 +79,11 @@ export function fakeCtx(initial: Record<string, string> = {}, afterKvSet?: (key:
           if (unreadable.has(path)) throw new Error("file is not valid UTF-8 text; read it with encoding \"base64\"");
           return reply({ content: file.content, size });
         }
-        case "write": files.set(path, { content: args.content, kind: "file", mtime: Date.now() }); return reply({ ok: true });
+        case "write": {
+          const before = files.get(path);
+          if (args.append && args.encoding === "base64" && before) { before.raw = Buffer.concat([before.raw ?? Buffer.from(before.content), Buffer.from(args.content, "base64")]); before.mtime = Date.now(); return reply({ ok: true }); }
+          files.set(path, { content: args.content, kind: "file", mtime: Date.now() }); return reply({ ok: true });
+        }
         case "create": {
           if (files.has(path) || descendants.length || dirs.has(path)) throw new Error("something already exists at that path");
           // The host refuses base64 it cannot decode before it makes the file.
