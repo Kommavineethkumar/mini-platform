@@ -39,8 +39,8 @@ import { checkFoundFiles, foundFileGone, foundFileMenu, KIN_OPEN_FILE } from "./
 import { foundNoteMenu, KIN_OPEN_NOTE } from "./kinFoundNote";
 import { foundChatOf, openFoundChat } from "./kinFoundChat";
 import { foundPageMenu } from "./kinFoundPage";
-import { projectMenuFor } from "./projectMenu";
-import { folds, MORE_LABEL, useMoreFold } from "../menuFold";
+import { projectMenuFor, shareRowMenu } from "./projectMenu";
+import { folds, MENU_BUDGET, MORE_LABEL, useMoreFold } from "../menuFold";
 import { useRevealFocus } from "./revealFocus";
 
 /** SF Symbols' moon, for snoozing (the kit has no moon). */
@@ -459,15 +459,24 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
   const dangerActs = shownActs.filter((a) => a.destructive);
   const runDangerActs = run ? runActs.filter((a) => a.destructive) : [];
   // Projects (labs.projects): out of the project the sidebar shows, or into one.
-  const inProject = projectMenuFor([e], m);
-  const core = [true, inProject, page, file, madeNote, fromChat, kin, front, beside, toAgent, stackLabel, linksLabel, unpin, liveCard, canSnooze, canClose].filter(Boolean).length
-    + takers.length + dangerActs.length + runDangerActs.length;
+  const inProject = projectMenuFor([e], m), toTeam = shareRowMenu(e);
+  const shellRows = [true, inProject, toTeam, page, file, madeNote, fromChat, kin, front, beside, toAgent, stackLabel, linksLabel, unpin, liveCard, canSnooze, canClose].filter(Boolean).length
+    + dangerActs.length + runDangerActs.length;
+  // Into what is on screen, near the top while there is room for it beside More…; behind it in a menu that is full already.
+  const takersLate = shellRows + takers.length >= MENU_BUDGET ? takers.length : 0;
+  const core = shellRows + takers.length - takersLate;
   // The app's own rows wait behind More… when the menu would run long (frame/menuFold.ts); Close and destructive rows stay last.
   const [more, showMore] = useMoreFold();
   const keepPlace = useRevealFocus();
-  const folded = !more && folds(core, appActs.length + runAppActs.length);
+  const folded = !more && folds(core, takersLate + appActs.length + runAppActs.length);
   const runAct = (a: { id: string }) => { onClose(); const ask = renameAsk(a.id); if (ask) ask(); else void runRowAction(e, a.id); };
   const hasDanger = canClose || dangerActs.length + runDangerActs.length > 0;
+  const takerRows = takers.map((t) => <MenuItem key={t.into} icon={t.icon} onClick={() => {
+    // The row as it is now: one that turned private, closed or went elsewhere while the menu was open is not handed over.
+    const now = entries.peek().find((x) => keyOf(x) === keyOf(e)), sent = now && now.url === e.url ? pageOfRow(now) : null;
+    onClose();
+    if (sent) void handPages(t.item, [sent], { source: e.ownerInstance });
+  }}>{t.words}</MenuItem>);
   return (
     <Popover x={m.x} y={m.y} width={220} onClose={onClose} label={e.title}>
       <MenuItem icon="popout" onClick={() => { onClose(); void sidebarCommand(e, "activate"); }}>Open</MenuItem>
@@ -490,14 +499,10 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
         onClose();
         void askAgentAbout(e);
       }}>{askWords(e)}</MenuItem>}
-      {takers.map((t) => <MenuItem key={t.into} icon={t.icon} onClick={() => {
-        // The row as it is now: one that turned private or closed while the menu was open is not handed over.
-        const now = entries.peek().find((x) => keyOf(x) === keyOf(e)), page = now && now.url === e.url ? pageOfRow(now) : null;
-        onClose();
-        if (page) void handPages(t.item, [page], { source: e.ownerInstance });
-      }}>{t.words}</MenuItem>)}
+      {!takersLate && takerRows}
       {stackLabel && <MenuItem icon="layers" shortcut={stackKeyShown(e, sidebarLayoutEntries.value, pickedRows.value) ? chordLabel("makeStack") : undefined} onClick={() => { onClose(); makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{stackLabel}</MenuItem>}
       {inProject && <MenuItem icon="folder" shortcut="P" onClick={() => { onClose(); inProject.run(); }}>{inProject.words}</MenuItem>}
+      {toTeam && <MenuItem icon="users" onClick={() => { onClose(); toTeam.run(); }}>{toTeam.words}</MenuItem>}
       {linksLabel && <MenuItem icon="copy" onClick={() => { onClose(); void copyPickedLinks(sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{linksLabel}</MenuItem>}
       {unpin && <MenuItem icon="pin" onClick={() => runAct(unpin)}>{unpin.label}</MenuItem>}
       {liveCard && <MenuItem icon="eye" onClick={() => { onClose(); void editLiveCard(e); }}>Live card…</MenuItem>}
@@ -505,7 +510,8 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
       {liveCard && (isFloated(e) || mayFloat(e)) && <MenuItem icon="pip" onClick={() => { onClose(); if (isFloated(e)) stopFloating(); else void floatCard(e); }}>{isFloated(e) ? "Close its card's window" : "Open its card in a window"}</MenuItem>}
       {canSnooze && <><MenuSep /><MenuItem icon="clock" onClick={() => { onClose(); onSnooze({ ...m, snooze: true }); }}>Snooze…</MenuItem></>}
       {folded ? <><MenuSep /><MenuItem icon="more" onClick={() => { keepPlace(); showMore(); }}>{MORE_LABEL}</MenuItem></> : <>
-        {appActs.length > 0 && <MenuSep />}
+        {(takersLate > 0 || appActs.length > 0) && <MenuSep />}
+        {takersLate > 0 && takerRows}
         {appActs.map((a) => <MenuItem key={a.id} shortcut={a.hint} onClick={() => runAct(a)}>{a.label}</MenuItem>)}
         {run && runAppActs.length > 0 && <MenuSep />}
         {run && runAppActs.map((a) => <MenuItem key={`run:${a.id}`} onClick={() => { onClose(); void runRowAction(run, a.id); }}>{a.label}</MenuItem>)}

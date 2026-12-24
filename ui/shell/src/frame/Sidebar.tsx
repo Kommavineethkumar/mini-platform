@@ -60,6 +60,7 @@ import { RailLanes } from "./sidebar/Lanes";
 import { CurrentTabChip } from "./sidebar/CurrentTabChip";
 import { OpenAppsAbove } from "./sidebar/OpenApps";
 import { openRows, wireOpenApps } from "../state/openApps";
+import { railApps } from "../state/openAppsModel";
 import { useFrontReveal } from "./sidebar/useFrontReveal";
 import { useNewTabReveal } from "./sidebar/useNewTabReveal";
 import { EntryIcon, onListKey, tileLabel } from "./sidebar/rows";
@@ -267,8 +268,8 @@ function SheetTrap({ root }: { root: RefObject<HTMLElement> }) {
   return null;
 }
 
-/** Open apps the rail adds to its pinned icons, at most. */
-const RAIL_OPEN = 5;
+/** The first apps in the usual order that stand in the rail while nothing is pinned, at most. */
+const RAIL_PINS = 12;
 
 /** The layouts with keys of their own over their rows; in the others the arrows walk the list (rows.tsx onListKey). */
 const OWN_KEYS: ReadonlySet<SidebarLayout> = new Set<SidebarLayout>(["rooms", "journal", "tape"]);
@@ -284,8 +285,8 @@ function SidebarMenuButton({ open, onClick }: { open: boolean; onClick: (e: Mous
   );
 }
 
-/** The footer's free space. The missed notices count sits here when a page covers every other spot on the window's bottom edge
- *  (frame/TideLine.tsx), so it grows to that count's width and the account's name gives way. */
+/** The footer's free space. The missed notices count sits here (frame/TideLine.tsx), so it grows to that count's width and the account's
+ *  name gives way. */
 function FootRoom() {
   return <span class="grow sb-foot-room" style={tideRoom.value ? { minWidth: `${tideRoom.value}px` } : undefined} />;
 }
@@ -406,8 +407,13 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const apps_ = offeredHere(scopedApps, (a) => a.id, (id) => needsComputer(scopedApps.find((a) => a.id === id)?.manifest), phoneMode.value);
   const grid = sidebarApps(apps_, stored, Math.max(0, appSlots.value - pins.length));
   const row = sidebarApps(apps_, stored, 7);
-  const railRoom = rail ? Math.max(3, Math.min(12, Math.floor((winH.value - 300) / 34))) : 6;
-  const rail_ = rail ? sidebarApps(apps_, stored, railRoom) : { shown: [] as typeof apps_, hidden: [] as typeof apps_ };
+  // The rail lists the tabs as icons; with the room you are in shown as lanes (labs.lanes), in its lanes first (RailLanes). The apps leave
+  // half of its height to them. An open app that is not among the pinned icons has one of its own, so it can be switched back to.
+  const railTabs = rail ? present(entries.value, now.value).filter((e) => e.kind === "tab") : [];
+  const railPins = rail ? sidebarApps(apps_, stored, RAIL_PINS).pinned : [];
+  const railFit = rail ? railApps(winH.value, railTabs.length, railPins.map((a) => a.id), openRows.value.filter((r) => apps_.some((a) => a.id === r.appId))) : undefined;
+  const railShown = railFit ? [...railPins.slice(0, railFit.pins), ...railFit.open.flatMap((id) => apps_.find((a) => a.id === id) ?? [])] : [];
+  const railHidden = apps_.length - railShown.length;
   const favApps = grid.shown;
   const allBtn = (hidden: number) => (
     <>
@@ -431,10 +437,6 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
 
   // Docked, the sidebar is a Liquid Glass panel (liquid.css). The sheet is not: it floats over the panes, whose app
   // frames the webview draws above the native glass, so it keeps its own painted material.
-  // The rail lists the tabs as icons; with the room you are in shown as lanes (labs.lanes), in its lanes first (RailLanes).
-  const railTabs = rail ? present(entries.value, now.value).filter((e) => e.kind === "tab") : [];
-  // An open app that is not among the pinned icons has one of its own there, so it can be switched back to.
-  const railOpen = rail ? openRows.value.filter((r) => !rail_.shown.some((a) => a.id === r.appId)).slice(-RAIL_OPEN).flatMap((r) => apps_.find((a) => a.id === r.appId) ?? []) : [];
   const keepOpen = () => {
     const hadFocus = !!root.current?.contains(document.activeElement);
     dockSidebar();
@@ -473,8 +475,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         <div class="sb-top" data-mini-region="shell.sidebar.top" data-mini-region-label="Search and apps">
           <IconButton icon="search" label="Search, open or ask" onClick={(e) => { paletteOpen.value = true; slowUse("palette", anchorOf(e.currentTarget as Element)); }} />
           <fieldset class="app-row" aria-label="Apps">
-            {rail_.shown.map((a) => <AppButton key={a.id} a={a} rail />)}
-            <AllAppsButton label={hiddenLabel(rail_.hidden.length)} onClick={openLauncher}>{allBtn(rail_.hidden.length)}</AllAppsButton>
+            {railShown.map((a) => <AppButton key={a.id} a={a} rail />)}
+            <AllAppsButton label={hiddenLabel(railHidden)} onClick={openLauncher}>{allBtn(railHidden)}</AllAppsButton>
           </fieldset>
           <PinnedLayouts rail />
           <ProjectsRail />
@@ -528,16 +530,15 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         </div>
       )}
 
-      {project && <ProjectHead key={project.id} p={project} />}
+      {project && <ProjectHead key={project.team ?? project.id} p={project} />}
       {loose && <LooseHead />}
       {!placed && !rail && !locked && !strip && !detached && <ProjectsShelf compact={!!tabScope} />}
       {!placed && !rail && !tabScope && <PinnedLayouts />}
       {/* Going back to an open app is one press in every layout; the Browser layout has the same rows in its list, with their items. */}
       {!placed && !rail && !locked && lay !== "browser" && <OpenAppsAbove />}
 
-      <div class="sb-listwrap">
+      <div class="sb-listwrap" style={railFit ? { minHeight: `${railFit.tabsPx}px` } : undefined}>
         <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} data-arrows={placed || (!rail && !OWN_KEYS.has(lay)) ? "" : undefined} onKeyDown={placed || (!rail && !OWN_KEYS.has(lay)) ? onListKey : undefined} aria-label={project ? project.name : loose ? "Not in a project" : lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Groups" : "Tabs and items"}>
-          {railOpen.map((a) => <AppButton key={`open/${a.id}`} a={a} rail />)}
           {rail ? (railLanes ? <RailLanes button={railBtn} rest={railTabs} /> : railTabs.map(railBtn)) : project ? <ProjectList p={project} onMenu={onMenu} /> : loose ? <LooseList onMenu={onMenu} /> : lay === "thread" ? <ThreadList key={tabScope} onMenu={onMenu} tabScope={tabScope} search={tabSearch} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "journal" ? <JournalList /> : lay === "tape" ? <TapeList /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
         </nav>
         <CurrentTabChip list={listRef} rail={rail} />

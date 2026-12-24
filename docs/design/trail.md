@@ -516,6 +516,7 @@ session, the board, or both at once, and the answers come back under that questi
 - **Answers.** People answer by adding cards the normal way. A card counts as an answer when it sits right under the question in
   its lane, in the order the cards were written (after the question, and before the next question from Builder in that lane), or
   is stacked on it (Card stacks, Labs); a card stacked on an answer answers the same question. Builder's own cards never answer.
+  `Answer` on the question's own card (docs/apps/creative.md) answers it too, and that answer comes home the same way.
 - **Coming home.** `notes` marks a note that answers a question with `answers: <the question's id>`; the question card itself is
   never a note. Builder groups those notes under the question in the list, "Should sign-up come before the tour? · 2 answers",
   oldest answer first, the group standing where its newest answer would; each answer keeps its place chip ("Creative · Review:

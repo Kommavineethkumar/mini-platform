@@ -47,6 +47,14 @@ describe("formats", () => {
     expect(says("    def test_a():\n>       assert add(1, 1) == 3\nE       assert 2 == 3\nE        +  where 2 = add(1, 1)\n\ntests/test_a.py:12: AssertionError\n=== short test summary ===\nFAILED tests/test_a.py::test_a - assert 2 == 3", "pytest")).toEqual(["error /w/tests/test_a.py:12 assert 2 == 3"]);
   });
 
+  it("node: a syntax error's place is above it, and an assertion says its values", () => {
+    expect(says("file:///w/src/a.mjs:3\n  const x = ;\n            ^\n\nSyntaxError: Unexpected token ';'\n    at compileSourceTextModule (node:internal/modules/esm/utils:346:16)\n\nNode.js v22", "node src/a.mjs")).toEqual(["error /w/src/a.mjs:3:13 SyntaxError: Unexpected token ';'"]);
+    expect(says("/w/a.js:9\nfoo()\n^\n\nReferenceError: foo is not defined\n    at Object.<anonymous> (/w/a.js:9:1)", "node a.js")).toEqual(["error /w/a.js:9:1 ReferenceError: foo is not defined"]);
+    const tested = (more: string) => `✖ adds (1.5ms)\n  AssertionError [ERR_ASSERTION]: Expected values to be strictly ${more}\n\n      at TestContext.<anonymous> (file:///w/test/a.test.js:6:10)\n      at Test.run (node:internal/test_runner/test:1047:25)`;
+    expect(says(tested("equal:\n\n  -3 !== 3"))).toEqual(["error /w/test/a.test.js:6:10 AssertionError: Expected values to be strictly equal: -3 !== 3"]);
+    expect(says(tested("deep-equal:\n+ actual - expected\n\n+ [1]\n- [2]"))).toEqual(["error /w/test/a.test.js:6:10 AssertionError: Expected values to be strictly deep-equal"]);
+  });
+
   it("vitest, jest and node: the first line of the stack that is the person's own", () => {
     expect(says(" FAIL  test/a.test.ts > adds\nAssertionError: expected 2 to be 3 // Object.is equality\n\n- Expected\n+ Received\n\n ❯ test/a.test.ts:5:15\n      3| it\n ❯ helper src/h.ts:1:1\n\n ❯ test/b.test.ts (3 tests | 1 failed)")).toEqual(["error /w/test/a.test.ts:5:15 AssertionError: expected 2 to be 3 // Object.is equality"]);
     expect(says("  ● math › adds\n\n    expect(received).toBe(expected) // Object.is equality\n\n    Expected: 3\n\n      at Object.toBe (src/a.test.ts:12:5)\n      at new Promise (<anonymous>)\n\n  ● math › throws\n\n    TypeError: x is not a function\n\n      at node_modules/lib/index.js:3:1\n      at Object.<anonymous> (src/b.test.ts:4:9)")).toEqual([

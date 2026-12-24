@@ -141,6 +141,13 @@ describe("from the tab's menu", () => {
   it("offers nothing for a private, hidden or empty tab, or a row that is no tab", () => {
     for (const over of [{ private: true }, { redacted: true }, { url: "mini://newtab" }, { url: undefined }, { kind: "chat" }, { appId: N }]) expect(takersFor(row(over as Partial<SbEntry>)), JSON.stringify(over)).toEqual([]);
   });
+  it("waits behind More… when the menu is full already", () => {
+    const acts = ["a", "b", "c", "d", "e", "f"].map((x) => ({ id: `gone:${x}`, label: `Remove ${x}`, destructive: true }));
+    open(row({ actions: [...acts, { id: "mute", label: "Mute Tab" }] }));
+    expect(item("Add to the open note")).toBeUndefined();
+    act(() => { item("More…")?.click(); });
+    expect(item("Add to the open note")).toBeDefined();
+  });
   it("keeps the menu within its budget", () => {
     open(row({ actions: [{ id: "pin", label: "Pin tab" }, { id: "mute", label: "Mute Tab" }, { id: "duplicate", label: "Duplicate" }, { id: "copyLink", label: "Copy link" }, { id: "sleep", label: "Put to sleep" }, { id: "splitTab", label: "Open in Split Pane" }] }));
     expect(item("Add to the open note")).toBeDefined();

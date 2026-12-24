@@ -28,9 +28,11 @@ The Browser layout did show tabs, chats and pinned items, each kind in its own s
 
 **Long lists scroll in their own box.** With sixty tabs under Browser, the apps below it were a long scroll away. The items of an app now give up room first and scroll by themselves, down to four rows, so the rows of the other open apps stay in view.
 
+**Many open apps above a list are icons.** Rows are the clearer way to show a few apps, but five of them and "More" took a third of a 820 px window, and a dozen open apps left three rows of tabs. So above a list an app has a row while the rows take about a fifth of the window's height (three in a low window, four at 820 px, at most five). With more apps open they all stand side by side as icons, six to a line, in the same order: a dozen take two lines, and the list keeps nine rows where it had three. An icon has what a row has: a press, a drag, the marks for working and waiting, its name and what it shows as a tip, and in its menu (right click or the menu key) the plus of its row and Close. A middle press closes it too. The button on the heading shows the names again, five before "More" (three in a low window), and that choice is kept on this device.
+
 **The list follows the app you switch to.** When another app comes forward and its row or items are out of sight, the list scrolls to them, no further than it must (`frame/sidebar/useFrontReveal.ts`). An app with more rows than fit starts at its name, unless the item in use is further down.
 
-The rows are the list itself in the Browser layout. The other layouts sort items by time, group or stack, so there the rows stand above the list, without items, and only while there is an app to go to. Five show there before "More", three in a low window, to leave the room to the list. When widgets take room too, the open apps and the widgets shrink and scroll, and the list always keeps three rows. The icon rail shows the open apps that are not pinned, up to five.
+The rows are the list itself in the Browser layout. The other layouts sort items by time, group or stack, so there the rows stand above the list, without items, and only while there is an app to go to. When widgets take room too, the open apps and the widgets shrink and scroll, and the list always keeps three rows. The icon rail keeps half of its height for the tabs (seven of them at 820 px). The rest holds the pinned apps, and an open app that is not among them takes the place of the last of them: the one in front first, then those that wait for the person, then the ones used last (`railApps`). All the others are behind All apps.
 
 ## Keys
 
@@ -44,7 +46,7 @@ They are Control on a Mac too: ⌘` belongs to macOS and switches windows. The k
 
 F6, the usual key for going from part to part of a window, is not used for the sidebar: terminal programs and web pages have it, and a bare key is never taken from an app.
 
-In the sidebar, Up and Down go from row to row, from the open apps into the list below them too, Home and End go to the ends of a list, Left and Right fold and unfold, Enter opens, and Shift+F10 or the Menu key opens a row's menu. Opening or closing a row leaves the keyboard on that row, or on the one that took its place.
+In the sidebar, Up and Down go from row to row, from the open apps into the list below them too (among icons the four arrows go by where they stand), Home and End go to the ends of a list, Left and Right fold and unfold, Enter opens, and Shift+F10 or the Menu key opens a row's menu. Opening or closing a row leaves the keyboard on that row, or on the one that took its place.
 
 ## Items of more apps
 
