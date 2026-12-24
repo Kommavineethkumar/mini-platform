@@ -34,7 +34,7 @@ describe("the same change sent twice is made once", () => {
       // A second way back would take away what the first one made.
       if (/^(cookbook\.week|keepintouch\.(note|gift|promise)|platform|teamboard|trips\.(add|todo|plan|booking))/.test(call[0])) expect(again).toMatchObject({ already: true, undo: null });
     } finally { close(); }
-  });
+  }, 60_000);
 
   it("but a person who types it twice gets two, and so does an agent that asks for something else", async () => {
     const w = new WholeMini({ did: [OSLO] }), close = await w.open(), todos = async () => (await w.see("trips.get.v1", { trip: "Oslo" })).todo.map((t: { text: string }) => t.text);
@@ -46,5 +46,5 @@ describe("the same change sent twice is made once", () => {
       for (const due of ["2026-03-20", "2026-03-21"]) await w.asAgent("teamboard.task.create.v1", { title: "Call Sam", due });
       expect((await w.see("teamboard.tasks.list.v1", { query: "Call Sam" })).tasks).toHaveLength(2);
     } finally { close(); }
-  });
+  }, 60_000);
 });

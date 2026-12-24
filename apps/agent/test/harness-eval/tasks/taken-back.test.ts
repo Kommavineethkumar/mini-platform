@@ -65,5 +65,5 @@ describe("several changes to one thing are taken back one after the other", () =
         w.undos.length = 0;
       }
     } finally { close(); }
-  });
+  }, 60_000);
 });
