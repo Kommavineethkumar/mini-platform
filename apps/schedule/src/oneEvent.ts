@@ -24,7 +24,7 @@ const LOOK = 366; // days either way for a repeating event's next or last time
 const ID = /^(me:)?([^@\s]{1,120})(?:@(\d{4}-\d{2}-\d{2}))?$/;
 
 /** The time of the event that is meant: the day named, or the one that is on or comes next, or else the last one. */
-function occurrenceOf(s: Stored, day: string | undefined, now: number): Occurrence | undefined {
+export function occurrenceOf(s: Stored, day: string | undefined, now: number): Occurrence | undefined {
   if ((s.value.repeat ?? "none") === "none") return expandEvents([s], { start: s.value.start, end: s.value.end })[0];
   const named = day ? dayFromKey(day) : null;
   if (named !== null) return expandEvents([s], { start: named, end: addDays(named, 1) }).find((o) => o.day === day);

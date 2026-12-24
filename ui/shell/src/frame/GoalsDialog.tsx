@@ -6,6 +6,7 @@ import type { CollabScope } from "@mini/types";
 import { GOALS_MAX, GOAL_TITLE, LINKS_MAX, cleanGoal, dueWords, farOf, farWords, inside, isLate, sameGoal, type Far, type Goal, type GoalWords, type Piece } from "../state/goals";
 import { closeGoals, dropGoal, goalsRead, goalsSheet, keepGoal, markReached, readGoals, undoGoal, type Goals, type Kept } from "../state/goalsStore";
 import { openItemOf } from "../state/itemDiscussions";
+import { viaWords } from "../state/itemThreadLogic";
 import { STARTER_APPS } from "../state/starterApps";
 import { placeName, placeWord, starterAppHere } from "../state/starters";
 import { toast } from "../state/store";
@@ -111,7 +112,7 @@ function Sheet({ scope, at }: { scope: CollabScope; at?: string }) {
 
 const PIECES = 8;
 function One({ goal, far, rows, scope, now, may, busy, open, onOpen, onChange, onReached }: { goal: Goal; far: Far; rows: readonly ShelfRow[]; scope: CollabScope; now: number; may: boolean; busy: boolean; open: boolean; onOpen: (on: boolean) => void; onChange: () => void; onReached: () => void }) {
-  const [all, setAll] = useState(false), has = far.total + rows.length > 0, all_ = far.total > 0 && far.done === far.total, due = dueWords(goal, now);
+  const [all, setAll] = useState(false), has = far.total + rows.length > 0, all_ = far.total > 0 && far.done === far.total, due = dueWords(goal, now), via = viaWords(goal.via);
   const pieces = all || far.pieces.length <= PIECES + 1 ? far.pieces : far.pieces.slice(0, PIECES), board = starterAppHere(STARTER_APPS.task.id);
   const go = (ok: boolean, title: string) => { if (ok) { closeGoals(); focusFrontView(); } else toast(`“${title}” could not be opened here`, { icon: "warn" }); };
   const piece = (p: Piece) => (
@@ -122,7 +123,7 @@ function One({ goal, far, rows, scope, now, may, busy, open, onOpen, onChange, o
     <li class="goals-one" data-goal={goal.id}>
       <h3 tabIndex={-1}>{goal.title}</h3>
       <GoalBar done={far.done} total={far.total} />
-      <p class="goals-far"><span>{farWords(far)}</span>{due && <span class="goal-due" data-late={isLate(goal, now) && !all_ ? "" : undefined}>{due}</span>}</p>
+      <p class="goals-far"><span>{farWords(far)}</span>{due && <span class="goal-due" data-late={isLate(goal, now) && !all_ ? "" : undefined}>{due}</span>}{via && <span>Added via {via}</span>}</p>
       {open && has && (
         <ul class="team-list goals-work" aria-label={`The work for “${goal.title}”`}>
           {pieces.map((p) => <li key={`${p.kind}:${p.id}`} data-done={p.done ? "" : undefined}>{piece(p)}</li>)}

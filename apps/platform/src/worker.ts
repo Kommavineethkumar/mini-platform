@@ -7,6 +7,7 @@ import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscuss
 import { readAbout, type ReminderAbout } from "@mini/types/reminderAbout";
 import { nextMoment } from "@mini/types/reminderDays";
 import { remindersWidget } from "./remindersWidget";
+import { itemsFind, itemsLink, itemsLinked, itemsUnlink, type AskedItem, type Found, type Linked, type Made } from "./linkedItems";
 import { teamItem, type TeamItemAnswer } from "./teamItem";
 import { CLOCK_KEY, cityOf, readCities, withCity, withoutCity, worldClock, type City } from "./worldClock";
 import { explainWord, teamKnows, type Explained, type TeamKnows } from "./teamKnows";
@@ -23,6 +24,7 @@ import { callOffMeeting, moveMeeting, type CalledOff, type Moved } from "./teamM
 import { answerMeeting, teamMeetings, type Answered, type Meetings } from "./teamMeetings";
 import { invite, teamTimes, type Invited, type TimesFound } from "./teamTimes";
 import { noteForAway, type Noted } from "./teamCover";
+import { addGoal, teamGoals, type TeamGoals } from "./teamGoals";
 import { clearStatus, setStatus, type StatusSet } from "./teamStatus";
 import { decide, finish, handOver, keepOnShelf, reply, takeOffShelf, undecide, type ItemInput } from "./teamWrite";
 
@@ -75,6 +77,10 @@ export type Actions = {
   "platform.clock.add.v1": { input: { city: string; label?: string; first?: boolean; at?: number }; output: { cities: City[] } };
   "platform.clock.remove.v1": { input: { zone: string; label?: string }; output: { cities: City[] } };
   "platform.reminder.fire.v1": { input: { id: string; due?: boolean }; output: { shown: boolean } };
+  "platform.items.linked.v1": { input: AskedItem; output: Linked };
+  "platform.items.find.v1": { input: { query: string; app?: string; limit?: number }; output: Found };
+  "platform.items.link.v1": { input: { item: AskedItem; to: AskedItem[] }; output: Made };
+  "platform.items.unlink.v1": { input: { ids: string[] }; output: Awaited<ReturnType<typeof itemsUnlink>> };
   "platform.team.items.v1": { input: { show?: string; person?: string; limit?: number }; output: TeamItems };
   "platform.team.item.v1": { input: { link?: string; app?: string; key?: string; messages?: number }; output: TeamItemAnswer };
   "platform.team.people.v1": { input: { limit?: number }; output: TeamPeople };
@@ -107,6 +113,8 @@ export type Actions = {
   "platform.team.words.explain.v1": { input: { title: string; text: string }; output: Explained };
   "platform.team.status.set.v1": { input: { text: string; until: string; cover?: string; note?: string }; output: StatusSet };
   "platform.team.cover.note.v1": { input: { to: string; text: string }; output: Noted };
+  "platform.team.goals.v1": { input: { limit?: number }; output: TeamGoals };
+  "platform.team.goal.add.v1": { input: { title: string; due?: string; work?: string[] }; output: { added: true; goal: string; done: number; total: number } };
   "platform.team.times.v1": { input: { people: string[]; minutes?: number; from?: string }; output: TimesFound };
   "platform.team.meeting.invite.v1": { input: { to: string[]; title: string; start: string; minutes: number; note?: string; anyway?: boolean }; output: Invited };
   "platform.team.meetings.v1": { input: { show?: "all" | "asks"; person?: string; days?: number; limit?: number }; output: Meetings };
@@ -382,6 +390,10 @@ export default defineWorker<Actions>({
 
   "platform.team.items.v1": (input, ctx) => listItems(ctx, input),
   "platform.team.item.v1": (input, ctx) => teamItem(ctx, input),
+  "platform.items.linked.v1": (input, ctx) => itemsLinked(ctx, input),
+  "platform.items.find.v1": (input, ctx) => itemsFind(ctx, input),
+  "platform.items.link.v1": (input, ctx) => itemsLink(ctx, input),
+  "platform.items.unlink.v1": (input, ctx) => itemsUnlink(ctx, input),
   "platform.team.people.v1": (input, ctx) => teamPeople(ctx, input),
   "platform.team.words.read.v1": (input, ctx) => teamKnows(ctx, input),
   "platform.team.words.explain.v1": (input, ctx) => explainWord(ctx, input),
@@ -412,6 +424,8 @@ export default defineWorker<Actions>({
   "platform.team.shelf.remove.v1": (input, ctx) => takeOffShelf(ctx, input),
   "platform.team.status.set.v1": (input, ctx) => setStatus(ctx, input),
   "platform.team.cover.note.v1": (input, ctx) => noteForAway(ctx, input),
+  "platform.team.goals.v1": (input, ctx) => teamGoals(ctx, input),
+  "platform.team.goal.add.v1": (input, ctx) => addGoal(ctx, input),
   "platform.team.times.v1": (input, ctx) => teamTimes(ctx, input),
   "platform.team.meeting.invite.v1": (input, ctx) => invite(ctx, input),
   "platform.team.meetings.v1": (input, ctx) => teamMeetings(ctx, input),

@@ -153,3 +153,50 @@ async fn the_test_notification_works_from_settings() {
     let n = next_show(&mut rx, 2_000).await.expect("test notification");
     assert_eq!(n.body, "This is a test notification");
 }
+
+/// `notify/dnd` tells an app whether its own notices show outside Mini's window, so one that promises to tell the person something
+/// (a watched page) can say where. The answer is the app's own: another app's switch says nothing about it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_app_can_ask_whether_its_notices_show_outside_the_window() {
+    let t = start().await;
+    let id = "dev.test.watcher";
+    let file = t._dir.path().join("watcher.minipkg");
+    let manifest = json!({
+        "schema": "mini.app/v1", "id": id, "name": "Watcher", "version": "1.0.0", "publisher": {"id": "test", "name": "Test"},
+        "description": "Asks where its notices go.", "icon": "icon.svg", "category": "productivity", "audience": "any",
+        "entry": {"ui": "ui/index.html"}, "minHost": "0.1.0", "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+        "capabilities": [{"id": "notify", "reason": "Tell you things"}],
+    });
+    {
+        use std::io::Write;
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&file).unwrap());
+        for (name, body) in [("manifest.json", manifest.to_string()), ("ui/index.html", "<!doctype html><title>x</title>".into()), ("icon.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"/>".into())] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(body.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    let post = |path: String, token: String, body: Value| call("POST", format!("{}{path}", t.host.url()), token, Some(body));
+    let shell = t.host.shell_token.clone();
+    let (st, r) = post("/api/v1/apps/install".into(), shell.clone(), json!({ "source": { "kind": "file", "path": file }, "scope": { "kind": "user" } })).await;
+    assert_eq!(st, 200, "{r}");
+    if r["status"] == "review" {
+        let grants: Vec<Value> = r["review"]["capabilities"].as_array().unwrap().iter().filter(|c| c["autoGranted"] != true).map(|c| c["id"].clone()).collect();
+        let (st, r) = post("/api/v1/apps/install/confirm".into(), shell.clone(), json!({ "reviewId": r["review"]["id"], "grants": grants })).await;
+        assert_eq!(st, 200, "{r}");
+    }
+    let (_, r) = post(format!("/api/v1/apps/{id}/token"), shell.clone(), json!({ "instance": "i1" })).await;
+    let app = r["token"].as_str().unwrap().to_string();
+    let outside = || async {
+        let (st, r) = post("/api/v1/cap/notify/dnd".into(), app.clone(), json!({})).await;
+        assert_eq!(st, 200, "{r}");
+        r["outside"].clone()
+    };
+    assert_eq!(outside().await, json!(false), "off on a desktop until the person turns notifications on");
+    t.settings(json!({"notifications.enabled": true})).await;
+    assert_eq!(outside().await, json!(false), "an app that is not Mini's own waits for its own switch");
+    t.settings(json!({"notifications.apps": {"dev.mini.mail": {"enabled": true}}})).await;
+    assert_eq!(outside().await, json!(false), "another app's switch is not its own");
+    t.settings(json!({"notifications.apps": {id: {"enabled": true}}})).await;
+    assert_eq!(outside().await, json!(true));
+}

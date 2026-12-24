@@ -539,18 +539,29 @@ describe("cards from your other apps", () => {
       await press(button("Doing: move Fix login to another column"));
       expect(menuRows("Move to another column").map((r) => [r.textContent, r.getAttribute("aria-current")])).toEqual([["Move to To do", null], ["Move to Doing", "true"], ["Move to Done", null]]);
       await press(must(menuRows("Move to another column")[2], "Done"));
-      expect(moved().map(([, i]) => i)).toEqual([{ id: "t1", column: "done" }]);
+      expect(moved().map(([, i]) => i)).toEqual([{ id: "t1", column: "done", base: { column: "doing" } }]);
       expect(hint()).toContain("Task: Fix login, Done, in Board");
       expect(document.body.textContent).not.toContain("Moved to Done");
       await act(async () => { finish(); });
       await eventually(() => expect(document.body.textContent).toContain("Moved to Done"));
       const undo = must(must(document.querySelector(".mini-toast"), "the notice").querySelector<HTMLButtonElement>(".ta button"), "Undo");
       await press(undo);
-      expect(moved().at(-1)?.[1]).toEqual({ id: "t1", column: "doing" });
+      expect(moved().at(-1)?.[1]).toEqual({ id: "t1", column: "doing", base: { column: "done" } });
       await act(async () => { finish(); });
       await eventually(() => expect(hint()).toContain("Task: Fix login, Doing"));
       expect(shapes()).toHaveLength(1);
       expect(JSON.stringify(shapes())).not.toContain("done");
+    });
+
+    it("leaves it where a teammate put it since, says so, and shows that", async () => {
+      await open(MINE, { "a:1": card(TASK) });
+      await eventually(() => expect(painted).toContain("Doing"));
+      await clickAt(100, 50);
+      await pick("Move to Done");
+      answers[READS.task] = { board: BOARD, tasks: [{ id: "t1", title: "Fix login", columnId: "todo", assignee: "Ben" }] };
+      await act(async () => { refuse(Object.assign(new Error("This task changed."), { code: "conflict" })); });
+      await eventually(() => expect(hint()).toContain("Task: Fix login, To do"));
+      expect(document.body.textContent).toContain("The task was not moved. Someone changed it a moment ago.");
     });
 
     it("puts it back with plain words when it is refused", async () => {
