@@ -267,7 +267,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
    unseen in its place. Only made at full motion; `both` covers the frame between its end and its removal. */
 .task-wrap[data-flying] { opacity: 0; }
 .task-wrap[data-flying] .t-run { opacity: 0; }
-.col-body[data-moving] { overflow: visible; }
+.col-body[data-moving][data-moving] { overflow: visible; -webkit-mask-image: none; mask-image: none; }
 .task-fly { position: absolute; margin: 0; box-sizing: border-box; pointer-events: none; animation: tb-fly var(--dur-settle) var(--ease-settle) both; }
 .task-fly .task { height: 100%; opacity: 1; box-shadow: var(--card-lift); }
 .task-wrap.task-fly .t-run { visibility: hidden; }
