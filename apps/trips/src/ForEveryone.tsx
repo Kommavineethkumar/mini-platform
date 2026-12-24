@@ -1,9 +1,9 @@
 // The things that one person brings for everyone on a shared trip: who brings each, and what still needs somebody. Each person ticks
 // off what they bring themselves.
 import { Avatar, BusyButton, Button, Checkbox, Dialog, ErrorNote, Field, IconButton, MenuItem, MenuSep, NumberField, Popover, Select, useListMotion } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { AMOUNT_MAX, plural } from "./core";
-import { AddSection, useSaving } from "./parts";
+import { AddSection, useSaving, useTicks, type Ticks } from "./parts";
 import type { Someone } from "./people";
 import { attempt, bring, moveRows, trips, under, type Desk } from "./shared";
 import type { Made } from "./teamRooms";
@@ -31,23 +31,9 @@ function BringForm({ item, people, onSave, onClose }: { item: BringOut; people: 
   );
 }
 
-/** What `on` says of the ticks that are on their way to the team. */
-export interface BringTicks { on: (i: BringOut) => boolean; tick: (i: BringOut, packed: boolean) => void }
-export function useBringTicks(data: TripOut, desk: Desk): BringTicks {
-  const [ticks, setTicks] = useState<ReadonlyMap<string, boolean>>(new Map()), going = useRef(new Set<string>());
-  useEffect(() => setTicks((t) => new Map([...t].filter(([id]) => going.current.has(id)))), [data]);
-  return {
-    on: (i) => ticks.get(i.id) ?? i.packed,
-    tick: (i, packed) => {
-      if (going.current.has(i.id)) return;
-      going.current.add(i.id);
-      setTicks((t) => new Map(t).set(i.id, packed));
-      void attempt(desk, async () => { try { await bring.tick(data.trip.id, i.id, packed); } finally { going.current.delete(i.id); await desk.reload(); } });
-    },
-  };
-}
+export const useBringTicks = (data: TripOut, desk: Desk): Ticks<BringOut> => useTicks(data, desk, (i) => i.packed, (i, packed) => bring.tick(data.trip.id, i.id, packed));
 
-export function BringList({ data, desk, ticks }: { data: TripOut; desk: Desk; ticks: BringTicks }) {
+export function BringList({ data, desk, ticks }: { data: TripOut; desk: Desk; ticks: Ticks<BringOut> }) {
   const { trip, people = [], bring: items = [] } = data, { fixed } = desk;
   const [menu, setMenu] = useState<{ x: number; y: number; item: BringOut } | null>(null);
   const [editing, setEditing] = useState<{ item: BringOut; made: Made | undefined } | null>(null);

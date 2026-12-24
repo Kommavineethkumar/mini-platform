@@ -178,6 +178,24 @@ describe("changes", () => {
     expect((await asha.rows())[0]).toMatchObject({ name: "Our flat", people: ["Asha", "Ben", "Cara", "Dan"] });
     expect(team.room("groups").get(flat)?.value).toMatchObject({ name: "Our flat", archived: true, by: { name: "Asha" } });
   });
+  it("to one group are not taken for changes to another", async () => {
+    const lake = await asha.private("Lake", ["Ben"]);
+    await asha.groups.share(lake);
+    const first = await asha.here("sharedcosts.group.update.v1", { group: flat, name: "Our flat" });
+    await asha.here("sharedcosts.group.update.v1", { group: lake, name: "The lake" });
+    await asha.undo(first.undo);
+    expect((await asha.rows()).map((g) => g.name).sort()).toEqual(["Flat", "The lake"]);
+  });
+
+  it("to which trip a group is for reach everyone, also who has not read the group yet", async () => {
+    const linked = await asha.here("sharedcosts.group.update.v1", { group: flat, trip: "trip1" });
+    expect(await until(async () => (await ben.rows()).find((g) => g.trip))).toMatchObject({ id: flat, trip: "trip1" });
+    const cara = mini("u3", "Cara");
+    expect(await until(async () => (await cara.rows())[0])).toMatchObject({ trip: "trip1" });
+    await asha.undo(linked.undo);
+    await until(async () => (await ben.rows()).every((g) => !g.trip));
+  });
+
   it("wait without a connection, and go out after it", async () => {
     ben.groups.show(flat);
     await until(() => ben.groups.readsNow(flat, "x") === null);
@@ -201,6 +219,65 @@ describe("changes", () => {
     ben.person.now({ online: true });
     await until(async () => (await ben.whats(flat)).includes("Rent"));
     expect(ben.told).toEqual(["Your change to “Rent” was not kept, because a teammate changed the group first. Look at it again."]);
+  });
+});
+
+describe("a payment that a teammate got", () => {
+  const link = async (m: Mini, name: string): Promise<void> => m.groups.iAm(flat, { id: (await m.full(flat)).people.find((p) => p.name === name)?.id ?? "" });
+  const paid = async (m: Mini, from: string, to: string, amount: number): Promise<EntryOut> => (await m.here("sharedcosts.payment.add.v1", { group: flat, from, to, amount })).entry;
+  const at = async (m: Mini, id: string): Promise<EntryOut | undefined> => (await m.full(flat)).entries.find((e) => e.id === id);
+  const asked = async (m: Mini): Promise<number> => (await m.rows()).find((g) => g.id === flat)?.toConfirm ?? 0;
+  beforeEach(async () => { await bothHave(); for (const m of [asha, ben]) m.groups.show(flat); await link(ben, "Ben"); await until(async () => (await asha.full(flat)).people.find((p) => p.name === "Ben")?.linked); });
+
+  it("is confirmed by them alone, counts either way, and everyone reads it", async () => {
+    const { id } = await paid(ben, "Me", "Asha", 300);
+    expect(await at(ben, id)).toMatchObject({ confirmed: false, about: "Payment, not confirmed by Asha yet" });
+    await until(async () => (await asked(asha)) === 1);
+    expect((await asha.rows())[0]).toMatchObject({ myBalance: 300 });
+    expect(JSON.stringify(await asha.run("sharedcosts.widget.balances.v1", {}))).toContain("You get back ₹300. 1 payment to confirm");
+    expect(await said(ben.here("sharedcosts.payment.confirm.v1", { id }))).toBe("Only whoever got a payment can confirm it.");
+    expect(await said(asha.run("sharedcosts.payment.confirm.v1", { id }))).toBe("“Flat” is shared with Mini HQ. Open Shared costs to change it.");
+    const { undo } = await asha.here("sharedcosts.payment.confirm.v1", { id });
+    await until(async () => (await at(ben, id))?.about === "Payment, confirmed by Asha");
+    expect(await asked(asha)).toBe(0);
+    expect((await asha.rows())[0]).toMatchObject({ myBalance: 300 });
+    await asha.undo(undo);
+    await until(async () => (await at(ben, id))?.confirmed === false);
+  });
+  it("needs no word when they wrote it down, or when nobody knows them as a teammate", async () => {
+    expect(await paid(asha, "Cara", "Me", 300)).toMatchObject({ confirmed: true });
+    expect((await paid(ben, "Me", "Cara", 10)).confirmed).toBeUndefined();
+    expect(await asked(asha)).toBe(0);
+  });
+  it("is asked about again once someone else changes the money, not the note", async () => {
+    const { id } = await paid(ben, "Me", "Asha", 300);
+    await until(async () => (await asked(asha)) === 1);
+    await asha.here("sharedcosts.payment.confirm.v1", { id });
+    await until(async () => (await at(ben, id))?.confirmed);
+    await ben.here("sharedcosts.payment.update.v1", { id, note: "By bank" });
+    expect(await at(ben, id)).toMatchObject({ confirmed: true, note: "By bank" });
+    await ben.here("sharedcosts.payment.update.v1", { id, amount: 200 });
+    expect(await at(ben, id)).toMatchObject({ confirmed: false });
+    await until(async () => (await asked(asha)) === 1);
+  });
+  it("is not taken for confirmed when the word is someone else's", async () => {
+    const { id } = await paid(ben, "Me", "Asha", 300), room = team.room(`group.${flat}`), row = room.get(`e.${id}`);
+    if (!row) throw new Error("No payment in the room");
+    room.set(row.id, { ...row, seq: 999, value: { ...row.value, payment: [{ ...(row.value.payment as object[])[0], got: "u2" }] } });
+    team.tell(`group.${flat}`);
+    await later(20);
+    expect(await at(ben, id)).toMatchObject({ confirmed: false });
+  });
+  it("was there before the group was shared: what the person got, they wrote down themselves", async () => {
+    const own = await asha.private("Trip", ["Ben"]);
+    await asha.run("sharedcosts.payment.add.v1", { group: own, from: "Ben", to: "Me", amount: 5 });
+    expect(await said(asha.run("sharedcosts.payment.confirm.v1", { id: only(await asha.full(own)).id }))).toBe("Only you keep this group, so there is nobody to confirm it to.");
+    await asha.groups.share(own);
+    expect(only(await asha.full(own))).toMatchObject({ confirmed: true });
+    await asha.groups.stop(own);
+    const kept = only(await asha.full(own));
+    expect(kept.about).toBe("Payment");
+    expect(kept.confirmed).toBeUndefined();
   });
 });
 

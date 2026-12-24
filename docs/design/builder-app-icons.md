@@ -53,7 +53,8 @@ the icon as it will be beside them. It opens from
   says so when it no longer keeps the app. They show only for an app Builder made.
 
 Asking in the chat works too. A change sends only edits, never the app's header, so a reply names what changes in a line of its
-own: `@@NAME New name`, `@@ICON truck`, or `@@DRAW icon: a delivery van` for a new drawing. The model is told the name and icon the person sees. A reply without those lines never
+own: `@@NAME New name`, `@@ICON truck`, or `@@DRAW icon: a delivery van` for a new drawing. `@@ABOUT What it is for`
+changes the one-sentence description the same way (it goes with the version, so Undo takes it back). The model is told the name and icon the person sees. A reply without those lines never
 changes either.
 
 **Inside the app.** The page's title and the first heading that says exactly the old name change with it. Anything else that holds

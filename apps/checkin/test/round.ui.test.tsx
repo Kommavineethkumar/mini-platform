@@ -180,6 +180,22 @@ it("a start that is refused before the other round is here goes into that round 
   expect(round.update).toHaveBeenCalledTimes(1);
 });
 
+it("a start while the end of the last round is still on its way is not lost", async () => {
+  await mount(App);
+  await click("Go round together");
+  const first = must(saved(), "round").id;
+  let done: () => void = () => {};
+  const real = must(round.update.getMockImplementation(), "update");
+  round.update.mockImplementationOnce(async (...a) => { const went = await real(...a); await new Promise<void>(r => { done = r; }); return went; });
+  await tap(inPage("End the round"));
+  await tap(inPage("Back to check-ins"));
+  await click("Go round together");
+  expect(saved()?.id).toBe(first);
+  await act(async () => { done(); }); await settle();
+  expect(saved()?.id).not.toBe(first);
+  expect(page()?.textContent).toContain("You are leading");
+});
+
 it("a start in the moment the last round is ended is a new round", async () => {
   round.put("round", theirs({ over: true }), "u1", NOW);
   await mount(App);
