@@ -155,7 +155,7 @@ export function MessagePage({ v, at, message: m, hand, overDraft, onBack }: { v:
           <p class="sub">{m.forMe ? "For you, and everyone here can read it" : m.to ? <>For <bdi>{m.to}</bdi>, and everyone here can read it</> : "For everyone"} · {m.waiting ? WAITING : <span class="num" title={new Date(m.at).toLocaleString()}>{ago(m.at)}</span>}</p>
         </header>
         <p class="ho-text say-words" dir="auto">{m.text}</p>
-        {handOver && <div class="ho-acts"><HandOver names={[m.to]} onClick={handOver} /><span class="sub">They get a notification.</span></div>}
+        {handOver && <div class="ho-acts"><HandOver names={[m.to]} onClick={handOver} /></div>}
         {v.listen.can && <div class="ho-acts"><ListenButton listen={v.listen} id={m.key} name={nameOf(m)} /></div>}
         <ListenNotes listen={v.listen} />
         {(m.answers.length > 0 || v.canWrite) && (

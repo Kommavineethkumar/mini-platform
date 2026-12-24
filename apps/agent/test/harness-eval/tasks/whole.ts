@@ -49,6 +49,8 @@ export class WholeMini extends World {
   readonly shown: { app: string; op: string; args: unknown }[] = [];
   /** Takes the answer of a call that did run: throw to lose it, as when an app is too slow to say so. */
   after: ((action: string, input: Obj, n: number) => void) | undefined;
+  /** The ways back that apps gave with their answers. */
+  readonly undos: { of: string; action: string; input: Obj }[] = [];
   private hosts = new Map<string, TestHost>();
   private answered = new Map<string, number>();
 
@@ -101,6 +103,8 @@ export class WholeMini extends World {
     const out = await this.run({ kind: "agent", appId: AGENT, runId: "run" }, action, input);
     const n = (this.answered.get(action) ?? 0) + 1;
     this.answered.set(action, n);
+    const undo = (out as { undo?: { action?: unknown; input?: unknown } } | null)?.undo;
+    if (typeof undo?.action === "string") this.undos.push({ of: action, action: undo.action, input: (undo.input ?? {}) as Obj });
     try { this.after?.(action, input, n); } catch (e) { this.ran.push({ action, input }); throw e; }
     return out;
   }

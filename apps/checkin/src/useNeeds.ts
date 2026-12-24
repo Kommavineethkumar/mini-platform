@@ -7,7 +7,7 @@ import type { About, Way, Writing } from "./useOpenBlockers";
 
 /** One row. `need` is gone when it was answered or is over while an answer was being written; the words stay until the person closes them. */
 export interface NeedRow { key: string; b: About; need?: Need; writing?: Writing; /** Nobody waits for the answer any more. */ over: boolean }
-export interface Needs { top: NeedRow[]; below: NeedRow[]; /** Said once when somebody asks. */ heard: string; /** This one shows in the list if it waits again. */ keepBelow(key: string): void }
+export interface Needs { top: NeedRow[]; below: NeedRow[]; /** Said once when somebody asks. */ heard: string; /** This one shows in the list if it waits again. */ keepBelow(key: string): void; /** Puts one above the form, because the person asked for it. */ raise(key: string): void }
 
 /** `busy`: the person is writing in the form. */
 export function useNeeds(way: Way, busy: () => boolean): Needs {
@@ -40,5 +40,6 @@ export function useNeeds(way: Way, busy: () => boolean): Needs {
   return {
     top: shown.filter(r => place.current.get(r.key) !== "below"), below: shown.filter(r => place.current.get(r.key) === "below"), heard,
     keepBelow: key => { place.current.set(key, "below"); },
+    raise: key => { place.current.set(key, "top"); redraw(n => n + 1); },
   };
 }
