@@ -116,7 +116,7 @@ describe("Coder", () => {
     expect(peak).toBeLessThanOrEqual(6);
     expect(peak).toBeGreaterThan(1);
     expect(t.ui.host.textContent).toContain("20 files, 19 imports.");
-    expect(t.ui.q('[aria-label="Imports"] [role="tab"]')).not.toBeNull();
+    expect(t.ui.q('[aria-label="Imports"] [role="radio"]')).not.toBeNull();
   });
 
   it("can cancel a scan", async () => {

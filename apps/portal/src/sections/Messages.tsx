@@ -35,7 +35,10 @@ import { SentCard } from "./SendTo";
 import { DraftItems, ItemPicker, MessageCards, itemsFull, sameItem, type PickedItem } from "./MessageItems";
 import { AddFromMessage, moveBetweenAdds, type AddTools } from "./FromMessage";
 import { Answering, Answers, ReplyButton } from "./AnswerTo";
+import { MarkChips, ReactButton } from "./MessageMarks";
 import { canAnswer } from "../answering";
+import type { Mark } from "../marks";
+import { useMarks } from "../useMarks";
 import { newestOf } from "../fromMessage";
 
 /** Words for a failure; a missing grant says which one, since Portal reaches messages through its own capability. */
@@ -870,11 +873,15 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
     return () => { current = false; retryableLink.current = undefined; };
   }, [focus, status, linkAttempt]);
 
+  // Brief lines (Labs) carry no marks of their own.
+  const { of: marksOn, press: pressMark } = useMarks({ account: s.account, org: bare(s.org.id), conversation: id, me: bare(me.replace(/^user:/, "")), items, ready: status === "ready" && !brief });
+  const marks = useMemo(() => items.reduce((n, m) => n + (m.pending || !marksOn(m.id).length ? 0 : 1), 0), [items, marksOn]);
+
   // Keep the newest in view while the reader is at the bottom.
   useEffect(() => {
     const el = log.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [items.length, status]);
+  }, [items.length, status, marks]);
   const onScroll = () => {
     scrollVersion.current++;
     const el = log.current;
@@ -1066,6 +1073,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
             const original = canShowOriginal ? noticeOriginal(m, items, id) : undefined;
             return <Row key={rowKey(m)} m={m} conversationId={id} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined}
               highlight={!m.pending && m.id === highlight} onDm={onDm} sent={sentCard(m)} add={addTools} addStop={!m.pending && m.id === newest}
+              marks={m.pending ? [] : marksOn(m.id)} {...(pressMark ? { onMark: pressMark } : {})}
               answers={<Answers m={m} items={items} names={names} me={me} onFind={onFind} />} {...(member && canAnswer(m) ? { onReply: (to: Message) => setReplying({ ...to }) } : {})}
               onShowOriginal={original ? event => showOriginal(event, m, original) : undefined} />;
           })}
@@ -1107,9 +1115,9 @@ function MessageTime({ at }: { at: number }) {
 /** How old an own message may be to still be the one just sent. */
 const JUST_SENT_MS = 10_000;
 
-function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, sent, add, addStop, answers, onReply, onShowOriginal }: {
+function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, sent, add, addStop, answers, marks, onMark, onReply, onShowOriginal }: {
   m: ChatMessage; conversationId: string; me: Address; names: Names; kind?: ConversationKind; failed?: string; highlight: boolean;
-  onDm: (a: Address) => void; sent?: ComponentChildren; add?: AddTools; addStop: boolean; /** What it answers, over its words. */ answers?: ComponentChildren; onReply?: (m: Message) => void; onShowOriginal?: (event: MouseEvent) => void;
+  onDm: (a: Address) => void; sent?: ComponentChildren; add?: AddTools; addStop: boolean; /** What it answers, over its words. */ answers?: ComponentChildren; marks: readonly Mark[]; onMark?: (m: Message, emoji: string) => void; onReply?: (m: Message) => void; onShowOriginal?: (event: MouseEvent) => void;
 }) {
   // The message this person just sent settles into the log; one that comes in by itself does not move.
   const item = useRef<HTMLLIElement>(null);
@@ -1139,6 +1147,7 @@ function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, sent
         {m.pending
           ? <span class="msg-state" role="status">{failed ? <><Icon name="warn" size={12} /> Not sent: {failed}</> : <><Icon name="clock" size={12} /> Waiting to send</>}</span>
           : <MessageTime at={m.at} />}
+        {!m.pending && onMark && <ReactButton m={m} marks={marks} names={names} me={me} stop={addStop} onPress={onMark} />}
         {!m.pending && onReply && <ReplyButton m={m} names={names} me={me} stop={addStop} onReply={onReply} />}
         {!m.pending && add && <AddFromMessage m={asRead(m)} tools={add} stop={addStop} />}
       </div>
@@ -1149,6 +1158,7 @@ function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, sent
       {sent}
       {!m.pending && <ShareRef text={m.body} />}
       <ReceivedPartnerProposal message={m} conversationId={conversationId} kind={kind} me={me} />
+      {!m.pending && <MarkChips m={m} marks={marks} names={names} me={me} {...(onMark ? { onPress: onMark } : {})} />}
     </li>
   );
 }

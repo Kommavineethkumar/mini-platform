@@ -3,7 +3,7 @@
 // while someone types.
 import { afterUnfold, beforeUnfold, personActed, RollingTally, SETTLE_SM, settle, type Unfold } from "@mini/kit";
 import type { ComponentChildren, RefObject } from "preact";
-import { useLayoutEffect, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 
 /** The words of a sentence that hold a digit: an amount stays whole, with its sign and the spaces some languages write in it. */
 const FIGURE = /([^ ]*\d[^ ]*)/;
@@ -43,4 +43,16 @@ export function Reveal({ shows, children }: { shows: string; children?: Componen
     if (was && box) afterUnfold({ ...was, open: !!shows }, [...box.children] as HTMLElement[]);
   }, [shows]);
   return <div ref={ref} class="reveal">{children}</div>;
+}
+
+/** How long the typing rests before a sentence that follows it is said aloud. */
+const SAY_MS = 700;
+/** `text` for a screen reader: once it has stood still for a moment, never for every key. */
+export function useSaid(text: string): string {
+  const [said, setSaid] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setSaid(text), text ? SAY_MS : 0);
+    return () => clearTimeout(t);
+  }, [text]);
+  return said;
 }

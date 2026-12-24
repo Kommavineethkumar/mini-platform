@@ -401,6 +401,15 @@ describe("runTurn", () => {
     const refused = await runTurn(request(big, "Add a reset", never.model, { contextWindow: 8192 }).req);
     expect(never.calls).toHaveLength(0);
     expect(refused).toMatchObject({ status: "failed", committed: false, ask: "Add a reset" });
+
+    // One that grew with a roomy model: not sent to a model that could not hold it and answer.
+    const grown = { ...small.draft, app: small.draft.app && { ...small.draft.app, html: small.draft.app.html + " ".repeat(100 * 1024) } };
+    const tight = await runTurn(request(grown, "Add a reset", never.model, { contextWindow: 65536 }).req);
+    expect(never.calls).toHaveLength(0);
+    expect(tight.problems[0]?.message).toContain("larger than your AI model can take in at once");
+    const roomy = fakeModel(["@@OK", "@@OK", "@@OK"]);
+    await runTurn(request(grown, "Add a reset", roomy.model, { contextWindow: 200_000 }).req);
+    expect(roomy.calls[0]?.messages.at(-1)?.content).toMatch(/SIZE: the file is 1\d\d KB and may be up to 160 KB/);
   });
 });
 

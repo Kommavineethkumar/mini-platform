@@ -248,6 +248,9 @@ export const K = {
   botMem: botMemoryKey,
   /** The wake-ups a bot set itself (`core/bot-wakes.ts`, Labs: Wake me later): deleted with the bot, whatever the lab says now. */
   botWakes: (convId: string) => `bot-wakes:${convId}`, // the same key as `botWakesKey` (core/bot-wakes.ts, which imports this module's graph)
+  /** What a bot brought its person, and what its looks saw and cost (core/bot-looks.ts): both go with the bot. */
+  botUpdates: (convId: string) => `bot-updates:${convId}`, // the same key as `botUpdatesKey` (core/bot-updates.ts)
+  botLook: (convId: string) => `bot-look:${convId}`, // the same key as `lookStateKey` (core/bot-look-run.ts, which imports this module)
   /** A schedule's "check first" command, set in Bot Studio (`core/bot-precheck.ts`), and each check's last result. */
   botPrecheck: (convId: string) => `bot-precheck:${convId}`, // the same key as `botPrecheckKey` (core/bot-precheck.ts, which imports this module)
   botPrecheckLast: (convId: string) => `bot-precheck-last:${convId}`, // the same key as `botPrecheckLastKey`
@@ -471,7 +474,7 @@ export const unsupportedAtomic = (e: unknown) => {
 
 /** Keys of one chat's stored data, for deleting it (DC3). */
 export const convKeys = (convId: string) => [
-  K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botWakes(convId), K.botPrecheck(convId), K.botPrecheckLast(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
+  K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botWakes(convId), K.botUpdates(convId), K.botLook(convId), K.botPrecheck(convId), K.botPrecheckLast(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
   K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId), K.botPicture(convId), K.botHistory(convId), K.botPast(convId),
 ];
 
@@ -805,6 +808,7 @@ export function convSummary(c: Conversation): ConversationSummary {
     ...(triggers ? { botTriggersCount: triggers } : {}),
     ...(c.botTriggers?.length && !triggers ? { botTriggersOff: true } : {}),
     ...listIdentity(c.botIdentity),
+    ...(c.bot && c.botLooks ? { botLooks: c.botLooks } : {}),
   };
 }
 

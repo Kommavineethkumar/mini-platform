@@ -37,6 +37,8 @@ beforeEach(() => {
 vi.mock("./sections/DocumentReviews", () => ({ DocumentReviews: () => null }));
 // What the team is working from, and what changed, have reads of their own (team-items.ui.test.tsx, project-changes.ui.test.tsx).
 vi.mock("./sections/TeamItems", () => ({ ProjectItems: () => null }));
+// So has "Open in" (project-apps.ui.test.tsx).
+vi.mock("./sections/ProjectApps", () => ({ ProjectApps: () => null }));
 vi.mock("./sections/ProjectChanges", () => ({ ProjectChanges: () => null }));
 vi.mock("./sections/Projects", () => ({ openBoard: vi.fn() }));
 
