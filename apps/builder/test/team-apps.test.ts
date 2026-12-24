@@ -7,7 +7,8 @@ import { revive } from "../src/core/edit";
 import { answerLines, beforePublish, olderAnswers, people } from "../src/core/teamAnswers";
 import { APPS_ROOM, openTeamApps, pagePieces, readPage, type Showing, type TeamAnswer, type TeamApps } from "../src/core/teamApps";
 import { teamCopy } from "../src/core/teamCopy";
-import { asksMore, baseOf, suggestTo, whatChanged, withSuggested } from "../src/core/teamSuggest";
+import { threads } from "../src/ui/TeamComments";
+import { asksMore, baseOf, newSince, suggestTo, whatChanged, withSuggested } from "../src/core/teamSuggest";
 import type { AppDraft, Draft } from "../src/core/types";
 import { fakeTeam } from "./fakeTeam";
 
@@ -52,6 +53,21 @@ describe("apps shown to the team", () => {
     expect(team.of("team-app-0f0f-aa").size).toBe(1);
     expect((await ben.page(ben.list()[0])).html).toContain("<h1>New</h1>");
   });
+  it("says what is new in a version, as the maker wrote it, and drops it with the next one", async () => {
+    const { asha, ben } = await two();
+    await asha.show(app()); expect(ben.list()[0]).not.toHaveProperty("changed");
+    await asha.show(app({ number: 5, page: page("<h1>New</h1>"), changed: ` Bigger title\n${"x".repeat(400)}` }));
+    expect(ben.list()[0].changed).toMatch(/^Bigger title x+$/); expect(ben.list()[0].changed).toHaveLength(300);
+    await asha.show(app({ number: 6, page: page("<h1>Newer</h1>") }));
+    expect(ben.list()[0]).not.toHaveProperty("changed");
+  });
+  it("starts what is new with what was asked for since the version that the team has", async () => {
+    let made: AppDraft | undefined;
+    for (const [i, ask] of ["A habit tracker", "Make it blue.", "Sort the list", "Add a due date"].entries()) made = await commit(made, { ...page(String(i)), ask, status: "done", at: i });
+    expect(newSince(made, 2)).toBe("Sort the list; Add a due date");
+    expect(newSince(made, 4)).toBe(""); expect(newSince(undefined, 1)).toBe("");
+    expect(newSince(made && undo(made), 2)).toBe("Sort the list");
+  });
   it("never shows a page that is not whole or not the maker's", async () => {
     const { asha, ben, team } = await two();
     await asha.show(app());
@@ -89,6 +105,24 @@ describe("apps shown to the team", () => {
     await ben.say(shown, " \n "); expect(ben.comments(shown.key)).toEqual([]);
     await ben.say(shown, "Nice"); const [c] = ben.comments(shown.key);
     team.put(APPS_ROOM, `done~${c.id}~ua`, "ub", { v: 1, app: shown.key }); expect(asha.comments(shown.key)[0].done).toBe(false);
+  });
+  it("keeps an answer to a comment with that comment, from either side", async () => {
+    const { asha, ben, team } = await two();
+    await asha.show(app()); const [card] = ben.list();
+    await ben.say(card, "The title is small");
+    await asha.reply(asha.list()[0], asha.comments(card.key)[0], " Bigger how? ");
+    const [first, answer] = ben.comments(card.key);
+    expect(answer).toMatchObject({ text: "Bigger how?", by: "Asha", to: first.id });
+    // An answer to an answer stands under the same comment, and an empty one is not sent.
+    await ben.reply(card, answer, "Twice"); await ben.reply(card, answer, "  ");
+    expect(ben.comments(card.key).map((c) => c.to)).toEqual([undefined, first.id, first.id]);
+    expect(threads(ben.comments(card.key)).map((t) => [t.c.text, t.replies.map((r) => r.text)])).toEqual([["The title is small", ["Bigger how?", "Twice"]]]);
+    // What it answers is another person's word: anything but a comment's id is left out.
+    team.put(APPS_ROOM, "say~zz~ux", "ux", { v: 1, app: card.key, text: "Odd", by: "X", number: 3, version: card.version, to: "../../etc" });
+    expect(ben.comments(card.key).at(-1)).not.toHaveProperty("to");
+    // When the comment is deleted, what was said under it still stands.
+    await ben.unsay(first.id);
+    expect(threads(ben.comments(card.key)).map((t) => t.c.text)).toEqual(["Bigger how?", "Twice", "Odd"]);
   });
   it("takes the page, the card and the comments away when its maker stops showing it, and nothing else", async () => {
     const { asha, ben, team } = await two(); await asha.show(app()); await ben.show(app({ projectId: "other", name: "Trips" }));

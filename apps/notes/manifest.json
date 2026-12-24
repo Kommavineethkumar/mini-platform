@@ -2135,7 +2135,8 @@
         "kinFrom": "$.kinFrom",
         "kinPage": "$.kinPage",
         "kind": "$.kind"
-      }
+      },
+      "result": { "view": "main", "params": { "noteId": "$.id" } }
     }
   ],
   "capabilities": [

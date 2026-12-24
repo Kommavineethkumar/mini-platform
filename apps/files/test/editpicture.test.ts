@@ -1,6 +1,7 @@
 // Crop and resize a picture (Labs): the arithmetic of a crop, what a file says about itself, and what the copy is called.
 import { describe, expect, it } from "vitest";
-import { photoPlace, photoTaken } from "../src/inside/photo";
+import { photoTaken } from "../src/inside/photo";
+import { photoPlace } from "../src/pictureedit/place";
 import { moves, saysPlace, typeOf } from "../src/pictureedit/inspect";
 import { beginSteps, changeWords, editedName, firstFormat, flipEdit, freeName, growCrop, guessBytes, HANDLES, LEAST, matrixOf, moveCrop, outSize, pullCrop, redoStep, roughly, samples, setShape, startEdit, step, tooLong, tooManyPixels, turnEdit, typeCrop, undoStep, viewOf, type Dims, type Edit, type Rect } from "../src/pictureedit/model";
 

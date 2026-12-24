@@ -12,7 +12,7 @@ const me = "user:amy" as Address;
 const CANVAS = "dev.mini.canvas", NOTES = "dev.mini.notes";
 const world = vi.hoisted(() => ({
   convs: [] as { id: string }[], names: {} as Record<string, unknown>, apps: [] as unknown, opened: [] as unknown[], created: [] as unknown[], reads: [] as unknown[],
-  narrow: false,
+  narrow: false, body: "", shelf: {} as Record<string, unknown>, shelfReads: 0,
 }));
 
 vi.mock("./portal", async (orig) => ({
@@ -20,6 +20,7 @@ vi.mock("./portal", async (orig) => ({
   people: async () => [{ userId: "amy", name: "Amy" }, { userId: "bea", name: "Bea Lund" }],
   orgFederation: async () => ({ portal: { enabled: false }, policy: { enabled: false, allow: [] } }),
   discussedItems: async (...a: unknown[]) => { world.reads.push(a); return { head: 1, entries: world.names }; },
+  shelvedItems: async () => { world.shelfReads++; return { head: 1, entries: world.shelf }; },
 }));
 vi.mock("./host", async (orig) => {
   const messages: Record<string, unknown> = {
@@ -28,7 +29,7 @@ vi.mock("./host", async (orig) => {
     create: async (o: unknown) => { world.created.push(o); throw new Error("not in this test"); },
     open: (id: string) => ({
       id, close() {}, subscribe: () => () => {}, markRead: async () => {},
-      history: async () => [{ id: `${id}-m1`, conversation: id, seq: 1, from: "user:bea", body: "What about the date?", mentions: [], hops: 0, at: 1 }],
+      history: async () => [{ id: `${id}-m1`, conversation: id, seq: 1, from: "user:bea", body: world.body, mentions: [], hops: 0, at: 1 }],
     }),
     mail: { inbox: async () => [] },
     at: () => messages,
@@ -52,6 +53,7 @@ const root = document.createElement("div");
 beforeEach(async () => {
   (await import("./fold")).forgetFolds();
   world.opened = []; world.created = []; world.reads = [];
+  world.body = "What about the date?"; world.shelf = {}; world.shelfReads = 0;
   world.apps = [{ id: CANVAS, name: "Canvas", enabled: true }, { id: NOTES, name: "Notes", enabled: true }];
   world.names = { ...entry(CANVAS, "launch", "Launch plan"), ...entry(NOTES, "n1", "Meeting notes") };
   world.convs = [
@@ -180,6 +182,75 @@ describe("an open one", () => {
     await press(button(/^Members$/));
     expect(document.body.textContent).toContain("2 in Launch plan in Canvas");
     expect(document.body.textContent).toContain("Only whoever started the discussion");
+  });
+});
+
+describe("a link to an item in a message", () => {
+  const to = (key: string, more = "&ws=ws1", app = CANVAS) => `mini://open?app=${app}&item=${key}${more}`;
+  const chips = () => [...root.querySelectorAll<HTMLButtonElement>(".msg-body .msg-item-link")];
+  const body = () => root.querySelector(".msg-body");
+  const read = async (text: string) => { world.body = text; await mount({ conversation: "c1" }); await act(async () => { await new Promise((r) => setTimeout(r, 60)); }); await settle(); };
+
+  it("reads as the item, by the name its workspace has for it, and opens it with its key alone", async () => {
+    world.shelf = entry(CANVAS, "kept", "Kept board");
+    world.convs = [conv("c1", "general")];
+    await read(`@{user:amy} see ${to("launch")} and (${to("kept", "&ws=ws1")}).`);
+    expect(body()?.textContent).toBe("@Amy see Launch plan · Canvas and (Kept board · Canvas).");
+    expect(chips().map((b) => [b.type, b.getAttribute("aria-label")])).toEqual([["button", "Open Launch plan in Canvas"], ["button", "Open Kept board in Canvas"]]);
+    // Two links to one place are one read of its shelf.
+    expect(world.shelfReads).toBe(1);
+    await press(chips()[0]);
+    expect(world.opened).toEqual([{ app: CANVAS, key: "launch", context: { account: "acct", org: "org1", workspace: "acct/ws1" } }]);
+  });
+
+  it("opens in the project it names, where the reader sees that project", async () => {
+    await read(to("launch", "&ws=ws1&prj=p1"));
+    await press(chips()[0]);
+    expect(world.opened).toEqual([{ app: CANVAS, key: "launch", context: { account: "acct", org: "org1", workspace: "acct/ws1", project: "p1" } }]);
+  });
+
+  it("says only the app when the name is not known, and never the key", async () => {
+    await read(to("brd_9f2"));
+    expect(body()?.textContent).toBe("An item in Canvas");
+    expect(chips()[0]?.getAttribute("aria-label")).toBe("Open an item in Canvas");
+    expect(root.innerHTML).not.toContain("brd_9f2");
+  });
+
+  it("opens nothing for a workspace or a project the reader is not in, and says one thing about both", async () => {
+    await read(`${to("launch", "&ws=ws9")} ${to("launch", "&ws=ws1&prj=p9")}`);
+    expect(chips().map((b) => b.textContent)).toEqual(["An item in Canvas", "An item in Canvas"]);
+    const { ToastHost } = await import("./kitx"), at = document.createElement("div");
+    act(() => render(h(ToastHost, {}), at));
+    for (const b of chips()) {
+      await press(b);
+      expect(at.textContent).toMatch(/^That link is for a workspace you are not in\./);
+    }
+    act(() => render(null, at));
+    expect(world.opened).toEqual([]);
+    expect(world.shelfReads).toBe(0);
+  });
+
+  it.each([
+    ["too long", to("k".repeat(121))],
+    ["a control character", to("a%0Ab")],
+    ["a param said twice", to("a", "&ws=ws1&ws=ws1")],
+    ["a param of the app's own", to("a", "&go=s1:2")],
+    ["a page of Mini", to("a", "", "core")],
+    ["markup", "<img src=x onerror=alert(1)> <a href='mini://open?app=dev.mini.canvas'>x</a>"],
+  ])("stays the text it was when it is not a right link: %s", async (_what, text) => {
+    await read(text);
+    expect(chips()).toEqual([]);
+    expect(body()?.textContent).toBe(text);
+    expect(body()?.querySelector("a, img")).toBeNull();
+  });
+
+  it("is plain text while it is being written", async () => {
+    await read("Hi");
+    const box = root.querySelector<HTMLTextAreaElement>(".msg-thread textarea");
+    if (!box) throw new Error("no composer");
+    await act(async () => { box.value = to("launch"); box.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(box.value).toBe(to("launch"));
+    expect(root.querySelector(".msg-item-link")).toBeNull();
   });
 });
 

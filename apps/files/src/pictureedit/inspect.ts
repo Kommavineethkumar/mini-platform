@@ -1,6 +1,6 @@
 // Crop and resize a picture (Labs): what the bytes of a picture say before it is drawn. The bytes may be anything, so every
 // step moves forward and stops at the end. Pure.
-import { exifSaysPlace, photoPlace } from "../inside/photo";
+import { exifSaysPlace, photoPlace } from "./place";
 
 const viewOf = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength);
 const word = (b: Uint8Array, at: number, length: number) => String.fromCharCode(...b.subarray(at, at + length));

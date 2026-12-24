@@ -28,6 +28,14 @@ export function teamNews(comments: readonly TeamComment[], answers: readonly Tea
   return latest && (latest.good ? `${latest.by} says version ${latest.number} looks good.` : `${latest.by} wants changes in version ${latest.number}.`);
 }
 
+export interface Since { replies: number; version: boolean }
+/** Nothing is new about an app that was never opened: all of it is. `seen` is when it was last opened. */
+export function sinceSeen(app: Pick<TeamApp, "at" | "mine">, comments: readonly TeamComment[], seen: number | undefined): Since {
+  if (app.mine || !seen) return { replies: 0, version: false };
+  const mine = new Set(comments.filter((c) => c.mine).map((c) => c.to ?? c.id));
+  return { replies: comments.filter((c) => !c.mine && c.to && mine.has(c.to) && c.at > seen).length, version: app.at > seen };
+}
+
 /** What teammates said since `since`, that the maker has not dealt with. */
 export const newComments = (comments: readonly TeamComment[], since = 0): number => comments.filter((c) => !c.mine && !c.done && c.at > since).length;
 
@@ -44,6 +52,8 @@ export interface TeamAppsUi {
   news?: string;
   /** How many comments on one of the person's apps they have not read. */
   fresh: (key: string) => number;
+  /** What happened to a teammate's app since the person last opened it: answers to their comments, and another version. */
+  since: (key: string) => Since;
   read: (key: string) => void;
 }
 
@@ -94,12 +104,17 @@ export function useTeamApps(host: TeamHost, open: string | undefined, viewing: s
   }, [mine, team, viewing]);
 
   const fresh = useCallback((k: string) => (team ? newComments(team.comments(k), seen[k]) : 0), [team, seen]);
+  const since = useCallback((k: string): Since => {
+    const app = team?.list().find((a) => a.key === k);
+    return team && app ? sinceSeen(app, team.comments(k), seen[k]) : { replies: 0, version: false };
+  }, [team, seen]);
   const read = useCallback((k: string) => {
-    const last = Math.max(0, ...(team ? [...team.comments(k), ...team.answers(k), ...team.suggested(k)] : []).map((c) => c.at), team?.list().find((a) => a.key === k)?.used?.at ?? 0);
+    const app = team?.list().find((a) => a.key === k);
+    const last = Math.max(app?.at ?? 0, app?.used?.at ?? 0, ...(team ? [...team.comments(k), ...team.answers(k), ...team.suggested(k)] : []).map((c) => c.at));
     if (!last || last <= (seen[k] ?? 0)) return;
     const next = { ...seen, [k]: last };
     setSeen(next);
     void host.teamSeen?.set(next).catch(() => { /* shown as new once more the next time */ });
   }, [host, team, seen]);
-  return { team, ...(card ? { card } : {}), comments, answers, suggested, ...(news ? { news } : {}), fresh, read };
+  return { team, ...(card ? { card } : {}), comments, answers, suggested, ...(news ? { news } : {}), fresh, since, read };
 }
