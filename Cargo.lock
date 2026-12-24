@@ -2634,6 +2634,7 @@ dependencies = [
  "mini-contract",
  "mini-host",
  "mini-portal",
+ "mini-runtime",
  "mini-seal",
  "mini-store",
  "mini-trust",
