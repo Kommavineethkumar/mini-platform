@@ -1,7 +1,7 @@
 // What the Reader hands Notes (notesHandoff.ts): the capture sheet's fields for a selection, a page and the document, and
 // the "Kept about this" panel's subject. A workspace PDF is named by its path and page; a picked file has no path.
 import { describe, expect, it } from "vitest";
-import { MAX_SHARED_TEXT, documentCapture, keptAboutView, shareText } from "../src/notesHandoff";
+import { MAX_SHARED_TEXT, citeWithWeb, documentCapture, keptAboutView, shareText } from "../src/notesHandoff";
 
 const DOC = { title: "Attention", path: "papers/attention.pdf", page: 3 };
 const PICKED = { title: "Scan", path: "", page: 2 };
@@ -33,5 +33,16 @@ describe("documentCapture and keptAboutView", () => {
   it("offer nothing for a PDF with no workspace path", () => {
     expect(documentCapture(PICKED)).toBeNull();
     expect(keptAboutView(PICKED)).toBeNull();
+  });
+});
+
+describe("a PDF that came from the web", () => {
+  const web = "https://example.org/attention.pdf";
+  it("hands its address over beside its path, and cites it on a line of its own", () => {
+    expect(shareText({ ...DOC, web }, "words", "", "c").data).toMatchObject({ path: "papers/attention.pdf", page: 3, web });
+    expect(documentCapture({ ...DOC, web })?.params.capture.web).toBe(web);
+    expect(shareText({ ...PICKED, web }, "words", "", "c").data).not.toHaveProperty("web");
+    expect(citeWithWeb("[Attention, p. 3]", web)).toBe(`[Attention, p. 3]\n${web}`);
+    expect(citeWithWeb("[Attention, p. 3]", undefined)).toBe("[Attention, p. 3]");
   });
 });

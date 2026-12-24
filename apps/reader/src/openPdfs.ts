@@ -9,6 +9,9 @@ import type { DocState } from "./session";
 /** Starts the ids of the open rows; a pinned PDF's row id is its path alone. */
 export const OPEN_PREFIX = "open:";
 export const openRowId = (path: string) => OPEN_PREFIX + path;
+/** The open row of a PDF that is not at `path` any more, to take off: not while a view still shows it. */
+export const leftRow = (rows: readonly SidebarEntry[], path: string): string[] =>
+  rows.filter((r) => r.id === openRowId(path) && !r.ownerInstance).map((r) => r.id);
 export const isOpenRow = (id: string) => id.startsWith(OPEN_PREFIX);
 
 /**

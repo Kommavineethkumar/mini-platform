@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { addExcerpt, setNote, studyMap, type NewExcerpt, type Study } from "../src/study/model";
 import { SHARE_LIMITS, agentAsk, excerptMarkdown, excerptsMarkdown, mapDoc, notesCapture, shareDoc, sourceLine, type ShareDoc } from "../src/study/share";
+import { citesOf } from "../../notes/src/sources/parse";
 import { must } from "./labs-kit";
 
 const id = (n: number) => `x${n.toString(36).padStart(10, "0")}`;
@@ -86,5 +87,23 @@ describe("Ask the Agent", () => {
     expect(data.attachments.at(-1)).not.toHaveProperty("from");
     expect(left).toBe(0);
     for (let i = 0; i < 9; i++) expect(data.attachments.map((a) => a.text).join()).toContain(`Words of ${i}.`);
+  });
+});
+
+describe("a PDF that came from the web", () => {
+  const web = "https://example.org/plants.pdf";
+  it("has its address in each source line, which Notes reads as one source, the PDF", () => {
+    const one = must(notesCapture([{ ...other(), web }])), set = must(notesCapture([{ ...cells(), web }]));
+    expect(one.target.params.capture).toMatchObject({ path: "plants.pdf", web });
+    expect(set.target.params.capture.web).toBe(web);
+    const text = String(set.target.params.capture.selection);
+    expect(text).toContain(`> — Source: Cells (2nd ed.) · ${web} · papers/cells.pdf, page 12 · via Reader`);
+    const cites = citesOf(text);
+    expect(cites).toHaveLength(2);
+    expect(cites[1]).toMatchObject({ place: { kind: "document", path: "papers/cells.pdf", page: 12, title: "Cells (2nd ed.)" }, quotes: [{ text: "Mitosis has four phases." }] });
+  });
+  it("tells the Agent the address after the words", () => {
+    expect(must(agentAsk([{ ...other(), web }])).data.attachments[0]?.text).toBe(`Leaves are green.\n\nThis PDF came from ${web}`);
+    expect(must(agentAsk([{ ...other(), web }, cells()])).data.attachments.map((a) => a.text.includes(web))).toEqual([true, false]);
   });
 });

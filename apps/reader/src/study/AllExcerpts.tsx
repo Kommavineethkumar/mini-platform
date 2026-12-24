@@ -37,7 +37,10 @@ function PdfGroup({ d, rows, all }: { d: PdfExcerpts; rows: readonly Excerpt[]; 
   return (
     <section class="study-pdf" aria-label={d.title}>
       <h3 class="study-pdf-name" title={d.path}>{d.title}</h3>
-      {gone && <p class="study-gone">This PDF is not in your folder any more. It may have been moved or renamed. Its excerpts are kept, and you can still copy or send them.</p>}
+      {gone && <div class="study-gone">
+        <p>This PDF is not in your folder any more. It may have been moved or renamed. Its excerpts are kept, and you can still copy or send them.</p>
+        <Button size="sm" icon="search" label={`Find it: ${d.title}`} onClick={() => all.find(d.path)}>Find it</Button>
+      </div>}
       <ul class="study-rows" onKeyDown={onRowKey}>
         {rows.map((e) => {
           const key = pickKey(d.path, e.id), here = all.at.path === d.path && all.at.id === e.id;

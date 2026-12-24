@@ -1,7 +1,9 @@
 // The Properties sheet: what the open PDF is (its file, its metadata, the size of the page being read). It only shows what it
 // is given; App reads it through the session. Every value is untrusted text from the file and is rendered as text.
 import type { ComponentChildren } from "preact";
-import { Sheet } from "@mini/kit";
+import { Button, Sheet } from "@mini/kit";
+import { siteOf } from "./home/home";
+import "./home/home.css";
 import { formatBytes, paperName, type DocProperties } from "./view/docinfo";
 
 export interface PropertiesProps {
@@ -21,6 +23,8 @@ export interface PropertiesProps {
   loaded: boolean;
   /** Present only after a failed metadata read, not if metadata is absent. */
   metadataUnavailable?: boolean;
+  /** Where on the web the PDF is from, when that is known, and what can be done with it. */
+  web?: { url: string; title?: string; open(): void; copy(): void; remove(): void } | null;
   onClose: () => void;
 }
 
@@ -51,6 +55,21 @@ function date(d: Date | null, calendar?: string): ComponentChildren {
   return d ? <time dateTime={d.toISOString()}>{d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</time> : ABSENT;
 }
 
+/** The site and the address, and the three things a person may want with it. */
+function FromWeb({ url, title, open, copy, remove }: NonNullable<PropertiesProps["web"]>) {
+  return (
+    <div class="from-web">
+      <span>{title ? `${title} · ` : ""}{siteOf(url)}</span>
+      <span class="from-url" title={url}>{url}</span>
+      <span class="from-acts">
+        <Button size="sm" label="Open the web page" onClick={open}>Open</Button>
+        <Button size="sm" onClick={copy}>Copy address</Button>
+        <Button size="sm" kind="ghost" label="Remove the web address from this PDF" onClick={remove}>Remove</Button>
+      </span>
+    </div>
+  );
+}
+
 export function Properties(p: PropertiesProps) {
   const props = p.properties;
   /** A row read from the document: "…" while reading, "—" when absent or unreadable. */
@@ -69,6 +88,7 @@ export function Properties(p: PropertiesProps) {
     ["Pages", String(p.pages)],
     [`Page size (page ${p.page})`, size],
     ["File size", fileSize(p.size)],
+    ...(p.web ? [["From", <FromWeb key="web" {...p.web} />] satisfies Row] : []),
   ];
   const more: Row[] = [
     ...(known((d) => d.title) ? [] : [title]),
