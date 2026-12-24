@@ -17,7 +17,7 @@ async function openChores(mini: Mini) {
   render(h(App, {}), root);
   const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim().startsWith(name) && !b.disabled);
   const press = async (name: string) => { (await until(`the button ${name}`, () => button(name))).click(); };
-  await press("Shared");
+  await press("Studio");
   return { root, button, press, says: (words: string) => until(words, () => root.textContent?.includes(words)), close: () => { render(null, root); root.remove(); } };
 }
 
@@ -54,6 +54,16 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared chore, its turns and a thank y
     await vic.says("Asha's turn");
     await asha.press("Say thanks to Ben");
     await ben.says("Asha said thank you");
+
+    // Asha goes away: the turn is Ben's for everyone, and hers again once she is back.
+    asha.button("Close")?.click();
+    await asha.press("More");
+    (await until("the way to say it", () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Say when you are away")))).click();
+    (await until("the days to save", () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === "Save"))).click();
+    await asha.says("You are away until");
+    for (const p of [ben, vic]) await p.says(p === ben ? "Your turn" : "Ben's turn");
+    await asha.press("I’m back");
+    await vic.says("Asha's turn");
 
     const room = await vic.mini.collab.room("chores", { presenceMs: 0 });
     const id = (who: string) => t.of(who).id;

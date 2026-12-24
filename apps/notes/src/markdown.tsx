@@ -2,8 +2,10 @@
 // Task lines carry their line number, so ticking a box in the preview changes exactly that line of the note.
 import { Component, isValidElement, type ComponentChildren } from "preact";
 import { Checkbox } from "@mini/kit";
-import { TAG_BODY, TASK_LINE, WIKI_LINK, safeUrl } from "./core";
-import { trimBareLinkTail } from "./kinLinks";
+import { TASK_LINE, safeUrl } from "./core";
+import { INLINE_RE, trimBareLinkTail } from "./inline";
+import { FoldMark, foldId } from "./parts/FoldMark";
+import type { FoldView } from "./parts/folds";
 import type { NotePicture } from "./pictures/model";
 import { citesOf } from "./sources/parse";
 import { QuoteOpen, SourceLine, sourceMarks, type OpenSource, type SourceMarks } from "./sources/QuoteSource";
@@ -38,6 +40,8 @@ export interface MarkdownProps {
   pictures?: PictureDraw;
   /** A quote's source was pressed (sources/): open the page or PDF again. Without it a source line is drawn as any other text. */
   onSource?: OpenSource;
+  /** Folding the parts of a note (Labs): what is under a folded heading is left out. Keep it the same object between renders. */
+  folds?: FoldView;
   /** The text is a whole note: its first line is the note's title and is drawn as one, also when written without a "#". */
   note?: boolean;
 }
@@ -62,19 +66,6 @@ const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
 /** A first line longer than this reads as a paragraph, not as a title. */
 const TITLE_MAX = 80;
 
-const INLINE = [
-  "(`+)([\\s\\S]*?)\\1", // 1 2: code span
-  WIKI_LINK, // 3 4: [[title|shown]]
-  "!?\\[([^\\]\\n]*)\\]\\(([^)\\s]+)\\)", // 5 6: [label](url), and ![label](url), a picture, shown as its link
-  "\\*\\*([^*\\n]+)\\*\\*", // 7: bold
-  "~~([^~\\n]+)~~", // 8: struck
-  "\\*([^*\\s](?:[^*\\n]*[^*\\s])?)\\*", // 9: emphasis
-  "(https?:\\/\\/[^\\s<>\\]]+)", // 10: bare link
-  `(^|[^\\w&/#])#(${TAG_BODY})`, // 11 12: #tag
-  "(?<![\\w_])__([^_\\n](?:[^\\n]*?[^_\\n])?)__(?!\\.?\\w)", // 13: bold, written with underscores (never part of a name: a_file_name and __init__.py stay)
-  "(?<![\\w_])_([^_\\s](?:[^_\\n]*[^_\\s])?)_(?!\\.?\\w)", // 14: emphasis, the same way
-].join("|");
-const INLINE_RE = new RegExp(INLINE, "g");
 const TAG_TRAIL = /[/-]+$/;
 const DIGIT_RE = /\d/;
 
@@ -219,10 +210,12 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
     const h = text.match(HEADING);
     if (h) {
       const level = h[1]!.length;
-      const kids = inline(h[2]!, c);
       // The note line it came from, so a place kept at this heading (place.ts) can be scrolled back to in the preview.
       const n = lines[i]!.n;
-      out.push(level === 1 ? <h1 data-line={n} data-block-line={n}>{kids}</h1> : level === 2 ? <h2 data-line={n} data-block-line={n}>{kids}</h2> : level === 3 ? <h3 data-line={n} data-block-line={n}>{kids}</h3> : level === 4 ? <h4 data-line={n} data-block-line={n}>{kids}</h4> : level === 5 ? <h5 data-line={n} data-block-line={n}>{kids}</h5> : <h6 data-line={n} data-block-line={n}>{kids}</h6>);
+      const fold = c.note ? c.folds?.at(n) : undefined, kids = inline(h[2]!, c);
+      const H = `h${level}` as "h1";
+      out.push(<H data-line={n} data-block-line={n} aria-labelledby={fold && foldId(n)}>{fold && c.folds ? <FoldMark line={n} fold={fold} view={c.folds}>{kids}</FoldMark> : kids}</H>);
+      if (fold?.folded) while ((lines[i + 1]?.n ?? fold.end) < fold.end) i++;
       i++; continue;
     }
 
@@ -322,6 +315,7 @@ export class Markdown extends Component<MarkdownProps> {
       next.onSource !== p.onSource ||
       next.stain !== p.stain ||
       next.pictures !== p.pictures ||
+      next.folds !== p.folds ||
       next.note !== p.note
     );
   }

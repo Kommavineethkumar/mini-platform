@@ -107,6 +107,17 @@ describe("All tabs: every room's tabs in one list, newest first", () => {
     expect(roomsFlat.value).toBe(false);
   });
 
+  it("a tab in no room keeps its whole width: only its spoken name says so", () => {
+    apps.value = [...apps.value, app("notes", "Notes")];
+    sidebarEntries.value = [entry("notes", "Lunch menu", { lastActiveAt: T0 - 5_000 })];
+    twoRooms();
+    draw();
+    act(() => root.querySelector<HTMLButtonElement>(".rm-flat-tgl")?.click());
+    const row = must(root.querySelector<HTMLElement>(".rm-flat .sb-r"));
+    expect(row.querySelector(".rm-where")).toBeNull();
+    expect(row.getAttribute("aria-label")).toContain("not in a room");
+  });
+
   it("offers no All tabs before there is a room", () => {
     draw();
     expect(root.querySelector(".rm-flat-tgl")).toBeNull();

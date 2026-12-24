@@ -1,16 +1,17 @@
 // Focus dims the world (labs.focusdim): the running block, its hold and its digest. The rules and words are in focusDimModel.ts;
 // this module wires them to the store's toast gate (state/store.ts `setToastGate`, the same gate Quiet hour uses), the pending
 // requests and the inbox (both passed through as a soft dot, never raised), the panes (the scrim, frame/focusDim.css) and the
-// Focus app's timer (its island line says when a block starts, pauses, resumes and ends). Session only: the digest is forgotten
+// Focus app's timer (its entry in the island says when a block starts, pauses, resumes and ends). Session only: the digest is forgotten
 // when Mini closes, and the prefs (how dark, one pane lit, the length) stay on this device. Nothing is sent to anyone: no status,
 // no message, no "heads-down" sign. Nothing held is ever answered, approved or declined: a request stays pending where it was.
-import { computed, effect, signal } from "@preact/signals";
+import { computed, effect, signal, untracked } from "@preact/signals";
 import { appNotificationWords, isAppNotification, notificationWords } from "@mini/types";
 import { api } from "../api/client";
 import { labFocusDim } from "./labSignals";
+import { activityState } from "./islandActivities";
 import { focusedId, islands, itemTitle, layout, pendingRequests, setToastGate, tideActionLeft, type TideItem, type ToastGate, type ToastItem } from "./store";
 import { appName } from "./sidebar";
-import { inboxItems } from "./inbox";
+import { inboxHeard, inboxItems } from "./inbox";
 import { noteTitle } from "./inboxLogic";
 import { noteWords } from "./itemDiscussions";
 import { focusDimActive, focusDimmed, focusHeldRequests, focusLit, focusOnePane } from "./focusDimSignals";
@@ -50,7 +51,7 @@ export function setFocusPrefs(p: Partial<FocusPrefs>): void {
 /** The soft dot: things that passed through for you and still wait (a request still pending, an inbox row still unread). */
 export const focusWaiting = computed(() => {
   const pend = new Set(pendingRequests.value.map((r) => r.id));
-  const unread = new Set(inboxItems.value.filter((i) => i.note.readAt === null).map((i) => i.key));
+  const unread = new Set(inboxHeard.value.filter((i) => i.note.readAt === null).map((i) => i.key));
   return focusLog.value.filter((e) => e.outcome === "dot" && (e.requestId ? pend.has(e.requestId) : e.inboxKey ? unread.has(e.inboxKey) : true));
 });
 
@@ -118,7 +119,7 @@ export function sortRequests(): void {
 /** Inbox rows that arrived since the last look: mentions and reviews a soft dot, the rest held silently. */
 export function sortInbox(): void {
   if (!focusRun.peek()) return;
-  for (const it of inboxItems.peek()) {
+  for (const it of inboxHeard.peek()) {
     const k = `i:${it.key}`;
     if (seen.has(k) || it.note.readAt !== null) continue;
     seen.add(k);
@@ -238,10 +239,21 @@ export function runDigestAction(e: FocusEntry): void {
 const FRESH_MS = 60_000;
 let lastIsland = "";
 
+/**
+ * What Focus says about its timer, as the one line this has always read: from its live entry (`block`, apps/focus/src/blockActivity.ts),
+ * or, from an older Focus, the line itself.
+ */
+function focusAppLine(): { kind: string; text: string; at: number } | undefined {
+  const a = activityState.value.items[`${FOCUS_APP}/block`], line = islands.value[FOCUS_APP];
+  if (!a) return line;
+  if (a.endedAt !== undefined) return { kind: "done", text: "", at: a.updatedAt };
+  return { kind: "working", at: a.updatedAt, text: a.endsAt === undefined ? "Focus · paused" : `Focus · ${Math.max(1, Math.ceil((a.endsAt - a.updatedAt) / 60_000))}m left` };
+}
+
 /** The Focus app's island line changed: start, pause, resume or end the block with its timer. Only while the person has
  *  "Dim when the Focus app starts a block" on (the default), and never over a block they started themselves. */
 export function followFocusApp(): void {
-  const e = islands.peek()[FOCUS_APP];
+  const e = untracked(focusAppLine);
   const key = e ? `${e.kind}\u0000${e.text}\u0000${e.at}` : "";
   if (key === lastIsland) return;
   lastIsland = key;
@@ -291,7 +303,7 @@ export function wireFocusDim(): void {
     unwire.push(() => { window.removeEventListener("pointerdown", onInput, true); window.removeEventListener("keydown", onInput, true); });
   }
   unwire.push(effect(() => { pendingRequests.value; if (focusRun.value) sortRequests(); }));
-  unwire.push(effect(() => { inboxItems.value; if (focusRun.value) sortInbox(); }));
+  unwire.push(effect(() => { inboxHeard.value; if (focusRun.value) sortInbox(); }));
   unwire.push(effect(() => {
     const run = focusRun.value;
     const items = layout.value.items;
@@ -300,7 +312,7 @@ export function wireFocusDim(): void {
     focusOnePane.value = !!run?.onePaneLit;
     focusDimmed.value = run ? dimmedIds(items, run.lit) : new Set();
   }));
-  unwire.push(effect(() => { islands.value; labFocusDim.value; followFocusApp(); }));
+  unwire.push(effect(() => { islands.value; activityState.value; labFocusDim.value; followFocusApp(); }));
   unwire.push(effect(() => {
     if (labFocusDim.value) return;
     // Off: nothing of it stays open, so turning it back on does not bring an old sheet or digest back.
