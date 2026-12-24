@@ -161,7 +161,7 @@ export const EDIT_INSTRUCTION = `Apply this change by editing the current file. 
 (replacement lines)
 >>>>>>> REPLACE
 
-Rules: SEARCH text must match the current file character for character and be unique in it; keep each block small (a few lines of context is enough); use several blocks; to add code, SEARCH an anchor line and repeat it in REPLACE together with the new code. Do not rewrite the whole file. Do not repeat the header. Only when the change makes the app use a Mini capability or a host it did not use before, add one line before the blocks: @@USES followed by the whole "uses" list as JSON on that line.
+Rules: SEARCH text must match the current file character for character and be unique in it; keep each block small (a few lines of context is enough); use several blocks; to add code, SEARCH an anchor line and repeat it in REPLACE together with the new code. Do not rewrite the whole file. Do not repeat the header. Only when the change makes the app use a Mini capability or a host it did not use before, add one line before the blocks: @@USES followed by the whole "uses" list as JSON on that line. Permissions are worked out from the code, so a new one needs no mention. Keep what already works as it is (a PDF the app draws itself, for one) unless the change is about it.
 
 Change: `;
 

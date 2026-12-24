@@ -29,6 +29,8 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
 * Its name, then one short line that says what the person gets, then where to look. The switch itself says on or off; words say it only when that
   is news: on by default, or off when Mini comes with it on. The full sentence is behind
   the "?" beside the name.
+* The name says what the thing is in plain words, about 40 characters or fewer, no codenames (docs/dev/SIMPLE_FIRST.md). The
+  design hub's own name for it ("Cairn", "Tide") stays a search word in `ui/shell/src/pages/settings/search.ts`.
 * The short line is in `ui/shell/src/state/labShort.ts`, by lab id: everyday words, 100 characters or fewer, no codenames. A lab
   with no line there shows the first sentence of its `sentence`, so write that one short or add a line.
 

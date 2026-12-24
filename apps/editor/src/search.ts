@@ -5,8 +5,8 @@
 
 export interface LineHit { /** 1-based. */ line: number; /** 1-based column of the first match. */ col: number; /** The line, trimmed and shortened around the match. */ text: string; /** Matches inside `text`, as [start, end). */ ranges: [number, number][] }
 export interface FileGroup { path: string; hits: LineHit[]; /** The file's name matches but no line does. */ nameOnly: boolean; /** The file has more matches than are listed. */ more: boolean }
-export interface SearchOptions { caseSensitive?: boolean }
-export interface SearchResult { groups: FileGroup[]; /** Matching lines listed. */ total: number; truncated: boolean; source: "files" | "scan" }
+export interface SearchOptions { caseSensitive?: boolean; /** Hand back the text of each file listed too (Replace in every file, Labs). */ keepTexts?: boolean }
+export interface SearchResult { groups: FileGroup[]; /** Matching lines listed. */ total: number; truncated: boolean; source: "files" | "scan"; /** With `keepTexts`: each listed file as it was searched. */ texts?: Map<string, string> }
 
 export const MIN_QUERY = 2;
 export const MAX_HITS_PER_FILE = 50;
@@ -39,31 +39,37 @@ export function matchInSight(text: string, ranges: [number, number][], room: num
   const from = Math.max(1, Math.min(first[0], Math.max(first[0] - Math.floor(room / 3), first[1] - room + 1)));
   return { text: `…${text.slice(from)}`, ranges: ranges.map(([s, e]) => [s - from + 1, e - from + 1]) };
 }
+/** Where `needle` (from `needleOf`) stands in one line, as [start, end) in the line's own characters. */
+export function matchesInLine(line: string, needle: string, opts: SearchOptions = {}): [number, number][] {
+  const hay = opts.caseSensitive ? line : foldCase(line);
+  const starts: number[] = [];
+  for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + needle.length)) starts.push(at);
+  const matches: [number, number][] = starts.map(at => [at, at + needle.length]);
+  if (starts.length && hay.length !== line.length) {
+    // Search offsets refer to the lowercased string; an expanding character (İ → i + dot) still occupies one original span.
+    const offsets: number[] = [], ends: number[] = [];
+    let at = 0;
+    for (const char of line) {
+      const end = at + char.length;
+      for (let i = 0; i < char.toLowerCase().length; i++) { offsets.push(at); ends.push(end); }
+      at = end;
+    }
+    for (const match of matches) { match[0] = offsets[match[0]] ?? match[0]; match[1] = ends[match[1] - 1] ?? match[1]; }
+  }
+  return matches;
+}
+export const needleOf = (query: string, opts: SearchOptions = {}): string => opts.caseSensitive ? query : foldCase(query);
 
 /** The lines of `text` that contain `query` (a plain substring, not a pattern). */
 export function findInText(text: string, query: string, opts: SearchOptions = {}, max = MAX_HITS_PER_FILE): { hits: LineHit[]; more: boolean } {
   const hits: LineHit[] = [];
   if (!query) return { hits, more: false };
-  const needle = opts.caseSensitive ? query : foldCase(query);
+  const needle = needleOf(query, opts);
   const lines = text.split(/\r\n?|\n/);
   for (let n = 0; n < lines.length; n++) {
-    const line = lines[n] ?? "", hay = opts.caseSensitive ? line : foldCase(line);
-    const starts: number[] = [];
-    for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + needle.length)) starts.push(at);
-    if (!starts.length) continue;
+    const line = lines[n] ?? "", matches = matchesInLine(line, needle, opts);
+    if (!matches.length) continue;
     if (hits.length >= max) return { hits, more: true };
-    const matches: [number, number][] = starts.map(at => [at, at + needle.length]);
-    if (hay.length !== line.length) {
-      // Search offsets refer to the lowercased string; an expanding character (İ → i + dot) still occupies one original span.
-      const offsets: number[] = [], ends: number[] = [];
-      let at = 0;
-      for (const char of line) {
-        const end = at + char.length;
-        for (let i = 0; i < char.toLowerCase().length; i++) { offsets.push(at); ends.push(end); }
-        at = end;
-      }
-      for (const match of matches) { match[0] = offsets[match[0]] ?? match[0]; match[1] = ends[match[1] - 1] ?? match[1]; }
-    }
     hits.push({ line: n + 1, col: (matches[0]?.[0] ?? 0) + 1, ...snippet(line, matches) });
   }
   return { hits, more: false };
@@ -137,5 +143,8 @@ export async function searchWorkspace(query: string, opts: SearchOptions, deps: 
     files.push(...batch);
   }
   const g = groupResults(files, q, opts);
-  return { groups: g.groups, total: g.total, truncated: truncated || g.truncated, source };
+  const result: SearchResult = { groups: g.groups, total: g.total, truncated: truncated || g.truncated, source };
+  if (!opts.keepTexts) return result;
+  const listed = new Set(g.groups.filter((x) => !x.nameOnly).map((x) => x.path));
+  return { ...result, texts: new Map(files.flatMap((f) => (f.text !== null && listed.has(f.path) ? [[f.path, f.text] as [string, string]] : []))) };
 }

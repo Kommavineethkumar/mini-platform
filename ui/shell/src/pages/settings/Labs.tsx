@@ -45,7 +45,14 @@ const { parts, apps: appGroups } = labGroups();
 type Batch = { left: number; done: Lab[]; failed: Lab[]; end: (done: readonly Lab[], failed: readonly Lab[]) => void };
 
 /** What a page hears about a switch it asked for. */
-type Asker = { said: (lab: Lab, why: string | undefined) => void; old: (lab: Lab, is: boolean) => void; saved: (lab: Lab, on: boolean) => void };
+type Asker = { saved: (lab: Lab, on: boolean) => void };
+
+/** Why a switch did not move, for its row. Not one page's own: a save can fail after the person has left Labs and come back. */
+const failedLabs = signal<Partial<Record<LabId, string>>>({});
+/** Labs whose app is installed at a version older than the lab: the switch is not one that copy knows, so it needs an update. */
+const staleLabs = signal<Partial<Record<LabId, true>>>({});
+const said = (lab: Lab, why: string | undefined) => { failedLabs.value = { ...failedLabs.peek(), [lab.id]: why }; };
+const old = (lab: Lab, is: boolean) => { staleLabs.value = { ...staleLabs.peek(), [lab.id]: is || undefined }; };
 
 /**
  * The switches waiting to be saved, in order. One queue for as long as this window lives, not one per visit: core switches can
@@ -64,21 +71,21 @@ async function saveWaiting(): Promise<void> {
   saving = true;
   try {
     for (const [lab, { on, asker, batch }] of waiting) {
-      asker.said(lab, undefined);
+      said(lab, undefined);
       try {
         // A different save may have held the queue while this app was removed or disabled.
         if (lab.switch.kind === "app" && labNeeds(lab, availableApps())) continue;
         await setLab(lab, on, saveSetting);
         if (batch) batch.done.push(lab);
         else { await readAgain(); asker.saved(lab, on); }
-        asker.old(lab, false);
+        old(lab, false);
       } catch (e) {
         batch?.failed.push(lab);
         if (lab.switch.kind === "app" && appTooOld(e)) {
           // Not a failure to show as an error: the row offers the update instead (refreshed now, so the button is there).
-          asker.old(lab, true);
+          old(lab, true);
           void refreshUpdates();
-        } else asker.said(lab, `${lab.name} is still ${on ? "off" : "on"}. ${humanError(e)}`);
+        } else said(lab, `${lab.name} is still ${on ? "off" : "on"}. ${humanError(e)}`);
         if (!batch) await readAgain();
       } finally {
         waiting.delete(lab);
@@ -143,17 +150,14 @@ export function Labs(props: PageProps) {
   useEffect(() => {
     const again = () => read.current();
     pages.add(again);
-    return () => { pages.delete(again); };
+    // What was said on the rows was for this visit.
+    return () => { pages.delete(again); failedLabs.value = {}; staleLabs.value = {}; };
   }, []);
-  const [failed, setFailed] = useState<Partial<Record<LabId, string>>>({});
-  // Labs whose app is installed at a version older than the lab: the switch is not one that copy knows, so it needs an update.
-  const [stale, setStale] = useState<Partial<Record<LabId, true>>>({});
+  const failed = failedLabs.value, stale = staleLabs.value;
   // Labs to turn on once their app's update lands, by app id, with when it was asked (an older update does not count).
   const afterUpdate = useRef(new Map<string, { lab: Lab; at: number }>());
 
   const asker: Asker = {
-    said: (lab, why) => setFailed((prev) => ({ ...prev, [lab.id]: why })),
-    old: (lab, is) => setStale((prev) => ({ ...prev, [lab.id]: is || undefined })),
     saved: (lab, on) => {
       const app = on ? opens(lab) : undefined;
       const text = on ? `${lab.name} is on. Look in ${labWords(lab.where)}.` : `${lab.name} is off.`;
@@ -212,7 +216,7 @@ export function Labs(props: PageProps) {
       const done = updated[appId];
       if (!done || done.at < want.at) continue;
       afterUpdate.current.delete(appId);
-      setStale((prev) => ({ ...prev, [want.lab.id]: undefined }));
+      old(want.lab, false);
       void flip(want.lab, true);
     }
   }, [updated]);
@@ -248,12 +252,14 @@ export function Labs(props: PageProps) {
     const offer = owner ? updateOffers.value[owner] : undefined;
     const ownerName = offer?.name ?? apps.value.find((a) => a.id === owner)?.manifest.name ?? "its app";
     const updating = !!owner && updatingApps.value.has(owner);
+    // "Turn on Tape too" was pressed on this row, so this row says why Tape did not move: Tape's own row may be out of sight.
+    const why = failed[lab.id] ?? (base && on ? failed[base.id] ?? (stale[base.id] ? `${base.name} needs a newer copy of its app. Its own row has the update.` : undefined) : undefined);
     const sub = (
       <>
         {state && `${state} `}Where: {labWords(lab.where)}.{base ? (lab.alsoNeedsFor ? ` ${lab.alsoNeedsFor[0]?.toUpperCase() ?? ""}${lab.alsoNeedsFor.slice(1)} need ${base.name} on too, which is off; the rest works.` : ` Needs ${base.name} on too, ${baseNeeds ? `which is in ${baseNeeds}, and ${baseNeeds} is not available here` : "which is off"}, so it does nothing yet.`) : ""}
         {base && on && !baseNeeds && <span class="lab-update"><Button size="sm" onClick={(e) => { const at = (e.currentTarget as Element).closest(".set-row"); handOn(e, () => at?.querySelector<HTMLElement>('[role="switch"]')); void flip(base, true); }}>Turn on {base.name} too</Button></span>}
         {quiet !== null && <span style={{ display: "block" }}>Not used on this device in {quiet} days. It stays on until you turn it off.</span>}
-        {failed[lab.id] && <span role="alert" style={{ display: "block", color: "var(--danger-ink)" }}>{failed[lab.id]}</span>}
+        {why && <span role="alert" style={{ display: "block", color: "var(--danger-ink)" }}>{why}</span>}
         {owner && (
           <span role="status" class="lab-update">
             {offer ? `This needs ${ownerName} ${offer.to}. You have ${offer.from}.` : `This needs a newer ${ownerName}. Mini found no update yet.`}
@@ -338,7 +344,7 @@ export function Labs(props: PageProps) {
         <div class="lab-back"><span>{moved.length === 1 ? "1 switch is" : `${moved.length} switches are`} not how Mini came.</span><Button size="sm" busy={putting} onClick={(e) => { handOn(e, () => bar.current?.querySelector<HTMLElement>("button[aria-pressed]")); putBack(moved); }}>{moved.length === 1 ? "Put it back" : "Put them back"}</Button></div>
       )}
       {finding ? (
-        found.length ? found.map((g) => <SettingGroup key={g.place} id={labGroupId(g.place)} title={<span class="lab-found">{lead(g)}{g.name}</span>}>{g.labs.map((l) => row(l))}</SettingGroup>)
+        found.length ? found.map((g) => <SettingGroup key={g.place} title={<span class="lab-found">{lead(g)}{g.name}</span>}>{g.labs.map((l) => row(l))}</SettingGroup>)
           : <EmptyPanel size="compact" icon={null} title={q.trim() ? <>No switches match "{q.trim()}".</> : "No switches to show."} body={q.trim() ? (onlyOn || onlyNew ? "Only some of the switches are being looked through." : "Try a shorter word, or the name of the app it is in.") : undefined}
               action={{ label: "Show every group", onClick: () => { showAll(); bar.current?.querySelector("input")?.focus(); } }} />
       ) : (
