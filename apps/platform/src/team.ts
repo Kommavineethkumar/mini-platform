@@ -38,7 +38,7 @@ export interface TeamItem {
 }
 export interface TeamItems { place: { kind: Place["kind"]; name: string }; /** Whose items these are, when one person was asked about. */ person?: string; items: TeamItem[]; total: number; /** Why there is nothing, when that needs saying. */ note?: string; untrusted: Untrusted }
 
-export interface TeamMessage { seq: number; from: string; at: string; text: string; /** The app or agent that wrote it for them. */ via?: string; mine?: true; handover?: true; decided?: true; /** It is a question with answers to pick, and this is how it stands. */ question?: TeamQuestion }
+export interface TeamMessage { seq: number; from: string; at: string; text: string; /** The app or agent that wrote it for them. */ via?: string; mine?: true; /** Its writer changed the words later. */ corrected?: true; /** Its writer took it back: the words are gone. */ takenBack?: true; handover?: true; decided?: true; /** It is a question with answers to pick, and this is how it stands. */ question?: TeamQuestion }
 /** A question with answers to pick, and what people picked so far. */
 export interface TeamQuestion {
   text: string;
@@ -55,7 +55,7 @@ export interface TeamDiscussion { app: string; key: string; title?: string; link
 
 export const SHOW = ["all", "shelf", "discussions", "with_me", "decisions", "on_screen"] as const;
 const enc = encodeURIComponent;
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+export const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const iso = (ms: number): string => new Date(ms).toISOString();
 export const decisionOf = (d: Decision, me: string): TeamDecision => ({ text: d.text, decidedBy: d.by.id === me ? "You" : d.by.name, ...(d.via ? { via: d.via } : {}), at: iso(d.at), seq: d.seq });
 /** Set only when there are some. */
@@ -64,7 +64,7 @@ const decidedIn = (e: DiscussionEntry | null, me: string): { decided?: TeamDecis
 // ---------------------------------------------------------------- the Portal, as the person
 
 type Failed = Error & { code?: string; status?: number; reason?: string };
-export async function portal<T = Record<string, unknown>>(ctx: Pick<WorkerCtx, "cap" | "context">, method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+export async function portal<T = Record<string, unknown>>(ctx: Pick<WorkerCtx, "cap" | "context">, method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T> {
   const r = await ctx.cap<{ status: number; body?: unknown }>("portal.api", "request", { account: ctx.context.account, method, path, ...(body === undefined ? {} : { body }) });
   if (r.status >= 200 && r.status < 300) return r.body as T;
   const err = isObj(r.body) && isObj(r.body.error) ? r.body.error : {};
@@ -263,7 +263,7 @@ export const words = (body: string, names: Names): string => segments(body).map(
 export function shownMessage(m: Message, names: Names, me: Address | null): TeamMessage {
   return {
     seq: m.seq, from: whoText(m.from, names, me ?? undefined), at: iso(m.at), text: words(m.body, names), ...(m.via ? { via: m.via } : {}),
-    ...(m.from === me ? { mine: true as const } : {}), ...(m.subject === HANDOVER_SUBJECT ? { handover: true as const } : {}),
+    ...(m.from === me ? { mine: true as const } : {}), ...(m.edited ? { corrected: true as const } : {}), ...(m.removed ? { takenBack: true as const } : {}), ...(m.subject === HANDOVER_SUBJECT ? { handover: true as const } : {}),
   };
 }
 
