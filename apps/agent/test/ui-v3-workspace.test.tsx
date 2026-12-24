@@ -655,7 +655,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     await seed(c, chat(), [run("r1")]);
     await show(c);
     await act(() => { c.toggleInspector(true, "context"); });
-    expect(root.querySelector("aside.ag-inspector")!.textContent).toContain("No AGENTS.md or .mini/AGENT.md is loaded for this chat.");
+    expect(root.querySelector("aside.ag-inspector")!.textContent).toContain("This chat has no project instructions.");
   });
 });
 

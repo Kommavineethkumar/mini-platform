@@ -42,7 +42,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The day as a leaf of a calendar. */
 .kt-leaf { display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; min-width: calc(34px * var(--text-scale)); padding: var(--sp-05) var(--sp-1); border-radius: var(--r-md); background: var(--fill2); color: var(--muted); font-size: var(--fs-micro); line-height: var(--lh-tight); }
 .kt-leaf b { color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
-.kt-leaf[data-today] { background: var(--accent-wash); color: var(--accent-ink); }
+.kt-leaf[data-today] { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent-text); }
 .kt-leaf[data-today] b { color: inherit; }
 
 /* ---------------------------------------------------------------- one person */
