@@ -64,6 +64,7 @@ A press on the head sends `menubar.drag` and then the window op `startDrag` (`pa
 - A PDF is read page by page under `[Page N]` headings and stops between two pages; pages without words are named. A long file ends with a line that says it was cut, for the Agent, and the chip says how much of it goes.
 - Refused, each by name and in one sentence: empty, larger than the readers take (24 MB, Office 15 MB), locked with a password, damaged, a PDF without words, a kind Mini cannot read, a folder, no longer there. More than three: the ones left out are named.
 - `menubar.files` opens the system's dialog, for the menu bar window only (`crates/mini-desktop/src/menubar_files.rs`). The window steps aside as it does for a picture of the screen and comes back where it was. The desktop reads up to three files off the main thread and hands each over by itself (`menubarFiles`): a name and bytes, or a name and a reason. A lock meanwhile drops them.
+- On Linux WebKitGTK tells a page that something was dropped and hands it no file, so there the desktop takes the drop (`menubar_files::drops`) and hands the files over the same way. Words and links let go on the window stay the page's.
 - On a Mac the window closes when a click elsewhere takes the keyboard. A file dragged straight out of a folder window behind it should not do that (still to be tried on a Mac); a window that is kept open (D131) stays either way.
 
 ## Talking (D159)

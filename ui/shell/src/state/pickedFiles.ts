@@ -5,6 +5,9 @@
 //   menu bar → desktop   {type:"menubar.files"}
 //   desktop → menu bar   __MINI_SHELL__.menubarFiles({count})                          the dialog closed; 0 when nothing was picked
 //                        __MINI_SHELL__.menubarFiles({name, data} | {name, reason})    then each file, in order
+//
+// On Linux, where the web view hands a page no dropped file, the desktop does: `{over}` while files are held over the window, and once
+// they are let go `{count, dropped: true}` and each file, as above. Elsewhere the page has the drop itself (pages/menubar/AskBox.tsx).
 import { signal } from "@preact/signals";
 import { postDesktop } from "./popWindows";
 
@@ -17,6 +20,9 @@ export const filesPending = signal(false);
 /** What came back, until the box takes it. */
 export const filesAnswer = signal<readonly PickedFile[] | null>(null);
 
+/** Files are held over the window (Linux). */
+export const filesOver = signal(false);
+
 let left = 0;
 let come: PickedFile[] = [];
 
@@ -28,8 +34,11 @@ export function pickFiles(): void {
 
 /** Files nobody here asked for (the page was rebuilt, or Mini was locked meanwhile) are dropped. */
 export function receiveMenubarFiles(raw: unknown): boolean {
-  if (!raw || typeof raw !== "object" || !filesPending.peek()) return false;
-  const { count, name, data, reason } = raw as Record<string, unknown>;
+  if (!raw || typeof raw !== "object") return false;
+  const { over, count, dropped, name, data, reason } = raw as Record<string, unknown>;
+  if (typeof over === "boolean") { filesOver.value = over; return true; }
+  if (typeof count === "number" && dropped === true) filesPending.value = true;
+  if (!filesPending.peek()) return false;
   if (typeof count === "number") {
     left = count; come = [];
   } else {
@@ -49,6 +58,7 @@ export function receiveMenubarFiles(raw: unknown): boolean {
 /** Mini was locked: files on their way are not wanted any more. */
 export function forgetPickedFiles(): void {
   filesPending.value = false;
+  filesOver.value = false;
   filesAnswer.value = null;
   left = 0; come = [];
 }

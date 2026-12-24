@@ -6,7 +6,7 @@ import { Button, Icon, IconButton, platformKind } from "@mini/kit";
 import { askProblem, type GlanceAskTo } from "../../state/glanceChat";
 import { COPIED_TEXT, GLANCE_FILES_MAX, GLANCE_PASTE_LONG, glanceFilesFit } from "../../state/glanceFiles";
 import { sendGlanceAct } from "../../state/glancePresenter";
-import { type FileRefusal, filesAnswer } from "../../state/pickedFiles";
+import { type FileRefusal, filesAnswer, filesOver } from "../../state/pickedFiles";
 import { formatChord, osOf } from "../../state/shortcutsModel";
 import { openPictureSettings, pictureAnswer } from "../../state/screenPicture";
 import { AddMenu } from "./AddMenu";
@@ -114,7 +114,8 @@ export function AskBox({ modes, mode, onMode, text, onText, files, onFiles, gone
     void latest.current(picked.map((f): Added => ("blob" in f ? f : f.reason === "too_many" ? { name: f.name, extra: true } : { name: f.name, refused: REFUSED[f.reason] })));
   }, [picked, canAttach]);
   // A file may be let go anywhere on the window: the box is a small thing to hit, and a miss must not open the file in the box's place.
-  const [over, setOver] = useState(false);
+  const [dragged, setOver] = useState(false);
+  const over = dragged || (canAttach && filesOver.value);
   useEffect(() => {
     if (!canAttach) return;
     let out: ReturnType<typeof setTimeout> | undefined;

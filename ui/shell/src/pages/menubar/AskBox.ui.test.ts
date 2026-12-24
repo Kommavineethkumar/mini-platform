@@ -294,5 +294,11 @@ describe("files, with a message to Mini", () => {
     expect(err().split("\n")).toEqual([`film.mov: ${ATTACH_WORDS.heavy}`, `gone.txt: ${ATTACH_WORDS.file}`, "One message takes up to 3 files. Not added: b.txt."]);
     forgetPickedFiles();
     expect(receiveMenubarFiles({ count: 1 })).toBe(false); // nobody asked
+    // On Linux the desktop hands over what was let go on the window.
+    await tell({ over: true });
+    expect(root.querySelector(".mb-ask")?.hasAttribute("data-over")).toBe(true);
+    await tell({ over: false }); await tell({ count: 1, dropped: true }); await tell({ name: "c.txt", data: btoa("Yo") });
+    await settle(() => chips().length === 2);
+    expect(chips()).toEqual(["a.txt", "c.txt"]);
   });
 });

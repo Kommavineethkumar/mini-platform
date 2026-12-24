@@ -763,8 +763,13 @@ impl Native {
 
     /// The file dialog closed (the first answer), or the next file is read. Files of a dialog that a lock cut short are dropped.
     pub fn files_picked(&mut self, target: &EventLoopWindowTarget<UserEvent>, answer: &Value) {
-        let back = answer.get("count").is_none() || self.come_back(target);
-        if let Some(m) = self.menubar.as_ref().filter(|_| back && !self.locked) {
+        if answer.get("count").is_none() || self.come_back(target) {
+            self.tell_files(answer);
+        }
+    }
+
+    pub(super) fn tell_files(&self, answer: &Value) {
+        if let Some(m) = self.menubar.as_ref().filter(|_| !self.locked) {
             let _ = m.view.evaluate_script(&scripts::menubar_files_script(answer));
         }
     }

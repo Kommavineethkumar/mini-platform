@@ -76,6 +76,9 @@ type ReplySlot = Arc<Mutex<Option<Reply>>>;
 pub enum NativeNote {
     /// A snapshot for occlusion in window `win`: base64 JPEG ([`crate::occlusion::SNAPSHOT_FORMAT`]), or why it failed.
     Shot { win: String, gen: u64, id: String, data: Result<String, String> },
+    /// Files are held over the menu bar window, or were let go on it: what its page is told ([`crate::menubar_files::drops`]).
+    #[cfg(target_os = "linux")]
+    MenubarDrop(Value),
     /// The shell page of window `win` started loading (a reload): whatever it held is gone.
     ShellLoading { win: String },
     /// The web content process behind window `win`'s shell page ended (macOS took its memory back, or it crashed): the
