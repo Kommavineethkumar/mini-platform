@@ -796,7 +796,7 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
       const left = takeOut(cur.text, added, cur.updatedAt === added.updatedAt);
       if ("why" in left) throw Object.assign(new Error(left.why), { code: "conflict" });
       try {
-        const { note, undo } = await worker["notes.update.v1"]({ id, text: left.text, expectedUpdatedAt: cur.updatedAt, ...(input.expectedWorkspace === undefined ? {} : { expectedWorkspace: input.expectedWorkspace }) }, ctx);
+        const { note, undo } = await worker["notes.update.v1"]({ id, text: left.text, expectedUpdatedAt: cur.updatedAt, ...(input.expectedWorkspace === undefined ? {} : { expectedWorkspace: input.expectedWorkspace }), keepVersion: true }, ctx);
         return { note, removed: true, ...(undo ? { undo } : {}) };
       } catch (e) {
         if ((e as Error)?.message !== CHANGED_SINCE || attempt === APPEND_ATTEMPTS) throw e;
@@ -973,9 +973,10 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     if (!cur) throw Object.assign(new Error("That note is no longer here."), { code: "not_found" });
     if (isTrashed(cur)) throw inTrash(IN_TRASH);
     const left = withoutTodo(cur.text, input);
-    if (left.bare) await worker["notes.delete.v1"]({ id, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
-    else await worker["notes.update.v1"]({ id, text: left.text, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
-    return { removed: true };
+    const { undo } = left.bare
+      ? await worker["notes.delete.v1"]({ id, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx)
+      : await worker["notes.update.v1"]({ id, text: left.text, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace, keepVersion: true }, ctx);
+    return { removed: true, ...(undo ? { undo } : {}) };
   },
 
   async "notes.launcher.search.v1"(input, ctx) {

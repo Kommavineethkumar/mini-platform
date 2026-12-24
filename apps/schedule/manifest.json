@@ -896,6 +896,25 @@
           "version": {
             "type": "number",
             "description": "The version from the same answer."
+          },
+          "also": {
+            "type": "array",
+            "description": "The other blocks of one day plan, from the same answer.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "again": {
+            "type": "boolean",
+            "description": "Make the change again after it was taken back. Only as the undo of that take-back gives it"
           }
         },
         "required": [
@@ -911,6 +930,26 @@
           },
           "message": {
             "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this back: run this action with this input"
           }
         },
         "required": [
@@ -1431,6 +1470,26 @@
           "reminders": {
             "type": "string",
             "description": "off when no card will appear before a block starts"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this back: run this action with this input"
           }
         },
         "required": [

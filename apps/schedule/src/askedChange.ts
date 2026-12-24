@@ -9,6 +9,7 @@ import { CollabConflictError, type CollabEntry, type CollabRoom } from "@mini/sd
 import type { Asker } from "./about";
 import { localStamp } from "./agentEvents";
 import { UNDO_ACTION, addedNow, cleanNotes, daysAsked, isPerson, timeAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
+import type { Written } from "./fitWrites";
 import { waitForScreen } from "./joinAction";
 import { LIMITS, MINUTE, addDays, dayFromKey, dayKey, eventProblem, type ScheduleEvent } from "./model";
 import { readOrigin } from "./origin";
@@ -23,7 +24,7 @@ export const CHANGE_ACTION = "schedule.event.change.v1", REMOVE_ACTION = "schedu
 export interface Asking { app: string | null; reads: boolean }
 
 /** How to take it back (docs/CONTRACT.md "Undo from the bar"). It names the event and nothing of what is in it. */
-export interface WayBack { action: string; input: { id: string; version: number }; title: string }
+export interface WayBack { action: string; input: { id: string; version: number; /** The other events of one day plan. */ also?: { id: string; version: number }[]; /** Make the change again after it was put back. */ again?: true }; title: string }
 /** `changed: false` always has a `message` in plain words. `title` is left out for whoever may not read it, unless they gave it. */
 export interface ChangeAnswer { changed: boolean; id?: string; title?: string; start?: string; end?: string; /** For whole days: the last of them. */ until?: string; undo?: WayBack; message?: string }
 export interface RemoveAnswer { removed: boolean; id?: string; undo?: WayBack; message?: string }
@@ -68,12 +69,16 @@ function whenAsked(e: ScheduleEvent, input: Record<string, unknown>, now: number
 
 // ------------------------------------------------------------------ the way back
 
-/** What an ask changed or took off, as it was. `version`: what the change left behind, or for one taken off, the version that went.
- *  `added`: an ask put it there, so there is no before, and the way back takes it off again. */
-export interface Before { id: string; version: number; value: ScheduleEvent; gone?: true; added?: true }
+/** What an ask changed or took off, as it was. `version`: what the change left behind, or for one taken off, `offAt` the version that went.
+ *  `added`: an ask put it there, so there is no before, and the way back takes it off again. `from`: the version it had before.
+ *  Putting an event back writes a new version, so `from` and `to` follow it: a change made before that one still knows what it left.
+ *  `undone`: it was put back, and `after` is what that replaced, so the change can be made again. */
+export interface Before { id: string; version: number; value: ScheduleEvent; gone?: true; added?: true; from?: number; to?: number; undone?: true; after?: ScheduleEvent }
+/** What names a taking off: after the version that went, and never the same as the change that left that version. */
+const offAt = (seq: number): number => seq + 0.5;
 /** Kept on this device, the last few, so that a way back holds an id and never an event's words. */
 export interface BeforeStore { read(): Promise<Before[]>; write(all: Before[]): Promise<unknown> }
-export const BEFORE_KEY = "schedule.asked.before.v1", BEFORE_MAX = 20;
+export const BEFORE_KEY = "schedule.asked.before.v1", BEFORE_MAX = 60;
 export const readBefore = (v: unknown): Before[] => (Array.isArray(v) ? v : []).filter((b): b is Before =>
   isRecord(b) && typeof b.id === "string" && typeof b.version === "number" && eventProblem(b.value) === null).slice(-BEFORE_MAX);
 
@@ -93,19 +98,65 @@ export async function addedWayBack(answer: CreateAnswer, store: BeforeStore): Pr
   return it ? { ...answer, ...await wayBack(store, { ...it, added: true }, "Take it off your schedule") } : answer;
 }
 
-/** Puts an event back as it was before an ask changed it or took it off, only while nothing changed it since. Null when no such ask
- *  is known. The Agent's app asks for the person's Undo in a chat, for what the assistant did there. */
+/** How many events one way back may name, a whole day plan among them. */
+const TOGETHER_MAX = 60;
+const named = (input: unknown): { id: unknown; version: unknown }[] => {
+  const o = isRecord(input) ? input : {}, also = (Array.isArray(o.also) ? o.also : []).filter(isRecord);
+  return [o, ...also].slice(0, TOGETHER_MAX).map(({ id, version }) => ({ id, version }));
+};
+
+/** The way back of a day plan (daySave.ts): its blocks together, each only while it is as the plan left it. */
+export async function planWayBack(written: readonly Written[], store: BeforeStore): Promise<{ undo?: WayBack }> {
+  const kept = written.flatMap(({ id, before, after, ifSeq, seq }): Before[] => {
+    if (!before) return after ? [{ id, version: seq, value: after, added: true }] : [];
+    return [after ? { id, version: seq, from: ifSeq, value: before } : { id, version: offAt(ifSeq), from: ifSeq, value: before, gone: true }];
+  }).slice(0, TOGETHER_MAX);
+  const [first, ...rest] = kept;
+  if (!first) return {};
+  try { await store.write([...(await store.read()).filter((b) => !kept.some((k) => k.id === b.id && k.version === b.version)), ...kept].slice(-BEFORE_MAX)); }
+  catch { return {}; }
+  return { undo: { action: UNDO_ACTION, input: { id: first.id, version: first.version, ...(rest.length ? { also: rest.map(({ id, version }) => ({ id, version })) } : {}) }, title: "Take the day plan back" } };
+}
+
+/** Puts events back as they were before an ask changed them or took them off, or with `again` makes the ask's changes again, each only
+ *  while nothing else changed it since. Null when no such ask is known. The Agent's app asks for the person's Undo in a chat, for what the assistant did there. */
 export async function putBackAsked(input: unknown, app: string | null, room: ChangeRoom | null, store: BeforeStore): Promise<UndoAnswer | null> {
-  const { id, version } = isRecord(input) ? input : { id: undefined, version: undefined };
-  const all = await store.read(), before = all.find((b) => b.id === id && b.version === version && (app === null || app === AGENT_APP || itsOwn(b.value, app)));
-  if (!before) return null;
+  const again = isRecord(input) && input.again === true, asked = named(input), seen = await store.read();
+  const mine = asked.map(({ id, version }) => seen.find((b) => b.id === id && b.version === version && !!b.undone === again && (app === null || app === AGENT_APP || itsOwn(b.value, app))));
+  if (!mine.some(Boolean)) return null;
   if (!room) return { removed: false, message: NO_ROOM };
-  const now = room.entries().find((e) => e.id === before.id);
-  if (before.gone ? now : !now || now.pending || now.seq !== before.version) return { removed: false, message: SINCE };
-  try { await (before.added ? room.remove(before.id, { ifSeq: before.version }) : room.update(before.id, before.value, { ifSeq: before.gone ? 0 : before.version })); }
-  catch (e) { if (e instanceof CollabConflictError) return { removed: false, message: SINCE }; throw e; }
-  await store.write(all.filter((b) => b !== before)).catch(() => {});
-  return { removed: true };
+  let all = seen, left = 0;
+  const done: { id: unknown; version: unknown }[] = [];
+  for (const [i, b] of mine.entries()) {
+    const next = b && await turn(all.find((x) => x.id === b.id && x.version === b.version) ?? b, all, room);
+    if (next) { all = next; done.push(asked[i] as { id: unknown; version: unknown }); } else left++;
+  }
+  if (!done.length) return { removed: false, message: SINCE };
+  await store.write(all).catch(() => {});
+  const [{ id, version } = { id: "", version: 0 }, ...also] = done, plan = asked.length > 1;
+  const title = again ? (plan ? "Take the day plan back" : "Take the change back") : plan ? "Put the day plan on again" : "Make the change again";
+  return {
+    removed: true, ...(left ? { message: `${left} of them changed since, so ${left === 1 ? "it was" : "they were"} left.` } : {}),
+    undo: { action: UNDO_ACTION, input: { id: String(id), version: Number(version), ...(also.length ? { also: also as { id: string; version: number }[] } : {}), ...(again ? {} : { again: true }) }, title },
+  };
+}
+/** One event the other way round. Answers what is kept from now on, or null where something else changed it since. */
+async function turn(b: Before, all: readonly Before[], room: ChangeRoom): Promise<Before[] | null> {
+  const now = room.entries().find((e) => e.id === b.id), to = b.to ?? b.version, missing = b.undone ? b.added : b.gone, at = b.undone ? b.from : to;
+  if (missing ? now : !now || now.pending || now.seq !== at) return null;
+  const want = b.undone ? (b.gone ? null : b.added ? b.value : b.after) : b.added ? null : b.value;
+  if (want === undefined) return null;
+  let seq: number | undefined;
+  try { if (want) seq = (await room.update(b.id, want, { ifSeq: now?.seq ?? 0 })).seq; else await room.remove(b.id, { ifSeq: now?.seq ?? 0 }); }
+  catch (e) { if (e instanceof CollabConflictError) return null; throw e; }
+  const { undone, after: _after, ...rest } = b, turned: Before = undone ? rest : { ...rest, undone: true, ...(now && !b.added ? { after: now.value } : {}) };
+  // What stands there now is what an earlier or a later change of the same event left or found, under a new version.
+  const was = b.undone ? to : b.from;
+  return all.map((x) => {
+    const y = x.id === b.id && x.version === b.version ? turned : x;
+    if (y.id !== b.id || seq === undefined || was === undefined) return y;
+    return { ...y, ...(y.from === was ? { from: seq } : {}), ...(!y.gone && (y.to ?? y.version) === was ? { to: seq } : {}) };
+  });
 }
 
 // ------------------------------------------------------------------ the changes
@@ -132,7 +183,7 @@ export async function changeAsked(input: unknown, by: Asking, room: ChangeRoom |
   try { saved = await room.update(entry.id, next, { ifSeq: entry.seq }); }
   catch (e) { if (e instanceof CollabConflictError) return { changed: false, message: SINCE }; throw e; }
   if (saved.pending) return { changed: true, ...said, message: "Changed. It will finish saving when Mini is back online." };
-  return { changed: true, ...said, ...await wayBack(store, { id: entry.id, version: saved.seq, value: was }, "Put the event back as it was") };
+  return { changed: true, ...said, ...await wayBack(store, { id: entry.id, version: saved.seq, from: entry.seq, value: was }, "Put the event back as it was") };
 }
 
 /** Takes one event of the person's own off the schedule. */
@@ -143,7 +194,7 @@ export async function removeAsked(input: unknown, app: string | null, room: Chan
   const { id, seq, value } = entry;
   try { await room.remove(id, { ifSeq: seq }); }
   catch (e) { if (e instanceof CollabConflictError) return { removed: false, message: SINCE }; throw e; }
-  return { removed: true, id, ...await wayBack(store, { id, version: seq, value, gone: true }, "Put the event back on your schedule") };
+  return { removed: true, id, ...await wayBack(store, { id, version: offAt(seq), from: seq, value, gone: true }, "Put the event back on your schedule") };
 }
 
 // ------------------------------------------------------------------ asked before the screen is ready

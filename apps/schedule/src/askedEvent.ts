@@ -246,7 +246,7 @@ export function withWayBack(answer: CreateAnswer, typed = false): CreateAnswer {
 export const addedNow = (answer: CreateAnswer): { id: string; version: number; value: ScheduleEvent } | null =>
   answer.created && last && last.id === answer.id && last.version !== undefined ? { id: last.id, version: last.version, value: last.value } : null;
 
-export interface UndoAnswer { removed: boolean; message?: string }
+export interface UndoAnswer { removed: boolean; message?: string; /** How to make the change again. */ undo?: { action: string; input: Record<string, unknown>; title: string } }
 /** The part of a collab room it needs. */
 export type UndoRoom = Pick<CollabRoom<ScheduleEvent, never>, "entries" | "remove">;
 

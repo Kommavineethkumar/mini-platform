@@ -116,7 +116,7 @@ export type NotesActions = {
   "notes.line.add.v1": { input: { id: string; text: string; expectedWorkspace?: string }; output: NotesActions["notes.append.v1"]["output"] };
   "notes.todo.reword.v1": { input: import("./todos/move").TodoWords & { expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
   "notes.todo.set.v1": { input: import("./todos/widget").TodoTick & { expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
-  "notes.todo.remove.v1": { input: import("./todos/widget").TodoRemove & { expectedWorkspace?: string }; output: { removed: boolean } };
+  "notes.todo.remove.v1": { input: import("./todos/widget").TodoRemove & { expectedWorkspace?: string }; output: { removed: boolean; undo?: UndoHint } };
   "notes.todo.add.v1": { input: { text: string; id?: string; /** `YYYY-MM-DD`: when it is due, written into its words. */ day?: string; expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
   "notes.launcher.search.v1": { input: { query?: string } | undefined; output: LauncherAnswer };
   "notes.revisions.list.v1": { input: { id: string }; output: { revisions: RevisionView[] } };

@@ -440,3 +440,20 @@ describe("trips.linked.items.v1", () => {
   });
   it("refuses another app", async () => { await expect(ask({ query: "tuscany" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
 });
+
+it("takes changes to one trip back newest first, and makes them again", async () => {
+  const { id } = await add(), all = async () => ({ ...(await get(id)), deleted: (await run("trips.list.v1", {})).deleted });
+  const stands = [await all()], undos: Undo[] = [];
+  const keep = async (r: { undo?: Undo | null }) => { if (r.undo) undos.unshift(r.undo); stands.push(await all()); };
+  const { booking, undo: booked } = await run("trips.booking.add.v1", { trip: id, ...hotel });
+  await keep({ undo: booked });
+  await keep(await run("trips.booking.update.v1", { trip: id, item: booking.id, toTime: "10:00" }));
+  await keep(await run("trips.booking.update.v1", { trip: id, item: booking.id, toTime: "09:00", note: "Early" }));
+  await keep(await run("trips.plan.add.v1", { trip: id, text: "Boboli gardens" }));
+  await keep(await run("trips.remove.v1", { trip: id, items: [booking.id] }));
+  await keep(await run("trips.delete.v1", { trip: id }).then(async (r) => { await undo(r.undo); return {}; }));
+  stands.pop();
+  const turn = async (u: Undo) => (await undo(u) as { undo: Undo }).undo, again: Undo[] = [];
+  for (const [i, u] of undos.entries()) { again.unshift(await turn(u)); expect(await all()).toEqual(stands[stands.length - 2 - i]); }
+  for (const [i, u] of again.entries()) { await turn(u); expect(await all()).toEqual(stands[i + 1]); }
+});

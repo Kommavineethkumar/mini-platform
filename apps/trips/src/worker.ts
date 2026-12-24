@@ -6,7 +6,7 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { type Also, besideChanged, besideGone, besideNew, follow, type Invoke, putOn, takeOff } from "./alongside";
 import { nextWidget, openScreen, tripChoices, type Glimpse } from "./cards";
 import {
-  compareTrips, duplicate, emptyContents, findTrip, full, isAhead, isTheirs, line, movedAlong, NAME_MAX, parseDay, parsePackLine, parsePlanLine, noteChanged, pickByName, plural, problem, putBack, rowOf, setAside, takeOut, TRIPS_MAX, withBooking, withPack, withPlan, withTrip, written,
+  compareTrips, duplicate, emptyContents, findTrip, full, isAhead, isTheirs, line, movedAlong, NAME_MAX, parseDay, parsePackLine, parsePlanLine, noteChanged, pickByName, plural, problem, rowOf, setAside, takeOut, TRIPS_MAX, turnBack, withBooking, withPack, withPlan, withTrip, written,
   bringsOf, FOR_MAX, forSelf, type Booking, type BookingFields, type Contents, type PackFields, type PackItem, type PlanFields, type PlanItem, type Teammate, type Trip, type TripFields, type TripRow, type TripTeam, type Todo,
 } from "./core";
 import { dateText, daysBetween, dayTitle, localDay, localTime } from "./days";
@@ -73,7 +73,7 @@ export type Actions = FileActions & {
   "trips.update.v1": { input: TripFields & { trip: string; movePlan?: boolean; moveOnly?: string[]; /** Its days go back on the person's Schedule: the change that this undoes took them off. */ onSchedule?: boolean }; output: { trip: TripRow; moved?: number; undo: Undo } & Beside };
   "trips.duplicate.v1": { input: { trip: string; name?: string; from?: string }; output: { trip: TripRow; undo: Undo } };
   "trips.delete.v1": { input: { trip: string }; output: { deleted: { id: string; name: string }; undo: Undo } & Beside };
-  "trips.restore.v1": { input: { id: string }; output: { trip: TripRow } & Beside };
+  "trips.restore.v1": { input: { id: string }; output: { trip: TripRow; undo: Undo } & Beside };
   "trips.plan.add.v1": { input: Which & PlanFields; output: { item: PlanItem; where: string; undo: Undo } };
   "trips.plan.update.v1": { input: Which & PlanFields & { item: string }; output: { item: PlanItem; where: string; undo: Undo } };
   "trips.booking.add.v1": { input: Which & BookingFields & OnShared; output: { booking: Covered; undo: Undo } };
@@ -88,7 +88,7 @@ export type Actions = FileActions & {
   "trips.packing.save.v1": { input: Which & { name: string; items?: Packable[] }; output: { list: { id: string; name: string; count: number }; replaced: boolean; undo: Undo } };
   "trips.packing.forget.v1": { input: { list: string }; output: { forgotten: { id: string; name: string }; undo: Undo } };
   "trips.remove.v1": { input: Which & { items: string[] }; output: { removed: string[]; undo: Undo } };
-  "trips.putback.v1": { input: { trip: string; key: string }; output: { trip: string } };
+  "trips.putback.v1": { input: { trip: string; key: string; again?: boolean }; output: { trip: string; undo: Undo } };
   "trips.kept.list.v1": { input: KeptListInput; output: KeptList };
   "trips.dates.list.v1": { input: DatesInput; output: DatesList };
   "trips.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
@@ -343,7 +343,7 @@ export default defineWorker<Actions>({
   async "trips.restore.v1"(input, ctx) {
     const { scheduled, ...trip } = await restoreTrip(ctx, input?.id ?? "");
     const beside = assists(ctx) ? also(await besideNew(otherApps(ctx), trip, today())) : scheduled && await putOn(otherApps(ctx), trip, today()) ? { schedule: "Back on your Schedule too" } : {};
-    return { trip: rowOf(trip, today()), ...beside };
+    return { trip: rowOf(trip, today()), ...beside, undo: { action: "trips.delete.v1", input: { trip: trip.id }, title: `Delete “${trip.name}” again` } };
   },
 
   async "trips.plan.add.v1"(input, ctx) {
@@ -497,8 +497,9 @@ export default defineWorker<Actions>({
     return { removed, undo: { action: "trips.putback.v1", input: { trip: id, key }, title: removed.length === 1 ? `Bring back “${removed[0]}”` : `Bring back these ${removed.length}` } };
   },
   async "trips.putback.v1"(input, ctx) {
-    const { id } = await named(ctx, input?.trip);
-    return change(ctx, id, (_trip, c) => ({ contents: putBack(c, input.key), out: { trip: id } }));
+    const { id } = await named(ctx, input?.trip), { key } = input, again = input.again === true;
+    const undo: Undo = { action: "trips.putback.v1", input: { trip: id, key, ...(again ? {} : { again: true }) }, title: again ? "Take the change back" : "Make the change again" };
+    return change(ctx, id, (_trip, c) => ({ contents: turnBack(c, key, again, today()), out: { trip: id, undo } }));
   },
 
   ...fileActions(which),
