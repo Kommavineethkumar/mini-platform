@@ -9,6 +9,7 @@ import { blockFor } from "../orgPolicy";
 import { tabs } from "../state";
 import { copyAndToast } from "../tabActions";
 import { Popup } from "./common";
+import { useRowMotion } from "./rowMotion";
 import { downloadsLandOn, openShelf } from "../landing";
 import { downloadOriginOf } from "../askWhere";
 import { downloadOriginLine } from "../core/askDownload";
@@ -30,6 +31,8 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
   const counts = downloadFilterCounts(list, filtering ? query : "");
   const shown = filtering ? filterDownloads(list, kind, query) : list;
   const chips = DOWNLOAD_FILTERS.filter(f => f.id === "all" || f.id === kind || counts[f.id] > 0);
+  // Rows close up when one is removed; another kind is another list. Every match is named, not only those drawn so far.
+  const rowsBox = useRef<HTMLDivElement>(null);
   // Even a single named kind can narrow All when some matching files have no kind chip.
   const showKinds = kind !== "all" || chips.some(f => f.id !== "all" && counts[f.id] < counts.all);
   const chunk = useAutoChunk(shown.length, { initial: 40, step: 40 });
@@ -92,6 +95,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
     (restore.neighbours.find(row => row.isConnected) ?? heading.current)?.focus();
   }, [list]);
   const [history, setHistory] = useState<"loading" | "ready" | "unavailable">("loading");
+  useRowMotion(rowsBox, [...shown.map((d) => d.id), "foot"], { ready: history !== "loading", view: `${kind}\u0001${filtering ? query : ""}` });
   const historyError = useRef<HTMLDivElement>(null);
   const retryFocus = useRef<{ from: HTMLElement; atHeading?: boolean }>();
   const retryButton = () => historyError.current?.querySelector("button");
@@ -239,6 +243,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
       {filtering && shown.length === 0 && <EmptyPanel size="compact" icon="search" title={emptyFilterTitle(kind, query)}
         action={{ label: "Show all downloads", onClick: () => { setQuery(""); setKind("all"); } }} />}
       {history === "ready" && list.length === 0 && <EmptyPanel size="compact" icon="download" title="No downloads yet" body="Files you download show up here." />}
+      <div ref={rowsBox}>
       {visible.map((d) => {
         const percent = d.totalBytes && d.totalBytes > 0 && d.receivedBytes !== undefined && Number.isFinite(d.receivedBytes)
           ? Math.max(0, Math.min(100, Math.floor(100 * d.receivedBytes / d.totalBytes))) : undefined;
@@ -251,8 +256,8 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
         const size = d.state === "completed" && !d.blocked ? fileSize(d.totalBytes) : undefined;
         return (
         <Fragment key={d.id}>
-        {day && <h3 class="dl-day">{day}</h3>}
-        <fieldset class="dl-row" tabIndex={-1} aria-label={d.name}
+        {day && <h3 class="dl-day" data-flip-key={`day:${d.id}`}>{day}</h3>}
+        <fieldset class="dl-row" data-flip-key={d.id} tabIndex={-1} aria-label={d.name}
           onFocusCapture={(e) => {
             const trigger = e.target;
             if (d.state === "started" && trigger instanceof HTMLButtonElement && trigger.classList.contains("dl-cancel")) {
@@ -292,7 +297,8 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
         );
       })}
       {chunk.hasMore && <div ref={chunk.sentinelRef} aria-hidden="true" data-auto-chunk-sentinel="" style={{ height: 1, width: "100%", pointerEvents: "none" }} />}
-      <div class="dl-foot muted">{inProgress(list) ? `${inProgress(list)} in progress` : "Files are saved to your Downloads folder."}</div>
+      <div class="dl-foot muted" data-flip-key="foot">{inProgress(list) ? `${inProgress(list)} in progress` : "Files are saved to your Downloads folder."}</div>
+      </div>
     </Popup>
   );
 }
