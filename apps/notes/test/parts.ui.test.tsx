@@ -64,8 +64,7 @@ describe("the switch and the way in", () => {
   it("off: no row in More, nothing kept is read; on: with two headings; a flip shows at once", async () => {
     await start(false);
     await press("More"); expect(find("Arrange the parts…")).toBeUndefined();
-    // The way back of a sent note (wayBack.ts) is the one thing an open note asks for by itself.
-    expect(vi.mocked(mini.kv.get).mock.calls.filter(([k]).mock.calls.map((c) => c[0]).filter((k) => !k.startsWith("way:"))).toEqual([]);
+    expect(vi.mocked(mini.kv.get).mock.calls.map((c) => c[0]).filter((k) => !k.startsWith("way:"))).toEqual([]);
     await flip(true);
     expect(find("Arrange the parts…")).toBeDefined();
     render(null, host);
