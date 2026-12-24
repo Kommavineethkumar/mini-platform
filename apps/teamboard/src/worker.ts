@@ -24,7 +24,7 @@ import { tasksScreen } from "./launcherScreen";
 import { FORMS_ROOM, entriesOf, readForms, seenBy } from "./forms";
 import { TEAM_ONLY, answeredTask, formsScreen, keepRequest, listForms, pickForm, placeOf, readAnswers, type FormRooms, type FormsList } from "./formActions";
 import { boardPageLinks } from "./pageLinks";
-import { EVENTS, daysAsked, readAhead } from "./roomAhead";
+import { EVENTS, daysAsked, neverOpened, readAhead } from "./roomAhead";
 import { roomAnswer } from "./roomAnswer";
 import type { RoomAnswer } from "./roomAnswer";
 import { elsewhereOf } from "./roomElsewhere";
@@ -620,7 +620,7 @@ export default defineWorker<Actions>({
     // More than one page is asked person by person only in the view, where somebody waits for it.
     const elsewhere = rows && rows.length < ORG_PAGE ? elsewhereOf({ rows, missed: new Set() }, data.people, data.tasks, at) : null;
     const room = roomOf({ tasks: data.tasks, columns: data.board.columns, doneColumn: boardDoneColumn(data.board), people: data.people, meId: "", today });
-    return roomAnswer({ room, people: data.people, meId, ahead: said === null ? null : readAhead(said, data.people, meId, today), elsewhere, today });
+    return roomAnswer({ room, people: data.people, meId, ahead: said === null ? null : readAhead(said, data.people, meId, today), elsewhere, today, unopened: neverOpened(said) });
   },
 
   /** The tasks an item is linked to (workTasks.ts). Only reads, as the person: their board, its room, or their own links on this device. */

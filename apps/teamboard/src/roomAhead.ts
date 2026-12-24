@@ -4,10 +4,11 @@
 // Of Schedule's answer (`schedule.events.list.v1`) only names, days and times are read, never what an event is called. What only
 // the reader can see, their Only me events, is left out too, so everyone's row is what the team is told.
 //
-// Schedule gives a name and no id. So a name counts only while one person of the board is called that; two stretches away of one
-// name that share a day are two people. In every other case nothing is said. Nor is a blank day a free one: it means that nothing is
+// Who is away and who shares busy time comes with an id (`ids`). The people of an event are names only. So a name counts only while
+// one person of the board is called that; two stretches away of one name that share a day are two people. In every other case
+// nothing is said. Nor is a blank day a free one: it means that nothing is
 // shared, so nothing here says "free", and nobody is ranked by it.
-import { daysUntil } from "./core";
+import { bare, daysUntil } from "./core";
 import type { Person, Task } from "./core";
 import { addDays, dayLabel, isDay, shortDay } from "./plan";
 import { clockWords, lengthWords, minuteOf } from "./todayPicks";
@@ -22,7 +23,7 @@ const MOST = 100;
 const NAME_MAX = 64;
 const DAY = 24 * 60;
 
-export const daysAsked = (today: string): { from: string; to: string; limit: number } => ({ from: today, to: addDays(today, ROOM_DAYS - 1), limit: MOST });
+export const daysAsked = (today: string): { from: string; to: string; limit: number; ids: true } => ({ from: today, to: addDays(today, ROOM_DAYS - 1), limit: MOST, ids: true });
 
 /** Days away, both included. `cover`: who they said takes over, in Schedule's words for them. */
 export interface AwaySpan { from: string; to: string; cover: string }
@@ -46,17 +47,22 @@ export function joined(spans: readonly Span[]): Span[] {
   return out;
 }
 
+/** Schedule keeps what a team shares on each computer, once it has been opened there. Before that it does not know, which is not "nothing shared". */
+export const neverOpened = (answer: unknown): boolean => rec(answer).unopened === true;
+
 /** What Schedule said, for the people of this board. Null when it could not say. */
 export function readAhead(answer: unknown, people: readonly Pick<Person, "id" | "name">[], meId: string, today: string): Ahead | null {
   const a = rec(answer);
-  if (!Array.isArray(a.events) || a.problem !== undefined || a.incomplete === true) return null;
+  if (!Array.isArray(a.events) || a.problem !== undefined || a.incomplete === true || neverOpened(a)) return null;
   const called = new Map<string, string | null>();
   for (const p of people) { const k = keyOf(p.name); if (k) called.set(k, called.has(k) && called.get(k) !== p.id ? null : p.id); }
+  const board = new Map(people.map((p) => [bare(p.id), p] as const));
+  /** By id where Schedule gave one: then a name decides nothing, also for somebody who is not on this board. */
+  const whose = (id: unknown, name: unknown) => (typeof id === "string" && id ? board.get(bare(id))?.id : called.get(keyOf(name))) ?? null;
   const last = addDays(today, ROOM_DAYS - 1);
 
   const busy = new Map<string, Map<string, Span[]>>();
-  const take = (who: string, start: unknown, end: unknown) => {
-    const id = called.get(who);
+  const take = (id: string | null | undefined, start: unknown, end: unknown) => {
     if (!id) return;
     const days = busy.get(id) ?? new Map<string, Span[]>();
     for (let day = today; day <= last; day = addDays(day, 1)) {
@@ -71,15 +77,17 @@ export function readAhead(answer: unknown, people: readonly Pick<Person, "id" | 
   for (const e of events) {
     if (e.busy === true || e.private === true) continue;
     const not = new Set(names(rec(e.answers).cannot));
-    for (const who of new Set([keyOf(e.host), ...names(e.people)])) if (who && !not.has(who)) take(who, e.start, e.end);
+    for (const who of new Set([keyOf(e.host), ...names(e.people)])) if (who && !not.has(who)) take(called.get(who), e.start, e.end);
   }
-  for (const b of others) take(keyOf(b.person), b.start, b.end);
+  for (const b of others) take(whose(b.id, b.person), b.start, b.end);
 
-  const away = new Map<string, AwaySpan[]>();
+  const away = new Map<string, AwaySpan[]>(), byName = new Map<string, AwaySpan[]>();
   for (const s of rows(a.away)) {
-    const id = s.yours === true ? meId : called.get(keyOf(s.person));
+    const id = s.yours === true ? meId : whose(s.id, s.person);
     if (!id || typeof s.from !== "string" || typeof s.to !== "string" || !isDay(s.from) || !isDay(s.to) || s.to < s.from) continue;
-    away.set(id, [...(away.get(id) ?? []), { from: s.from, to: s.to, cover: plain(s.cover) }]);
+    const span = { from: s.from, to: s.to, cover: plain(typeof s.coverId === "string" ? board.get(bare(s.coverId))?.name : "") || plain(s.cover) };
+    away.set(id, [...(away.get(id) ?? []), span]);
+    if (s.yours !== true && !s.id) byName.set(id, [...(byName.get(id) ?? []), span]);
   }
 
   // A list that was cut short is whole up to the day its last line starts on.
@@ -88,7 +96,7 @@ export function readAhead(answer: unknown, people: readonly Pick<Person, "id" | 
   const by = new Map<string, PersonAhead>();
   for (const id of new Set([...busy.keys(), ...away.keys()])) {
     const off = (away.get(id) ?? []).sort((x, y) => x.from.localeCompare(y.from));
-    const two = off.some((s, i) => i > 0 && s.from <= (off[i - 1]?.to ?? ""));
+    const named = (byName.get(id) ?? []).sort((x, y) => x.from.localeCompare(y.from)), two = named.some((s, i) => i > 0 && s.from <= (named[i - 1]?.to ?? ""));
     by.set(id, { away: two ? [] : off, busy: new Map([...(busy.get(id) ?? [])].map(([day, spans]) => [day, joined(spans)] as const)) });
   }
   return { by, until: cut ?? null };

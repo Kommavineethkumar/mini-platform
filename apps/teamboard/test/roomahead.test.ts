@@ -1,7 +1,7 @@
 // Who has room, day by day (Labs), the pure part: what Schedule shares about the people of a board, and never what an event is about.
 import { describe, expect, it } from "vitest";
 import type { Task } from "../src/core";
-import { awayLine, awayWhenDue, awayWords, busyTimes, cellOf, cellWords, daysAsked, daysShown, joined, readAhead, shortLength } from "../src/roomAhead";
+import { awayLine, awayWhenDue, awayWords, busyTimes, cellOf, cellWords, daysAsked, daysShown, joined, neverOpened, readAhead, shortLength } from "../src/roomAhead";
 
 const today = "2026-12-24"; // a Thursday
 const people = [{ id: "zoe", name: "Zoe" }, { id: "ana", name: "Ana" }, { id: "s1", name: "Sam" }, { id: "s2", name: "sam " }];
@@ -10,7 +10,7 @@ const due = (day: string | null): Task => ({ id: "t", due: day }) as Task;
 const ev = (o: object) => ({ title: "Secret launch", start: "2026-12-24T10:00", end: "2026-12-24T11:30", day: "2026-12-24", host: "Zoe", people: ["Ana", "Sam"], ...o });
 
 describe("readAhead", () => {
-  it("asks for two weeks, today first", () => expect(daysAsked(today)).toEqual({ from: "2026-12-24", to: "2027-01-06", limit: 100 }));
+  it("asks for two weeks, today first", () => expect(daysAsked(today)).toEqual({ from: "2026-12-24", to: "2027-01-06", limit: 100, ids: true }));
   it("counts a meeting for its host and everyone asked, joined with the busy time they share, and keeps no title", () => {
     const a = read({ events: [ev({}), ev({ start: "2026-12-24T11:00", end: "2026-12-24T12:00", people: ["Ana"], answers: { coming: [], maybe: [], cannot: ["Ana"], noAnswer: [] } })], othersBusy: [{ person: "Zoe", start: "2026-12-24T14:00", end: "2026-12-24T15:00" }] });
     expect(a?.by.get("zoe")?.busy.get(today)).toEqual([{ from: 600, to: 720 }, { from: 840, to: 900 }]);
@@ -29,6 +29,24 @@ describe("readAhead", () => {
     const a = read({ away: [{ person: "Annie", from: "2026-12-28", to: "2026-12-29", yours: true, cover: "Zoe" }, { person: "Zoe", from: "2026-12-24", to: "2026-12-26" }, { person: "Zoe", from: "2026-12-26", to: "2026-12-30" }] });
     expect(a?.by.get("ana")?.away).toEqual([{ from: "2026-12-28", to: "2026-12-29", cover: "Zoe" }]);
     expect(a?.by.get("zoe")?.away).toEqual([]);
+  });
+  it("goes by id where Schedule gives one: two people of one name, somebody it has no name for, and who covers", () => {
+    const a = read({
+      away: [{ person: "Sam", id: "s1", from: today, to: "2026-12-25", cover: "", coverId: "acct_1/s2" }, { person: "", id: "acct_1/zoe", from: "2026-12-24", to: "2026-12-28", coverId: "ana" }, { person: "Zoe", id: "zoe", from: "2026-12-28", to: "2026-12-30" }],
+      othersBusy: [{ person: "Sam", id: "s2", start: "2026-12-24T09:00", end: "2026-12-24T10:00" }, { person: "", id: "zoe", start: "2026-12-24T09:00", end: "2026-12-24T09:30" }],
+    });
+    expect(a?.by.get("s1")).toEqual({ away: [{ from: today, to: "2026-12-25", cover: "sam" }], busy: new Map() });
+    expect([...(a?.by.get("s2")?.busy ?? [])]).toEqual([[today, [{ from: 540, to: 600 }]]]);
+    // The same person twice at once is still one person.
+    expect(a?.by.get("zoe")?.away).toEqual([{ from: "2026-12-24", to: "2026-12-28", cover: "Ana" }, { from: "2026-12-28", to: "2026-12-30", cover: "" }]);
+    expect(a?.by.get("zoe")?.busy.size).toBe(1);
+  });
+  it("gives nobody the days of somebody who is not on the board, whatever they are called", () => {
+    expect(read({ away: [{ person: "Zoe", id: "gone", from: today, to: today }], othersBusy: [{ person: "Ana", id: "gone", start: "2026-12-24T09:00", end: "2026-12-24T10:00" }] })?.by.size).toBe(0);
+  });
+  it("says nothing of anybody where this team's schedule was never opened, and tells that apart from no answer", () => {
+    expect(read({ unopened: true })).toBeNull();
+    expect([neverOpened({ events: [], unopened: true }), neverOpened({ events: [] }), neverOpened(null)]).toEqual([true, false, false]);
   });
   it("says how far it knows when there was more than one answer holds, and nothing at all from a refusal", () => {
     expect(read({ events: [ev({}), ev({ start: "2026-12-29T09:00", end: "2026-12-29T10:00" })], truncated: true })?.until).toBe("2026-12-29");
