@@ -37,7 +37,7 @@ export function PrintDialog({ page, pages, state, onPrint, onCancel, onClose, on
   const choice: PrintChoice = kind === "range" ? { kind, text } : { kind };
   const picked = pagesFor(choice, page, pages);
   const rangeError = kind === "range" && text.trim() !== "" && picked === null
-    ? `Enter a page or a range like 3-7, from 1 to ${pages}.` : undefined;
+    ? `Enter pages like 1, 3-7, from 1 to ${pages}.` : undefined;
   const closed = useRef(false);
   useLayoutEffect(() => () => { closed.current = true; }, []);
   const print = () => {
@@ -117,7 +117,7 @@ export function PrintDialog({ page, pages, state, onPrint, onCancel, onClose, on
         <Radio name={RADIO_NAME} checked={kind === "current"} onChange={() => setKind("current")} label="Current page" sub={`Page ${page}`} />
         <div class="print-range">
           <Radio name={RADIO_NAME} checked={kind === "range"} onChange={() => setKind("range")} label="Pages" />
-          <Field ariaLabel="Page range" placeholder="e.g. 3-7" value={text} error={rangeError} onEnter={kind === "range" ? () => { if (currentKind.current === "range") print(); } : undefined}
+          <Field ariaLabel="Page range" placeholder="e.g. 1, 3-7" value={text} error={rangeError} onEnter={kind === "range" ? () => { if (currentKind.current === "range") print(); } : undefined}
             onCompositionStart={() => markComposition(true)}
             onCompositionEnd={(v) => { markComposition(false); setText(v); setKind("range"); }}
             onInput={(v) => { if (!composingNow.current) { setText(v); setKind("range"); } }} />

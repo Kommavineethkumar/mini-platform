@@ -7,6 +7,7 @@ import { heldWords, listed, muteKey, type Mute } from "../state/inboxMuteLogic";
 import { unmute } from "../state/inboxMutes";
 import { noteWords } from "../state/itemDiscussions";
 import { contexts } from "../state/store";
+import { showFold } from "./inboxFold";
 
 const KIND: Record<Mute["kind"], string> = { task: "Task", conversation: "Conversation", project: "Project", workspace: "Workspace" };
 
@@ -18,7 +19,7 @@ export function MutedGroup({ back }: { back: () => void }) {
   const waiting = list.reduce((n, m) => n + (held.get(muteKey(m))?.length ?? 0), 0);
   const end = async (m: Mute) => { const last = list.length === 1; if (await unmute(muteKey(m)) && last) requestAnimationFrame(back); };
   return (
-    <Disclosure id="inbox-muted" class="inbox-aside" onToggle={(open) => { if (open) requestAnimationFrame(() => document.getElementById("inbox-muted")?.scrollIntoView({ block: "nearest" })); }} title={waiting ? `Muted · ${heldWords(waiting)}` : "Muted"}>
+    <Disclosure id="inbox-muted" class="inbox-aside" onToggle={showFold("inbox-muted")} title={waiting ? `Muted · ${heldWords(waiting)}` : "Muted"}>
       <p class="inbox-aside-note">On this computer. What is given to you still shows.</p>
       <ul class="inbox-list" aria-label="Muted">
         {list.map((m) => (

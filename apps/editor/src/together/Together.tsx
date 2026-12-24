@@ -19,7 +19,8 @@ function stateWords(b: Bar): string {
     case "ended": return b.mine ? `Editing ${b.name} together has stopped. Your file is as you see it.` : `${b.owner} stopped editing together. This is the text as it was.`;
     case "shut": return `You can no longer open what the team shares here. This is the text as it was.`;
     case "aside": return "The text changed a lot while you were away, and some of what you typed no longer has a place in it. Your words are kept.";
-    case "offline": return "You are offline. What you type is kept here and goes out when you are back.";
+    case "back": return "You wrote something here before, and it did not reach your team. Your words are kept.";
+    case "offline": return "You are offline. What you type is kept here and goes out when you are back online.";
     case "away": return `${b.owner} is away, so typing is paused. It goes on by itself when they are back.`;
     case "looking": return b.mine ? "You can only look at what the team shares now, so what you type stays here." : `You can read along in ${b.owner}'s ${b.name}, but not type.`;
     case "refused": return "What you typed could not be sent. Copy your words, or save a copy, to keep them.";
@@ -28,7 +29,7 @@ function stateWords(b: Bar): string {
     default: { const who = peopleWords(b.people.map((p) => p.name)); return b.mine ? `Editing together. ${who}.` : `${b.owner}'s ${b.name}. ${who}.`; }
   }
 }
-const WARN = new Set<Bar["state"]>(["away", "aside", "refused", "long", "shut"]);
+const WARN = new Set<Bar["state"]>(["away", "aside", "back", "refused", "long", "shut"]);
 
 function People({ desk, bar }: { desk: Desk; bar: Bar }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null), { people } = bar;
@@ -49,6 +50,16 @@ function People({ desk, bar }: { desk: Desk; bar: Bar }) {
 /** Above the text in front while it is edited together; or, for a file Mini closed on, whether to go on. */
 export function TogetherBar({ desk }: { desk: Desk }) {
   const { bar: b, offer, busy } = useSnap(desk);
+  if (!b && offer?.owner) return (
+    <section class="ed-tg-bar" aria-label="Edit together">
+      <span class="ed-tg-icon" aria-hidden="true"><Icon name="users" size={14} /></span>
+      <span class="ed-tg-words" role="status">You wrote something in {offer.owner}'s {offer.name}, and it may not have reached your team. That text is no longer shared, and your words are kept.</span>
+      <span class="ed-tg-acts">
+        <Button size="sm" kind="primary" onClick={() => void desk.copyWords(offer.id, copyText)}>Copy my words</Button>
+        <Button size="sm" onClick={() => desk.dropWords(offer.id)}>Let them go</Button>
+      </span>
+    </section>
+  );
   if (!b) return !offer ? null : (
     <section class="ed-tg-bar" aria-label="Edit together">
       <span class="ed-tg-icon" aria-hidden="true"><Icon name="users" size={14} /></span>
@@ -64,7 +75,7 @@ export function TogetherBar({ desk }: { desk: Desk }) {
       <People desk={desk} bar={b} />
       <span class="ed-tg-words" role="status">{barWords(b)}</span>
       <span class="ed-tg-acts">
-        {(b.state === "aside" || (b.lost && b.aside)) && <Button size="sm" kind="primary" onClick={() => void desk.copyAside(b.id, copyText)}>Copy my words</Button>}
+        {(b.state === "aside" || b.state === "back" || (b.lost && b.aside)) && <Button size="sm" kind="primary" onClick={() => void desk.copyAside(b.id, copyText)}>Copy my words</Button>}
         {(!b.mine || b.state === "refused" || b.state === "long") && <Button size="sm" kind={b.lost && !b.aside ? "primary" : undefined} onClick={() => desk.saveCopy(b.id)}>Save a copy…</Button>}
         {b.mine ? <Button size="sm" title={b.ended ? undefined : "Stop for everyone. They keep the text they have now."} onClick={() => desk.stopFile(b.id)}>{b.ended ? "Close" : "Stop"}</Button>
           : <Button size="sm" kind="ghost" onClick={() => desk.leaveText(b.id)}>{b.ended ? "Close" : "Leave"}</Button>}

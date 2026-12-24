@@ -2,6 +2,18 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-24: Whose skills the Agent follows (see [apps/agent.md](apps/agent.md))
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D170 | Skills the person has not read | (Builder's call; the owner asked for reusable skills, and that what others write is not trusted unseen.) (1) What came with Mini is in use at once. A skill from another app, from the team, or found in the skills folder without being saved here waits until the person has read it and pressed Use this skill. (2) The yes is to the text: when it changes, it waits again. (3) Until then the Agent is not told its name, and no bot, helper or outside agent can read it. (4) A skill saved from a chat is written from the person's own messages only, with private details made into blanks. | A team that publishes a skill no longer reaches its members' agents by publishing: each person reads it once, and again after a change. A bot set to use an unread skill stops and says so. |
+
+## 2026-12-24: Fewer and clearer permission questions (see [TRUST-SPEC.md](design/mini-vision/TRUST-SPEC.md) 5.4 to 5.7)
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D166 | What a person is asked, and how often | (Builder's call; the owner asked for fewer and clearer questions, with risky steps still asked.) (1) A question names the thing: which note, which bill, which button, the whole command. (2) It shows what would be written in plain lines, never the input's own keys. (3) Small changes to the person's own lists can be allowed for the task. (4) A task yes for a command covers that command only. (5) A harmless command that is held in to the workspace can be allowed again for the task, on a computer where the sandbox was seen to hold. | Deleting, sending, paying, sharing and access are asked as often as before. Names and page words change the card's words only, never its buttons. The count is kept in `apps/agent/test/harness-eval/tasks/questions.test.ts`. |
+
 ## 2026-12-24: A plan before a big job
 
 | # | Topic | Decision | Consequence |
@@ -325,7 +337,7 @@ Also built under the same plan, with no new decision needed: other words a note 
 
 | # | Topic | Decision | Consequence |
 | --- | --- | --- | --- |
-| D23 | Widgets and top-bar actions | Each mini app has its own set of widgets, placeable on the top bar, the sidebar and the Dashboard. The top bar carries two kinds of app actions: **fixed** actions (declared, shown by default whenever that app is open; the person can hide and reorder them) and **proactive** actions/activities (shown when an event happens, Live Activities / Dynamic Island style, built on the island activities of CONTRACT § 3.11). A Widget Gallery lists every widget of every installed (and Library) app with previews, to add to the sidebar or Dashboard. Widgets run on a lightweight runtime: data drawn by the shell, fed by the app's worker or a declared data source, no app frame loaded. | `app-kinds.md` §§ 7.0-7.6; change requests AK8 (placements and gallery), AK17 (fixed strip), AK18 (event triggers), AK19 (widget runtime budget); new org key `topbar.proactive`. |
+| D23 | Widgets and top-bar actions | Each mini app has its own set of widgets, placeable on the top bar, the sidebar and the Dashboard. The top bar carries two kinds of app actions: **fixed** actions (declared, shown by default whenever that app is open; the person can hide and reorder them) and **proactive** actions/activities (shown when an event happens, Live Activities / Dynamic Island style, built on the island activities of CONTRACT § 3.11). A Widget Gallery lists every widget of every installed (and Library) app with previews, to add to the sidebar or Dashboard. Widgets run on a lightweight runtime: data drawn by the shell, fed by the app's worker or a declared data source, no app frame loaded. One exception, chosen by Pavi on 2026-12-24: the live pieces of websites in the sidebar (Labs, `design/live-pieces.md`), which are working pages in one Browser frame, open only while their section is. | `app-kinds.md` §§ 7.0-7.6; change requests AK8 (placements and gallery), AK17 (fixed strip), AK18 (event triggers), AK19 (widget runtime budget); new org key `topbar.proactive`. |
 | D24 | Name of plugins in the UI | The UI says **Add-ons**; manifest, docs and code say `plugin`. Reason: "Add-ons" matches the plain wording of "Mini apps" and the Library, and does not clash with "Browser extension". | `app-kinds.md` § 3.2; Library chip "Add-ons"; no manifest change. |
 | D25 | What a plugin may do | A plugin tweaks the host app, like mods for Claude Code or the Claude desktop app. It may contribute UI into slots the host declares (panels, toolbar items, renderers, themes; declarative UI or a sandboxed frame) and/or run background code. It never gets DOM access to the host. | `app-kinds.md` §§ 3, 4.1-4.5, 6.1; AK2/AK3 extended; new AK21 (plugin UI slots); org key `plugins.ui`. |
 | D26 | Publishing and sharing | The global first-party catalogue is published only by the owner. Inside an organisation, anything published to the organisation reaches, via the portal, every workspace the person belongs to. Any team member can build and share within their team alone. Themes are shared the same way. | `app-kinds.md` § 5.4; new AK22. |

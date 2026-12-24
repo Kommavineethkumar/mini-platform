@@ -103,6 +103,12 @@ export function planAdd(have: ReadonlySet<string>, pairs: readonly Pair[], both:
   return { add, skipped };
 }
 
+/** The cards that ask the same as `front`, whatever their answer. */
+export function sameFront<T extends Pair>(cards: readonly T[], front: string): T[] {
+  const asked = plain(front);
+  return asked ? cards.filter((c) => plain(c.front) === asked) : [];
+}
+
 /** Words without accents and capitals, for finding. */
 const folded = (s: string) => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 /** The cards that hold every word of `query`, on either side. */

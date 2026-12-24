@@ -282,7 +282,8 @@ export interface RewindScrubberProps {
   /** Selected checkpoint (controlled). Defaults to the newest. */
   value?: string;
   onChange?: (id: string) => void;
-  onRestore: (id: string) => void;
+  /** Without it the checkpoints can only be looked at (a view-only person). */
+  onRestore?: (id: string) => void;
   label?: string;
   restoreLabel?: string;
   /** "Now" for relative times (tests). */
@@ -337,9 +338,9 @@ export function RewindScrubber(p: RewindScrubberProps) {
           {cur.summary && <span class="mk-rewind-sum">{cur.summary}</span>}
         </div>
         <span class="mk-rewind-count num" aria-hidden="true">{idx + 1}/{items.length}</span>
-        <button type="button" class="btn sm" disabled={latest} onClick={() => p.onRestore(cur.id)}>
+        {p.onRestore && <button type="button" class="btn sm" disabled={latest} onClick={() => p.onRestore?.(cur.id)}>
           <Icon name="history" size={13} />{latest ? "Current" : p.restoreLabel ?? "Restore"}
-        </button>
+        </button>}
       </div>
     </div>
   );

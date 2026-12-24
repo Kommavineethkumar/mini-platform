@@ -133,14 +133,27 @@ export interface Choice {
   wav?: true;
 }
 
+function listenerFor(s: Pick<VoiceSettings, "provider"> & { language?: string }, providers: SpeechProvider[]): { named?: SpeechProvider; auto?: SpeechProvider } {
+  const remote = providers.filter((p) => p.kind !== ON_DEVICE);
+  return {
+    named: providers.find((p) => p.id === s.provider),
+    auto: (isEnglish(s.language) ? providers.find((p) => p.kind === ON_DEVICE) : undefined) ?? remote.find((p) => p.declared) ?? remote.find((p) => p.auto),
+  };
+}
+
+/** Who gets the recording when somebody speaks, as `chooseEngine` chooses; "" when it stays on this computer or nothing listens. */
+export function recordingGoesTo(s: Pick<VoiceSettings, "provider"> & { language?: string }, providers: SpeechProvider[], hasWebSpeech: boolean): string {
+  const { engine, wav } = chooseEngine(s, providers, hasWebSpeech), { named, auto } = listenerFor(s, providers), by = named ?? auto;
+  if (engine === "browser") return "Your browser's speech service";
+  return engine === "server" && !wav && by ? nameOf(by) : "";
+}
+
 /** As the host chooses: the named provider; else speech on this computer when it is installed and the language is English; else a declared model, then a guessed one. */
 export function chooseEngine(s: Pick<VoiceSettings, "provider"> & { language?: string }, providers: SpeechProvider[], hasWebSpeech: boolean): Choice {
-  const named = providers.find((p) => p.id === s.provider);
+  const { named, auto } = listenerFor(s, providers);
   const wav = (p: SpeechProvider) => (p.kind === ON_DEVICE ? { wav: true as const } : {});
   if (s.provider === "browser" && hasWebSpeech) return { engine: "browser", label: "Browser speech recognition" };
   if (named) return { engine: "server", provider: named.id, label: `${nameOf(named)} · ${named.model}`, ...wav(named) };
-  const remote = providers.filter((p) => p.kind !== ON_DEVICE);
-  const auto = (isEnglish(s.language) ? providers.find((p) => p.kind === ON_DEVICE) : undefined) ?? remote.find((p) => p.declared) ?? remote.find((p) => p.auto);
   if (auto) return { engine: "server", label: `${nameOf(auto)} · ${auto.model}`, ...wav(auto) };
   if (hasWebSpeech) return { engine: "browser", label: "Browser speech recognition" };
   return { engine: "none", label: "No voice model" };

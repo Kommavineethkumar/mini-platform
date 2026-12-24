@@ -269,7 +269,7 @@ it("holds 5,000 people without drawing them all", async () => {
   expect(rows().length).toBeLessThan(40);
   await press("Remove");
   expect(calls("people.remove.v1")[0]?.ids).toHaveLength(5000);
-  expect(button("Add someone")).toBeTruthy();
+  expect(button("Import a contacts file")).toBeTruthy();
 }, 30_000);
 
 it("brings text sent from another app into sight, also when the Add page waits behind the selection", async () => {

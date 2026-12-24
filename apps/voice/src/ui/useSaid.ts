@@ -6,6 +6,8 @@ import { mini } from "@mini/sdk";
 import { peopleMet, type Person } from "../core/people";
 import { handoffToHear, heardFrom, inOrder, isNews, messageToHear, withHeard } from "../core/listenNew";
 import { isMessageKey, type NewMessage, type TeamMessage } from "../core/teamSay";
+import { recordingGoesTo } from "../core/providers";
+import type { VoiceSettings } from "../core/types";
 import type { Host } from "../platform/host";
 import { askPeople } from "../session/people";
 import type { SayTeam } from "../session/sayTeam";
@@ -66,8 +68,9 @@ const NOTHING: Draft = { text: "", to: "" };
 /** The people of a workspace change rarely. */
 const PEOPLE_MS = 10 * 60_000;
 
-export function useSaid(voice: Pick<VoiceView, "state" | "call">, host: Host, reader: Reader, handoffs: HandoffsView): SaidView {
-  const { where, again, retry } = useTeamHere(), speech = useLateWords(voice);
+export function useSaid(voice: Pick<VoiceView, "state" | "call">, host: Host, cfg: VoiceSettings, reader: Reader, handoffs: HandoffsView): SaidView {
+  const { where, again, retry } = useTeamHere();
+  const speech: Speech = { ...useLateWords(voice), sentTo: async () => recordingGoesTo(cfg, (await host.speech()).listeners, !!host.platform.webSpeech) };
   const [team, setTeam] = useState<SayTeam | null>(null), [failed, setFailed] = useState(false);
   const [known, setKnown] = useState<Known | null>(null);
   /** Counts the room's changes (`list` is read again for each), and those of the drafts and answers. */

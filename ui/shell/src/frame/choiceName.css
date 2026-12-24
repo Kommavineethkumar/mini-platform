@@ -1,0 +1,16 @@
+/* What was chosen, as a button in an open widget's heading (ChoiceName.tsx). Where both names do not fit on one line the choice has the next,
+   and the dot between them, then at the start of that line, falls outside the heading, which cuts what is past its edge. */
+.cn { --cn-dot: 1em; display: flex; flex-wrap: wrap; align-items: baseline; min-width: 0; }
+.cn[data-two] { margin-inline-start: calc(-1 * var(--cn-dot)); }
+.cn-c { display: flex; align-items: baseline; min-width: 0; max-width: 100%; }
+.cn-n, .cn-b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cn[data-two] > .cn-n { margin-inline-start: var(--cn-dot); }
+.cn-dot { flex: none; width: var(--cn-dot); text-align: center; white-space: pre; }
+.cn-b { margin: 0; padding: var(--sp-05) 0; border: 0; border-radius: var(--r-2xs); background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; text-decoration: underline dotted; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 0.25em; }
+.cn-b:hover { text-decoration-style: solid; text-decoration-color: currentColor; }
+.cn-b:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+/* A folded or open card's heading that has a button in it: the arrow is the button that folds, a press anywhere else on the heading does the same. */
+.sw-fold { flex: none; display: grid; place-items: center; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; border-radius: var(--r-sm); }
+.sw-fold:focus-visible { outline: none; }
+.sw-title:has(> .sw-fold:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sw-title:has(> .sw-fold[aria-expanded="true"]) .sw-subtitle { white-space: normal; overflow-wrap: anywhere; }

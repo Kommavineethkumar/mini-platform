@@ -6,7 +6,7 @@
 import { isNew } from "./cadence";
 import { chosenOf, fateOf, watchedFirst, type Chosen } from "./chosen";
 import type { Ctx } from "./net";
-import { KEYS, type Post, type SavedPage, type Site, type Word } from "./types";
+import { KEYS, type Plays, type Post, type SavedPage, type Site, type Word } from "./types";
 import { addressKey } from "./url";
 
 // ------------------------------------------------------------------ records, with what only the worker needs
@@ -36,7 +36,7 @@ export interface StoredPage extends SavedPage {
 export interface Kept<T> { it: T; keptAt: number }
 
 /** The new posts of one site in short: all the widget needs, so it never reads whole lists (it has 50 ms). */
-export interface FreshSite { title: string; perWeek?: number; count: number; items: { id: string; title: string; at: number; seenAt: number; watched?: string[] }[] }
+export interface FreshSite { title: string; perWeek?: number; count: number; items: { id: string; title: string; at: number; seenAt: number; watched?: string[]; plays?: Pick<Plays, "kind" | "seconds"> }[] }
 
 export const KEPT_DAYS = 30;
 export const PREFIX = { site: "site:", saved: "saved:", keptSite: "keptsite:", keptPage: "keptpage:" } as const;
@@ -133,7 +133,7 @@ export async function syncFresh(ctx: Ctx, siteIds: readonly string[], now = Date
       const site = sites.get(id);
       const by = watchedFirst(posts.filter((p) => isNew(p, now)).map((p) => ({ ...p, ...fateOf(chosen, p, now) })).filter((p) => !p.left)), fresh = [...by.watched, ...by.rest];
       if (!site || !fresh.length) { delete next[id]; return; }
-      next[id] = { title: site.title, ...(site.perWeek !== undefined ? { perWeek: site.perWeek } : {}), count: fresh.length, items: fresh.slice(0, FRESH_ITEMS).map((p) => ({ id: p.id, title: p.title.slice(0, 160), at: p.at, seenAt: p.seenAt, ...(p.watched ? { watched: p.watched.slice(0, 3) } : {}) })) };
+      next[id] = { title: site.title, ...(site.perWeek !== undefined ? { perWeek: site.perWeek } : {}), count: fresh.length, items: fresh.slice(0, FRESH_ITEMS).map((p) => ({ id: p.id, title: p.title.slice(0, 160), at: p.at, seenAt: p.seenAt, ...(p.watched ? { watched: p.watched.slice(0, 3) } : {}), ...(p.plays ? { plays: { kind: p.plays.kind, ...(p.plays.seconds !== undefined ? { seconds: p.plays.seconds } : {}) } } : {}) })) };
     });
     return next;
   })) ?? {};

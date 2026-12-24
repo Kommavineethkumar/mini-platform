@@ -2,7 +2,8 @@
 // the Browser once, with a list: the Browser keeps each one's profile, group, place in the list and place on the page, opens them behind
 // the one that was in front last, and offers to close them again (apps/browser/src/projectReopen.ts). The ask is a sidebar command, which only
 // the shell can send, and not params of a view, which any app may open the Browser with.
-import { heldBy, type Project, type ProjectItem } from "../../state/projects";
+import { openEvent } from "../../state/projectEventsStore";
+import { heldBy, type Project, type ProjectItem, SCHEDULE_APP } from "../../state/projects";
 import { openKept } from "../../state/projectsStore";
 import type { SbEntry } from "../../state/sidebarModel";
 import { activeContext, appById, focused, focusView, layout, openView, toast } from "../../state/store";
@@ -43,5 +44,5 @@ export async function openPages(pages: readonly ProjectItem[], front?: ProjectIt
   if (answer?.done !== true && (activeContext.peek()?.workspace ?? "") === workspace) toast(some.length === 1 ? "Browser could not open that page. Try again." : "Browser could not open those pages. Try again.", { icon: "warn" });
 }
 
-/** Open a thing of the project that is not open: a page as it was, anything else as its app does. */
-export const openItem = (p: Project, i: ProjectItem): Promise<void> => (isPage(i) ? openPages([i], i) : openKept(p.id, i, (e) => sidebarCommand(e, "activate")));
+/** Open a thing of the project that is not open: a page as it was, an event at its next time, anything else as its app does. */
+export const openItem = (p: Project, i: ProjectItem): Promise<void> => (isPage(i) ? openPages([i], i) : i.appId === SCHEDULE_APP ? openEvent(p, i) : openKept(p.id, i, (e) => sidebarCommand(e, "activate")));

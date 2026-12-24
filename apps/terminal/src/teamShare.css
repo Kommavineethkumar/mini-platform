@@ -81,6 +81,7 @@
 .term .bookrun p { margin: 0; }
 .term .bookrun li + li { margin-top: var(--sp-1); }
 .bookedit { display: flex; flex-direction: column; gap: var(--sp-4); margin: 0; padding: 0; list-style: none; }
+.bookmore { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
 .bookedit fieldset { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; margin: 0; padding: 0; border: 0; }
 .bookedit .sharehead { min-height: var(--hit-sm); }
 /* All of a step is read before it goes: its fields grow with what is in them, up to a third of the window. */

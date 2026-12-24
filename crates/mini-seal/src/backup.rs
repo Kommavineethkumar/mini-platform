@@ -21,6 +21,8 @@
 //! * A newer `version` is refused with its own error. An unfinished file (no final frame) is `BadBackup`.
 //! * Wrong secret and tampering look the same on the first frame (`BackupOpenFailed`); later frames that fail
 //!   are reported as damage. No error ever carries a key, a passphrase or plaintext.
+//! * [`StandingKey`] is for backups made with nobody there to type the secret: the key of one salt, derived once and
+//!   kept by the host in its own sealed store. The secret itself is not kept, and the key does not lead back to it.
 //! * Passphrases are NFKC-normalised and at least `MIN_PASSPHRASE_CHARS` long when sealing; keys and
 //!   plaintext buffers are wiped on drop.
 
@@ -43,11 +45,99 @@ const MAX_HEADER: usize = 4096;
 pub const MAX_PLAINTEXT: usize = 1 << 31;
 const NONCE: usize = 24;
 const TAG: usize = 16;
+const SALT: usize = 16;
 
 /// What seals or opens a backup.
 pub enum BackupSecret<'a> {
     Passphrase(&'a str),
     Recovery(&'a RecoveryKey),
+    /// A key derived earlier from one of the two above; the file opens with that secret like any other.
+    Standing(&'a StandingKey),
+}
+
+/// The key of many backups, derived once from a passphrase or a recovery key, so a host can make backups on its own
+/// without keeping either.
+///
+/// Every file sealed with it has the same salt and so the same cipher key. That is sound here: each frame has its own
+/// random 192-bit nonce, and its associated data starts with the hash of a header that holds the time the file was made.
+/// Whoever gets this key can open those files and nothing else: it is not the recovery key (which also opens the keyring)
+/// and not the passphrase (which a person may use elsewhere), and neither can be worked out from it, except by guessing a
+/// passphrase through Argon2id as with the file itself.
+pub struct StandingKey {
+    salt: [u8; SALT],
+    /// `Some` for a passphrase, `None` for a recovery key.
+    kdf: Option<Argon2Params>,
+    recovery_fingerprint: Option<String>,
+    key: Zeroizing<[u8; 32]>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct StandingDoc {
+    v: u32,
+    salt: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kdf: Option<Argon2Params>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    recovery_fingerprint: Option<String>,
+    key: String,
+}
+
+impl Drop for StandingDoc {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.key);
+    }
+}
+
+impl StandingKey {
+    /// Derive the key from `secret` under a new random salt. Blocking for a passphrase (Argon2id).
+    pub fn new(secret: &BackupSecret<'_>, kdf: Argon2Params) -> Result<Self> {
+        let salt = *random::<SALT>()?;
+        let (kdf, recovery_fingerprint) = match secret {
+            BackupSecret::Passphrase(p) => {
+                check_new_passphrase(p)?;
+                (Some(kdf), None)
+            }
+            BackupSecret::Recovery(k) => (None, Some(k.fingerprint())),
+            BackupSecret::Standing(_) => return Err(SealError::Crypto("a standing key comes from a passphrase or a recovery key")),
+        };
+        let key = key_for(secret, &salt, kdf.as_ref())?;
+        Ok(Self { salt, kdf, recovery_fingerprint, key })
+    }
+
+    /// `passphrase` or `recovery`: what a person opens the files with.
+    pub fn wrap(&self) -> &'static str {
+        if self.kdf.is_some() { "passphrase" } else { "recovery" }
+    }
+
+    /// For a recovery key: its public fingerprint, to notice that the person has another one since.
+    pub fn recovery_fingerprint(&self) -> Option<&str> {
+        self.recovery_fingerprint.as_deref()
+    }
+
+    /// The key as text for a sealed store. It opens every backup made with it: never log it, show it or put it in a file.
+    pub fn to_secret_text(&self) -> Result<Zeroizing<String>> {
+        let doc = StandingDoc { v: 1, salt: b64(&self.salt), kdf: self.kdf, recovery_fingerprint: self.recovery_fingerprint.clone(), key: b64(&self.key[..]) };
+        serde_json::to_string(&doc).map(Zeroizing::new).map_err(|_| SealError::Crypto("could not encode the backup key"))
+    }
+
+    pub fn from_secret_text(text: &str) -> Result<Self> {
+        let bad = || SealError::Crypto("the kept backup key cannot be read");
+        let doc: StandingDoc = serde_json::from_str(text).map_err(|_| bad())?;
+        let salt = unb64(&doc.salt).and_then(|s| <[u8; SALT]>::try_from(s.as_slice()).ok()).ok_or_else(bad)?;
+        let raw = unb64(&doc.key).map(Zeroizing::new).ok_or_else(bad)?;
+        let key = Zeroizing::new(<[u8; 32]>::try_from(raw.as_slice()).map_err(|_| bad())?);
+        if doc.v != 1 || doc.kdf.is_some() == doc.recovery_fingerprint.is_some() {
+            return Err(bad());
+        }
+        let kdf = doc.kdf.map(|k| Argon2Params::from_file(k.m_kib, k.t, k.p)).transpose()?;
+        Ok(Self { salt, kdf, recovery_fingerprint: doc.recovery_fingerprint.clone(), key })
+    }
+}
+
+impl std::fmt::Debug for StandingKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StandingKey").field("wrap", &self.wrap()).finish_non_exhaustive()
+    }
 }
 
 /// The public, unauthenticated-until-opened facts in the header. Safe to show before asking for the secret.
@@ -106,6 +196,9 @@ fn key_for(secret: &BackupSecret<'_>, salt: &[u8], kdf: Option<&Argon2Params>) -
     match secret {
         BackupSecret::Passphrase(p) => derive(p, salt, kdf.ok_or(SealError::BadKdf)?),
         BackupSecret::Recovery(k) => Ok(k.backup_key(salt)),
+        // It is the key of one salt; for any other salt it is the wrong secret.
+        BackupSecret::Standing(k) if k.salt == salt && k.kdf.as_ref() == kdf => Ok(k.key.clone()),
+        BackupSecret::Standing(_) => Err(SealError::BackupOpenFailed),
     }
 }
 
@@ -122,14 +215,18 @@ pub fn seal(plain: &[u8], secret: &BackupSecret<'_>, opts: &SealOptions<'_>) -> 
     if plain.len() > MAX_PLAINTEXT {
         return Err(SealError::BadBackup("the data is too large for one backup"));
     }
-    let salt = random::<16>()?;
+    let mut salt = random::<SALT>()?;
+    let kdf_doc = |k: &Argon2Params| KdfDoc { alg: "argon2id".into(), m: k.m_kib, t: k.t, p: k.p };
     let (wrap, kdf, fp, params) = match secret {
         BackupSecret::Passphrase(p) => {
             check_new_passphrase(p)?;
-            let d = KdfDoc { alg: "argon2id".into(), m: opts.kdf.m_kib, t: opts.kdf.t, p: opts.kdf.p };
-            ("passphrase", Some(d), None, Some(opts.kdf))
+            ("passphrase", Some(kdf_doc(&opts.kdf)), None, Some(opts.kdf))
         }
         BackupSecret::Recovery(k) => ("recovery", None, Some(k.fingerprint()), None),
+        BackupSecret::Standing(k) => {
+            *salt = k.salt;
+            (k.wrap(), k.kdf.as_ref().map(kdf_doc), k.recovery_fingerprint.clone(), k.kdf)
+        }
     };
     let header = Header {
         format: FORMAT.into(),
@@ -216,12 +313,12 @@ pub fn open(bytes: &[u8], secret: &BackupSecret<'_>) -> Result<Zeroizing<Vec<u8>
     let salt = unb64(&p.header.salt).filter(|s| s.len() >= 8 && s.len() <= 64).ok_or(SealError::BadBackup("the header cannot be read"))?;
     // The secret must be the kind the backup was sealed with.
     let key = match (p.header.wrap.as_str(), secret) {
-        ("passphrase", BackupSecret::Passphrase(_)) => {
+        ("passphrase", BackupSecret::Passphrase(_) | BackupSecret::Standing(_)) => {
             let k = p.header.kdf.as_ref().filter(|k| k.alg == "argon2id").ok_or(SealError::BadBackup("the header cannot be read"))?;
             let params = Argon2Params::from_file(k.m, k.t, k.p)?;
             key_for(secret, &salt, Some(&params))?
         }
-        ("recovery", BackupSecret::Recovery(_)) => key_for(secret, &salt, None)?,
+        ("recovery", BackupSecret::Recovery(_) | BackupSecret::Standing(_)) => key_for(secret, &salt, None)?,
         ("passphrase" | "recovery", _) => return Err(SealError::BackupOpenFailed),
         _ => return Err(SealError::BadBackup("unsupported settings")),
     };
@@ -355,6 +452,43 @@ mod tests {
         g.extend_from_slice(&f[start + hl..]);
         assert!(matches!(inspect(&g), Err(SealError::BackupTooNew { found: 9 })));
         assert!(matches!(open(&g, &s), Err(SealError::BackupTooNew { found: 9 })));
+    }
+
+    #[test]
+    fn files_made_with_a_standing_key_open_with_the_secret_it_came_from() {
+        let phrase = "correct horse battery";
+        let rk = RecoveryKey::generate().unwrap();
+        for (secret, wrap) in [(BackupSecret::Passphrase(phrase), "passphrase"), (BackupSecret::Recovery(&rk), "recovery")] {
+            let made = StandingKey::new(&secret, Argon2Params::insecure_for_tests()).unwrap();
+            // Kept and read back, as the host does between two backups.
+            let key = StandingKey::from_secret_text(&made.to_secret_text().unwrap()).unwrap();
+            assert_eq!(key.wrap(), wrap);
+            let s = BackupSecret::Standing(&key);
+            let (a, b) = (seal(b"one", &s, &fast()).unwrap(), seal(b"two", &s, &fast()).unwrap());
+            assert_eq!(inspect(&a).unwrap().wrap, wrap);
+            assert_eq!(inspect(&a).unwrap().recovery_fingerprint.as_deref(), key.recovery_fingerprint());
+            assert_eq!(&**open(&a, &secret).unwrap(), b"one", "the person's own secret opens it");
+            assert_eq!(&**open(&b, &s).unwrap(), b"two");
+            // Another file, even from the same secret, has another salt.
+            let own = seal(b"x", &secret, &fast()).unwrap();
+            assert!(matches!(open(&own, &s), Err(SealError::BackupOpenFailed)));
+            let other = StandingKey::new(&secret, Argon2Params::insecure_for_tests()).unwrap();
+            assert!(matches!(open(&a, &BackupSecret::Standing(&other)), Err(SealError::BackupOpenFailed)));
+        }
+        assert!(matches!(StandingKey::new(&BackupSecret::Passphrase("short"), Argon2Params::insecure_for_tests()), Err(SealError::PassphraseTooShort { .. })));
+    }
+
+    #[test]
+    fn a_standing_key_holds_neither_secret_and_does_not_print_itself() {
+        let rk = RecoveryKey::generate().unwrap();
+        let key = StandingKey::new(&BackupSecret::Recovery(&rk), Argon2Params::insecure_for_tests()).unwrap();
+        let text = key.to_secret_text().unwrap();
+        assert!(!text.contains(&*rk.to_text()) && !text.contains(&rk.to_text().replace('-', "")));
+        let doc: StandingDoc = serde_json::from_str(&text).unwrap();
+        assert!(!format!("{key:?}").contains(&doc.key));
+        for bad in ["", "{}", &text.replace("\"v\":1", "\"v\":2"), &text.replace(&doc.key, "AAAA")] {
+            assert!(StandingKey::from_secret_text(bad).is_err());
+        }
     }
 
     #[test]

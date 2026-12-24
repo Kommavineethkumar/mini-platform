@@ -93,3 +93,6 @@ export function nextWeekStep(m: WeekMemory, now: number, ctx: WeekContext): Week
   if (ctx.modelConnected === false && open("model")) return "model";
   return null;
 }
+
+/** The group the launcher shows the step in. */
+export const SUGGESTED_GROUP_KEY = "firstWeek";

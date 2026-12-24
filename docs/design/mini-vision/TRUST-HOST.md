@@ -21,9 +21,10 @@ This is the contract between the Rust host and the shell for the host half of [T
 
 ## Request detail on an action that asks
 
-`detail.bind = { kind: "site" | "path" | "recipient", value: string }` when the host can name the place:
+`detail.bind = { kind: "site" | "path" | "recipient" | "command", value: string }` when the host can name the place:
 - `site`: `site_for_action` (lower-case host).
-- `path`: the declared `path` or `cwd` input, as given.
+- `command`: for an action with a `command` or `cmd` input, the whole command with its arguments and its `cwd` ("npm test in ~/web"), matched exactly. It is never the folder: a yes for `npm test` must not cover another command there. With no `cwd` there is no bind, except for `platform.command.run.v1`, which runs in the workspace folder.
+- `path`: the declared `path` (or `cwd`, for an action with no command) input, as given.
 - `recipient`: a declared `to`, `recipient` or `email` input that is exactly one address (a string, or a list of one), lower-cased. More than one recipient, or none, means no bind.
 
 ## Decide
@@ -39,6 +40,7 @@ This is the contract between the Rust host and the shell for the host half of [T
 
 Task yeses (`allow_task`, `allow_task_site`, `allow_task_where`), for requests other than a harness's own permission asks (those wait for spec step 10):
 - Refused with `reason = "task_yes_not_offered"` at high effective risk, and for pay and install.
+- `detail.heldIn: true` marks a call of `platform.command.run.v1` the host rates medium instead of high: the command only looks or is the project's own test, check or build (`command_risk` of the whole line), and the sandbox's own check has passed on this computer. It still asks in every mode. Its card offers the task yes for that one command; an unbound or a lasting yes is refused.
 - An unbound `allow_task` is refused for send, delete and share with `reason = "task_yes_needs_place"`.
 - `allow_task_where` needs an action in a task with `detail.bind`, otherwise `reason = "no_place_to_bind"`.
 

@@ -105,6 +105,19 @@ pub fn is_visible(controller: &webview2_com::Microsoft::Web::WebView2::Win32::IC
     unsafe { controller.IsVisible(&mut v) }.is_ok() && v.as_bool()
 }
 
+/// Put a page above the window's other pages. Each page is a child window of its own; none takes the keyboard by it.
+pub fn to_front(controller: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE};
+    let mut holder = HWND::default();
+    // SAFETY: a getter on a live interface, then a call on the window it named; a window already gone answers with an error.
+    unsafe {
+        if controller.ParentWindow(&mut holder).is_ok() {
+            let _ = SetWindowPos(holder, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+        }
+    }
+}
+
 /// Mini shows a window and nothing else: when it was started by double click (it is the only process on its
 /// console) the console window is not wanted. A shell session keeps its console, so logs still print there.
 pub fn detach_console_if_alone() {

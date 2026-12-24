@@ -16,6 +16,20 @@ use serde_json::{json, Value};
 /// First-party actions that return the person's sealed content.
 pub const BUILTIN_SEALED: &[&str] = &["agent.memory.recall.v1", "terminal.output.v1", "browser.history.search.v1", "agent.conversation.read.v1"];
 
+/// First-party actions that only the person may run, and only from Mini's own window: they carry things between two of the
+/// person's workspaces (docs/design/pages-across-workspaces.md). An app, an agent, a guest agent and the host itself are refused,
+/// and so is the command line, whose token acts as the person but can be read by any program the person runs.
+pub const MINI_WINDOW_ONLY: &[&str] = &["browser.tabs.receive.v1", "browser.tabs.receive.undo.v1"];
+
+/// Refuse a call of one of [`MINI_WINDOW_ONLY`] by anyone but the person in Mini's window (`via` is the channel its token named).
+/// Before any rule or mode: no rule, grant or answer on a card can let it through.
+pub fn check_window_only(action: &str, actor: &Actor, via: Option<&str>) -> MiniResult<()> {
+    if MINI_WINDOW_ONLY.contains(&action) && (*actor != Actor::User || via.is_some()) {
+        return Err(MiniError::forbidden("Only you can do this, in Mini's own window.").with_detail(json!({ "reason": "mini_window_only" })));
+    }
+    Ok(())
+}
+
 pub fn reads_sealed(def: &ActionDef) -> bool {
     def.reads.as_deref() == Some("sealed") || BUILTIN_SEALED.contains(&def.id.as_str())
 }
@@ -85,5 +99,27 @@ pub fn mark_request(r: &mut ApprovalRequest, via: &str, sealed: bool) {
         if r.risk == mini_contract::Risk::Low {
             r.risk = mini_contract::Risk::Medium;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_person_in_minis_window_carries_things_between_workspaces() {
+        let agent = Actor::Agent { run_id: "run_1".into(), app_id: "dev.mini.agent".into() };
+        let guest = Actor::External { agent_id: "x".into(), name: "Guest".into() };
+        let browser = Actor::App { app_id: "dev.mini.browser".into() };
+        for id in MINI_WINDOW_ONLY {
+            assert!(check_window_only(id, &Actor::User, None).is_ok());
+            for via in ["cli", "mcp", "channel"] {
+                assert!(check_window_only(id, &Actor::User, Some(via)).is_err(), "{id} via {via}");
+            }
+            for actor in [&agent, &guest, &browser, &Actor::System] {
+                assert_eq!(check_window_only(id, actor, None).unwrap_err().code, ErrorCode::Forbidden, "{id} by {}", actor.label());
+            }
+        }
+        assert!(check_window_only("browser.tabs.list.v1", &agent, Some("mcp")).is_ok());
     }
 }

@@ -37,8 +37,8 @@ export const ownWeek = (week: WeekOut, desk: Desk): WeekPlan => ({
 
 const notice = (s: SharedDinners): string => (s.offline ? "You are offline. What you change is sent when you are back." : s.plan && !s.plan.mayWrite ? "You can look at this week but not change it." : "");
 
-export function WeekTab({ week, shared, side, onSide, dishes, rows, away, onWeek, desk, showList, onDinner, eaters, reminding: [reminder, setReminder] }: {
-  week: WeekOut; shared?: SharedDinners; side: Side; onSide: (s: Side) => void; dishes: DishRow[]; /** The dishes the team shares. */ rows: readonly TeamRow[]; away: number; onWeek: (away: number) => void; desk: Desk; showList: (side: Side) => ToastExtra;
+export function WeekTab({ week, onPick, shared, side, onSide, dishes, rows, away, onWeek, desk, showList, onDinner, eaters, reminding: [reminder, setReminder] }: {
+  week: WeekOut; /** While there is no dish at all: to the ones to pick from. */ onPick?: () => void; shared?: SharedDinners; side: Side; onSide: (s: Side) => void; dishes: DishRow[]; /** The dishes the team shares. */ rows: readonly TeamRow[]; away: number; onWeek: (away: number) => void; desk: Desk; showList: (side: Side) => ToastExtra;
   /** Opens the dish of a shared dinner. */
   onDinner: (m: Planned, cook: boolean) => void; /** What people here do not eat. */ eaters?: NotEaten; reminding: ReturnType<typeof useReminder>;
 }) {
@@ -70,7 +70,8 @@ export function WeekTab({ week, shared, side, onSide, dishes, rows, away, onWeek
   return (
     <>
       {shared && <SideSwitch label="Whose week" place={shared.place} side={side} onSide={onSide} />}
-      {!onShared ? <WeekPage key="yours" plan={ownWeek(week, desk)} more={[...start, remind]} dishes={dishes} away={away} onWeek={onWeek} desk={desk} showList={showList("yours")} />
+      {!onShared ? <WeekPage key="yours" plan={ownWeek(week, desk)} more={[...start, remind]} dishes={dishes} away={away} onWeek={onWeek} desk={desk} showList={showList("yours")}
+          hint={onPick && !week.days.some((d) => d.meals.length) ? <div class="hint"><p class="muted">Pick a few plain dishes, and the week and its shopping list are made for you.</p><Button size="sm" onClick={onPick}>Pick dishes</Button></div> : undefined} />
         : !shared.plan ? (shared.unreachable
           ? <EmptyPanel size="compact" icon="users" announce title="Mini cannot reach your team just now" body="The shared week shows here once it can. Your own is under Yours." />
           : <Waiting class="waiting" aria-busy="true"><Skeleton width="40%" height={24} /><Skeleton height={44} radius={8} /><Skeleton height={44} radius={8} /></Waiting>)
