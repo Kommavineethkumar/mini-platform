@@ -178,12 +178,13 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 @keyframes ag-blink { to { visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) { .caret { animation: none; } }
 
-.md p, .md-p { margin: 0 0 var(--sp-2); white-space: pre-wrap; }
+.md p, .md-p { margin: 0 0 var(--sp-3); white-space: pre-wrap; }
 .md > :last-child { margin-bottom: 0; }
-.md-h { font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); margin: var(--sp-25) 0 var(--sp-15); }
-.md-h1 { font-size: var(--fs-lg); } .md-h2 { font-size: var(--fs-lead); } .md-h3, .md-h4 { font-size: var(--fs-title); }
-.md-list { margin: 0 0 var(--sp-2); padding-left: var(--sp-5); }
-.md-list li { margin: var(--sp-05) 0; }
+.md-h { font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); margin: var(--sp-6) 0 var(--sp-2); }
+.md > .md-h:first-child, .md-h + .md-h { margin-top: 0; }
+.md-h1 { font-size: var(--fs-head); } .md-h2 { font-size: var(--fs-lg); } .md-h3, .md-h4 { font-size: var(--fs-title); margin-top: var(--sp-5); }
+.md-list { margin: 0 0 var(--sp-3); padding-left: var(--sp-5); }
+.md-list li { margin: var(--sp-1) 0; }
 .md-h strong { font-weight: inherit; }
 .md-code { font-family: var(--mono); font-size: min(var(--fs-sm), .93em); /* style-ok: never larger than the words around it */ background: var(--fill2); border-radius: var(--r-xs); padding: 1px var(--sp-1); }
 /* A file named in an answer or a failed command's output: the words as they are, with a hairline that says they open something. */
@@ -195,7 +196,7 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .ag-failed-places .ag-file-link { overflow-wrap: anywhere; text-decoration-color: currentColor; }
 .ag-failed-places .ag-file-link:hover { color: inherit; }
 .ag-failed-places .ag-to-term { color: inherit; }
-.md-pre-wrap { display: flex; align-items: flex-start; margin: 0 0 var(--sp-2); background: var(--term-bg); color: var(--term-ink); box-shadow: var(--canvas-shadow); border-radius: var(--r-md); }
+.md-pre-wrap { display: flex; align-items: flex-start; margin: var(--sp-1) 0 var(--sp-4); background: var(--term-bg); color: var(--term-ink); box-shadow: var(--canvas-shadow); border-radius: var(--r-md); }
 .md-pre { flex: 1; min-width: 0; background: transparent; color: inherit; padding: var(--sp-25) var(--sp-3); margin: 0; overflow: auto; font-size: var(--fs-sm); }
 .md-pre code { font-family: var(--mono); font-feature-settings: var(--mono-features); }
 /* A line too long for the block fades out before the copy button instead of stopping in the middle of a letter; scrolled to its end, it is clear of the fade. */
@@ -1315,7 +1316,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .ag-shortcuts-grid > * { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-25); min-height: 28px; }
 
 /* ---------------------------------------------------------------- stream: markdown, diffs, plans, reviews, tool views */
-.md-table-box { position: relative; margin: var(--sp-2) 0; }
+.md-table-box { position: relative; margin: var(--sp-1) 0 var(--sp-4); }
 .md-table-wrap { max-width: 100%; overflow-x: auto; border-radius: var(--r-md); border: 1px solid var(--hair); }
 .md-table-copy.mk-swap-ib { position: absolute; top: var(--sp-1); right: var(--sp-1); min-width: 28px; height: 28px; background: var(--pop); color: var(--ink2); box-shadow: var(--pill-shadow); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .md-table-box:hover .md-table-copy.mk-swap-ib, .md-table-box:focus-within .md-table-copy.mk-swap-ib, .md-table-copy[data-state="active"] { opacity: 1; }
@@ -1326,7 +1327,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 @media (prefers-reduced-motion: reduce) { .md-table-copy.mk-swap-ib { transition: none; } }
 /* Separate borders: joined ones are painted once for each cell they touch, which doubled the see-through hairline. */
 .md-table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
-.md-table th, .md-table td { padding: 5px var(--sp-25); text-align: left; border-bottom: 1px solid var(--hair); vertical-align: top; overflow-wrap: break-word; } /* whole words: the thread's `anywhere` let a column shrink until its words broke */
+.md-table th, .md-table td { padding: var(--sp-2) var(--sp-25); text-align: left; border-bottom: 1px solid var(--hair); vertical-align: top; overflow-wrap: break-word; } /* whole words: the thread's `anywhere` let a column shrink until its words broke */
 .md-table td .md-code { white-space: nowrap; }
 .md-table th { background: var(--wash); color: var(--ink2); font-weight: var(--fw-semibold); }
 .md-table th.short { white-space: nowrap; } /* a column off to the side does not make the head three lines tall */
@@ -1369,10 +1370,10 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .md-terms { margin: 0 0 var(--sp-2); }
 .md-terms dt { font-weight: var(--fw-semibold); }
 .md-terms dd { margin: 0 0 var(--sp-1); padding-inline-start: var(--sp-4); }
-.md-quote { margin: var(--sp-2) 0; padding: var(--sp-05) 0 var(--sp-05) var(--sp-3); border-left: 2px solid var(--hair2); color: var(--ink2); }
+.md-quote { margin: var(--sp-1) 0 var(--sp-3); padding: var(--sp-05) 0 var(--sp-05) var(--sp-3); border-left: 2px solid var(--hair2); color: var(--ink2); }
 /* The bar is as tall as the words: the last line brings no gap of its own. */
 .md-quote > :last-child { margin-bottom: 0; }
-.md-hr { height: 1px; margin: var(--sp-35) 0; border: 0; background: var(--hair); }
+.md-hr { height: 1px; margin: var(--sp-6) 0; border: 0; background: var(--hair); }
 .md-task { display: flex; align-items: flex-start; gap: var(--sp-2); list-style: none; }
 .md-list li.md-task { margin-left: calc(-1 * var(--sp-5)); }
 .md-task-body { flex: 1; min-width: 0; }
