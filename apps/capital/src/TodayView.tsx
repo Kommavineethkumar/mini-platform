@@ -8,7 +8,7 @@ import { focusSoon } from "./focusSoon";
 import { MoreMenu, type MoreItem } from "./MoreMenu";
 import { MoreOptions } from "./MoreOptions";
 import { OtherDays } from "./OtherDays";
-import { clockWord, dayAfter, dayInWords, freeTime } from "./planTimes";
+import { clockWord, dayAfter, dayInWords, freeTime, lastPlan } from "./planTimes";
 import { IntentionChips, NowCard, TodaySoFar, useMinute } from "./TodayGlance";
 import { nowIndex } from "./todayGlanceModel";
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
@@ -76,6 +76,20 @@ export function TodayView({dryMark = null, closeHourId, hours, act, intention, s
   setIntention(""); setExpected(""); setPickedTime(null); setDate(today());
   document.getElementById("intention")?.focus();
  };
+ // A day with nothing on it yet can start from the last one's plan.
+ const last = todays.length === 0 ? lastPlan(hours, new Date(now)) : null;
+ const [bringing,setBringing]=useState(false);
+ const bring = async () => {
+  if (!last || bringing) return;
+  setBringing(true);
+  let done = 0;
+  for (const h of last.hours) {
+   if (!await act("hour.plan",{intention:h.intention,category:h.category,workMode:h.workMode,expectedOutput:h.expectedOutput ?? "",date:day,startTime:h.startTime})) break;
+   done++;
+  }
+  setBringing(false);
+  if (done) { setPlanned(`Planned ${done} ${done === 1 ? "hour" : "hours"} as on ${dayInWords(last.date, day)}.`); rowGone(); }
+ };
  // The row goes or changes section: focus goes on to the next hour's own button, else to the form.
  const rowGone = () => focusSoon(()=>document.querySelector<HTMLElement>("[data-close-out]") ?? document.getElementById("intention"));
  const move = async (h: Row, to: string, at: string) => {
@@ -98,7 +112,7 @@ export function TodayView({dryMark = null, closeHourId, hours, act, intention, s
    {label:"Remove from plan", danger:true, onSelect:()=>void remove(h)},
   ];
  };
- return <><NowCard hours={hours}/>
+ return <><NowCard hours={hours} onClose={h=>setSelected(h.id)}/>
   <section><h2>Plan an hour</h2>
    <IntentionChips hours={hours} intention={intention} onPick={p=>{setIntention(p.intention); if((categories as readonly string[]).includes(p.category)) setCategory(p.category); document.getElementById("intention")?.focus();}}/>
    <form class="plan-form" onSubmit={e=>{e.preventDefault();void plan();}}>
@@ -117,12 +131,13 @@ export function TodayView({dryMark = null, closeHourId, hours, act, intention, s
    {(reminders || plannedToday) && <Checkbox checked={reminders} onChange={setReminders} label="Gentle close-out reminders"/>}
    <p role="status" class={notice ? undefined : "sr-only"}>{notice}</p>
    {todays.length === 0 && !dryMark?.ghost && <p class="quiet">Nothing planned for today yet.</p>}
+   {last && !dryMark?.ghost && <button type="button" disabled={bringing} title={last.hours.map(h=>`${clockWord(h.startTime)} ${String(h.intention)}`).join("\n")} onClick={()=>void bring()}>{bringing ? "Planning…" : `Use the plan from ${dayInWords(last.date, day)} (${last.hours.length} ${last.hours.length === 1 ? "hour" : "hours"})`}</button>}
    {withGhost(todays, dryMark).flatMap(h=>h === GHOST ? (dryMark?.ghost && <DryGhost key="dry-ghost" ghost={dryMark.ghost}/>) : [h === next && <p key="now" class="now-line"><span>Now, {new Date(now).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"})}</span></p>, <article key={h.id} class={`cap-row${h.status==="completed" ? " is-done" : ""}${dryMark?.id === h.id ? " dry-mark" : ""}`}><div class="row-main">
     <strong><span class="time">{clockWord(h.startTime)}</span> · {String(h.intention)}</strong>
     <p>{HOUR_WORDS[String(h.status)] ?? String(h.status)} · {String(h.category)}{h.status==="completed" && typeof h.score==="number" && typeof h.focus==="number" ? ` · Value ${h.score} of 5, focus ${h.focus} of 5` : ""}</p></div>
     {h.status!=="completed"&&<div class="row-acts"><button type="button" class="row-extra" aria-label={`Start Focus timer for ${String(h.intention)}`} disabled={startingFocus} onClick={() => void startFocus(h)}>Start Focus timer</button><button type="button" aria-label={`Close out ${String(h.intention)}`} data-close-out="" onClick={()=>setSelected(h.id)}>Close out</button><MoreMenu label={`More for ${String(h.intention)}`} items={hourItems(h)}/></div>}
    </article>])}</section>
   {selected&&<CloseOut key={selected} hour={hours.find(h=>h.id===selected)} energy={energy} setEnergy={setEnergy} onCancel={()=>{setSelected("");rowGone();}}
-   onSave={answers=>{void act("hour.close",{id:selected,...answers}).then(ok=>{if(ok) {setSelected("");rowGone();}});}}/>}
+   onSave={(answers,next)=>{void act("hour.close",{id:selected,...answers}).then(async ok=>{if(!ok) return; setSelected("");rowGone(); if(next) await act("backlog.add",{title:next,category,energy,minutes:60,expectedOutput:""},`Added “${next}” to the backlog`);});}}/>}
   <OtherDays hours={hours} today={day} onClose={h=>setSelected(h.id)} items={hourItems}/></>;
 }
