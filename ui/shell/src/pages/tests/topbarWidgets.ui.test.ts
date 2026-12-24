@@ -145,6 +145,7 @@ describe("the top bar widget chips", () => {
   it("shows the widget's icon alone when it sent no glance (never a guess), and nothing for an app that is off", async () => {
     await mountBar([{ id: "t1", app: SYS.id, widget: "summary" }], st({ data: { kind: "chart", title: "System use", subtitle: "private-looking text" } as never }));
     expect(must(chips()[0]).textContent).toBe("");
+    expect(must(chips()[0]).querySelector("img, svg")).not.toBeNull(); // never a blank pill
     expect(must(chips()[0]).getAttribute("aria-label")).toBe("System use");
     await act(async () => { widgetStates.value = { [instanceKey(SYS.id, "summary")]: st({ status: "off", data: null }) }; });
     expect(chips()).toHaveLength(0);
