@@ -169,7 +169,7 @@ it("Replace works on what the project's search lists, an open file of another pr
   // Everywhere lists more, back lists less: the button follows the list.
   await click(button("Everywhere"));
   await vi.waitFor(() => expect(one(".rep-main").textContent).toBe("Replace 4 in 3 files"));
-  expect(all(".rep-list > [role='group']").map((g) => g.getAttribute("aria-label"))).toEqual(["notes.md, in Bare", "shop/cart.ts", "trip/map.ts, in Trip"]);
+  expect(all(".rep-list > .rep-group > [role='group']").map((g) => g.getAttribute("aria-label"))).toEqual(["notes.md, in Bare", "shop/cart.ts", "trip/map.ts, in Trip"]);
   await act(async () => { button("Shop").click(); });
   expect((one(".rep-main") as HTMLButtonElement).disabled).toBe(true); // nothing to replace until the project was searched
   await vi.waitFor(() => expect(one(".rep-main").textContent).toBe("Replace 2 in 1 file"));
