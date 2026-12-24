@@ -135,7 +135,7 @@ function Group({ label, group, ticks, full, saved, onTick }: { label: string; gr
       <div class="pf-head">
         <Checkbox checked={on} disabled={full && !here} inputRef={(el) => { if (el) el.indeterminate = here > 0 && !on; }}
           onChange={() => onTick(tickGroup(ticks, group, !on))}
-          label={<><strong>{label}</strong> <span class="pf-count">{here && !on ? `${here} of ${group.length}` : group.length}</span></>} />
+          label={<><strong>{label}</strong> <span class="pf-count">{here && here < group.length ? `${here} of ${group.length}` : group.length}</span></>} />
       </div>
       <ul ref={list} class="pf-files">
         {shown.map((f) => {

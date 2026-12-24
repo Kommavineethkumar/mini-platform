@@ -15,6 +15,7 @@ import { FILE_LIMITS, extOf, isProgram, readFacts, readFiles, type FileFact, typ
 import { askFactsScript, pageFilesScript, stopFactsScript, takeFactsScript } from "./core/pageFilesScript";
 import type { Tab } from "./core/types";
 import { returnsEvalValues, type EngineInfo } from "./engines/model";
+import { engineById } from "./engines/registry";
 import { capturePageActionSource, isCurrentPageActionSource, type PageActionSource } from "./integrations";
 import { batchClaim, cancelDownload, downloads, removeDownload } from "./live";
 import { blockFor, downloadVerdict, orgPolicy } from "./orgPolicy";
@@ -98,7 +99,7 @@ export const saving = signal<Saving | null>(null);
 export const savingNow = (): boolean => !!saving.value && saving.value.phase !== "done";
 
 /** How long the site gets to begin sending a file, and how long a private page's frame does. */
-const BEGIN_MS = 45_000, FRAME_MS = 20_000;
+const BEGIN_MS = 45_000, FRAME_MS = 20_000, ENDED_MS = 1200;
 let runs = 0;
 let stopRun: AbortController | null = null;
 interface Where { tab: Tab; page: Pick<PageInfo, "wvId" | "loadCompletion" | "engine" | "adapter"> }
@@ -166,7 +167,7 @@ interface Way { start(f: PageFile): Promise<Started>; end(): void }
 const nameOnDisk = (d: Download): string => d.path?.split(/[\\/]/).pop() || d.name;
 
 /** The next download that is this file: the engine says that one started, and from which address, but not who asked. */
-function expect(file: PageFile, wvId: string, signal: AbortSignal): { row: Promise<Download | null>; also(address: string): void; off(): void } {
+function expect(file: PageFile, wvId: string, signal: AbortSignal): { row: Promise<Download | null>; also(address: string): void; asked(): void; off(): void } {
   const wants = new Set([file.url]);
   let done: (d: Download | null) => void = () => {};
   const row = new Promise<Download | null>((r) => { done = r; });
@@ -183,7 +184,8 @@ function expect(file: PageFile, wvId: string, signal: AbortSignal): { row: Promi
   batchClaim.take = take;
   signal.addEventListener("abort", give);
   if (signal.aborted) give();
-  return { row, also: (a) => { wants.add(a); }, off };
+  // Once the site has been asked for the file, a Stop cannot take that back: the engine saves it whenever the answer comes.
+  return { row, also: (a) => { wants.add(a); }, asked: () => signal.removeEventListener("abort", give), off };
 }
 
 /** Follow one download to its end. */
@@ -211,9 +213,15 @@ const pressIn = (doc: string, url: string, name: string) =>
 
 /** Files of an ordinary tab: from a page of their own, in the tab's store and engine. */
 function beside(at: Where, signal: AbortSignal): Way {
-  let page: Promise<string> | undefined, id = "", here = "", refused = 0;
+  // Chromium lets a page start one download on its own and holds the next ones back until somebody answers it, which nobody can in a
+  // page that is not seen. Opening an address anew sets that count back, so there each file is opened.
+  const openEach = engineById(at.page.engine ?? "system")?.family === "chromium";
+  let page: Promise<string> | undefined, id = "", here = "", refused = 0, began = false, loaded = 0;
   const onEvent = (e: WebviewEvent) => {
     if (!id || e.id !== id) return;
+    // The end of a load counts after its beginning: the page's own first, empty document can end late.
+    if (e.event === "loading" && e.loading !== false && e.url && /^https?:/.test(e.url)) { began = true; loaded = 0; }
+    else if ((e.event === "loaded" || e.event === "loadError") && began) loaded = Date.now();
     // Nobody sees this page, so nobody could answer it.
     if (e.event === "authRequest" && e.requestId) { refused++; void wv.answerAuth(id, e.requestId, { cancel: true }).catch(() => {}); }
     else if (e.event === "dialog" && e.requestId) void wv.answerDialog(id, e.requestId, e.kind === "beforeunload").catch(() => {});
@@ -239,42 +247,58 @@ function beside(at: Where, signal: AbortSignal): Way {
     const r = await within(wv.eval<unknown>(wvId, `(function(){try{var x=new XMLHttpRequest();x.open('HEAD',${lit(url)},false);x.send();return [x.status,x.getResponseHeader('content-type')||'',x.getResponseHeader('content-disposition')||''];}catch(e){return null;}})()`), 12_000);
     return Array.isArray(r) && typeof r[0] === "number" && r[0] >= 200 && r[0] < 300 && typeof r[1] === "string" && (!/^\s*(?:text\/html|application\/xhtml)/i.test(r[1]) || (typeof r[2] === "string" && /attachment/i.test(r[2])));
   };
-  const press = (wvId: string, url: string, name: string) => wv.eval(wvId, `(function(){${pressIn("document", url, name)}return true;})()`);
+  /** Go to an address. `new`: a document of it is there, `ended`: the load ended without one, `slow`: neither in time. */
+  const go = async (wvId: string, url: string, ms: number, over: () => boolean): Promise<{ at: "new"; href: string; type: string } | { at: "ended" | "slow" | "over" }> => {
+    const mark = newKey();
+    // The document that is there now is marked, so the next one can be told from it: a file that comes as a download leaves it in place.
+    await within(wv.eval(wvId, `(window[${lit(mark)}]=1,true)`), 3000);
+    began = false; loaded = 0;
+    await wv.navigate(wvId, url);
+    for (const until = Date.now() + ms; Date.now() < until;) {
+      await wait(250);
+      if (over()) return { at: "over" };
+      const now = await within(wv.eval<unknown>(wvId, `(window[${lit(mark)}]?null:[location.href,document.contentType||''])`), 5000);
+      if (over()) return { at: "over" };
+      if (Array.isArray(now) && typeof now[0] === "string" && /^https?:/.test(now[0])) { here = originOf(now[0]); return { at: "new", href: bare(now[0]), type: String(now[1]) }; }
+      // A download can be told of a moment after the load that led to it has ended.
+      if (loaded && Date.now() - loaded > ENDED_MS) return { at: "ended" };
+    }
+    return { at: "slow" };
+  };
 
   const startOne = async (file: PageFile): Promise<Started> => {
     if (blockFor(file.url, { agent: false })) return { ok: false, why: "blocked" };
-    const wvId = await open();
+    const wvId = await open(), site = originOf(file.url);
     if (signal.aborted) return { ok: false, why: "answer" };
-    const came = expect(file, wvId, signal);
+    let came = expect(file, wvId, signal);
+    const askFor = async (url: string): Promise<Started> => {
+      if (signal.aborted) return { ok: false, why: "answer" };
+      came.also(url);
+      came.asked();
+      await wv.eval(wvId, `(function(){try{window.stop();}catch(e){}${pressIn("document", url, file.asks ?? "")}return true;})()`);
+      const row = await within(came.row, BEGIN_MS);
+      return row ? begun(row, file) : { ok: false, why: "answer" };
+    };
     try {
-      if (here && here === originOf(file.url) && ((file.checked && !file.trouble) || await isFile(wvId, file.url))) {
-        await press(wvId, file.url, file.asks ?? "");
-        const row = await within(came.row, BEGIN_MS);
-        return row ? begun(row, file) : { ok: false, why: "answer" };
-      }
-      const was = refused, mark = newKey();
-      // The document that is there now is marked, so the next one can be told from it: a file that comes as a download leaves it in place.
-      await wv.eval(wvId, `(window[${lit(mark)}]=1,true)`).catch(() => {});
-      here = "";
-      await wv.navigate(wvId, file.url);
+      if (!openEach && here === site && ((file.checked && !file.trouble) || await isFile(wvId, file.url))) return await askFor(file.url);
+      const was = refused;
       let row: Download | null | undefined;
       void came.row.then((d) => { row = d; });
-      for (const until = Date.now() + BEGIN_MS; Date.now() < until;) {
-        await Promise.race([came.row, wait(300)]);
-        if (row) return begun(row, file);
-        if (row === null || refused > was) break;
-        const now = await within(wv.eval<unknown>(wvId, `(window[${lit(mark)}]?null:[location.href,document.contentType||'',location.origin])`), 5000);
-        if (row) return begun(row, file);
-        if (!Array.isArray(now) || typeof now[0] !== "string" || !/^https?:/.test(now[0])) continue;
-        // The site shows something. A page where a file should be is most often a sign-in or "not found": nobody wants that saved.
-        if (/^(?:text\/html|application\/xhtml\+xml)$/.test(String(now[1]))) return { ok: false, why: "page" };
-        here = String(now[2]);
-        came.also(bare(now[0]));
-        await wv.eval(wvId, `(function(){try{window.stop();}catch(e){}${pressIn("document", bare(now[0]), file.asks ?? "")}return true;})()`);
-        const shown = await within(came.row, BEGIN_MS);
-        return shown ? begun(shown, file) : { ok: false, why: "answer" };
+      const got = await go(wvId, file.url, BEGIN_MS, () => row !== undefined || refused > was);
+      if (row) return begun(row, file);
+      if (refused > was) return { ok: false, why: "page" };
+      if (got.at === "new") {
+        // A page where a file should be is most often a sign-in or "not found": nobody wants that saved.
+        return /^(?:text\/html|application\/xhtml\+xml)$/.test(got.type) ? { ok: false, why: "page" } : await askFor(got.href);
       }
-      return { ok: false, why: refused > was ? (blockFor(file.url, { agent: false }) ? "blocked" : "page") : "answer" };
+      if (got.at !== "ended" || signal.aborted) return { ok: false, why: "answer" };
+      // The built-in engine on Linux drops a file it cannot show unless the site calls it an attachment. Asked for from a document
+      // of its own site it is saved, and every site can answer for this one small text, if only that it has none.
+      came.off();
+      if (here !== site && (await go(wvId, `${site}/robots.txt`, 15_000, () => signal.aborted)).at !== "new") return { ok: false, why: "answer" };
+      if (here !== site) return { ok: false, why: "answer" };
+      came = expect(file, wvId, signal);
+      return await askFor(file.url);
     } finally { came.off(); }
   };
   return {
@@ -302,6 +326,8 @@ function inPage(at: Where, signal: AbortSignal): Way {
       let deaf = () => {};
       const moved = new Promise<null>((r) => { deaf = pages.subscribe(() => { if (!there()) r(null); }); });
       try {
+        if (signal.aborted) return { ok: false, why: "answer" };
+        came.asked();
         await wv.eval(wvId, `(function(){var K=${lit(key)},f=document.createElement('iframe');f.style.display='none';f.setAttribute('aria-hidden','true');(window[K]=window[K]||[]).push(f);(document.body||document.documentElement).appendChild(f);var d=f.contentDocument;${pressIn("d", file.url, file.asks ?? "")}return true;})()`);
         const row = await within(Promise.race([came.row, moved]), originOf(file.url) === home ? BEGIN_MS : FRAME_MS);
         if (row) return begun(row, file);

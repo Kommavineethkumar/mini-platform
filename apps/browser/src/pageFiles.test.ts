@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { WebviewEvent } from "./webview";
 
-type Site = "sends" | "shows" | "page" | "silent" | "breaks";
+type Site = "sends" | "shows" | "page" | "silent" | "breaks" | "drops";
 const site: Record<string, Site> = {};
 const listeners = new Set<(e: WebviewEvent) => void>();
 const emit = (id: string, event: string, more: object = {}) => { for (const l of [...listeners]) l({ type: "webview.event", id, event, ...more } as WebviewEvent); };
@@ -35,6 +35,7 @@ const wv = {
   navigate: vi.fn(async (id: string, url: string) => {
     const what = site[url] ?? "sends";
     if (what === "sends" || what === "breaks") send(id, url);
+    else if (what === "drops") { emit(id, "loading", { url }); emit(id, "loaded", { url }); }
     else if (what !== "silent") docs[id] = { href: url, type: what === "page" ? "text/html" : "application/pdf", marks: new Set() };
     return {};
   }),
@@ -118,6 +119,14 @@ it("does not save a sign-in page as a file, goes on after a failure, and tries w
   expect(L.downloads.value.map((d) => d.state)).toEqual(["completed", "completed", "completed"]);
 });
 
+it("still gets a file the engine drops when it is opened, from the smallest document of its site", async () => {
+  site["https://cdn.example/a.xlsx"] = site["https://cdn.example/b.xlsx"] = "drops"; site["https://cdn.example/robots.txt"] = "page";
+  F.saveFiles(source(), [file(0, "https://cdn.example/a.xlsx"), file(1, "https://cdn.example/b.xlsx")]);
+  expect((await finished()).map((i) => i.savedAs)).toEqual(["a.xlsx", "b.xlsx"]);
+  // Once there, the next one needs no opening.
+  expect(wv.navigate.mock.calls.map((c) => c[1])).toEqual(["https://cdn.example/a.xlsx", "https://cdn.example/robots.txt"]);
+});
+
 it("keeps files of one name apart", async () => {
   F.saveFiles(source(), [file(0, "https://cdn.example/a/notes.pdf"), file(1, "https://cdn.example/b/notes.pdf")]);
   expect((await finished()).map((i) => i.savedAs)).toEqual(["notes.pdf", "notes (1).pdf"]);
@@ -141,6 +150,25 @@ it("has three under way at most, and Stop starts no more", async () => {
   F.saveAgain("stopped");
   expect((await finished()).every((i) => i.state === "saved")).toBe(true);
   expect(most).toBe(3);
+});
+
+it("waits for a file that was asked for before Stop, so it is not saved twice", async () => {
+  hold = true;
+  site["https://cdn.example/a.pdf"] = "shows";
+  F.saveFiles(source(), [file(0, "https://cdn.example/a.pdf"), file(1, "https://cdn.example/b.pdf")]);
+  // The press is on its way to a site that takes its time.
+  const late = vi.fn(wv.eval.getMockImplementation());
+  const asked: (() => void)[] = [];
+  wv.eval.mockImplementation(async (id: string, s: string) => { if (!s.includes("'download',")) return late(id, s); asked.push(() => { void late(id, s); }); return true; });
+  await vi.waitFor(() => expect(asked).toHaveLength(1), { timeout: 3000 });
+  F.stopSaving();
+  await new Promise((r) => setTimeout(r, 50));
+  expect(F.saving.value?.phase).toBe("stopping");
+  for (const f of asked) f();
+  for (const f of held.splice(0)) f();
+  await vi.waitFor(() => { for (const f of held.splice(0)) f(); expect(F.saving.value?.phase).toBe("done"); }, { timeout: 3000 });
+  expect(states()).toEqual(["saved", "stopped"]);
+  wv.eval.mockImplementation(late);
 });
 
 it("gives a site that never answers its time, then goes on", async () => {

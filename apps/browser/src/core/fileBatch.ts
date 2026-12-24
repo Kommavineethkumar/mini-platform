@@ -86,7 +86,7 @@ export function batchLine(items: readonly BatchItem[], phase: "saving" | "stoppi
   const c = countOf(items);
   if (phase === "saving") return c.all === 1 ? "Saving 1 file" : `Saving ${files(c.all)}, ${c.saved + c.failed} done`;
   if (phase === "stopping") {
-    const going = items.filter((i) => i.state === "saving").length;
+    const going = items.filter((i) => i.state === "saving" || i.state === "starting").length;
     return going ? `Stopping. ${going === 1 ? "1 file that had started is" : `${going} files that had started are`} finishing` : "Stopping";
   }
   if (c.saved === c.all) return `${files(c.all)} saved to Downloads`;

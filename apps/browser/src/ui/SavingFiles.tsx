@@ -40,12 +40,12 @@ export function SavingFiles({ onDownloads }: { onDownloads: () => void }) {
       onFocusCapture={() => { inside.current = true; setHeld(true); }}
       onBlurCapture={(e) => { if (e.relatedTarget instanceof Node && !e.currentTarget.contains(e.relatedTarget)) { inside.current = false; setHeld(false); } }}>
       <div class="pf-row">
-        <Icon name={done ? (clean ? "check" : "alert") : "download"} size={14} />
+        <Icon name={done ? (clean ? "check" : "warn") : "download"} size={14} />
         <span class="pf-line">{line}</span>
         {done ? <>
           {failed.length > 0 && <Button size="sm" kind="ghost" expanded={which} onClick={() => setWhich(!which)}>{failed.length === 1 ? "Which one" : "Which ones"}</Button>}
           {failed.length > 0
-            ? <Button size="sm" onClick={() => saveAgain("failed")}>{failed.length === 1 ? "Try the 1 that failed again" : `Try the ${failed.length} that failed again`}</Button>
+            ? <Button size="sm" onClick={() => saveAgain("failed")}>{failed.length === 1 ? "Try that one again" : `Try the ${failed.length} that failed again`}</Button>
             : c.stopped > 0 && <Button size="sm" onClick={() => saveAgain("stopped")}>{c.stopped === 1 ? "Save the other one" : `Save the other ${c.stopped}`}</Button>}
           {c.saved > 0 && <Button size="sm" kind="ghost" onClick={onDownloads}>Show downloads</Button>}
           <IconButton icon="x" label="Close" size={13} onClick={closeSaving} />

@@ -16,9 +16,11 @@
 .pf-foot { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); min-width: 0; }
 .pf-status { flex: 1 1 200px; min-width: 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 
-.pf-strip { flex: none; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-15) var(--sp-3); border-top: var(--bw) solid var(--hair); background: var(--wash); min-width: 0; }
+/* The bar lies on the line's upper edge, so the page above does not change its height when the saving ends. */
+.pf-strip { position: relative; flex: none; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-15) var(--sp-3); border-top: var(--bw) solid var(--hair); background: var(--wash); min-width: 0; }
 .pf-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: 28px; }
 .pf-row > svg { flex: none; color: var(--muted); }
+.pf-strip > .mini-pline { position: absolute; inset: -1px 0 auto; }
 .pf-line { flex: 1 1 160px; min-width: 0; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .pf-failed { max-height: 132px; overflow: auto; margin: 0; padding: 0 0 var(--sp-1); list-style: none; font-size: var(--fs-sm); }
 .pf-failed li { padding: var(--sp-1) 0; }
