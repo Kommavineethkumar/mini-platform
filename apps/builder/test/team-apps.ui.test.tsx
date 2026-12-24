@@ -31,7 +31,7 @@ async function until(what: string, check: () => unknown) {
 }
 async function builder(team: ReturnType<typeof fakeTeam>, id: string, name: string, over: Partial<Host> = {}, canWrite = true) {
   const root = document.createElement("div"); document.body.appendChild(root); roots.push(root);
-  const store = new Store(null), shared = { show: vi.fn(), onOpen: vi.fn((_: (key: string) => void) => () => {}) };
+  const store = new Store(null), shared = { show: vi.fn(), onOpen: vi.fn((_: (key: string) => void) => () => {}), did: vi.fn() };
   let seen: unknown = null;
   const host: Host = {
     store, fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {}, model, shared,
@@ -118,6 +118,9 @@ describe("showing an app to the team", () => {
     await press(asha.button("Show it", document));
     await until("the app to be shown", () => dialog()?.textContent?.includes("The team has version 2"));
     expect(asha.shared.show).toHaveBeenLastCalledWith({ key: expect.stringContaining("~ua"), title: "Habits" });
+    // For the team's "What changed": once, and after the app is the item on show.
+    expect(asha.shared.did.mock.calls).toEqual([["showed it to the team"]]);
+    expect(asha.shared.did.mock.invocationCallOrder[0]).toBeGreaterThan(asha.shared.show.mock.invocationCallOrder.at(-1) ?? 0);
   });
   it("lets a teammate try it, comment and make a copy, and brings the comment to the maker", async () => {
     const { team, asha } = await shown();
@@ -140,6 +143,7 @@ describe("showing an app to the team", () => {
     await press(ben.button("Comment"));
     await until("the comment", () => ben.root.querySelector(".bd-say-text")?.textContent === "Make the title bigger");
     expect(ben.root.querySelector("textarea")?.value).toBe("");
+    expect(ben.shared.did.mock.calls).toEqual([["commented"]]);
 
     await until("the maker's banner", () => asha.root.textContent?.includes("There is a new comment on this app from your team."));
     await press(asha.button("Read"));

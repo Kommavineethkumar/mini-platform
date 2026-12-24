@@ -147,7 +147,7 @@ export function useBoardSurface(d: BoardSurfaceDeps): BoardSurface {
     const told = surfaceLong(surf.objects, key, textOf);
     for (const t of told) sf.long(t.id, t.long);
     const steps = surfaceSteps(surf.objects, key, textOf, {
-      base: s.base, applying: s.applying, hold: (id) => id === d.openId || s.applying.has(id),
+      base: s.base, applying: s.applying, reads: asCard, hold: (id) => id === d.openId || s.applying.has(id),
     });
     if (!steps.length && !told.length) return;
     for (const st of steps) {
