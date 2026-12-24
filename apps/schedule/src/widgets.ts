@@ -210,7 +210,7 @@ export function islandsWidget(events: Stored[], now = Date.now()): ScheduleWidge
   const today = startOfDay(now);
   const ahead = nextIslands(expandEvents(events, { start: today, end: addDays(today, 1) }), now);
   const words = islandsWords(ahead, false);
-  const title = "Next two islands";
+  const title = "Next two events";
   const open = { app: APP_ID, view: "main" };
   const first = ahead.islands[0];
   if (!first) return { kind: "empty", title, updatedAt: now, empty: { text: words.now }, add: ADD, glance: glanceOf(undefined, now) };
