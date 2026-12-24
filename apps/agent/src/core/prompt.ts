@@ -473,13 +473,13 @@ function oneLine(s: string, max = 120): string {
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 }
 
-/** Store-safe copy of an output (bounded size). */
+/** Store-safe copy of an output (bounded size). One cut short still says that it was private (`runWasPrivate`). */
 export function storable(output: unknown, max = 8_000): unknown {
   try {
     const s = JSON.stringify(output);
     if (s === undefined) return undefined;
     if (s.length <= max) return output;
-    return { _truncated: true, preview: s.slice(0, max) };
+    return { _truncated: true, ...((output as { private?: unknown }).private === true ? { private: true } : {}), preview: s.slice(0, max) };
   } catch {
     return String(output).slice(0, max);
   }

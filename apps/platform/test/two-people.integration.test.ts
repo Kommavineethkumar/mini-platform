@@ -6,6 +6,7 @@ import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
 import { itemLink } from "@mini/types/itemLink";
 import { activityId } from "@mini/types/teamActivity";
 import { shelfValue } from "@mini/types/teamShelf";
+import { dayAfter } from "@mini/types/teamStatus";
 import { team } from "../../../tools/e2e/two-people";
 
 const APP = "dev.mini.canvas", KEY = "board_1", ID = discussionEntryId(APP, KEY);
@@ -81,9 +82,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent answers, keeps and hands over 
     const said = await allowed("platform.team.discussion.reply.v1", { ...item, text: "I can. @Ben, by Friday?", mention: ["Ben"] });
     expect(said.card).toMatchObject({ kind: "other", what: { text: "Comment on 'Launch board'" }, preview: { text: "I can. @Ben, by Friday?" }, undo: { state: "no" } });
     expect(said.done).toMatchObject({ status: "ok", output: { sent: true, seq: 2 } });
-    // The host names the writer. Here that is the app, as this test installs it from a file; the one that comes with Mini names the
-    // agent (`writer_stamp` in crates/mini-host/src/portal.rs and its tests).
-    expect((await messages()).at(-1)).toMatchObject({ from: `user:${asha.id}`, body: `I can. @{user:${ben.id}}, by Friday?`, via: "dev.mini.platform" });
+    // The host names the writer: the agent, as the app that carried it is Mini's own (`writer_stamp` in crates/mini-host/src/portal.rs).
+    expect((await messages()).at(-1)).toMatchObject({ from: `user:${asha.id}`, body: `I can. @{user:${ben.id}}, by Friday?`, via: "Claude" });
     expect((await mini.portal("GET", "notifications")).notifications.length, "Ben is told he was mentioned").toBeGreaterThan(0);
 
     const kept = await allowed("platform.team.shelf.keep.v1", { ...item, note: "For Friday" });
@@ -271,6 +271,22 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent says who is here now and what 
 
     await beat(ben);
     expect((await until(asha, (r) => !r.Ben?.here)).Ben).not.toHaveProperty("item");
+
+    // Ben's agent says he is out, after Ben saw the words and when they end: Asha's reads it while he is away, with whose words they are.
+    const allowed = async (p: Person, action: string, input: Record<string, unknown> = {}) => {
+      const { request } = await p.asAgent("Claude", action, input), card = (await p.call("GET", "/requests")).find((r: { id: string }) => r.id === request).detail.card;
+      await p.call("POST", `/requests/${request}/decide`, { decision: "allow_once" });
+      return { card, done: await p.asAgent("Claude", action, input).catch((e: Error) => ({ status: "failed", why: e.message })) };
+    };
+    const day = dayAfter(Date.now(), 11), out = await allowed(ben, "platform.team.status.set.v1", { text: "Back in the new year", until: day });
+    expect(out.card).toMatchObject({ what: { text: "Set your status for your team" }, preview: { text: `Back in the new year\nUntil ${day}` }, undo: { state: "undoable" } });
+    expect(out.done.output).toMatchObject({ until: day, workspaces: [expect.any(String)] });
+    expect((await ask(asha)).Ben).toMatchObject({ status: { text: "Back in the new year", until: day, via: "Claude" } });
+    // Vic may only look, so nothing is said for him.
+    expect(JSON.stringify((await allowed(vic, "platform.team.status.set.v1", { text: "Out", until: "cleared" })).done)).toContain("may look at this workspace");
+    expect((await ask(asha)).Vic).not.toHaveProperty("status");
+    expect((await allowed(ben, "platform.team.status.clear.v1")).done.output).toMatchObject({ cleared: true });
+    expect((await ask(asha)).Ben).not.toHaveProperty("status");
   } finally { await t.end(); }
 }, 120_000);
 

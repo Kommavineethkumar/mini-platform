@@ -19,6 +19,7 @@ export function tellingTeam(team: TeamApps, tell: TellDid): TeamApps {
       if (words) tell(key, words);
     },
     say: (app, text, part) => after(app.key, "commented", team.say(app, text, part)),
+    sayWords: (app, w, part) => after(app.key, "suggested other words", team.sayWords(app, w, part)),
     reply: (app, to, text) => after(app.key, "answered a comment", team.reply(app, to, text)),
     // With a version, it is one of the comments that a new version answers, and showing that is told already.
     setDone: (id, done, number) => {

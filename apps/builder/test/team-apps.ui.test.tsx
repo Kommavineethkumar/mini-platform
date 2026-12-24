@@ -972,6 +972,53 @@ describe("where one of these meets another", () => {
     await whatTheySay(asha);
     expect(dialog()?.textContent).toContain("In the version that Ben suggests.");
   });
+  it("lets a teammate suggest other words, seen in the app, that the maker puts in with one press", async () => {
+    const { team, asha } = await shownHabits(), chen = await member(team, "uc", "Chen"), key = chen.list()[0].key, was = /<h1>(.*?)<\/h1>/.exec((await chen.page(chen.list()[0])).html)?.[1] ?? "";
+    await press(asha.button("Close", dialog() ?? document));
+    const ben = await builder(team, "ub", "Ben");
+    await ben.start(draftOf("focus"));
+    await fromShelf(ben);
+    await until("the app", () => ben.root.querySelector(".bd-team-frame iframe") && !ben.button("Make my own copy")?.disabled);
+    const frame = ben.root.querySelector(".bd-team-frame iframe") as HTMLIFrameElement, channel = /"channel":"([^"]+)"/.exec(frame.getAttribute("srcdoc") ?? "")?.[1], sent = vi.spyOn(frame.contentWindow as Window, "postMessage");
+    const said = () => sent.mock.calls.map(([m]) => m as unknown as { type: string; path?: string; was?: string; to?: string }).filter((m) => m.type === "reword").pop();
+    const point = async (words: string) => { await act(async () => { window.dispatchEvent(new MessageEvent("message", { data: { miniPreview: 1, channel, payload: JSON.stringify({ type: "pointed", kind: "heading", text: words, path: "body > main > h1", html: "", words }) }, source: frame.contentWindow, origin: "null" })); }); await settle(); };
+    // What somebody typed into the app is not the maker's to change.
+    await point("Water the plants");
+    expect(ben.button("Suggest other words")).toBeUndefined();
+    await point(was);
+    await press(ben.button("Suggest other words"));
+    const box = () => ben.root.querySelector<HTMLInputElement>(".bd-team-say input");
+    expect(box()?.value).toBe(was);
+    expect(document.activeElement).toBe(box());
+    expect(ben.button("Suggest them")?.disabled).toBe(true);
+    await type(box(), "Habits & more");
+    expect(said()).toMatchObject({ path: "body > main > h1", was, to: "Habits & more" });
+    await press(ben.button("Write a comment instead"));
+    expect(said()?.to).toBeUndefined();
+    await press(ben.button("Suggest other words"));
+    await type(box(), "Habits & more");
+    await press(ben.button("Suggest them"));
+    await until("the comment", () => chen.comments(key).length === 1);
+    expect(chen.comments(key)[0]).toMatchObject({ text: `Change “${was}” to “Habits & more”`, words: { was, to: "Habits & more" }, part: { path: "body > main > h1" } });
+    expect(ben.shared.did).toHaveBeenCalledWith("suggested other words");
+    expect(said()?.to).toBeUndefined();
+    await press(ben.button("See it in the app"));
+    expect(said()?.to).toBe("Habits & more");
+    expect(ben.button("See it in the app")?.getAttribute("aria-pressed")).toBe("true");
+    await press(ben.button("See it in the app"));
+    expect(said()?.to).toBeUndefined();
+
+    await whatTheySay(asha);
+    await press(asha.button("Use these words", document));
+    await until("the words to be in", () => asha.button("In your app", document));
+    expect(asha.button("In your app", document)?.disabled).toBe(true);
+    const mine = async () => (await Promise.all((await asha.store.projects()).map((p) => asha.store.project(p.id)))).some((d) => d.app?.html.includes("<h1>Habits &amp; more</h1>"));
+    await until("the app to be kept", mine);
+    // The next version answers it already.
+    await until("the way to show it", () => [...(dialog()?.querySelectorAll("button") ?? [])].some((b) => /^Show version/.test(b.textContent ?? "")));
+    await press([...(dialog()?.querySelectorAll("button") ?? [])].find((b) => /^Show version/.test(b.textContent ?? "")));
+    expect(dialog()?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(true);
+  });
   it("lets the maker stop showing an app that was deleted", async () => {
     const { team, asha } = await shownHabits();
     await press(asha.button("Close", dialog() ?? document));

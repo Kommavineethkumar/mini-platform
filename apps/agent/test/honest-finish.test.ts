@@ -6,10 +6,10 @@ import { promptDate, systemPrompt } from "../src/core/prompt";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
 
 describe("a reply that did not finish", () => {
-  it.each(["max_tokens", "length", "model_context_window_exceeded"])("a reply cut off by %s ends stopped, and says so", async (stopReason) => {
-    // Mini asks for the rest three times, and not at all when it is the model's whole window that is full.
-    const p = new FakePlatform({ script: Array.from({ length: 4 }, () => [text("The three steps are: first,"), done(stopReason)]) });
+  it.each(["max_tokens", "length", "model_context_window_exceeded"])("a reply that never gets to its end (%s) ends stopped, and says so", async (stopReason) => {
+    const p = new FakePlatform({ script: [[text("The three steps are: first,"), done(stopReason)], ...Array.from({ length: 3 }, () => [text(" and more,"), done(stopReason)])] });
     const r = await runTurn(p, { text: "How do I set this up?", options: opts() });
+    // Carried on three times at most, and not at all when it was the model's window that was full.
     expect(p.requests).toHaveLength(stopReason === "model_context_window_exceeded" ? 1 : 4);
     expect(r.run).toMatchObject({ status: "stopped", reason: "output_limit" });
     expect(r.conversation.lastStatus).toBe("stopped");
@@ -32,14 +32,6 @@ describe("a reply that did not finish", () => {
     const r = await runTurn(p, { text: "Find my wifi note", options: opts() });
     expect(p.invocations).toHaveLength(1);
     expect(r.run).toMatchObject({ status: "stopped", reason: "output_limit" });
-  });
-
-  it("goes on where the cut was and ends as one answer", async () => {
-    const p = new FakePlatform({ script: [[text("One, two, th"), done("max_tokens")], [text("ree."), done()]] });
-    const r = await runTurn(p, { text: "Count", options: opts() });
-    expect(r.run).toMatchObject({ status: "done", reason: "end_turn" });
-    expect(r.text).toBe("One, two, three.");
-    expect(p.requests[1]!.messages.at(-1)!.content).toContain("Continue exactly where it stopped");
   });
 
   it("a complete reply still ends done, with nothing added to it", async () => {

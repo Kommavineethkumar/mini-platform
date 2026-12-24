@@ -210,6 +210,11 @@ describe("what is read is checked", () => {
     for (const bad of [{ ...plan, at: Number.NaN }, { ...plan, at: 9e15 }, { ...plan, at: "soon" }, { ...plan, who: "" }, null]) expect(indexProblem(`t:${T}`, bad)).not.toBeNull();
     expect(indexProblem("t:../x", plan)).not.toBeNull();
   });
+  it("in the list, a round that people take in their own time", () => {
+    const own = { name: "Spanish", from: "asha", who: "Asha", tag: "tag000001", day: 20_800, cards: 10 };
+    expect(indexProblem(`o:${T}`, own)).toBeNull(); expect(indexProblem("o:../x", own)).not.toBeNull();
+    for (const bad of [{ ...own, tag: "" }, { ...own, day: 1.5 }, { ...own, cards: 0 }, { ...own, who: "" }, null]) expect(indexProblem(`o:${T}`, bad)).not.toBeNull();
+  });
   it("in the list, a day to know a deck by", () => {
     const by = { name: "Spanish", from: "u1", who: "Asha", day: 20_820 };
     expect(indexProblem(`b:${T}`, by)).toBeNull();
