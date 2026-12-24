@@ -13,7 +13,8 @@ import { folded, sidebarEntries, sidebarLayout } from "../../state/sidebar";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { paletteCommands, runCommand } from "../commands";
 import { Sidebar } from "../Sidebar";
-import { sidebarCommand, sidebarCreate } from "./commands";
+import { handToView, sidebarCommand, sidebarCreate } from "./commands";
+import { openProjectBoard } from "./projectBoard";
 import { ProjectPickMount } from "./ProjectPanels";
 import { ProjectAsksMount } from "./ProjectAsks";
 import { EnvironmentSheetMount } from "./ProjectEnvironment";
@@ -22,7 +23,7 @@ import { api } from "../../api/client";
 
 const runMake = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("../palette/makeRun", () => ({ runMake }));
-vi.mock("./commands", () => ({ sidebarCommand: vi.fn(async () => null), sidebarCreate: vi.fn() }));
+vi.mock("./commands", () => ({ sidebarCommand: vi.fn(async () => null), sidebarCreate: vi.fn(), handToView: vi.fn(async () => null) }));
 const B = "dev.mini.browser", N = "dev.mini.notes", TERM = "dev.mini.terminal", AGENT = "dev.mini.agent";
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { id, name, capabilities: [], views: [{ id: "main", title: name, slots: ["pane"], default: "pane" }] } }) as never;
 const tab = (id: string, x: Partial<SbEntry> = {}): SbEntry => ({ appId: B, id, kind: "tab", title: `Page ${id}`, url: `https://${id}.test/`, ...x });
@@ -186,6 +187,90 @@ describe("in a project", () => {
     expect(sidebarCommand).not.toHaveBeenCalled();
     act(() => { toasts.value.at(-1)?.onAction?.(); });
     expect(saved()?.projects.map((p) => [p.name, p.items.length])).toEqual([["Trip", 2]]);
+  });
+});
+
+describe("on a board", () => {
+  const C = "dev.mini.canvas", BOARD = "canvas.copy.b1";
+  const rowsNow = () => [...document.querySelectorAll("[role=menuitem]")].map((e) => e.textContent ?? "");
+  const openMenu = () => press($('[aria-label="More for Trip"]'));
+  const closeMenu = () => act(() => { document.querySelector("[role=menu]")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  const has = async (words: string) => { openMenu(); const r = rowsNow().some((t) => t.startsWith(words)); closeMenu(); await act(async () => { await new Promise((ok) => setTimeout(ok, 0)); }); return r; };
+  /** Canvas answers with this board; what it was handed is kept. */
+  const canvasMakes = (board: unknown) => { const handed: unknown[] = []; vi.mocked(handToView).mockImplementation(async (_app, _name, args) => { const a = args({} as never); handed.push(a); return a ? { board } : null; }); return handed; };
+  beforeEach(() => { apps.value = [app(B, "Browser"), app(N, "Notes"), app(C, "Canvas")]; vi.mocked(sidebarCommand).mockResolvedValue(null); });
+
+  it("is offered only with Canvas here, something in the project, and nobody else looking", async () => {
+    newProject([tab("a")], { name: "Trip", enter: true });
+    draw();
+    const palette = () => paletteCommands().filter((c) => c.name === "projects.board" && c.available()).map((c) => c.title);
+    expect(await has("Lay out on a board")).toBe(true);
+    expect(palette()).toEqual(["Lay out Trip on a board"]);
+    openMenu();
+    expect(rowsNow().length).toBeLessThanOrEqual(10);
+    closeMenu();
+    for (const [off, on] of [
+      [() => { presenting.value = true; }, () => { presenting.value = false; }],
+      [() => { apps.value = [app(B, "Browser"), app(N, "Notes")]; }, () => { apps.value = [app(B, "Browser"), app(N, "Notes"), app(C, "Canvas")]; }],
+      [() => { apps.value = [app(B, "Browser"), { ...(app(C, "Canvas") as object), enabled: false } as never]; }, () => { apps.value = [app(B, "Browser"), app(N, "Notes"), app(C, "Canvas")]; }],
+      [() => { projectsState.value = { ...projectsState.value, projects: projectsState.value.projects.map((p) => ({ ...p, items: [{ appId: C, id: BOARD, kind: "item", title: "Trip", addedAt: 1 }], board: BOARD })) }; }, () => {}],
+    ] as const) {
+      act(off);
+      expect(await has("Lay out") || await has("Open its board")).toBe(false);
+      expect(palette()).toEqual([]);
+      await openProjectBoard(projectsState.value.projects[0]?.id ?? "");
+      act(on);
+    }
+    expect(handToView).not.toHaveBeenCalled();
+    expect(sidebarCommand).not.toHaveBeenCalled();
+  });
+
+  it("hands Canvas the names and addresses on the press, keeps the board it made and puts it in the project", async () => {
+    const id = newProject([tab("a"), note("n")], { name: "Trip", enter: true });
+    if (!id) throw new Error("no project");
+    act(() => { projectsState.value = { ...projectsState.value, projects: projectsState.value.projects.map((p) => ({ ...p, about: "Four days", env: { kind: "research", guide: "Guide words", vars: [], setup: [] } as never })) }; });
+    draw();
+    const handed = canvasMakes(BOARD);
+    openMenu();
+    press([...document.querySelectorAll("[role=menuitem]")].find((e) => e.textContent?.startsWith("Lay out on a board")));
+    await act(async () => { await Promise.resolve(); });
+    expect(vi.mocked(handToView).mock.calls[0]?.slice(0, 2)).toEqual([C, "project.board.lay"]);
+    expect(handed).toEqual([{ name: "Trip", about: "Four days", things: [{ app: B, appName: "Browser", kind: "tab", id: "a", title: "Page a", url: "https://a.test/" }, { app: N, appName: "Notes", kind: "item", id: "n", title: "Note n" }] }]);
+    expect(projects.value[0]).toMatchObject({ board: BOARD, items: [{ id: "a" }, { id: "n" }, { appId: C, id: BOARD, title: "Trip" }] });
+    expect(JSON.parse(localStorage.getItem(projectsKey("local:w1")) ?? "null").projects[0].board).toBe(BOARD);
+    expect(await has("Open its board")).toBe(true);
+    // From then on a press opens it, and nothing more is handed over.
+    vi.mocked(sidebarCommand).mockResolvedValue({ opened: true });
+    await act(() => openProjectBoard(id));
+    expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ appId: C, id: BOARD }), "activate");
+    expect(handed).toHaveLength(1);
+  });
+
+  it("makes it again only when Canvas says it is gone, in place of the old one, and once for two presses", async () => {
+    const id = newProject([tab("a")], { name: "Trip", enter: true });
+    if (!id) throw new Error("no project");
+    const handed = canvasMakes(BOARD);
+    await act(async () => { await Promise.all([openProjectBoard(id), openProjectBoard(id)]); });
+    expect(handed).toHaveLength(1);
+    await act(() => openProjectBoard(id)); // nobody answered: it may still be there
+    expect(handed).toHaveLength(1);
+    vi.mocked(sidebarCommand).mockResolvedValue({ opened: false });
+    const again = canvasMakes("canvas.copy.b2");
+    await act(() => openProjectBoard(id));
+    expect(again).toHaveLength(1);
+    expect(projects.value[0]).toMatchObject({ board: "canvas.copy.b2" });
+    expect(projects.value[0]?.items.map((i) => i.id)).toEqual(["a", "canvas.copy.b2"]);
+  });
+
+  it("says nothing when the person starts presenting while Canvas opens, and takes only a board of their own for an answer", async () => {
+    const id = newProject([tab("a")], { name: "Trip", enter: true });
+    if (!id) throw new Error("no project");
+    vi.mocked(handToView).mockImplementation(async (_app, _name, args) => { presenting.value = true; expect(args({} as never)).toBeNull(); return null; });
+    await act(() => openProjectBoard(id));
+    presenting.value = false;
+    for (const bad of ["canvas", "canvas.session.abcdef", 4, undefined]) { canvasMakes(bad); await act(() => openProjectBoard(id)); }
+    expect(projects.value[0]).not.toHaveProperty("board");
+    expect(projects.value[0]?.items).toHaveLength(1);
   });
 });
 

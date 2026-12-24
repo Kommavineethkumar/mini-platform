@@ -92,6 +92,7 @@ import { freshSince, markerOf, newFromOthers, replay } from "./commentMotion";
 import { SessionNewsLine } from "./SessionNews";
 import { LineUpNote, type LineUpNoteProps } from "./LineUpNote";
 import { SketchSinceLine } from "./SketchSinceLine";
+import { ProjectBoardLine, type ProjectOffer } from "./useProjectBoard";
 import { openWords } from "./asks";
 
 /** The Agent's place in the kit presence palette: its cursor is always this colour, with its name beside it. */
@@ -312,6 +313,8 @@ export interface BoardViewProps {
   sessionNews?: { arrival: string; text: string; onBring?: () => void; focus?: boolean; onFocused?: () => void } | null;
   /** The board's sketch since you looked (Labs, Trail; sketchSince.ts): what Builder changed on a sketch while you were away. */
   sketchSince?: { frame: string; text: string; onShow: () => void; onDismiss: () => void } | null;
+  /** A project's own board (Labs: Projects; useProjectBoard.tsx): what is in the project and not on the board yet. */
+  projectOffer?: ProjectOffer | null;
   /** Make an app from this (Builder), Start a session about this (Creative): the selection's words to another app. */
   sendSelection?: (to: "builder" | "creative") => void;
   /** Send to…: the selection's words, or its page, to an app the person picks. */
@@ -727,6 +730,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const news = p.sessionNews ? { key: `session-news:${p.sessionNews.arrival}`, cls: "toast-wrap", node: <SessionNewsLine {...p.sessionNews} /> } : null;
   // Quieter still: what Builder changed on a sketch since you looked (Labs, Trail; SketchSinceLine.tsx).
   const since = p.sketchSince ? { key: `sketch-since:${p.sketchSince.frame}`, cls: "toast-wrap", node: <SketchSinceLine {...p.sketchSince} /> } : null;
+  // Last of all: what is new in the project this board is of (Labs: Projects; useProjectBoard.tsx).
+  const offer = p.projectOffer ? { key: `project-offer:${p.projectOffer.board}`, cls: "toast-wrap", node: <ProjectBoardLine {...p.projectOffer} /> } : null;
 
   // The notes under the toolbar share one slot, most urgent first; the rest wait behind "Show N more notes".
   const notes: { key: string; node: JSX.Element }[] = [];
@@ -803,7 +808,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   // and no panel is open whose message box it could lie over.
   const covered = feedbackOpen || chatOpen || workshopOpen || reviewOpen || (narrow && layersOpen);
   const boardSince = p.boardSince && !covered && (p.boardSince.going || notes.length === 0) ? { ...p.boardSince, cls: "toast-wrap" } : null;
-  const bottomNotice = useLeavingValue(notice ?? news ?? boardSince ?? since ?? (p.copies?.line ? { ...p.copies.line, cls: "toast-wrap" } : null), unavailable || reducedMotion() ? 0 : NOTICE_EXIT_MS);
+  const bottomNotice = useLeavingValue(notice ?? news ?? boardSince ?? since ?? (p.copies?.line ? { ...p.copies.line, cls: "toast-wrap" } : null) ?? offer, unavailable || reducedMotion() ? 0 : NOTICE_EXIT_MS);
 
   // The More menu: what a person reaches for now and then, each row only when it applies. The rest waits behind "More…".
   const moreDaily: MoreRow[] = [];

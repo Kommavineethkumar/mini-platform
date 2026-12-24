@@ -188,6 +188,18 @@ describe("what is saved", () => {
     expect(state.projects).toEqual([{ id: "pj_00000001", name: "Ok", color: "blue", apps: [N], openedAt: 0, createdAt: 0, items: [{ appId: B, id: "t", kind: "tab", title: "T", url: "https://a.test/", addedAt: 0 }, { appId: N, id: "n", kind: "item", title: "Untitled", addedAt: 0 }] }]);
   });
 
+  it("keeps the board a project was laid out on, and only one of the person's own, for one project", () => {
+    const p = (id: string, board: unknown) => ({ id, name: id, color: "blue", apps: [], items: [], openedAt: 1, createdAt: 1, board });
+    const read = (list: unknown[]) => parseProjects(JSON.stringify({ v: 1, projects: list })).state;
+    const good = read([p("pj_aaaaaaaa", "canvas.copy.a1"), p("pj_bbbbbbbb", "canvas.copy.a1"), p("pj_cccccccc", "canvas.copy.c3")]);
+    expect(good.projects.map((x) => x.board)).toEqual(["canvas.copy.a1", undefined, "canvas.copy.c3"]);
+    expect(parseProjects(serializeProjects(good)).state).toEqual(good);
+    for (const bad of [4, "", "canvas", "canvas.session.abcdef", "canvas.copy.", { id: 1 }, null]) expect(read([p("pj_aaaaaaaa", bad)]).projects[0]).not.toHaveProperty("board");
+    const next = updateProject(good, "pj_bbbbbbbb", { board: "canvas.copy.b2" });
+    expect(next.projects[1]?.board).toBe("canvas.copy.b2");
+    expect(updateProject(next, "pj_bbbbbbbb", { board: "canvas" }).projects[1]).not.toHaveProperty("board");
+  });
+
   it("asks to be left alone when a newer Mini wrote it, or it is damaged", () => {
     for (const raw of ['{"v":2,"projects":[]}', "{", "[]", '{"v":1}']) expect(parseProjects(raw).keep).toBe(true);
   });

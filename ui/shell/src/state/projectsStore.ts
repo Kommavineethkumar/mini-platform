@@ -9,7 +9,7 @@
 import type { Context, ContextsTree } from "@mini/types";
 import type { ProjectEnv } from "@mini/types/projectEnv";
 import { ENV_APPS } from "./projectEnv";
-import { batch, computed, effect, signal } from "@preact/signals";
+import { batch, computed, effect, signal, untracked } from "@preact/signals";
 import { announce } from "./announce";
 import { audienceContext } from "./audience";
 import { BUILDER_APP } from "./builderHook";
@@ -18,6 +18,7 @@ import { sameContext } from "./contextSwitch";
 import { glanceAudience } from "./glanceSafeStore";
 import { labProjects, labsKnown } from "./labSignals";
 import { openUrl } from "./openUrl";
+import { CANVAS_APP } from "./projectBoard";
 import {
   addItems, addProject, addRows, briefOf, byId, canHold, cleanName, deleteProject, emptyProjects, followLive, freeName, holds, itemKey, keysFor, listProjects, looseOf, placeKey, teamId, MAX_PROJECTS, newProjectId, nextColor, noteShare, paired, pairProjects, followMoves,
   outside, parseProjects, receiveProject, removeItems, restoreItems, serializeProjects, toggleApp, updateProject,
@@ -194,14 +195,15 @@ export function followFileMove(ws: string, from: string, to: string): boolean {
 
 // ---------------------------------------------------------------- things made from inside a project
 
-interface Making { project: string; appId: string; before: ReadonlySet<string>; until: number; row?: string; seen?: boolean }
+interface Making { project: string; appId: string; before: ReadonlySet<string>; until: number; row?: string; seen?: boolean; say?: boolean }
 let making: Making[] = [];
 /**
  * The next thing `appId` lists goes in the project: the person pressed New tab or New note inside it. Call it before the app is asked.
- * With `id`, that very thing, once the app answered with it.
+ * With `id`, that very thing, once the app answered with it. `say`: it was made in the app, not from the sidebar, so the person is told
+ * where it went, with an Undo.
  */
-export function expectMade(project: string, appId: string, id?: string) {
-  making = [...making.filter((m) => m.appId !== appId), { project, appId, before: new Set(entries.peek().filter((e) => e.appId === appId).map(keyOf)), until: Date.now() + MADE_MS, ...(id ? { row: keyOf({ appId, id }) } : {}) }];
+export function expectMade(project: string, appId: string, id?: string, say = false) {
+  making = [...making.filter((m) => m.appId !== appId || (say && m.say)), { project, appId, before: new Set(entries.peek().filter((e) => e.appId === appId).map(keyOf)), until: Date.now() + MADE_MS, ...(id ? { row: keyOf({ appId, id }) } : {}), ...(say ? { say } : {}) }];
   if (id) takeMade(entries.peek()); // it may be listed already
 }
 function takeMade(rows: readonly SbEntry[]) {
@@ -215,6 +217,8 @@ function takeMade(rows: readonly SbEntry[]) {
     if (row.private || row.redacted) continue;
     // A new tab has no page yet: wait for the one the person goes to.
     if (!canHold(row)) { left.push({ ...m, row: keyOf(row), seen: true }); continue; }
+    // It may be there already: a board made with the project's own plus is not said twice.
+    if (m.say) { const p = find(m.project); if (p && !holds(p, row)) untracked(() => addToProject(p.id, [row])); continue; }
     // A team's project nothing was put in yet is saved by its first thing.
     const target = ownProject(m.project);
     if (!target) continue;
@@ -398,6 +402,14 @@ export function saveEnvironment(id: string, env: ProjectEnv): boolean {
   commit(next);
   announce("Environment saved");
   return true;
+}
+/** Keep which board the project is laid out on, and put that board in it, in place of one that is gone. */
+export function keepBoard(id: string, board: string): boolean {
+  const target = ownProject(id), p = target ? find(target) : undefined;
+  if (!target || !p) return false;
+  let next = updateProject(projectsState.peek(), target, { board });
+  if (p.board && p.board !== board) next = removeItems(next, target, new Set([itemKey({ appId: CANVAS_APP, id: p.board })]));
+  return commit(addItems(next, target, [{ appId: CANVAS_APP, id: board, kind: "item", title: p.name, addedAt: Date.now() }]).state);
 }
 /** The two may ask each other, or not any more. */
 export function pairUp(a: string, b: string, on: boolean): boolean {

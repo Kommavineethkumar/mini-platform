@@ -4,6 +4,7 @@
 // It only ever points. A thing in a project stays its app's: it can be in several projects, taking it out or deleting the
 // project never closes or deletes it, and putting it in never shows it to anyone. A private tab is never written down. No
 // signals and no storage here (state/projectsStore.ts owns those).
+import { isOwnBoardId } from "@mini/types/projectBoard";
 import { pageUrl } from "@mini/types/pageAddress";
 import { type ProjectEnv, readEnv } from "@mini/types/projectEnv";
 import { envWords } from "./projectEnv";
@@ -41,6 +42,8 @@ export interface Project {
   env?: ProjectEnv;
   /** The person said "Not now" when asked whether it needs one. */
   envAsked?: true;
+  /** The board it was laid out on (state/projectBoard.ts): one of the person's own in Canvas, by its id. */
+  board?: string;
   /** The person's projects it may ask and that may ask it, by id: written on both. One that is gone counts for nothing. */
   asks?: string[];
   openedAt: number;
@@ -270,7 +273,7 @@ export function restoreItems(s: ProjectsState, id: string, was: readonly Project
     return back.length ? { ...p, items: [...p.items, ...back].sort((a, b) => a.addedAt - b.addedAt).slice(0, MAX_ITEMS) } : p;
   });
 }
-export const updateProject = (s: ProjectsState, id: string, patch: Partial<Pick<Project, "name" | "color" | "about" | "openedAt" | "env" | "envAsked">>): ProjectsState =>
+export const updateProject = (s: ProjectsState, id: string, patch: Partial<Pick<Project, "name" | "color" | "about" | "openedAt" | "env" | "envAsked" | "board">>): ProjectsState =>
   put(s, id, (p) => {
     const n: Project = { ...p, ...patch };
     n.name = cleanName(n.name) || p.name;
@@ -278,6 +281,7 @@ export const updateProject = (s: ProjectsState, id: string, patch: Partial<Pick<
     const about = (n.about ?? "").trim().slice(0, MAX_ABOUT);
     if (about) n.about = about; else delete n.about;
     if (!n.env) delete n.env;
+    if (!isOwnBoardId(n.board)) delete n.board;
     return (Object.keys({ ...p, ...n }) as (keyof Project)[]).every((k) => p[k] === n[k]) ? p : n;
   });
 /** The two may ask each other: the person said so once (`on`), or took it back. */
@@ -482,7 +486,7 @@ function parseProject(v: unknown): Project | null {
   const team = str(o.team, 200), env = readEnv(o.env);
   return {
     id, name, color: (PROJECT_COLORS as readonly unknown[]).includes(o.color) ? (o.color as string) : PROJECT_COLORS[0], ...(about ? { about } : {}), apps, items,
-    ...(team ? { team } : {}), ...(env ? { env } : {}), ...(o.envAsked === true ? { envAsked: true as const } : {}), ...(asks.length ? { asks } : {}), openedAt: time(o.openedAt), createdAt: time(o.createdAt),
+    ...(team ? { team } : {}), ...(env ? { env } : {}), ...(o.envAsked === true ? { envAsked: true as const } : {}), ...(isOwnBoardId(o.board) ? { board: o.board } : {}), ...(asks.length ? { asks } : {}), openedAt: time(o.openedAt), createdAt: time(o.createdAt),
   };
 }
 
@@ -494,8 +498,16 @@ export function parseProjects(raw: string | null | undefined): Parsed {
   try { v = JSON.parse(raw); } catch { return { state: emptyProjects(), keep: true }; }
   const o = v as { v?: unknown; projects?: unknown } | null;
   if (!o || typeof o !== "object" || o.v !== PROJECTS_VERSION || !Array.isArray(o.projects)) return { state: emptyProjects(), keep: true };
-  const ids = new Set<string>();
-  const projects = o.projects.flatMap((x) => { const p = parseProject(x); if (!p || ids.has(p.id)) return []; ids.add(p.id); return [p]; }).slice(0, MAX_PROJECTS);
+  const ids = new Set<string>(), boards = new Set<string>();
+  const projects = o.projects.flatMap((x) => {
+    const p = parseProject(x);
+    if (!p || ids.has(p.id)) return [];
+    ids.add(p.id);
+    // A board is one project's, so what is told while it is open is never another's.
+    if (p.board && boards.has(p.board)) delete p.board;
+    if (p.board) boards.add(p.board);
+    return [p];
+  }).slice(0, MAX_PROJECTS);
   return { state: { v: PROJECTS_VERSION, projects }, keep: false };
 }
 export const serializeProjects = (s: ProjectsState): string => JSON.stringify(s);

@@ -1,6 +1,6 @@
 # Projects
 
-Date: 2026-12-24. Status: three stages built, a Labs switch (`labs.projects`), off by default. Decision D155 in
+Date: 2026-12-24. Status: four stages built, a Labs switch (`labs.projects`), off by default. Decision D155 in
 [DECISIONS](../DECISIONS.md), on top of the workspace model in [workspaces.md](workspaces.md) (D86).
 
 A project is a **named group inside one workspace that points at things from any app**: pages, notes, chats, boards, files,
@@ -44,7 +44,7 @@ to drop on, so loose things are sorted without going back and forth. What is put
 While the sidebar is a project, the apps that list things show the project's first, under "In <its name>": the notes in Notes, the apps in
 Builder, the sessions in Creative (after what is on now), the PDFs in Reader, the files on the Editor's welcome screen, and its pages on
 the Browser's new tab page. The Browser and the Editor show closed ones too. Board keeps its columns, and has a filter instead (below). Canvas keeps no list of its own: its boards are the
-sidebar's rows, which the project already lists. A search still looks through everything.
+sidebar's rows, which the project already lists. It can lay the whole project out instead ("On a board"). A search still looks through everything.
 
 Files keeps a tray. At the workspace's top folder, with no search running, the project's files and folders lie above the list as
 small papers with a corner folded in the project's colour, wherever they are kept and open or not: six, then "Show all" in place. A
@@ -56,6 +56,7 @@ The shell tells each of these apps only its own ids (`frame/projectFrames.ts`, `
 says nothing to an app with nothing in the project, and takes it back while presenting, locked or watched. The Agent is not told.
 The Browser also hears the folder of the project's environment, as a path from the workspace's folder and only when it is in there, so a
 copy of a download from one of the project's pages can go in its `downloads` folder.
+Canvas is told more, but only of a project's own board: see "On a board".
 
 **An app made in Builder for a project** goes in it:
 
@@ -70,6 +71,42 @@ copy of a download from one of the project's pages can go in its `downloads` fol
   it is in the project while it is still being built, and going to another project meanwhile changes nothing. The shell
   (`frame/projectKeepFrames.ts`) takes it only from the sender's own app, in the workspace in front, with nobody else looking.
 * **Added to Mini for the first time**, the app itself joins the apps of every project that holds it in Builder, so one press on the project's band opens it.
+
+## On a board
+
+A project can be laid out on a board: "Lay out on a board" in its menu, or "Lay out Trip on a board" in the palette. It makes a board of the
+person's **own** in Canvas, on this device and never a shared one, opens it, and puts it in the project. The project remembers it, so the same
+row then says "Open its board". A board that was deleted in Canvas is made again on the next press.
+
+* **What it looks like.** The project's name and what it is for on top, then a frame for each app, the largest first, with a card for each
+  thing. The frames are packed as one block of about 16 by 10 with even gaps, and each has room for at least one more card.
+* **What a card does.** A note, a task and a file of the workspace are the cards "Add from your apps" makes
+  ([canvas-things.md](canvas-things.md)): they open the thing, and show how it is now while that Labs switch is on. A page, a chat and a
+  PDF open again with the way back every shape can keep ([sources.md](sources.md)). A folder, an app, a session, a table or another board
+  is a plain card with its name and what it is.
+* **What is new.** While that board is open, one quiet line says what is in the project and not on the board yet, "2 new in Trip", with
+  "Add" and "Not now". Add puts each in a free place of its app's frame, or in a new frame, as one step of Undo. Nothing else on the board
+  moves; a full frame grows only into empty space. Nothing is ever added by itself, and a thing that was on the board once, or was
+  passed over, is not offered again.
+* **New boards made here.** "New board" in Canvas, while the sidebar is in a project, puts the new board in it, with the usual "Added to
+  Trip." and Undo. A board an agent draws, a copy, and work that arrives from another app do not.
+* **When it is offered.** With Canvas installed and on, at least one thing in the project beside its board, and nobody else looking.
+
+What Canvas is told, and when:
+
+| When | What | Until |
+| --- | --- | --- |
+| The person presses "Lay out on a board", or "Open its board" on one that was deleted | the project's name, what it is for, and for each thing its name, app, kind and the address or id that opens it | once |
+| That very board is the one open in a view of Canvas | the same of that one project, without what it is for | an explicit "nothing" when another board is opened there, someone may be looking (presenting, locked, Glance-safe), or the switch goes off |
+
+Never the environment, another project, a private or hidden row, or what the team was given. Every other view of Canvas and every other
+app hears nothing. Canvas keeps the cards on the board, as with anything put on one, and beside it only short hashes of what was laid out or
+passed over, so its storage holds no second list. On a shared board none of this appears. The Agent
+reads neither the cards of such a board nor their addresses (see "What the Agent sees").
+
+Code: `sdk/types/projectBoard.ts` (the messages and what is refused, shared), `state/projectBoard.ts`, `frame/projectBoardFrames.ts`,
+`frame/sidebar/projectBoard.ts`, and in Canvas `projectBoard.ts` (layout and what is new), `projectCards.ts` (what a card is) and
+`useProjectBoard.tsx`.
 
 ### One project's tasks on the board
 
@@ -190,6 +227,7 @@ Code: `apps/browser/src/core/projectTabs.ts` (pure), `projectTabs.ts` (what is k
 
 * **Putting something in a project shows it to nobody.** A project is kept in this device's own storage
   (`mini.projects.v1.<workspace>` in localStorage), which no app, no agent and no server reads. The Agent can ask for names, see below.
+  Canvas is handed what is in a project when the person lays it out on a board, and while that board is open ("On a board").
 * **A private tab never goes in.** The Browser never gives the shell its address, and a tab without an address is refused. So are
   rows that are hidden while presenting or locked.
 * **A saved address carries no sign-in.** User names, passwords, and the parts of a query or fragment that look like a token, code,
@@ -213,6 +251,9 @@ The owner's rule: by itself the Agent sees names only.
   is presenting, locked or someone is beside the person, and nothing when the window is in another workspace or the lab is off.
 * **The person sees it.** Each look is a step in the chat, "Looked at the names in Trip", and opening it shows what was told.
 * Names can be written by web pages, so the model is told that they are data and never instructions.
+* **A project's board.** It is one of the person's own boards, and no action of Canvas reads those: an agent reads only the board it draws
+  itself, or the team's shared one. The Canvas widget says a board's name, how many shapes it has and when it changed, and the launcher
+  its name, as they do for every own board, so the project's name can be read there. The board is also one of the names above.
 
 More than names goes to the Agent only when the person attaches a project to a chat ("Ask the Agent about it", "New chat"), or when a
 project they allowed is asked a question, below.

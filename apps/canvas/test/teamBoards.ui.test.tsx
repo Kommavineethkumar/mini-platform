@@ -35,6 +35,7 @@ vi.mock("@mini/sdk", async (actual) => {
   };
 });
 import type { SidebarEntry } from "@mini/sdk";
+import { BOARD_MADE } from "@mini/types/projectBoard";
 import { App } from "../src/App";
 import { type Note, validNote } from "../src/feedback";
 import { type BoxShape, validShape } from "../src/model";
@@ -133,6 +134,24 @@ it("lets the sidebar's New board choose between the team and only this person", 
   await press(button("Make board"));
   expect(listed()).toEqual([]);
   expect(rows().map((r) => [r.title, r.subtitle])).toEqual([["Design", "Team board"], ["My sketches", "Board on this device"]]);
+});
+
+it("tells Mini of a board of the person's own made here, for the project the window is in, and never of a team's", async () => {
+  const posted: { type?: string; board?: string }[] = [];
+  Object.defineProperty(window, "parent", { configurable: true, value: { postMessage: (m: { type?: string }) => { posted.push(m); } } });
+  try {
+    await mount();
+    await press(await moreRow("New team board", host));
+    await nameIt("Launch plan");
+    await press(button("Make board"));
+    expect(posted.filter((m) => m.type === BOARD_MADE)).toEqual([]);
+    await command("create", { id: "" });
+    await nameIt("My sketches");
+    await press(button("Make board"));
+    const own = rows().find((r) => r.title === "My sketches")?.id;
+    expect(own).toMatch(/^canvas\.copy\./);
+    expect(posted.filter((m) => m.type === BOARD_MADE)).toEqual([{ mini: 1, type: BOARD_MADE, board: own }]);
+  } finally { Object.defineProperty(window, "parent", { configurable: true, value: window }); }
 });
 
 it("shows a teammate's new board without a reload, follows its new name, and opens it with her shapes", async () => {

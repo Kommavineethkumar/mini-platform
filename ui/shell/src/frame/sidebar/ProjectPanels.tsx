@@ -15,6 +15,7 @@ import { addFound, addToProject, canCarryProject, carrySheet, currentProject, de
 import { appName, entries } from "../../state/sidebar";
 import { activeContext } from "../../state/store";
 import { colorOf, keyOf, timeOf, type SbEntry } from "../../state/sidebarModel";
+import { canLayOut, openProjectBoard } from "./projectBoard";
 import { MakeNew, makesFor } from "./ProjectMake";
 import { ProjectTile } from "./Projects";
 import { EntryIcon } from "./rows";
@@ -37,6 +38,7 @@ export function ProjectMenu({ at, onClose, onAbout, onAsk, pages }: { at: PanelA
       {onAbout && <MenuItem icon="note" onClick={run(onAbout)}>{p.about ? "Edit what it's for…" : "Say what it's for…"}</MenuItem>}
       {p.team && <MenuItem icon="flag" sub="Board, milestones and people" onClick={run(() => openTeamSpace(p))}>Open the team's space</MenuItem>}
       {onAbout && <MenuItem icon="gear" onClick={run(() => openEnvSheet(p.id))}>Environment…</MenuItem>}
+      {canLayOut(p) && <MenuItem icon="lay1" sub={p.board ? undefined : "A board of your own, with what is in it"} onClick={run(() => void openProjectBoard(p.id))}>{p.board ? "Open its board" : "Lay out on a board"}</MenuItem>}
       {onAsk && <MenuItem icon="agent" sub="You see it before it is sent" onClick={run(onAsk)}>Ask the Agent about it…</MenuItem>}
       {canMakeProjectWidgets() && <MenuItem icon="grid" onClick={run(() => { setAsk.value = { kind: "project", project: placeKey(p) }; })}>Widgets for this project…</MenuItem>}
       {asks > 0 && <MenuItem icon="chat" onClick={run(() => { pairSheet.value = p.id; })}>{asks === 1 ? "Can ask 1 project…" : `Can ask ${asks} projects…`}</MenuItem>}
