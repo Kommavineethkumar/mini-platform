@@ -10,4 +10,5 @@
 .canvas-app .task-stand > svg { flex: none; }
 .canvas-app .task-form { display: flex; flex-direction: column; gap: var(--sp-3); }
 .canvas-app .task-form p { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.canvas-app .task-form div > p { margin-top: var(--sp-1); }
 @media (pointer: coarse) { .canvas-app .task-pins:not([data-small]) .task-mark { min-height: 28px; } }

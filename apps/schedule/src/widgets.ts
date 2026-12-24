@@ -80,6 +80,13 @@ export function busyRoom(keys: string[], rooms: Room[]): string | null {
   return prefix && keys.includes(`${prefix}/meta`) ? prefix : null;
 }
 
+/** The team room beside it that holds what to talk about and who takes turns (talk.ts, turns.ts), when this device has a copy of it. */
+export function talkRoom(keys: string[], rooms: Room[]): string | null {
+  const shared = rooms.find((r) => !r.private);
+  const prefix = shared && `${shared.prefix}-talk`;
+  return prefix && keys.includes(`${prefix}/meta`) ? prefix : null;
+}
+
 /** The team room beside it that holds which times people said suit them (whichTime.ts), when this device has a copy of it. */
 export function whichRoom(keys: string[], rooms: Room[]): string | null {
   const shared = rooms.find((r) => !r.private);
