@@ -1,0 +1,170 @@
+// What Articles keeps, and what its actions take and answer. Pure types and limits, shared by the worker, the view and the tests.
+//
+// Everything a site sends is a stranger's text. The worker keeps it as plain strings; the view turns it into `Block`s with
+// core/blocks.ts and draws those with text nodes. No string from a site is ever set as HTML, and only http and https links survive.
+
+export const ARTICLES_APP = "dev.mini.articles";
+export const BROWSER_APP = "dev.mini.browser";
+
+/** A run of text inside a block. `a` is an absolute http(s) address, already checked. */
+export interface Span { text: string; b?: true; i?: true; code?: true; a?: string }
+
+export type Block =
+  | { t: "h"; level: 2 | 3 | 4; spans: Span[] }
+  | { t: "p"; spans: Span[] }
+  | { t: "quote"; spans: Span[] }
+  | { t: "li"; spans: Span[]; ordered: boolean; /** 1-based place in an ordered list. */ n?: number; /** 0 is the outermost list. */ depth: number }
+  | { t: "code"; text: string }
+  | { t: "table"; head: boolean; rows: string[][] }
+  /** `src` is where the picture came from; `pic` is its number among the pictures kept with a saved page (absent: not kept). */
+  | { t: "img"; src: string; alt: string; caption?: string; w?: number; h?: number; pic?: number }
+  | { t: "rule" };
+
+export interface Site {
+  id: string;
+  title: string;
+  /** The site's own page. */
+  home: string;
+  /** The feed's address. */
+  feed: string;
+  addedAt: number;
+  checkedAt?: number;
+  /** The last time it answered with a feed we could read. */
+  okAt?: number;
+  /** Why the last check failed, in words for a person. Absent when it went well. */
+  problem?: string;
+  /** The failed checks in a row. */
+  fails?: number;
+  etag?: string;
+  lastModified?: string;
+  /** Posts a week, from the dates in the feed (core/cadence.ts). Undefined until there are two dated posts. */
+  perWeek?: number;
+  /** Keep the text and pictures of its new posts ready without a connection. */
+  offline?: boolean;
+}
+
+export interface Post {
+  id: string;
+  siteId: string;
+  title: string;
+  url: string;
+  author?: string;
+  /** When the site says it was published; the time we first saw it when it does not say. */
+  at: number;
+  /** When Mini first saw it. */
+  seenAt: number;
+  /** Plain text, at most LIMITS.summary characters. */
+  summary: string;
+  words: number;
+  /** The feed sent only the start of the post. */
+  partial?: true;
+  readAt?: number;
+  /** It was already there when the site was followed: listed under its site, never as new. */
+  old?: true;
+  /** The saved copy of this post, when there is one. */
+  savedId?: string;
+}
+
+/** The body of a post as the site sent it: HTML text, never rendered as HTML. */
+export interface PostBody { html: string; cut?: true }
+
+export interface SavedPage {
+  id: string;
+  url: string;
+  title: string;
+  site: string;
+  byline?: string;
+  excerpt: string;
+  savedAt: number;
+  words: number;
+  /** Bytes kept on this device: the text and the pictures. */
+  bytes: number;
+  /** Pictures kept, and how many the page had. */
+  pictures: number;
+  picturesFound: number;
+  /** The number of a kept picture to show in the list. */
+  cover?: number;
+  /** 0 to 1: how far the person has read. */
+  progress?: number;
+  openedAt?: number;
+  finishedAt?: number;
+  /** Set while the pictures are still being fetched. */
+  pending?: true;
+}
+
+export interface SavedBody { blocks: Block[] }
+
+/** What a person sees before following: is this the right site, and how much will it send? */
+export interface FeedPreview {
+  feed: string;
+  home: string;
+  title: string;
+  perWeek?: number;
+  latest: { title: string; at?: number; url: string }[];
+  /** The id of the site when it is followed already. */
+  following?: string;
+}
+
+export const LIMITS = {
+  sites: 200,
+  postsPerSite: 120,
+  bodiesPerSite: 60,
+  summary: 280,
+  title: 300,
+  /** Characters of one post's HTML that are kept. */
+  body: 200_000,
+  /** How long an unread post stays under New. After that it waits under its site, so New never becomes a pile. */
+  newDays: 14,
+  savedPages: 1000,
+  blocks: 4000,
+  picturesPerPage: 60,
+  /** Characters of one kept picture (a data: address); storage.kv holds 1 MB in a value. */
+  picture: 900_000,
+} as const;
+
+/** Storage keys, one record per key (storage.kv holds 1 MB in a value). */
+export const KEYS = {
+  site: (id: string) => `site:${id}`,
+  posts: (siteId: string) => `posts:${siteId}`,
+  body: (siteId: string, postId: string) => `body:${siteId}:${postId}`,
+  saved: (id: string) => `saved:${id}`,
+  savedBody: (id: string) => `savedbody:${id}`,
+  savedPic: (id: string, n: number) => `savedpic:${id}:${n}`,
+  lastLook: "lastlook",
+} as const;
+
+// ------------------------------------------------------------------ actions (all `handler: "worker"`)
+
+export interface Actions {
+  /** Finds the feeds behind an address: the address itself, or the ones its page names. Reads the site, changes nothing. */
+  "articles.site.find.v1": { input: { url: string }; output: { feeds: FeedPreview[]; /** Set when there is none, in words. */ note?: string } };
+  "articles.site.follow.v1": { input: { feed: string; home?: string; title?: string }; output: { site: Site; undo?: unknown } };
+  "articles.site.unfollow.v1": { input: { id: string }; output: { removed: boolean; undo?: unknown } };
+  /** Puts back a site unfollowed in the last 30 days, with its posts and what was read. */
+  "articles.site.restore.v1": { input: { id: string }; output: { site: Site } };
+  "articles.site.update.v1": { input: { id: string; title?: string; offline?: boolean }; output: { site: Site } };
+  /** Checks sites for new posts: one (`id`), or every site that is due (`force`: every site). The hourly schedule calls it with no input. */
+  "articles.refresh.v1": { input: { id?: string; force?: boolean }; output: { checked: number; added: number; failed: { id: string; title: string; problem: string }[] } };
+  "articles.sites.list.v1": { input: Record<string, never>; output: { sites: Site[] } };
+  /** `scope` new: unread and inside LIMITS.newDays, plus those in `keep` (read in this visit). site: every kept post of one site. */
+  "articles.posts.list.v1": { input: { scope: "new" | "site"; siteId?: string; keep?: string[] }; output: { posts: Post[] } };
+  "articles.post.get.v1": { input: { siteId: string; id: string }; output: { post: Post; body: PostBody | null } };
+  "articles.posts.mark.v1": { input: { items: { siteId: string; id: string }[]; read: boolean }; output: { changed: number } };
+  /** Fetches a page's HTML for the view to read (get the whole post, save by address). */
+  "articles.page.fetch.v1": { input: { url: string }; output: { url: string; html: string; cut?: true } };
+  /** Fetches one picture as a data: address (png, jpeg, gif, webp, avif), at most 5 MB. */
+  "articles.picture.fetch.v1": { input: { url: string }; output: { src: string } };
+
+  /** Starts or replaces a saved page. Its pictures follow one by one with articles.saved.picture.v1, then articles.saved.done.v1. */
+  "articles.saved.put.v1": {
+    input: { url: string; title: string; site?: string; byline?: string; blocks: Block[]; picturesFound?: number; fromPost?: { siteId: string; id: string } };
+    output: { page: SavedPage; replaced: boolean };
+  };
+  "articles.saved.picture.v1": { input: { id: string; n: number; src: string }; output: { kept: boolean } };
+  "articles.saved.done.v1": { input: { id: string }; output: { page: SavedPage } };
+  "articles.saved.list.v1": { input: { query?: string }; output: { pages: SavedPage[]; bytes: number } };
+  "articles.saved.get.v1": { input: { id: string }; output: { page: SavedPage; body: SavedBody } };
+  "articles.saved.progress.v1": { input: { id: string; progress: number; finished?: boolean }; output: { page: SavedPage } };
+  "articles.saved.remove.v1": { input: { id: string }; output: { removed: boolean; undo?: unknown } };
+  "articles.saved.restore.v1": { input: { id: string }; output: { page: SavedPage } };
+}
