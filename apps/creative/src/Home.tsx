@@ -85,6 +85,7 @@ function KindChoice({ value, onChange, back }: { value: Kind; onChange: (k: Kind
   );
 }
 const RENAME_FAILED = "The title was not changed";
+const NONE: ReadonlySet<string> = new Set();
 const ROW_MENU_WIDTH = 220;
 /** A long list shows this many rows a section until the person asks for the rest. */
 const ROW_CAP = 8;
@@ -155,6 +156,12 @@ export function countKinds(list: SessionList): Record<Kind, number> {
 export function onlyKind(list: SessionList, kind: Kind | null): SessionList {
   if (kind === null) return list;
   const keep = (r: Listed) => r.kind === kind;
+  return { now: list.now.filter(keep), next: list.next.filter(keep), earlier: list.earlier.filter(keep) };
+}
+
+/** The list narrowed to the sessions where this person left a card unfinished. */
+export function onlyUnfinished(list: SessionList, unfinished: ReadonlySet<string>): SessionList {
+  const keep = (r: Listed) => unfinished.has(r.session);
   return { now: list.now.filter(keep), next: list.next.filter(keep), earlier: list.earlier.filter(keep) };
 }
 
@@ -335,17 +342,25 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
   const [query, setQuery] = useState("");
   /** The one kind the list is narrowed to by its chips, or null for every kind. */
   const [only, setOnly] = useState<Kind | null>(null);
+  /** Only the sessions with a card this person had not finished, by the chip of that name. */
+  const [left, setLeft] = useState(false);
+  const mine = !rs.readOnly && unfinished ? unfinished : NONE;
+  const unfinishedCount = useMemo(() => sessionCount(onlyUnfinished(all, mine)), [all, mine]);
   // Keep a way to clear either filter even when another person makes the list shorter.
-  const searchable = count > SEARCH_FROM || query !== "" || only !== null;
+  const searchable = count > SEARCH_FROM || query !== "" || only !== null || left;
   const kindCounts = useMemo(() => countKinds(all), [all]);
-  // The chips show beside the search when the list holds more than one kind, and stay while one is chosen.
-  const chips = searchable && (KINDS.filter((k) => kindCounts[k] > 0).length > 1 || only !== null);
-  const list = useMemo(() => onlyKind(filterSessions(all, query), only), [all, query, only]);
+  // The chips show beside the search when the list holds more than one kind or an unfinished card, and stay while one is chosen.
+  const kinds = KINDS.filter((k) => kindCounts[k] > 0 || only === k);
+  const chips = searchable && (kinds.length > 1 || only !== null || unfinishedCount > 0 || left);
+  const list = useMemo(() => {
+    const kept = onlyKind(filterSessions(all, query), only);
+    return left ? onlyUnfinished(kept, mine) : kept;
+  }, [all, query, only, left, mine]);
   const found = sessionCount(list);
-  const searching = query.trim() !== "" || only !== null;
+  const searching = query.trim() !== "" || only !== null || left;
   const searchBox = useRef<HTMLElement>(null);
   const searchInput = () => searchBox.current?.querySelector<HTMLInputElement>("input");
-  const clearSearch = () => { setQuery(""); setOnly(null); searchInput()?.focus(); };
+  const clearSearch = () => { setQuery(""); setOnly(null); setLeft(false); searchInput()?.focus(); };
 
   // The time each session was first in the list. Only a row new to the list plays its arrival; one that a search hid
   // and showed again, or that sat past the cap, comes back without moving.
@@ -369,8 +384,9 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
   // nothing moving.
   const lists = useRef<HTMLDivElement>(null);
   const screen = useRef<HTMLElement | null>(null);
-  const flipFor = (session: string) => `${query}\u0002${only ?? ""}\u0001${session}`;
-  const flipKeys = useMemo(() => [...opened, ...[...list.now, ...list.next, ...list.earlier].map((r) => `${query}\u0002${only ?? ""}\u0001${r.session}`)], [list, query, only, opened]);
+  const shownBy = `${query}\u0002${only ?? ""}${left ? "\u0002" : ""}\u0001`;
+  const flipFor = (session: string) => shownBy + session;
+  const flipKeys = useMemo(() => [...opened, ...[...list.now, ...list.next, ...list.earlier].map((r) => shownBy + r.session)], [list, shownBy, opened]);
   useFlipSettled(flipKeys, lists, { selector: ".session-row[data-flip-key]" });
 
   // A row the person put back, or came back from, is brought into view once it is in the list.
@@ -655,7 +671,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
         <ul>
           {shown.map((row) => (
             <SessionRow key={row.session} row={row} flip={flipFor(row.session)} on={on} now={now} arrive={arriving(row.session)} readOnly={rs.readOnly}
-              marks={marks} remembered={remembered} unfinished={!rs.readOnly && !!unfinished?.has(row.session)} waiting={waiting.get(row.session)} gone={gone} onOpen={onOpen} onForget={forget} onRename={renameRow} onDuplicate={duplicate} />
+              marks={marks} remembered={remembered} unfinished={mine.has(row.session)} waiting={waiting.get(row.session)} gone={gone} onOpen={onOpen} onForget={forget} onRename={renameRow} onDuplicate={duplicate} />
           ))}
         </ul>
         {hidden > 0 && <Button kind="ghost" size="sm" class="more-rows" onClick={(e) => showAll(label, e.currentTarget as HTMLElement, rows[shown.length])}>Show {hidden} more</Button>}
@@ -710,22 +726,27 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
       {searchable && (
         <search ref={searchBox} class="session-search"
           onKeyDown={(e) => {
-            // Escape clears the words first, then the kind chip.
-            if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || (query === "" && only === null)) return;
+            // Escape clears the words first, then the chips.
+            if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || (query === "" && only === null && !left)) return;
             e.preventDefault(); e.stopPropagation();
-            if (query !== "") setQuery(""); else setOnly(null);
+            if (query !== "") setQuery(""); else { setOnly(null); setLeft(false); }
           }}>
           <Field ariaLabel="Search sessions" placeholder="Search sessions" icon="search" value={query} onInput={(v) => setQuery(v.slice(0, LIMITS.title))}
             trailing={query !== "" ? <IconButton icon="x" label="Clear search" size={14} onClick={clearSearch} />
               : <span class="kbd key-hint search-key" aria-hidden="true" title="Press / to search">/</span>} />
           {chips && (
-            <div class="kind-filter" role="group" aria-label="Show sessions of one kind">
-              <button type="button" class="filter-chip" aria-pressed={only === null} onClick={() => setOnly(null)}>All<span class="n">{count}</span></button>
-              {KINDS.filter((k) => kindCounts[k] > 0 || only === k).map((k) => (
+            <div class="kind-filter" role="group" aria-label="Show only some sessions">
+              <button type="button" class="filter-chip" aria-pressed={only === null && !left} onClick={() => { setOnly(null); setLeft(false); }}>All<span class="n">{count}</span></button>
+              {(kinds.length > 1 || only !== null) && kinds.map((k) => (
                 <button key={k} type="button" class={`filter-chip ${k}`} data-kind={k} aria-pressed={only === k} onClick={() => setOnly(only === k ? null : k)}>
                   <Icon name={KIND_ICON[k]} size={12} />{KIND_LABEL[k]}<span class="n">{kindCounts[k]}</span>
                 </button>
               ))}
+              {(unfinishedCount > 0 || left) && (
+                <button type="button" class="filter-chip" aria-pressed={left} title="Sessions with a card you had not finished" onClick={() => setLeft(!left)}>
+                  <Icon name="edit" size={12} />Unfinished<span class="n">{unfinishedCount}</span>
+                </button>
+              )}
             </div>
           )}
           {/* While a search or a chip narrows the list, how many sessions are left is said under it; with none left, the
@@ -741,7 +762,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
       </div>
       {count > 0 && searching && found === 0 && (
         <div class="no-match">
-          <Empty icon="search" title="No sessions match" sub={query.trim() === "" ? "No session of that kind is on the list." : "No session title has those words."} action={<Button size="sm" onClick={clearSearch}>{query.trim() === "" ? "Show all sessions" : "Clear search"}</Button>} />
+          <Empty icon="search" title="No sessions match" sub={query.trim() !== "" ? "No session title has those words." : left ? "No session here has a card you had not finished." : "No session of that kind is on the list."} action={<Button size="sm" onClick={clearSearch}>{query.trim() === "" ? "Show all sessions" : "Clear search"}</Button>} />
         </div>
       )}
       {room && rs.status !== "loading" && count === 0 && (
