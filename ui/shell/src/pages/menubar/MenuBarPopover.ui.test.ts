@@ -410,6 +410,22 @@ describe("the menu bar popover", () => {
     expect(send).toHaveBeenLastCalledWith({ kind: "open", target: { recent: "b" } });
   });
 
+  it("goes on in one of the Agent's chats right here, and opens it in Mini when it has to stay there", async () => {
+    const recent = [{ key: "b", appId: "dev.mini.agent", appName: "Agent", title: "Plan the open day", here: true as const }];
+    const row = () => [...root.querySelectorAll<HTMLElement>(".mb-row")].find((r) => r.textContent?.includes("Plan the open day"));
+    await show(model({ ...ASK, recent }));
+    await tap(row());
+    expect(send).toHaveBeenLastCalledWith({ kind: "resume", key: "b" });
+    await tap(row());
+    expect(send).toHaveBeenCalledTimes(1);
+    await act(async () => { answer({ ok: false, message: "A bot's chat stays with the bot" }); await Promise.resolve(); });
+    expect(send).toHaveBeenLastCalledWith({ kind: "open", target: { recent: "b" } });
+    expect(view()).toBe("home");
+    await tap(row());
+    await act(async () => { presenter.glance.value = model({ ...ASK, chat: turns() }); answer({ ok: true }); await Promise.resolve(); });
+    expect(view()).toBe("chat");
+  });
+
   it("a first starter fills the box and sends nothing", async () => {
     await show(model(ASK));
     await tap([...root.querySelectorAll<HTMLElement>(".mb-row")].find((r) => r.textContent?.includes("A habit tracker")));

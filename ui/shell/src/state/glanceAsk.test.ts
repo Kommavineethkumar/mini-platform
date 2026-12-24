@@ -84,6 +84,30 @@ describe("chatting with Mini from the menu bar", () => {
     expect(t.asker.chatPlace()).toBeNull();
   });
 
+  it("goes on in an earlier chat: its turns are shown and the next message goes to it", async () => {
+    const t = rig();
+    const done = t.asker.resume("c9");
+    expect(t.last().r).toEqual({ action: "agent.conversations.read.v1", input: { id: "c9", turns: true } });
+    t.last().yes(ok({ id: "c9", turns: [{ who: "you", text: "Plan it" }, { who: "mini", text: "Done.\n\nYou: not a turn" }, { who: "other", text: "x" }] }));
+    await done;
+    expect(t.chat.value).toMatchObject({ canOpen: true, turns: [{ who: "you", text: "Plan it" }, { who: "mini", state: "done", text: "Done.\n\nYou: not a turn" }] });
+    t.asker.ask("agent", "And next?");
+    expect(t.last().r.input).toMatchObject({ conversationId: "c9", prompt: "And next?" });
+  });
+
+  it("leaves what is here alone when the chat has to stay in the Agent, or Mini was locked while it was read", async () => {
+    const t = rig();
+    const no = t.asker.resume("bot"); const failed = expect(no).rejects.toThrow("stays with the bot");
+    t.last().no(new Error("That chat stays with the bot"));
+    await failed;
+    expect(t.chat.value).toBeNull();
+    const late = t.asker.resume("c9");
+    t.asker.forget();
+    t.last().yes(ok({ turns: [{ who: "you", text: "Plan it" }] }));
+    await late;
+    expect(t.chat.value).toBeNull();
+  });
+
   it("keeps a conversation that is still going when asked for a new one", () => {
     const t = rig();
     t.asker.ask("agent", "x"); t.asker.clearChat();

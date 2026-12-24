@@ -8,6 +8,7 @@ import { Button, Chip, EmptyPanel, Field, Icon, Toggle } from "@mini/kit";
 import { api, HostError } from "../../api/client";
 import { quietDays } from "../../state/labUse";
 import { LABS, labNeeds, labOn, labWaitsOn, setLab, type Lab, type LabId } from "../../state/labs";
+import { labShort } from "../../state/labShort";
 import { apps, boot, readSetting } from "../../state/store";
 import { recentUpdates, refreshUpdates, startUpdate, updateOffers, updatingApps } from "../../state/updates";
 import { humanError } from "../common/errors";
@@ -172,7 +173,7 @@ export function Labs(props: PageProps) {
     );
     return (
       <Fragment key={lab.id}>
-        <Setting id={labRowId(lab.id)} title={lab.name} sub={sub} help={lab.sentence}
+        <Setting id={labRowId(lab.id)} title={lab.name} what={labShort(lab)} sub={sub} help={lab.sentence}
           control={<Toggle label={lab.name} on={on} disabled={!!needs || value === undefined} onChange={(next) => void flip(lab, next)} />} />
         {lab.id === "stain" && on && <StainHealth />}
         {lab.id === "stain" && on && <StainKeptOpener />}

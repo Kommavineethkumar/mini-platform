@@ -344,6 +344,37 @@ button.bd-feedback-from:hover { background: var(--press); color: var(--ink); }
 .bd-step-detail { grid-column: 2; font-weight: var(--fw-regular); overflow-wrap: anywhere; }
 .bd-loading { display: flex; align-items: center; gap: var(--sp-2); }
 /* Keyboard shortcuts and What changed (WorkingSheets.tsx). */
+/* About this app, and the Publish panel, which share the marked rows. */
+.bd-about { display: flex; flex-direction: column; gap: var(--sp-5); font-size: var(--fs-sm); line-height: 1.5; }
+.bd-about p, .bd-about dl { margin: 0; }
+.bd-about-say { font-size: var(--fs-ui); }
+.bd-about-part { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
+.bd-about-part > :is(ul, dl, .bd-about-act) { width: 100%; }
+.bd-about-part h3 { margin: 0; font-size: var(--fs-sm); font-weight: 600; }
+ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padding-left: var(--sp-4); list-style: disc; }
+.bd-about-kept { display: flex; flex-direction: column; border: 1px solid var(--hair); border-radius: var(--r-panel); }
+.bd-about-kept > div { padding: var(--sp-2) var(--sp-3); }
+.bd-about-kept > div + div { border-top: 1px solid var(--hair); }
+.bd-about-kept dt { font-weight: 600; }
+.bd-about-kept dd { margin: 0; color: var(--muted); }
+.bd-about-rows { display: flex; flex-direction: column; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
+.bd-about-rows li { display: flex; gap: var(--sp-2); }
+.bd-about-rows svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
+.bd-about-offers { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.bd-about-act { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.bd-about-act + .bd-about-act { padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
+.bd-about-act b, .bd-about-act span { display: block; }
+.bd-about-act b { font-weight: 600; }
+.bd-about-act .btn { flex: none; }
+.bd-pub { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2); font-size: var(--fs-sm); line-height: 1.5; }
+.bd-pub p { margin: 0; }
+.bd-pub-head { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; }
+.bd-pub-head > div { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+.bd-pub-icon { display: grid; flex: none; place-items: center; width: 36px; height: 36px; border-radius: var(--r-in); background: var(--fill2); }
+.bd-pub-act { display: flex; gap: var(--sp-2); }
+.bd-pub-act .btn:first-child { flex: 1; }
+.bd-pub-act .btn, .bd-pub-share .btn { justify-content: center; }
+.bd-pub-share { display: flex; flex-direction: column; gap: var(--sp-15); padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
 .bd-keys { display: flex; flex-direction: column; margin: 0; }
 .bd-keys-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-15) 0; border-bottom: 1px solid var(--hair); }
 .bd-keys-row:last-child { border-bottom: 0; }
@@ -594,7 +625,7 @@ select.inp { padding-right: var(--sp-2); }
 .db-files li { display: flex; justify-content: space-between; gap: var(--sp-2); padding: 0 var(--sp-15); }
 
 /* Set up by talking (Labs, `labsSetupTalk`): the conversation on the left, the card it fills on the right. */
-.st { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--sp-25); background: var(--ground); border-radius: var(--c-card-r, var(--r-panel)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--pad); }
+.st-talk { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--sp-25); background: var(--ground); border-radius: var(--c-card-r, var(--r-panel)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--pad); }
 .st-chat, .st-card { display: grid; gap: var(--sp-2); align-content: start; min-width: 0; }
 .st-card { padding: var(--sp-25); border-radius: var(--c-card-r, var(--r-in)); background: var(--wash); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); }
 .st-log { display: grid; gap: var(--sp-15); max-height: 360px; overflow-y: auto; padding: var(--sp-05); align-content: start; }

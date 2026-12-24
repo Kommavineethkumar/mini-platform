@@ -153,6 +153,11 @@ export const glanceEnv: GlanceEnv = {
   ask: (to, text) => asker.ask(to, text),
   chat: (op) => (op === "stop" ? asker.stop() : asker.clearChat()),
   clearMade: () => asker.clearMade(),
+  async resume(key) {
+    const row = rowOf(key);
+    if (!row) throw new Error("No longer available");
+    await asker.resume(row.id);
+  },
   setSwitch: (name, on) => { if (name === "dnd") void setDnd(on); else setPresenting(on); },
   async stopWork(key) {
     const row = rowOf(key);
