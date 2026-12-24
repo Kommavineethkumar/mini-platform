@@ -118,3 +118,4 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .ch-foot-start { margin-inline-end: auto; }
 .ch-ideas { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--sp-5) var(--sp-4); }
 .ch-ideas .ch-field { justify-content: flex-start; gap: var(--sp-2); }
+.ch-some { max-height: 44vh; padding: var(--sp-05); overflow-y: auto; }

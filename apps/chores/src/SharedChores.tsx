@@ -21,11 +21,12 @@ import { PutOffDialog } from "./PutOffDialog";
 import { clock, RemindDialog, type useReminder } from "./RemindDialog";
 import { type Away, doneWhen, handFor, helping, lastText, noteText, onItFor, partsText, thanksForMe, turnText, waitsFor, type SharedChore, type SharedDone } from "./shared";
 import { SharedPage } from "./SharedPage";
+import { ShareSomeDialog } from "./ShareSomeDialog";
 import { LIST, show } from "./told";
 import { useWide } from "./useChores";
-import type { Shared } from "./useShared";
+import type { Back, Shared } from "./useShared";
 
-type Open = { kind: "add" } | { kind: "ideas" } | { kind: "edit"; id: string } | { kind: "done-on"; id: string } | { kind: "put-off"; id: string } | { kind: "ask-hand"; id: string } | { kind: "note"; id: string } | { kind: "entry"; id: string; entry: SharedDone } | { kind: "gone" } | { kind: "away" } | { kind: "ahead" } | { kind: "remind" };
+type Open = { kind: "add" } | { kind: "ideas" } | { kind: "some" } | { kind: "edit"; id: string } | { kind: "done-on"; id: string } | { kind: "put-off"; id: string } | { kind: "ask-hand"; id: string } | { kind: "note"; id: string } | { kind: "entry"; id: string; entry: SharedDone } | { kind: "gone" } | { kind: "away" } | { kind: "ahead" } | { kind: "remind" };
 
 /** What the row says of a shared chore: who did it last, whose turn it is, and what the others said. */
 export function listed(c: SharedChore, me: string, today: string): ListedChore {
@@ -33,7 +34,7 @@ export function listed(c: SharedChore, me: string, today: string): ListedChore {
   return { ...c.row, ...((c.on ?? c.turn)?.id === me ? { mine: true } : {}), ...(last ? { last } : {}), ...(turn ? { turn, yours: (c.on ?? c.turn)?.id === me } : {}), ...(parts ? { parts } : {}), ...(note ? { note } : {}), ...(thanked ? { thanked } : {}) };
 }
 
-export function SharedChores({ shared, today, switcher, reminding: [reminder, setReminder], wanted, onWanted }: { shared: Shared; today: string; switcher: ComponentChildren; reminding: ReturnType<typeof useReminder>; wanted: string | null; onWanted: () => void }) {
+export function SharedChores({ shared, today, switcher, reminding: [reminder, setReminder], own, onShareOwn, wanted, onWanted }: { shared: Shared; today: string; switcher: ComponentChildren; reminding: ReturnType<typeof useReminder>; /** One's own chores, and the way to move some of them here. */ own: readonly ChoreRow[]; onShareOwn: (rows: ChoreRow[]) => Promise<{ ids: string[]; back: Back }>; wanted: string | null; onWanted: () => void }) {
   const wide = useWide();
   const [openId, setOpenId] = useState<string | null>(null);
   const [added, setAdded] = useState("");
@@ -98,6 +99,11 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
     setDialog(null); setAdded(r.ids[0] ?? "");
     say(ideas.length === 1 ? `Added: ${ideas[0]?.name}` : `Added ${ideas.length} chores`, "Open one to take turns on it.", r.back);
   }
+  async function shareSome(some: ChoreRow[]) {
+    const r = await onShareOwn(some);
+    setDialog(null); setAdded(r.ids[0] ?? "");
+    say(some.length === 1 ? `Shared with ${shared.place}: ${some[0]?.name}` : `Shared ${some.length} chores with ${shared.place}`, "Open one to take turns on it.", r.back);
+  }
   const tell = (text: string, work: () => Promise<() => Promise<void>>) => void attempt(async () => { const back = await work(); say(text, undefined, back); });
 
   const tick = (c: SharedChore, part: string, yes: boolean) => void attempt(async () => { const back = await shared.tick(c, part, yes); if (back) say(`Marked done: ${c.chore.name}`, "That was the last part.", back); });
@@ -107,9 +113,12 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
 
   const at = dialog && "id" in dialog ? find(dialog.id) : undefined;
   const shut = () => setDialog(null);
+  /** A paused one is not due for anybody, so it stays. */
+  const mayGo = own.filter((r) => r.status !== "paused");
   const dialogs = !dialog ? null
     : dialog.kind === "add" ? <ChoreForm parts="" sub={`Everyone in ${shared.place} sees it and can mark it done.`} places={places} today={today} onSave={add} onClose={shut} />
     : dialog.kind === "ideas" ? <IdeasDialog have={rows.map((r) => r.name)} sharedIn={shared.place} onAdd={addIdeas} onClose={shut} />
+    : dialog.kind === "some" ? <ShareSomeDialog own={mayGo} have={rows.map((r) => r.name)} shared={shared} onShare={shareSome} onClose={shut} />
     : dialog.kind === "ahead" ? <AheadDialog shared={shared} today={today} onOpen={(id) => { shut(); setOpenId(id); }} onClose={shut} />
     : dialog.kind === "away" ? <AwayDialog away={away} place={shared.place} today={today} onSave={goAway} onClear={() => iAmBack(shared.setAway(null))} onClose={shut} />
     : dialog.kind === "remind" ? <RemindDialog was={reminder} team onClose={shut} onSave={async (next) => { await setReminder(next); shut(); say(next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off"); }} />
@@ -138,6 +147,7 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
       {more && <Popover x={more.x} y={more.y} width={230} label="More" onClose={() => setMore(null)}>
         <MenuItem icon="users" onClick={() => { setMore(null); setDialog({ kind: "ahead" }); }}>Who does what</MenuItem>
         {mayWrite && <MenuItem icon="list" onClick={() => { setMore(null); setDialog({ kind: "ideas" }); }}>Ideas</MenuItem>}
+        {mayWrite && mayGo.length > 0 && <MenuItem icon="share" onClick={() => { setMore(null); setDialog({ kind: "some" }); }}>Share some of yours</MenuItem>}
         {mayWrite && shared.takesTurns && <MenuItem icon="cal" onClick={() => { setMore(null); setDialog({ kind: "away" }); }}>{away ? "Change when you are away" : "Say when you are away"}</MenuItem>}
         <MenuItem icon="bell" check={reminder.on} onClick={() => { setMore(null); setDialog({ kind: "remind" }); }}>Remind me in the morning</MenuItem>
         {mayWrite && shared.gone.length > 0 && <MenuItem icon="trash" onClick={() => { setMore(null); setDialog({ kind: "gone" }); }}>Taken off the list</MenuItem>}
@@ -153,9 +163,10 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
           <div class={absent ? "ch-notice ch-away" : notice ? "ch-notice" : "sr-only"}><p role="status">{notice}</p>
             {absent && (absent.from > today ? <Button size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "away" })}>Change</Button> : <Button size="sm" onClick={() => void attempt(() => iAmBack(shared.setAway(null)))}>I’m back</Button>)}</div>
           {rows.length === 0 ? (
-            <EmptyPanel fill level={2} icon="users" title="Chores you do together" body={`Everyone in ${shared.place} sees what is due and who did it last. ${mayWrite ? "Add one here, or share one of yours from its menu." : "Nothing is shared yet."}`}
+            <EmptyPanel fill level={2} icon="users" title="Chores you do together" body={`Everyone in ${shared.place} sees what is due and who did it last. ${mayWrite ? mayGo.length ? "Add one here, or share some of yours." : "Add the first one here." : "Nothing is shared yet."}`}
               action={mayWrite ? { label: "Add shared chore", onClick: () => setDialog({ kind: "add" }), haspopup: "dialog" } : undefined}
               secondary={mayWrite ? { label: "Pick from ideas", onClick: () => setDialog({ kind: "ideas" }), haspopup: "dialog" } : undefined}>
+              {mayWrite && mayGo.length > 0 && <Button size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "some" })}>Share some of yours</Button>}
               {mayWrite && shared.gone.length > 0 && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => setDialog({ kind: "gone" })}>Taken off the list</Button>}
             </EmptyPanel>
           ) : <>
