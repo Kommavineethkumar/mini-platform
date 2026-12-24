@@ -1795,7 +1795,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         )}
         {/* Preserve the focused input as the welcome screen inserts sibling divs during startup. */}
         <div key="composer" ref={box} class={`composer${hero ? " hero" : ""}${drag ? " drag" : ""}`}>
-          {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop pictures or Office files to attach them, or a skill file to add it</div>}
+          {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images or Word, Excel or PowerPoint files to attach them, or a skill file to add it</div>}
           {shades && <NowStrip c={c} s={s} quiet={porthole} />}
           {hero && <div class="composer-id"><HeroOrb />
             {/* One line at every width: beside "Review context" the line is cut with an ellipsis, so the row keeps its height. */}
