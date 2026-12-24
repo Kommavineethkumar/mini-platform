@@ -331,6 +331,10 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   asknotes: "Answers a question from your own notes, with the line each part came from.",
   notetemplates: "Turn a note into a template, and fill in only what changes.",
   notepictures: "Paste or drop a picture into a note, see it there, and press it to see it large.",
+  picknotes: "Tag, join, export or delete many notes in one go, with one Undo.",
+  tidytags: "Rename or join tags across all your notes, and find ones that are nearly the same.",
+  noteparts: "Put a long note in order by its headings, or make one part its own note.",
+  noteformat: "Make words bold, a link, a list or a heading without typing marks.",
   // Files
   comparefiles: "See which of two files is newer and what differs between them.",
   foldernote: "Shows a folder's README beside its files, or offers to start one.",
@@ -341,6 +345,10 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   sharedfiles: "Share a copy of a file with your team, and see what they shared.",
   clearcopies: "Finds files you have twice, says which to keep, and clears the rest at once.",
   askfolder: "Finds where your files talk about a question, and answers from there.",
+  zipfiles: "Look inside a zip, take out what you need, and make one from a folder.",
+  editpicture: "Crop, turn, shrink or convert a picture, saved as a copy.",
+  morekinds: "Read Office files and play sound and video without leaving Files.",
+  filefinder: "Find a file by its kind, date, size or a word in it, across every folder.",
   // Editor
   twofiles: "Keep one file open to read beside the one you are writing.",
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",

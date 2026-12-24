@@ -199,6 +199,34 @@
       "title": "Labs: Ask this folder",
       "description": "Adds “Ask this folder…” to the More menu in Files. Ask in your own words and it shows where your text files talk about it, on this device. Press “Answer from these” and the Agent answers from those passages alone, with a number for each source. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsZip",
+      "type": "boolean",
+      "title": "Labs: Open and make zip files",
+      "description": "Shows what is inside a zip file without unpacking it. Take out one file or all of them into a new folder, or make a zip from a file or a folder with “Make a zip” in its More menu. Nothing you have is written over. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPictureEdit",
+      "type": "boolean",
+      "title": "Labs: Crop and resize a picture",
+      "description": "Adds “Edit picture…” to a picture. Crop it, turn it, make it smaller or save it as PNG, JPEG or WebP, with the size of the new file shown before you save. It is saved as a copy beside the first one, and the place and camera details in a photo are left out of the copy. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsKinds",
+      "type": "boolean",
+      "title": "Labs: See Word, Excel, sound and video",
+      "description": "Word documents, Excel sheets and PowerPoint slides show their words in the preview, and sound and video files play there. Files are only read, on this device. Layout, pictures and comments in a document are not shown, and the preview says so. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFinder",
+      "type": "boolean",
+      "title": "Labs: Find a file you half remember",
+      "description": "Adds “Find a file…” to the More menu in Files. Choose what you still know: the kind of file, when it changed, how big it was, part of its name or a word inside it. It looks through every folder here and shows what fits, newest first. Keep a search to run it again. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ]
 }

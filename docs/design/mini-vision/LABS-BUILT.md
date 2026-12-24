@@ -72,6 +72,14 @@ The names here are the design hub's. On screen each lab has a plain name (`ui/sh
 | Review notes on the page | Reader app setting `labsReviewMarks` | Reader, with a review open: a marker in the margin, or a comment in the panel | Off: only comments on the revision shown; not yet seen in a running Mini |
 | Team highlights | Reader app setting `labsTeamMarks` | Reader, with a PDF open in a team workspace: More › Share highlights with … | Off: PDFs only, none in the reading view |
 | Comments on a line | Editor app setting `labsComments` | Editor, in a team workspace: More › Comment on this line, and More › Comments | Off: no mentions, none in Preview, Table or Diff |
+| Pick several notes | Notes app setting `labsPickNotes` | Notes list: the tick box on a row | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
+| Tidy your tags | Notes app setting `labsTags` | Notes list: "Tags" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
+| Move and split parts of a note | Notes app setting `labsNoteParts` | Open note with headings: More, "Arrange the parts…" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
+| Format the words you choose | Notes app setting `labsFormat` | Open note: choose some words | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
+| Open and make zip files | Files app setting `labsZip` | Files: pick a zip file, or a file's or folder's More, "Make a zip" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
+| Crop and resize a picture | Files app setting `labsPictureEdit` | Files: pick a picture, then "Edit picture…" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
+| See Word, Excel, sound and video | Files app setting `labsKinds` | Files: pick a Word, Excel, PowerPoint, sound or video file | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
+| Find a file you half remember | Files app setting `labsFinder` | Files: the folder's More, "Find a file…" | Off: seen in a headless running app on Linux, light and dark, wide and narrow; not on a Mac or Windows |
 | Shared files | Files app setting `labsShelf` | Files, in a team workspace: a file's More › Share with …, and the folder's More › Shared files | Off: copies up to 2 MB, no notice outside Files |
 
 | Gathered highlights | Browser app setting `labsGathered` | Browser, in Reader | Off: needs a check in a running Mini |
