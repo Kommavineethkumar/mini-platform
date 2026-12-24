@@ -5,7 +5,7 @@ import { App } from "./App";
 import { watchGravity } from "./gravitySoon";
 import { watchOthers } from "./useOtherPlaces";
 import { JOIN_ACTION, joinAndSay } from "./joinAction";
-import { CHANGE_ACTION, REMOVE_ACTION, runChange, runRemove } from "./askedChange";
+import { CHANGE_ACTION, REMOVE_ACTION, addedWayBack, beforeStore, runChange, runRemove } from "./askedChange";
 import { CREATE_ACTION, UNDO_ACTION, aboutRefused, addTyped, fromRefused, isPerson, runCreate, runUndo, takeBackTyped, withWayBack, type Say } from "./askedEvent";
 import { DAY_SAVE_ACTION, runSave } from "./daySave";
 import { FREE_ACTION, RESTORE_ACTION, runFree, runRestore } from "./freeForApp";
@@ -41,7 +41,7 @@ mini.handle(JOIN_ACTION, (input: unknown) => joinAndSay(input, (text) => mini.ui
 mini.handle(CREATE_ACTION, (input: unknown, ctx) => {
   const message = aboutRefused(input, ctx.actor) ?? fromRefused(input, ctx.actor);
   if (message) return { created: false, message };
-  return runCreate(input).then((made) => (isPerson(ctx.actor, ctx.task) ? withWayBack(made) : made));
+  return runCreate(input).then((made) => (isPerson(ctx.actor, ctx.task) ? withWayBack(made) : ctx.actor?.kind === "app" && !ctx.task ? made : addedWayBack(made, beforeStore(mini.kv))));
 });
 // A point for a team event's shared list from Board or Check-ins, and taking it back (sharePoint.ts).
 mini.handle(POINT_ADD, (input: unknown, ctx) => runAddPoint(input, ctx.actor, ctx.task));
