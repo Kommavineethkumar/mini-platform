@@ -77,7 +77,7 @@ const OWN_TOOL_TITLES: Readonly<Record<string, string>> = {
   [ASK_TOOL]: "Ask you a question", [SHOW_UI_TOOL]: "Show a card", [PROJECTS_LOOK]: "Look at the names in your projects", [PROJECT_ASK]: "Ask another project", [TEAM_CHATS]: "Look in shared chats", [DELEGATE_TOOL]: "Start a sub-agent", [DELEGATE_PARALLEL_TOOL]: "Start sub-agents",
   [READ_OUTPUT_TOOL]: "Read the full result", [ACTIVATE_TOOLS]: "Look up more tools", [FIND_TOOLS]: "Look up more tools", [ESCALATE_MODEL]: "Switch to the main model",
   [BOT_STATE_SET]: "Save a note for next time", [BOT_STATE_GET]: "Read its notes", [BOT_STATE_LIST]: "Read its notes", [BOT_STATE_DELETE]: "Remove a note", [BOT_SEEN]: "Mark as seen",
-  [REPORT_ISSUE]: "Report an issue", [BOARD_DRAW_TOOL]: "Draw on the board", [BOARD_RESPOND_TOOL]: "Answer on the board", [BOARD_OPEN_TOOL]: "Move to the canvas", [BOARD_GATE_TOOL]: "Wait at a stop point", [FINISH_QUIET_CHECK]: "Finish the check", [BRING_UPDATE]: "Tell you about it", [KEEP_JOB]: "Keep the job's steps",
+  [REPORT_ISSUE]: "Report an issue", [BOARD_DRAW_TOOL]: "Draw on the board", [BOARD_RESPOND_TOOL]: "Answer on the board", [BOARD_OPEN_TOOL]: "Move to the canvas", [BOARD_GATE_TOOL]: "Wait at a stop point", [FINISH_QUIET_CHECK]: "Finish the check", [BRING_UPDATE]: "Tell you about it", [KEEP_JOB]: "Keep the steps of a job",
   [WAKE_SET]: "Set the next run", [WAKE_LIST]: "List the next runs", [WAKE_CANCEL]: "Cancel the next run",
   [SUBMIT_PLAN]: "Propose a plan", [SUBMIT_REVIEW]: "Give the review", [SUBMIT_TASK_GRAPH]: "Propose tasks",
   [HANDOFF_TOOL]: "Hand over to a bot", [MAIL_SEND_TOOL]: "Send mail", [TASK_ASSIGN_TOOL]: "Assign a subtask",

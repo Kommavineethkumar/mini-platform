@@ -83,7 +83,7 @@ describe("the first meeting", () => {
     expect(offer.textContent).toContain("Notes, Tasks and Schedule");
     expect(offer.textContent).toContain("I never send, change or buy anything without your yes.");
     expect(offer.textContent).toContain("all your bots together stop at $0.25 a day");
-    expect(offer.textContent).toContain("A closer look costs $0.06 at most with small");
+    expect(offer.textContent).toContain("A closer look costs $0.07 at most with small");
     expect(t.conv().botLooks).toBeUndefined();
     expect(t.invoked.filter((x) => x.action === "agent.bot.trigger.v1")).toEqual([]);
     await press("Start");
