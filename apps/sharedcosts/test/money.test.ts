@@ -52,6 +52,7 @@ describe("a rate", () => {
     expect(rate("0,250")).toBe("0.250");
     expect(rate("1,234.50")).toBe("1234.50");
     expect(rate("17250")).toBe("17250");
+    expect(rate("17250.125")).toBe("17250.125");
     expect(rate(0.0061)).toBe("0.0061");
     expect(rate(100)).toBe("100");
   });
