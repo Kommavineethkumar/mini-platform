@@ -7,10 +7,11 @@ export const VOICE_APP = "dev.mini.voice";
  * `words {id?}`: everything that was said and answered (`{text, reply}`), not the first part a presenter is sent. `ask {text}`: send these words like spoken ones.
  * `chats`: the Agent chat each recent request went to, by row. `more {id}`: listen, and go on in that request's chat.
  * `reading {id, on, at, of}`: a text is being read aloud in that view, or no longer (session/provider.ts `onReading`).
+ * `earlier`: the requests of this session of Mini that are older than the ones every presenter is sent.
  * `dictate`: listen, and write down what is said for a box in that view; `dictated {n}` gives the words, once, when that session is over.
  * `forget {id, at}`: take a request out of Recent and out of what is kept; `putBack` undoes the last one.
  */
-export const OWN_CALLS = ["words", "ask", "chats", "more", "forget", "putBack", "reading", "dictate", "dictated"] as const;
+export const OWN_CALLS = ["words", "ask", "chats", "more", "forget", "putBack", "reading", "earlier", "dictate", "dictated"] as const;
 export type OwnCall = (typeof OWN_CALLS)[number];
 export const isOwnCall = (name: string): name is OwnCall => (OWN_CALLS as readonly string[]).includes(name);
 

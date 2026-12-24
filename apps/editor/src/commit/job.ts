@@ -8,6 +8,7 @@ import { fsx, isNotText } from "../files";
 import { basename, MAX_OPEN_BYTES, toHostPath } from "../paths";
 import { keepable, readKept, textHash, withKept, withoutKept, type KeptWrite } from "../undo";
 import { type Change, changesOf, type Doing, doingOf, type FileDiff, filesWord, commitsWord, MOST_FILES, newRows, planOf, type Remote, remoteOf, rowsOf, suggested, tidyMessage, withCounts } from "./model";
+import { type Marks, movedBetween, filesNamed, STOPPED_TEXT, type Stopped, stoppedBy } from "./stopped";
 import { commitTrouble, plainTrouble, sendTrouble, shutOut, type Trouble } from "./trouble";
 
 /** What the job needs of the Editor (App.tsx). */
@@ -23,7 +24,7 @@ export interface EditorSide {
 }
 
 export interface PutBack extends KeptWrite { kind: Change["kind"]; paths: string[]; staged: boolean }
-export interface Said { text: string; tone: "done" | "note"; trouble?: Trouble }
+export interface Said { text: string; tone: "done" | "note"; trouble?: Trouble; /** A check stopped the commit: kept until the next press, while the person fixes what it said. */ stopped?: Stopped }
 /** What git itself answered, for the other features that read it (gitchanges/gitFeed.ts), so it is asked once for all of them. */
 export interface GitSaid { status?: GitStatus; /** How the files differ from the last commit, once counted; not when there are more than MOST_FILES. */ diff?: GitDiff; /** Why the last look failed. */ error?: unknown }
 export interface CommitState {
@@ -87,6 +88,8 @@ const PUT_KEY = "mini.editor.putback.v1:", MESSAGE_KEY = "mini.editor.commitmess
 /** A look asked for by a change on disk waits this many times as long as the last one took, so a huge repository is not read all day. */
 const REST = 2;
 const MOST_REST_MS = 10_000;
+/** How many files are read before and after a commit, to say what a check changed. */
+const MOST_MARKS = 60;
 const store = () => { try { return mini.kv; } catch { return undefined; } };
 const isGone = (e: unknown): boolean => (e as { code?: unknown } | null)?.code === "not_found";
 const isPutBack = (k: KeptWrite): k is PutBack => { const p = k as Partial<PutBack>; return typeof p.kind === "string" && Array.isArray(p.paths) && p.paths.every((x) => typeof x === "string"); };
@@ -140,7 +143,7 @@ export function makeCommitHost(ed: () => EditorSide): CommitHost {
     if (!live(at)) return;
     const all = changesOf(status), shown = all.slice(0, MOST_FILES), was = new Map(state.changes.map((c) => [c.path, c]));
     // "Nothing is left to commit" holds until something changes again.
-    const old = !state.busy && state.said?.tone === "done" && (all.length > state.total || shown.some((c) => !was.has(c.path)));
+    const old = !state.busy && (state.said?.stopped ? status.head !== state.head || !all.length : state.said?.tone === "done" && (all.length > state.total || shown.some((c) => !was.has(c.path))));
     tell({
       ...(old ? { said: null } : {}), seen: "repo", shut: null, stale: null, repo: status.repo, branch: status.branch, head: status.head, upstream: status.upstream, ahead: status.ahead, behind: status.behind,
       doing: folder.doing, remote: folder.remote, total: all.length, all, counted: false,
@@ -154,6 +157,29 @@ export function makeCommitHost(ed: () => EditorSide): CommitHost {
       if (live(at) && text && !message && !wrote) { message = text; tell({}); }
     }
     if (counting || wanted) await count(at, status.repo, status.head, shown);
+    if (live(at)) await sinceStopped(at);
+  };
+
+  // ---------------------------------------------------------------- a check that stopped a commit
+  /** How the files read now. A long one, or one that is no text, goes by its size and time. */
+  const marksOf = async (paths: readonly string[]): Promise<Marks> => new Map(await Promise.all(paths.slice(0, MOST_MARKS).map(async (path): Promise<[string, string]> => {
+    try {
+      const st = await fsx.stat(path);
+      if (st.exists === false || st.kind !== "file") return [path, ""];
+      return [path, st.size > MAX_OPEN_BYTES ? `${st.size} ${st.mtime}` : await fsx.read(path).then(textHash, () => `${st.size} ${st.mtime}`)];
+    } catch { return [path, ""]; }
+  })));
+  const pathsNow = () => state.all.filter((c) => c.kind !== "repo").map((c) => c.path);
+  /** When git last wrote a message down (0: never); null in a linked worktree, which has no folder of git's here. */
+  const wroteAt = async (): Promise<number | null> => { const l = await fsx.list(".git").catch(() => null); return l?.length ? l.find((e) => e.name === "COMMIT_EDITMSG")?.mtime ?? 0 : null; };
+  /** Which files were changed when the check had said no, and how they read. */
+  let sealed: { marks: Marks; paths: string } = { marks: new Map(), paths: "" };
+  const seal = async (): Promise<Marks> => { const marks = await marksOf(pathsNow()); sealed = { marks, paths: pathsNow().join("\n") }; return marks; };
+  const sinceStopped = async (at: number) => {
+    const said = state.said, stopped = said?.stopped;
+    if (!stopped || stopped.since || state.busy) return;
+    const now = await marksOf(pathsNow()), moved = pathsNow().join("\n") !== sealed.paths || movedBetween(sealed.marks, now).some((p) => sealed.marks.has(p));
+    if (moved && live(at) && state.said === said) tell({ said: { ...said, stopped: { ...stopped, since: true } } });
   };
 
   const look = (now = false): Promise<void> => {
@@ -277,6 +303,9 @@ export function makeCommitHost(ed: () => EditorSide): CommitHost {
           plan = planOf(chosen, "merge");
         }
         tell({ busy: "committing" });
+        const before = await marksOf(pathsNow()), told = await wroteAt(), known = new Set(pathsNow());
+        /** What reads otherwise than before the check ran. */
+        const byCheck = async () => movedBetween(before, await seal()).filter((p) => before.has(p) || !known.has(p));
         const fresh = new Set(s.changes.filter((c) => c.staged === "no").flatMap((c) => c.paths)), added = plan.add.filter((p) => fresh.has(p));
         const takeOut = () => (added.length ? quiet(mini.git.unstage({ repo: s.repo, paths: added })) : undefined);
         let short: string;
@@ -288,7 +317,11 @@ export function makeCommitHost(ed: () => EditorSide): CommitHost {
           await takeOut();
           ed().after(); // a hook may have changed files before it said no
           await lookAfter();
-          return troubled(commitTrouble(e));
+          const trouble = commitTrouble(e);
+          if (trouble.kind !== "hook") return troubled(trouble);
+          const wrote = await wroteAt(), by = stoppedBy(told === null || wrote === null ? null : wrote !== told, trouble.output ?? "");
+          const changed = await byCheck();
+          return { tone: "note", text: trouble.output || changed.length ? STOPPED_TEXT[by] : trouble.text, trouble, stopped: { by, files: chosen.map((c) => c.path), message: said, changed, since: false } };
         }
         made = true;
         if (at !== turn) return null;
@@ -296,8 +329,8 @@ export function makeCommitHost(ed: () => EditorSide): CommitHost {
         ed().after();
         await lookAfter();
         if (!live(at)) return null;
-        const left = state.total;
-        return { tone: "done", text: `${s.doing === "merge" ? "Finished the merge" : `Committed ${filesWord(chosen.length)}${s.branch ? ` to ${s.branch}` : short ? ` as ${short}` : ""}`}. ${left ? `${filesWord(left)} left.` : "Nothing is left to commit."}` };
+        const left = state.total, late = left ? (await byCheck()).filter((p) => wanted.has(p)) : [];
+        return { tone: "done", text: `${s.doing === "merge" ? "Finished the merge" : `Committed ${filesWord(chosen.length)}${s.branch ? ` to ${s.branch}` : short ? ` as ${short}` : ""}`}. ${left ? `${filesWord(left)} left.` : "Nothing is left to commit."}${late.length ? ` ${filesNamed(late)} changed while a check ran, and that is not in the commit.` : ""}` };
       });
       return made;
     },
@@ -373,6 +406,6 @@ export function makeCommitHost(ed: () => EditorSide): CommitHost {
         return { tone: "done", text: k.kind === "deleted" ? `${name} is deleted again.` : k.kind === "new" ? `${name} is back.` : `${name} has your changes again.` };
       });
     },
-    hush: () => tell({ said: null }),
+    hush: () => { if (!state.said?.stopped) tell({ said: null }); },
   };
 }
