@@ -39,8 +39,8 @@ import { cleanAsk } from "./core/teamWatches";
 import { firstLook, teamLooker } from "./teamWatchLook";
 import { runTeamWatches } from "./teamWatchRun";
 import { tellRoutines } from "@mini/sdk/routineEvents";
+import { watchActionsForAll } from "./watch/agents";
 import { watchChoices } from "./watch/recipes";
-import { watchActions } from "./watch/worker";
 
 interface Ctx {
   cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any>;
@@ -287,7 +287,7 @@ function historyWindowOf(input: { since?: unknown; until?: unknown } | undefined
 
 export default {
   /** Page watches ("Tell me when"): src/watch/, documented in docs/design/page-watch.md. */
-  ...watchActions,
+  ...watchActionsForAll,
   ...watchChoices,
   "browser.checks.list.v1": (_input: unknown, ctx: Ctx) => listPageChecks(ctx),
   /**
