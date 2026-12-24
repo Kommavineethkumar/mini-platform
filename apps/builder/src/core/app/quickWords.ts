@@ -26,7 +26,7 @@ export interface QuickRead {
   missing: TableField[];
   /** The line says where it goes: the app by its name, or one of its records by what they are called. */
   named: boolean;
-  /** Every piece found its field, or one found a word only this table has. Without `named`, what an app may offer itself for. */
+  /** A piece is a value that only a table like this has, or all of several found their field. Without `named`, what an app may offer itself for. */
   fits: boolean;
   /** How many pieces found a field by what they are. */
   matched: number;
@@ -43,6 +43,7 @@ export function quickWords(tools: ReturnType<typeof recordTools>) {
   /** After a comma these belong to the name before it: "Birch, Inc.", "Ruiz, Jr." */
   const TAILS = /^(?:inc|ltd|llc|llp|plc|gmbh|corp|co|s\.?a|s\.?r\.?l|b\.?v|jr|sr|ii|iii|iv|ph\.?\s?d|m\.?d|esq)\.?$/i;
   const NOTES = /note|comment|about|detail|remark|description/;
+  const CALLS = /\b(?:call|contact|ring|phone|follow)/, CALLED = /call|contact|follow|next/;
   const PHONES = /phone|mobile|\btel|\bcell\b|whatsapp|\bfax\b/;
   const MONEY = /price|amount|value|cost|budget|rate|total|\bfee\b|paid|worth|salary/;
   /** A date of these is one that was: "3 Jan" is the last one, not the next. */
@@ -215,10 +216,12 @@ export function quickWords(tools: ReturnType<typeof recordTools>) {
     if (!head || !first || !/[\p{L}\p{N}]/u.test(first.text)) return null;
     while (pieces[0] && !pieces[0].whole && TAILS.test(pieces[0].text)) first.text += `, ${pieces.shift()?.text}`;
 
+    // A visit goes by its result, or a day by its date: there every piece finds its field, the first one too.
     const words = head.type === "text" || head.type === "long";
+    if (!words) pieces.unshift(first);
     const values: Record<string, unknown> = {};
     const said: { f: TableField; label: string; value: string }[] = [];
-    const free = (test: (f: TableField) => boolean) => t.fields.filter((f) => f !== head && f.type !== "file" && !Object.hasOwn(values, f.name) && test(f));
+    const free = (test: (f: TableField) => boolean) => t.fields.filter((f) => (f !== head || !words) && f.type !== "file" && !Object.hasOwn(values, f.name) && test(f));
     const label = (f: TableField) => tools.say(f).replace(/^./, (c) => c.toUpperCase());
     const put = (f: TableField, v: unknown) => {
       values[f.name] = v;
@@ -234,7 +237,7 @@ export function quickWords(tools: ReturnType<typeof recordTools>) {
     const dates = () => free((f) => f.type === "date" || f.type === "datetime");
     /** The field a day is for: the one its words name, else one that lies on the same side of today. */
     const dateField = (lead: string, day: string, time: string): TableField | undefined => {
-      const list = dates().filter((f) => !time || f.type === "datetime"), today = isoOf(ask.now), hint = /\b(?:due|by|deadline|until|till)\b/.test(lead) ? /due|by|until|deadline|\bend/ : /\b(?:call|contact|ring|phone|follow)/.test(lead) ? /call|contact|follow|next/ : null;
+      const list = dates().filter((f) => !time || f.type === "datetime"), today = isoOf(ask.now), hint = /\b(?:due|by|deadline|until|till)\b/.test(lead) ? /due|by|until|deadline|\bend/ : CALLS.test(lead) ? CALLED : null;
       return (hint && list.find((f) => hint.test(nameOf(f)))) || list.find((f) => PAST.test(nameOf(f)) === day < today) || list[0];
     };
     /** The longest day at the start or the end of `s`, and the words that are left. */
@@ -248,7 +251,8 @@ export function quickWords(tools: ReturnType<typeof recordTools>) {
     };
     const putDay = (words: string, lead: string): boolean => {
       const at = when(words, ask.now, false), f = at && dateField(fold(lead), at.day, at.time), v = f && fit(f, words, ask);
-      return f && v !== undefined ? found(f, v, false) : false;
+      // "call" and a field for the next contact: that is this table's day, not just any.
+      return f && v !== undefined ? found(f, v, CALLS.test(fold(lead)) && CALLED.test(nameOf(f))) : false;
     };
 
     /** One piece in the field it is a value of. */
@@ -273,11 +277,11 @@ export function quickWords(tools: ReturnType<typeof recordTools>) {
       if (putDay(s, s)) return true;
       if (plainText[0]) return found(plainText[0].f, plainText[0].v, true);
       const mail = MAIL.test(s) ? free((f) => f.type === "email")[0] : undefined;
-      if (mail) return found(mail, s, false);
+      if (mail) return found(mail, s, true);
       const link = site(s), at = link ? free((f) => f.type === "url")[0] : undefined;
       if (at) return found(at, link, false);
       const tel = phone(s.replace(/^(?:tel|phone|call|ring|mobile|cell)\.?:?\s+/i, "")), dial = tel ? free((f) => f.type === "text" && PHONES.test(nameOf(f)))[0] : undefined;
-      if (dial) return found(dial, tel, false);
+      if (dial) return found(dial, tel, true);
       const n = amount(s);
       if (n !== undefined) {
         // Which of several numbers it is cannot be told, unless it is money and one of them is.
@@ -290,7 +294,7 @@ export function quickWords(tools: ReturnType<typeof recordTools>) {
     };
 
     const kept: string[] = [];
-    const more = pieces.length;
+    const more = words ? pieces.length : pieces.length - 1;
     let left = 0;
     for (const p of pieces) {
       if (!p.whole && take(p.text)) continue;
@@ -309,7 +313,7 @@ export function quickWords(tools: ReturnType<typeof recordTools>) {
     if (words && !first.whole) {
       const parts = name.split(/\s+/), at = parts.findIndex((w) => MAIL.test(w)), mail = at < 0 || parts.length < 2 ? undefined : free((f) => f.type === "email")[0];
       if (mail) {
-        found(mail, parts[at], false);
+        found(mail, parts[at], true);
         name = parts.filter((_, i) => i !== at).join(" ");
       }
       const day = dates().length ? dayIn(name, true) : null, before = day ? day.left.replace(/\s+(?:on|by|due|for|at|until)$/i, "").trim() : "";
@@ -327,16 +331,15 @@ export function quickWords(tools: ReturnType<typeof recordTools>) {
     } else if (kept.length && words) name = [name, ...kept].join(", ");
     else if (kept.length) return null;
 
-    const title = words ? name : fit(head, name, ask);
-    if (title === undefined || title === "") return null;
-    values[head.name] = title;
+    if (words && !name) return null;
+    if (words) values[head.name] = name;
     return {
       values,
-      name: show(head, title, ask.now),
-      said: said.map(({ label, value }) => ({ label, value })),
+      name: Object.hasOwn(values, head.name) ? show(head, values[head.name], ask.now) : first.text,
+      said: said.filter((x) => x.f !== head).map(({ label, value }) => ({ label, value })),
       missing: t.fields.filter((f) => f.required && f.type !== "choice" && f.type !== "yesno" && !Object.hasOwn(values, f.name)),
       named,
-      fits: more > 0 && matched > 0 && (left === 0 || own > 0),
+      fits: more > 0 && (own > 0 || (left === 0 && matched > 1)),
       matched,
     };
   };

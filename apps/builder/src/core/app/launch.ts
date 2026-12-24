@@ -202,7 +202,7 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
       const q = wanted.join(" ");
       return !q ? 0 : s.startsWith(q) ? 3 : s.includes(` ${q}`) ? 2 : wanted.every((w) => s.includes(w)) ? 1 : 0;
     };
-    const found = own
+    const find = (wanted: string[]) => own
       .filter((r) => {
         if (wanted.length === 0) return true;
         const hay = fold(t.fields.map((f) => (f.type === "yesno" ? (r[f.name] === true ? tools.say(f) : "") : said(f, r, linked))).join(" "));
@@ -211,7 +211,7 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
       .map((r) => ({ r, n: at(tools.title(t, r)) }))
       .sort((a, b) => b.n - a.n || b.r.updatedAt - a.r.updatedAt || (a.r.id < b.r.id ? -1 : 1))
       .map((x) => x.r);
-    return { own, found, card: (r: AppRecord) => card(t, r, linked, shared) };
+    return { own, find: (q: string) => find(fold(q).split(/\s+/).filter(Boolean)), found: find(wanted), card: (r: AppRecord) => card(t, r, linked, shared) };
   };
 
   /** What the buttons of a row call. Shared records have actions of their own; without them a row only opens and copies. */
@@ -403,8 +403,10 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
       // At most one row that adds, in the table the line fits best; the first of the app's where it fits several.
       let best: { n: number; row: Row; offer: boolean } | null = null;
       for (const t of tables) {
-        const { own, found, card: make } = await cards(t, rowsOf, linked, typed, !!copy);
+        const { own, find, found: all, card: make } = await cards(t, rowsOf, linked, typed, !!copy);
         const got = await readAs(t, typed, rowsOf, linked, !!copy);
+        // "customer Kim" may mean the one there is, who is shown before a row that would add another.
+        const found = all.length === 0 && got?.named && got.said.length === 0 ? find(got.name) : all;
         const n = got ? (got.named ? 100 : 0) + (got.fits ? 10 : 0) + got.matched - got.missing.length : 0;
         if (got && (!best || n > best.n) && (got.named || got.said.length > 0)) {
           const row = quickRow(t, got, own, !!copy);

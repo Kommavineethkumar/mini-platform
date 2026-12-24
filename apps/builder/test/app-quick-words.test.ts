@@ -10,6 +10,7 @@ const tables = tablesOf(`<script type="application/json" data-mini-tables>${JSON
   visits: { one: "visit", title: "what", fields: { what: "text!", customer: "link!: customers", at: "datetime", price: "number", hours: "number", site: "url", tags: "list" } },
   risks: { one: "risk", title: "risk", fields: { risk: "text!", chance: "choice: Low | Medium | High", harm: "choice: Low | Medium | High", raised: "date", dueOn: "date" }, labels: { dueOn: "Due" } },
   people: { one: "person", many: "people", title: "name", fields: { name: "text!", birthday: "date" } },
+  checks: { one: "check", title: "result", fields: { customer: "link!: customers", on: "date!", result: "choice: Fine | Not safe" } },
   days: { one: "day", title: "day", fields: { day: "date!", meals: "long" } },
 })}</script>`);
 const read = quickWords(recordTools(RECORD_LIMITS));
@@ -121,6 +122,9 @@ describe("what a line is for", () => {
     expect(as("customers", "Ana Ruiz, Talking")?.fits).toBe(true);
     expect(as("customers", "dinner with Sam, bring wine, friday")?.fits).toBe(false);
     expect(as("customers", "Ana Ruiz")?.fits).toBe(false);
+    // Nearly every table has a day: one alone says nothing about where the line belongs, unless its words do.
+    expect(as("customers", "visit Measure windows, Friday")?.fits).toBe(false);
+    expect(as("customers", "Ana Ruiz, call Friday")?.fits).toBe(true);
     expect(as("people", "Ana Ruiz, call Friday, Talking")?.fits).toBe(false);
   });
 });
@@ -129,9 +133,12 @@ describe("what is missing or cannot be", () => {
   it("a field that must be given is said, with the rest read", () => {
     expect(as("visits", "Measure windows, 2027-01-08")).toMatchObject({ values: { what: "Measure windows", at: "2027-01-08T09:00" }, missing: [{ name: "customer" }] });
   });
-  it("a record named by a day reads one, and is none without", () => {
+  it("a record that goes by a day, a link or a choice reads every piece", () => {
     expect(as("days", "Friday, soup")).toMatchObject({ name: "Fri 25 December", values: { day: "2026-12-25", meals: "soup" } });
-    expect(as("days", "soup, Friday")).toBeNull();
+    expect(as("days", "soup, Friday")).toMatchObject({ name: "Fri 25 December", said: [{ label: "Meals", value: "soup" }] });
+    expect(as("days", "soup")).toMatchObject({ values: { meals: "soup" }, name: "soup", missing: [{ name: "day" }] });
+    expect(as("checks", "check Ana Ruiz, Friday")).toMatchObject({ values: { customer: "Ana Ruiz", on: "2026-12-25" }, name: "Ana Ruiz", missing: [], named: true });
+    expect(as("checks", "check nothing we know")).toBeNull();
   });
   it.each(["", "   ", ",,;", "!!!", '""'])("nothing to read in %j", (typed) => {
     expect(as("customers", typed)).toBeNull();

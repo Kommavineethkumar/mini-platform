@@ -312,7 +312,7 @@ describe("adding from the words that were typed (core/app/quickWords.ts)", () =>
     const { items } = await worker(lately()).screen({ query: "order White lilies, for Bo Lind, $340" });
     expect(items.map((i) => i.id)).toEqual(["quick:orders"]);
     expect(items[0]?.subtitle).toBe("Customer Bo Lind \u00b7 Price 340");
-    const found = (await worker(lately({ notes: "a customer of ours" })).screen({ query: "customer kim" })).items;
+    const found = (await worker(lately()).screen({ query: "customer kim" })).items;
     expect(found.map((i) => i.title)).toEqual(["Kim Oduya", "Add to Shop: kim"]);
   });
 
