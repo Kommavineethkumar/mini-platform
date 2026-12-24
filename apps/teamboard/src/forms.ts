@@ -119,6 +119,8 @@ export const newAsk = (asks: readonly { id: string }[], kind: AskKind = "line"):
   while (asks.some((a) => a.id === `q${n}`)) n++;
   return { id: `q${n}`, kind, label: "", need: false, choices: "" };
 };
+/** A question added to a form. Its id is its own for good: somebody may be answering the question whose place it takes. */
+export const addedAsk = (random: () => string = () => crypto.randomUUID()): AskDraft => ({ ...newAsk([]), id: `q${random().toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12)}` });
 export const blankForm = (): FormDraft => ({ name: "", about: "", asks: [{ ...newAsk([]), label: "What do you need?", need: true }], column: "", give: "", label: "" });
 type Line = readonly [AskKind, string, ("need" | "")?, string?];
 const start = (name: string, about: string, ...asks: readonly Line[]): FormDraft => ({
@@ -142,6 +144,9 @@ export const draftOf = (f: FormEntry): FormDraft => ({
   asks: f.asks.map((a) => ({ id: a.id, kind: a.kind, label: a.label, need: !!a.need, choices: (a.choices ?? []).join("\n") })),
 });
 export const choicesOf = (lines: string): string[] => [...new Set(lines.split("\n").map((l) => line(l, CHOICE_MAX)).filter(Boolean))].slice(0, MAX_CHOICES);
+
+/** The two ask the same: at most, one of them takes no requests for now. */
+export const sameForm = (a: FormEntry, b: FormEntry): boolean => JSON.stringify(draftOf(a)) === JSON.stringify(draftOf(b));
 
 /** What still stops this form from being saved, by where it is: "name", or a question's id. */
 export function draftProblems(d: FormDraft, forms: readonly RequestForm[], but?: string): Record<string, string> {
@@ -226,6 +231,9 @@ export const seenBy = (place: string): string =>
 
 export const FORMS_FULL = `There are ${MAX_FORMS} forms here, as many as Board keeps. Remove one first.`;
 export const FORMS_OFFLINE = "You are offline. Forms can be changed when you are back online.";
+export const FORMS_LOOK_ONLY = "You can only view this board now, so its forms stay as they are.";
 export const FORM_GONE = "That form is not here any more.";
 export const FORM_CHANGED = "Somebody changed this form meanwhile, so yours was not saved over it. Open it again to see theirs.";
+export const FORM_NOT_SENT = "Your request was not sent.";
+export const FORM_MOVED_ON = "This form or its board was changed while it was open, so your request was not sent yet. Check your answers, then send it.";
 export const FORM_FAILED = "The form was not changed. Check your connection and try again.";

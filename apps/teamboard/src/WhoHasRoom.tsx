@@ -75,6 +75,7 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
   const undo = async (u: Handed) => {
     const t = p.tasks.find((x) => x.id === u.id);
     if (!t || t.assignee !== u.to) { setSaid({ text: "This task has changed hands since, so it was not taken back." }); return; }
+    if (p.doneColumn && t.column === p.doneColumn) { setSaid({ text: "It is finished now, so it was left as it is." }); return; }
     const saved = await save(t, u.from);
     if (saved && live.current) setSaid({ text: u.from ? `“${saved.title}” is with ${u.was} again.` : `“${saved.title}” is unassigned again.` });
   };

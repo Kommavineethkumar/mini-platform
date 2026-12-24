@@ -3,10 +3,10 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { Ctx, Task } from "../src/core";
+import type { BoardData, Ctx, Task } from "../src/core";
 import type { FormEntry } from "../src/forms";
 import { placeKey } from "../src/everywhere";
-import { entriesOf, nearestFirst } from "../src/otherForms";
+import { entriesOf, fitsStill, nearestFirst } from "../src/otherForms";
 import type { Target } from "../src/copyTo";
 import { followNet } from "./followNet";
 import { device, teamNet, teamScope } from "./team";
@@ -159,4 +159,12 @@ it("reads a room without what was removed, and puts this workspace first", () =>
   expect(entriesOf(null)).toEqual([]);
   const t = (name: string, ws: string): Target => ({ key: name, name, project: { id: name, name }, place: { key: placeKey("acct", "org_1", ws), kind: "org", id: ws, name: ws, account: "acct", org: { id: "org_1", name: "Acme" }, projects: [] } });
   expect(nearestFirst([t("Alpha", "ws_2"), t("Zeta", "ws_1"), t("Beta", "ws_1")], SHARED).map((x) => x.name)).toEqual(["Beta", "Zeta", "Alpha"]);
+});
+
+it("sends nothing to a column or a person that board does not have any more", () => {
+  const board = { board: { columns: [{ id: "todo", name: "New" }] }, people: [PRIYA] } as unknown as BoardData;
+  expect(fitsStill({ title: "Prices" }, board)).toBe(true);
+  expect(fitsStill({ title: "Prices", column: "todo", assignee: "user:priya" }, board)).toBe(true);
+  expect(fitsStill({ title: "Prices", column: "gone" }, board)).toBe(false);
+  expect(fitsStill({ title: "Prices", column: "todo", assignee: "user:ben" }, board)).toBe(false);
 });
