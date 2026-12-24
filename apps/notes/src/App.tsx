@@ -42,6 +42,8 @@ import { NoteDialogs } from "./ui/NoteDialogs";
 import { useNoteFiles } from "./ui/NoteFiles";
 import { NoteEditor } from "./ui/NoteEditor";
 import { TaskTitleCopy, type TaskTitleSource } from "./ui/TaskTitleCopy";
+import { SinceRead } from "./since/SinceRead";
+import { useSinceRead } from "./since/useSinceRead";
 import { SharedNoteChanges, type NoteReadingPair } from "./ui/SharedNoteChanges";
 import { useKeepFocus } from "./keepFocus";
 import { NoteListFoot, NoteListHead, NoteListItems, NoteListNotices, TrashListHead, type NoteListProps } from "./ui/NoteList";
@@ -544,7 +546,10 @@ export function App() {
     do { if (!await runSave()) return false; } while (pending.current !== null);
     return true;
   }, [runSave]);
+  /** Typing puts away what changed since the note was read (since/). */
+  const sinceTyped = useRef(() => {});
   const onInput = (text: string) => {
+    sinceTyped.current();
     // A passage lifted from this note is followed through the edit (a living source, above).
     const drawn = shownSel.current;
     if (drawn.kind === "note") sources.current.seen(drawn.id, text);
@@ -1361,6 +1366,13 @@ export function App() {
       else openingRead.current = undefined;
     }
   });
+  const since = useSinceRead({ room: team && !personalCopy && room === teamRoom.current ? room : null, entries: rs.entries, peers: rs.peers, status: rs.status, selId, draft,
+    onScreen: showEditor && !keptEntry && !briefOpen && !todos.shown, told: !!shownChanges && shownChanges.before.text !== shownChanges.after.text, announce });
+  sinceTyped.current = since.typed;
+  const closeSince = (hadFocus: boolean) => {
+    if (hadFocus) (taRef.current ?? previewRef.current)?.focus({ preventScroll: true });
+    since.close();
+  };
   const today = useToday(refs, { sel, notes, personal: !room && (!scope || scope.kind === "personal"), upsert, onInput, flush, openNote, setError });
   // Notes as files: importing writes to this device's own notes, so it is not offered in a shared space or a view-only one.
   const lastRow = useRef({ id: "", at: 0, trash: false });
@@ -1371,7 +1383,7 @@ export function App() {
   const list: NoteListProps = {
     inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, setTag, pickTag, kinds, kind, setKind, quick, setQuick, quickCount,
     error, setError, listError, setListError, trashError, load, loadTrash, room, scope, team, personalCopy, readOnly, compact, workspace,
-    sortBy, toggleSort, startNew, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, pickRow, railOn, lastRow, todayRow: today.row,
+    sortBy, toggleSort, startNew, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, changedSince: since.changed, pickRow, railOn, lastRow, todayRow: today.row,
   };
 
   // The control with the keyboard went away with the view it was in: on to what took its place. While the same note stays
@@ -1435,7 +1447,7 @@ export function App() {
           surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff} tickTodo={todos.tick}
           taskTitleCopy={<TaskTitleCopy source={taskTitleSource()} readSource={taskTitleSource} />}
           dayStrip={today.strip}
-          sharedChanges={shownChanges && <SharedNoteChanges key={navigation.current} pair={shownChanges} readPair={readChanges} />}
+          sharedChanges={since.line && !conflict ? <SinceRead key={since.line.id} line={since.line} draft={draft} onClose={closeSince} /> : shownChanges && <SharedNoteChanges key={navigation.current} pair={shownChanges} readPair={readChanges} />}
           conflict={conflict} conflictErr={conflictErr} settle={settle} locked={locked} composition={composition} quoteCaret={quoteCaret}
           onInput={onInput} setDraft={setDraft} setFocused={setFocused} flush={flush}
           toggleTask={toggleTask} followLink={followLink} pickTag={pickTag} hasNote={hasNote} openWebLink={openWebLink} openLinkInWrite={clickInWrite} openCited={openCited}
