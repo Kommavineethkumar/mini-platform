@@ -118,6 +118,10 @@ export type Segment = { text: string } | { mention: Address };
 const TOKEN = /@\{(user:[A-Za-z0-9_.-]{1,128}|bot:[A-Za-z0-9_.-]{1,128}\/[A-Za-z0-9_.-]{1,128})\}/g;
 export const mentionToken = (a: Address): string => `@{${a}}`;
 
+/** The subject of the message that hands an item over, and what it says: it mentions the person, so the Portal tells them. */
+export const HANDOVER_SUBJECT = "handover";
+export const handoverBody = (to: string, note: string): string => `${mentionToken(`user:${to}`)} over to you${note.trim() ? `: ${note.trim()}` : "."}`;
+
 /** A body as text and the explicit mentions in it (`@{user:<id>}`, `@{bot:<owner>/<bot>}`), as the portal reads them. */
 export function segments(body: string): Segment[] {
   const out: Segment[] = [];

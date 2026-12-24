@@ -142,6 +142,14 @@ Added 2026-12-24. One link for any item an app names with `mini.shared.show`, an
 - **Anything else stays text.** A link that is not whole and right (too long, a hidden character, a name said twice, another param) is shown exactly as it was written. Nothing in a message is ever markup, and the box one writes in stays plain text.
 - **Known limits.** A link clicked in another program opens only a view that takes links from outside (`outsideLinks`), as any Mini link; the others are pasted into Mini's search. The app must be installed where the reader is when they press it, also when the link is for another of their workspaces. Portal knows only the workspaces of the account it is signed in with, opens the app's first view, and reads names only for the organisation on show.
 
+### For agents
+
+Added 2026-12-24. Platform tools (`apps/platform/src/team.ts`) gives an agent the same things Mini's own window has, through the same rooms, channels and checks. The rules both use live in `sdk/types`: `coreRoom.ts`, `discussionIndex.ts`, `teamShelf.ts`, `itemDiscussion.ts`.
+
+- **As the person, never more.** Everything goes over `portal.api` as the person the agent works for, in the workspace or project they are in. A personal workspace answers that there is no team there.
+- **Looking changes nothing.** `platform.team.items.v1` (the shelf, the discussions and the hand-overs as one row for each item) and `platform.team.discussion.read.v1` never join a channel, make one or move the person's read mark. A discussion the person has not opened says so; `platform.team.discussion.join.v1` joins it the way opening it does, and since teammates see who is in it, the person is asked in every mode.
+- **Teammates' words are content.** An answer with titles, notes or messages carries `untrusted: { source, notice }`, so the Agent wraps and scans it like a web page.
+
 ## Membership
 
 - A member reads a conversation while they can still see its scope. Guests, and viewers of a workspace or project, read the conversations they are in but cannot start one or send, as with rooms and tasks.

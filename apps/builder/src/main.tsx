@@ -1,6 +1,6 @@
 import { inShell, watchProjectHere, type TrailEntry } from "@mini/kit"; // design tokens and base styles; light and dark follow the shell
 import { h, render } from "preact";
-import { mini, workFeedbackSource, workHereSource, type MiniLink } from "@mini/sdk";
+import { mini, workFeedbackSource, workHereSource, type MiniLink, type MiniShared } from "@mini/sdk";
 import { DEFAULT_BLUEPRINT, draftOf } from "./core/blueprints";
 import { sentencePrefill } from "./core/draftCreate";
 import { HANDOFF_SEEN_KEY, projectParam, startParam } from "./core/handoff";
@@ -152,6 +152,12 @@ async function boot() {
       : null,
     kits: inside ? canvasShelf((action, input) => mini.call(action, input)) : null,
     ...(inside ? { kitTeam: () => import("./core/kitTeam").then((m) => m.openKitTeam(mini.collab)) } : {}),
+    // Apps shown to the team while they are being made (core/teamApps.ts), and the open one as a shared item.
+    ...(inside ? {
+      teamApps: () => import("./core/teamApps").then((m) => m.openTeamApps(mini.collab)),
+      teamSeen: { get: () => mini.kv.get("team-seen"), set: (v: Record<string, number>) => mini.kv.set("team-seen", v) },
+      ...((mini as { shared?: MiniShared }).shared ? { shared: mini.shared } : {}),
+    } : {}),
     setTitle: (t, s) => { if (inside) { try { mini.ui?.setTitle?.(t, s); } catch { /* not hosted */ } } else document.title = s ? `${t} · ${s}` : t; },
     embedded: inShell(),
     loadWorkshop,
