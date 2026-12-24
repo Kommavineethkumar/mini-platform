@@ -34,7 +34,7 @@ function item(b: BillOut, say: Say): LauncherItem {
   const open: LauncherAction = { do: "open", title: "Open in Bills", icon: "right", view: "main", params: { bill: b.id } };
   const paid: LauncherAction = { do: "run", title: "Mark as paid", icon: "check", action: "bills.paid.v1", input: { id: b.id }, after: "refresh" };
   const facts = [
-    ["Amount", say(rowAmount(b), b.estimated)], ["When", capital(b.when)], ["How often", capital(b.howOften)], ["In a year", say(b.perYear, b.changesEachTime)], ["Kind", b.kind], ["Paid with", b.paidWith ?? ""],
+    ["Amount", say(rowAmount(b), b.estimated)], ["When", capital(b.when)], ["How often", capital(b.howOften)], ["In a year", b.howOften === "once" ? "" : say(b.perYear, b.changesEachTime)], ["Kind", b.kind], ["Paid with", b.paidWith ?? ""],
   ] as const;
   return {
     id: b.id, title: b.name, subtitle: `${capital(b.when)} · ${b.howOften}`, icon: b.group === "to-pay" ? "bell" : "cal", tags: [{ text: say(rowAmount(b), b.estimated) }],

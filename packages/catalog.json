@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.33.0",
+    "version": "1.34.0",
     "sha256": "69f77ebc5e5196741ae010c3b3087d4445f3d12ee02c8419a9e4c1041ce39ea7",
     "size": 2591531,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.33.0",
+      "version": "1.34.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -7588,14 +7588,14 @@
   },
   {
     "packageId": "dev.mini.belongings",
-    "version": "0.4.0",
-    "sha256": "5c17263a088630308e82433f990e29acf97e9f57b0cd8acf7d993177b10fef51",
-    "size": 240382,
+    "version": "0.4.1",
+    "sha256": "3e56490e9286ddb80d2c39fb83d9ec9c6eb204ec096f8243fa6f21dc7638d0ae",
+    "size": 240963,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
       "name": "Belongings",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -10296,14 +10296,14 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.3.1",
-    "sha256": "e6a65be7d6dd97c9e828cf31555b87d0da066eb1d472d6184ed15813ca7e1721",
-    "size": 245738,
+    "version": "0.3.2",
+    "sha256": "7288ae55a6fd701a01617ff4572f719e9680adcb458966160ddf999e57918e8f",
+    "size": 246351,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -11227,7 +11227,7 @@
         {
           "id": "bills.add.v1",
           "title": "Add a bill",
-          "description": "Adds a subscription or a regular bill the person already has. It pays nothing and signs up for nothing. Use this when they mention something they pay again and again. Ask for the next date when it is not said: without it, the first payment is one time around from today.",
+          "description": "Adds a subscription, a regular bill, or one that comes once, which the person has to pay. It pays nothing and signs up for nothing. Use this when they mention something they pay again and again, or have to pay by a day. Ask for the next date when it is not said: without it, the first payment is one time around from today.",
           "input": {
             "type": "object",
             "properties": {
@@ -11245,7 +11245,7 @@
               },
               "howOften": {
                 "type": "string",
-                "description": "Like “1 month”, “2 weeks”, “3 months” or “1 year”"
+                "description": "Like “1 month”, “2 weeks”, “3 months” or “1 year”, or “once” for a bill that does not come again"
               },
               "next": {
                 "type": "string",
@@ -11562,7 +11562,7 @@
               },
               "howOften": {
                 "type": "string",
-                "description": "Like “1 month”, “2 weeks”, “3 months” or “1 year”"
+                "description": "Like “1 month”, “2 weeks”, “3 months” or “1 year”, or “once” for a bill that does not come again"
               },
               "next": {
                 "type": "string",
@@ -12868,6 +12868,10 @@
               "message": {
                 "type": "string"
               },
+              "spending": {
+                "type": "string",
+                "description": "What became of the entries written into Spending, when there were any."
+              },
               "undo": {
                 "type": "object",
                 "properties": {
@@ -13402,14 +13406,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.31.0",
+    "version": "1.32.0",
     "sha256": "95894d9e16b02f4ffc7cb90baa1d7c40f7341036481dbf41a291e090244c222a",
     "size": 2042381,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.31.0",
+      "version": "1.32.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -17891,14 +17895,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.7.0",
+    "version": "1.8.0",
     "sha256": "f43108ab7ce9d19eb69f37fe7bfe2d96fcb5430c98436cff5a92bb01fe43ddf3",
     "size": 1250150,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -20472,14 +20476,14 @@
   },
   {
     "packageId": "dev.mini.capital",
-    "version": "0.5.0",
+    "version": "0.6.0",
     "sha256": "c32ee63abb1e4a43e6632757e2beac713e60a2e159d375dde220bf2b50f4e8dc",
     "size": 220689,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
       "name": "Capital",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -21999,14 +22003,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.2.0",
-    "sha256": "9c99467b5964578184821dd32a7d0821b8ee7b460946a5a5fd1dabac5f64b5b0",
-    "size": 218631,
+    "version": "0.2.1",
+    "sha256": "74bca7700ebe326079ead2b96224f23fa4eb6377b610108e700af139e55dc71d",
+    "size": 219289,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -24032,14 +24036,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.4.0",
-    "sha256": "19953f298058f0db7f6c6659f3630a0d412ed16d4c2b2c0680943c8f9cb64006",
-    "size": 262318,
+    "version": "0.4.1",
+    "sha256": "481365616f698463a8735452a4de98779326b431da38092b2dea2fc6f40a4f44",
+    "size": 263390,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -26896,14 +26900,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.16.0",
+    "version": "1.17.0",
     "sha256": "5989901aa460bc7203145c03c1a8cf5cda4a94c7bb123112a6f48dd10093a34d",
     "size": 778263,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.16.0",
+      "version": "1.17.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27227,6 +27231,18 @@
           "handler": "worker"
         }
       ],
+      "intents": [
+        {
+          "intent": "share.url",
+          "title": "Pin to Dashboard",
+          "view": "main"
+        },
+        {
+          "intent": "share.text",
+          "title": "Pin to Dashboard",
+          "view": "main"
+        }
+      ],
       "capabilities": [
         {
           "id": "storage.kv",
@@ -27323,7 +27339,7 @@
           "key": "layout",
           "type": "json",
           "title": "Team layout",
-          "description": "The widgets members see: {\"items\": [{\"widget\": \"builtin:needs-you\", \"size\": \"l\"}, {\"widget\": \"app:dev.mini.notes:pinned\"}]}. Built-in widgets are builtin:greeting, needs-you, activity, links, clock, summary and today; an app's widget is app:<appId>:<widgetId>; action:<appId>:<actionId> pins an action that each member runs as themselves. An empty list means no team layout.",
+          "description": "The widgets members see: {\"items\": [{\"widget\": \"builtin:needs-you\", \"size\": \"l\"}, {\"widget\": \"app:dev.mini.notes:pinned\"}]}. Built-in widgets are builtin:greeting, capture (Write it down), needs-you, activity, links, clock, summary and today; an app's widget is app:<appId>:<widgetId>; action:<appId>:<actionId> pins an action that each member runs as themselves. An empty list means no team layout.",
           "default": {
             "items": []
           }
@@ -30226,14 +30242,14 @@
   },
   {
     "packageId": "dev.mini.flashcards",
-    "version": "0.4.0",
-    "sha256": "7db2af1a87de060a06597e779a1a68cc31e26aa50e8ef0cf0448ab0ea9fbc566",
-    "size": 225725,
+    "version": "0.4.1",
+    "sha256": "043919fce6b2f38733e512b0f2123d42bebd70ef379b0d1bbdd4f09bf92c8882",
+    "size": 226585,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -33311,14 +33327,14 @@
   },
   {
     "packageId": "dev.mini.habits",
-    "version": "0.3.0",
-    "sha256": "9feded41de74f2210bfcdb25424447caf6f680262b676188419494a3007d1550",
-    "size": 217053,
+    "version": "0.3.1",
+    "sha256": "eb7f507d8121689daa6f885bb4193082fa76410d3b7515c462363574b7b98df6",
+    "size": 218405,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
       "name": "Habits",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -34020,6 +34036,10 @@
                   ]
                 }
               },
+              "deleted": {
+                "type": "integer",
+                "description": "How many deleted habits can still be brought back"
+              },
               "stopped": {
                 "type": "array",
                 "items": {
@@ -34225,7 +34245,8 @@
             "required": [
               "date",
               "habits",
-              "stopped"
+              "stopped",
+              "deleted"
             ]
           },
           "sideEffect": "none",
@@ -35668,9 +35689,51 @@
           "handler": "worker"
         },
         {
+          "id": "habits.deleted.v1",
+          "title": "List deleted habits",
+          "description": "Lists the habits deleted in the last 30 days, which habits.restore.v1 can still bring back.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "habits": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "when": {
+                      "type": "string",
+                      "description": "Like “Deleted on Monday 2 November”"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "when"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "habits"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "habits.restore.v1",
           "title": "Bring back a deleted habit",
-          "description": "Brings back a habit deleted in the last 30 days, with its history, by the id habits.delete.v1 answered.",
+          "description": "Brings back a habit deleted in the last 30 days, with its history, by the id habits.delete.v1 or habits.deleted.v1 answered.",
           "input": {
             "type": "object",
             "properties": {
@@ -36214,14 +36277,14 @@
   },
   {
     "packageId": "dev.mini.keepintouch",
-    "version": "0.2.0",
-    "sha256": "4cadc40df308b1a35e5b28bbf4b0a8dff1ca8dd78c60d733702d02979e27a197",
-    "size": 225537,
+    "version": "0.2.1",
+    "sha256": "1d688dd1356bd1e0bb3c61469b81a72fd8b65306a55b6195d4bb1de2403938a6",
+    "size": 226081,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
       "name": "Keep in touch",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -38816,7 +38879,7 @@
         {
           "id": "keepintouch.home.v1",
           "title": "Read the Keep in touch home screen",
-          "description": "What the app's own screen shows: the dates of the next 30 days and everyone by name. To answer a question use keepintouch.coming.v1 or keepintouch.people.search.v1. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.",
+          "description": "What the app's own screen shows: the dates of the next 30 days, the birthdays that just passed, and everyone by name. To answer a question use keepintouch.coming.v1 or keepintouch.people.search.v1. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.",
           "input": {
             "type": "object",
             "properties": {}
@@ -38882,6 +38945,45 @@
                     "date",
                     "days",
                     "text"
+                  ]
+                }
+              },
+              "passed": {
+                "type": "array",
+                "description": "Birthdays of the last 7 days with no talk noted since, the newest first",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "The person's id"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string",
+                      "description": "“Ravi's birthday”"
+                    },
+                    "date": {
+                      "type": "string",
+                      "description": "The day it was, YYYY-MM-DD"
+                    },
+                    "when": {
+                      "type": "string",
+                      "description": "“3 days ago”"
+                    },
+                    "years": {
+                      "type": "string",
+                      "description": "“turned 40”, when the year is known"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "title",
+                    "date",
+                    "when"
                   ]
                 }
               },
@@ -38979,6 +39081,7 @@
               "today",
               "summary",
               "coming",
+              "passed",
               "people",
               "circles",
               "deleted"
@@ -49341,14 +49444,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.3.0",
-    "sha256": "187f29e9b18c931f34e0e4a730459879d81b491059e1cd1cf39c8ef98d881421",
-    "size": 258170,
+    "version": "0.3.1",
+    "sha256": "90467704c79f95ca97c834700ad6ecf11a6b1fac8f741ec83b37a83e116e198c",
+    "size": 258520,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -53230,14 +53333,14 @@
   },
   {
     "packageId": "dev.mini.spending",
-    "version": "0.2.0",
-    "sha256": "888be4d7c68809ef581756f81a7e784e720e007f6f69f925f25a6350c4359889",
-    "size": 233914,
+    "version": "0.2.1",
+    "sha256": "89cb39e41ca1b33112f58d5b93302d63ba193e25773cfbef0a0fcd483f83cb83",
+    "size": 234733,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
       "name": "Spending",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -53283,7 +53386,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 400,
-                "description": "An amount, what it was for, and perhaps a day at the end: 12.50 lunch yesterday."
+                "description": "An amount, what it was for, and perhaps a day at the end: 12.50 lunch yesterday. With the word refund it is money back."
               },
               "amount": {
                 "type": "number",
@@ -58716,20 +58819,19 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.2.0",
-    "sha256": "296ccaf632d41c29e1480b75f00833fe1008bf3f5e1a0b9c5dff395e2588e13e",
-    "size": 229009,
+    "version": "0.3.1",
+    "sha256": "e9033982f15291afa984be8173bd8028df58696f5f9d6d7e5924d733eff4c298",
+    "size": 253387,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.2.0",
+      "version": "0.3.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "The plan, the bookings and the packing list of each trip, together in one place.",
-      "audience": "person",
+      "description": "The plan, the bookings and the packing list of each trip, together in one place. Keep a trip to yourself, or plan it with your workspace.",
       "icon": "icon.svg",
       "category": "productivity",
       "kind": "app",
@@ -58858,7 +58960,7 @@
         {
           "id": "trips.list.v1",
           "title": "List trips",
-          "description": "Lists the person's trips with their dates: the one that is on or comes next first, with what is next on its plan and how far the packing is. Use this when they ask when a trip is, what trips they have, or before you add to one.",
+          "description": "Lists the person's trips with their dates: the one that is on or comes next first, with what is next on its plan and how far the packing is. Trips a team shares are here too, with “shared”; those the person is not going on come last and are not theirs. Use this when they ask when a trip is, what trips they have, or before you add to one.",
           "input": {
             "type": "object",
             "properties": {
@@ -58925,6 +59027,46 @@
                     },
                     "note": {
                       "type": "string"
+                    },
+                    "shared": {
+                      "type": "object",
+                      "description": "Only for a trip shared with a workspace or project. Its plan and bookings can only be changed in Trips itself; the packing list is the person's own",
+                      "properties": {
+                        "with": {
+                          "type": "string",
+                          "description": "Where it is shared"
+                        },
+                        "by": {
+                          "type": "string",
+                          "description": "Who shared it"
+                        },
+                        "mine": {
+                          "type": "boolean",
+                          "description": "Whether the person shared it"
+                        },
+                        "iGo": {
+                          "type": "boolean",
+                          "description": "Whether the person is going"
+                        },
+                        "going": {
+                          "type": "array",
+                          "description": "The others who are going",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "unread": {
+                          "type": "boolean",
+                          "description": "Only its name and dates are known here yet"
+                        }
+                      },
+                      "required": [
+                        "with",
+                        "by",
+                        "mine",
+                        "iGo",
+                        "going"
+                      ]
                     }
                   },
                   "required": [
@@ -59117,6 +59259,46 @@
                   },
                   "note": {
                     "type": "string"
+                  },
+                  "shared": {
+                    "type": "object",
+                    "description": "Only for a trip shared with a workspace or project. Its plan and bookings can only be changed in Trips itself; the packing list is the person's own",
+                    "properties": {
+                      "with": {
+                        "type": "string",
+                        "description": "Where it is shared"
+                      },
+                      "by": {
+                        "type": "string",
+                        "description": "Who shared it"
+                      },
+                      "mine": {
+                        "type": "boolean",
+                        "description": "Whether the person shared it"
+                      },
+                      "iGo": {
+                        "type": "boolean",
+                        "description": "Whether the person is going"
+                      },
+                      "going": {
+                        "type": "array",
+                        "description": "The others who are going",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "unread": {
+                        "type": "boolean",
+                        "description": "Only its name and dates are known here yet"
+                      }
+                    },
+                    "required": [
+                      "with",
+                      "by",
+                      "mine",
+                      "iGo",
+                      "going"
+                    ]
                   }
                 },
                 "required": [
@@ -59198,6 +59380,10 @@
                           },
                           "place": {
                             "type": "string"
+                          },
+                          "addedBy": {
+                            "type": "string",
+                            "description": "On a shared trip, the teammate who added it"
                           }
                         },
                         "required": [
@@ -59269,6 +59455,10 @@
                     },
                     "place": {
                       "type": "string"
+                    },
+                    "addedBy": {
+                      "type": "string",
+                      "description": "On a shared trip, the teammate who added it"
                     }
                   },
                   "required": [
@@ -59329,6 +59519,10 @@
                     },
                     "place": {
                       "type": "string"
+                    },
+                    "addedBy": {
+                      "type": "string",
+                      "description": "On a shared trip, the teammate who added it"
                     }
                   },
                   "required": [
@@ -59400,6 +59594,18 @@
                     "hasCode": {
                       "type": "boolean",
                       "description": "Whether a booking code is kept"
+                    },
+                    "addedBy": {
+                      "type": "string",
+                      "description": "On a shared trip, the teammate who added it"
+                    },
+                    "codeWith": {
+                      "type": "string",
+                      "description": "On a shared trip, the teammate who has its code and has not shared it"
+                    },
+                    "onlyYou": {
+                      "type": "boolean",
+                      "description": "On a shared trip, whether its code and phone number are known to the person alone"
                     }
                   },
                   "required": [
@@ -59573,6 +59779,46 @@
                   },
                   "note": {
                     "type": "string"
+                  },
+                  "shared": {
+                    "type": "object",
+                    "description": "Only for a trip shared with a workspace or project. Its plan and bookings can only be changed in Trips itself; the packing list is the person's own",
+                    "properties": {
+                      "with": {
+                        "type": "string",
+                        "description": "Where it is shared"
+                      },
+                      "by": {
+                        "type": "string",
+                        "description": "Who shared it"
+                      },
+                      "mine": {
+                        "type": "boolean",
+                        "description": "Whether the person shared it"
+                      },
+                      "iGo": {
+                        "type": "boolean",
+                        "description": "Whether the person is going"
+                      },
+                      "going": {
+                        "type": "array",
+                        "description": "The others who are going",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "unread": {
+                        "type": "boolean",
+                        "description": "Only its name and dates are known here yet"
+                      }
+                    },
+                    "required": [
+                      "with",
+                      "by",
+                      "mine",
+                      "iGo",
+                      "going"
+                    ]
                   }
                 },
                 "required": [
@@ -59618,7 +59864,7 @@
         {
           "id": "trips.update.v1",
           "title": "Change a trip",
-          "description": "Changes a trip's name, dates, places or note. What you leave out stays as it is; an empty text takes it away. New dates move nothing on the plan: what no longer fits is kept under “outside”.",
+          "description": "Changes a trip's name, dates, places or note. What you leave out stays as it is; an empty text takes it away. New dates move nothing on the plan, and what no longer fits is kept under “outside”, unless movePlan is true.",
           "input": {
             "type": "object",
             "properties": {
@@ -59652,6 +59898,10 @@
               "note": {
                 "type": "string",
                 "maxLength": 2000
+              },
+              "movePlan": {
+                "type": "boolean",
+                "description": "True to move everything on the plan by as many days as the first day moves. Bookings keep their dates"
               }
             },
             "required": [
@@ -59705,6 +59955,46 @@
                   },
                   "note": {
                     "type": "string"
+                  },
+                  "shared": {
+                    "type": "object",
+                    "description": "Only for a trip shared with a workspace or project. Its plan and bookings can only be changed in Trips itself; the packing list is the person's own",
+                    "properties": {
+                      "with": {
+                        "type": "string",
+                        "description": "Where it is shared"
+                      },
+                      "by": {
+                        "type": "string",
+                        "description": "Who shared it"
+                      },
+                      "mine": {
+                        "type": "boolean",
+                        "description": "Whether the person shared it"
+                      },
+                      "iGo": {
+                        "type": "boolean",
+                        "description": "Whether the person is going"
+                      },
+                      "going": {
+                        "type": "array",
+                        "description": "The others who are going",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "unread": {
+                        "type": "boolean",
+                        "description": "Only its name and dates are known here yet"
+                      }
+                    },
+                    "required": [
+                      "with",
+                      "by",
+                      "mine",
+                      "iGo",
+                      "going"
+                    ]
                   }
                 },
                 "required": [
@@ -59819,6 +60109,46 @@
                   },
                   "note": {
                     "type": "string"
+                  },
+                  "shared": {
+                    "type": "object",
+                    "description": "Only for a trip shared with a workspace or project. Its plan and bookings can only be changed in Trips itself; the packing list is the person's own",
+                    "properties": {
+                      "with": {
+                        "type": "string",
+                        "description": "Where it is shared"
+                      },
+                      "by": {
+                        "type": "string",
+                        "description": "Who shared it"
+                      },
+                      "mine": {
+                        "type": "boolean",
+                        "description": "Whether the person shared it"
+                      },
+                      "iGo": {
+                        "type": "boolean",
+                        "description": "Whether the person is going"
+                      },
+                      "going": {
+                        "type": "array",
+                        "description": "The others who are going",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "unread": {
+                        "type": "boolean",
+                        "description": "Only its name and dates are known here yet"
+                      }
+                    },
+                    "required": [
+                      "with",
+                      "by",
+                      "mine",
+                      "iGo",
+                      "going"
+                    ]
                   }
                 },
                 "required": [
@@ -59864,7 +60194,7 @@
         {
           "id": "trips.delete.v1",
           "title": "Delete a trip",
-          "description": "Deletes a trip with its plan, bookings and packing list. It can be brought back for 30 days.",
+          "description": "Deletes a trip with its plan, bookings and packing list. It can be brought back for 30 days. A shared trip is not deleted: its owner stops sharing it in Trips first.",
           "input": {
             "type": "object",
             "properties": {
@@ -59991,6 +60321,46 @@
                   },
                   "note": {
                     "type": "string"
+                  },
+                  "shared": {
+                    "type": "object",
+                    "description": "Only for a trip shared with a workspace or project. Its plan and bookings can only be changed in Trips itself; the packing list is the person's own",
+                    "properties": {
+                      "with": {
+                        "type": "string",
+                        "description": "Where it is shared"
+                      },
+                      "by": {
+                        "type": "string",
+                        "description": "Who shared it"
+                      },
+                      "mine": {
+                        "type": "boolean",
+                        "description": "Whether the person shared it"
+                      },
+                      "iGo": {
+                        "type": "boolean",
+                        "description": "Whether the person is going"
+                      },
+                      "going": {
+                        "type": "array",
+                        "description": "The others who are going",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "unread": {
+                        "type": "boolean",
+                        "description": "Only its name and dates are known here yet"
+                      }
+                    },
+                    "required": [
+                      "with",
+                      "by",
+                      "mine",
+                      "iGo",
+                      "going"
+                    ]
                   }
                 },
                 "required": [
@@ -60271,6 +60641,10 @@
               "note": {
                 "type": "string",
                 "maxLength": 2000
+              },
+              "onlyMe": {
+                "type": "boolean",
+                "description": "On a shared trip: whether the code and phone number stay with the person. True unless they say everyone may see them"
               }
             },
             "required": [
@@ -60324,6 +60698,18 @@
                   "hasCode": {
                     "type": "boolean",
                     "description": "Whether a booking code is kept"
+                  },
+                  "addedBy": {
+                    "type": "string",
+                    "description": "On a shared trip, the teammate who added it"
+                  },
+                  "codeWith": {
+                    "type": "string",
+                    "description": "On a shared trip, the teammate who has its code and has not shared it"
+                  },
+                  "onlyYou": {
+                    "type": "boolean",
+                    "description": "On a shared trip, whether its code and phone number are known to the person alone"
                   }
                 },
                 "required": [
@@ -60433,6 +60819,10 @@
               "note": {
                 "type": "string",
                 "maxLength": 2000
+              },
+              "onlyMe": {
+                "type": "boolean",
+                "description": "On a shared trip: whether the code and phone number stay with the person. True unless they say everyone may see them"
               }
             },
             "required": [
@@ -60486,6 +60876,18 @@
                   "hasCode": {
                     "type": "boolean",
                     "description": "Whether a booking code is kept"
+                  },
+                  "addedBy": {
+                    "type": "string",
+                    "description": "On a shared trip, the teammate who added it"
+                  },
+                  "codeWith": {
+                    "type": "string",
+                    "description": "On a shared trip, the teammate who has its code and has not shared it"
+                  },
+                  "onlyYou": {
+                    "type": "boolean",
+                    "description": "On a shared trip, whether its code and phone number are known to the person alone"
                   }
                 },
                 "required": [
@@ -61408,7 +61810,7 @@
       "capabilities": [
         {
           "id": "storage.kv",
-          "reason": "Keep your trips, bookings and packing lists on this device"
+          "reason": "Keep your trips, bookings and packing lists on this device, with a copy of the trips you share"
         },
         {
           "id": "schedule",
