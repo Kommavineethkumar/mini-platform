@@ -6,6 +6,7 @@ import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
 import { contentHash, fileIcon, fileTone, formatBytes, handOffPdf, isImage, isSortBy, previewOf, folderSummary, matchSummary, relativeTime, SORT_CHOICES, SORT_KEY, sortEntries, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview, type SortBy } from "./core";
 import { useFindInFile } from "./find/useFindInFile";
+import { useKinds } from "./kinds/useKinds";
 import { useAddFiles } from "./add/useAddFiles";
 import { useDragMove } from "./drag/useDragMove";
 import { around } from "./find/around";
@@ -27,7 +28,7 @@ import { comparisonShown } from "./comparisonShown";
 import { checkpointNameShown } from "./checkpointName";
 import { MoreMenu, roomFor, type MoreRow } from "./MoreMenu";
 import { lineInView } from "./handoff/lineInView";
-import { askRow, editorRow, terminalRow } from "./handoff/rows";
+import { askRow, contactsRow, editorRow, terminalRow } from "./handoff/rows";
 import { useRowMenu } from "./handoff/useRowMenu";
 import { runOnRows } from "./runOn";
 import { focusFell } from "./focus";
@@ -40,6 +41,7 @@ import { GIT_KEY, useFilesGit } from "./changed/useFilesGit";
 import { jsonNode } from "./previews/jsonTree";
 import { itemCount, kindWord } from "./previewWords";
 import { useAsk } from "./askfolder/useAsk";
+import { useFinder } from "./finder/useFinder";
 import { useCompare } from "./compare/useCompare";
 import { useCopies } from "./copies/useCopies";
 import { NOTE_KEY, useFolderNote } from "./foldernote/useFolderNote";
@@ -47,15 +49,19 @@ import { labSwitchOn, useLabSwitch } from "./labSwitch";
 import { PageView } from "./previews/PageView";
 import { PicturesGrid } from "./previews/PicturesGrid";
 import { PictureView } from "./previews/PictureView";
+import { usePictureEdit } from "./pictureedit/usePictureEdit";
 import { PickBox, usePicking } from "./pick/usePicking";
 import { useShelf } from "./shelf/useShelf";
 import { isShowFile, onShowFile, useRowInSight } from "./showFile";
 import { useNames } from "./inside/useNames";
+import { useSendReady } from "./sendready/useSendReady";
+import { usePapers } from "./papers/usePapers";
 import { useSpace } from "./space/useSpace";
 import { tidyAsked } from "./tidy/link";
 import { useTidy } from "./tidy/useTidy";
 import { useTree } from "./tree/useTree";
 import { UNDO, useUndoLast } from "./useUndoLast";
+import { useZip } from "./zip/useZip";
 import { useEditFade } from "./motion";
 
 // Keep path labels and actions in one small local helper set.
@@ -264,6 +270,7 @@ export function App() {
   const [saveFail, setSaveFail] = useState<{ path: string; text: string; card: FilesSaveFailureCard } | null>(null);
   const premended = usePremended();
   const tablesLab = useTablesLab(); // Sort and add up a table (Labs: tables/)
+  const kinds = useKinds(); // Word, Excel, slides, sound and video (Labs: kinds/)
   const [diskReview, setDiskReview] = useState<{ pending: true } | { text: string; retry?: number; draftMatched?: boolean } | null>(null);
   const diskReviewRequest = useRef(0);
   const closeDiskReview = useCallback(() => {
@@ -853,6 +860,15 @@ export function App() {
     folder: path, workspace: mini.context?.workspace, selection, preview, body: previewBody, covered: narrow && showPreview, uncover: () => setShowPreview(false), copy: (text) => copyText(text),
     open: (file) => { setAutoFile(null); changed.file(file); if (file !== selectionRef.current || !preview) void openFile(file, false, narrow ? "preview" : undefined); else showFilePreview(narrow); },
   });
+  const finder = useFinder({ // Find a file you half remember (Labs: finder/)
+    folder: path, workspace: mini.context?.workspace, narrow, covered: narrow && showPreview, selection, taken: !!ask.panel, listed: entries, makeRoom: () => { ask.leave(); setShowPreview(false); }, unsaved: () => dirtyRef.current || fileTextComposing(),
+    open: (file, words) => { if (resumeOpenDraft(file, true)) return; setAutoFile(null); if (file !== selectionRef.current || !preview) void openFile(file, false, narrow ? "preview" : undefined); else showFilePreview(narrow); if (words) find.at(file, words); },
+    show: (file) => guard(() => {
+      rowInSight(file); setQuery(""); setFilter("all"); setAutoFile(null); setShowPreview(false);
+      void loadFolder(parent(file), true).then(() => listRef.current?.focus({ preventScroll: true }));
+      if (file !== selectionRef.current || dirtyRef.current) void openFile(file, true);
+    }),
+  });
   const tree = useTree({ workspace: mini.context?.workspace, folder: path, entries, whole: !searching && filter === "all", selection, sort: (rows) => sortBy === "name" ? rows : sortEntries(rows, sortBy), list: listRef });
   const shown = useMemo(() => {
     if (searching) return result?.rows ?? [];
@@ -898,7 +914,7 @@ export function App() {
   }, [showPreview]);
   const findFile = useCallback(async () => {
     if (!canFind()) return { focused: false };
-    if (ask.leave()) await new Promise((done) => setTimeout(done, 0));
+    if ([ask.leave(), finder.leave()].includes(true)) await new Promise((done) => setTimeout(done, 0));
     const focused = narrow && showPreview
       ? await new Promise<boolean>(resolve => backToFiles("filter", resolve))
       : focusFilter();
@@ -961,7 +977,7 @@ export function App() {
     library: () => mini.ui.openView(libraryTarget()),
   });
   const find = useFindInFile({
-    file: selection, readable: !!preview && !edit && ["text", "markdown", "code", "json", "csv", "html"].includes(preview.kind) && !changed.covers, shown: !narrow || showPreview, text: preview, body: previewBody,
+    file: selection, readable: !!preview && !edit && (kinds.words || ["text", "markdown", "code", "json", "csv", "html"].includes(preview.kind)) && !changed.covers, shown: !narrow || showPreview, text: preview, body: previewBody,
     back: () => (previewBody.current?.querySelector<HTMLElement>('[tabindex="0"]') ?? previewPane.current)?.focus({ preventScroll: true }),
   });
   const selectEntry = (entry: FileEntry | { path: string; kind: string; size: number; snippet?: string }, focusPreview = false) => {
@@ -1096,6 +1112,7 @@ export function App() {
   /** A search still lists what was renamed, moved or trashed until it runs again. */
   const searchAgain = () => { if (searching) setSearchAttempt((n) => n + 1); };
   /** The item at `from` now lives at `to` (or nowhere): move the view off it. `many`: one step of a job over several items (pick/), which reads the folder again itself. */
+  const leavingFor = useRef<string>();
   const followItem = (from: string, to: string | null, many = false) => {
     tree.moved(from, to);
     const inside = (p: string) => p === from || p.startsWith(`${from}/`);
@@ -1114,7 +1131,11 @@ export function App() {
       } else void openFile(to + file.slice(from.length), true);
     }
     const folder = pathRef.current;
-    if (inside(folder)) void loadFolder(to === null ? parent(from) : to + folder.slice(from.length), true);
+    if (inside(folder)) {
+      const next = to === null ? parent(from) : to + folder.slice(from.length);
+      leavingFor.current = next;
+      void loadFolder(next, true).finally(() => { if (leavingFor.current === next) leavingFor.current = undefined; });
+    }
     else if (!many) refreshShownFolder();
     if (!many) searchAgain();
   };
@@ -1185,14 +1206,16 @@ export function App() {
     if (verb === "Move" && draft) { setPicker(null); guard(go); } else go();
   };
   const comparing = useCompare({ workspace: itemWorkspace, holdsDraft }); // Compare two files (Labs: compare/)
+  const showItem = (target: string, kind: string) => {
+    setQuery(""); setFilter("all");
+    if (kind === "dir") { void loadFolder(target, true); return; }
+    void loadFolder(parent(target), true);
+    void openFile(target, true, narrow ? "preview" : undefined);
+  };
+  // Pictures ready to send (Labs: sendready/)
+  const sendReady = useSendReady({ folder: path, workspace: itemWorkspace, entries, available: itemsAvailable, show: (target, kind) => guard(() => showItem(target, kind)) });
   const space = useSpace({
-    folder: path, workspace: itemWorkspace, busy: itemPending, available: itemsAvailable, run: runItem, holdsDraft, guard,
-    show: (target, kind) => {
-      setQuery(""); setFilter("all");
-      if (kind === "dir") { void loadFolder(target, true); return; }
-      void loadFolder(parent(target), true);
-      void openFile(target, true, narrow ? "preview" : undefined);
-    },
+    folder: path, workspace: itemWorkspace, busy: itemPending, available: itemsAvailable, run: runItem, holdsDraft, guard, show: showItem,
     gone: (target) => followItem(target, null), refresh: refreshShownFolder, copies: (folder) => copies.open(folder),
   });
   // Files shared with the workspace (Labs: shelf/)
@@ -1235,16 +1258,21 @@ export function App() {
     },
   });
   undoPressed.current = undoLast.pressed;
+  const showAdded = (files: readonly string[], words?: string) => {
+    undoLast.did({ kind: "add", paths: files }, words);
+    refreshShownFolder();
+    // One file added to this folder is shown, unless something is being written.
+    const [only] = files;
+    if (only && files.length === 1 && !narrow && !dirtyRef.current && !fileTextComposing() && !edit && parent(only) === pathRef.current) { setAutoFile(null); void openFile(only); }
+  };
   const adding = useAddFiles({
     folder: path, available: itemsAvailable, run: runItem, isFolder: (target) => shown.some((entry) => entry.path === target && entry.kind === "dir" && !("blocked" in entry && entry.blocked)),
-    added: (files, words) => {
-      undoLast.did({ kind: "add", paths: files.map((file) => file.path) }, words);
-      refreshShownFolder();
-      // One file added to this folder is shown, unless something is being written.
-      const [only] = files;
-      if (only && files.length === 1 && !narrow && !dirtyRef.current && !fileTextComposing() && !edit && parent(only.path) === pathRef.current) { setAutoFile(null); void openFile(only.path); }
-    },
+    added: (files, words) => showAdded(files.map((file) => file.path), words),
     failed: setError,
+  });
+  const papers = usePapers({ // Photos of papers to a PDF (Labs: papers/)
+    folder: path, workspace: itemWorkspace, entries, available: itemsAvailable, run: runItem, made: (file) => showAdded([file]), undo: undoLast.pressed,
+    openPdf: (file) => void openInReader(file, previewRequest.current, itemWorkspace),
   });
   const dragging = useDragMove({
     isFolder: (target) => shown.some((entry) => entry.path === target && entry.kind === "dir" && !("blocked" in entry && entry.blocked)),
@@ -1252,6 +1280,14 @@ export function App() {
       if (!itemsAvailable()) { mini.ui.toast("Files is still busy with another change. Try again in a moment."); return; }
       const go = () => void runItem(async (current) => { await moveNow(target, folder, current); });
       if (holdsDraft(target)) guard(go); else go();
+    },
+  });
+  const pictureEdit = usePictureEdit({ // Crop and resize a picture (Labs: pictureedit/)
+    workspace: itemWorkspace, available: itemsAvailable, run: runItem,
+    saved: (copy, words) => {
+      undoLast.did({ kind: "add", paths: [copy.path] }, words);
+      refreshShownFolder(); searchAgain(); rowInSight(copy.path);
+      setAutoFile(null); void openFile(copy.path, true, narrow ? "preview" : undefined);
     },
   });
   const openTrash = useCallback(() => { setTrashOpen(true); }, []);
@@ -1784,10 +1820,15 @@ export function App() {
     available: itemsAvailable, run: runItem, holdsDraft, guard, refuse: setError, copy: copyText,
     saving: (target) => !!writingFile.current && !!selectionRef.current && (selectionRef.current === target || selectionRef.current.startsWith(`${target}/`)),
     follow: (from, to) => followItem(from, to, true),
-    finished: () => { void loadFolder(pathRef.current, true, true); void loadBookmarks(true); if (searching) setSearchAttempt((n) => n + 1); },
-    focusList: () => listRef.current?.focus({ preventScroll: true }), compare: comparing.pair, share: shelf.many,
+    // The open folder may have gone with the job (an Undo takes back the folder it made): then the one the view is on its way to is read.
+    finished: () => { void loadFolder(leavingFor.current ?? pathRef.current, true, leavingFor.current === undefined); void loadBookmarks(true); if (searching) setSearchAttempt((n) => n + 1); },
+    focusList: () => listRef.current?.focus({ preventScroll: true }), compare: comparing.pair, ready: sendReady.picked, share: shelf.many, papers: papers.fromPicks,
   });
   const runOnHost = { send: (req: Parameters<typeof mini.intents.send>[0]) => mini.intents.send(req), failed: (text: string) => mini.ui.toastError(text) };
+  const zips = useZip({ // Look inside a zip (Labs: zip/)
+    folder: path, workspace: itemWorkspace, entries, jobs: picking.jobs, available: itemsAvailable, holdsDraft, guard, copy: copyText, trash: trashItem, covered: narrow && !showPreview,
+    open: (to, kind) => guard(() => { setShowPreview(false); if (kind === "folder") void enterFolder(to); else { setAutoFile(null); void loadFolder(parent(to), true); void openFile(to, true); } }),
+  });
   const rowMenu = useRowMenu<(typeof shown)[number]>({
     workspace: itemWorkspace, shown, point: rowCursor,
     rows: (entry) => {
@@ -1796,9 +1837,9 @@ export function App() {
       const busyNow = savingFile || renamingFile.current || itemPending;
       if ("gone" in entry) return [[{ key: "open", label: "Show what was in it", icon: "file", onSelect: () => { pointAtRow(); selectEntry(entry, narrow); } }, copyRow, ...changed.history(entry.path)]];
       return [
-        [{ key: "open", label: "Open", icon: fileIcon({ kind: entry.kind, name: entry.path }), onSelect: () => { pointAtRow(); selectEntry(entry, narrow); } }, ...(entry.kind === "dir" ? [] : editorRow(entry.path)), terminalRow(entry.path, entry.kind), copyRow, ...runOnRows(entry.kind === "dir" ? "folder" : "file", entry.path, runOnHost)],
+        [{ key: "open", label: "Open", icon: fileIcon({ kind: entry.kind, name: entry.path }), onSelect: () => { pointAtRow(); selectEntry(entry, narrow); } }, ...(entry.kind === "dir" ? [] : editorRow(entry.path)), terminalRow(entry.path, entry.kind), ...(entry.kind === "dir" ? [] : contactsRow(entry.path, () => entry.path === selectionRef.current && dirtyRef.current)), copyRow, ...runOnRows(entry.kind === "dir" ? "folder" : "file", entry.path, runOnHost)],
         [{ key: "rename", label: "Rename", icon: "edit", disabled: busyNow, onSelect: () => { if (itemsAvailable()) openNameDialog("rename", entry.path); } },
-          ...(entry.kind === "dir" ? [] : shelf.rows(entry.path)),
+          ...(entry.kind === "dir" ? [] : [...sendReady.rows(entry.path, entry.kind), ...papers.fileRows(entry.path), ...shelf.rows(entry.path)]), ...zips.rows(entry),
           { key: "trash", label: "Move to Trash", icon: "trash", disabled: busyNow, onSelect: () => trashItem(entry.path) }],
       ];
     },
@@ -1931,8 +1972,10 @@ export function App() {
   );
   /** The Labs view of the open file (previews/), which draws its own line of facts; nothing while it is being edited. */
   const richPreview = () => {
+    const other = foreign ? null : kinds.view(selection, preview, previewRequest.current, !narrow || showPreview, copyText);
+    if (other) return other;
     if (!labPreviews || edit || !preview || !selection) return null;
-    if (preview.kind === "image") return <PictureView key={previewRequest.current} path={selection} size={preview.size} />;
+    if (preview.kind === "image") return <PictureView key={previewRequest.current} path={selection} size={preview.size} edit={pictureEdit.edit(selection)} />;
     if (preview.kind === "markdown") return <PageView key={previewRequest.current} path={selection} text={preview.content ?? ""} size={preview.size}
       openFile={(file) => { if (openedWorkspace.current === mini.context?.workspace) void openFile(file); }} />;
     return null;
@@ -1941,7 +1984,7 @@ export function App() {
     // In an empty folder there is nothing to select, so the preview does not ask for it.
     if (!selection) return folderNote.page || (!searching && folderConfirmed && entries.length === 0
       ? <EmptyPanel fill icon="reader" title="Nothing to preview yet" body="Add a file to this folder, then pick it to see it here." actions={folderNote.offer} />
-      : <EmptyPanel fill icon="reader" title={ask.panel ? "Sources open here" : "Choose a file to preview"} body={ask.panel ? "Press a file under your question to see where it says so." : "Select any file from the workspace list."} actions={folderNote.offer} />);
+      : <EmptyPanel fill icon="reader" title={ask.panel ? "Sources open here" : "Choose a file to preview"} body={ask.panel ? "Press a file under your question to see where it says so." : finder.panel ? "Press a file that fits to see it here." : "Select any file from the workspace list."} actions={folderNote.offer} />);
     if (previewError?.file === selection && previewError.request === previewRequest.current && previewError.workspace === mini.context?.workspace) {
       const { file, workspace, request, message } = previewError;
       return <EmptyPanel fill kind="error" class="error-note" title={`Could not read ${basename(file)}`} body={message}
@@ -1956,7 +1999,8 @@ export function App() {
         action={{ label: "Open in Reader", icon: "reader", disabled: readerOpening.has(readerKey(selection)), onClick: () => void openInReader(selection, request, workspace) }}>Open in Reader for page view, reflow, search, and citations.</EmptyPanel>;
     }
     if (tablesLab && isTableFile(selection, preview)) return <TableView key={previewRequest.current} path={selection} preview={preview} copy={copyText} />;
-    if (["image", "binary", "oversize"].includes(preview.kind)) return <EmptyPanel fill icon={preview.kind === "image" ? "image" : "file"} title={basename(selection)} body={preview.summary} action={tablesRow(selection).map((r) => ({ label: r.label, icon: r.icon, onClick: r.onSelect }))[0]}>{preview.kind === "image" ? "Image previews are metadata only." : undefined}</EmptyPanel>;
+    const editPicture = preview.kind === "image" ? pictureEdit.edit(selection) : undefined;
+    if (["image", "binary", "oversize"].includes(preview.kind)) return <EmptyPanel fill icon={preview.kind === "image" ? "image" : "file"} title={basename(selection)} body={preview.summary} action={editPicture ? { label: "Edit picture…", onClick: editPicture } : tablesRow(selection).map((r) => ({ label: r.label, icon: r.icon, onClick: r.onSelect }))[0]}>{preview.kind === "image" ? "Image previews are metadata only." : undefined}</EmptyPanel>;
     // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
     if (preview.kind === "csv") return <section class="csv-wrap" aria-label="Table" tabIndex={0}><table>{preview.summary && <caption>{preview.summary}</caption>}<tbody>{(preview.rows ?? []).map((row, ri) => <tr key={ri}>{row.map((cell, ci) => ri === 0 ? <th key={ci} scope="col">{cell}</th> : <td key={ci}>{cell}</td>)}</tr>)}</tbody></table></section>;
     const content = edit ? draft : preview.kind === "html" ? preview.content ?? "" : preview.content ?? "";
@@ -1984,6 +2028,7 @@ export function App() {
       <EmptyPanel fill level={2} announce focusAction icon="lock" title={takenView.title} body={takenView.body}
         attrs={{ role: "region", "data-access-taken": "folder", "data-mini-region": "access-taken", "data-mini-region-label": "Access taken back" }}
         action={{ label: "Open in Library", icon: "lock", onClick: openLibrary }} />
+      {shelf.layer}
     </main>;
   }
   if (noFolder) {
@@ -2012,7 +2057,7 @@ export function App() {
   const inChanged = filter === "changed" && !searching;
   const sortRows: MoreRow[] = inChanged ? [] : SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: sortBy === by, onSelect: () => chooseSort(by) }));
   // The menu stays about ten rows: two of the tools show, the ones that apply to this folder first, and the rest wait behind “More…”.
-  const tools = [...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...tidy.rows];
+  const tools = [...finder.rows, ...sendReady.folderRows, ...papers.rows, ...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...tidy.rows, ...zips.folderRows];
   const trashRows: MoreRow[] = [...shelf.folderRows, ...tools.slice(0, 2), { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];
   // What is done to the open folder itself waits behind "More…", ahead of the bookmarks that did not fit.
   const itemBusy = savingFile || renamingFile.current || itemPending;
@@ -2032,13 +2077,13 @@ export function App() {
   // The terminal row leads the menu while there is room for it, and else what waits behind "More…".
   const terminal = folderConfirmed ? [terminalRow(path, "dir")] : [];
   const terminalShown = roomFor(terminal.length, folderGroups, folderExtra.length > 0);
-  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => openFolderName("create")} /><MoreMenu label="More" menuLabel="Folder actions" groups={terminalShown ? [terminal, ...folderGroups] : folderGroups} extra={terminalShown ? folderExtra : [...terminal, ...folderExtra]} /></>;
+  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => openFolderName("create")} /><MoreMenu label="More" menuLabel="Folder actions" groups={terminalShown ? [terminal, ...folderGroups] : folderGroups} extra={terminalShown ? folderExtra : [...terminal, ...folderExtra]} news={shelf.news} /></>;
   const fileMenu = (file: string): { groups: MoreRow[][]; extra: MoreRow[] } => {
     const past = changed.history(file); // History of this file (Labs: changed/)
     if (changed.gone) return { groups: [past], extra: [] };
     const copyName: MoreRow = { key: "copy-name", label: "Copy file name", icon: "copy", onSelect: () => void copyText(basename(file)) };
     const duplicate: MoreRow = { key: "duplicate-file", label: "Duplicate", icon: "copy", disabled: itemBusy, onSelect: () => duplicateItem(file) };
-    const compare = [...comparing.rows(file), ...shelf.rows(file)], unsaved = () => dirtyRef.current;
+    const compare = [...comparing.rows(file), ...sendReady.rows(file), ...papers.fileRows(file), ...shelf.rows(file)], unsaved = () => dirtyRef.current;
     // Where to go with the open file. Not for one left over from another workspace, or still being read.
     const go = foreign || !preview ? [] : [
       ...tablesRow(file),
@@ -2052,6 +2097,7 @@ export function App() {
       { key: "move-file", label: "Move to…", icon: "move", disabled: itemBusy, onSelect: () => openPicker("Move", file) },
     ];
     const groups = (name: MoreRow[], twin: MoreRow[]): MoreRow[][] => [go, [
+      ...pictureEdit.rows(file),
       ...(find.can ? [{ key: "find", label: "Find in this file", icon: "search" as const, shortcut: formatShortcut("Mod+F"), onSelect: find.open }] : []),
       ...name,
       { key: "rename-file", label: "Rename file", icon: "edit", disabled: savingFile || renamingFile.current, onSelect: renameFile },
@@ -2062,7 +2108,7 @@ export function App() {
     ]];
     // All of it while it fits; else the rarer ones wait behind "More…".
     const all = groups([copyName], [duplicate]);
-    const run = runOnRows("file", file, runOnHost);
+    const run = [...(foreign ? [] : contactsRow(file, unsaved)), ...runOnRows("file", file, runOnHost)];
     if (roomFor(past.length, all, run.length > 0)) return { groups: [...all.slice(0, 1), past, ...all.slice(1)], extra: run };
     return { groups: groups([], []), extra: [...past, copyName, duplicate, ...run] };
   };
@@ -2117,7 +2163,7 @@ export function App() {
         </Banner> },
   ] satisfies { key: string; node: ComponentChildren }[]).filter((b) => !!b.node);
   bannerCount.current = banners.length;
-  const rich = richPreview();
+  const rich = zips.view(selection, preview) ?? richPreview();
   // The rows are on the page: not while they load, nor while the pictures stand in for them.
   const listDrawn = !listLoading && (filter !== "pictures" || searching);
   return <main class={`files${narrow ? " narrow" : ""}${shell ? " in-shell" : ""}`} ref={rootRef} onDragLeave={(e) => { dragging.onDragLeave(e); adding.on.onDragLeave(e); }}
@@ -2130,7 +2176,7 @@ export function App() {
       : <><header class="toolbar" data-mini-region="toolbar" data-mini-region-label="Toolbar"><div class="toolbar-grow" />{folderActions}</header>
         <div class="location" data-mini-region="location" data-mini-region-label="Location bar">{crumbs}<span class="location-spacer" />{count}</div></>}
     <div class="browser-body" data-mini-region="browser" data-mini-region-label="Browser">
-      {ask.panel}
+      {finder.panel ?? ask.panel}
       <section class={`file-column ${narrow && showPreview ? "hidden-narrow" : ""}`} aria-label="Workspace files" data-mini-region="file-column" data-mini-region-label="Files">
         <label class="search-row" data-mini-region="file-column/search" data-mini-region-label="Filter"><Icon name="search" size={14}/><input ref={filterRef} value={query} onInput={(e) => setQuery(e.currentTarget.value)}
           onCompositionStart={() => { composingSearch.current = true; setSearchComposing(true); }}
@@ -2168,7 +2214,7 @@ export function App() {
               body={searching ? (result?.truncated ? undefined : "Try a shorter name or phrase.")
                 : emptyKindInNonemptyFolder || filter === "blocked" || showingRecent ? "Choose All to see the other items." : "Files you add to this folder show here."}
               action={!searching && filter !== "blocked" && !showingRecent && !emptyKindInNonemptyFolder ? { label: "New file", icon: "plus", onClick: () => openFolderName("create") } : undefined}
-              secondary={!searching && filter !== "blocked" && !showingRecent && !emptyKindInNonemptyFolder ? { label: "Add files", icon: "upload", onClick: adding.choose } : undefined} />}
+              secondary={!searching && filter !== "blocked" && !showingRecent && !emptyKindInNonemptyFolder ? { label: "Add files", icon: "upload", onClick: adding.choose } : undefined} actions={searching ? finder.offer(query) : undefined} />}
         </div>}
         {tree.on && <span class="sr-only" role="status">{tree.said}</span>}
         {adding.progress && <p class="folder-summary" role="status">{adding.progress}</p>}
@@ -2221,10 +2267,11 @@ export function App() {
     {rowMenu.layer}
     {space.layer}
     {copies.layer}
-    {comparing.layer}{shelf.layer}
+    {comparing.layer}{shelf.layer}{pictureEdit.layer}
     {changed.layer}
     {tidy.layer}
-    {names.layer}
+    {names.layer}{papers.layer}
+    {sendReady.layer(picking.jobs)}
     {diskReview && <Dialog title="Compare with disk" sub="Read-only snapshot, up to 500 lines. Your draft and the version used for Save are unchanged." onClose={closeDiskReview} footer={<>
       {"retry" in diskReview && <Button onClick={() => {
         if (diskReview.retry === diskReviewRequest.current && openedWorkspace.current === mini.context?.workspace) void compareWithDisk();

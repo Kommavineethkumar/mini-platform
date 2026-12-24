@@ -5,6 +5,7 @@
 //   h:<habit>                    its name and how often, for whoever wants to keep it too
 //   m:<habit>:<tag>:<person>     that this person keeps it, since when, and which of the last 7 days they did it
 //   c:<habit>:<to>:<from>        a cheer from one person to another, for one day
+//   g:<habit>                    how many times in a week they want to do it, all of them added up; anyone who keeps it may change it
 // Never a day before the person joined, never a skip, a pause or a day not done, and nothing of any other habit.
 // Whose an entry is comes from the `by` the Portal recorded: one whose id names somebody else is not shown.
 //
@@ -13,11 +14,12 @@
 // the next time Habits is open. A worker cannot open a room, so nothing is written while it is closed.
 // `tag` tells a person's own computers apart: each writes its own entry, and they are read as one.
 import { AMOUNT_MAX, type Every, type HabitView, howOften, NAME_MAX, oneLine, UNIT_MAX } from "./core";
-import { DAY_IDS, type DayId, dateText, parseDate, wordList } from "./days";
+import { DAY_IDS, type DayId, dateText, mondayOf, parseDate, wordList } from "./days";
 
 export const ROOM = "together";
 const PERSON_MAX = 200;
 const SEEN_DAYS = 7;
+export const GOAL_MAX = 999;
 const TAG = /^[a-z0-9]{1,24}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -25,8 +27,9 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 export interface SharedHabit { name: string; every: Every; days: DayId[]; times: number; amount: number; unit: string }
 export interface Member { name: string; since: string; done: string[] }
 export interface Cheer { name: string; day: string }
+export interface Goal { times: number }
 export interface RoomEntry { id: string; by: string; value: unknown }
-export type Op = { op: "set"; id: string; value: SharedHabit | Member | Cheer } | { op: "del"; id: string };
+export type Op = { op: "set"; id: string; value: SharedHabit | Member | Cheer | Goal } | { op: "del"; id: string };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isDate = (v: unknown): v is string => typeof v === "string" && DATE.test(v) && parseDate(v) !== null;
@@ -38,16 +41,18 @@ const isHabit = (v: unknown): v is SharedHabit => isObj(v) && isText(v.name, NAM
   && (v.every !== "days" || v.days.length > 0) && isWhole(v.times, v.every === "week" ? 1 : 0, 7) && isWhole(v.amount, 1, AMOUNT_MAX) && isText(v.unit, UNIT_MAX);
 const isMember = (v: unknown): v is Member => isObj(v) && isText(v.name, PERSON_MAX) && isDate(v.since) && Array.isArray(v.done) && v.done.length <= SEEN_DAYS && v.done.every(isDate);
 const isCheer = (v: unknown): v is Cheer => isObj(v) && isText(v.name, PERSON_MAX) && isDate(v.day);
+const isGoal = (v: unknown): v is Goal => isObj(v) && isWhole(v.times, 1, GOAL_MAX);
 
 /** For the room: why a value is not one of ours, or null. */
 export function entryProblem(id: string, value: unknown): string | null {
-  const good = id.startsWith("h:") ? isHabit(value) : id.startsWith("m:") ? isMember(value) : id.startsWith("c:") ? isCheer(value) : false;
+  const good = id.startsWith("h:") ? isHabit(value) : id.startsWith("m:") ? isMember(value) : id.startsWith("c:") ? isCheer(value) : id.startsWith("g:") ? isGoal(value) : false;
   return good ? null : "not an entry of a habit kept together";
 }
 
 const habitId = (id: string) => `h:${id}`;
 const memberId = (id: string, tag: string, person: string) => `m:${id}:${tag}:${person}`;
 export const cheerId = (id: string, to: string, from: string) => `c:${id}:${to}:${from}`;
+export const goalId = (id: string) => `g:${id}`;
 /** The habit an entry is about. */
 const about = (entryId: string) => entryId.split(":")[1] ?? "";
 
@@ -77,7 +82,7 @@ export const unlinked = (l: Links, link: Pick<Link, "place" | "id">): Links =>
 
 export interface Person { id: string; name: string; me: boolean; done: Set<string> }
 export interface CheerFor { from: string; name: string; to: string; day: string }
-export interface Group { id: string; habit: SharedHabit; people: Person[]; cheers: CheerFor[] }
+export interface Group { id: string; habit: SharedHabit; people: Person[]; cheers: CheerFor[]; /** Times in a week, everyone added up. */ goal?: number }
 
 // Characters that steer the direction of the text round them: a name may not turn the line about.
 const STEER = /[\p{Cc}\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
@@ -92,7 +97,8 @@ export function groups(entries: readonly RoomEntry[], me: string | undefined): G
   for (const e of entries) {
     const g = all.get(about(e.id));
     if (!g) continue;
-    if (e.id.startsWith("m:") && isMember(e.value)) {
+    if (e.id === goalId(g.id) && isGoal(e.value)) g.goal = e.value.times;
+    else if (e.id.startsWith("m:") && isMember(e.value)) {
       const [, , tag = ""] = e.id.split(":"), { name, since, done } = e.value;
       if (e.id !== memberId(g.id, tag, e.by)) continue;
       const days = done.filter((d) => d >= since), was = g.people.find((p) => p.id === e.by);
@@ -118,9 +124,21 @@ export function cheersFor(g: Group, person: Person, today: number): CheerFor[] {
   const news = newsOf(person, today);
   return news ? g.cheers.filter((c) => c.to === person.id && c.day === news.day).sort((a, b) => a.name.localeCompare(b.name)) : [];
 }
+export interface DayCount { day: number; count: number }
+const sevenFrom = (g: Group, first: number): DayCount[] =>
+  Array.from({ length: SEEN_DAYS }, (_, i) => first + i).map((day) => ({ day, count: g.people.filter((p) => p.done.has(dateText(day))).length }));
 /** How many did it on each of the last 7 days, today last. */
-export const lastDays = (g: Group, today: number): { day: number; count: number }[] =>
-  Array.from({ length: SEEN_DAYS }, (_, i) => today - SEEN_DAYS + 1 + i).map((day) => ({ day, count: g.people.filter((p) => p.done.has(dateText(day))).length }));
+export const lastDays = (g: Group, today: number): DayCount[] => sevenFrom(g, today - SEEN_DAYS + 1);
+/** And in this week, Monday to Sunday. What people share goes back 7 days, so a whole week is always there. */
+export const weekDays = (g: Group, today: number): DayCount[] => sevenFrom(g, mondayOf(today));
+export const timesIn = (days: readonly DayCount[]): number => days.reduce((n, d) => n + d.count, 0);
+/** Times a week when all of them do it as often as they mean to. */
+export const mostInWeek = ({ habit, people }: Group): number => people.length * (habit.every === "week" ? habit.times : habit.every === "days" ? new Set(habit.days).size : 7);
+/** How the week goes against what they set out to do. Never what is missing, or whose it is. */
+export function goalWords(done: number, goal: number): string {
+  if (done < goal) return `${done} of ${goal} this week, between you`;
+  return `You reached ${goal} this week, between you${done > goal ? `, and went on to ${done}` : ""}`;
+}
 
 const SHOWN = 3;
 /** "Asha, Ben and 4 others". */
@@ -135,7 +153,8 @@ export function noteWith(g: Group, today: number): string {
   const me = g.people.find((p) => p.me), cheered = me ? cheersFor(g, me, today).map((c) => c.name) : [];
   if (cheered.length) return `${names(cheered)} cheered you on`;
   const rest = others(g);
-  return rest.length ? `with ${names(rest)}` : "";
+  if (!rest.length) return "";
+  return `with ${names(rest)}${g.goal ? `, ${timesIn(weekDays(g, today))} of ${g.goal} together this week` : ""}`;
 }
 
 // ---------------------------------------------------------------- what to write
@@ -168,7 +187,7 @@ export function wanted(o: { entries: readonly RoomEntry[]; me: string; name: str
   }
   const gone = new Set(ops.flatMap((op) => (op.op === "del" ? [op.id] : [])));
   const kept = (id: string, by?: string) => [...mine].some((k) => about(k) === id) || entries.some((e) => e.id.startsWith(`m:${id}:`) && !gone.has(e.id) && (by === undefined || e.by === by));
-  for (const id of left) if (!kept(id) && at.has(habitId(id))) ops.push({ op: "del", id: habitId(id) });
+  for (const id of left) if (!kept(id)) for (const key of [habitId(id), goalId(id)]) if (at.has(key)) ops.push({ op: "del", id: key });
   for (const e of entries) {
     if (!e.id.startsWith("c:")) continue;
     const id = about(e.id);

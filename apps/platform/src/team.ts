@@ -25,8 +25,8 @@ export const TEAM_WORDS: Untrusted = {
 
 export interface TeamItem {
   app: string; key: string; title: string;
-  shelf?: { keptBy: string; at: string; note?: string };
-  discussion?: { messages: number; lastBy: string; lastAt: string; resolved: boolean; resolvedBy?: string; with?: { to: string; from: string; at: string; me: boolean } };
+  shelf?: { keptBy: string; via?: string; at: string; note?: string };
+  discussion?: { messages: number; lastBy: string; lastAt: string; resolved: boolean; resolvedBy?: string; with?: { to: string; from: string; via?: string; at: string; me: boolean } };
 }
 export interface TeamItems { place: { kind: Place["kind"]; name: string }; items: TeamItem[]; total: number; untrusted: Untrusted }
 
@@ -87,12 +87,12 @@ export function teamItems(shelf: readonly ShelfEntry[], talks: readonly Discussi
   const talk = (e: DiscussionEntry) => {
     row(e).discussion = {
       messages: e.count, lastBy: who(e.last), lastAt: iso(e.lastAt), resolved: !!e.resolved, ...(e.resolved ? { resolvedBy: who(e.resolved.by) } : {}),
-      ...(e.with ? { with: { to: who(e.with.to), from: who(e.with.by), at: iso(e.with.at), me: e.with.to.id === me } } : {}),
+      ...(e.with ? { with: { to: who(e.with.to), from: who(e.with.by), ...(e.with.via ? { via: e.with.via } : {}), at: iso(e.with.at), me: e.with.to.id === me } } : {}),
     };
   };
   withMe.forEach(talk);
   if (show === "with_me") return [...rows.values()];
-  if (show !== "discussions") for (const e of shelfOrder(shelf)) row(e).shelf = { keptBy: who(e.by), at: iso(e.at), ...(e.note ? { note: e.note } : {}) };
+  if (show !== "discussions") for (const e of shelfOrder(shelf)) row(e).shelf = { keptBy: who(e.by), ...(e.via ? { via: e.via } : {}), at: iso(e.at), ...(e.note ? { note: e.note } : {}) };
   if (show === "shelf") {
     // With me but not on the shelf: not what was asked for.
     for (const e of talks) if (rows.has(e.id)) talk(e);
@@ -145,7 +145,7 @@ export const entryFor = async (ctx: WorkerCtx, at: Place, item: Asked): Promise<
 };
 
 /** What a message says, with each mention as a name. */
-const words = (body: string, names: Names): string => segments(body).map((s) => ("mention" in s ? `@${addressLabel(s.mention, names).name}` : s.text)).join("");
+export const words = (body: string, names: Names): string => segments(body).map((s) => ("mention" in s ? `@${addressLabel(s.mention, names).name}` : s.text)).join("");
 
 export function shownMessage(m: Message, names: Names, me: Address | null): TeamMessage {
   return {
