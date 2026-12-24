@@ -375,7 +375,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onR
     <>
       {renaming === a.id ? (
         <>
-          <AppBadge name={appName(a)} mark={marks?.[a.id]} />
+          <FaceTile face={faceFrom({ id: a.id, name: appName(a), mark: a.mark ?? marks?.[a.id] })} />
           <RenameField name={appName(a)} onDone={(name) => {
             setRenaming(null);
             if (name && name !== a.name) onRenameApp?.(a.id, name);
