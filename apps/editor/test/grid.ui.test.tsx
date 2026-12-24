@@ -114,7 +114,7 @@ it("a CRLF file is saved with CRLF, only its edited cell different", async () =>
 it("Diff shows what the table changed, Edit is one press away at the same cell, and an open cell is not lost", async () => {
   await open("items.csv"); await ready();
   await key("ArrowDown"); await key("ArrowDown"); await key("L"); field().value = "Lantern";
-  await act(async () => { must(modeTab("Diff")).click(); });
+  await act(async () => { must(modeTab("Changes")).click(); });
   await vi.waitFor(() => expect(root.querySelector(".diff .add")?.textContent).toContain("Lantern"));
   await act(async () => { must(modeTab("Table")).click(); }); await ready();
   await key("ArrowRight");
