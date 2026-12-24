@@ -93,6 +93,25 @@ export async function bootstrap(): Promise<{ hostUrl: string; token: string }> {
   return { hostUrl: base, token };
 }
 
+/** The `data:` events of a streamed answer, parsed. Leaving the loop early closes the connection. */
+export async function* readEvents<T>(body: ReadableStream<Uint8Array>): AsyncGenerator<T> {
+  const reader = body.getReader(), text = new TextDecoder();
+  let left = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      left += done ? text.decode() : text.decode(value, { stream: true });
+      const events = left.split(/\r?\n\r?\n/);
+      left = done ? "" : events.pop() ?? "";
+      for (const event of events) {
+        const data = event.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trimStart()).join("\n");
+        if (data) yield JSON.parse(data) as T;
+      }
+      if (done) return;
+    }
+  } finally { void reader.cancel().catch(() => {}); }
+}
+
 /** An older host answered `GET /api/v1/trust` with 404: the ledger builds its lines from the rules, so do not ask again. */
 let trustUnsupported = false;
 export const hostUrl = () => base;
@@ -749,6 +768,16 @@ export const api = {
     const d = await r.json().catch(() => null);
     if (!r.ok) throw new HostError(r.status, d?.error ?? { code: "internal", message: r.statusText });
     return d as T;
+  },
+  /** The same for a capability that streams (`model/complete`): one parsed event at a time. Aborting `signal` ends the call at the host too. */
+  capStreamAs: async function* <T>(appToken: string, capability: string, op: string, args: unknown, signal?: AbortSignal): AsyncGenerator<T> {
+    if (PREVIEW) throw new Error("a pack preview makes no request");
+    const r = await fetch(`${base}/api/v1/cap/${encodeURIComponent(capability)}/${encodeURIComponent(op)}`, { method: "POST", headers: { Authorization: `Bearer ${appToken}`, "Content-Type": "application/json" }, body: JSON.stringify(args ?? {}), signal });
+    if (!r.ok || !r.body) {
+      const d = await r.json().catch(() => null);
+      throw new HostError(r.status, d?.error ?? { code: "internal", message: r.statusText });
+    }
+    yield* readEvents<T>(r.body);
   },
   /** Where an app's icon is drawn from: the icon pack in use when it has one for this app (state/iconPacks.ts), else the app's own from the host (a new address once the app was replaced, state/iconFresh.ts). */
   iconUrl: (id: string) => packIcon(id) ?? `${base}/api/v1/apps/${id}/icon${iconVersion(id)}`,
