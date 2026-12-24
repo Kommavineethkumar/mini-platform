@@ -1,4 +1,6 @@
 // Notebook pages (Lepiter-like): a page is a title plus snippets of prose, scripts and examples. Pure data and string work.
+import { isOpening, readable } from "./questions";
+
 export type SnippetKind = "text" | "script" | "example";
 export interface Snippet { id: string; kind: SnippetKind; source: string }
 export interface Page { id: string; title: string; snippets: Snippet[]; updated: number; /** Kept at the top of the page list. */ pinned?: boolean }
@@ -148,6 +150,7 @@ export function toMarkdown(page: Page): string {
   return [`# ${page.title}`, ...parts].join("\n\n") + "\n";
 }
 
+// A question (core/questions.ts) is a text snippet of its own.
 // shortcut: two text snippets in a row come back merged into one, and a text snippet quoting a moldscript fence is read as code.
 export function fromMarkdown(md: string, now = Date.now()): Page {
   const lines = md.replace(/\r\n?/g, "\n").split("\n");
@@ -160,7 +163,12 @@ export function fromMarkdown(md: string, now = Date.now()): Page {
   const flush = () => { const t = prose.join("\n").trim(); if (t) snippets.push(newSnippet("text", t)); prose = []; };
   for (let i = h1 ? first + 1 : 0; i < lines.length; i++) {
     const open = !otherFence && /^```moldscript(\s+example)?\s*$/.exec(lines[i]);
-    if (open) {
+    const end = !otherFence && isOpening(lines[i]) ? lines.findIndex((l, j) => j > i && l.startsWith("```")) : -1;
+    if (end > 0) {
+      flush();
+      snippets.push(newSnippet("text", lines.slice(i, end + 1).join("\n")));
+      i = end;
+    } else if (open) {
       flush();
       const body: string[] = [];
       for (i++; i < lines.length && lines[i] !== "```"; i++) body.push(lines[i]);
@@ -193,7 +201,7 @@ export function searchPages(pages: Page[], query: string): SearchHit[] {
   for (const page of pages) {
     if (page.title.toLowerCase().includes(q)) titles.push({ page, excerpt: page.title });
     for (const s of page.snippets) {
-      const flat = s.source.replace(/\s+/g, " ");
+      const flat = readable(s.source).replace(/\s+/g, " ");
       const at = flat.toLowerCase().indexOf(q);
       if (at >= 0) bodies.push({ page, snippetId: s.id, excerpt: excerpt(flat, at, q.length) });
     }
