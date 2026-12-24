@@ -81,6 +81,10 @@
       "types": "./src/routineEvents.ts",
       "default": "./src/routineEvents.ts"
     },
+    "./wholeText": {
+      "types": "./src/wholeText.ts",
+      "default": "./src/wholeText.ts"
+    },
     "./openItems": {
       "types": "./src/openItems.ts",
       "default": "./src/openItems.ts"
@@ -104,6 +108,10 @@
     "./besideItem": {
       "types": "./src/besideItem.ts",
       "default": "./src/besideItem.ts"
+    },
+    "./page-links": {
+      "types": "./src/pageLinks.ts",
+      "default": "./src/pageLinks.ts"
     },
     "./seam": {
       "types": "./src/seam.ts",
@@ -198,6 +206,10 @@
     "./recipe-offer": {
       "types": "./src/recipeOffer.ts",
       "default": "./src/recipeOffer.ts"
+    },
+    "./run-on-several": {
+      "types": "./src/runOnSeveral.ts",
+      "default": "./src/runOnSeveral.ts"
     },
     "./portal-refresh": {
       "types": "./src/portalRefresh.ts",

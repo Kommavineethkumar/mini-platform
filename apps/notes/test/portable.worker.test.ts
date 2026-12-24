@@ -163,3 +163,21 @@ describe("notes.import.v1", () => {
     expect(out.imported).toHaveLength(1);
   });
 });
+
+it("a note in Trash is not saved as a file, by a recipe or anyone else", async () => {
+  const { ctx } = fakeCtx();
+  const { id } = await worker["notes.create.v1"]({ text: "Plan" }, ctx);
+  await worker["notes.delete.v1"]({ id }, ctx);
+  await expect(worker["notes.export.v1"]({ id }, ctx)).rejects.toThrow("That note is in Trash");
+});
+
+it("never answers with half an emoji where a preview is cut: the host would refuse the whole list", async () => {
+  const { ctx } = fakeCtx();
+  for (const pad of ["", "a"]) await worker["notes.create.v1"]({ text: `T\n${pad}${"😀".repeat(400)}` }, ctx);
+  const half = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+  const texts = (v: unknown): string[] => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(texts) : []);
+  for (const out of [await worker["notes.list.v1"]({}, ctx), await worker["notes.search.v1"]({ query: "T" } as never, ctx), await worker["notes.widget.recent.v1"]({} as never, ctx)]) {
+    expect(texts(out).length).toBeGreaterThan(3);
+    for (const s of texts(out)) expect(half.test(s)).toBe(false);
+  }
+});

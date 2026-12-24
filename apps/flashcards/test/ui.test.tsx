@@ -78,7 +78,7 @@ describe("the first time", () => {
   });
   it("adds cards with the keyboard alone: name, front, back, and again", async () => {
     await open();
-    await press("Make a deck");
+    await press("Add deck");
     expect(focused()).toBe("Name of the deck");
     await write("Name of the deck", "Spanish");
     await key("Enter"); expect(focused()).toBe("Front");
@@ -96,7 +96,7 @@ describe("the first time", () => {
     expect(has("Review 1 card")).toBe(true); expect(focused()).toBe("Flashcards");
   });
   it("Enter while a word is being composed, and Shift and Enter, do not move on", async () => {
-    await open(); await press("Make a deck"); await press("Front"); await write("Front", "みず");
+    await open(); await press("Add deck"); await press("Front"); await write("Front", "みず");
     await key("Enter", { isComposing: true }); expect(focused()).toBe("Front");
     await key("Enter", { shiftKey: true }); expect(focused()).toBe("Front");
     expect(find("Front").getAttribute("dir")).toBe("auto");
@@ -366,7 +366,7 @@ describe("handed over by another app", () => {
     expect(text()).toContain("It is long for a card: keep the part to learn, up to 1,000 characters.");
   });
   it("asks before it takes the place of a card that is half written", async () => {
-    await open(); await press("Make a deck"); await write("Front", "uno");
+    await open(); await press("Add deck"); await write("Front", "uno");
     await emit("params", given("Makes energy."));
     expect(text()).toContain("Use the new text?"); await press("Keep mine");
     expect(value("Front")).toBe("uno");

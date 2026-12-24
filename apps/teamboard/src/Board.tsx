@@ -1,11 +1,11 @@
 import type { ComponentChildren, ComponentType } from "preact";
 import type { OpenTaskDraft, ReadOpenTaskDraft } from "./TaskSheet";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { mini } from "@mini/sdk";
+import { MAKE_APP_LABEL, mini } from "@mini/sdk";
 import { SHOW_TASK, shownId } from "@mini/sdk/showItem";
 import type { Context } from "@mini/types";
 import { userAddress, type Address } from "@mini/types";
-import { AppIcon, Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, MenuItem, MenuSep, PageHead, Pill, Popover, Segmented, RollingNumber, Skeleton, inShell, useListMotion, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
+import { AppIcon, Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, MenuItem, MenuSep, PageHead, Pill, Popover, Segmented, RollingNumber, Skeleton, inShell, useListMotion, useMakeApp, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
 import { FILTERABLE, GROUPABLE, agentNames, assignedUserId, assigneeName, bare, canForce, inOrganisation, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task, TaskGroup } from "./core";
 import { apiFor, readBoardForInspection, whoAmI } from "./api";
@@ -66,12 +66,16 @@ import { AskQuiet, GoingBy, HowLine, useBoardGoing, useCommentsOnce } from "./As
 import { NewBy, NewMark, useNewComments } from "./NewComments";
 import { RoomCount, RoomPanel, useColumnRoom } from "./ColumnLimit";
 import { columnRoomKey, overBy, overNote } from "./columnRoom";
+import { boardSeed } from "./makeAppFrom";
+import { makeAppThis } from "./makeAppThis";
 import { olderDone, olderLabel } from "./doneFold";
 import { copiedBefore } from "./copyTo";
 import { copyNote, copyOf } from "./duplicate";
 import { useDrawn, useSameProps } from "./drawn";
 import type { CopyFrom } from "./duplicate";
 import { applyDue } from "./dueAhead";
+import { InProjectChip, useInProject } from "./InProjectChip";
+import { inProject } from "./inProject";
 import { DueStrip, useDayTurn, useDueAhead } from "./DueStrip";
 import { HereAlreadyList } from "./HereAlreadyList";
 import { everyWords, roundKey, ruleOf } from "./comesRound";
@@ -337,6 +341,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [moreMenu, setMoreMenu] = useState<{ x: number; y: number } | null>(null);
   const [allNotices, setAllNotices] = useState(false);
   const labs = useBoardLabs();
+  const makeApp = useMakeApp(); // Labs
   const listDraft = useRef(""), listUnsure = useRef<UnsureItem | null>(null); // Tasks from a list (Labs): what is still in its box, and what may have been added
   const arrivals = useArrivals(); // text or a page another app sent here (share.text, share.url)
   // Its lines as several tasks, for the one on screen: what is left of the list, and whether the person asked for one task instead.
@@ -873,10 +878,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
     () => applyFieldFilter(applyKind(applyFilter(tasks, filter, meId), kind), ffDef, fieldFilter?.value ?? "", people),
     [tasks, filter, kind, meId, ffDef, fieldFilter?.value, people],
   );
-  const searched = useMemo(
+  const matched = useMemo(
     () => applyMilestone(searchTasks(fieldMatched, effectiveQuery), effMs),
     [fieldMatched, effectiveQuery, effMs],
   );
+  // The person's own project in Mini's sidebar (Labs: Projects). It narrows what shows here, and is left out of what is shared.
+  const mineHere = useInProject(tasks), projectOnly = mineHere.only;
+  const searched = useMemo(() => (projectOnly ? matched.filter((t) => inProject(projectOnly, t.id)) : matched), [matched, projectOnly]);
   const counts = useMemo(() => quickCounts(searched, today, doneColumn), [searched, today, doneColumn]);
   // Of the whole board, so that a chip does not come and go while a search is typed.
   const onBoard = useMemo(() => quickCounts(tasks, today, doneColumn), [tasks, today, doneColumn]);
@@ -907,7 +915,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const due = useDueAhead({ on: labs.due, tasks: passing, today, doneColumn }); // Labs: one day of what passes the filters
   const shown = due.shown;
   // A share preview should match the typed query, even while the visible board is waiting for search to settle.
-  const typed = shareOpen && query !== effectiveQuery ? applyMilestone(searchTasks(fieldMatched, query), effMs) : null;
+  // And it holds no word of the person's own project: which tasks are in that is theirs alone.
+  const typed = shareOpen && (query !== effectiveQuery || projectOnly) ? applyMilestone(searchTasks(fieldMatched, query), effMs) : null;
   const snapshotTasks = typed ? applyDue(pick(typed), due.only, today, doneColumn) : shown;
   const totalByColumn = useMemo(() => groupByColumn(columns, tasks), [columns, tasks]);
   const allAgents = useMemo(() => agentNames(tasks, defs), [tasks, defs]);
@@ -916,7 +925,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     () => new Map(milestones.map((m) => [m.id, milestoneProgress(m, tasks, doneColumn)])),
     [milestones, tasks, doneColumn],
   );
-  const filteringBy = filter !== "everyone" || kind !== "all" || (!!ffDef && !!fieldFilter?.value) || !!effectiveQuery.trim() || quick.length > 0 || !!quietOnly || !!sinceOnly || !!effMs;
+  const filteringBy = filter !== "everyone" || kind !== "all" || (!!ffDef && !!fieldFilter?.value) || !!effectiveQuery.trim() || quick.length > 0 || !!quietOnly || !!sinceOnly || !!effMs || !!projectOnly;
   const filtering = filteringBy || !!due.only;
   // What was finished a while ago waits behind one row of the Done column. Never while something is looked for, or grouped.
   const [olderOpen, setOlderOpen] = useState(false);
@@ -936,16 +945,16 @@ export function Board({ ctx }: { ctx: Ctx }) {
     return { groups: g, heads: h, older: past?.size ?? 0 };
   }, [columns, shown, groupDef, people, foldDone, olderOpen, doneColumn, today]);
   // filters and grouping that are on (the search is not counted: it has its own box); the Filters row opens itself while any is on
-  const activeCount = (filter !== "everyone" ? 1 : 0) + (kind !== "all" ? 1 : 0) + (ffDef && fieldFilter?.value ? 1 : 0) + quick.length + (quietOnly ? 1 : 0) + (sinceOnly ? 1 : 0) + (effMs ? 1 : 0) + (groupDef ? 1 : 0);
+  const activeCount = (filter !== "everyone" ? 1 : 0) + (kind !== "all" ? 1 : 0) + (ffDef && fieldFilter?.value ? 1 : 0) + quick.length + (quietOnly ? 1 : 0) + (sinceOnly ? 1 : 0) + (effMs ? 1 : 0) + (projectOnly ? 1 : 0) + (groupDef ? 1 : 0);
   /** Clears the search and every filter (grouping stays: it hides nothing). */
-  const showAllTasks = () => { setQuery(""); setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); quiet.clear(); since.clear(); due.clear(); setMsFilter(""); };
+  const showAllTasks = () => { setQuery(""); setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); quiet.clear(); since.clear(); due.clear(); mineHere.clear(); setMsFilter(""); };
   const filtersShown = filtersOpen || activeCount > 0;
   // The filters row opens above the view, which slides down for it instead of dropping.
   const page = useRef<HTMLDivElement>(null);
   useKeepPlace(page);
   useListMotion(page, VIEW_ROW, { selector: ":scope > .tb-view", layout: filtersShown ? "filters" : "" });
   // What the filters let through. When it changes the tasks are other tasks, so the board settles instead of shuffling.
-  const shownBy = JSON.stringify([filter, kind, ffDef && fieldFilter?.value ? [ffDef.id, fieldFilter.value] : null, effectiveQuery.trim(), quick, quietOnly, !!sinceOnly, effMs, groupDef?.id ?? ""]);
+  const shownBy = JSON.stringify([filter, kind, ffDef && fieldFilter?.value ? [ffDef.id, fieldFilter.value] : null, effectiveQuery.trim(), quick, quietOnly, !!sinceOnly, effMs, projectOnly?.name ?? "", groupDef?.id ?? ""]);
   /** The card that just came or moved: its column draws as far down as it, however long the column is. */
   const bring = useRef<string | null>(null);
   const landCard = useBoardMotion(colsRef, view === "board" ? columns.map((c) => ({ id: c.id, cards: (groups[c.id] ?? []).map((t) => t.id) })) : NO_COLUMNS, shownBy);
@@ -1265,6 +1274,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
       void sync(true);
       if (made.milestoneId) void reloadMilestones();
       say(`${made.title} added to ${columns.find((c) => c.id === column)?.name ?? "the board"}`);
+      // Only the person puts a thing in their project, so the new card is not in it and does not show.
+      if (projectOnly) mini.ui.toast(`Task added. It is not in ${projectOnly.name}, so it does not show here.`);
       return true;
     } finally { quickAddFlight.current = false; }
   };
@@ -1918,6 +1929,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const openRule = open && rounds.kept ? ruleOf(rounds.kept, open.id) : undefined;
   const round = open && rounds.kept ? { words: `${openRule ? `${everyWords(openRule.every)}. ` : ""}On this device only`, onOpen: () => rounds.set(open.id) } : undefined;
   const closeMore = () => setMoreMenu(null);
+  const forApp = makeApp && moreMenu && data ? boardSeed(data) : null;
   // Room in a column (Labs): the undo bar says when the card went into a column that now holds too many.
   const undoOver = undo && !undo.kind && undo.fromColumn !== undo.toColumn ? overBy((totalByColumn[undo.toColumn] ?? []).length, room.of(undo.toColumn)) : 0;
   const arrived = arrivals.now;
@@ -1969,7 +1981,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           </span>
           <Button size="sm" icon="filter" expanded={filtersShown} onClick={() => setFiltersOpen((o) => !o)}>{activeCount > 0 ? `Filters · ${activeCount}` : "Filters"}</Button>
           {/* Beside the count it clears, so it never drops onto a line of its own under the filters. */}
-          {activeCount > 0 && <Button size="sm" kind="ghost" class="tb-clear" onClick={() => { setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); quiet.clear(); since.clear(); due.clear(); setMsFilter(""); setGroupId(""); }}>Clear filters</Button>}
+          {activeCount > 0 && <Button size="sm" kind="ghost" class="tb-clear" onClick={() => { setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); quiet.clear(); since.clear(); due.clear(); mineHere.clear(); setMsFilter(""); setGroupId(""); }}>Clear filters</Button>}
           <span class="grow" />
           {data && searchPending && <span class="muted" role="status">Searching tasks… Showing previous results.</span>}
           {data && filtering && !searchPending && <span class="muted num tb-count">{shown.length} of {tasks.length} {tasks.length === 1 ? "task" : "tasks"}</span>}
@@ -1995,6 +2007,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             ))}
             <QuietChip quiet={quiet} tasks={searched} pending={searchPending} />
             <SinceChip since={since} tasks={searched} pending={searchPending} />
+            <InProjectChip state={mineHere} tasks={matched} pending={searchPending} />
           </ChipGroup>
           <QuietChoice quiet={quiet} />
           {filterDefs.length > 0 && (
@@ -2044,6 +2057,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {data && <MenuSep />}
           {labs.list && data && can.write && <MenuItem icon="list" onClick={() => { closeMore(); if (!keepPendingAdd()) labs.show("list"); }}>Add from a list</MenuItem>}
           {several.on && tasks.length > 0 && view !== "timeline" && <MenuItem icon="check" onClick={() => { closeMore(); several.begin(); }}>Select tasks</MenuItem>}
+          {forApp && <MenuItem icon="puzzle" onClick={() => { closeMore(); makeAppThis(forApp); }}>{MAKE_APP_LABEL}</MenuItem>}
           {data && can.write && <MenuItem icon="upload" onClick={() => { closeMore(); if (!keepPendingAdd()) setBringOpen(true); }}>Import tasks</MenuItem>}
           {data && tasks.length > 0 && <MenuItem icon="download" onClick={() => { closeMore(); exportTasks(data, milestones); }}>Export tasks</MenuItem>}
           {data && !personal && <MenuItem icon="share" onClick={() => { closeMore(); setShareOpen(true); }}>Share snapshot</MenuItem>}
@@ -2187,8 +2201,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
         <TaskSheet presenceRoom={presenceRoom} reads={reads} onHeard={going.heard} blockFollowing={blockFollowing} closeSheet={closeSheet} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
           confirmedBlockerColumns={inspectionRead && inspectionRead.scope === inspectionScope && inspectionRead.epoch === openEpoch.current &&
             inspectionRead.data === data && activeInspectionScope(inspectionRead.scope.ctx) && open.boardId === data.board.id &&
-            open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} linked={<>{openFrom && <OriginLine from={openFrom} />}{surface.strip(open.id)}</>}
-          linkedWork={<LinkedWork key={open.id} links={links.get(open.id) ?? []} canWrite={canLink} personal={personal} names={names} fresh={freshWork} onLink={() => setLinking(open.id)}
+            open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} {...(surface.linkOf(open.id)?.others?.length ? { linked: surface.strip(open.id) } : { elsewhere: surface.strip(open.id) })} origin={openFrom && <OriginLine from={openFrom} />} onLink={() => setLinking(open.id)}
+          linkedWork={<LinkedWork key={open.id} links={links.get(open.id) ?? []} canWrite={canLink} personal={personal} names={names} fresh={freshWork}
             onRemove={(l) => (isPrivate(l) ? mine.remove(l) : linked.remove(l))} onPutBack={(l) => (isPrivate(l) ? mine.putBack(l) : linked.putBack(l))}
             onOpen={(l) => openAny(l, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o) })} />} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}
           onClose={() => setOpenId(null)} onSaved={afterSave} onStepSaved={afterStep} onMoveTo={(column) => void applyMove(open.id, column, undefined)} onMoved={(from, t) => { const words = finished.moved(from, t); if (words) say(words); }} onReviewCompletion={(column) => {
@@ -2398,6 +2412,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {helpOpen && <ShortcutsDialog canWrite={can.write} select={several.on} plan={labs.plan} onClose={() => setHelpOpen(false)} />}
       {data && shareOpen && !personal && (
         <ShareDialog api={api} board={data.board} shown={snapshotTasks} total={tasks.length} view={view === "table" ? "table" : "board"} onClose={() => setShareOpen(false)}
+          {...(projectOnly ? { leftOut: projectOnly.name } : {})}
           scope={{ workspaceId: data.board.workspaceId || bare(ctx.workspace), projectId: data.board.projectId || bare(ctx.project) || undefined }}
           filter={{
             who: filter, query, quick,

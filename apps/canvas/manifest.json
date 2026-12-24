@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.canvas",
   "name": "Canvas",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a personal workspace it stays on this device.",
   "icon": "icon.svg",
@@ -21,9 +21,9 @@
     { "id": "storage.kv", "reason": "Keep your canvas, and the changes you make offline, on this device" },
     { "id": "collab.messages", "reason": "Chat with the people on a shared canvas and mention them" },
     { "id": "portal.api", "reason": "Publish a workshop's decision and its follow-up tasks to your team's Teamboard, and list the people of this workspace or project so you can ask one of them to look at a comment and see who changed the board" },
-    { "id": "actions.invoke", "reason": "Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; only a card's title is kept on the board, and how a thing is now never goes to the Agent), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, and read when the meetings that have a frame on the canvas are)" },
+    { "id": "actions.invoke", "reason": "Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; only a card's title is kept on the board, and how a thing is now never goes to the Agent), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, read when the team's events made from shapes are, and read when the meetings that have a frame on the canvas are)" },
     { "id": "model", "reason": "Labs, off unless you turn it on: Describe a diagram (your description, or the labels of the shapes you selected, goes to the model you chose in Settings › Models, which writes the diagram), and Talk to the board (what you type there, with the words of your notes, goes to the same model, which answers and may move, reword or add notes)" },
-    { "id": "shell.views", "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board, or a meeting that has a frame there in Schedule. Open the task, note, event or file a card on your board stands for, in its own app. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Open Schedule on the day of a time you set aside for a shape, or its form to pick one. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)" },
+    { "id": "shell.views", "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board, or a meeting that has a frame there in Schedule. Open the task, note, event or file a card on your board stands for, in its own app. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Save to Notes or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Open Schedule on the day of a time you set aside for a shape, or its form to pick one or to make an event for everyone from a shape. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)" },
     { "id": "shell.sidebar", "create": "New board", "reason": "Show your boards in Mini's sidebar, so you can go from one to another" }
   ],
   "launcher": { "search": { "action": "canvas.launcher.boards.v1" } },
@@ -43,6 +43,15 @@
       "description": "What is on your canvas (shapes, frames and when it last changed), as a widget.",
       "input": { "type": "object", "properties": {} },
       "output": { "type": "object", "properties": { "kind": { "type": "string" } }, "required": ["kind"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "canvas.page.links.v1",
+      "title": "Pages your boards link to",
+      "description": "Which of your boards name a web page, for the Browser's count of what links to the page in front. Answers only the Browser acting for you; everyone else hears nothing.",
+      "input": { "type": "object", "properties": {}, "additionalProperties": false },
+      "output": { "type": "object", "properties": { "items": { "type": "array", "items": { "type": "object" } }, "more": { "type": "boolean" } }, "required": ["items"] },
       "sideEffect": "none",
       "handler": "worker"
     },
@@ -98,6 +107,15 @@
       "description": "Whether Canvas opens a board for a meeting here: on is true while Time on the board (Labs) is turned on. Says nothing about any board or meeting. Schedule asks before it shows Open its board on an event.",
       "input": { "type": "object", "properties": {} },
       "output": { "type": "object", "properties": { "on": { "type": "boolean" } }, "required": ["on"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "canvas.dates.list.v1",
+      "title": "Give Schedule its dates",
+      "description": "For the person's Schedule: what stands on a timeline of a board, by its first line, its days and the timeline's name. Never what else is written on it. Schedule asks only when the person picked Canvas there; other apps and assistants are refused. Empty while Time on the board (Labs) is off.",
+      "input": { "type": "object", "properties": { "from": { "type": "string", "description": "First day, YYYY-MM-DD, local." }, "to": { "type": "string", "description": "Last day, YYYY-MM-DD, local, included. At most 400 days in all." } }, "required": ["from", "to"] },
+      "output": { "type": "object", "properties": { "icon": { "type": "string" }, "dates": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "day": { "type": "string" }, "until": { "type": "string" }, "detail": { "type": "string" }, "open": { "type": "object" } }, "required": ["id", "title", "day", "open"] } } }, "required": ["dates"] },
       "sideEffect": "none",
       "handler": "worker"
     },
@@ -781,7 +799,7 @@
       "key": "labsBoardTime",
       "type": "boolean",
       "title": "Labs: Time on the board",
-      "description": "Right-click a sticky note, a shape with words or a frame and choose Plan time: it offers the next open times on your Schedule and sets one aside as an Only me event. The time shows under the shape, to you alone, and a press opens it in Schedule; the event leads back to the shape. Open its board on an event in Schedule makes a frame for that meeting on the board, with what to talk about and room for notes, decisions and next steps; everyone comes back to the same frame, and it says when the meeting is. Needs Schedule. Off by default; also in Settings › Labs.",
+      "description": "Right-click a sticky note, a shape with words or a frame and choose Plan time: it offers the next open times on your Schedule and sets one aside as an Only me event. The time shows under the shape, to you alone, and a press opens it in Schedule; the event leads back to the shape. On a team's or project's board, Make an event for everyone opens Schedule's form filled in from the shape, and everyone on the board then sees when it is. Open its board on an event in Schedule makes a frame for that meeting on the board, with what to talk about and room for notes, decisions and next steps; everyone comes back to the same frame, and it says when the meeting is. Add a timeline in the command menu is a frame that knows the days it covers: a note on it is on the day it stands on, dragging it changes its date, and Schedule shows those dates once you pick Canvas under Dates from your apps. Needs Schedule for all but the timeline. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -871,7 +889,7 @@
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0",
-  "provides": [{ "id": "kept.items", "version": "1.2.0", "features": ["list", "about"] }, { "id": "work.here.canvas", "version": "1.0.0" }, { "id": "work.feedback.canvas", "version": "1.12.0", "features": ["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board", "board"] }],
+  "provides": [{ "id": "dates.items", "version": "1.0.0" }, { "id": "kept.items", "version": "1.2.0", "features": ["list", "about"] }, { "id": "page.links", "version": "1.0.0", "features": [] }, { "id": "work.here.canvas", "version": "1.0.0" }, { "id": "work.feedback.canvas", "version": "1.12.0", "features": ["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board", "board"] }],
   "consumes": [
     { "id": "work.here.canvas", "range": "^1.0.0", "optional": true },
     { "id": "work.here.creative", "range": "^1.0.0", "optional": true },

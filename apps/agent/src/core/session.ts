@@ -72,6 +72,8 @@ export interface Queued {
   interactionMode?: InteractionMode;
   /** The setup the chat was on when the message was sent, for a chat that did not exist yet. */
   setup?: Setup;
+  /** The project folder the person gave the new chat this message starts. */
+  projectFolder?: string;
   /** Explicitly addressed modes always start a separate turn. */
   explicitInteractionMode?: boolean;
   /** A bot that answers this message (with its instructions and limits) instead of the chat's own agent. */
@@ -98,6 +100,8 @@ export interface SendOptions {
   snapshotInteractionMode?: InteractionMode;
   /** The setup a new chat was on when its message was sent (core/setups.ts): moving to another chat before it starts changes nothing. */
   setup?: Setup;
+  /** The project folder the person gave the new chat this message starts (core/project-folder.ts). */
+  projectFolder?: string;
   interactionMode?: InteractionMode;
   targetBotId?: string;
   /** The context the person reviewed before launching (Prompt 35). A reviewed message always starts a run of its own. */
@@ -240,6 +244,7 @@ export class AgentSession {
       how,
       ...(interactionMode ? { interactionMode } : {}),
       ...(o.setup ? { setup: o.setup } : {}),
+      ...(o.projectFolder ? { projectFolder: o.projectFolder } : {}),
       ...(o.interactionMode ? { explicitInteractionMode: true } : {}),
       ...(o.targetBotId ? { targetBotId: o.targetBotId } : {}),
       ...(o.contextReview ? { contextReview: o.contextReview } : {}),
@@ -484,6 +489,7 @@ export class AgentSession {
     // The setup on screen now can be another new chat's: only the one this message was sent with counts.
     const { setup: _onScreen, ...now } = this.options(q.reviewedModelRoute);
     const base: RunOptions = q.setup ? { ...now, setup: q.setup } : now;
+    if (q.projectFolder) base.projectFolder = q.projectFolder;
     let o: RunOptions = q.interactionMode ? { ...base, interactionMode: q.interactionMode } : base;
     if (q.liveBoard) o = { ...o, liveBoard: q.liveBoard };
     // a message to a bot runs under that bot's role and actions, so it is not the person's own work

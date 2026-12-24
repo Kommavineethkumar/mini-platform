@@ -182,7 +182,7 @@ describe("diffDrafts", () => {
     const next = applyPlan(planFromPrompt(PROMPT), me);
     const diff = diffDrafts(draftOf("focus"), next);
     expect(diff.replaces).toBe(true);
-    expect(diff.changes.map((c) => c.field)).toEqual(["Blueprint", "id", "name", "description", "actions", "widgets", "capabilities"]);
+    expect(diff.changes.map((c) => c.field)).toEqual(["Template", "id", "name", "description", "actions", "widgets", "capabilities"]);
     expect(diff.changes.find((c) => c.field === "capabilities")).toEqual({ field: "capabilities", before: "storage.kv, notify", after: "storage.kv" });
     expect(diff.changes.find((c) => c.field === "widgets")!.after).toBe("Release checklist tracker: open, Release checklist tracker: done");
     expect(diff.files.map((f) => f.key)).toEqual(["view", "styles", "worker"]);

@@ -21,7 +21,7 @@
 .rcpt-tot > div { display: flex; justify-content: space-between; gap: var(--sp-3); }
 .rcpt-tot dt, .rcpt-tot dd { margin: 0; }
 .rcpt-failed { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--warn-ink); }
-.rcpt-link { border: 0; padding: 0; background: transparent; color: var(--link); font: inherit; text-decoration: underline; cursor: default; }
+.rcpt-link { border: 0; padding: 0; background: transparent; color: var(--link); font: inherit; text-decoration: underline; text-underline-offset: var(--sp-05); cursor: default; }
 .rcpt-foot { margin-top: var(--sp-4); display: flex; flex-direction: column; align-items: center; gap: var(--sp-25); font-size: var(--fs-sm); color: var(--muted); text-align: center; }
 .rcpt-tools { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
 .rcpt-said { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
