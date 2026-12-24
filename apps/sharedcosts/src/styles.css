@@ -77,12 +77,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .by { padding-top: var(--sp-2); font-size: var(--fs-sm); }
 .pays { display: grid; gap: var(--sp-1); }
 .side .pays { gap: 0; }
+.pay { display: flex; align-items: center; gap: var(--sp-3); box-sizing: border-box; min-height: var(--hit-lg); padding-block: var(--sp-1); }
+.who .pay { flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
 .side .pays > .pay { padding: var(--sp-15) var(--sp-3); }
 .side :is(.pays, .balances) > li + li { border-top: 1px solid var(--hair-0); }
-.pay { display: flex; align-items: center; gap: var(--sp-3); box-sizing: border-box; min-height: var(--hit-lg); padding-block: var(--sp-1); }
 .pay-who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* In the question to whoever got one, a narrow pane puts the buttons under the words. */
-.who .pay { flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
 .who .pay-who { flex: 1 1 12em; }
 /* A question about a cost. While it is open it reads as strongly as the title. */
 .asks { color: var(--muted); overflow-wrap: anywhere; }

@@ -3,6 +3,7 @@
 // ask again. What was read lives in the open panel alone; it leaves the Browser only by the person's press on one row, through the
 // standard intents, and the app that gets it shows its own form before it saves anything.
 import type { IntentRequest } from "@mini/sdk";
+import { localDay } from "@mini/sdk/days";
 import { taskLink } from "@mini/sdk/taskLink";
 import { readOffers, sendOf, type Offer, type OfferKind, type OfferPage } from "./core/pageOffers";
 import { pageOffersScript } from "./core/pageOffersScript";
@@ -13,6 +14,8 @@ import { handedTable } from "./openInTables";
 import { offersOn } from "./offersOpen";
 import { evalIn } from "./pages";
 import { readPageTables, sameAddress } from "./pageTables";
+import { billOn } from "./shop/core/bill";
+import { shopPage, shopScript } from "./shop/core/shopScript";
 import { tabs } from "./state";
 
 export type OffersRead =
@@ -32,14 +35,18 @@ export async function readPageOffers(tabId: string, now = Date.now()): Promise<O
   if (source.loading) return { state: "loading" };
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<null>((r) => { timer = setTimeout(() => r(null), ANSWER_MS); });
-  const [raw, tables] = await Promise.all([
-    Promise.race([evalIn<unknown>(tabId, pageOffersScript()).catch(() => null), late]).finally(() => clearTimeout(timer)),
+  const [raw, tables, shop] = await Promise.all([
+    Promise.race([evalIn<unknown>(tabId, pageOffersScript()).catch(() => null), late]),
     // A page whose tables can't be read may still say when the workshop is.
     readPageTables(tabId).catch(() => null),
-  ]);
+    Promise.race([evalIn<unknown>(tabId, shopScript()).catch(() => null), late]),
+  ]).finally(() => clearTimeout(timer));
   if (!capturePageActionSource(tabId)) return { state: "gone" };
   if (!isCurrentPageActionSource(source)) return { state: "changed" };
-  const read = byAgent(tabId) ? null : readOffers(raw, tables?.state === "ready" ? tables.tables : [], now);
+  // The words with the prices. They stay here: only what `billOn` makes of them can be handed on.
+  const words = shopPage(shop, source.url), site = (raw as { site?: unknown } | null)?.site;
+  const bill = words && sameAddress(String((shop as { url?: unknown }).url), source.url) ? billOn(words, { today: localDay(now), ...(typeof site === "string" ? { site } : {}) }) : null;
+  const read = byAgent(tabId) ? null : readOffers(raw, tables?.state === "ready" ? tables.tables : [], now, bill);
   if (!read) return { state: "failed" };
   if (!sameAddress(read.url, source.url)) return { state: "changed" };
   return { state: "ready", source, page: read.page, offers: read.offers, more: read.more };
@@ -58,6 +65,7 @@ const KEEPERS: Record<OfferKind | "trip" | "note" | "task", { app: string; since
   contact: { app: "dev.mini.people", since: "0.2.0" },
   place: { app: "dev.mini.trips", since: "0.2.0" },
   trip: { app: "dev.mini.trips", since: "0.2.0" },
+  bill: { app: "dev.mini.bills", since: "0.32.0" },
   table: { app: "dev.mini.tables", since: "0.4.0" },
   note: { app: "dev.mini.notes", since: "1.0.0" },
   task: { app: "dev.mini.teamboard", since: "1.12.0" },
