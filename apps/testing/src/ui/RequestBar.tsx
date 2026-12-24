@@ -36,7 +36,7 @@ export function RequestBar({ m, req, set, outcome, panel, setPanel }: { m: Tests
   return (
     <section class="ts-ask" aria-label="Request">
       <form class="ts-line" onSubmit={(e) => { e.preventDefault(); if (!sending) send(); }}>
-        <span class="ts-method"><select value={req.method} aria-label="Method" onChange={(e) => change({ method: e.currentTarget.value as Method })}>{METHODS.map((x) => <option key={x} value={x} selected={x === req.method}>{x}</option>)}</select><Icon name="down" size={11} /></span>
+        <span class="ts-method"><select value={req.method} aria-label="Method" onChange={(e) => change({ method: e.currentTarget.value as Method })}>{METHODS.map((x) => <option key={x} value={x} selected={x === req.method}>{x}</option>)}</select><Icon name="down" size={12} /></span>
         <input ref={address} class="ts-address" value={req.url} aria-label="Address, or a curl command" placeholder="Paste an address or a curl command" spellcheck={false} autocapitalize="off" autocorrect="off" autocomplete="off"
           onFocus={() => m.hold(true)} onBlur={() => { m.tidy(req.id); m.hold(false); }}
           onPaste={(e) => { const t = e.clipboardData?.getData("text") ?? ""; if (looksLikeCurl(t)) { e.preventDefault(); m.paste(req.id, t); } }}

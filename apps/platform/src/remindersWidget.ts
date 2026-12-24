@@ -24,7 +24,7 @@ export function remindersWidget(all: readonly Row[], now = Date.now()) {
     items: next.slice(0, MAX_ROWS).map((r) => {
       const once = r.when === "Once" && r.nextAt !== null;
       return {
-        id: r.id, title: nameOf(r.text), ...(once || !r.when ? {} : { subtitle: repeatsOf(r) }), icon: once ? "clock" : "refresh", ...(r.nextAt === null ? {} : { time: r.nextAt }), private: true as const, open: OPEN,
+        id: r.id, title: nameOf(r.text), ...(once || !r.when ? {} : { subtitle: repeatsOf(r) }), icon: once ? "clock" : "sync", ...(r.nextAt === null ? {} : { time: r.nextAt }), private: true as const, open: OPEN,
         // Ticking one that repeats would end it for good, so only a one-time reminder has the box.
         ...(once ? { action: { id: "platform.reminder.remove.v1", label: "Done", icon: "check", input: { id: r.id }, done: "Done", undo: { id: "platform.reminder.set.v1", input: { id: r.id, text: r.text, at: new Date(r.nextAt!).toISOString() } } } } : {}),
       };

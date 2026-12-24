@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActionInfo } from "@mini/types";
-import { readEvents, readGlance, readReminders, readTasks, readTodos, together, type Glance, type Known } from "../../state/dayGlance";
+import { readDates, readEvents, readGlance, readReminders, readTasks, readTodos, together, type Glance, type Known } from "../../state/dayGlance";
 import type { GlanceAnswer } from "../../state/dayGlanceAsk";
 import type { PaletteItem } from "../../state/rank";
 import { GLANCE_ID, glanceItems, glanceOf, glanceVerb, placeGlance, type Agenda, type GlanceData } from "./glance";
@@ -49,6 +49,15 @@ describe("a day", () => {
       ["Overdue", ["Dec 21 Old thing (late)"]],
       ["Today", ["Due Send invoice", "Due Buy milk", "8:00 AM Breakfast (over)", "11:45 AM Design review", "3:00 PM Planning", "5:00 PM Call mum"]],
     ]);
+  });
+  it("names the dates of the apps picked in Schedule, each opening in its own app", () => {
+    const dates = readDates({ dates: [{ app: "dev.mini.bills", appName: "Bills", id: "b1", title: "Rent", day: "2026-12-24", detail: "Paid by itself", open: { view: "main", params: { bill: "b1" } } }, { app: "dev.mini.trips", appName: "Trips", icon: "map", id: "t1", title: "LH 1862", day: "2026-12-26", time: "09:40", minutes: 90 }] }, from, NOW);
+    const today = look("today", [...DAY, dates]), rent = today.find((i) => i.title === "Rent");
+    expect(today[0]?.title).toBe("Today: 2 more events, 1 from your apps, 1 overdue");
+    expect([rent?.sub, rent?.kind, rent?.icon]).toEqual(["Bills · Paid by itself", "view", "cal"]);
+    expect(glanceOf(rent)).toEqual({ glance: "date", open: { appId: "dev.mini.bills", name: "Bills", params: { bill: "b1" } } });
+    expect(agenda(today).parts.at(-1)?.lines).toContainEqual({ when: "All day", what: "Rent", more: "Bills · Paid by itself" });
+    expect(text(look("this week", [dates]))).toEqual([["This week: 2 from your apps", "Next: LH 1862 Saturday at 9:40 AM"], ["Rent", "Today · Bills · Paid by itself"], ["LH 1862", "Saturday, 9:40 to 11:10 AM · Trips"]]);
   });
   it("with nothing on it says so, and what comes next", () => {
     expect(text(look("tomorrow", [events(ev("d", "Dinner", "27", "19:00", "21:00"))]))).toEqual([["Nothing tomorrow", "Next: Dinner, Sunday at 7:00 PM"], ["Dinner", "Sunday, 7:00 to 9:00 PM"]]);
