@@ -20,7 +20,7 @@ it("says it is off, turns it on with one press, and says where to change it", as
   await show();
   expect(root.textContent).toContain("off until you turn it on");
   expect(root.textContent).toContain("When Mini starts");
-  await act(async () => { root.querySelector("button")!.click(); }); await flush();
+  await act(async () => { root.querySelector("button")?.click(); }); await flush();
   expect(turn).toHaveBeenCalledWith("dev.acme.svc", "enable");
   expect(root.querySelector('[role="status"]')?.textContent).toContain("Svc is on.");
 });
@@ -29,7 +29,7 @@ it("keeps the offer and says why when the host refuses", async () => {
   vi.spyOn(api, "running").mockResolvedValue(list());
   vi.spyOn(api, "runningAct").mockRejectedValue(new Error("Your organization does not allow it."));
   await show();
-  await act(async () => { root.querySelector("button")!.click(); }); await flush();
+  await act(async () => { root.querySelector("button")?.click(); }); await flush();
   expect(root.textContent).toContain("does not allow it");
   expect(root.querySelector("button")?.textContent).toBe("Turn on");
 });
