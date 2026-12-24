@@ -5,12 +5,14 @@ import { onNeverList, readNeverList, NEVER_KV_KEY } from "../core/lookAgain";
 import { blockedBy, parsePolicy } from "../core/orgRules";
 import { KV, type TabsState } from "../core/types";
 import { atOf, everyOf, everyWords, tickMinutes } from "./core/cadence";
+import { readingProblem } from "./core/health";
 import { answerOf, question, SYSTEM } from "./core/meaning";
 import { clean, hostName, watchUrl } from "./core/page";
 import { ruleOf, ruleWords, type Verdict } from "./core/rule";
 import { ended, failed, look, settle, type Settled } from "./core/step";
 import { APART, noticed, problemWords, seenWords, troubleOf, worthNotice, type Seen, type Trouble, type Waits } from "./core/trouble";
-import { ASK_MAX, ASKS_A_DAY, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX, TITLE_MAX, WATCHES_MAX, type Check, type ProblemCode, type Watch, type WatchEvent, type WatchOwner } from "./core/types";
+import { ASK_MAX, ASKS_A_DAY, DAY, DAYS_MAX, DEFAULT_DAYS, REF_MAX, TITLE_MAX, WATCHES_MAX, type Check, type ProblemCode, type Watch, type WatchEvent, type Reading, type WatchOwner } from "./core/types";
+import { plansOn } from "../shop/core/plans";
 import { loadPage, type Loaded } from "./load";
 import { changeWatches, get, readChecks, readEvents, readMemory, readWatches, saveCheck, WATCH_KV } from "./store";
 import { isActionOf, notify, notifyTrouble, tellSinks, type TellCtx } from "./tell";
@@ -148,6 +150,8 @@ async function askModel(ctx: Ctx, text: string): Promise<unknown> {
   } finally { clearTimeout(timer); }
 }
 
+const plansOf = ({ url, title, lines, data, shop }: Reading) => plansOn({ url, title, lines, data, ...shop });
+
 type Ran = { watch: Watch; check: Check; events: WatchEvent[]; notice: boolean };
 /** A look that brought no answer, not saved yet: whether the site or the connection failed is known once others were asked. */
 type NoAnswer = { before: Watch; settled: Settled };
@@ -194,22 +198,27 @@ async function runCheck(ctx: Ctx, w: Watch, allowed: { loadMs: number; loadBytes
   return { settled: s, bytes: page.bytes };
 }
 
-/** A check within what background pages may cost. `held` says until when it has to wait. */
-async function lookAt(ctx: Ctx, w: Watch, byPerson: boolean): Promise<Settled | { held: number; why: Waits }> {
+/** Load a page within what background pages may cost, and count it. `held` says until when it has to wait. */
+async function withinLimits<T>(ctx: Ctx, id: string, ask: { dueAt?: number; byPerson: boolean }, load: (allowed: { loadMs: number; loadBytes: number }) => Promise<{ out: T; bytes: number }>): Promise<{ out: T } | { held: number; why: Waits }> {
   const now = Date.now(), ledger = (await get<Ledger>(ctx, WATCH_KV.ledger)) ?? emptyLedger(now);
-  const may = admit(ledger, { dueAt: w.nextAt ?? now, byPerson }, now, await conditions(ctx));
+  const may = admit(ledger, { dueAt: ask.dueAt ?? now, byPerson: ask.byPerson }, now, await conditions(ctx));
   if (!may.go) return { held: may.retryAt, why: may.why };
-  await ctx.cap("storage.kv", "set", { key: WATCH_KV.ledger, value: started(ledger, w.id, now) });
+  await ctx.cap("storage.kv", "set", { key: WATCH_KV.ledger, value: started(ledger, id, now) });
   let bytes: number | undefined;
   try {
-    const r = await runCheck(ctx, w, may);
+    const r = await load(may);
     bytes = r.bytes;
-    return r.settled;
+    return { out: r.out };
   } finally {
     const held = (await get<Ledger>(ctx, WATCH_KV.ledger).catch(() => undefined)) ?? emptyLedger(Date.now());
-    await ctx.cap("storage.kv", "set", { key: WATCH_KV.ledger, value: finished(held, w.id, Date.now(), bytes) }).catch(() => {});
+    await ctx.cap("storage.kv", "set", { key: WATCH_KV.ledger, value: finished(held, id, Date.now(), bytes) }).catch(() => {});
   }
 }
+async function lookAt(ctx: Ctx, w: Watch, byPerson: boolean): Promise<Settled | { held: number; why: Waits }> {
+  const r = await withinLimits(ctx, w.id, { ...(w.nextAt ? { dueAt: w.nextAt } : {}), byPerson }, async (allowed) => { const { settled, bytes } = await runCheck(ctx, w, allowed); return { out: settled, bytes }; });
+  return "held" in r ? r : r.out;
+}
+const heldNow = (retryAt: number) => fail("conflict", "Mini is busy with other pages. Try again in a moment.", { reason: "held", retryAt });
 
 async function checkOne(ctx: Ctx, w: Watch): Promise<{ ran: Ran | null } | { held: number }> {
   const s = await lookAt(ctx, w, true);
@@ -330,7 +339,7 @@ export const watchActions = {
   /** Look now. It counts like any check: a match is told, and the next one is counted from here. */
   async "browser.watch.check.v1"(input: { id?: unknown } | undefined, ctx: Ctx) {
     const w = ownOne(await readWatches(ctx), input?.id, ownerOf(ctx)), r = await checkOne(ctx, w);
-    if ("held" in r) throw fail("conflict", "Mini is busy with other pages. Try again in a moment.", { reason: "held", retryAt: r.held });
+    if ("held" in r) throw heldNow(r.held);
     if (!r.ran) throw fail("conflict", "This watch was changed while Mini looked. Try again.", { reason: "changed" });
     await notify(ctx, matchOf(r.ran)).catch(() => {});
     await tellSinks(ctx, r.ran.events, r.ran.watch);
@@ -351,6 +360,16 @@ export const watchActions = {
     // Without a place to go on from, the newest are the ones that matter.
     const events = after ? all.slice(0, limit) : all.slice(-limit);
     return { events, next: events[events.length - 1]?.seq ?? after, more: all.length > events.length };
+  },
+
+  /** Every price on a public page and how often it is paid (../shop/core/plans.ts), for an app that follows a price page. Nothing is kept. */
+  async "browser.prices.read.v1"(input: { url?: unknown } | undefined, ctx: Ctx) {
+    const url = await pageToWatch(ctx, { url: input?.url });
+    const r = await withinLimits(ctx, "prices", { byPerson: ownerOf(ctx).kind === "person" }, async (allowed) => { const page = await loadPage(ctx, url, { allowed, enough: (p) => plansOf(p).length > 0 }); return { out: page, bytes: page.bytes }; });
+    if ("held" in r) throw heldNow(r.held);
+    const problem = r.out.ok ? readingProblem(r.out.reading, url) : r.out.problem;
+    if (!r.out.ok || problem) throw fail("unavailable", problemWords(problem ?? "offline"), { reason: problem });
+    return { title: r.out.reading.title, prices: plansOf(r.out.reading) };
   },
 
   /** The host calls it on the schedule: every watch that is due, one page at a time, within what background pages may cost. */

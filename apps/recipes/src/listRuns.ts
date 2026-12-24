@@ -35,8 +35,8 @@ export function lastList(raw: unknown): { id: string; at: number; rows: ListRow[
   return first ? { id: first.list.id, at: first.at, rows: [...latest.values()].sort((a, b) => a.list.n - b.list.n).map((run) => rowAfter({ value: run.id, name: run.list.name, inputs: {} }, run)) } : null;
 }
 
-/** The rows with their runs as they are kept now: what was undone since shows. */
+/** The rows with their runs as they are kept now: what was undone since shows. What a step gave stays as the row has it, since only its start is kept. */
 export function rowsAsKept(rows: readonly ListRow[], runs: readonly RunRecord[]): ListRow[] {
   const kept = new Map(runs.map((r) => [r.id, r]));
-  return rows.map((row) => { const k = row.run && kept.get(row.run.id); return k ? { ...row, run: k } : row; });
+  return rows.map((row) => { const k = row.run && kept.get(row.run.id); return k ? { ...row, run: { ...k, steps: k.steps.map((s, i) => { const was = row.run?.steps[i]; return was?.output === undefined ? s : { ...s, output: was.output }; }) } } : row; });
 }

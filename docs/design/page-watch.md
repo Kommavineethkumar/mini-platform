@@ -92,6 +92,7 @@ another app sees and changes **only the watches it made**. The owner is the host
 | `browser.watch.check.v1` | `{id}` | `{watch, check}`. Looks now; a match is told as usual |
 | `browser.watch.results.v1` | `{id, limit?}` | `{watch, checks}`, newest first |
 | `browser.watch.events.v1` | `{after?, limit?, kind?}` | `{events, next, more}`, oldest first |
+| `browser.prices.read.v1` | `{url}` | `{title, prices}`: every price on the page that is paid again and again ([shop-prices.md](shop-prices.md)). Looks once, within the same limits, and keeps nothing |
 | `browser.watch.tick.v1` | `{}` | The scheduler's own. Refused for agents and other apps |
 
 * `every`: `hour` (default), `day`, `week`, `month`, `30m`, `6h`, `2d` or minutes; 15 minutes to 31 days. `at: "08:00"` with a day or more.

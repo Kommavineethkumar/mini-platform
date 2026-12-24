@@ -12,6 +12,8 @@ export interface BrowserPolicy {
   blockedDomains: string[];
   /** `agent.domains`: where an agent may act. Empty = anywhere. Only agent tabs are held to it. */
   agentDomains: string[];
+  /** `data.allowExport` is off: people may not take the organization's data out of its apps, so no tab moves to another workspace. */
+  keepsPages?: true;
 }
 
 export const NO_POLICY: BrowserPolicy = { org: null, httpsOnly: false, downloads: "allow", blockedDomains: [], agentDomains: [] };
@@ -30,6 +32,7 @@ export function parsePolicy(info: { org?: string | null; policy?: Record<string,
     downloads: d === "ask" || d === "block" || d === "allow" ? d : "allow",
     blockedDomains: list(b.blockedDomains),
     agentDomains: list(p.agent?.domains),
+    ...(p.data?.allowExport === false ? { keepsPages: true as const } : {}),
   };
 }
 
