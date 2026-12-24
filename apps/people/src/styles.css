@@ -192,6 +192,9 @@ button.pp-line[aria-current] { background: var(--sel); }
 .pp-blank-line[data-w="b"] { width: 44%; }
 .pp-here { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); line-height: var(--lh); }
 .pp-here-said { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.pp-arrived { display: grid; gap: var(--sp-15); padding: var(--sp-3) var(--sp-35); border-radius: var(--r-lg); background: var(--fill2); line-height: var(--lh); }
+.pp-arrived-text { overflow-wrap: anywhere; }
+.pp-arrived-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding-top: var(--sp-05); }
 .pp-ghost { position: fixed; z-index: var(--z-tooltip); margin: 0; overflow: hidden; pointer-events: none; transform-origin: 0 0; color: var(--ink); font-family: var(--font); font-size: var(--fs-body); }
 
 /* ---------------------------------------------------------------- same person: the tray */

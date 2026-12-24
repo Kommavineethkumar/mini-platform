@@ -23,6 +23,14 @@ days that matter. It is not the member list of an organisation (Portal keeps tha
 - **List and page.** People on the left by letter, the open person on the right. One column in a narrow pane.
 - **Add someone** is the one main button. It opens one box: type or paste what you know ("Asha Rao, asha@example.com, 4 May"),
   or a whole email signature, and each piece is marked as what it was read as before it is saved.
+- **Add to People, from anywhere in Mini.** Text selected on a page, in a mail, a note or a PDF can be sent here (`share.text`),
+  and so can a contacts file (`share.file`, for `.vcf` and `.csv` only, so it does not stand on every file). Text opens in the Add
+  box, a file in the look before an import. Both go to the view, never to an action: nothing is kept before the person presses
+  the button there, and an agent gains nothing. What arrives is another app's word, so `core/handed.ts` checks it first.
+  Something half done stays: text that arrives while the Add box or its form is filled in waits above it with three answers
+  (add it to this person, start over with it, leave it out), and an import being looked over is finished first. A file must come with what is
+  in it: People cannot read the workspace, so for a path alone it asks the person to choose the file. The shell drops the
+  hand-off from the pane once People has it (`ui/shell/src/state/agentHandoff.ts`), so it is not opened again after a restart.
 - **Same person?** Two cards lean against each other on a tray; pressing Merge settles them into one, with Undo.
   The idea of the tray and the leaning sheets is from "Document Merge Interaction" by Divyansh, seen on vibrant.design.
 - **Together.** On a person's page: the next meeting, past meetings, the notes that name them and the open tasks, read from
@@ -46,6 +54,7 @@ time come in as arguments).
 | `core/keys.ts` | `emailKey(s)`, `phoneKey(s)`, `nameKey(s)`: what two cards are compared by; `initialOf(contact)` for the list's letters |
 | `core/same.ts` | `samePairs(people, notSame: string[]): SamePair[]`; `pairKey(a, b): string`; `mergeOf(keep: Contact, drop: Contact): Draft`; `planImport(drafts, people): ImportPlan` |
 | `core/typed.ts` | `readTyped(text, today: string): TypedRead` |
+| `core/handed.ts` | `readHanded(intent, data): Handed \| null` (what another app sent: text, a file already read, or why not) |
 | `core/days.ts` | `coming(people, today: string, within: number): Coming[]`; `dayWords(day: YearDay): string`; `whenWords(c: Coming): string` |
 | `core/find.ts` | `findPeople(people, query): Contact[]` (names, nicknames, companies, tags, numbers and addresses; every word must match) |
 | `core/together.ts` | `gather(contact, sources, now): Together` from what the three apps answered |

@@ -19,6 +19,12 @@ describe("the manifest", () => {
     expect(changes).toEqual(["save", "remove", "import", "merge", "notsame", "undo", "talked"]);
   });
 
+  it("takes text and contacts files from other apps in its own page only, never by an action that runs by itself", () => {
+    expect(manifest.intents.map((i: { intent: string; view?: string; action?: string }) => [i.intent, i.view, i.action])).toEqual([["share.text", "main", undefined], ["share.file", "main", undefined]]);
+    // Without these, "Add to People" would stand on every file.
+    expect(manifest.intents[1]).toMatchObject({ extensions: ["vcf", "vcard", "csv"], types: ["text/vcard", "text/x-vcard", "text/csv"] });
+  });
+
   it("has a widget with a valid, private preview that reads only the contacts", () => {
     for (const [i, w] of manifest.widgets.entries()) {
       expect(widgetProblems(manifest, w, `widgets[${i}]`)).toEqual([]);

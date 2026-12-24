@@ -22,13 +22,15 @@ export const hasTyped = (a: Adding): boolean => a.text.trim() !== "" || a.form !
 /** Text beyond this is not a line or a signature; it is what the store keeps of "About". */
 const MOST = 10_000;
 
-export function AddSomeone({ adding, onAdding, people, today, tags, onSave, onOpen, onFill, back }: {
+export function AddSomeone({ adding, onAdding, people, today, tags, onSave, onOpen, onFill, back, note }: {
   adding: Adding; onAdding: (a: Adding) => void; people: Contact[]; today: string; tags: string[];
   /** Keeps the card; `from` is where its preview was, so it can travel to its row. Throws the reason when it is refused. */
   onSave: (draft: Draft, from: HTMLElement | null) => Promise<void>;
   onOpen: (id: string) => void;
   onFill: (next: Contact) => Promise<void>;
   back?: ComponentChildren;
+  /** Something to answer first, above the box. */
+  note?: ComponentChildren;
 }) {
   const { text, fixes, form } = adding;
   const [error, setError] = useState<string | null>(null);
@@ -90,6 +92,7 @@ export function AddSomeone({ adding, onAdding, people, today, tags, onSave, onOp
   return (
     <div class="pp-page pp-add" ref={top}>
       <header class="pp-page-head">{back}<h1>Add someone</h1></header>
+      {note}
       {form
         ? <PersonFields form={form} onForm={(f) => onAdding({ ...adding, form: f })} tags={tags} onSave={() => void save()} withAbout />
         : (

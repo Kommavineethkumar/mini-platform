@@ -23,6 +23,7 @@ import type { Form } from "./PersonFields";
 import { PersonPage } from "./PersonPage";
 import { RecentChanges } from "./RecentChanges";
 import { SamePeople } from "./SamePeople";
+import { useArrivals } from "./useArrivals";
 import { groupPeople, knownTags, peopleSaid, sameSaid, shownName, tagsInSight, tagsOf } from "./words";
 
 /** Under this the list and the page take turns. */
@@ -49,6 +50,7 @@ export function App() {
   const [tag, setTag] = useState<string | null>(null);
   const [allTags, setAllTags] = useState(false);
   const [adding, setAdding] = useState<Adding>(NOTHING_TYPED);
+  const [ready, setReady] = useState(false);
   const [forms, setForms] = useState<Readonly<Record<string, Form>>>({});
   const [toasts, setToasts] = useState<(StackToast & { change?: string })[]>([]);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -81,14 +83,14 @@ export function App() {
       else say("That person is not in People any more.", { kind: "warn" });
     }
   };
-  const acts = useRef({ follow });
-  acts.current = { follow };
+  const acts = useRef({ follow, arrive: (_intent: unknown, _data: unknown) => {} });
   useEffect(() => {
     let live = true, soon = 0;
     params.current = mini.view?.params as Record<string, unknown> | undefined;
     void Promise.all([load(), readLeftAt()]).then(([all, at]) => {
       if (!live) return;
       left.current = at;
+      setReady(true);
       if (!all) return;
       now.current.people = all;
       if (at.person && all.some((c) => c.id === at.person)) setPlace({ at: "person", id: at.person });
@@ -96,6 +98,7 @@ export function App() {
     });
     const offs = [
       mini.on("command", ({ name, args }) => { if (name === "view.params") acts.current.follow(args); }),
+      mini.on("intent", (i) => acts.current.arrive(i.intent, i.data)),
       mini.on("visibility", (v) => { if (v) { setToday(isoDay(new Date())); void load(); } }),
       // A change made in another view of People.
       mini.on("storage.changed", () => { window.clearTimeout(soon); soon = window.setTimeout(() => { void load(); }, 300); }),
@@ -164,6 +167,12 @@ export function App() {
     setToasts((t) => [...t.slice(-3), { id, text, kind: o.kind ?? "neutral", icon: o.kind === "warn" || o.kind === "danger" ? "warn" : "check", duration: 8000, ...(change ? { change } : {}),
       ...(o.change ? { actions: [{ label: "Undo", run: () => undo(o.change as Change) }] } : o.actions ? { actions: o.actions } : {}) }]);
   };
+  const sent = useArrivals({
+    ready: ready && people !== null, onAdd: place.at === "add", held: place.at === "import" && place.plan.add.length + place.plan.fill.length > 0, adding, setAdding,
+    openAdd: () => open({ at: "add" }), openFile: (fileName, read) => open({ at: "import", fileName, read, plan: planImport(read.drafts, now.current.people) }),
+    warn: (text) => say(text, { kind: "warn" }), startedOver: (undone) => say("Started over with the new text", { actions: [{ label: "Undo", run: undone }] }),
+  });
+  acts.current = { follow, arrive: sent.arrive };
   const undo = async (change: Change) => {
     try {
       const r = await call("people.undo.v1", { change: change.id });
@@ -196,7 +205,7 @@ export function App() {
     // Wide: the page opens and the list shows where the card went. One column: the list, with the new row in sight.
     setPlace(narrow ? { at: "none" } : { at: "person", id: c.id });
     say(`${shownName(c)} is in People`, { change });
-    requestAnimationFrame(() => { void list.current?.show(c.id).then((row) => { settleInto(row, parting); row?.focus({ preventScroll: true }); }); });
+    requestAnimationFrame(() => { void list.current?.show(c.id).then((row) => { settleInto(row, parting); if (now.current.place.at !== "add") row?.focus({ preventScroll: true }); }); });
   };
   const fill = async (next: Contact) => {
     const { createdAt: _c, updatedAt: _u, ...card } = next;
@@ -296,7 +305,7 @@ export function App() {
   if (tagNow && !shownTags.some((t) => t.tag === tagNow)) shownTags.push(tags.find((t) => t.tag === tagNow) as (typeof tags)[number]);
 
   let page: ComponentChildren = null;
-  if (place.at === "add") page = <AddSomeone adding={adding} onAdding={setAdding} people={all} today={today} tags={tags.map((t) => t.tag)} onSave={add} onOpen={openPerson} onFill={fill} back={back} />;
+  if (place.at === "add") page = <AddSomeone key={sent.box} note={sent.note} adding={adding} onAdding={setAdding} people={all} today={today} tags={tags.map((t) => t.tag)} onSave={add} onOpen={openPerson} onFill={fill} back={back} />;
   else if (place.at === "import") page = <ImportLook key={place.fileName} fileName={place.fileName} read={place.read} plan={place.plan} back={back} onImport={(a, f) => importAll(place.fileName, a, f)} onClose={() => close()} onOther={choose} />;
   else if (place.at === "same") page = <SamePeople pairs={pairs} people={all} back={back} onDone={(last) => (last ? openPerson(last) : close())}
     onMerge={async (keep, drop, result) => { const r = await call("people.merge.v1", { keep: keep.id, drop: drop.id, result }); if (left.current.person === drop.id) left.current = { ...left.current, person: keep.id }; await load(); say(`Merged into ${shownName(r.contact)}`, { change: r.change }); }}
