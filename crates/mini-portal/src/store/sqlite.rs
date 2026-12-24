@@ -8132,6 +8132,17 @@ impl SqliteTx<'_> {
         Ok(rows)
     }
 
+    /// The newest `limit` messages after `since` are looked at one by one, and those `wanted` says yes to are kept. Gives how
+    /// many were looked at, and the kept ones, newest first.
+    pub fn messages_matching(&mut self, conversation: &str, since: i64, limit: usize, mut wanted: impl FnMut(&MessageRow) -> bool) -> MiniResult<(usize, Vec<MessageRow>)> {
+        static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let sql = SQL.get_or_init(|| {
+            format!("SELECT {MESSAGE_COLS} FROM messages WHERE conversation_id = ?1 AND seq > ?2 ORDER BY seq DESC LIMIT ?3")
+        });
+        let rows = self.many(sql, params![conversation, since, limit as i64], |r| message_row(r).map(|m| wanted(&m).then_some(m)))?;
+        Ok((rows.len(), rows.into_iter().flatten().collect()))
+    }
+
     // ---------------------------------------------------------------- federation (docs/design/company-and-federation.md § 3)
 
     pub fn fed_policy(&mut self, org_id: &str) -> MiniResult<Option<crate::federation::PolicyRow>> {

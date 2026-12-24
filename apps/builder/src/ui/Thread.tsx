@@ -123,6 +123,8 @@ export interface ThreadProps {
   question?: ThreadQuestion;
   /** The last ask came to nothing. It stays in the chat, with why and a way on, until something else is sent. */
   unsent?: ThreadUnsent;
+  /** The person stopped a change to the app: one line says that the app is as it was, until something else is sent. */
+  stopped?: boolean;
   /**
    * App first (docs/design/builder-no-code.md): the chat is only its box, under the app. It opens upwards while the person writes
    * and while there is something to read or answer; every version is in the chat itself. Absent: the chat as a column.
@@ -440,7 +442,7 @@ export function handIn(text: string, ask: string): string {
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, onFilled, words, top, ask, lineUp, question: planQuestion, where, unsent, docked = false }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, onFilled, words, top, ask, lineUp, question: planQuestion, where, stopped, unsent, docked = false }: ThreadProps) {
   const [text, setText] = useState(() => words?.get() ?? "");
   const wordsRef = useRef(words);
   wordsRef.current = words;
@@ -517,7 +519,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   const { logRef, below, toNewest } = useNewestLine(
     // What the person did, or has to answer: always brought into view. A change that starts from the line by itself is neither.
     [lineUp?.lifted ? undefined : running?.ask, running?.approval, running?.uses, lineUp?.waiting[lineUp.waiting.length - 1]?.id, planQuestion?.question],
-    [turns.length, running?.progress, problem, lineUp?.hold, unsent?.message, ask?.answering?.soFar, ask?.asked.length],
+    [turns.length, running?.progress, problem, lineUp?.hold, unsent?.message, stopped, ask?.answering?.soFar, ask?.asked.length],
   );
   // The box under the app and the column beside it show different lengths of the same chat: each opens at its end.
   useLayoutEffect(toNewest, [docked, toNewest]);
@@ -599,7 +601,8 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     return () => window.removeEventListener("blur", away);
   }, [docked]);
   const failedNow = last !== undefined && head === lastIndex && last.status === "failed" && !running;
-  const held = running !== undefined || planQuestion !== undefined || unsent !== undefined || failedNow || pinned.length > 0 || text.trim() !== ""
+  const wasStopped = stopped === true && !running && !unsent && !planQuestion;
+  const held = running !== undefined || wasStopped || planQuestion !== undefined || unsent !== undefined || failedNow || pinned.length > 0 || text.trim() !== ""
     || ask?.answering !== undefined || ask?.problem !== undefined || (lineUp?.waiting.length ?? 0) > 0;
   const open = !docked || held || inside || fresh;
   const close = () => {
@@ -697,6 +700,9 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
               <Button size="sm" onClick={planQuestion.onSkip}>Choose for me</Button>
             </div>
           </article>
+        )}
+        {wasStopped && (
+          <p class="bd-turn-line bd-turn-stopped muted" role="status"><span class="bd-turn-mark" aria-hidden="true"><Icon name="info" size={14} /></span><span>You stopped this change. Your app is as it was, and your words are in the box.</span></p>
         )}
         {unsent && !running && !planQuestion && (
           <article class="bd-turn bd-turn-unsent" role="status">

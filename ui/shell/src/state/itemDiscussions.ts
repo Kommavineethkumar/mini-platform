@@ -11,6 +11,7 @@ import { discussionEntryId, discussionTitle, parseDiscussionTitle } from "@mini/
 import { SHARED_PARAM, type SharedInfo } from "@mini/types/sharedItem";
 import { api } from "../api/client";
 import { scopeFor } from "./collabScope";
+import { resolveContext } from "./contextSwitch";
 import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom } from "./coreRooms";
 import {
   DECISIONS_MAX, applyChange, decisionsFull, entryValue, infoFor, keepInfos, markSeq, marksKey, missedOps, parseEntry, parseMarks, patchIndex, afterRead,
@@ -221,6 +222,17 @@ export async function openDiscussed(title: string, where: Context): Promise<bool
   if (elsewhere || app?.enabled) openView({ appId: ref.appId, ...(view ? { viewId: view } : {}), params: { [SHARED_PARAM]: key }, context: where });
   openDiscussion({ appId: ref.appId, ...(view ? { viewId: view } : {}), key, title: entry?.title ?? "", scope });
   return true;
+}
+
+/** Who the item a mention in a discussion is about is with now: null when with nobody, undefined when that cannot be read here. */
+export async function withNow({ account, org, note }: InboxItem): Promise<DiscussionEntry["with"] | null | undefined> {
+  const tree = contexts.peek(), at = bareId(note.workspaceId ?? "");
+  const where = at ? resolveContext(tree, { account, org: bareId(org), workspace: `${account}/${at}`, ...(note.projectId ? { project: bareId(note.projectId) } : {}) }) : null;
+  const scope = tree && where && (!note.projectId || where.project) ? scopeFor({ ...tree, active: where }, "team") : null;
+  if (!scope || scope.kind === "personal") return undefined;
+  await loadIndex(scope);
+  const index = untracked(() => indexOf(scope)), entry = index?.status === "ready" ? entryFor(index.entries, note.title ?? "") : undefined;
+  return entry && (entry.with ?? null);
 }
 
 /** An entry by its channel's title: under its own id when the title has the key, else by looking. */

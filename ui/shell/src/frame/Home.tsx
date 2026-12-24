@@ -37,6 +37,7 @@ import { WithTeam, useTeamNews } from "./HomeTeam";
 import { MiseCard } from "./MiseCard";
 import { FirstDayCard } from "./FirstDayCard";
 import { FirstStepsCard } from "./FirstStepsCard";
+import { HandedWorkCard } from "./HandedWorkCard";
 import { NewHereCard } from "./NewHereCard";
 import { NextThingCard } from "./NextThingCard";
 import { SeasonCard } from "./SeasonCard";
@@ -158,7 +159,7 @@ function NowItem({ row, onMenu }: { row: NowRow; onMenu: OnMenu }) {
         <span class="home-row-icon"><EntryIcon e={e} size={18} agentMark={false} /></span>
         <span class="home-row-text">
           <span class="home-row-title">{entryTitle(e)}</span>
-          <span class="home-row-sub">{[appName(e.appId), row.kind === "done" ? row.at && ago(row.at, now.value) : entryDoing(e)].filter(Boolean).join(" · ")}</span>
+          <span class="home-row-sub">{[appName(e.appId), row.kind === "done" ? row.at && ago(row.at, now.value) : entryDoing(e, now)].filter(Boolean).join(" · ")}</span>
         </span>
         <span class="home-state">{STATE_WORDS[row.kind]}</span>
       </button>
@@ -315,6 +316,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
         {note}
         <AskLine column={column} />
         <NewHereCard quiet={quiet === true} />
+        <HandedWorkCard quiet={quiet === true} />
         <FirstStepsCard quiet={quiet === true} />
         <FirstDayCard quiet={quiet === true} />
         <SeasonCard />

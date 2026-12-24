@@ -35,3 +35,16 @@ describe("calmRows", () => {
     expect(exactFirst([hit("Budgets", "budget")])).toHaveLength(1);
   });
 });
+
+describe("a slip beside a mere mention", () => {
+  it("lists both and says what else was looked for, unless a row has the word by name", () => {
+    expect(calm("budgte", [hit("Lunch"), hit("Budget 2027", "budget")])).toEqual({ lists: [[], []], found: ["Lunch", "Budget 2027"], instead: "budget" });
+    expect(calm("settings", [hit("Lunch"), hit("Settling", "settling")])).toMatchObject({ found: ["Lunch"], instead: null });
+  });
+  it("is kept only for a long word, and next to nothing", () => {
+    const close = hit("Budget", "budget");
+    expect(exactFirst([hit("Lunch"), close], "budgte")).toHaveLength(2);
+    expect(exactFirst([hit("Lunch"), close], "bugd")).toHaveLength(1);
+    expect(exactFirst([hit("A"), hit("B"), hit("C"), close], "budgte")).toHaveLength(3);
+  });
+});

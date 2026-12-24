@@ -54,3 +54,5 @@ export function Waiting({ from, what = "Waiting for an answer" }: { from: number
 }
 
 export const sayBytes = (n: number): string => (n < 1000 ? `${n} B` : n < 1_000_000 ? `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)} KB` : `${(n / 1_000_000).toFixed(1)} MB`);
+
+export const whenOf = (at: number): string => new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(at);
