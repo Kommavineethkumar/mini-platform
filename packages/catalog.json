@@ -15080,14 +15080,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.47.0",
-    "sha256": "7c797debcfb37abcc7099feec21c494f8510d5dbc940357d783267933aff728d",
-    "size": 1335632,
+    "version": "1.48.0",
+    "sha256": "1fb08a2bef2ce2f0392178a7439869ae90877a4810140e6707c729cfd26a663d",
+    "size": 1339108,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.47.0",
+      "version": "1.48.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19621,7 +19621,7 @@
           "key": "labsDownloads",
           "type": "boolean",
           "title": "Labs: A card for finished downloads",
-          "description": "A finished download lands as a card at the bottom of the pane that started it: drag it into another pane, open a PDF in Reader, or copy its location. A shelf keeps recent ones. Off by default; also in Settings › Labs.",
+          "description": "A finished download lands as a card at the bottom of the pane that started it: one press keeps a copy in your workspace, in the project's folder, and opens it in Tables, Reader or Editor, or shows it in Files. You can also drag it or copy its location. A shelf keeps recent ones. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
