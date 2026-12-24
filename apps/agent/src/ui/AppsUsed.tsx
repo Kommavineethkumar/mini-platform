@@ -6,6 +6,7 @@ import { appsLine, appsUsed, limitKey, useWords } from "../core/apps-used";
 import type { Run } from "../core/types";
 import { openView } from "./common";
 import type { Controller } from "./controller";
+import { readRuns } from "./MadeRow";
 import { shownMasked } from "./numbersShown";
 
 const LIMIT_WORDS = { read: "agents may only read it", off: "agents may not use it" } as const;
@@ -45,7 +46,16 @@ export function AppsUsedList({ c, run, heading }: { c: Controller; run: Run; hea
 /** The line and, once pressed, its list: two items of the run's footer row, or of a row of its own in the side panel. */
 export function AppsUsed({ c, run }: { c: Controller; run: Run }) {
   const [open, setOpen] = useState(false);
+<<<<<<< HEAD
   // A helper's run that is not here yet is read by what stands beside this line: the row of made things, or the panel's turn.
+=======
+  // A helper's run is read once when it is not here yet, as after a restart: what it did belongs on this line too.
+  const runs = (c.state as Controller["state"] | undefined)?.runs;
+  const missing = run.steps.flatMap((s) => [s.subRunId, ...(s.children ?? []).map((k) => k.subRunId)]).filter((id): id is string => !!id && !runs?.[id]).join(",");
+  useEffect(() => {
+    if (missing) readRuns(c, missing.split(","));
+  }, [missing]);
+>>>>>>> origin/main
   const line = appsLine(useAppsUsed(c, run));
   if (!line) return null;
   return (

@@ -288,9 +288,15 @@ export const LATEST_TAB_ACTIONS: ReadonlySet<string> = new Set([
 /** Of those, the ones that can open a tab of their own instead (`newTab: true`). */
 const OPENS_TAB: ReadonlySet<string> = new Set(["browser.navigate.v1", "browser.search.v1", "browser.check_url.v1"]);
 /**
+<<<<<<< HEAD
  * The Browser's actions with an optional `tabId` that never fall back to the latest tab: a page watch, a try of one, or one
  * answer from a page reads the address in its own input, signed in nowhere, and `tabId` only says which tab the person has it
  * open in, so that a private one is refused. (The answer is also only for the person's own press: the Browser refuses an agent.)
+=======
+ * The Browser's actions with an optional `tabId` that never fall back to the latest tab: a page watch, a try of one, or an
+ * answer from a page reads the address in its own input, signed in nowhere, and `tabId` only says which tab the person has
+ * it open in, so that a private one is refused.
+>>>>>>> origin/main
  */
 export const NO_LATEST_TAB_ACTIONS: ReadonlySet<string> = new Set(["browser.watch.try.v1", "browser.watch.create.v1", "browser.watch.edit.v1", "browser.page.answer.v1"]);
 

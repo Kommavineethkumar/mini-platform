@@ -967,7 +967,8 @@ pub fn preview_invite(tx: &mut Tx<'_>, token: &str) -> MiniResult<Value> {
     }
     Ok(json!({
         "org": {"id": org.id, "name": org.name, "slug": org.slug, "logoSvg": org.logo_svg, "color": org.color},
-        "inviter": inviter.map(|u| json!({"name": u.name, "email": u.email})),
+        // A guest is told who invited them by name, as everywhere else (`guest_view`).
+        "inviter": inviter.map(|u| json!({"name": u.name, "email": if inv.role == OrgRole::Guest { "" } else { u.email.as_str() }})),
         "email": inv.email, "role": inv.role, "message": inv.message, "workspaces": workspaces, "projects": projects,
         "expiresAt": inv.expires_at, "status": inv.state(now_ms()),
     }))

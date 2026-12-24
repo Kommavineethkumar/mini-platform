@@ -969,11 +969,16 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
       const wanted = typeof o.first === "string" ? [o.first] : o.first ?? [];
       // The first that takes it: a disabled or hidden field that comes first must not leave focus on the page behind. What
       // Tab would stop on goes before what it would pass over (the chosen tab of a strip, not its first).
+      const asked: HTMLElement[] = [];
       const took = [...wanted, o.menu ? stop : `[autofocus],${FOCUSABLE}`].some((sel) => {
-        const hits = [...el.querySelectorAll<HTMLElement>(sel)];
-        return focusFirst(hits.filter(isTabStop)) || focusFirst(hits);
+        const hits = [...el.querySelectorAll<HTMLElement>(sel)], stops = hits.filter(isTabStop);
+        asked.push(...stops);
+        return focusFirst(stops) || focusFirst(hits);
       });
       if (!took) el.focus({ preventScroll: true });
+      // Refused everywhere: this frame may not move its focus yet (below). The runtime sends the first key to whatever asked
+      // last (`firstFocus.ts` in the SDK), and that must be the place to start, not the panel around it.
+      if (!took && focusFree()) (asked.find((x) => x.getClientRects().length > 0) ?? asked[0])?.focus({ preventScroll: true });
     };
     moveIn();
     // WebKit lets an app's frame move its own focus only once a key or the pointer was pressed in it, so an overlay a hand-off
