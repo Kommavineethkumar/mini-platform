@@ -77,6 +77,8 @@ describe("cards that wait to be checked", () => {
     expect([...document.querySelectorAll("blockquote .words")].map((q) => q.textContent)).toEqual([PROTEIN.quote, CHROM.quote]);
     await press("See it in the note: What builds proteins?");
     expect(h.opened).toEqual([{ app: "dev.mini.notes", view: "main", slot: "pane", params: { noteId: "n1" } }]);
+    // Mini opens another app's view only for an app that says it does.
+    expect(manifest.capabilities.map((c) => c.id)).toContain("shell.views");
     await press("Edit What builds proteins?");
     await write("Back", "The ribosomes");
     await press("Save card");

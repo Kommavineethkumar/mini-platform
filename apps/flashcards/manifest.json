@@ -45,6 +45,10 @@
         "notes.get.v1",
         "reader.text.v1"
       ]
+    },
+    {
+      "id": "shell.views",
+      "reason": "Open the note, the page or the PDF a card was made from when you press it"
     }
   ],
   "provides": [

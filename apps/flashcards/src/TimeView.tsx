@@ -85,7 +85,7 @@ export function SetTime({ deck, ready, near, tell, onReview, onSet, onClose }: {
         {!found ? <div aria-busy="true"><span class="sr-only" role="status">Looking for open times…</span><Skeleton height={20} radius={6} /></div> : (
           <div class="times" role="radiogroup" aria-label="When">
             {withFocus && <Radio name="when" checked={value === NOW} onChange={() => setPicked(NOW)} label="Now, with a focus timer" sub={`${focusMinutes(found.minutes)} minutes for ${counted(ready, "card")}`} />}
-            {list.map(({ slot, cards }) => <Radio key={slot.stamp} name="when" checked={value === slot.stamp} onChange={() => setPicked(slot.stamp)} label={slotWords(slot, today)} sub={cards ? `About ${counted(cards, "card")}` : undefined} />)}
+            {list.map(({ slot, cards }) => <Radio key={slot.stamp} name="when" checked={value === slot.stamp} onChange={() => setPicked(slot.stamp)} label={slotWords(slot, today)} sub={cards ? `${counted(cards, "card")} to review` : undefined} />)}
           </div>
         )}
         {found && near.plan && !list.length && <p class="muted">{found.offers ? "No time is open in the next two weeks." : "Schedule did not answer. Try again in a moment."}</p>}

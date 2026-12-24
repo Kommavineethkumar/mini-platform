@@ -105,9 +105,10 @@ export function plannedToday(events: Stored[], now: number, incomplete = false):
 /** The apps whose things an event can open, as a person says them. An event for any other app but Reader says nothing about it. */
 export const CANVAS_APP = "dev.mini.canvas";
 const APPS: ReadonlyMap<string, { thing: string; name: string }> = new Map([[BOARD_APP, { thing: "task", name: "Board" }], [CANVAS_APP, { thing: "note", name: "Canvas" }]]);
+const CARDS_APP = "dev.mini.flashcards";
 
-/** What the event was set aside for, in one word: "task", "note" for a shape on a Canvas board, or "PDF" for one Reader made. */
-export const aboutThing = (about: Pick<EventAbout, "app"> | undefined): string => (about?.app === READER_APP ? "PDF" : about && APPS.get(about.app)?.thing) ?? "task";
+/** What the event was set aside for, in one word: "task", "note" for a shape on a Canvas board, "PDF" for one Reader made, or "review" of flashcards. */
+export const aboutThing = (about: Pick<EventAbout, "app"> | undefined): string => (about?.app === READER_APP ? "PDF" : about?.app === CARDS_APP ? "review" : about && APPS.get(about.app)?.thing) ?? "task";
 
 /** Reader's events are for several things, told apart by how their id begins (`<what>:<id>`). One not known here says nothing. */
 const READER_APP = "dev.mini.reader";
@@ -118,6 +119,7 @@ export const aboutSaid = (about: EventAbout | undefined): string | null => {
     const what = about.task.slice(0, Math.max(0, about.task.indexOf(":")));
     return Object.hasOwn(FROM_READER, what) ? FROM_READER[what] ?? null : null;
   }
+  if (about?.app === CARDS_APP) return "For a review in Flashcards:";
   const app = about && APPS.get(about.app);
   return app ? `For a ${app.thing} on ${app.name}:` : null;
 };

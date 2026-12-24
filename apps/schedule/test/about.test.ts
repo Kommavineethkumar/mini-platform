@@ -229,6 +229,7 @@ describe("what Schedule is opened with", () => {
     expect(aboutSaid({ ...about, app: "dev.other.app" })).toBeNull();
     expect(aboutSaid(undefined)).toBeNull();
     // Reader's are told apart by how their id begins.
+    expect(aboutSaid({ ...about, app: "dev.mini.flashcards", task: "review:d_1" })).toBe("For a review in Flashcards:");
     expect(aboutSaid({ ...about, app: "dev.mini.reader", task: "pass:p0123456789" })).toBe("For words in Reader:");
     expect(aboutSaid({ ...about, app: "dev.mini.reader", task: "sit:abcdefghij12" })).toBe("For reading in Reader:");
     expect([aboutThing({ app: "dev.mini.reader" }), aboutThing(about), aboutThing(undefined)]).toEqual(["PDF", "task", "task"]);
