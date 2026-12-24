@@ -426,6 +426,13 @@
 .lib-strip { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--warn-wash); font-size: var(--fs-sm); }
 .lib-strip p { margin: 0; }
 
+/* Several apps updated lately: one line, and the list it opens as rows under it (ProbationNotes.tsx). */
+.lib-trials ul { list-style: none; margin: var(--sp-1) 0 0; padding: 0 var(--sp-3); }
+.lib-trials li { display: flex; align-items: center; gap: var(--sp-25); min-height: var(--row); padding-block: var(--sp-1); font-size: var(--fs-sm); }
+.lib-trials li + li { border-top: var(--bw) solid var(--hair); }
+.lib-trials b { font-weight: var(--fw-semibold); color: var(--ink); }
+.lib-trial-t { flex: 1; min-width: 0; }
+
 /* Installed: the toggle and the text sit on the row's centre line. */
 .lib-installed .tbl td { height: 48px; vertical-align: middle; } /* style-ok: two lines of text and a 28 px icon with air around them */
 .lib-on { display: inline-flex; vertical-align: middle; }

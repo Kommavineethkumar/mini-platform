@@ -157,6 +157,9 @@ import { SEND_TO_KEY, sendToAction } from "./palette/sendTo";
 import { wentRows } from "./wentToOpen";
 import { placeQuickAdd, quickAddItems, quickForm, quickFromForm, quickInput, quickOf, quickRow, quickVerb } from "./palette/quickAdd";
 import { QuickAddDetail } from "./palette/QuickAddDetail";
+import { everydayWords } from "../state/appWords";
+import { getIcon, isFoundApp } from "./palette/getApps";
+import { useFoundApps } from "./palette/useFoundApps";
 import { nowNewActions, nowNewVerb, runNowNew, useNowNew } from "./palette/nowNew";
 import { foundOf, openNowItems } from "./palette/openNow";
 import { foundWords as wordsToFind, useLead } from "./palette/leadUse";
@@ -344,7 +347,7 @@ export function buildItems(actions: ActionInfo[]): PaletteItem[] {
     out.push({ id: `action:${a.id}`, kind: "action", title: named?.title ?? a.title, sub: [source ? `${source} · ${owner}` : owner, unread ? "its commands could not be read" : ""].filter(Boolean).join(" · "), keywords: [named?.description ?? a.description ?? "", a.appName ?? "", source ?? "", ...(named ? [a.title] : []), a.id].filter(Boolean), icon: "zap", data: a });
   }
   for (const a of offeredHere(launcherApps.value, (x) => x.id, needs, phone)) {
-    out.push({ id: `app:${a.id}`, kind: "app", title: a.manifest.name, sub: a.manifest.description ?? a.id, keywords: [a.id, a.manifest.category ?? ""], data: { appId: a.id } });
+    out.push({ id: `app:${a.id}`, kind: "app", title: a.manifest.name, sub: a.manifest.description ?? a.id, keywords: [a.id, a.manifest.category ?? "", ...everydayWords(a.id)], data: { appId: a.id } });
     const views = a.manifest.views.filter(v => !isTeamFrameReader(a.id, v.id));
     for (const v of views) {
       if (v.title === a.manifest.name && views.length === 1) continue;
@@ -399,6 +402,8 @@ export function ItemMark({ it, size, radius = 8, lead = false }: { it: PaletteIt
   if (hit?.look) return <BotAvatar seed={hit.look.seed} hue={hit.look.hue} glyph={hit.look.glyph} src={hit.ref ? botPictures.value[hit.ref] : undefined} state={hit.state} size={size} />;
   const who = personOf(it);
   if (who) return <Avatar name={who.person.name} size={size} />;
+  const offered = getIcon(it);
+  if (offered) return <span style={{ width: size, height: size, flex: "none", display: "grid", placeItems: "center" }}><AppIcon src={offered} size={size} fallback="box" /></span>;
   // An app, one of its views, a thing it found, or a team's item in it, is known by the app's own icon.
   const app = (it.kind === "app" || it.kind === "view" || it.kind === "shared") && !it.icon ? (it.data as { appId?: string } | undefined)?.appId : undefined;
   if (app) return <span style={{ width: size, height: size, flex: "none", display: "grid", placeItems: "center" }}><AppIcon src={api.iconUrl(app)} size={size} fallback="box" /></span>;
@@ -1195,13 +1200,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const examples = useMemo(() => (sheetOn ? examplesNow({ actions, now: Date.now(), agent: !!agent, standalone, open: !standalone && openNowItems(openViews.peek(), GO_TO_WORDS).length > 0 }) : []), [sheetOn, actions, agent, standalone]);
   const sheet = examples.length ? asksSheet(q) : null;
   const placeHere = (gs: PaletteGroup[]) => (recipesHere && !q.trim() && scope === "all" && !scopedOn && !only && !reelFocus ? placeRecipesHere(gs, all.find((i) => i.id === RECIPES_HERE_ID), paneApp) : gs);
-  const groups = useMemo((): PaletteGroup[] => walk.place(people.place(placeSheet(placeHere(nowNew(byTime.place(((): PaletteGroup[] => {
+  // Apps found by what they are for, and the ones to add from the Library (palette/getApps.ts).
+  const withApps = useFoundApps({ on: (scope === "all" || scope === "apps") && !locked && !scopedOn && !only && !reelFocus && !calc && !pasted && !linkItem && !alias, q, all, before: () => { follow.current ??= searchSelection.current; } });
+  const groups = useMemo((): PaletteGroup[] => walk.place(people.place(placeSheet(placeHere(nowNew(byTime.place(withApps(((): PaletteGroup[] => {
     const set = { keep: alias ? 1 : 0, all: scope === "all" };
     if (alias) return placeGlance(placeSettings(placeQuickAdd(leadRow(listed, alias.item, ALIAS_GROUP_KEY, OWN_WORD_TITLE), quick, q, 1), q, set), glance.glance, glance.items, 1);
     if (tools.found.rows.length) return placeTextTools(placeQuickAdd(listed, quick, q), tools.found, q);
     const row = askedFor && !q.trim() ? every.find((i) => i.id === askedFor) : undefined;
     return row ? leadRow(listed, row, ASKED_GROUP_KEY, "Shown to you") : placeGlance(placeSettings(placeQuickAdd(lead.place(listed), quick, q), q, set), glance.glance, glance.items);
-  })(), alias ? 1 : 0))), q, examples), alias ? 1 : 0)), [listed, recipesHere, all, alias, askedFor, every, q, quick, glance, byTime, nowNew, scope, tools.found, lead, people.place, walk.place, examples]);
+  })()), alias ? 1 : 0))), q, examples), alias ? 1 : 0)), [listed, recipesHere, all, alias, askedFor, every, q, quick, glance, byTime, nowNew, withApps, scope, tools.found, lead, people.place, walk.place, examples]);
   useEffect(() => { if (askedFor) follow.current = askedFor; }, [askedFor]);
 
   // Where the bar opens (lab on): over the focused pane, read from its box on screen; window-centred (null) without a
@@ -2198,7 +2205,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const dayCur = glanceOf(cur), whenCur = byTimeOf(cur);
   const settingCur = settingOf(cur);
   const exampleCur = exampleOf(cur);
-  const footVerb = exampleCur ? "try it" : quickCur ? quickVerb(quickCur) : dayCur ? glanceVerb(dayCur) : whenCur ? byTimeVerb(whenCur) : settingCur ? settings.verb(cur) ?? "open" : isAnswerRow(cur) ? "answer" : people.verb(cur) ?? thing.verb(cur) ?? nowNewVerb(cur) ?? textVerb(cur, tools, whereTextGoes()) ??
+  const footVerb = exampleCur ? "try it" : quickCur ? quickVerb(quickCur) : dayCur ? glanceVerb(dayCur) : whenCur ? byTimeVerb(whenCur) : settingCur ? settings.verb(cur) ?? "open" : isAnswerRow(cur) ? "answer" : isFoundApp(cur) ? "open" : people.verb(cur) ?? thing.verb(cur) ?? nowNewVerb(cur) ?? textVerb(cur, tools, whereTextGoes()) ??
     (
     (cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:")) && whereTextGoes() ? "put it in"
     : answerOfItem(cur) || cur?.kind === "calc" || cur?.kind === "clipboard" || cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:")
@@ -2508,7 +2515,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // polite region at the foot reads the same sentence, so nothing is announced twice.
   // Until the apps have answered for these words, nothing is said to be missing.
   const looking = !locked && actions.length > 0 && source !== "themes" && q.trim().length >= CROSS_MIN_CHARS && (cross.q !== q.trim() || cross.place !== only?.word);
-  const noMatchText = walk.says ? null : only ? (placeMiss && !cross.failed.length ? placeSays(only, q, false) : null) : "noMatch" in ranked && ranked.noMatch && !alias && !sheet && flat[0]?.id !== ADDRESS_ID ? (looking ? `Looking for "${quoted(q)}" in your apps…` : `Nothing in Mini matches "${quoted(q)}".`) : null;
+  const noMatchText = walk.says ? null : only ? (placeMiss && !cross.failed.length ? placeSays(only, q, false) : null) : "noMatch" in ranked && ranked.noMatch && !alias && !sheet && flat[0]?.id !== ADDRESS_ID && !isFoundApp(flat[0]) ? (looking ? `Looking for "${quoted(q)}" in your apps…` : `Nothing in Mini matches "${quoted(q)}".`) : null;
   // Nothing of Mini's for these words, only what is offered for any: one example to try instead.
   const tryThis = sheetOn && !sheet && !looking && flat[0]?.id !== ADDRESS_ID && flat.every((i) => LAST_RESORT.has(i.kind) && !quickOf(i) && !isSkillRow(i)) ? fittingExample(q, examples) : null;
   const scopeName = scope === "all" ? "" : SCOPES.find((s) => s.value === scope)?.label ?? "";
