@@ -56,3 +56,50 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent sees what the team keeps and d
     await expect(vic.action("platform.team.discussion.join.v1", item)).rejects.toThrow(/may look here but not join discussions/);
   } finally { await t.end(); }
 }, 120_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("an agent answers, keeps and hands over for its person: each is asked first, and the teammate sees whose agent it was", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: ["dev.mini.platform"], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben"), vic = t.of("Vic");
+    const mini = shell(t, ben), item = { app: APP, key: KEY, title: "Launch board" };
+    await mini.say("Who can finish the top row?");
+    const room = async (name: string) => (await ben.call("GET", `/collab/project/${t.project}/${name}?account=${ben.account}&org=${t.org}&app_id=core`));
+    const messages = async () => { const c = (await mini.portal("GET", "conversations?kind=channel")).conversations[0]; return (await mini.portal("GET", `conversations/${c.id}/messages`)).messages; };
+    /** Claude asks, Asha says yes to the card she sees, and Claude asks again, as an agent does. */
+    const allowed = async (action: string, input: Record<string, unknown>) => {
+      const ask = await asha.asAgent("Claude", action, input);
+      expect(ask).toMatchObject({ status: "pending", request: expect.any(String) });
+      const request = (await asha.call("GET", "/requests")).find((r: { id: string }) => r.id === ask.request);
+      await asha.call("POST", `/requests/${ask.request}/decide`, { decision: "allow_once" });
+      return { card: request.detail.card, done: await asha.asAgent("Claude", action, input) };
+    };
+
+    const said = await allowed("platform.team.discussion.reply.v1", { ...item, text: "I can. @Ben, by Friday?", mention: ["Ben"] });
+    expect(said.card).toMatchObject({ kind: "other", what: { text: "Comment on 'Launch board'" }, preview: { text: "I can. @Ben, by Friday?" }, undo: { state: "no" } });
+    expect(said.done).toMatchObject({ status: "ok", output: { sent: true, seq: 2 } });
+    // The host names the writer. Here that is the app, as this test installs it from a file; the one that comes with Mini names the
+    // agent (`writer_stamp` in crates/mini-host/src/portal.rs and its tests).
+    expect((await messages()).at(-1)).toMatchObject({ from: `user:${asha.id}`, body: `I can. @{user:${ben.id}}, by Friday?`, via: "dev.mini.platform" });
+    expect((await mini.portal("GET", "notifications")).notifications.length, "Ben is told he was mentioned").toBeGreaterThan(0);
+
+    const kept = await allowed("platform.team.shelf.keep.v1", { ...item, note: "For Friday" });
+    expect(kept).toMatchObject({ card: { what: { text: "Keep on the team shelf 'Launch board'" }, preview: { text: "For Friday" }, undo: { state: "undoable" } }, done: { output: { kept: true } } });
+    expect((await room("shelf")).entries[ID].value).toMatchObject({ title: "Launch board", byName: "Asha", via: "Claude", note: "For Friday" });
+
+    const handed = await allowed("platform.team.item.handover.v1", { ...item, to: "Ben", note: "The top row is left" });
+    expect(handed.card).toMatchObject({ what: { text: "Hand over 'Launch board'" }, where: { text: expect.stringContaining("Ben") }, preview: { text: "The top row is left" } });
+    expect(handed.done).toMatchObject({ output: { to: "Ben", told: true } });
+    expect((await room("items")).entries[ID].value).toMatchObject({ count: 3, with: { to: ben.id, byName: "Asha", via: "Claude" } });
+
+    // Ben's own agent sees it is his, and from whom.
+    const his = await ben.asAgent("Claude", "platform.team.items.v1", { show: "with_me" });
+    expect(his.output.items).toEqual([expect.objectContaining({ key: KEY, discussion: expect.objectContaining({ with: expect.objectContaining({ to: "You", from: "Asha", via: "Claude", me: true }) }) })]);
+
+    // Vic may only look, and what an agent calls by another title is nobody's yes.
+    await expect(vic.action("platform.team.discussion.reply.v1", { ...item, text: "Hi" })).rejects.toThrow(/Vic may look here but not write/);
+    await expect(vic.action("platform.team.shelf.remove.v1", item)).rejects.toThrow(/may look at this shelf but not change it/);
+    await expect(asha.action("platform.team.shelf.remove.v1", { ...item, title: "Old notes" })).rejects.toThrow(/is called “Launch board” here/);
+    expect(await asha.action("platform.team.shelf.remove.v1", item)).toMatchObject({ removed: true });
+    expect((await room("shelf")).entries[ID]?.tomb ?? true).toBe(true);
+  } finally { await t.end(); }
+}, 120_000);

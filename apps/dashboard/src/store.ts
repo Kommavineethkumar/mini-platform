@@ -4,7 +4,7 @@ import { batch, computed, effect, signal, untracked, type Signal } from "@preact
 import { DashError, asDashError, type ActivityRow, type HostApi, type PressOptions, type RequestsResult } from "./client";
 import { ACTIVITY_CAP, INVOKE_CAP, heard, libraryTarget, pressRefused, refusedAccess, stoppedPart, takenIn, takenLine, tileNeeds, type AccessWord, type FollowedCap, type Taken, type TakenRecord } from "./core/accessTaken";
 import { applyMap } from "./core/mapping";
-import { normalizeWidgetData, emptyData } from "./core/data";
+import { normalizeWidgetData, emptyData, undoAnswer } from "./core/data";
 import { DOC_KEY, MAX_ITEMS, addInstance, appKey, defaultDoc, dropUnusedCustoms, newCustom, placeFromCatalog, reconcilePristine, removeInstance, sanitizeDoc, setInput, setOrder, setSize, setTileStyle, uid, upsertCustom } from "./core/doc";
 import { NotYet, firstAnswer, stillComing } from "./core/firstAnswer";
 import type { Cols } from "./core/grid";
@@ -795,12 +795,22 @@ export class Store {
   async runAction(instId: string, a: ActionRef): Promise<boolean> {
     if (this.stopped(INVOKE_CAP)) { this.say(pressRefused(), "warn"); return false; }
     try {
-      await this.host.invokePerson(a.id, a.input ?? {});
+      const output = await this.host.invokePerson(a.id, a.input ?? {});
       this.refresh(instId);
-      const back = a.undo;
+      const back = a.undo ?? (a.done ? await this.undoOf(a.id, output) : undefined);
       if (a.done) this.say(a.done, "check", undefined, back ? () => { void this.runAction(instId, { id: back.id, input: back.input, label: "Undo" }); } : undefined);
       return true;
     } catch (e) { this.say(asDashError(e).message, "warn"); return false; }
+  }
+
+  /** The way back an action answered with, when it is another action of the same app and sends nothing out of Mini. */
+  private async undoOf(actionId: string, output: unknown): Promise<ActionRef["undo"]> {
+    const u = undoAnswer(output);
+    if (!u) return undefined;
+    const defs = this.actionDefs ?? await this.host.actions().catch(() => null);
+    this.actionDefs = defs;
+    const app = defs?.find((d) => d.id === actionId)?.appId;
+    return app && defs?.some((d) => d.id === u.id && d.appId === app && d.sideEffect !== "external") ? u : undefined;
   }
 
   /** A pinned action is waiting for the person to confirm it (destructive actions ask every time). */

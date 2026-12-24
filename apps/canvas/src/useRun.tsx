@@ -7,6 +7,7 @@ import { Icon, IconButton } from "@mini/kit";
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ownKeys } from "./BoardDock";
+import type { ConnectorPath } from "./connector";
 import type { AskShell } from "./askShell";
 import { chatOf, isChatBoard } from "./chatBoard";
 import { toBoard, type LiveFilm } from "./film";
@@ -26,6 +27,10 @@ export interface RunHost {
   vp: Viewport;
   bounds(id: ShapeId): Rect | undefined;
   title(id: ShapeId): string | undefined;
+  /** A cable as it is drawn. */
+  path(id: ShapeId): ConnectorPath | undefined;
+  /** Opens the board's history. Absent: it has none now. */
+  lookBack?: () => void;
   /** The one card that is picked, if there is one: a chosen file goes to it. */
   picked: ShapeId | null;
   call?: (action: string, input: unknown) => Promise<unknown>;
@@ -93,14 +98,16 @@ export function useRun(host: RunHost): RunView {
   const n = useRef(0), picker = useRef<HTMLInputElement>(null);
   const tell = (text: string) => setLine({ key: `run:${++n.current}`, text });
 
-  // The board was closed when the run paused, asked or ended: it is asked once, when its board is first seen.
+  // The board was closed when the run paused, asked or ended: it is asked once, when its board is first seen. After it has ended it is
+  // asked again when something was set for the next task, because nothing comes from the run by itself any more.
+  const [again, setAgain] = useState(0);
   useEffect(() => {
-    if (!mine || !task || !film?.active || !live.current.call) return;
+    if (!mine || !task || !live.current.call) return;
     let gone = false;
     const at = clock();
     void live.current.call(GET, { task, now: true }).then((out) => { if (!gone && isObj(out) && validNow(out.now)) setAsked({ task, at, now: out.now }); }).catch(() => { /* an Agent from before this, or none: the board's own word stands */ });
     return () => { gone = true; };
-  }, [mine, task, film?.active]);
+  }, [mine, task, film?.active, again]);
   const told = film?.now, now = !mine ? undefined : asked && asked.task === task && (!told || asked.at > told.at) ? asked.now : told?.now;
   const going = isLive(now), paused = now?.state === "paused";
 
@@ -212,7 +219,8 @@ export function useRun(host: RunHost): RunView {
   }, [going, host.stage.current]);
 
   const tune = useTune({
-    film: mine ? film : null, now, going, paused, vp: host.vp, picked: host.picked, bounds: host.bounds, title: host.title, cardAt, tell,
+    film: mine ? film : null, now, going, paused, vp: host.vp, picked: host.picked, bounds: host.bounds, title: host.title, path: host.path, stage: host.stage, cardAt, tell,
+    see: () => setFolded(null), refresh: () => setAgain((k) => k + 1),
     over: (card) => setOver(card ? { card } : null), leave: () => live.current.leave(), newId: () => live.current.newId(),
     ...(host.call ? { call: (action: string, input: unknown) => (live.current.call as NonNullable<RunHost["call"]>)(action, input) } : {}),
   });
@@ -271,14 +279,15 @@ export function useRun(host: RunHost): RunView {
       </section>
     )}
   </>;
-  const tools = !going ? null : <span class="dock-tools">
+  const lookBack = mine && host.lookBack && <IconButton icon="history" label="Look back" onClick={() => live.current.lookBack?.()} />;
+  const tools = !going ? (tune.tools || lookBack ? <span class="dock-tools">{tune.tools}{lookBack}</span> : null) : <span class="dock-tools">
     {request && quiet && <button type="button" class="dock-mode" onClick={() => setFolded(null)}><Icon name="chat" size={14} />{review ? "See what it needs" : "See its question"}</button>}
     <input ref={picker} type="file" hidden multiple aria-hidden="true" tabIndex={-1} onChange={(e) => {
       const files = [...(e.currentTarget.files ?? [])], h = live.current, card = h.film && h.picked ? Object.keys(h.film.shapes).find((k) => h.film?.shapes[k] === h.picked) : undefined;
       e.currentTarget.value = "";
       giveAll.current(card ?? null, files);
     }} />
-    {tune.tools}
+    {tune.tools}{lookBack}
     <IconButton icon="file" label="Give it a file" onClick={() => picker.current?.click()} />
     {paused || wish === "pause"
       ? <button type="button" class="dock-mode" disabled={wish === "go"} onClick={() => run("go")}><Icon name="play" size={14} />Go on</button>

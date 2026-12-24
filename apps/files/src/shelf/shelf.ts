@@ -201,12 +201,14 @@ export function textOf(bytes: Uint8Array<ArrayBuffer>): string | undefined {
 // ------------------------------------------------------------------ marks and who may do what
 
 export interface Marks { seen: Readonly<Record<string, number>>; saved: Readonly<Record<string, number>> }
-export type Mark = "New" | "Updated since you saved a copy";
+export type Mark = "New" | "Updated" | "Updated since you saved a copy";
+/** The newest version this person had in front of them, 0 for none. Saving a copy is looking too. */
+export const looked = (file: SharedFile, marks: Marks): number => Math.max(marks.seen[file.id] ?? 0, marks.saved[file.id] ?? 0);
 export function markOf(file: SharedFile, marks: Marks, me: string | undefined): Mark | undefined {
   if (file.by.id === me) return undefined;
-  const saved = marks.saved[file.id];
-  if (saved !== undefined) return saved < file.version ? "Updated since you saved a copy" : undefined;
-  return marks.seen[file.id] === undefined ? "New" : undefined;
+  const saved = marks.saved[file.id], last = looked(file, marks);
+  if (saved !== undefined && saved < file.version) return "Updated since you saved a copy";
+  return last === 0 ? "New" : last < file.version ? "Updated" : undefined;
 }
 
 /** Workspace owners and admins may take down what someone else shared. In a project they are its managers. */

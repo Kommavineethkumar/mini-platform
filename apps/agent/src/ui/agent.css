@@ -505,6 +505,12 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .rowmenu { position: fixed; width: min(220px, calc(100vw - 8px)); max-height: calc(100vh - 8px); overflow: auto; border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); padding: var(--sp-15); z-index: 35; display: flex; flex-direction: column; gap: var(--sp-05); }
 .mrow.danger .l { color: var(--danger-ink); }
 .ag-list .hit { display: flex; flex-direction: column; gap: 1px; border: 0; background: transparent; text-align: left; margin: 0 var(--sp-15); padding: 5px var(--sp-2); border-radius: var(--c-row-r, var(--r-md)); color: var(--ink); }
+/* Kept answers: the first words over which chat they are in, and a button to take the mark off. */
+.ag-kept { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; }
+.ag-kept-row { display: flex; align-items: center; gap: var(--sp-05); padding-right: var(--sp-15); }
+.ag-kept-row > .hit { flex: 1; min-width: 0; }
+.ag-kept-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--fs-body); overflow-wrap: anywhere; }
+.ag-kept-row .s { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-list .hit:hover { background: var(--c-row-hov-c, var(--hover)); }
 .ag-list .hit .t { font-size: var(--fs-body); font-weight: 550; }
 .ag-list .hit .s { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); overflow-wrap: anywhere; }
@@ -539,7 +545,8 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .trow .acts { display: flex; gap: var(--sp-15); flex: none; flex-wrap: wrap; justify-content: flex-end; }
 .mem-list li.mem-item { align-items: flex-start; flex-wrap: wrap; row-gap: var(--sp-1); }
 .mem-main { flex: 1 1 100%; min-width: 0; }
-.mem-item.dormant, .mem-item.superseded { opacity: .7; }
+/* A faded or replaced memory says so on its pill; its text steps back to the muted ink, never through opacity, which took it and its buttons under 4.5:1. */
+.mem-item:is(.dormant, .superseded) .mem-text { color: var(--muted); }
 .mem-item.held { border-left: 3px solid var(--danger-ink); background: var(--danger-wash); }
 .mem-item.focus { box-shadow: inset 3px 0 0 var(--accent); }
 .mem-held-source { color: var(--danger-ink); }
@@ -1302,7 +1309,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .bs-preview-card { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--agent-wash); color: var(--agent-ink); box-shadow: inset 0 0 0 1px var(--agent-line); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .bs-preview-card.off { background: var(--wash); color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair); }
 .bs-trigger-card, .bs-handoff-row, .bs-dlq-row { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); }
-.bs-trigger-card.off { opacity: .6; }
+.bs-trigger-card.off .bd-t { color: var(--muted); }
 .bs-trigger-card .bd-text, .bs-handoff-row .bd-text, .bs-dlq-row .bd-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .bs-trigger-card .bd-s, .bs-handoff-row .bd-s, .bs-dlq-row .bd-s { white-space: normal; overflow-wrap: anywhere; }
 .bs-handoff-row > svg { flex: none; color: var(--agent); }
@@ -1493,7 +1500,8 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .crew-member::after { bottom: -11px; opacity: 0.35; }
 .crew-member.returned::after { opacity: 1; }
 .crew-member.failed { box-shadow: var(--canvas-shadow), inset 0 0 0 1px var(--danger); }
-.crew-member.queued { opacity: 0.7; }
+.crew-member.queued :is(.crew-model, .crew-mtitle) { color: var(--muted); }
+.crew-member.queued::before { opacity: 0.35; }
 .crew-mhead { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-meta); }
 .crew-model { color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crew-mtitle { font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1510,7 +1518,7 @@ button.ag-fork-badge:hover:not(:disabled) .ag-fork-name { text-decoration: under
 .crew-stats dt { font-size: var(--fs-meta); color: var(--muted); }
 .crew-stats dd { margin: 0; }
 .crew-foot { display: flex; align-items: center; gap: var(--sp-2); padding-left: var(--sp-5); font-size: var(--fs-meta); }
-.crew-speed { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ok); }
+.crew-speed { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ok-ink); }
 @media (max-width: 520px) { .crew-members { grid-template-columns: minmax(0, 1fr); } .crew-members::before, .crew-members::after { display: none; } .crew-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* output: honest truncation and the full viewer */
@@ -2195,7 +2203,8 @@ button.todo-strip:hover { background: var(--hover); }
 @media (max-width: 760px) { .nc-grid { grid-template-columns: minmax(0, 1fr); } }
 .nc-crew { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--sp-2); }
 .nc-member { padding: var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); display: flex; flex-direction: column; gap: var(--sp-1); }
-.nc-member.off { opacity: 0.6; }
+.nc-member.off .nc-mhead > b { color: var(--muted); }
+.nc-member.off .nc-meter { opacity: 0.6; }
 .nc-mhead { display: flex; align-items: center; gap: var(--sp-15); }
 .nc-tools, .nc-spend { font-size: var(--fs-meta); }
 .nc-meter { height: 4px; border-radius: var(--r-pill); background: var(--hair); overflow: hidden; }

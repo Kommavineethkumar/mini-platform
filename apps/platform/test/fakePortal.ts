@@ -8,7 +8,7 @@ type Entry = { value: unknown; seq: number; by: string; at: number };
 export interface Channel { id: string; title: string; members: string[]; messages: Record<string, unknown>[] }
 export type FakePortal = ReturnType<typeof fakePortal>;
 
-const PEOPLE: Record<string, string> = { u_asha: "Asha", u_ben: "Ben", u_vic: "Vic" };
+const PEOPLE: Record<string, string> = { u_asha: "Asha", u_ben: "Ben", u_vic: "Vic", u_sam: "Sam", u_sam2: "Sam" };
 
 export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string, unknown][]; /** By a part of `"<METHOD> <path>"`. */ refuse?: Record<string, Refusal> }) {
   const room = (list: [string, unknown][] = []) => new Map<string, Entry>(list.map(([id, value], i) => [id, { value, seq: i + 1, by: "u_ben", at: 1 }]));
@@ -28,6 +28,11 @@ export function fakePortal(init: { shelf?: [string, unknown][]; items?: [string,
     const no = (r: Refusal) => ({ status: r.status, body: { error: { code: r.code, message: r.message, detail: r.reason ? { code: r.reason } : {} } } });
     for (const [part, r] of Object.entries(init.refuse ?? {})) if (`${method} ${path}`.includes(part)) return no(r);
     if (path === "me") return ok({ user: { id: "u_asha", name: "Asha" }, orgs: [{ id: "o1", name: "Acme", role: "member", workspaces: [{ id: "w1", name: "Product", role: "member", projects: [{ id: "p1", name: "Launch", role: "member" }] }] }] });
+    const q = /^orgs\/o1\/people\?.*\bq=([^&]*)/.exec(path);
+    if (q) {
+      const like = decodeURIComponent(q[1]).toLowerCase();
+      return ok({ people: Object.entries(PEOPLE).map(([userId, name]) => ({ userId, name, email: `${userId.slice(2)}@acme.test` })).filter((p) => `${p.name} ${p.email}`.toLowerCase().includes(like)) });
+    }
     const r = /^orgs\/o1\/collab\/(?:project\/p1|workspace\/w1)\/core\/(\w+)(\/ops)?$/.exec(path);
     if (r) {
       const entries = rooms[r[1]];
