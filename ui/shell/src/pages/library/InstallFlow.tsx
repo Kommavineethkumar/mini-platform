@@ -17,7 +17,7 @@ import { openApp } from "../../state/launcher";
 import { noteUpdated } from "../../state/updates";
 import { REPLACE_LOSSES, acceptedIds, existingText, reviewLines, sourceText, takenBy, type ReviewLine } from "./logic";
 import { reviewCells, type ReviewCells } from "./reviewCells";
-import { addedLines, confirmCopy } from "./installSteps";
+import { addedLines, confirmCopy, forWhom } from "./installSteps";
 import { UNDO_GLYPH, UNDO_TONE } from "../../state/trustModel";
 import { elsewhereHeading } from "./incomingWords";
 import { TurnOnBackground } from "./TurnOnBackground";
@@ -139,7 +139,7 @@ export function InstallFlow(props: {
     const copy = confirmCopy({ name: target.name, version: target.version, where, asks: target.asks });
     const final = copy.button !== "Continue";
     return (
-      <Dialog title="Confirm" sub={`${target.name} ${target.version}`} width={480} onClose={props.onClose}
+      <Dialog title={`Install ${target.name}?`} sub={`Version ${target.version}`} width={480} onClose={props.onClose}
         footer={<>
           <Button onClick={() => setConfirming(false)} disabled={act.busy}>Back</Button>
           <Button kind="primary" onClick={() => start(false, final)} disabled={act.busy}>{act.busy ? "Checking…" : copy.button}</Button>
@@ -346,11 +346,11 @@ export function ReviewDialog(props: {
   const working = lab ? (props.updating ? "Updating…" : "Installing…") : "Working…";
   const permsHead = `perms-${useId()}`;
   const primary = props.busy ? working : replaces ? "Replace and install" : props.updating ? (needsMore ? "Accept and update" : "Update and allow")
-    : localBuild ? "Install" : fromFile ? "Install anyway" : lab ? `Install for ${where}` : n ? "Install and allow" : "Install";
+    : localBuild ? "Install" : fromFile ? "Install anyway" : lab ? `Install for ${forWhom(where)}` : n ? "Install and allow" : "Install";
   return (
     <Dialog title={away?.title ?? title} sub={sub} width={600} onClose={props.onClose}
       footer={<>
-        {(!lab || props.updating || replaces || fromFile) && <span class="muted" style={{ marginRight: "auto", fontSize: "var(--fs-sm)" }}>Installs for {where}</span>}
+        {(!lab || props.updating || replaces || fromFile) && <span class="muted" style={{ marginRight: "auto", fontSize: "var(--fs-sm)" }}>Installs for {forWhom(where)}</span>}
         <Button onClick={needsMore ? props.onKeep ?? props.onClose : props.onClose} disabled={props.busy}>{needsMore ? "Keep current" : "Not now"}</Button>
         {needsMore && <Button onClick={() => props.onConfirm(newOff)} disabled={props.busy || stale}>Update without new access</Button>}
         {/* A stale offer cannot be accepted: its button stays, plain and disabled, so "Check for updates" is the one default. */}
@@ -376,7 +376,6 @@ export function ReviewDialog(props: {
         </div>
       </div>
       {review.source && <div class="muted" data-testid="install-source" style={{ fontSize: textPx(12) }}>Comes from {sourceText(review.source)}.</div>}
-      {review.sha256 && <div class="muted mono" data-testid="package-sha256" title={review.sha256} style={{ fontSize: textPx(11.5), userSelect: "text" }}>Package fingerprint (SHA-256) {review.sha256.slice(0, 16)}…</div>}
       {diff.length > 0 && <p data-testid="update-diff" style={{ margin: 0, fontSize: textPx(12.5) }}>{diff.join(" ")}</p>}
       {lines.length > 0 && (
         <p data-testid="capability-summary" style={{ margin: 0, fontSize: textPx(12.5) }}>
@@ -403,6 +402,9 @@ export function ReviewDialog(props: {
           </ul>
         </div>
       )}
+      {/* The fingerprint is for whoever compares files: one press away, not between the app's name and what it can touch. */}
+      {review.sha256 && <details class="set-disc lib-tech"><summary>Technical details</summary>
+        <div class="muted mono" data-testid="package-sha256">Package fingerprint (SHA-256) <span class="lib-sha">{review.sha256}</span></div></details>}
       <ErrorNote error={stale ? "This update offer changed. Nothing was installed. Check for updates to see what’s available now." : props.error} />
     </Dialog>
   );
@@ -448,7 +450,7 @@ export function ReadyDialog(props: { app: InstalledApp; reach: readonly string[]
   const openable = Boolean(shell?.enabled && shell.manifest.views?.length);
   const doneRef = useRef<HTMLSpanElement>(null);
   useEffect(() => { doneRef.current?.querySelector("button")?.focus(); }, []);
-  const scope = app?.scope ? scopeLabel(app.scope, props.tree) : undefined;
+  const scope = app?.scope ? forWhom(scopeLabel(app.scope, props.tree)) : undefined;
   const added = addedLines(shell?.manifest ?? app?.manifest);
   return (
     <Dialog title={`${name} is ready`} sub={scope ? `Installed for ${scope}.` : "Installed."} width={460} onClose={props.onDone}
@@ -498,7 +500,7 @@ export function LocalDoneDialog(props: { app: InstalledApp; name: string; onDone
 export function InstallingDialog(props: { name: string; version?: string; where: string; updating?: boolean }) {
   const verb = props.updating ? "Updating" : "Installing";
   return (
-    <Dialog title={`${verb} ${props.name}`} sub={`${props.version ? `${props.version} · ` : ""}${props.updating ? "Stays installed" : "For"} ${props.where}`} width={440} onClose={() => {}}>
+    <Dialog title={`${verb} ${props.name}`} sub={`${props.version ? `${props.version} · ` : ""}${props.updating ? "Stays installed for" : "For"} ${forWhom(props.where)}`} width={440} onClose={() => {}}>
       <div data-testid="install-progress" aria-live="polite" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <ProgressLine label={`${verb} ${props.name}`} color="var(--progress)" />
         <span class="muted" style={{ fontSize: textPx(12.5) }}>{props.updating ? "Mini is fetching the new version, and asks you first if it wants more access." : "Mini is getting it ready."} This takes a moment.</span>
