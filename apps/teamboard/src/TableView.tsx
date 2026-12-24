@@ -3,7 +3,7 @@ import { EmptyPanel, Icon, Pill, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { assigneeName, dueInfo, labelKind } from "./core";
 import type { Column, FieldDef, Milestone, Person, Task } from "./core";
-import { sortTasks } from "./table";
+import { sortName, sortTasks } from "./table";
 import type { Sort } from "./table";
 import { AssigneeMark, BlockedPill, RiskPills } from "./parts";
 import { FieldReadout } from "./fields";
@@ -17,8 +17,6 @@ import type { Several } from "./SelectBar";
 /** The most custom fields shown as their own columns; the rest are in the task. */
 const MAX_FIELD_COLUMNS = 4;
 
-// Words for the built-in sort keys, so the table caption never reads a raw key.
-const BUILT_IN_SORT_NAMES: Record<string, string> = { column: "Status", due: "Due", title: "Title", assignee: "Assignee", milestone: "Milestone" };
 /** A dense, sortable list of the tasks on the board. Rows open the task; the status can be changed in place. */
 export function TableView(p: {
   tasks: Task[]; columns: Column[]; defs: FieldDef[]; people: Person[]; today: string; sort: Sort | null; canWrite: boolean; selected: string | null;
@@ -61,7 +59,7 @@ export function TableView(p: {
     <div class="tv-wrap">
       {p.addSlot}
       <table class={`tv${p.several?.on ? " can-pick" : ""}`} data-picking={p.several?.picking || p.several?.selected.length ? "" : undefined}>
-        <caption class="tb-sr">Tasks{sort ? `, sorted by ${sortedField?.name ?? BUILT_IN_SORT_NAMES[sort.key] ?? sort.key} ${sort.dir === "asc" ? "ascending" : "descending"}` : ""}</caption>
+        <caption class="tb-sr">Tasks{sort ? `, sorted by ${sortName(sort.key, p.defs)} ${sort.dir === "asc" ? "ascending" : "descending"}` : ""}</caption>
         <thead>
           <tr>
             {head("title", "Title", "tv-c-title")}

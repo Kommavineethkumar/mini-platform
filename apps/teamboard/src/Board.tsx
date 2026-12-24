@@ -38,7 +38,7 @@ import type { AgentGate } from "./plan";
 import { POLL_LIVE_MS, POLL_PLAIN_MS, useLiveSync } from "./live";
 import { QUICK_FILTERS, applyQuick, blockedByServer, openBlockers, quickCounts, searchTasks, toggleQuick } from "./triage";
 import type { Quick } from "./triage";
-import { DEFAULT_PREFS, nextSort, nextView, parsePrefs, prefsKey } from "./table";
+import { DEFAULT_PREFS, nextSort, nextView, parsePrefs, prefsKey, sortName } from "./table";
 import type { Sort, ViewMode, ViewPrefs } from "./table";
 import { useBoardMotion } from "./boardMotion";
 import { UNDO_DELETE_MS, UNDO_MS, moveAnnouncement, planUndo, undoAnnouncement, undoFor, undoLive, undoMessage } from "./undo";
@@ -71,6 +71,9 @@ import { confirms, mayHaveSaved, patchOf } from "./severalTasks";
 import type { Change } from "./severalTasks";
 import { TodayLine, useToday } from "./useToday";
 import { picksOn, planParam, todayKey, todayTasks } from "./todayPicks";
+import { SaveView, SavedViewsRow, useSavedViews } from "./SavedViews";
+import { EVERYTHING, viewsKey } from "./savedViews";
+import type { ViewBoard, ViewState } from "./savedViews";
 import { LinkedCount, LinkedWork } from "./WorkLinks";
 import { ADD_WORK_SEEN_KEY, VIEW_ONLY, openWork, readAddWork, readSeen, usedWords, withSeen, workKey } from "./linkedWork";
 import type { AddWorkRead, Work } from "./linkedWork";
@@ -629,13 +632,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (!discard) draft.input?.focus({ preventScroll: true });
     else if (!keepPendingAdd()) switchView(review.to);
   };
-  const chooseSort = (key: string) => {
-    // Continue the sort cycle from the latest choice, not the last painted Table.
-    const next = { ...currentViewPrefs.current, sort: nextSort(currentViewPrefs.current.sort, key) };
+  const setPrefs = (next: ViewPrefs) => {
     showPrefs(next);
     if (prefsRead.pending) prefsRead.pending.sort = next.sort;
     else savePrefs(next);
   };
+  // Continue the sort cycle from the latest choice, not the last painted Table.
+  const chooseSort = (key: string) => setPrefs({ ...currentViewPrefs.current, sort: nextSort(currentViewPrefs.current.sort, key) });
 
   // A task named in view params opens after its board loads.
   const initialTask = taskParam(mini.view.params);
@@ -873,11 +876,34 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const activeCount = (filter !== "everyone" ? 1 : 0) + (kind !== "all" ? 1 : 0) + (ffDef && fieldFilter?.value ? 1 : 0) + quick.length + (quietOnly ? 1 : 0) + (sinceOnly ? 1 : 0) + (effMs ? 1 : 0) + (groupDef ? 1 : 0);
   /** Clears the search and every filter (grouping stays: it hides nothing). */
   const showAllTasks = () => { setQuery(""); setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); quiet.clear(); since.clear(); due.clear(); setMsFilter(""); };
-  const filtersShown = filtersOpen || activeCount > 0;
+  // Your own views (Labs): what is on screen as one thing that has a name.
+  const onScreen: ViewState = {
+    view, who: filter, kind, quick, quiet: !!quietOnly, query,
+    field: ffDef && fieldFilter?.value ? { id: ffDef.id, value: fieldFilter.value, name: ffDef.name, label: fieldChoices(ffDef, tasks, people).find((c) => c.value === fieldFilter.value)?.label ?? fieldFilter.value } : null,
+    milestone: effMs ? { id: effMs, name: msSel?.title ?? "No milestone" } : null, group: groupDef ? { id: groupDef.id, name: groupDef.name } : null,
+    sort: sort ? { ...sort, name: sortName(sort.key, defs) } : null,
+  };
+  const viewBoard = useMemo<ViewBoard | null>(() => (labs.views && data ? { tasks, people, defs: shownDefs, filterable: filterDefs, groupable: groupDefs, meId, today, doneColumn, milestones: milestoneError ? null : milestones, quiet: labs.quiet ? quiet.days : null } : null),
+    [labs.views, data, meId, today, doneColumn, milestones, milestoneError, labs.quiet, quiet.days]);
+  const beforeView = useRef<ViewPrefs | null>(null);
+  const showState = (s: ViewState, to: ViewPrefs) => {
+    setFilter(s.who); setKind(s.kind); setQuick(s.quick); setQuery(s.query); setFieldFilter(s.field ? { id: s.field.id, value: s.field.value } : null);
+    setMsFilter(s.milestone?.id ?? ""); setGroupId(s.group?.id ?? ""); setFiltersOpen(false);
+    if (s.quiet !== !!quietOnly) quiet.toggle();
+    since.clear(); due.clear();
+    setPrefs({ view: currentViewPrefs.current.view, sort: to.sort });
+    chooseView(to.view);
+  };
+  const saved = useSavedViews({ on: labs.views, store: prefs, storeKey: viewsKey(ctx), now: onScreen, board: viewBoard, say: (words) => say(words),
+    apply: (s) => { if (!saved.pressed) beforeView.current = currentViewPrefs.current; showState(s, { view: s.view, sort: s.view === "table" ? s.sort && { key: s.sort.key, dir: s.sort.dir } : currentViewPrefs.current.sort }); },
+    reset: () => { showState(EVERYTHING, beforeView.current ?? { view, sort: null }); beforeView.current = null; },
+    onUnsaved: () => mini.ui.toastError("Your views could not be kept on this device. They hold until you close the board.") });
+  // A saved view says by its name what is on, so the filters stay folded until they are asked for.
+  const filtersShown = filtersOpen || (activeCount > 0 && !saved.pressed);
   // The filters row opens above the view, which slides down for it instead of dropping.
   const page = useRef<HTMLDivElement>(null);
   useKeepPlace(page);
-  useListMotion(page, VIEW_ROW, { selector: ":scope > .tb-view", layout: filtersShown ? "filters" : "" });
+  useListMotion(page, VIEW_ROW, { selector: ":scope > .tb-view", layout: `${filtersShown ? "filters" : ""}${saved.list?.length ? " views" : ""}` });
   // What the filters let through. When it changes the tasks are other tasks, so the board settles instead of shuffling.
   const shownBy = JSON.stringify([filter, kind, ffDef && fieldFilter?.value ? [ffDef.id, fieldFilter.value] : null, effectiveQuery.trim(), quick, quietOnly, !!sinceOnly, effMs, groupDef?.id ?? ""]);
   const landCard = useBoardMotion(colsRef, view === "board" ? columns.map((c) => ({ id: c.id, cards: (groups[c.id] ?? []).map((t) => t.id) })) : NO_COLUMNS, shownBy);
@@ -1614,7 +1640,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // ---- keyboard: single keys while you are not typing (`keyIntent`), j and k through the tasks on screen
   const kb = useRef({ canWrite: false, canUndo: false, canSelect: false, canPlan: false, selecting: false, blocked: false, view: "board" as ViewMode });
-  kb.current = { canWrite: can.write, canUndo: !!undo || !!several.result?.undo, canSelect: several.on && view !== "timeline", canPlan: labs.plan && !!data, selecting: several.picking || !!several.run || several.selected.length > 0, blocked: catching || !!several.menu || !!openId || !!arrival || settingsOpen || helpOpen || shareOpen || !!moreMenu || !!msManager || !!held || !!labs.view || !!roomColumn || completion?.request.api === api, view };
+  kb.current = { canWrite: can.write, canUndo: !!undo || !!saved.undo || !!several.result?.undo, canSelect: several.on && view !== "timeline", canPlan: labs.plan && !!data, selecting: several.picking || !!several.run || several.selected.length > 0, blocked: catching || !!several.menu || !!openId || !!arrival || settingsOpen || helpOpen || shareOpen || !!moreMenu || !!msManager || !!held || !!labs.view || !!roomColumn || completion?.request.api === api, view };
   const act = useRef<(i: string) => void>(() => {});
   act.current = (intent) => {
     if (intent === "search") { searchRef.current?.focus(); searchRef.current?.select(); }
@@ -1622,7 +1648,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     else if (intent === "quick") setCatching(true);
     else if (intent === "view") chooseView(nextView(view));
     else if (intent === "filters") setFiltersOpen((o) => !o);
-    else if (intent === "undo") { if (undo) undoLast(); else void several.undo(); }
+    else if (intent === "undo") { if (undo) undoLast(); else if (saved.undo) saved.takeBack(); else void several.undo(); }
     else if (intent === "clear") several.clear();
     else if (intent === "select" || intent === "select-to") {
       const id = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-task]")?.dataset.task;
@@ -1844,7 +1870,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
               </select>
             </span>
           )}
+          <SaveView saved={saved} onSaved={() => { beforeView.current = null; setFiltersOpen(false); }} />
         </section>
+        {data && !empty && <SavedViewsRow saved={saved} />}
         {mentionsOpen && !personal && <BoardMentions account={ctx.account??""} org={bare(ctx.org)} people={data?.people} onOpen={openMention} defaultOpen onClosed={() => setMentionsOpen(false)} />}
       </div>
       {moreMenu && (
@@ -2172,6 +2200,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
           <span class="tb-undo-msg">{undoMessage(undo)}{undoOver > 0 && ` · ${undoOver} over`}<span class="muted"> · {undo.title}</span></span>
           <button type="button" class="tb-undo-btn" onClick={undoLast} aria-keyshortcuts="z">Undo <Kbd>Z</Kbd></button>
           <span class="tb-undo-bar" aria-hidden="true" style={{ animationDuration: `${undoFor(undo)}ms` }} />
+        </div>
+      )}
+      {!undo && saved.undo && (
+        <div class="tb-undo" role="group" aria-label="Undo the change to your views" key={saved.undo.at}>
+          <span class="tb-undo-msg">{saved.undo.words}</span>
+          <button type="button" class="tb-undo-btn" onClick={saved.takeBack} aria-keyshortcuts="z">Undo <Kbd>Z</Kbd></button>
         </div>
       )}
       <FinishedBar finished={finished} />

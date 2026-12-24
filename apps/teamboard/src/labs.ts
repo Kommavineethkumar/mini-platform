@@ -19,6 +19,9 @@ export const DUE_LAB = "labsDueAhead";
 /** Plan today: the tasks a person picks for today, and what slipped (todayPicks.ts, useToday.tsx, PlanToday.tsx). */
 export const PLAN_LAB = "labsPlanToday";
 
+/** Your own views of the board: a name for the view, filters, search and sort that are on (savedViews.ts, SavedViews.tsx). */
+export const VIEWS_LAB = "labsSavedViews";
+
 /** Conversations as briefs: the Inbox's list, letters and answers to one line (@mini/briefs). */
 export const INBOX_LAB = "labsInboxBrief";
 

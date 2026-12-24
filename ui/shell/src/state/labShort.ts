@@ -266,6 +266,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   dueahead: "A strip of the next 14 days with how many tasks are due on each.",
   plantoday: "Pick today's tasks, see if they fit, and move the ones that slipped in one press.",
   messagesbrief: "Portal's Messages show whose turn it is, and what each conversation still asks.",
+  savedviews: "Name the filters you use often, and have them back in one press.",
   inboxbrief: "The Inbox shows whose turn it is, and what each conversation still asks.",
   // Check-ins
   leftoff: "Your last check-in's open lines wait above the form, to mark done or carry on.",

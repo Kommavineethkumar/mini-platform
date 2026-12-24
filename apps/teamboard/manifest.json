@@ -1167,6 +1167,13 @@
       "default": false
     },
     {
+      "key": "labsSavedViews",
+      "type": "boolean",
+      "title": "Labs: Your own views of the board",
+      "description": "Adds Save this view to the board's Filters while a filter, a search, a grouping or a sort is on. Give it a name, or take the one that is suggested (\"Mine, due soon\"), and it stands as a chip under the toolbar with how many tasks it shows. Press the chip to set the view, the filters, the search and the sort at once, and press it again to see everything. Five stand in the row and the rest under More. The dots beside a chip that is on rename it, update it to what is on screen, move it or delete it, each with an undo. A view that names a person, a field or a milestone that is gone says so and works with the rest. Views are yours: they are kept on this device for each board, and nobody else sees them. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsInboxBrief",
       "type": "boolean",
       "title": "Labs: Conversations as briefs",

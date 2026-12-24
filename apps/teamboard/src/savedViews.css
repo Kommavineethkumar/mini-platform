@@ -1,0 +1,14 @@
+/* Your own views of the board (Labs, SavedViews.tsx): one row under the toolbar, and a name being typed. */
+.sv { flex-wrap: nowrap; gap: var(--sp-15); min-width: 0; }
+.sv-one { display: inline-flex; align-items: center; gap: var(--sp-05); min-width: 0; flex: 0 1 auto; }
+.sv-one .mini-chip { min-width: 0; max-width: 240px; }
+.sv-one .mini-chip-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-changed { color: var(--muted); font-weight: var(--fw-regular); }
+.sv > .btn { flex: none; }
+.sv-name { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
+.sv-name .inp { width: 220px; max-width: 100%; }
+.sv-used { color: var(--danger-ink); font-size: var(--fs-sm); }
+.sv-full { font-size: var(--fs-sm); }
+.sv-gone { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.sv-gone > svg { flex: none; color: var(--warn-ink); }
+.sv-gone > span { min-width: 0; overflow-wrap: anywhere; }

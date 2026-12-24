@@ -30,6 +30,10 @@ export function nextSort(cur: Sort | null, key: string): Sort | null {
   return cur.dir === "asc" ? { key, dir: "desc" } : null;
 }
 
+/** What a sort goes by, in words. */
+const SORT_NAMES: Record<string, string> = { column: "Status", due: "Due", title: "Title", assignee: "Assignee", milestone: "Milestone" };
+export const sortName = (key: string, defs: readonly FieldDef[]): string => (key.startsWith("field:") ? defs.find((d) => `field:${d.id}` === key)?.name : SORT_NAMES[key]) ?? key;
+
 export interface SortContext { columns: Column[]; defs: FieldDef[]; people: Person[]; milestones?: Milestone[] }
 
 const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
