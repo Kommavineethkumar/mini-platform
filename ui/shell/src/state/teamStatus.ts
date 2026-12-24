@@ -6,6 +6,7 @@
 // organisation follow; one that cannot be reached is kept in a list on this computer and tried again when it can.
 import { batch, computed, effect, signal, untracked } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
+import { parseZone, type TeamZone } from "@mini/types/teamZone";
 import { HostError, api, explain } from "../api/client";
 import { scopeFor } from "./collabScope";
 import type { Cover } from "./cover";
@@ -53,7 +54,7 @@ export const toldWho = computed(() => { const s = statusScope.value; return s ? 
 
 // ---------------------------------------------------------------- the room, live
 
-interface Room { scope: CollabScope; head: number; status: "loading" | "ready" | "failed"; entries: ReadonlyMap<string, TeamStatus> }
+interface Room { scope: CollabScope; head: number; status: "loading" | "ready" | "failed"; entries: ReadonlyMap<string, TeamStatus>; /** Whose time zone it is (teamZone.ts), by entry. */ zones: ReadonlyMap<string, TeamZone> }
 const room = signal<Room | null>(null);
 const clock = signal(Date.now());
 export const statusClock = computed(() => clock.value);
@@ -67,7 +68,9 @@ export const statusOf = (userId: string): TeamStatus | undefined => current.valu
 export const myStatus = computed<TeamStatus | undefined>(() => { const me = statusScope.value?.self?.id; return me ? current.value.get(me) : undefined; });
 /** The person says that they are away. Undefined while nobody can tell. */
 export const amAway = computed<boolean | undefined>(() => (room.value?.status !== "ready" ? undefined : !!myStatus.value && isAway(myStatus.value)));
-const statusIn = (scope: CollabScope | undefined, id: string): TeamStatus | undefined => { const at = room.value?.scope; return !scope || (scope.account === at?.account && bareId(scope.workspaceId) === bareId(at?.workspaceId)) ? statusOf(id) : undefined; };
+/** `scope` is in the workspace whose statuses these are. None given: it is about who is here. */
+export const sameStatusPlace = (scope: CollabScope | undefined): boolean => { const at = room.value?.scope; return !scope || (scope.account === at?.account && bareId(scope.workspaceId) === bareId(at?.workspaceId)); };
+const statusIn = (scope: CollabScope | undefined, id: string): TeamStatus | undefined => (sameStatusPlace(scope) ? statusOf(id) : undefined);
 /** "Leo says: Back on Monday", for a choice about a person in `scope`; "" when they say nothing, or it is another workspace's. */
 export function statusHint(scope: CollabScope | undefined, person: { id: string; name: string }): string {
   const s = statusIn(scope, person.id);
@@ -75,6 +78,18 @@ export function statusHint(scope: CollabScope | undefined, person: { id: string;
 }
 /** Who looks after their work now, for a choice about them; nobody when that is the person who chooses. */
 export const coverFor = (scope: CollabScope, id: string): Cover | undefined => { const c = statusIn(scope, id)?.cover; return c && c.id !== scope.self?.id ? c : undefined; };
+
+const NO_ZONES: ReadonlyMap<string, TeamZone> = new Map();
+export const statusZones = computed(() => room.value?.zones ?? NO_ZONES);
+/** The workspace whose room was read; "" while it was not. */
+export const statusRoomKey = computed(() => (room.value?.status === "ready" ? room.value.scope.key : ""));
+/** What this computer just wrote about its zone, or took away. Something newer that came meanwhile stays. */
+export function heardZone(scope: CollabScope, id: string, zone: TeamZone | null, seq: number): void {
+  const zones = new Map(room.peek()?.zones);
+  if ((zones.get(id)?.seq ?? 0) >= seq) return;
+  if (zone) zones.set(id, zone); else zones.delete(id);
+  put(scope, { zones });
+}
 
 const parse = (e: Parameters<typeof parseStatus>[0]) => parseStatus(e, Date.now());
 function put(scope: CollabScope, change: Partial<Room>): void {
@@ -95,12 +110,12 @@ function load(scope: CollabScope): Promise<void> {
       const doc = await readCoreRoom(scope, "status", since), cur = room.peek();
       again = lost();
       if (again || !doc || cur?.scope.key !== scope.key) return;
-      put(scope, { status: "ready", head: whole ? doc.head : Math.max(cur.head, doc.head), entries: patchEntries(whole ? new Map() : cur.entries, doc, parse) });
+      put(scope, { status: "ready", head: whole ? doc.head : Math.max(cur.head, doc.head), entries: patchEntries(whole ? new Map() : cur.entries, doc, parse), zones: patchEntries(whole ? new Map() : cur.zones, doc, parseZone) });
     } catch (e) {
       again = lost();
       if (again) return;
       const closed = e instanceof HostError && (e.status === 403 || e.status === 404);
-      put(scope, { status: "failed", ...(closed ? { entries: new Map() } : {}) });
+      put(scope, { status: "failed", ...(closed ? { entries: new Map(), zones: new Map() } : {}) });
     } finally { reads.delete(scope.key); if (again) await load(scope); }
   })();
   reads.set(scope.key, read);
@@ -259,7 +274,7 @@ function onEvent(ev: MiniEvent): void {
   if (ev.type !== "portal.collab.ops" || !isObj(ev.target) || ev.target.id !== `${CORE}/status` || !eventIn(ev, r.scope)) return;
   const ops = isObj(ev.data) && Array.isArray(ev.data.ops) ? ev.data.ops : null, doc = parseCoreDoc(ev.data);
   if (!ops || r.status !== "ready" || missedOps(r.head, doc, ops.length)) { void readAgain(r.scope); return; }
-  put(r.scope, { head: Math.max(r.head, doc.head), entries: patchEntries(r.entries, doc, parse) });
+  put(r.scope, { head: Math.max(r.head, doc.head), entries: patchEntries(r.entries, doc, parse), zones: patchEntries(r.zones, doc, parseZone) });
 }
 
 let stops: (() => void)[] | null = null;
@@ -280,7 +295,7 @@ export function wireStatus(): void {
           const r = room.peek();
           if (key !== was) {
             was = key; tidied = 0; asked = new Set(); statusForm.value = false; beforeGo.value = null;
-            room.value = scope && { scope, head: 0, status: "loading", entries: new Map() };
+            room.value = scope && { scope, head: 0, status: "loading", entries: new Map(), zones: new Map() };
             if (scope) void load(scope);
             if (now) void tellOthers();
           } else if (scope && r) {

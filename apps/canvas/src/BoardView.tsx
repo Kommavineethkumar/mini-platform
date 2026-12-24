@@ -375,12 +375,17 @@ export interface BoardViewProps {
   setLayoutPicker: (on: boolean) => void;
 }
 
-/** How narrow the pane is before the toolbar folds its extra controls into More (and the tools show only their glyphs). */
-export const NARROW_BAR = "(max-width: 560px)";
+/** How narrow the pane is before the toolbar folds its extra controls into More (and the tools show only their glyphs). With a finger the
+ *  buttons are twice as wide, so the bar runs out of room sooner. */
+export const NARROW_BAR = "(max-width: 560px), (pointer: coarse) and (max-width: 760px)";
+/** Below this the selection's actions float at the foot of the board: on the bar they would fold it in two and push the board down. */
+const FLOAT_ACTIONS = "(max-width: 820px), (pointer: coarse) and (max-width: 1100px)";
+/** Below this a frame's own buttons and four faces do not fit on one row together: fewer faces, so picking a frame does not fold the bar. */
+const FEW_FACES_BAR = "(max-width: 1240px)";
 
 /** Whether the pane is narrow (NARROW_BAR), following it as the pane is resized. False where it cannot be told. */
-function useNarrow(ref: RefObject<HTMLElement>): boolean {
-  const query = () => ref.current?.ownerDocument.defaultView?.matchMedia?.(NARROW_BAR) ?? null;
+function useNarrow(ref: RefObject<HTMLElement>, width = NARROW_BAR): boolean {
+  const query = () => ref.current?.ownerDocument.defaultView?.matchMedia?.(width) ?? null;
   const [narrow, setNarrow] = useState(false);
   useEffect(() => {
     const mq = query();
@@ -425,6 +430,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     const s = store.current.doc.get(id);
     return frameTitle(s, frameName(id), (titleCount.get(frameTitle(s, "")) ?? 0) > 1);
   };
+  // Still on its way: the room itself has not answered yet, or it has and its shapes are being read.
+  const opening = room ? rs.status === "loading" : !error;
   const unavailable = rs.status === "closed" || rs.status === "access-removed";
   useSettleBoard(canvasRef, room ? JSON.stringify([room.scope.key, room.name]) : "", !unavailable && rs.status !== "loading");
   // The Layers pane slides out when closed; a canvas that has gone away takes it at once, and so does less motion.
@@ -541,7 +548,10 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const [allNotes, setAllNotes] = useState(false);
   const keysHelp = useKeyboardHelp(!nav.presenting);
   const barRef = useRef<HTMLElement>(null);
-  const narrow = useNarrow(barRef);
+  const narrow = useNarrow(barRef), faces = useNarrow(barRef, FEW_FACES_BAR) ? (narrow ? 1 : 2) : undefined;
+  const floating = useNarrow(barRef, FLOAT_ACTIONS) || narrow;
+  /** Who is here, opened by its own button and by the count after the faces. */
+  const [hereOpen, setHereOpen] = useState(false);
   const inUse = SHAPE_TOOLS.find((t) => t.value === tool);
   if (inUse) lastShape.current = inUse;
   const tabs = TOOLS.filter((t) => TAB_TOOLS.includes(t.value) || t === lastShape.current);
@@ -803,6 +813,13 @@ export function BoardView(p: BoardViewProps): JSX.Element {
 
   // What teammates did here since you last looked waits for its turn too, and only while no note under the toolbar needs reading
   // and no panel is open whose message box it could lie over.
+  // On a phone Layers and the other panel are sheets in one place: the one asked for last lies on top.
+  const side = feedbackOpen ? "comments" : chatOpen ? "chat" : workshopOpen ? "workshop" : reviewOpen ? "inspect" : p.outcomes?.open ? "outcomes" : "";
+  const sheets = useRef({ layers: false, side: "", front: "side" });
+  if (layersOpen && !sheets.current.layers) sheets.current.front = "layers";
+  else if (side && side !== sheets.current.side) sheets.current.front = "side";
+  sheets.current.layers = layersOpen;
+  sheets.current.side = side;
   const covered = feedbackOpen || chatOpen || workshopOpen || reviewOpen || p.outcomes?.open || (narrow && layersOpen);
   const boardSince = p.boardSince && !covered && (p.boardSince.going || notes.length === 0) ? { ...p.boardSince, cls: "toast-wrap" } : null;
   const bottomNotice = useLeavingValue(notice ?? news ?? boardSince ?? since ?? (p.copies?.line ? { ...p.copies.line, cls: "toast-wrap" } : null), unavailable || reducedMotion() ? 0 : NOTICE_EXIT_MS);
@@ -925,10 +942,10 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   // Undo and Redo; on a narrow one they float at the foot of the board, so the toolbar keeps one row and does not jump.
   const selActions = selection.length > 0 && !nav.presenting ? (
     // A fieldset, so the buttons are one named group ("Selection") for a screen reader, as the sticky's surface strip is.
-    <fieldset class={narrow ? "sel-group sel-float" : "group sel-group"} aria-label="Selection">
+    <fieldset class={floating ? "sel-group sel-float" : "group sel-group"} aria-label="Selection">
       {hasSel && <IconButton icon="trash" label="Delete" shortcut="Delete" onClick={removeSelection} />}
       {hasSel && <ArrangeMenu count={tidyTargets(store.current, selection).length} loose={tidyScope(store.current, selection).ids.length} onOrder={reorderSelection} onTidy={tidy} onLineUp={p.lineUp ?? null} />}
-      {narrow && canComment && focus && <IconButton icon="chat" label={`Comment on ${commentFrameName(focus)}`} onClick={startComment} />}
+      {floating && canComment && focus && <IconButton icon="chat" label={`Comment on ${commentFrameName(focus)}`} onClick={startComment} />}
       <IconButton icon="link" label={focus ? "Copy link to this frame" : "Copy link to selection"} onClick={() => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection"))} />
     </fieldset>
   ) : null;
@@ -1003,8 +1020,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         )}
         {/* While the mode is on, its button stays in the bar so it can be turned off in one step; at rest it lives in More. */}
         {canAnnotate && commenting && <IconButton icon="agent" label="Comment for the Agent" title="Comment for the Agent (C on a selected shape)" pressed onClick={toggleCommenting} />}
-        {!narrow && selActions}
-        {canComment && focus && !narrow && <Button size="sm" kind="ghost" icon="plus" label={`Comment on ${commentFrameName(focus)}`} title={`Comment on ${commentFrameName(focus)}`} onClick={startComment}><span class="bar-word">Comment</span></Button>}
+        {!floating && selActions}
+        {canComment && focus && !floating && <Button size="sm" kind="ghost" icon="plus" label={`Comment on ${commentFrameName(focus)}`} title={`Comment on ${commentFrameName(focus)}`} onClick={startComment}><span class="bar-word">Comment</span><span class="bar-bare"><Icon name="chat" /></span></Button>}
         <span class="group">
           {!narrow && <ZoomMenu zoom={vp.zoom} stirring={zoomStirring} selection={selection.length > 0} onFit={fit} onActual={() => zoomBy(1 / vp.zoom)}
             onSelection={() => nav.goTo(selection)} onIn={() => zoomBy(1.25)} onOut={() => zoomBy(1 / 1.25)} />}
@@ -1024,9 +1041,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         {p.boardName}
         <span class="grow" />
         {room && team && (rs.status === "loading" || rs.status === "closed") && <Pill kind={status.kind} dot>{status.text}</Pill>}
-        {team && doorwayOn && door.items.length > 0 && <DoorwayStack door={door} anchors={chipAnchors.current} />}
-        {team && !doorwayOn && rs.peers.length > 0 && (roll ? <RollCall {...roll} /> : <PresenceStack peers={rs.peers} />)}
-        {room && <CollabStatusPill compact scope={room.scope} peers={rs.peers} status={rs.status} />}
+        {team && doorwayOn && door.items.length > 0 && <DoorwayStack door={door} max={faces} onOverflow={() => setHereOpen(true)} anchors={chipAnchors.current} />}
+        {team && !doorwayOn && rs.peers.length > 0 && (roll ? <RollCall {...roll} faces={faces} /> : <PresenceStack peers={rs.peers} max={faces} onOverflow={() => setHereOpen(true)} />)}
+        {room && <CollabStatusPill compact scope={room.scope} peers={rs.peers} status={rs.status} open={hereOpen} onOpenChange={setHereOpen} />}
         <BoardMoreMenu daily={moreDaily} menu={{ label: "Command menu", icon: "search", shortcut: hintText(MENU_SHORTCUT), run: nav.openMenu }} rest={moreRest} />
       </header>
       {notes.length > 0 && (
@@ -1039,8 +1056,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           )}
         </div>
       )}
-      <div class="main">
-        <div ref={stageRef} class="stage" data-mini-region="off" aria-busy={room && rs.status === "loading" ? "true" : undefined}>
+      <div class="main" data-front={sheets.current.front}>
+        <div ref={stageRef} class="stage" data-mini-region="off" aria-busy={opening ? "true" : undefined}>
           <canvas ref={canvasRef} hidden={unavailable} style={unavailable ? { display: "none" } : undefined} tabIndex={unavailable ? -1 : 0} role="application" aria-label={unavailable ? undefined : heldLabel ? heldLabel.label : boardLabel}
             aria-describedby={!unavailable && boardHint ? BOARD_HINT_ID : undefined}
             onBlur={(e) => { delete e.currentTarget.dataset.pressed; }}
@@ -1181,9 +1198,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               off={readOnly || nav.presenting || past.open || !!editing} commit={(ops) => commit(ops)} say={(text) => sayDone(text, true)}
               near={(r) => store.current.seen(r)} setTextSize={p.pressMenu?.textSize} />
           )}
-          {narrow && !editing && selActions}
+          {floating && !editing && selActions}
           {p.overview?.on && p.overview.needed && !nav.presenting && <BoardOverview ov={p.overview} />}
-          <BoardLoading on={!!room && rs.status === "loading"} />
+          <BoardLoading on={opening} />
           {room && readOnly && rs.status !== "loading" && !count && <div class="hint">Nothing on this board yet. Shapes appear here when someone who can edit adds them.</div>}
           {room && !readOnly && rs.status !== "loading" && !count && !editing && toolHint(tool, TOOLS) && <p class="hint tool-hint">{toolHint(tool, TOOLS)} <Kbd>{hintText("Escape")}</Kbd> goes back to Select.</p>}
           {room && !readOnly && <FirstRunCard show={rs.status !== "loading" && !count && tool === "select"} tools={TOOLS} menuShortcut={MENU_SHORTCUT} onFirstStep={p.firstSticky} onStarter={p.startLayout} timeline={p.timelines?.starter}

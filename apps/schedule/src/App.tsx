@@ -153,7 +153,7 @@ import { offersNotes } from "./aroundMeeting";
 import { undoIs, undoOffered } from "./whoseUndo";
 import { bindAgenda, offerAsked, unofferAsked, type Agenda } from "./agendaAdd";
 import { bindCreator, bindUndoer, createAsked, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
-import { aboutSaid, aboutThing, boardTaskOf, dayAsked, iconFor, kindSaid, planAsked, planDraft, taskPlace, todosOf, type PlanAsk } from "./about";
+import { aboutSaid, aboutThing, TERMINAL_APP, boardTaskOf, dayAsked, iconFor, kindSaid, planAsked, planDraft, taskPlace, todosOf, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
 import { localeHour12, localeWeekStart } from "./locale";
 
@@ -2119,8 +2119,9 @@ export function App() {
   const forTask = (about: EventAbout | undefined, more?: ComponentChildren): EventDialogProps["about"] => {
     const said = aboutSaid(about);
     return about && said ? { said, title: about.title, more, open: () => {
+      // `at`: Terminal answers a press once, not again when its window comes back.
       const context = taskPlace(about, mini.context);
-      try { mini.ui.openView({ app: about.app, view: "main", params: { task: about.task }, ...(context ? { context } : {}) }); }
+      try { mini.ui.openView({ app: about.app, view: "main", params: { task: about.task, ...(about.app === TERMINAL_APP ? { at: Date.now() } : {}) }, ...(context ? { context } : {}) }); }
       catch (e) { setNotice(`Could not open that ${aboutThing(about)}: ${explain(e)}`); }
     } } : undefined;
   };

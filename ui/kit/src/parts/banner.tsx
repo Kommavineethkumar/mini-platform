@@ -30,7 +30,7 @@
 import { ComponentChildren, JSX, Ref } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { IconButton, Icon } from "../components";
-import { IconName } from "../icons";
+import type { IconName, IconOf } from "../icons";
 import "./banner.css";
 
 export type BannerTone = "info" | "ok" | "warn" | "danger";
@@ -63,7 +63,7 @@ function focusAfter(el: HTMLElement): HTMLElement | null {
   return host;
 }
 
-export interface BannerProps {
+export interface BannerProps<N extends string = string> {
   tone?: BannerTone;
   /** A short bold lead ("Two versions disagree."). */
   title?: ComponentChildren;
@@ -79,7 +79,7 @@ export interface BannerProps {
   dismissLabel?: string;
   layout?: BannerLayout;
   /** Replaces the tone's glyph (clock for "Pausing", lock for "Mini is locked", cloudoff for offline). */
-  icon?: IconName | string;
+  icon?: IconOf<N>;
   /** Overrides the politeness the tone picks; "note" for a banner that is static page content (no live region). */
   role?: BannerRole;
   /** The word a screen reader hears before the text; "" for none. Defaults to Warning / Error for warn / danger. */
@@ -95,7 +95,7 @@ export interface BannerProps {
   attrs?: JSX.HTMLAttributes<HTMLDivElement> & Record<string, unknown>;
 }
 
-export function Banner({ tone = "info", title, children, action, onDismiss, returnFocus, dismissLabel = "Dismiss", layout = "inline", icon, role, toneLabel, id, class: cls, label, bannerRef, attrs }: BannerProps) {
+export function Banner<N extends string>({ tone = "info", title, children, action, onDismiss, returnFocus, dismissLabel = "Dismiss", layout = "inline", icon, role, toneLabel, id, class: cls, label, bannerRef, attrs }: BannerProps<N>) {
   const { class: extraClass, onKeyDown: userKeyDown, id: attrId, role: attrRole, "aria-label": attrLabel, ref: attrRef, ...rest } = (attrs ?? {}) as Record<string, unknown>;
   const root = useRef<HTMLDivElement | null>(null);
   const kind = role ?? ROLE[tone];

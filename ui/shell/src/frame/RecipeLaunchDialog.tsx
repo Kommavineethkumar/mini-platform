@@ -55,8 +55,8 @@ export function RecipeLaunchDialog({ id }: { id: string }) {
           {plan.skipped.length > 0 && <div role="note">Not installed, left out: {plan.skipped.map(appName).join(", ")}</div>}
           {plan.url && <div>The Browser opens <code>{plan.url}</code></div>}
           {plan.command && (
-            <div>
-              Command to run yourself (it is not run): <code>{plan.command}</code>{" "}
+            <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+              <div style={{ flex: 1, minWidth: 0 }}>Command to run yourself (it is not run): <code>{plan.command}</code></div>
               <Button kind="ghost" onClick={() => copy(plan.command!)}>Copy</Button>
             </div>
           )}
