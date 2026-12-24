@@ -262,6 +262,20 @@ describe("several people in one text", () => {
     expect(space.rows.size).toBe(0);
   });
 
+  it("stops saying that typing is refused once it goes through", async () => {
+    const time = new Time(), space = new Space(time);
+    space.start("one two");
+    const [asha, ben] = [new Person(space, "asha"), new Person(space, "ben")], write = asha.write;
+    asha.write = async () => "refused";
+    asha.type(0, 0, "zero ");
+    await time.pass(60_000);
+    expect(asha.engine.problem).toBe("refused");
+    asha.write = write;
+    await time.pass(10_000);
+    expect(ben.text).toBe("zero one two");
+    expect(asha.engine.problem).toBeNull();
+  });
+
   it("follows a caret through the steps since", async () => {
     const time = new Time(), space = new Space(time);
     space.start("one two");
