@@ -150,11 +150,18 @@ test machine". The welcome says what matters today; this list is the same for ev
 * **Ticks are shared, and the card says so.** What somebody ticked follows them to another computer, and the team sees in the dialog
   how far each one is, as does whoever opens "Get Ben started…". Putting the list away is told to nobody. A viewer cannot write to the
   place, so their ticks stay on their computer, and the card says that instead.
+* **What was missing in them.** Whoever works through the list knows best what it leaves out. "Something missing?" on the card tells the
+  person who wrote it, in one line (`frame/MissingStepDialog.tsx`), and says that everybody in the place can read it. They find it on
+  their Home, once their own first steps and welcome are not in the way, and "Add it to the steps…" opens the list with it as a new
+  step to put into words. It can be put away too. The dialog shows what waits to anybody who may change the list, also when the
+  writer has left. A viewer is not offered it, because they could not tell anybody.
 * **What is kept.** In the place's `starters` room, one entry `first-steps` and one `steps-<them>` for each person who ticked something.
   The Portal records who wrote an entry, and ticks under another person's id are ignored. A step keeps its id when its words change,
-  so its ticks stay. Ticks older than 180 days go when the list is next changed.
+  so its ticks stay. Ticks older than 180 days go when the list is next changed. What somebody missed is an entry `missing-<word>` of
+  theirs, and `missing-seen` says which of them were looked at.
 
-The rules are in `state/firstSteps.ts` (pure), what is read and written in `state/firstStepsStore.ts`.
+The rules are in `state/firstSteps.ts` (pure), what is read and written in `state/firstStepsStore.ts`. What was missing: `state/stepsMissing.ts` and
+`state/stepsMissingStore.ts`.
 
 ## Who to ask
 
