@@ -19,6 +19,7 @@ import { checkTip, NO_TIPS, type Tip, type Tips, TIPS_ROOM, tipsOf } from "../..
 import { checkTop, type Top, TOP_ROOM, topOf } from "../../core/team/top";
 import type { Controller } from "../controller";
 import { opener, teamName, useRoom } from "./rooms";
+import { tellLater, useClearTold } from "./told";
 
 export type TeamState = "loading" | "failed" | "removed" | "offline" | "live";
 /** The person's own chat behind a share, compared with what they shared. */
@@ -157,6 +158,10 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     void sweepTips(desk(visit.current.signal), tipDesk()).catch(() => {});
   }, [tipRoom, device, tipsReady]);
 
+  // What this person's own chats still have waiting stays in their inbox.
+  const owned = rows.filter((r) => r.by.id === me?.id);
+  useClearTold(c, scope, "chats", owned.map((r) => r.by.name), owned.filter((r) => tips.get(r.id)?.waiting.length).map((r) => r.id), tipsReady);
+
   const nowReady = !!nowRoom && nowLive.status === "live" && state === "live" && !readOnly;
   useEffect(() => {
     if (!nowReady || !device) return;
@@ -259,16 +264,26 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
     },
     tips: (chat) => tips.get(chat.id) ?? NO_TIPS,
     tipsLive: tipsReady,
-    suggest: async (chat, text) => { await suggest(desk(visit.current.signal), tipDesk(), chat.id, text); },
+    suggest: async (chat, text) => {
+      await suggest(desk(visit.current.signal), tipDesk(), chat.id, text);
+      tellLater(c, scope, chat.by, "suggested", chat.id);
+    },
     part: (chat, text) => parts.get(partId(chat.id, text)),
     partsLive: partsReady,
     take: async (chat, text) => takePart(desk(visit.current.signal), partDesk(), chat.id, text),
     give: async (part) => givePart(desk(visit.current.signal), partDesk(), part),
-    finish: async (part, text, note) => finishPart(desk(visit.current.signal), partDesk(), tipDesk(), part, text, note),
+    finish: async (part, text, note) => {
+      await finishPart(desk(visit.current.signal), partDesk(), tipDesk(), part, text, note);
+      const chat = rows.find((r) => partId(r.id, text) === part.id);
+      if (chat) tellLater(c, scope, chat.by, "finished", chat.id);
+    },
     checks: (chat) => checks.get(chat.id) ?? NO_CHECKS,
     checked: async (chat, signal) => checkRoom && checkLive.status === "live" ? checks.get(chat.id) ?? NO_CHECKS : checksNow(open, scopeKey, chat, signal),
     checksLive: checksReady && tipsReady,
-    check: async (chat, answer, wrong) => checkAnswer(desk(visit.current.signal), checkDesk(), tipDesk(), chat.id, answer, wrong),
+    check: async (chat, answer, wrong) => {
+      const tip = await checkAnswer(desk(visit.current.signal), checkDesk(), tipDesk(), chat.id, answer, wrong);
+      if (tip) tellLater(c, scope, chat.by, "wrong", chat.id);
+    },
     uncheck: async (check) => uncheckAnswer(desk(visit.current.signal), checkDesk(), tipDesk(), check),
     top,
     topLive: topReady,

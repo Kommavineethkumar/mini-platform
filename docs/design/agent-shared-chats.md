@@ -75,6 +75,9 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
   teammate to take it on) and **Stop sharing…**. An owner or admin, or a
   manager in a project, can also stop one that someone else shared. Stopping asks first.
 
+- **Someone whose Agent is closed** finds it in Mini's inbox when a teammate suggests a message for their chat, finishes a part of its checklist,
+  says an answer in it isn't right, or answers their question: "Ben mentioned you in chats shared by Asha". A press opens that chat or
+  question. The dialog says so before the press that sends it. It is read in the inbox once it is dealt with in the Agent.
 A personal workspace has no teammates, so none of it is there. People who can only look see the list and read the chats.
 
 ## What goes, and what never does
@@ -135,6 +138,16 @@ marked untrusted, like a web page, with the check for hidden orders that a page 
 person started has the tool, in the workspace or project that is on screen; a bot, a mail, a task and a sub-agent don't have it. The step kept in the person's chat has the names of
 the chats it found and who shared them, and none of their messages. Nobody is told who looked. A chat that is no longer shared can't be found.
 
+**A notice** (`core/team/tell.ts`) is one short message with a true mention, in an open channel of the workspace or project, as Notes and Creative
+send theirs; there is no second kind of notice. Everyone there can read the channel, and it stays after sharing stops, so it says only what kind of
+thing happened and holds a link. The chat's name, the suggestion and the answer are never in it, and the link opens nothing for someone who
+can't see the chat, or once it is no longer shared. It goes out after the thing itself is saved. If it can't be sent, the thing stays and the
+writer is told that the other person will only see it in the Agent. An answer that is changed later tells nobody again.
+Each person has two channels of their own, "chats shared by Asha" and "questions from Asha": sending reads everything before it for the sender,
+so in one channel for all, telling a teammate something would clear one's own inbox. The Agent marks notices read up to the first one that still
+waits: a chat waits while it has a suggestion that is neither used nor dismissed, a question while it is open and has an answer that was not on
+screen in front of its owner.
+
 ## Data
 
 | Room | Entries |
@@ -179,6 +192,8 @@ takes what an attachment may hold (40,000 characters): the checklist first, then
 
 - Nothing in the workspace itself ends a share. Until the sharer opens the Agent there again, the messages of an ended one stay in its room,
   off every list, and a version of Mini from before this doesn't show a chat that has an end at all.
+- A suggestion that is taken back stays in the owner's inbox until they open it, or open the Agent there. Two teammates of the same name share
+  their channels, so one who writes to the other reads their own notices there.
 - Redaction goes by what keys usually look like. It does not know a name, an address or a figure that should stay private.
 - The hash shows damage, not who wrote it. A row whose `by` is not the account that wrote it is left out of the list.
 - A check belongs to an answer's words. Two answers that say the same share it, and one that reads differently after an update starts unchecked.

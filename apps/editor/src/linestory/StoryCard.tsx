@@ -5,7 +5,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton, LinkButton, Popover, RollingTally, Skeleton } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { copyText } from "../clipboard";
+import { copyText } from "@mini/kit/src/copyText";
 import { NOTES_APP } from "../handOff";
 import { openOnBoard } from "../tasks/board";
 import { Dot } from "../tasks/TaskChip";

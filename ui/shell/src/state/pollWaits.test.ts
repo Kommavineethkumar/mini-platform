@@ -1,7 +1,8 @@
 import { expect, it } from "vitest";
 import type { CollabScope } from "@mini/types";
+import type { Looked } from "@mini/types/lookBacks";
 import type { Counted } from "@mini/types/teamPolls";
-import { waitsWords, whoCanAnswer } from "./pollWaits";
+import { waitsWords, whoCanAnswer, writesWords } from "./pollWaits";
 import type { Lists } from "./whoCanSee";
 
 const m = (userId: string, name: string, role = "member") => ({ userId, name, role });
@@ -29,4 +30,13 @@ it("names up to three, counts more, and says when all have", () => {
   expect(waitsWords(poll([["u_Eve", "u_Dee", "u_me"], ["u_Cy", "u_Ben"]]), all, "u_me")).toBe("Everyone has answered.");
   expect(waitsWords(poll([[], []], false), all, "u_me")).toBe("");
   expect(waitsWords(poll([[], []]), [], "u_me")).toBe("");
+});
+
+it("says who has not written in a look back, once somebody has", () => {
+  const all = ["Ben", "Cy"].map((name) => ({ id: `u_${name}`, name })), look = (people: string[], open = true) => ({ open, people }) as unknown as Looked;
+  expect(writesWords(look([]), all, "u_me")).toBe(""); // "Nobody has written yet" stands there
+  expect(writesWords(look(["u_me"]), all, "u_me")).toBe("Ben and Cy have not written yet.");
+  expect(writesWords(look(["u_Cy", "u_Ben"]), all, "u_me")).toBe("Everyone else has written.");
+  expect(writesWords(look(["u_me"], false), all, "u_me")).toBe("");
+  expect(writesWords(look(["u_me"]), [], "u_me")).toBe("");
 });

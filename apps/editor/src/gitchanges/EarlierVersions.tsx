@@ -10,7 +10,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "pr
 import { mini } from "@mini/sdk";
 import type { GitCommit } from "@mini/types";
 import { Button, Empty, EmptyPanel, Icon, IconButton, Kbd, formatShortcut, Spinner, useFocusScope } from "@mini/kit";
-import { copyText } from "../clipboard";
+import { copyText } from "@mini/kit/src/copyText";
 import { collapse, diffLines, diffStats, splitLines } from "../diff";
 import { DiffView } from "../DiffView";
 import { useGiveBack } from "../keyboard";

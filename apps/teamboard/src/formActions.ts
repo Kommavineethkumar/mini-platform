@@ -5,8 +5,8 @@ import type { LauncherAnswer } from "@mini/types";
 import { bare, boardDoneColumn, dayString, type BoardData } from "./core";
 import { FOLLOW_ROOM, followKey, followOf } from "./follows";
 import {
-  ASK_KINDS, FORMS_ROOM, REQUESTS_ROOM, YES, answerProblems, asksWords, readForms, requestKey, requestOf, requestTask, requestsByTask, seenBy, tooLong,
-  type Answers, type FormAsk, type FormEntry, type RequestForm, type RequestsByTask,
+  ASK_KINDS, FORMS_ROOM, REFUSED, REQUESTS_ROOM, YES, answerProblems, asksWords, readForms, refusalsByTask, refusedOf, requestKey, requestOf, requestTask, requestsByTask, seenBy, tooLong,
+  type Answers, type FormAsk, type FormEntry, type Refusals, type RequestForm, type RequestsByTask,
 } from "./forms";
 import type { NewTask } from "./portal";
 
@@ -17,7 +17,7 @@ export interface FormRooms {
 }
 export interface QuestionInfo { id: string; question: string; kind: string; needed: boolean; choices?: string[] }
 export interface FormInfo { id: string; name: string; about?: string; /** It takes no requests for now. */ closed?: true; questions: QuestionInfo[]; goesTo: string | null; givenTo: string | null; seenBy: string }
-export interface MineInfo { task: string; title: string; form: string; column: string; done: boolean; at: number }
+export interface MineInfo { task: string; title: string; form: string; column: string; done: boolean; at: number; /** The team did not take it on: who said so, and why. */ turnedDown?: { by: string; why?: string } }
 export interface FormsList { forms: FormInfo[]; mine: MineInfo[]; canSend: boolean }
 
 const no = (code: string, words: string): Error => Object.assign(new Error(words), { code });
@@ -38,19 +38,21 @@ export function formInfo(f: RequestForm, data: BoardData): FormInfo {
   };
 }
 
-/** What this person asked for: the open ones, then the last few that are done. A task that is gone is left out. */
-export function mineOfForms(data: BoardData, requests: RequestsByTask, me: string): MineInfo[] {
+/** What this person asked for: the open ones, then what the team turned down, then the last few that are done. */
+export function mineOfForms(data: BoardData, requests: RequestsByTask, refusals: Refusals, me: string): MineInfo[] {
   const done = boardDoneColumn(data.board);
   const all = data.tasks.flatMap((t): MineInfo[] => {
     const r = requests.get(t.id);
     return r && r.person === me ? [{ task: t.id, title: t.title, form: r.form.name, column: data.board.columns.find((c) => c.id === t.column)?.name ?? t.column, done: !!done && t.column === done, at: r.at }] : [];
   }).sort((a, b) => b.at - a.at);
-  return [...all.filter((r) => !r.done), ...all.filter((r) => r.done).slice(0, DONE_MOST)];
+  const there = new Set(data.tasks.map((t) => t.id));
+  const turned = refusedOf(requests, refusals, me, (id) => there.has(id), Date.now()).map(({ task, title, form, at, no: { by, why } }): MineInfo => ({ task, title, form, column: REFUSED, done: false, at, turnedDown: { by: by.name, ...(why ? { why } : {}) } }));
+  return [...all.filter((r) => !r.done), ...turned, ...all.filter((r) => r.done).slice(0, DONE_MOST)];
 }
 
 export async function listForms(data: BoardData, rooms: FormRooms, me: () => Promise<string>): Promise<FormsList> {
   const [forms, asks] = await Promise.all([rooms.read(FORMS_ROOM), rooms.read(REQUESTS_ROOM)]), requests = requestsByTask(asks);
-  return { forms: readForms(forms).map((f) => formInfo(f, data)), mine: requests.size ? mineOfForms(data, requests, bare(await me())) : [], canSend: data.can.write };
+  return { forms: readForms(forms).map((f) => formInfo(f, data)), mine: requests.size ? mineOfForms(data, requests, refusalsByTask(asks), bare(await me())) : [], canSend: data.can.write };
 }
 
 const same = (a: string, b: string): boolean => a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase();
