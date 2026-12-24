@@ -4,7 +4,7 @@ import {
   type Book, bookOf, checkOdometer, type DueState, ENTRIES_MAX, type Entry, type EntryType, type Fill, findVehicle, type Given, makeFill, makePaper, makeVehicle, makeWork, odometerNow, type Paper, paperRows,
   problem, readFill, readPaper, readVehicle, readWork, rowOf, type Vehicle, type VehicleRow, VEHICLES_MAX, type Work,
 } from "./core";
-import { guessCurrency } from "./currencies";
+import { guessCurrency } from "@mini/types/currencies";
 import { localDay } from "./days";
 
 /** How to take a change back: one of these actions with its input. The view's toast runs it too. */

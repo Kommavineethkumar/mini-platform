@@ -1,6 +1,9 @@
 import type { ComponentChild } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Kbd, useExit, useFocusScope, formatShortcut } from "@mini/kit";
+import { Icon, Kbd, LinkButton, ProjectSwatch, ago, deskName, formatShortcut, isApplePlatform, useExit, useFocusScope } from "@mini/kit";
+import type { PastView } from "./desk/past";
+import { failedThere, type PastRow, type Ran } from "./desk/ran";
+import { folderWords } from "./openTerminal";
 
 /** The parts of `text` that match any search term, as [start, end) ranges in order, merged where they touch or overlap. */
 export function matchRanges(text: string, query: string): [number, number][] {
@@ -43,6 +46,14 @@ function Marked({ text, query }: { text: string; query: string }) {
   return <>{out}</>;
 }
 
+/** "2 h ago", or "Failed 2 h ago" when it did there the last time: in words, not by the colour alone. */
+function RanAt({ ran, now }: { ran: Ran; now: number }) {
+  const when = ago(ran.at, now), then = when === "Just now" ? "just now" : when === "Yesterday" ? "yesterday" : when;
+  return failedThere(ran)
+    ? <span class="ran-bad" title={`Exit code ${ran.exit}`}><span class="sr-only">, </span><Icon name="danger" size={11} /><span>Failed<span class="ran-when"> {then}</span></span></span>
+    : <span class="ran-when"><span class="sr-only">, </span>{when}</span>;
+}
+
 /** The safety note: the footer's tooltip and, for screen readers, the search field's description. */
 const HISTORY_NOTE = "Review before pressing Enter; input may go to a running program.";
 
@@ -54,11 +65,21 @@ export function HistoryPicker(props: {
   /** Insert the command at the current terminal cursor. */
   onPick(command: string): void;
   onClose(): void;
+  /** Labs, a project keeps its terminals: where each command ran (desk/past.ts). Absent: one list of commands and nothing else. */
+  past?: PastView | null;
+  /** Open a tab where it ran, with it at the prompt. Offered for one that ran in another folder. */
+  onOpen?(command: string, ran: Ran): void;
+  /** Run the picked line in several projects: opens the panel that asks where, and runs nothing yet. */
+  onEverywhere?(command: string): void;
 }) {
   const [q, setQ] = useState("");
   const [i, renderSelection] = useState(0);
   const selection = useRef(0);
-  const setI = (index: number) => { selection.current = index; renderSelection(index); };
+  const setI = (index: number) => {
+    // The row's own button goes with the row: the keyboard it had is the field's again.
+    if (list.current?.contains(document.activeElement)) input.current?.focus();
+    selection.current = index; renderSelection(index);
+  };
   const settled = useRef(false);
   const composing = useRef(false);
   const input = useRef<HTMLInputElement>(null);
@@ -67,7 +88,12 @@ export function HistoryPicker(props: {
   const root = useRef<HTMLDivElement>(null);
   useExit(root);
   useFocusScope(root, { trap: true, restore: false, autofocus: false });
-  const results = useMemo(() => props.search(q), [q, props.search]);
+  const { past } = props;
+  const grouped = (query: string) => { const lines = props.search(query); return past ? past.groups(lines) : [{ title: "", rows: lines.map((command): PastRow => ({ command })) }]; };
+  // Not again when a command ends elsewhere meanwhile: a row must not move away from under Enter.
+  const groups = useMemo(() => grouped(q), [q, props.search, past?.here]);
+  const results = useMemo(() => groups.flatMap((g) => g.rows), [groups]);
+  const now = Date.now();
   // Focus while committing, not after paint: an Enter pressed right after opening must reach the search box.
   useLayoutEffect(() => { input.current?.focus(); }, []);
   useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [i]);
@@ -79,18 +105,52 @@ export function HistoryPicker(props: {
     settled.current = true;
     props.onPick(command);
   };
+  /** Where it ran, when "Open where it ran" goes somewhere else than the terminal in front. */
+  const elsewhere = (row: PastRow | undefined): Ran | null => (row?.ran && !props.ended && props.onOpen && past?.away(row.ran) ? row.ran : null);
+  const open = (row: PastRow | undefined) => {
+    const ran = elsewhere(row);
+    if (!row || !ran || settled.current || composing.current) return;
+    settled.current = true;
+    props.onOpen?.(row.command, ran);
+  };
   const key = (e: KeyboardEvent) => {
     if (settled.current || composing.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (!e.repeat) { settled.current = true; props.onClose(); } return; }
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Enter") return;
+    if (e.key === "Enter" && e.target !== input.current) return; // the row's own button
     const query = input.current?.value ?? q;
-    const currentResults = query === q ? results : props.search(query);
+    const currentResults = query === q ? results : grouped(query).flatMap((g) => g.rows);
     const index = indexOf(selection.current, currentResults.length);
     if (e.key === "ArrowDown") { e.preventDefault(); setI(indexOf(index + 1, currentResults.length)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setI(indexOf(index - 1, currentResults.length)); }
-    else if (e.key === "Enter") { e.preventDefault(); if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) pick(currentResults[index]); }
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      if (e.repeat || e.altKey || e.shiftKey) return;
+      if (!e.ctrlKey && !e.metaKey) pick(currentResults[index]?.command);
+      else if (isApplePlatform() ? !e.ctrlKey : !e.metaKey) open(currentResults[index]);
+    }
   };
   const status = props.ended ? "This session has ended, so nothing can be typed into it." : historyStatus(results.length, q);
+
+  const row = (r: PastRow) => {
+    const c = r.command, n = results.indexOf(r), project = past?.project(r.ran), away = n === active ? elsewhere(r) : null;
+    return (
+      // biome-ignore lint/a11y/useKeyWithClickEvents: the arrows and Enter work from the search field, which keeps the focus
+      // biome-ignore lint/a11y/useFocusableInteractive: the same; the field names this row with aria-activedescendant
+      <div key={c} id={`hist-o-${n}`} class="hrow" role="option" aria-selected={n === active} aria-disabled={props.ended} title={c} onMouseMove={() => { if (input.current?.value === q) setI(n); }} onClick={() => { if (input.current?.value === q) pick(c); }}>
+        <code class="cmd"><Marked text={c} query={q} /></code>
+        {past && r.ran && (
+          <span class="ran">
+            {/* The arrows pick a row; Tab then reaches that row's own button. */}
+            {away && <LinkButton class="ran-go" tone="muted" icon="term" label="Open where it ran" title={`Opens a tab in ${folderWords(away.folder ?? "")} with this at the prompt. It runs only when you press Enter`} onClick={(e) => { e.stopPropagation(); if (input.current?.value === q) open(r); }}><span class="ran-go-words">Open where it ran</span></LinkButton>}
+            {project && <span class="ran-in" title={deskName(project)}><span class="sr-only">, in </span><ProjectSwatch color={project.color || "var(--muted)"} /><span class="ran-name">{deskName(project)}</span></span>}
+            <RanAt ran={r.ran} now={now} />
+          </span>
+        )}
+      </div>
+    );
+  };
+  const goes = elsewhere(results[active]);
 
   return (
     <div ref={root} class="histpick" role="dialog" aria-label="Command history" onKeyDown={key} onClick={(e) => e.stopPropagation()}>
@@ -101,15 +161,16 @@ export function HistoryPicker(props: {
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={(e) => { composing.current = false; setI(0); setQ(e.currentTarget.value); }}
       />
-      <div class="histn" aria-live="polite">{status}</div>
-      <div class="histlist" id="hist-list" ref={list} role="listbox" aria-label="Commands, newest first">
-        {results.map((c, n) => (
-          <div key={c} id={`hist-o-${n}`} class="hrow" role="option" aria-selected={n === active} aria-disabled={props.ended} title={c} onMouseMove={() => { if (input.current?.value === q) setI(n); }} onClick={() => { if (input.current?.value === q) pick(c); }}>
-            <code class="cmd"><Marked text={c} query={q} /></code>
-          </div>
-        ))}
+      {props.onEverywhere
+        ? <div class="hist-top"><div class="histn" aria-live="polite">{status}</div>{results.length > 0 && !props.ended && <LinkButton tone="muted" title="The picked command, once you have said where" onClick={() => { const c = results[active]?.command; if (c && !settled.current) { settled.current = true; props.onEverywhere?.(c); } }}>Run in several projects…</LinkButton>}</div>
+        : <div class="histn" aria-live="polite">{status}</div>}
+      <div class="histlist" id="hist-list" ref={list} role="listbox" aria-label="Commands, newest first" data-past={past ? "" : undefined}>
+        {groups.map((g) => (g.title
+          // biome-ignore lint/a11y/useSemanticElements: a listbox holds its options in groups, which a fieldset is not
+          ? <div key={g.title} role="group" aria-label={g.title}><div class="hist-of" aria-hidden="true">{g.title}</div>{g.rows.map(row)}</div>
+          : g.rows.map(row)))}
       </div>
-      <div class="histfoot" id="hist-note" title={HISTORY_NOTE}>{results.length > 0 && !props.ended && <><Kbd>↑↓</Kbd> move <Kbd>{formatShortcut("Enter")}</Kbd> insert, not run </>}<Kbd>esc</Kbd> close<span class="sr-only"> {HISTORY_NOTE}</span></div>
+      <div class="histfoot" id="hist-note" title={HISTORY_NOTE}>{results.length > 0 && !props.ended && <><Kbd>↑↓</Kbd> move <Kbd>{formatShortcut("Enter")}</Kbd> insert, not run {goes && <><Kbd>{formatShortcut("Mod+Enter")}</Kbd> open where it ran </>}</>}<Kbd>esc</Kbd> close<span class="sr-only"> {HISTORY_NOTE}</span></div>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 // Amounts as the person's own computer writes them: `Intl` of the browser, in their language. Where it cannot (a currency it
 // does not know, no `Intl` at all) the worker's plain form stands in, so an amount is never missing.
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { decimalsToShow, digitsOf, plainMoney, toDecimal } from "./money";
 import type { Writer } from "./words";
 

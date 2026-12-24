@@ -1,8 +1,8 @@
 // The smaller dialogs: lending, the list for the insurance, the currency, and what was deleted.
-import { BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, ListRow, Select, Skeleton, TimeField, useFieldId, useKeepFocus, useListMotion } from "@mini/kit";
+import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, ListRow, Select, SettingRow, Skeleton, TimeField, Toggle, useFieldId, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { belongings, copyText, explain, saveFile } from "./api";
-import { CURRENCIES } from "./currencies";
+import { CURRENCIES } from "@mini/types/currencies";
 import { fullDate, monthText } from "./days";
 import { columnDecimals, toKept } from "./money";
 import { isTime, type Morning } from "./reminder";
@@ -107,8 +107,10 @@ export function MorningDialog({ morning, onSave, onClose }: { morning: Morning; 
   return (
     <Dialog title="Remind me in the morning" width={400} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
       <form class="bl-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <Checkbox checked={on} onChange={(v) => { setOn(v); setError(""); }} label="Remind me" sub="One notice, on a morning when something is due: a last day to return it, the end of a warranty, or a thing lent, borrowed or booked. It never says which thing." />
-        <TimeField label="At" invalid={!!error && !isTime(at)} describedBy={errorId} value={at} disabled={!on} onInput={setAt} hint="Only while Mini is open." />
+        <div>
+          <SettingRow first title="Morning reminder" sub="One notice, on a morning when something is due: a last day to return it, the end of a warranty, or a thing lent, borrowed or booked. It never says which thing. Only while Mini is open." control={<Toggle on={on} onChange={(v) => { setOn(v); setError(""); }} label="Morning reminder" />} />
+          {on && <SettingRow title="Time" control={<TimeField ariaLabel="Time" invalid={!!error && !isTime(at)} describedBy={errorId} value={at} onInput={setAt} width={130} />} />}
+        </div>
         <ErrorNote id={errorId} error={error} />
         <button type="submit" hidden>Save</button>
       </form>

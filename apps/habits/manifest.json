@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.habits",
   "name": "Habits",
-  "version": "0.17.0",
+  "version": "0.19.0",
   "publisher": {"id": "mini", "name": "Mini"},
   "description": "Keep a few things you want to do regularly, tick them when they are done, and see how it is going. Let one tick itself when you review in Flashcards or finish a focus block. Keep one together with people in your workspace, and cheer them on, say in a line how it went or find a time to do it together.",
   "audience": "person",
@@ -692,7 +692,8 @@
           "date": {"type": "string", "description": "The day it was done, as YYYY-MM-DD: today when left out, never a day to come."},
           "done": {"type": "boolean", "description": "true marks the whole day done; false takes the tick or the whole amount away"},
           "amount": {"type": "integer", "description": "How many were done that day in all, for a habit that counts an amount", "minimum": 0, "maximum": 9999},
-          "add": {"type": "integer", "description": "How many more were done; below 0 takes some away", "minimum": -9999, "maximum": 9999}
+          "add": {"type": "integer", "description": "How many more were done; below 0 takes some away", "minimum": -9999, "maximum": 9999},
+          "skip": { "type": "boolean", "description": "With add: skip the day again as well, unless it is done. For taking back a tick on a skipped day." }
         }
       },
       "output": {

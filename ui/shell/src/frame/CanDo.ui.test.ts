@@ -7,6 +7,7 @@ import { closeTeam, teamSheet } from "../state/aboutStore";
 import { rankItems } from "../state/rank";
 import { canDoSheet, closeCanDo, openCanDo, teamJobs } from "../state/canDoStore";
 import { awaySheet, closeAway } from "../state/coverStore";
+import { rulesSheet } from "../state/teamRulesOpen";
 import { closeGoals, goalsSheet } from "../state/goalsStore";
 import { closeDiscussions, discussionSheet } from "../state/itemDiscussions";
 import { peopleOpen } from "../state/peopleHere";
@@ -15,6 +16,7 @@ import { apps, contexts, focusedId, layout, paletteOpen } from "../state/store";
 import { activitySheet, closeActivity } from "../state/teamActivity";
 import { lookAlone, resetAloneForTests } from "../state/teamSize";
 import { closeShelf, shelfSheet } from "../state/teamShelf";
+import { pollsSheet } from "../state/pollsStore";
 import { closeWhoSees, seeSheet } from "../state/whoCanSeeStore";
 import { askSheet, closeAsk } from "../state/whoToAskStore";
 import { must } from "../testSupport";
@@ -51,20 +53,20 @@ describe("What your team can do", () => {
     const rows = paletteCommands().map((c) => ({ id: c.name, kind: "view" as const, title: c.title, sub: c.sub, keywords: c.keywords }));
     for (const q of ["what can my team do", "what can we do", "what can the team do", "team help", "collaborate"]) expect([q, rankItems(rows, q)[0]?.id]).toEqual([q, "canDo"]);
   });
-  it("lists nine everyday jobs in three groups, and the command bar opens it", () => {
+  it("lists ten everyday jobs in three groups, and the command bar opens it", () => {
     expect(offered()).toBe(true);
     paletteOpen.value = true;
     act(() => { runCommand("canDo"); });
     expect([paletteOpen.value, must(dialog()).getAttribute("aria-label")]).toEqual([false, "What your team can do in Design"]);
     expect(groups()).toEqual([
-      ["Work together", "Find what your team talks about", "See who is here now", "Open what your team works from"],
+      ["Work together", "Find what your team talks about", "See who is here now", "Open what your team works from", "Let the next step happen by itself", "Ask everyone a question"],
       ["Keep up", "See what changed", "See what you are working toward", "Say you are going away"],
       ["Know your team", "Meet your team", "Find out who to ask", "Check who can see this"],
     ]);
   });
 
   it.each<[string, () => boolean]>([
-    ["Find what your team talks about", () => discussionSheet.value?.mode === "list"], ["See who is here now", () => peopleOpen.value], ["Open what your team works from", () => shelfSheet.value !== null],
+    ["Find what your team talks about", () => discussionSheet.value?.mode === "list"], ["See who is here now", () => peopleOpen.value], ["Open what your team works from", () => shelfSheet.value !== null], ["Let the next step happen by itself", () => rulesSheet.value !== null], ["Ask everyone a question", () => pollsSheet.value !== null],
     ["See what changed", () => activitySheet.value !== null], ["See what you are working toward", () => goalsSheet.value !== null], ["Say you are going away", () => awaySheet.value !== null],
     ["Meet your team", () => teamSheet.value !== null], ["Find out who to ask", () => askSheet.value !== null], ["Check who can see this", () => seeSheet.value !== null],
   ])("%s opens it and puts the list away", (title, up) => {
@@ -77,7 +79,7 @@ describe("What your team can do", () => {
   it("lets what a job does wrap, so that larger text cuts none of it", () => {
     act(openCanDo);
     const rows = [...must(dialog()).querySelectorAll(".team-list .mini-lr")];
-    expect([rows.length, rows.every((r) => r.hasAttribute("data-wrap"))]).toEqual([9, true]);
+    expect([rows.length, rows.every((r) => r.hasAttribute("data-wrap"))]).toEqual([11, true]);
   });
 
   it("starts with what is in front, when the team can talk about it", async () => {
@@ -101,6 +103,13 @@ describe("What your team can do", () => {
     act(() => be("viewer"));
     expect(groups().flat()).not.toContain("Say you are going away");
     expect(groups().flat()).toContain("Find out who to ask");
+  });
+  it("tells somebody who may only look what they can read", () => {
+    act(() => be("viewer"));
+    expect(groups()[0]).toEqual(["Work together", "Find what your team talks about", "See who is here now", "Open what your team works from", "See what happens here by itself", "See what everyone was asked"]);
+    act(() => openCanDo());
+    act(() => row("See what happens here by itself").click());
+    expect(rulesSheet.value).not.toBeNull();
   });
 
   it("opens Labs at the switches for a team", () => {

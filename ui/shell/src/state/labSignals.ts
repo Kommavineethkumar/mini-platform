@@ -183,6 +183,8 @@ export const labTypedFields = signal(false);
 
 /** Projects (labs.projects): named groups of things from any app, in the sidebar (state/projectsStore.ts; docs/design/projects.md). Off: none is shown, and what was saved is kept. */
 export const labProjects = signal(false);
+/** A project keeps its own files and terminals (labs.projectdesk): the Editor and Terminal keep their tabs apart by project (frame/projectDeskFrames.ts). Off: neither hears of it, and every tab is in one row as before. */
+export const labProjectDesk = signal(false);
 /** Events in projects (labs.projectEvents): a project can hold events of Schedule, listed by when they are next (state/projectEvents.ts; docs/design/projects.md, "Events"). Off: they are neither offered, shown nor counted, and what was saved is kept. */
 export const labProjectEvents = signal(false);
 /** Your events from other workspaces (labs.otherSchedules): Schedule shows the person's own events of their other workspaces beside this one's (frame/otherScheduleFrames.ts; docs/design/other-schedules.md). Off: nothing is read or told. */
@@ -220,3 +222,5 @@ export const labKeepWidget = signal(false);
 
 /** Sites that wait while you focus (labs.siteswait): during a focus block the Browser keeps the sites the person chose in Focus for later (frame/sitesWait.ts tells both apps). Off: neither hears of it. */
 export const labSitesWait = signal(false);
+/** Open links together (labs.openlinks): the links of a note or a meeting open as one tab group that knows the way back; the shell tells the apps that share it (frame/openLinksApps.ts; docs/design/open-links.md). Off: no app offers it. */
+export const labOpenLinks = signal(false);

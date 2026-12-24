@@ -1,6 +1,7 @@
 // The browser side of the debrief session: the microphone through the same path Voice already uses, and Teamboard through
 // the actions it publishes. There is no `transcribeLocally`: a debrief is spoken into its box like a message to the team (SpeakBox.tsx),
 // written down by the speech model the person chose for Voice, and the box says who that is when it is not this computer.
+import { mayWriteHere } from "@mini/kit";
 import type { Mini } from "@mini/sdk";
 import type { Member, Project } from "../core/debrief";
 import type { PreviewItem } from "../core/debrief";
@@ -36,7 +37,7 @@ export function createDebriefPlatform(mini: Mini): DebriefPlatform {
     },
     async keepApps() {
       const all = new Set((await mini.actions.list()).map((a) => a.id));
-      if (!all.has(NOTE) || !all.has(TASK)) return null;
+      if (!all.has(NOTE) || !all.has(TASK) || !mayWriteHere(mini)) return null;
       return {
         note: async (text) => (await run<{ id: string }>(mini, NOTE, { text })).id,
         task: async (t) => (await run<{ task: { id: string } }>(mini, TASK, { title: t.title, notes: t.notes, ...(t.due ? { due: t.due } : {}) })).task.id,

@@ -1,73 +1,222 @@
-// CSV files: the app's own comes back as it was, and one from a bank is never read into another amount, day or way.
+// Files as banks and other money apps write them, made up here from memory of each one's export. None is a real person's.
 import { describe, expect, it } from "vitest";
-import type { Book, Entry } from "../src/book";
-import { type FileChoices, readFile, toCsv } from "../src/csv";
-import { planImport } from "../src/importPlan";
-import type { Cash } from "../src/money";
+import { readBook } from "../src/book";
+import { type FileChoices, readFile } from "../src/csv";
+import { leftWords, planImport } from "../src/importPlan";
+import type { Entry } from "../src/book";
 
-const INR: Cash = { code: "INR", scale: 2 }, EUR: Cash = { code: "EUR", scale: 2 }, USD: Cash = { code: "USD", scale: 2 };
-function read(text: string, cash: Cash, choices: FileChoices = {}) {
+const book = readBook({ currency: "USD", scale: 2 }, "USD");
+const read = (text: string, choices: FileChoices = {}, cash = book.cash) => {
   const f = readFile(text, cash, choices);
   if ("help" in f) throw new Error(f.help);
-  return { rows: f.rows.map((r) => [r.date, r.amount, r.what]), left: f.left.map((l) => l.reason) };
-}
+  return { ...f, short: f.rows.map((r) => [r.date, `${r.back ? "+" : ""}${r.amount}`, r.what, r.category, r.note].filter(Boolean).join(" | ")), why: f.left.map((l) => `${l.text}: ${l.reason}`) };
+};
+const plan = (files: ReturnType<typeof read>[], kept: Entry[] = [], of = book) => planImport(files, kept, of, []);
+const keep = (p: ReturnType<typeof plan>): Entry[] => p.entries.map((e, i) => ({ ...e, id: `e${i}`, at: i, from: "i1" }));
 
-describe("a bank's file", () => {
-  it("counts money spent only, when a column says which way it went", () => {
-    const lines = (head: string, out: string, into: string) => `Date,Description,Amount,${head}\n01-04-2025,Shop,"1,00,000.00",${out}\n15-04-2025,Salary,"90,000.00",${into}\n`;
-    for (const [head, out, into] of [["Dr / Cr", "DR", "CR"], ["Debit / Credit", "Debit", "Credit"], ["Type", "D", "C"]] as const) {
-      expect(read(lines(head, out, into), INR), head).toEqual({ rows: [["2025-04-01", 10_000_000, "Shop"]], left: ["in"] });
-    }
+const SGML = `OFXHEADER:100
+DATA:OFXSGML
+VERSION:102
+SECURITY:NONE
+ENCODING:USASCII
+CHARSET:1252
+
+<OFX><SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20261205<LANGUAGE>ENG</SONRS></SIGNONMSGSRSV1>
+<BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD
+<BANKACCTFROM><BANKID>111000<ACCTID>987654321<ACCTTYPE>CHECKING</BANKACCTFROM>
+<BANKTRANLIST><DTSTART>20261101<DTEND>20261205
+<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261203120000.000[-5:EST]<TRNAMT>-12.50<FITID>A1<NAME>JOE&amp;S COFFEE<MEMO>CARD 1234</STMTTRN>
+<STMTTRN>
+<TRNTYPE>DEBIT
+<DTPOSTED>20261203
+<TRNAMT>-12.50
+<FITID>A2
+<NAME>JOE&amp;S COFFEE
+<MEMO>JOE&amp;S COFFEE SEATTLE WA
+</STMTTRN>
+<STMTTRN><TRNTYPE>CHECK<DTPOSTED>20261204<TRNAMT>-1200.00<FITID>A3<CHECKNUM>1042</STMTTRN>
+<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261204<TRNAMT>+2500.00<FITID>A4<NAME>PAYROLL<BANKACCTTO><BANKID>9<ACCTID>5</BANKACCTTO></STMTTRN>
+</BANKTRANLIST><LEDGERBAL><BALAMT>100.00<DTASOF>20261205</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`;
+const XML = `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<?OFX OFXHEADER="200" VERSION="211" SECURITY="NONE" OLDFILEUID="NONE" NEWFILEUID="NONE"?>
+<OFX><CREDITCARDMSGSRSV1><CCSTMTTRNRS><CCSTMTRS><CURDEF>USD</CURDEF><CCACCTFROM><ACCTID>4111</ACCTID></CCACCTFROM><BANKTRANLIST>
+<STMTTRN><TRNTYPE>POS</TRNTYPE><DTPOSTED>20261110</DTPOSTED><TRNAMT>45,10</TRNAMT><FITID>x</FITID><PAYEE><NAME>Bookshop</NAME><CITY>Oslo</CITY></PAYEE><CURRENCY><CURRATE>1</CURRATE><CURSYM>USD</CURSYM></CURRENCY></STMTTRN>
+<STMTTRN><TRNTYPE>PAYMENT</TRNTYPE><DTPOSTED>20261111</DTPOSTED><TRNAMT>12.345</TRNAMT><FITID>y</FITID><NAME>Odd</NAME></STMTTRN>
+<STMTTRN><TRNTYPE>FEE</TRNTYPE><DTPOSTED>20261112</DTPOSTED><TRNAMT>9.00</TRNAMT><FITID>z</FITID><NAME>Abroad</NAME><CURRENCY><CURSYM>NOK</CURSYM></CURRENCY></STMTTRN>
+<STMTTRN><TRNTYPE>CREDIT</TRNTYPE><DTPOSTED>20261113</DTPOSTED><TRNAMT>50</TRNAMT><FITID>w</FITID><NAME>Payment, thank you</NAME></STMTTRN>
+</BANKTRANLIST></CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>`;
+
+describe("OFX and QFX", () => {
+  it("reads the older form, where values have no closing tag, and asks nothing about signs or dates", () => {
+    const f = read(SGML);
+    expect(f.short).toEqual(["2026-12-03 | 1250 | JOE&S COFFEE | CARD 1234", "2026-12-03 | 1250 | JOE&S COFFEE SEATTLE WA", "2026-12-04 | 120000 | Cheque 1042"]);
+    expect(f.why).toEqual(["PAYROLL: in"]);
+    expect([f.signsMixed, f.dayFirstUnclear, f.makes]).toEqual([false, null, false]);
   });
-  it("knows the short names of the columns", () => {
-    const text = "Tran Date,CHQNO,PARTICULARS,DR,CR,BAL\n01-04-2025,,Salary,,90000.00,95000.00\n15-04-2025,000123,UPI/Shop,500.00,,94500.00\n";
-    expect(read(text, INR)).toEqual({ rows: [["2025-04-15", 50_000, "UPI/Shop"]], left: ["in"] });
+  it("reads the XML form, goes by the type when no amount has a minus, and never takes 12.345 for thousands", () => {
+    const f = read(XML);
+    expect(f.short).toEqual(["2026-11-10 | 4510 | Bookshop"]);
+    expect(f.why).toEqual(["12.3450: amount", "Abroad: currency", "Payment, thank you: in"]);
   });
-  it("does not take a card's number, a cheque's number or a counted row for the amount", () => {
-    expect(read("Date,Debit card,Description,Amount\n13/01/2026,1234,Shop,500.00\n", INR).rows).toEqual([["2026-01-13", 50_000, "Shop"]]);
-    expect(read("1,13/04/2025,UPI/Shop,000123,500.00\n2,14/04/2025,UPI/Bus,000124,70.00\n", INR).rows).toEqual([["2025-04-13", 50_000, "UPI/Shop"], ["2025-04-14", 7000, "UPI/Bus"]]);
-    expect(read("1,13/04/2025,Shop,500\n2,14/04/2025,Bus,70\n", INR).rows).toEqual([["2025-04-13", 50_000, "Shop"], ["2025-04-14", 7000, "Bus"]]);
+  it("knows a payment by the bank's id when its words changed, and lets two equal ones in", () => {
+    const first = plan([read(SGML)]);
+    expect(first.entries).toHaveLength(3);
+    const again = SGML.replace("<NAME>JOE&amp;S COFFEE<MEMO>CARD 1234", "<NAME>Joe and S");
+    expect(plan([read(again)], keep(first))).toMatchObject({ known: 3, entries: [] });
+    // The person changed the amount: then the id alone is not enough, and the mark of the row as it was is.
+    const edited = keep(first).map((e, i) => (i === 0 ? { ...e, amount: 1300, src: undefined } : e)) as Entry[];
+    expect(plan([read(SGML)], edited).entries).toHaveLength(1);
   });
-  it("leaves out an amount that says it is in other money", () => {
-    const text = "Date,Description,Amount\n2026-01-13,A,€5.00\n2026-01-13,B,USD 5.00\n2026-01-13,C,5.00 USD\n2026-01-13,D,₹5.00\n2026-01-13,E,Rs. 5.00\n2026-01-13,F,INR 5.00\n";
-    expect(read(text, INR)).toEqual({ rows: [["2026-01-13", 500, "D"], ["2026-01-13", 500, "E"], ["2026-01-13", 500, "F"]], left: ["currency", "currency", "currency"] });
-    expect(read("Date,Description,Amount\n2026-01-13,A,$5.00\n2026-01-14,B,A$5.00\n", { code: "AUD", scale: 2 }).rows).toEqual([["2026-01-13", 500, "A"]]);
-    expect(read("Date,Description,Amount (USD)\n2026-01-13,A,5.00\n", INR)).toEqual({ rows: [], left: ["currency"] });
-    expect(read("Date,Remarks,Withdrawal Amount (INR ),Deposit Amount (INR )\n2026-01-13,A,5.00,\n", INR).rows).toEqual([["2026-01-13", 500, ""]]);
+  it("does not double what two files both hold, nor what came from a CSV of the same bank", () => {
+    expect(plan([read(SGML), read(SGML)])).toMatchObject({ known: 3 });
+    const csv = read("Date,Description,Amount\n12/03/2026,JOE&S COFFEE,-12.50\n12/04/2026,Cheque 1042,-1200\n12/20/2026,Bus,-2\n");
+    expect(plan([read(SGML)], keep(plan([csv]))).entries.map((e) => e.what)).toEqual(["JOE&S COFFEE SEATTLE WA"]);
   });
-  it("finds the separator when the words are full of commas", () => {
-    const text = "Datum;Verwendungszweck;Betrag\n01.02.2026;Laden, Berlin, Mitte, DE, EC, Karte;-12,50\n02.02.2026;A, B, C, D;-1.234,56\n";
-    expect(read(text, EUR).rows).toEqual([["2026-02-01", 1250, "Laden, Berlin, Mitte, DE, EC, Karte"], ["2026-02-02", 123_456, "A, B, C, D"]]);
-  });
-  it("reads two digits of a year as the years there have been", () => {
-    expect(read("Date,Description,Amount\n31/12/99,A,5\n01/01/70,B,5\n31-Dec-99,C,5\n31/12/26,D,5\n", INR).rows.map((r) => r[0])).toEqual(["1999-12-31", "1970-01-01", "1999-12-31", "2026-12-31"]);
-  });
-  it("reads amounts as they are written in other places", () => {
-    const amounts = (cash: Cash, ...cells: string[]) => read(`Date;Text;Amount\n${cells.map((c) => `2026-01-13;x;${c}`).join("\n")}`, cash).rows.map((r) => r[1]);
-    expect(amounts(INR, "1,00,000.00", "(500.00)", "500.00-", "-500.00", "500.00 DR", "1'234.50")).toEqual([10_000_000, 50_000, 50_000, 50_000, 50_000, 123_450]);
-    expect(amounts(EUR, "-1.234,56", "-0,99", "-1 234,56", "-12,5")).toEqual([123_456, 99, 123_456, 1250]);
-    expect(amounts({ code: "JPY", scale: 0 }, "¥1,200", "￥1,200", "9999999999")).toEqual([1200, 1200, 9_999_999_999]);
-    expect(amounts({ code: "KWD", scale: 3 }, "1.234", "1,234", "0.001", "12.5")).toEqual([1234, 1_234_000, 1, 12_500]);
-  });
-  it("reads tabs, bars, Windows line ends and a mark at the front", () => {
-    for (const d of ["\t", "|", ";"]) expect(read(`\ufeffDate${d}Description${d}Amount\r\n13/01/2026${d}A, B${d}5.50\r\n`, USD).rows).toEqual([["2026-01-13", 550, "A, B"]]);
+  it("keeps no account number, and is not led astray by damaged or hostile text", () => {
+    expect(JSON.stringify(read(SGML).rows)).not.toContain("987654321");
+    const odd = "<OFX><STMTTRN><FITID>1<DTPOSTED>20261203<TRNAMT>-5<NAME>&lt;script&gt;alert(1)&lt;/script&gt;<__PROTO__>x<STMTTRN><FITID>1<DTPOSTED>99999999<TRNAMT>-5<NAME>b<STMTTRN><DTPOSTED>20261203<TRNAMT>-<NAME>c";
+    const f = read(odd);
+    expect(f.short).toEqual(["2026-12-03 | 500 | <script>alert(1)</script>"]);
+    expect(f.why).toEqual(["99999999: date", "-: amount"]);
+    expect(readFile("<OFX></OFX>", book.cash)).toMatchObject({ help: expect.stringContaining("no payments") });
+    const from = Date.now();
+    readFile(`<OFX>${"<STMTTRN><".repeat(100_000)}`, book.cash);
+    expect(Date.now() - from).toBeLessThan(2000);
   });
 });
 
-describe("the app's own file", () => {
-  const words = ["=SUM(A1:A9)", "+1 pizza", "-2 beers", "@home", "'quoted'", "'=not a formula", "Tea, \"green\"; milk", "चाय और समोसा ☕🎉", "a|b", "", "31/12/99"];
-  it("comes back with the same amounts, days and words, and adds nothing the second time", () => {
-    for (const [cash, amounts] of [[USD, [1, 999_999_999_999, 105, 50]], [{ code: "JPY", scale: 0 }, [1, 9_999_999_999, 1200]], [{ code: "KWD", scale: 3 }, [1, 9_999_999_999_999, 1234, 500]], [{ code: "USD", scale: 3 }, [1, 1234, 12_500]]] as [Cash, number[]][]) {
-      const book: Book = { v: 1, cash, categories: [{ id: "c1", name: "=Food, \"out\"" }, { id: "c2", name: "घर" }], budgets: {}, learned: {} } as unknown as Book;
-      const days = ["2028-02-29", "2027-12-31", "1970-01-01", "2199-12-31"];
-      const entries = words.flatMap((what, i) => amounts.map((amount, k): Entry => ({ id: `${i}.${k}`, date: days[(i + k) % 4] ?? "", amount, what, cat: i % 2 ? "c1" : "c2", at: 0, ...(k % 2 ? { back: true } : {}), ...(i % 3 ? {} : { note: `=${what}` }) }) as Entry));
-      const text = toCsv(entries, book), file = readFile(text, cash);
-      if ("help" in file) throw new Error(file.help);
-      expect(file.left).toEqual([]);
-      const plan = planImport(file, [], book, new Map() as never), bare = (e: Partial<Entry>) => JSON.stringify([e.date, e.amount, e.back ?? false, e.what, e.cat, e.note ?? ""]);
-      expect(plan.newCategories).toEqual([]);
-      expect(plan.entries.map(bare)).toEqual([...entries].reverse().map(bare));
-      expect(planImport(file, entries, book, new Map() as never)).toMatchObject({ entries: [], known: entries.length });
-    }
+const QIF = `!Option:AutoSwitch
+!Account
+NChecking
+TBank
+^
+!Type:Cat
+NGroceries
+E
+^
+!Type:Bank 
+D12/ 3'26
+T-54.20
+U-54.20
+PCorner Shop
+MWeekly
+LFood:Groceries/Home
+^
+D12/14'26
+T-100.00
+PSuperstore
+SFood:Groceries
+EApples
+$-60.00
+SHousehold
+$-40.00
+^
+D12/15/26
+T-10.00
+PBad split
+LFun
+SFood
+$-1.00
+SFun
+$-2.00
+^
+D12/16/2026
+T-300.00
+PMove
+L[Savings]
+^
+D12/17/2026
+T1,000.00
+PEmployer
+LSalary
+^
+D1/1/2026
+T50.00
+POpening Balance
+L[Checking]
+^
+!Type:Invst
+D12/18'26
+NBuy
+YFund
+T-500.00
+^`;
+
+describe("QIF", () => {
+  it("reads payments, splits and Quicken's dates, and leaves out moves between accounts", () => {
+    const f = read(QIF);
+    expect(f.short).toEqual([
+      "2026-12-03 | 5420 | Corner Shop | Groceries | Weekly", "2026-12-14 | 6000 | Superstore | Groceries | Apples", "2026-12-14 | 4000 | Superstore | Household", "2026-12-15 | 1000 | Bad split | Fun",
+    ]);
+    expect(f.why).toEqual(["Move: move", "Employer: in", "Opening Balance: start"]);
+    expect(leftWords(f.left)).toContain("1 row is money moved between your own accounts.");
+    expect([f.from, f.signsMixed]).toEqual(["Quicken", false]);
+  });
+  it("makes the wider category when the exact one is not here", () => {
+    const p = plan([read(QIF)]);
+    expect(p.newCategories.map((c) => c.name)).toEqual(["Household"]);
+    expect(p.entries.map((e) => e.cat)).toEqual(["food", "food", "c_household", "fun"]);
+    expect(plan([read(QIF, { theirCategories: false })]).newCategories).toEqual([]);
+  });
+  it("reads a bank's plain one, with days first when the money is not dollars, or as the person says", () => {
+    const text = "!Type:CCard\nD03/12/2026\nT12.00\nPShop\n^\nD04.12.26\nT3,50\nPBus\n^\n";
+    expect(read(text, {}, { code: "EUR", scale: 2 }).short).toEqual(["2026-12-03 | 1200 | Shop", "2026-12-04 | 350 | Bus"]);
+    expect(read(text).dayFirstUnclear).toEqual({ text: "03/12/2026", date: "2026-03-12" });
+    expect(read("!Type:Bank\nD3/1'98\nT-1\nPa\n^\nD3/1/98\nT-1\nPb\n^\n").short).toEqual(["2098-03-01 | 100 | a", "1998-03-01 | 100 | b"]);
+  });
+});
+
+describe("other money apps", () => {
+  it("YNAB: spent and refunded, not moves, income or starting balances", () => {
+    const f = read(`"Account","Flag","Date","Payee","Category Group/Category","Category Group","Category","Memo","Outflow","Inflow","Cleared"
+"Visa","","12/03/2026","Corner Shop","Everyday: Groceries","Everyday","Groceries","milk",$12.50,$0.00,"Cleared"
+"Visa","","12/04/2026","Shoe Shop","Everyday: Clothes","Everyday","Clothes","",$0.00,$80.00,"Cleared"
+"Visa","","12/05/2026","Transfer : Checking","","","","",$0.00,$500.00,"Cleared"
+"Bank","","12/05/2026","Employer","Inflow: Ready to Assign","Inflow","Ready to Assign","",$0.00,"$2,000.00","Cleared"
+"Bank","","12/01/2026","Starting Balance","Inflow: Ready to Assign","Inflow","Ready to Assign","",$0.00,$10.00,"Reconciled"
+"Bank","","12/06/2026","Rent","Home: Rent","Home","Rent","","$1,500.00",$0.00,"Uncleared"
+`);
+    expect(f.from).toBe("YNAB");
+    expect(f.short).toEqual(["2026-12-03 | 1250 | Corner Shop | Groceries | milk", "2026-12-04 | +8000 | Shoe Shop | Clothes", "2026-12-06 | 150000 | Rent | Rent"]);
+    expect(f.why).toEqual(["Transfer : Checking: move", "Employer: in", "Starting Balance: start"]);
+    const p = plan([f]);
+    expect([p.newCategories.map((c) => c.name), p.entries.map((e) => e.cat)]).toEqual([["Groceries", "Clothes"], ["c_groceries", "c_clothes", "home"]]);
+  });
+  it("Mint: the type says which way, and dates are month first", () => {
+    const f = read(`"Date","Description","Original Description","Amount","Transaction Type","Category","Account Name","Labels","Notes"
+"2/03/2026","Trader Joe's","TRADER JOE'S #123","45.10","debit","Groceries","CREDIT CARD","","party"
+"2/04/2026","Paycheck","ACME PAYROLL","2000.00","credit","Paycheck","CHECKING","",""
+"2/05/2026","Card payment","ONLINE PMT","300.00","debit","Credit Card Payment","CHECKING","",""
+"2/06/2026","Odd","ODD","3.00","debit","Uncategorized","CHECKING","",""
+`, {}, { code: "CAD", scale: 2 });
+    expect(f.short).toEqual(["2026-02-03 | 4510 | Trader Joe's | Groceries | party", "2026-02-06 | 300 | Odd"]);
+    expect(f.why).toEqual(["Paycheck: in", "Card payment: move"]);
+    expect(f.dayFirstUnclear?.date).toBe("2026-02-03");
+  });
+  it("Monarch and Copilot: each has its own sign for money spent, so nothing is asked", () => {
+    const monarch = read("Date,Merchant,Category,Account,Original Statement,Notes,Amount,Tags\n2026-12-03,Netflix,Entertainment,Visa,NETFLIX.COM,,-15.49,\n2026-12-04,Refund,Shopping,Visa,X,,20.00,\n2026-12-05,Visa payment,Credit Card Payment,Bank,X,,-300.00,\n");
+    expect([monarch.short, monarch.why, monarch.signsMixed]).toEqual([["2026-12-03 | 1549 | Netflix | Entertainment"], ["Refund: in", "Visa payment: move"], false]);
+    const copilot = read('date,name,amount,status,category,parent category,excluded,tags,type,account,account mask,note,recurring\n2026-12-03,Blue Bottle,6.5,posted,Coffee,Food,false,,regular,Visa,1234,with Sam,\n2026-12-03,Payroll,-2000,posted,,,false,,income,Bank,1,,\n2026-12-03,Move,50,posted,,,false,,internal transfer,Bank,1,,\n2026-12-03,Work trip,90,posted,Travel,,true,,regular,Visa,1,,\n');
+    expect(copilot.short).toEqual(["2026-12-03 | 650 | Blue Bottle | Coffee | with Sam"]);
+    expect(copilot.why).toEqual(["Payroll: in", "Move: move", "Work trip: excluded"]);
+    expect(plan([copilot]).entries[0]?.cat).toBe("food");
+  });
+  it("Money Manager, Wallet, Spendee and Toshl", () => {
+    expect(read("Date\tAccount\tCategory\tSubcategory\tNote\tUSD\tIncome/Expense\tDescription\tAmount\tCurrency\tAccount\n12/03/2026 10:11:12\tCash\tFood\tLunch\tNoodles\t8.5\tExp.\twith Bo\t8.5\tUSD\t8.5\n12/03/2026 10:11:12\tCash\tBank\t\tTo bank\t50\tTransfer-Out\t\t50\tUSD\t50\n12/13/2026 10:11:12\tCash\tFood\t\tX\t50\t???\t\t50\tUSD\t50\n")).toMatchObject({ short: ["2026-12-03 | 850 | Noodles | Food | with Bo"], why: ["To bank: move", "X: kind"] });
+    const wallet = "account;category;currency;amount;ref_currency_amount;type;payment_type;payment_type_local;note;date;gps_latitude;gps_longitude;gps_accuracy_in_meters;warranty_in_month;transfer;payee;labels;envelope_id;custom_category\nCash;Groceries;USD;-20.5;-20.5;Expenses;CASH;Cash;Apples;2026-12-03 09:15:00;;;;0;false;Market;;1000;false\nCash;TRANSFER;USD;-100;-100;Expenses;TRANSFER;Transfer;;2026-12-03 09:15:00;;;;0;true;;;20001;false\nCash;Income;EUR;100;110;Income;CASH;Cash;;2026-12-03 09:15:00;;;;0;false;;;10000;false\n";
+    expect(read(wallet)).toMatchObject({ from: "Wallet", short: ["2026-12-03 | 2050 | Market | Groceries | Apples"], why: ["TRANSFER: move", ": currency"] });
+    expect(read('Date,Wallet,Type,Category name,Amount,Currency,Note,Labels,Author\n2026-12-03T18:30:00+00:00,Cash,Expense,Food & Drink,-12.00,USD,Beer,,Me\n').short).toEqual(["2026-12-03 | 1200 | Beer | Food & Drink"]);
+    expect(read('"Date","Account","Category","Tags","Expense amount","Income amount","Currency","In main currency","Main currency","Description"\n"2026-12-03","Cash","Food","","1,012.00","0","USD","1012","USD","Party"\n').short).toEqual(["2026-12-03 | 101200 | Party | Food"]);
+  });
+  it("brings the categories used most when there is no room for all", () => {
+    const rows = Array.from({ length: 60 }, (_, i) => `2026-12-03,Shop ${i},Cat ${i % 45},A,X,,-1,`).join("\n");
+    const p = plan([read(`Date,Merchant,Category,Account,Original Statement,Notes,Amount,Tags\n${rows}\n`)]);
+    expect([p.newCategories.length, p.noRoom.length]).toEqual([30, 15]);
+    expect(p.newCategories.slice(0, 15).map((c) => c.name)).toEqual(Array.from({ length: 15 }, (_, i) => `Cat ${i}`));
+    expect(p.entries).toHaveLength(60);
+  });
+  it("takes names like __proto__ as names", () => {
+    const f = read("Date,Merchant,Category,Account,Original Statement,Notes,Amount,Tags\n2026-12-03,__proto__,constructor,A,X,,-1,\n2026-12-03,=1+1,<b>x</b>,A,X,,-1,\n");
+    expect(plan([f]).newCategories.map((c) => c.name)).toEqual(["constructor", "<b>x</b>"]);
   });
 });

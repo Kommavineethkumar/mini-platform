@@ -16,6 +16,8 @@ import { webAddress } from "../src/bringText";
 import { ownersOwn, personalBoard, personalBoardMeta, personalKey, seedState, type KvStore, type PersonalState } from "../src/personal";
 import { fileText } from "../src/bringFile";
 import { zipFile } from "@mini/bring/zip";
+import { linkOf, stored } from "../src/linkedWork";
+import { privateKey } from "../src/privateWork";
 import { fakePortal } from "./fake-portal";
 import { asanaCsv, githubIssues, googleTakeout, jiraCsv, linearCsv, microsoftLists, todoistCsv, trelloBoard } from "./bring-files";
 
@@ -253,7 +255,7 @@ describe("on the personal board", () => {
     expect(back).toMatchObject({ removed: 1, kept: 5 });
     expect(s.tasks).toHaveLength(5);
     expect(s.milestones).toHaveLength(1);
-    expect(back && takenBackWords(back, back.from)).toBe("Took back 1 task from “Trip to Lisbon” in Trello. 5 tasks were changed since, so they stay.");
+    expect(back && takenBackWords(back, back.from)).toBe("Took back 1 task from “Trip to Lisbon” in Trello. 5 tasks were changed or linked to something since, so they stay.");
     expect(takeBack(s, id)).toBeNull();
     const clean = empty(), again = add(clean, read(trelloBoard()), {}, "Trip");
     takeBack(clean, again.id);
@@ -312,7 +314,7 @@ describe("the actions", () => {
   const ctxOf = (workspace = WS) => {
     const kv = new Map<string, unknown>();
     const ctx = { actor: { kind: "agent" }, context: { workspace }, settings: {}, log: () => {}, invoke: async () => ({}),
-      cap: async (_c: string, op: string, a: { key: string; value?: unknown }) => { if (op === "get") return { value: structuredClone(kv.get(a.key)) ?? null }; if (op === "set") { kv.set(a.key, structuredClone(a.value)); return {}; } throw new Error(`unknown op ${op}`); } } as unknown as WorkerCtx;
+      cap: async (_c: string, op: string, a: { key: string; value?: unknown }) => { if (op === "get") return { value: structuredClone(kv.get(a.key)) ?? null }; if (op === "set") { kv.set(a.key, structuredClone(a.value)); return {}; } if (op === "getPrefix") { const { prefix } = a as unknown as { prefix: string }; return { entries: [...kv].flatMap(([key, value]) => (key.startsWith(prefix) ? [{ key, value }] : [])) }; } throw new Error(`unknown op ${op}`); } } as unknown as WorkerCtx;
     return { ctx, kv, tasks: () => ((kv.get(personalKey(workspace)) as PersonalState | undefined)?.tasks ?? []) };
   };
   it("previews without making a board, imports, knows the file again and takes it back", async () => {
@@ -328,6 +330,21 @@ describe("the actions", () => {
     expect(await worker["teamboard.import.undo.v1"]({ id: done.id }, ctx)).toEqual({ removed: 6, kept: 0, message: "Took back 6 tasks from “Trip to Lisbon” in Trello." });
     expect(tasks()).toHaveLength(3);
     await expect(worker["teamboard.import.undo.v1"]({ id: done.id }, ctx)).rejects.toThrow("can no longer be taken back");
+  });
+  it("leaves a task that a note or a file is linked to, as the window does, and takes nothing back when it cannot look", async () => {
+    const { ctx, kv, tasks } = ctxOf(), done = await worker["teamboard.import.v1"]({ text: JSON.stringify(trelloBoard()) }, ctx), mine = tasks().filter((t) => t.brought), [shared, own] = mine;
+    if (!shared || !own) throw new Error("no tasks");
+    const link = linkOf(shared.id, { from: "notes", title: "Packing", back: { noteId: "n_1" } } as never, 1);
+    if (!link) throw new Error("no link");
+    kv.set(`collab/v1/p/board.work/e/${link.key}`, { value: stored(link), seq: 1, by: "me", at: 1 });
+    kv.set(privateKey({ account: undefined, project: undefined, workspace: WS } as never), { v: 1, links: [{ task: own.id, app: "dev.mini.files", title: "ticket.pdf", back: { view: "main", params: { path: "ticket.pdf" } }, at: 1 }] });
+    const cap = ctx.cap;
+    ctx.cap = (async (c: string, op: string, a: never) => { if (op === "getPrefix") throw new Error("offline"); return cap(c, op, a); }) as typeof ctx.cap;
+    await expect(worker["teamboard.import.undo.v1"]({ id: done.id }, ctx)).rejects.toThrow("nothing was taken back. Take the import back in Board");
+    expect(tasks().filter((t) => t.brought)).toHaveLength(mine.length);
+    ctx.cap = cap;
+    expect(await worker["teamboard.import.undo.v1"]({ id: done.id }, ctx)).toMatchObject({ removed: mine.length - 2, kept: 2 });
+    expect(tasks().filter((t) => t.brought).map((t) => t.id).sort()).toEqual([shared.id, own.id].sort());
   });
   it("turns down what it cannot do, in words", async () => {
     const { ctx } = ctxOf(), preview = worker["teamboard.import.preview.v1"];
@@ -361,7 +378,9 @@ describe("the file a person gives", () => {
     expect(got.name).toBe("Tasks.json");
     expect(read(got.text).tool).toBe("google");
     await expect(fileText(zip(["a.csv", "Task"], ["b.csv", "Task"]))).rejects.toThrow("holds several files");
-    await expect(fileText(zip(["xl/workbook.xml", "<x/>"], ["xl/worksheets/sheet1.xml", "<x/>"]))).rejects.toThrow("This is an Excel file.");
+    await expect(fileText(zip(["xl/workbook.xml", "<x/>"], ["xl/worksheets/sheet1.xml", "<x/>"]))).rejects.toThrow("damaged");
+    const book = await fileText(zip(["xl/workbook.xml", '<w xmlns:r="r"><sheet name="A" r:id="a"/></w>'], ["xl/_rels/workbook.xml.rels", '<R><Relationship Id="a" Target="s.xml"/></R>'], ["xl/s.xml", '<s><row><c t="str"><v>Task</v></c><c t="str"><v>Status</v></c></row><row><c t="str"><v>Paint</v></c><c t="str"><v>Done</v></c></row></s>']));
+    expect(read(book.text).items.map((i) => i.title)).toEqual(["Paint"]);
     await expect(fileText(zip(["photo.jpg", "x"]))).rejects.toThrow("holds no task list");
   });
   it("turns a file down by its size before it is read", async () => {

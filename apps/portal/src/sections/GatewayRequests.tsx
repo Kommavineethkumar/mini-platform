@@ -4,7 +4,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Pill, Section } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, run, useResource } from "../kitx";
+import { Async, EmptyState, Failed, Note, run, useResource } from "../kitx";
 import { FitTable } from "../fitTable";
 import { useSession } from "../session";
 import { GatewayEstimateReview } from "./GatewayEstimateReview";
@@ -115,7 +115,7 @@ function HoldReview({ account, person, org, request, close, onRefresh }: {
   const refreshAfter = (result: typeof controlled.receipt) => { if (result) onRefresh(); };
   return <Section title={terminal === "release" ? "Usage release receipt" : terminal === "booking" ? "Usage booking receipt" : "Unconfirmed usage review"}
     right={<Button size="sm" kind="ghost" onClick={close}>Close usage review</Button>}>
-    {controlled.error && <p role="alert">{controlled.error}</p>}
+    <Failed error={controlled.error} />
     {controlled.closed && <p role="status">Review closed for <code>{controlled.closed.requestId}</code>. The hold remains. Close this panel and reopen the hold to review it again.</p>}
     {controlled.receipt && ("recordedBy" in controlled.receipt
       ? <p role="status">Recorded booking for <code>{controlled.receipt.requestId}</code> · {exactUsd(controlled.receipt.costMicros)} in {controlled.receipt.month} (UTC), {controlled.receipt.inputTokens} input / {controlled.receipt.outputTokens} output tokens. No payment was sent.</p>
@@ -247,8 +247,8 @@ function Reconcile({ org, account }: { org: string; account: string }) {
         ))}
         <Button size="sm" kind="primary" disabled={busy || invalid || !draft.runId.trim()} onClick={check}>Compare</Button>
       </div>
-      {invalid && <p id="run-usage-e" role="alert">Enter whole numbers of 0 or more within the supported range, or leave a count blank.</p>}
-      {wrongRun && <p role="alert">Portal returned a comparison for a different run. Try again.</p>}
+      {invalid && <div id="run-usage-e" class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>Enter whole numbers of 0 or more within the supported range, or leave a count blank.</div>}
+      {wrongRun && <Failed error="Portal returned a comparison for a different run. Try again." />}
       {result && (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", marginTop: "var(--sp-3)" }} aria-live="polite">
           <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>

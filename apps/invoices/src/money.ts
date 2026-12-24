@@ -2,7 +2,7 @@
 // (12.50 euros is 1250, 1200 yen is 1200), a quantity counts thousandths (1.5 hours is 1500) and a rate counts thousandths of a
 // percent (8.875 % is 8875). Reading what a person typed and writing an amount live here; the view writes amounts with the
 // browser's own `Intl` (viewMoney.ts) and falls back to `plainMoney`, which the worker always uses. Pure.
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 
 /** Below this many whole units a price, a payment and a total stay exact however many lines there are. */
 export const MAX_WHOLE = 10_000_000_000;

@@ -1,12 +1,19 @@
-// CSV files, out and in. Out: one table a spreadsheet opens, safe from cells that would run as formulas. In: a file this app
-// made, or a simple one from a bank (a date, a description and an amount), read into rows with a reason for every row that is
-// left out. What the file means is decided here; matching it with what is already kept is importPlan.ts. Pure.
+// Files out and in. Out: one table a spreadsheet opens, safe from cells that would run as formulas. In: a CSV file this app made,
+// or a simple one from a bank (a date, a description and an amount), read into rows with a reason for every row that is left
+// out. The files other money apps and banks write in forms of their own are read by tools.ts, ofx.ts and qif.ts; what any of them
+// means is decided here, and matching it with what is already kept is importPlan.ts. Pure.
 import { otherMoney } from "@mini/bring/columns";
 import { NOTE_MAX, type Book, categoryName, type Entry, signed } from "./book";
-import { currencyOf, isCurrency } from "./currencies";
+import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { makeDay, monthFromWord } from "./days";
 import { oneLine, WHAT_MAX } from "./entryText";
 import { type Cash, decimalsToShow, readDigits } from "./money";
+import { isOfx, readOfx } from "./ofx";
+import { isQif, readQif } from "./qif";
+import type { LeftReason, RawFile, Way } from "./rawRows";
+import { readTool } from "./tools";
+
+export type { LeftReason } from "./rawRows";
 
 // ------------------------------------------------------------------ out
 
@@ -136,8 +143,6 @@ function dateParts(cell: string): DateParts | null {
   return null;
 }
 
-type Way = "debit" | "credit";
-
 /** Which way the money went, when the cell is only that word. */
 function wayOf(cell: string): Way | undefined {
   const w = /^(debit|dr|d|credit|cr|c)\.?$/i.exec(cell)?.[1]?.toLowerCase();
@@ -175,34 +180,52 @@ function readOwn(cell: string, cash: Cash): ReturnType<typeof readSigned> {
 // ------------------------------------------------------------------ in: the file
 
 /** Choices the person can make when a file can be read in two ways. Left out: the likelier one. */
-export interface FileChoices { dayFirst?: boolean; spentHasMinus?: boolean }
+export interface FileChoices { dayFirst?: boolean; spentHasMinus?: boolean; /** Whether categories they made in another app are made here too. Left out: they are. */ theirCategories?: boolean }
 
-export interface FileRow { line: number; date: string; amount: number; back: boolean; what: string; category: string; note: string }
-export type LeftReason = "date" | "amount" | "in" | "zero" | "currency";
+export interface FileRow {
+  line: number; date: string; amount: number; back: boolean; what: string; category: string; note: string;
+  /** A wider name for the category, and the name that becomes one here when neither is there yet. */
+  wider?: string; makes?: string;
+  /** The bank's own id for this payment, shortened. */
+  ref?: string;
+}
 export interface LeftRow { line: number; reason: LeftReason; text: string }
 
 export interface FileRead {
   /** Made by this app. */
   own: boolean;
+  /** The app whose file it is, when that is known. */
+  from?: string;
+  /** Its categories are made here when they are missing: they are the person's own, not a bank's. */
+  makes: boolean;
   rows: FileRow[];
   left: LeftRow[];
   dayFirst: boolean;
+  /** A number above 12 in a date settles which one is the day. */
+  daySettled: boolean;
   /** Every date in the file reads as a real day either way, so the person should look. An example of how one was read. */
   dayFirstUnclear: { text: string; date: string } | null;
   spentHasMinus: boolean;
-  /** The file has amounts with a minus and without. */
+  /** The file has amounts with a minus and without, and nothing in it says which are money spent. */
   signsMixed: boolean;
 }
 
-const ROWS_MAX = 10_000;
-const FILE_MAX = 1_000_000;
+export const ROWS_MAX = 10_000;
+export const FILE_MAX = 3_000_000;
 const HEADER_WITHIN = 30;
+
+const tooMany = (n: number): string => `This file has ${n} rows. Up to ${ROWS_MAX} can be imported at once, so split it, for example by year.`;
 
 export function readFile(text: string, cash: Cash, choices: FileChoices = {}): FileRead | { help: string } {
   if (text.length > FILE_MAX) return { help: "This file is too large to read at once. Split it, for example by year, and import the parts." };
-  if (text.includes("\u0000")) return { help: "This is not a CSV file. In your bank or spreadsheet, choose CSV when you save it." };
+  if (text.includes("\u0000")) return { help: "This file can’t be read. In your bank or spreadsheet, choose CSV when you save it." };
+  if (!text.trim()) return { help: "This file is empty." };
+  const kind = isOfx(text) ? readOfx(text) : isQif(text) ? readQif(text) : null;
+  if (kind) return kind.rows.length ? decide(kind, false, cash, choices) : { help: "There are no payments in this file. When you export it, choose an account and the days you want." };
   const clean = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"), lines = readCells(clean, separatorOf(clean));
   if (!lines.length) return { help: "This file is empty." };
+  const tool = readTool(lines);
+  if (tool) return tool.rows.length ? decide(tool, false, cash, choices) : { help: "There are no payments in this file." };
   const at = lines.slice(0, HEADER_WITHIN).findIndex((l) => usable(columnsOf(l.cells)));
   let col = at >= 0 ? columnsOf(lines[at]?.cells ?? []) : {};
   let data = lines.slice(at + 1);
@@ -212,58 +235,83 @@ export function readFile(text: string, cash: Cash, choices: FileChoices = {}): F
     col = columnsByContent(lines[first]?.cells ?? [], lines[first + 1]?.cells);
     data = lines.slice(first);
   }
-  if (data.length > ROWS_MAX) return { help: `This file has ${data.length} rows. Up to ${ROWS_MAX} can be imported at once, so split it, for example by year.` };
   const own = at >= 0 && plain(lines[at]?.cells[col.amount ?? -1] ?? "") === "amount spent";
   const cell = (l: Line, c: Column): string => l.cells[col[c] ?? -1] ?? "";
+  const mine = (t: string): string => (own ? unguard(t) : t);
+  // A file can say in words which way money went: a column of "Debit" and "Credit", or "120.00 CR". A payment type like "Direct
+  // debit" is neither.
+  const words = data.map((l) => cell(l, "kind")).filter(Boolean);
+  const kindColumn = words.length > 0 && words.every((w) => wayOf(w));
+  const split = col.debit !== undefined;
+  // "Amount (USD)" says it for every row.
+  const header = lines[at]?.cells ?? [], otherHead = !own && (split ? ["debit", "credit"] as const : ["amount"] as const).some((c) => otherMoney(header[col[c] ?? -1] ?? "", cash.code, currencyOf(cash.code).symbol, isCurrency));
+  const rows = data.map((l) => ({
+    ...(otherHead ? { skip: "currency" as const } : {}), line: l.line, date: cell(l, "date"), amount: cell(l, split ? "debit" : "amount"), ...(split ? { into: cell(l, "credit") } : {}), ...(kindColumn ? { way: wayOf(cell(l, "kind")) } : {}),
+    what: mine(cell(l, "what")), category: mine(cell(l, "category")), currency: cell(l, "currency"), note: own ? unguard(cell(l, "note")) : "",
+  }));
+  return decide({ rows, theirs: own, signs: own ? "plus" : split ? "split" : kindColumn ? "way" : "ask" }, own, cash, choices);
+}
+
+/** The bank's id as a short mark: only whether two are the same matters, and an account number has no place in what is kept. */
+function shortRef(ref: string): string {
+  const hash = (seed: number): string => { let h = seed; for (let i = 0; i < ref.length; i++) h = Math.imul(h ^ ref.charCodeAt(i), 0x01000193); return (h >>> 0).toString(36); };
+  return `${hash(0x811c9dc5)}.${hash(0x2f0b4a17)}`;
+}
+
+/** What the rows mean: which number is the month, which amounts are money spent, and why a row is left out. */
+function decide(file: RawFile, own: boolean, cash: Cash, choices: FileChoices): FileRead | { help: string } {
+  const data = file.rows;
+  if (data.length > ROWS_MAX) return { help: tooMany(data.length) };
 
   // Which of 03/12 is the month: a number above 12 anywhere in the file settles it.
-  const slashed = data.flatMap((l) => { const p = dateParts(cell(l, "date")); return p && "a" in p ? [{ ...p, text: cell(l, "date") }] : []; });
+  const slashed = data.flatMap((l) => { const p = dateParts(l.date); return p && "a" in p ? [{ ...p, text: l.date }] : []; });
   const firstOver = slashed.some((p) => p.a > 12), secondOver = slashed.some((p) => p.b > 12);
   const settled = firstOver !== secondOver;
-  const dayFirst = settled ? firstOver : choices.dayFirst ?? cash.code !== "USD";
+  const dayFirst = settled ? firstOver : choices.dayFirst ?? file.dayFirst ?? cash.code !== "USD";
   const dayFrom = (p: DateParts | null): string | null => (!p ? null : "date" in p ? p.date : dayFirst ? makeDay(p.year, p.b, p.a) : makeDay(p.year, p.a, p.b));
 
   // Which sign is money spent: with only one kind of amount all of it is; with both, the kind there is more of.
   const read = (c: string): ReturnType<typeof readSigned> => (own ? readOwn(c, cash) : readSigned(c, cash));
-  const split = col.debit !== undefined;
-  const signs = split ? [] : data.map((l) => read(cell(l, "amount"))).filter((r) => r && r.minor > 0);
+  const asks = file.signs === "ask";
+  const signs = asks ? data.map((l) => read(l.amount)).filter((r) => r && r.minor > 0) : [];
   const minus = signs.filter((r) => r?.minus).length, plus = signs.length - minus;
-  // A file can also say it in words: a column of "Debit" and "Credit", or "120.00 CR". A payment type like "Direct debit" is neither.
-  const words = data.map((l) => cell(l, "kind")).filter(Boolean);
-  const kindColumn = words.length > 0 && words.every((w) => wayOf(w));
-  const wayIn = (l: Line, r: ReturnType<typeof readSigned>): Way | undefined => (kindColumn ? wayOf(cell(l, "kind")) : r?.way);
-  const byKind = !own && !split && (kindColumn || signs.some((r) => r?.way));
-  const signsMixed = !own && !split && !byKind && minus > 0 && plus > 0;
-  const spentHasMinus = signsMixed ? choices.spentHasMinus ?? minus >= plus : minus > 0;
-
-  const money = split ? ["debit", "credit"] as const : ["amount"] as const, header = lines[at]?.cells ?? [];
-  const otherHead = !own && money.some((c) => otherMoney(header[col[c] ?? -1] ?? "", cash.code, currencyOf(cash.code).symbol, isCurrency));
+  const byWay = file.signs === "way" || signs.some((r) => r?.way);
+  const signsMixed = asks && !byWay && minus > 0 && plus > 0;
+  const spentHasMinus = file.signs === "minus" || (signsMixed ? choices.spentHasMinus ?? minus >= plus : minus > 0);
 
   const rows: FileRow[] = [], left: LeftRow[] = [];
   for (const l of data) {
-    const what = oneLine(own ? unguard(cell(l, "what")) : cell(l, "what"), WHAT_MAX);
+    const what = oneLine(l.what, WHAT_MAX);
     const drop = (reason: LeftReason, about: string): void => { left.push({ line: l.line, reason, text: oneLine(about, 60) }); };
-    const date = dayFrom(dateParts(cell(l, "date")));
-    if (!date) { drop("date", cell(l, "date") || what); continue; }
-    const currency = cell(l, "currency").toUpperCase();
-    if ((isCurrency(currency) && currency !== cash.code) || otherHead || (!own && money.some((c) => inOtherMoney(cell(l, c), cash)))) { drop("currency", what); continue; }
+    if (l.skip) { drop(l.skip, what || l.category || l.date); continue; }
+    const date = dayFrom(dateParts(l.date));
+    if (!date) { drop("date", l.date || what); continue; }
+    const currency = l.currency.toUpperCase();
+    if ((isCurrency(currency) && currency !== cash.code) || (!own && [l.amount, l.into ?? ""].some((c) => inOtherMoney(c, cash)))) { drop("currency", what); continue; }
     let amount: number, spent: boolean;
-    if (split) {
-      const out = read(cell(l, "debit")), into = read(cell(l, "credit"));
-      if (!out?.minor && !into) { drop(out ? "zero" : "amount", cell(l, "debit") || what); continue; }
+    if (file.signs === "split") {
+      const out = read(l.amount), into = read(l.into ?? "");
+      if (!out?.minor && !into) { drop(out ? "zero" : "amount", l.amount || what); continue; }
       amount = out?.minor || into?.minor || 0;
       spent = !!out?.minor;
     } else {
-      const r = read(cell(l, "amount"));
-      if (!r) { drop("amount", cell(l, "amount") || what); continue; }
+      const r = read(l.amount);
+      if (!r) { drop("amount", l.amount || what); continue; }
       amount = r.minor;
-      spent = own ? !r.minus : byKind ? wayIn(l, r) !== "credit" : signsMixed ? r.minus === spentHasMinus : true;
+      spent = file.signs === "plus" ? !r.minus : file.signs === "minus" ? r.minus : byWay ? (l.way ?? r.way) !== "credit" : signsMixed ? r.minus === spentHasMinus : true;
     }
     if (amount === 0) { drop("zero", what); continue; }
-    if (!spent && !own) { drop("in", what); continue; }
-    rows.push({ line: l.line, date, amount, back: !spent, what, category: own ? unguard(cell(l, "category")) : cell(l, "category"), note: oneLine(own ? unguard(cell(l, "note")) : "", NOTE_MAX) });
+    const back = !spent && (own || l.refund === true);
+    if (!spent && !back) { drop("in", what); continue; }
+    rows.push({
+      line: l.line, date, amount, back, what, category: l.category ?? "", note: oneLine(l.note ?? "", NOTE_MAX),
+      ...(l.wider ? { wider: l.wider } : {}), ...(l.makes ? { makes: l.makes } : {}), ...(l.ref ? { ref: shortRef(l.ref) } : {}),
+    });
   }
   const sample = !settled && slashed.length ? slashed.find((p) => p.a !== p.b) : undefined;
   const sampleDay = sample ? dayFrom(sample) : null;
-  return { own, rows, left, dayFirst, dayFirstUnclear: sample && sampleDay ? { text: sample.text, date: sampleDay } : null, spentHasMinus, signsMixed };
+  return {
+    own, ...(file.from ? { from: file.from } : {}), makes: file.theirs === true && (own || choices.theirCategories !== false), rows, left, dayFirst, daySettled: settled,
+    dayFirstUnclear: sample && sampleDay ? { text: sample.text, date: sampleDay } : null, spentHasMinus, signsMixed,
+  };
 }

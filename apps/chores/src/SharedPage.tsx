@@ -6,7 +6,7 @@ import { moveRows } from "./ChoreList";
 import { menuAt, type MenuAt } from "./ChoreMenu";
 import { capital, dateText, fullDate } from "./days";
 import { useSettled } from "./motion";
-import { useRowStops } from "./rowStops";
+import { useRowStops } from "@mini/kit/src/rowStops";
 import { doneWhen, helping, mayThank, namesText, onItFor, pausedText, turnText, type SharedChore, type SharedDone } from "./shared";
 import type { Back, Shared } from "./useShared";
 

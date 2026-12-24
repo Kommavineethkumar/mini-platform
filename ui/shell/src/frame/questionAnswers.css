@@ -1,0 +1,18 @@
+/* The answers of a question, one under the other: a quiet bar behind the words, how many picked it, and a tick on one's own
+   (frame/QuestionAnswers.tsx, for a question in a discussion and for a poll). */
+.qans { display: flex; flex-direction: column; gap: var(--sp-1); margin: var(--sp-1) 0 0; padding: 0; list-style: none; }
+.idisc-ans { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); width: 100%; min-height: var(--hit-sm); box-sizing: border-box; padding: var(--sp-1) var(--sp-2); border: 1px solid var(--hair2); border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; overflow: hidden; overflow-wrap: anywhere; cursor: default; }
+button.idisc-ans { transition: border-color var(--dur-fast) var(--ease); }
+button.idisc-ans:hover { border-color: var(--hair3); }
+button.idisc-ans[aria-pressed="true"] { border-color: var(--ink2); font-weight: var(--fw-medium); }
+button.idisc-ans:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.idisc-ans-bar { position: absolute; inset: 0; background: var(--fill2); transform: scaleX(var(--share, 0)); transform-origin: left; transition: transform var(--dur-fast) var(--ease); }
+.idisc-ans-bar:dir(rtl) { transform-origin: right; }
+:root[data-motion="reduced"] .idisc-ans-bar { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .idisc-ans-bar { transition: none; } }
+/* Positioned, so that the words are drawn over the bar that comes before them. */
+.idisc-ans > :not(.idisc-ans-bar) { position: relative; }
+.idisc-ans-t { flex: 1; min-width: 0; }
+.idisc-ans-n { flex: none; align-self: center; display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ink2); font-variant-numeric: tabular-nums; }
+.idisc-ans-w { flex-basis: 100%; color: var(--ink2); }
+.idisc-answers { display: flex; flex-direction: column; gap: var(--sp-1); }

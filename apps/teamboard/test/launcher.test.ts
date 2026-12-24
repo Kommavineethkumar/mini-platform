@@ -23,7 +23,7 @@ const words = (i: LauncherItem | undefined) => i?.actions?.map((a) => a.title);
 describe("Board in the launcher", () => {
   it("declares a search, the person's own tasks and a new task", () => {
     expect(launcherCommandsOf(manifest).map((c) => [c.id, c.mode, c.action])).toEqual([
-      ["search", "screen", "teamboard.launcher.tasks.v1"], ["mine", "screen", "teamboard.launcher.tasks.v1"], ["add", "run", "teamboard.task.create.v1"]]);
+      ["search", "screen", "teamboard.launcher.tasks.v1"], ["mine", "screen", "teamboard.launcher.tasks.v1"], ["request", "screen", "teamboard.launcher.forms.v1"], ["add", "run", "teamboard.task.create.v1"]]);
   });
 
   it("lists open tasks by due date, the done ones last, and finds by word", async () => {

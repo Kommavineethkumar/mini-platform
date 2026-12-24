@@ -5,7 +5,7 @@ import { Button, Icon, IconButton, MenuItem, Popover } from "@mini/kit";
 import type { CatalogEntry, ContextsTree } from "@mini/types";
 import { api, explain } from "../../api/client";
 import { canKeepNow, FULL_WORDS, keepReadyMade, setsFull } from "../../state/mySetsStore";
-import { addAllToDashboard, addAllToSidebar, dashboardTakesSets, mySets, removeAllFromSidebar, sidebarWidgets, takeOffDashboard } from "../../state/widgets";
+import { addAllToDashboard, addAllToSidebar, dashboardTakesSets, mySets, removeAllFromSidebar, sidebarHere, sidebarWidgets, takeOffDashboard } from "../../state/widgets";
 import { andList, missingNote, setAddLabel, setMatches, setNote, setOrder, SETS_FIRST, setState, WIDGET_SETS, type SetState } from "../../state/widgetSets";
 import type { GalleryWidget } from "../../state/widgetsModel";
 import { shellToast, type PageProps } from "../common/shell";
@@ -90,10 +90,10 @@ export function WidgetSets({ widgets, tree, toast, onPlaced, q = "" }: { widgets
   const [busy, setBusy] = useState(false);
   const [flow, setFlow] = useState<{ target: InstallTarget; after: () => void } | null>(null);
   // Ordered once, when the page opens: a set that was just added stays where it was pressed.
-  const [order] = useState(() => setOrder(widgets, sidebarWidgets.peek()));
+  const [order] = useState(() => setOrder(widgets, sidebarHere.peek()));
   const all = order.flatMap((id) => {
     const set = WIDGET_SETS.find((x) => x.id === id);
-    const s = set && (!q.trim() || setMatches(set, q)) ? setState(set, widgets, sidebarWidgets.value) : null;
+    const s = set && (!q.trim() || setMatches(set, q)) ? setState(set, widgets, sidebarHere.value) : null;
     return s ? [s] : [];
   });
   if (!all.length) return null;
@@ -104,8 +104,9 @@ export function WidgetSets({ widgets, tree, toast, onPlaced, q = "" }: { widgets
 
   const place = (ws: GalleryWidget[]) => {
     const ids = addAllToSidebar(ws.map((w) => ({ app: w.appId, widget: w.widget, size: sideSize(w) })));
-    if (!ids.length) { toast("Your sidebar is full, so nothing was added."); return; }
     const name = ws.length === 1 && ws[0] ? ws[0].title : `${ids.length} widgets`;
+    // One that waited for its app came back with it.
+    if (!ids.length) { toast(ws.every((w) => sidebarWidgets.peek().some((x) => x.app === w.appId && x.widget === w.widget && !x.input)) ? `${name} is in the sidebar` : "Your sidebar is full, so nothing was added."); return; }
     toast(`${name} added to the sidebar`, { label: "Undo", run: () => removeAllFromSidebar(ids) });
     onPlaced();
   };

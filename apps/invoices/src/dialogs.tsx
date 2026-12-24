@@ -2,7 +2,7 @@
 import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, FilePicker, IconButton, NumberField, Segmented, Select, TextArea, useKeepFocus, textPx } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { minorOf, type RowOut } from "./answers";
-import { CURRENCIES, currencyOf } from "./currencies";
+import { CURRENCIES, currencyOf } from "@mini/types/currencies";
 import { dayOf, shortDay } from "./days";
 import { inField, readAmount, toDecimal } from "./money";
 import { LOGO_ACCEPT, readLogo } from "./logo";
@@ -95,7 +95,7 @@ export function DetailsDialog({ setup, desk, onClose }: { setup: SetupOut; desk:
           {picture && <Button size="sm" kind="ghost" onClick={() => setLogo(null)}>Remove logo</Button>}
           {bad && <p class="bad" role="alert">{bad}</p>}
         </div>
-        <Disclosure title="For new invoices" sub={`${now.nextNumber}, due in ${days ?? 0} days, ${currencyOf(now.currency).name}`}>
+        <Disclosure title="For new invoices" sub={`${now.nextNumber}, due in ${days ?? 0} day${days === 1 ? "" : "s"}, ${currencyOf(now.currency).name}`}>
           <div class="fields">
             <div class="pair">
               <Field label="Next number" value={now.nextNumber} onInput={put("nextNumber")} hint="It counts up by itself. A year in it moves on with the year." />

@@ -45,6 +45,7 @@ import { startPageLinks } from "./pageLinks";
 import { watchPremended } from "./premended";
 import { watchClosedTabs } from "./closedTabsLab";
 import { watchSiteCards } from "./siteCards";
+import { watchOpenLinks } from "./groupBack";
 import { watchPieces } from "./pieces/piecesLab";
 import { gravityOn, watchGravity } from "./gravity";
 import { watchPlaceMarks } from "./placeMarks";
@@ -66,6 +67,8 @@ watchPremended(mini);
 watchClosedTabs(mini);
 // And for Live cards for websites (siteCards.ts): until the shell says it is on, no page is read for a card.
 watchSiteCards(mini);
+// Open links together (groupBack.ts): until the shell says it is on, a group offers no way back.
+watchOpenLinks(mini);
 // And for Live pieces (pieces/pieces.ts): until the shell says it is on, no piece is offered or opened.
 watchPieces(mini);
 // Sites that wait while you focus (sitesWait.ts): the switch, and the word that Focus's block changed.

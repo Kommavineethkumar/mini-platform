@@ -9,7 +9,7 @@
 use crate::docs_index::DocsCache;
 use crate::history_index::HistoryIndexCache;
 use mini_contract::{ErrorCode, MiniError, MiniResult};
-use mini_seal::aad::Aad;
+use mini_seal::aad::{Aad, AadRef};
 use mini_seal::envelope::TEXT_PREFIX;
 use mini_seal::keyring::Unlocked;
 use mini_seal::sealer::{Sealer, XChaChaSealer};
@@ -39,7 +39,12 @@ pub const PLAIN_NAMESPACES: &[&str] = &[
 ];
 
 /// Whether values in this kv namespace are sealed.
+#[inline]
 pub fn kv_sealed(namespace: &str) -> bool {
+    // Every plain namespace starts with `"core:"`, so `app:*` namespaces short-circuit in O(1).
+    if !namespace.starts_with("core:") {
+        return true;
+    }
     !PLAIN_NAMESPACES.contains(&namespace)
 }
 
@@ -152,6 +157,32 @@ impl DocsGate<'_> {
         let plain = sealer.open_text(stored, aad).ok();
         Ok(f(plain.as_ref().map(|text| text.as_str())))
     }
+
+    /// Zero-AAD-allocation variant of [`DocsGate::open_with`] using a borrowed [`AadRef`].
+    #[allow(dead_code)]
+    pub(crate) fn open_with_ref<R>(
+        &self,
+        aad: AadRef<'_>,
+        stored: &str,
+        f: impl FnOnce(Option<&str>) -> R,
+    ) -> MiniResult<R> {
+        self.check()?;
+        if !stored.starts_with(TEXT_PREFIX) {
+            return Ok(f(Some(stored)));
+        }
+        let sealer = self.sealer.as_ref().ok_or_else(|| no_key_err(stored, "off"))?;
+        let mut f = Some(f);
+        let mut out = None;
+        let _ = sealer.open_text_ref_with(stored, aad, |plain| {
+            if let Some(cb) = f.take() {
+                out = Some(cb(Some(plain)));
+            }
+        });
+        Ok(match out {
+            Some(r) => r,
+            None => f.expect("callback unconsumed")(None),
+        })
+    }
 }
 
 /// A sealed value while no key is held: damaged, or locked.
@@ -229,6 +260,20 @@ impl Protection {
     /// Capture before preparing a write. Like the index, prepared ciphertext belongs to this key generation.
     pub(crate) fn write_epoch(&self) -> u64 {
         self.docs.epoch()
+    }
+
+    /// True iff all four sealed key domains (`kv`, `activity`, `requests`, `history`) are actively sealing writes.
+    #[inline]
+    pub(crate) fn all_stores_ready(&self) -> bool {
+        let state = self.state.read().unwrap_or_else(|p| p.into_inner());
+        matches!(
+            &*state,
+            State::Ready(m)
+                if m.kv.is_some()
+                    && m.activity.is_some()
+                    && m.requests.is_some()
+                    && m.history.is_some()
+        )
     }
 
     /// Hold the generation stable through commit. Acquire after the SQLite writer and after any sealing or reads.
@@ -348,6 +393,18 @@ impl Protection {
         }
         sealed
     }
+    /// Zero-AAD-allocation seal using a borrowed [`AadRef`].
+    pub(crate) fn seal_ref(&self, store: &str, aad: AadRef<'_>, plain: &str) -> MiniResult<String> {
+        let sealed = match self.sealer(store)? {
+            None => Ok(plain.to_string()),
+            Some(s) => s.seal_text_ref(plain, aad).map_err(seal_err),
+        };
+        #[cfg(test)]
+        if let Some(hook) = AFTER_SEAL.with(|h| h.borrow_mut().take()) {
+            hook(self);
+        }
+        sealed
+    }
     /// Open for reading into a `String` the caller owns (and must treat as personal content). Legacy plaintext
     /// passes through; a sealed value needs the key. Prefer [`Protection::open_with`] when the text is only parsed
     /// or searched, so no unwiped copy of it is left behind.
@@ -370,6 +427,31 @@ impl Protection {
             Some(plain) => f(&plain),
             None => f(stored),
         }
+    }
+    /// Zero-AAD-allocation variant of [`Protection::open_with`]: for `<= 2 KiB` sealed values, unseals
+    /// directly onto the stack and hands `&str` to `f` with zero heap allocations for plaintext or AAD.
+    #[inline]
+    pub(crate) fn open_with_ref<R>(
+        &self,
+        store: &str,
+        aad: AadRef<'_>,
+        stored: &str,
+        f: impl FnOnce(&str) -> MiniResult<R>,
+    ) -> MiniResult<R> {
+        if !stored.starts_with(TEXT_PREFIX) {
+            return f(stored);
+        }
+        let sealer = match &*self.state.read().unwrap_or_else(|p| p.into_inner()) {
+            State::Ready(m) => m
+                .get(store)
+                .cloned()
+                .ok_or_else(|| MiniError::internal("no key for this store"))?,
+            State::Locked(r) => return Err(no_key_err(stored, r)),
+            State::Off => return Err(no_key_err(stored, "off")),
+        };
+        sealer
+            .open_text_ref_with(stored, aad, f)
+            .map_err(open_err)?
     }
     /// The plaintext of a sealed value, in a buffer that wipes itself on drop; `None` when `stored` is legacy plaintext.
     fn unseal(
@@ -438,6 +520,7 @@ impl BatchOpener {
     }
 
     #[inline]
+    #[allow(dead_code)]
     pub(crate) fn open_with<R>(
         &self,
         aad: &Aad,
@@ -452,6 +535,27 @@ impl BatchOpener {
                 let plain = sealer.open_text(stored, aad).map_err(open_err)?;
                 f(&plain)
             }
+            OpenerState::Locked(r) => Err(no_key_err(stored, r)),
+            OpenerState::Off => Err(no_key_err(stored, "off")),
+            OpenerState::Missing => Err(MiniError::internal("no key for this store")),
+        }
+    }
+
+    /// Zero-AAD-allocation, zero-String-allocation batch unseal for `<= 2 KiB` values.
+    #[inline]
+    pub(crate) fn open_with_ref<R>(
+        &self,
+        aad: AadRef<'_>,
+        stored: &str,
+        f: impl FnOnce(&str) -> MiniResult<R>,
+    ) -> MiniResult<R> {
+        if !stored.starts_with(TEXT_PREFIX) {
+            return f(stored);
+        }
+        match &self.0 {
+            OpenerState::Ready(sealer) => sealer
+                .open_text_ref_with(stored, aad, f)
+                .map_err(open_err)?,
             OpenerState::Locked(r) => Err(no_key_err(stored, r)),
             OpenerState::Off => Err(no_key_err(stored, "off")),
             OpenerState::Missing => Err(MiniError::internal("no key for this store")),

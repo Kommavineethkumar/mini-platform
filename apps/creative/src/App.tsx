@@ -31,7 +31,8 @@ import { backArrived, sessionArrived, sessionScreen } from "./trailArrive";
 import { ME, SessionScope, useRoom } from "./rooms";
 import { LiveTickets, StartingNow, useLiveAhead, useLiveAheadLab } from "./LiveTickets";
 import type { Ahead } from "./liveAhead";
-import { Session, type Carried } from "./Session";
+import { Session } from "./later";
+import type { Carried } from "./Session";
 import { carriedCards, hasCarry, readCarry, type Carry } from "./carry";
 import { CarrySheet, type CarryPress } from "./CarrySheet";
 import { copyTargets, inSession } from "./copyCards";
@@ -80,6 +81,8 @@ function unfinishedKv(): UnfinishedKv | undefined {
 
 export function App() {
   const [open, setOpen] = useState<ScopedOpening | null>(null);
+  // The session's code (later.ts) is read while the words kept on this device are, not after them.
+  useLayoutEffect(() => { if (open) Session.ready().catch(() => { /* the session says so, with a button to try again */ }); }, [open]);
   // Keep the room calm (calm.ts): the session this person was asked to step out of, or found closed to new people. The
   // session closes (so they leave the room's presence) and a calm screen says why, with the way back and a way to try again.
   const [away, setAway] = useState<{ session: string; why: Away } | null>(null);
