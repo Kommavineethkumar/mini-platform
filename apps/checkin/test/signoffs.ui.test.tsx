@@ -351,6 +351,6 @@ it.each([["guest", false, false], ["viewer", false, true], ["member", true, true
   const tab = must([...root.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Check-ins"), "Check-ins");
   await act(async () => { tab.click(); });
   await settle();
-  expect(must(root.querySelector(".post-checkin")).textContent).toBeTruthy();
+  expect(root.querySelector(".post-checkin")?.textContent).toBeTruthy();
   expect(root.textContent?.includes("Also share with my organisation")).toBe(organisation);
 });
