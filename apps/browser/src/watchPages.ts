@@ -11,6 +11,7 @@ import { tabs } from "./state";
 import { activate, openToolTab } from "./tabActions";
 import { mini } from "./mini";
 import type { PageNow } from "./watch/core/ask";
+import { watchOffer } from "./watchOfferNow";
 import { everyWords } from "./watch/core/cadence";
 import { hostName, cut, watchUrl } from "./watch/core/page";
 import type { Check, PricePoint, ProblemCode, ShopState } from "./watch/core/types";
@@ -131,6 +132,8 @@ export async function setRightAway(w: ShownWatch, on: boolean): Promise<void> {
 export async function startWatch(page: { url: string; title?: string; tabId?: string }, c: WatchChoice): Promise<void> {
   const { at, ...rest } = wire(c);
   const { watch, created } = await call<{ watch: ShownWatch; created: boolean }>("create", { url: page.url, ...(page.title ? { title: cut(page.title, 120) } : {}), ...(page.tabId ? { tabId: page.tabId } : {}), ...rest, ...(at ? { at } : {}), check: false });
+  // The line that offers to watch this page has its answer.
+  if (watchOffer.peek()?.url === page.url) watchOffer.value = null;
   await Promise.all([loadWatched(), loadNoticesOutside()]);
   if (!created) { quietToast("You already watch this page for that."); return; }
   void call("check", { id: watch.id }, 125_000).catch(() => { /* it is due, so the schedule takes it */ });

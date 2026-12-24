@@ -52,7 +52,7 @@ function useChecks(c: Controller, run: Run): readonly HookLogEntry[] {
   return log;
 }
 
-function Line({ c, line }: { c: Controller; line: HistoryLine }) {
+function Line({ c, run, line }: { c: Controller; run: Run; line: HistoryLine }) {
   const [open, setOpen] = useState(false);
   const price = line.usd >= 0.01 ? `$${line.usd.toFixed(2)}` : "";
   const time = line.ms >= 1000 || line.steps.length ? dur(line.ms) : "";
@@ -72,7 +72,7 @@ function Line({ c, line }: { c: Controller; line: HistoryLine }) {
       {line.steps.length
         ? <button type="button" class="rh-row" aria-expanded={open} onClick={() => setOpen(!open)}>{body}<span class="rh-chev" aria-hidden="true"><Icon name={open ? "down" : "right"} size={12} /></span></button>
         : <div class="rh-row">{body}</div>}
-      {open && <div class="steps rh-steps"><StepList steps={line.steps.map(stepShown)} c={c} trace /></div>}
+      {open && <div class="steps rh-steps"><StepList steps={line.steps.map(stepShown)} run={run} c={c} trace /></div>}
     </li>
   );
 }
@@ -100,7 +100,7 @@ export function RunHistory({ c, run }: { c: Controller; run: Run }) {
         : h.lines.length > 0 && (
           <>
             {earlier > 0 && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>Show {earlier} earlier</Button>}
-            <ol class="rh-lines">{lines.map((l) => <Line key={l.key} c={c} line={l} />)}</ol>
+            <ol class="rh-lines">{lines.map((l) => <Line key={l.key} c={c} run={run} line={l} />)}</ol>
           </>
         )}
     </section>

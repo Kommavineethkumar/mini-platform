@@ -7,12 +7,13 @@
 // Files shows the same notes laid out as the folder the agent reads; History shows what changed and when, with a tidy
 // pass taken back as a whole, and the tidy setting itself (Apply, Propose or Off, flow AGT-28), which writes the same
 // `memoryDream` setting as the Agent's settings page.
-import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, Pill, Popover, Select, Sheet, Spinner, Tabs, TextArea, Toggle, ago, useListMotion } from "@mini/kit";
+import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, LinkButton, MenuItem, Pill, Popover, Select, Sheet, Spinner, Tabs, TextArea, Toggle, ago, useListMotion } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { roomWords } from "../core/memory/rooms";
 import { broughtWords } from "../core/memory/customs";
 import { appsRead, cameFrom, heldReason, memoryChecks, scopeWords, showCommit, typeWords, unconfirmed, type Commit, type MemoryChecks, type MemoryFile, type MemoryItem, type MemoryType, type ScopeKind } from "../core/memory";
+import { soundsLikeRule } from "../core/person-rule-cue";
 import { readSettings } from "../core/settings";
 import type { DreamMode } from "../core/memory/config";
 import { plural, type Controller, type UiState } from "./controller";
@@ -684,6 +685,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         <>
           {!offHere && !m.hereFailed && (<>
             <Field label="Add something" value={note} onInput={value => { noteText.current = value; noteRevision.current++; setNote(value); }} placeholder="I prefer short answers" onEnter={() => void add()} trailing={<Button size="sm" onClick={() => void add()} disabled={adding || !note.trim()}>{adding ? "Adding…" : "Add"}</Button>} hint={addHint} />
+            {!!c.rules && soundsLikeRule(note) && <div class="muted">This sounds like a rule. <LinkButton onClick={() => { const words = note; setNote(""); noteText.current = ""; c.closeMemory(); c.rules.open(words); }}>Make it a rule for every chat</LinkButton></div>}
             <details class="mem-more"><summary>More options</summary><div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
               <Select<MemoryType> ariaLabel="Kind of note" value={type} onChange={value => { noteRevision.current++; setType(value); }} options={[{ value: "fact", label: "A fact" }, { value: "preference", label: "A preference" }, { value: "procedure", label: "A how-to" }]} width={150} />
               <Select<ScopeKind> ariaLabel="Where it applies" value={scope} onChange={value => { noteRevision.current++; setScope(value); }} options={scopes} width={190} />
