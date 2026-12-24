@@ -131,11 +131,13 @@ export function heldLines(asked: readonly CapabilityRequest[], grants: readonly 
 
 /**
  * What the installed version asks for and may not use now (declined in a review, or revoked), as off tiles on its page's map:
- * a press there allows it. `held` are the map's lit lines.
+ * a press there allows it. `held` are the map's lit lines. An area with no fixed tile is not drawn while it is off, as before:
+ * its row in the table has Allow, and the line for a stopped widget (library/areasNote.ts) names it with Restore access.
  */
 export function notAllowedLines(asked: readonly CapabilityRequest[], held: readonly TouchLine[], notAllowed: readonly string[]): TouchLine[] {
   const lit = new Set(held.map((l) => l.id));
-  return notAllowed.filter((id) => !lit.has(id)).map((id) => {
+  const fixed = new Set<string>(TOUCH_AREAS.flatMap((a) => a.tiles.map((t) => t.id)));
+  return notAllowed.filter((id) => !lit.has(id) && fixed.has(id)).map((id) => {
     const c = asked.find((x) => x.id === id);
     return { id, constraints: c ? constraintsOf(c) : undefined, reason: c?.reason, on: false };
   });
