@@ -80,6 +80,15 @@ describe("browserShortcutCommand", () => {
     const ctrlAlt = { ...key("k", "KeyK", { alt: true }), metaKey: false, ctrlKey: true };
     expect(browserShortcutCommand(ctrlAlt, true)).toBe("browser.agentStorage");
   });
+  it("opens Find in all tabs with ⌥⌘F and Ctrl+Alt+F, by the physical key, once per press, and leaves ⌘F, ⇧⌘F and AltGr+F alone", () => {
+    expect(browserShortcutCommand(key("ƒ", "KeyF", { alt: true }), true)).toBe("browser.findInTabs");
+    const ctrlAlt = { ...key("f", "KeyF", { alt: true }), metaKey: false, ctrlKey: true };
+    expect(browserShortcutCommand(ctrlAlt, true)).toBe("browser.findInTabs");
+    expect(browserKeyOnce("browser.findInTabs")).toBe(true);
+    expect(browserShortcutCommand(key("f", "KeyF"), true)).toBe("browser.find");
+    expect(browserShortcutCommand(key("F", "KeyF", { shift: true }), true)).toBeNull();
+    expect(browserShortcutCommand({ ...ctrlAlt, getModifierState: (k: string) => k === "AltGraph" } as unknown as KeyboardEvent, true)).toBeNull();
+  });
   it("reopens the closed window with ⌥⇧⌘T and Ctrl+Alt+Shift+T, by the physical key, and leaves ⇧⌘T for the closed tab", () => {
     expect(browserShortcutCommand(key("ˇ", "KeyT", { shift: true, alt: true }), true)).toBe("browser.reopenWindow");
     expect(browserShortcutCommand(key("T", "KeyT", { shift: true, alt: true }), true)).toBe("browser.reopenWindow");
