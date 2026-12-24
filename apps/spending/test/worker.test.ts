@@ -331,6 +331,12 @@ describe("the launcher and the widget", () => {
     const empty = await run("spending.widget.month.v1", {});
     expect(checkWidgetData(empty)).toBeNull();
     expect(empty.empty?.text).toBe("Nothing written down in December yet.");
+    expect(empty.add).toMatchObject({ field: "text", placeholder: "12.50 lunch" });
+    await host.run(worker, empty.add?.id ?? "", { [empty.add?.field ?? ""]: "12 coffee" });
+    const typed = await run("spending.widget.month.v1", {});
+    expect(typed).toMatchObject({ value: "₹12", add: { id: "spending.add.v1" }, glance: { text: "1 entry today" } });
+    await expect(host.run(worker, empty.add?.id ?? "", { text: "coffee" })).rejects.toThrow("Start with the amount");
+    await run("spending.delete.v1", { id: (await run("spending.month.v1", {})).entries[0]?.id ?? "" });
     await add("300 groceries");
     await add("40 bus yesterday");
     expect(await run("spending.widget.month.v1", {})).toMatchObject({ kind: "metric", value: "₹340", caption: "in December", footer: { text: "Food ₹300 · Transport ₹40" }, glance: { text: "1 entry today" } });

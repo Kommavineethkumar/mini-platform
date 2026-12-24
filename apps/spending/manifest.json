@@ -1467,6 +1467,13 @@
         "caption": "$760 left of $2,000, about $63 a day",
         "footer": {
           "text": "Food $420 · Home $380 · Transport $160"
+        },
+        "add": {
+          "id": "spending.add.v1",
+          "label": "Add spending",
+          "field": "text",
+          "placeholder": "12.50 lunch",
+          "done": "Written down"
         }
       }
     }
