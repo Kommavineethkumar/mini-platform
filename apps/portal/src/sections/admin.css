@@ -107,6 +107,11 @@ button.adm-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 .adm-tech summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
 .adm-tech > :not(summary) { margin-top: var(--sp-2); }
 
+/* A form under the list it adds to (Shared compute). */
+.adm-addto summary { cursor: pointer; font-size: var(--fs-body); font-weight: var(--fw-semibold); width: fit-content; }
+.adm-addto summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
+.adm-addto > :not(summary) { margin-top: var(--sp-2); }
+
 /* Board templates: the words keep a readable line; the buttons go under them when both do not fit. */
 .adm-tpl-head { display: flex; align-items: flex-start; gap: var(--sp-25); flex-wrap: wrap; }
 .adm-tpl-head > :first-child { flex: 1 1 300px; min-width: 0; }
