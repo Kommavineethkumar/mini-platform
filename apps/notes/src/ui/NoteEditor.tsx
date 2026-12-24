@@ -477,7 +477,7 @@ export function NoteEditor({
           <span class="sr-only" role="status">{saveWords}</span>
           <div class="foot" data-mini-region="editor/status-bar" data-mini-region-label="Status bar">
             {save === "saving" && <><Spinner color="currentColor" /> Saving…</>}
-            {blank && <>Saves as you type</>}
+            {(blank || (sel.kind === "new" && save === "idle")) && <>Saves as you type</>}
             {save === "saved" && !previewing && !blank && <><Icon name="check" size={11} /> Saved</>}
             {save === "error" && (failCard ? <span class="err">Not saved</span>
               : <span class="err">{checkSavedNote ? saveErr : `Not saved: ${saveErr}`} <button type="button" class="btn sm" onClick={checkSavedNote ?? (() => void flush())}>{checkSavedNote ? "Check saved note" : "Retry"}</button></span>)}

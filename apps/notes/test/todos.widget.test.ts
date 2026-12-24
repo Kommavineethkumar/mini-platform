@@ -92,6 +92,12 @@ describe("what the widget does to a note", () => {
   });
   it("checks what it is given", () => {
     expect(() => tickIn("- [ ] A", { id: "n_a", line: -1, text: "A" })).toThrow(/line/);
+    // Pressed twice: the other line with the same words is not the one that was pressed.
+    const twice = "Week\n- [ ] Water the plants\n- [ ] Water the plants";
+    const once = tickIn(twice, { id: "n_a", line: 1, text: "Water the plants" });
+    expect(once).toBe("Week\n- [x] Water the plants\n- [ ] Water the plants");
+    expect(() => tickIn(once, { id: "n_a", line: 1, text: "Water the plants" })).toThrow(TODO_CHANGED);
+    expect(tickIn(once, { id: "n_a", line: 1, text: "Water the plants", done: false })).toBe(twice);
     expect(() => tickIn("- [ ] A", { id: "n_a", line: 0, text: "" })).toThrow(/text/);
     expect(() => todoWords("  - [ ] ")).toThrow(/what there is to do/);
     expect(todoWords(" - [ ]  Milk\nand eggs ")).toBe("Milk and eggs");
@@ -136,6 +142,12 @@ describe("what the widget does to a note", () => {
     if (first[0]) await take(first[0]);
     expect((await worker["notes.widget.todos.v1"](undefined, ctx)).kind).toBe("empty");
     expect((await worker["notes.todo.add.v1"]({ text: "Bread" }, ctx)).note.id).not.toBe(id);
+    expect(withTodo("A\n- [ ] One\n  its details\nLater", "Two")).toBe("A\n- [ ] One\n  its details\n- [ ] Two\nLater");
+    // Exactly what was there, the empty lines at its end too.
+    for (const was of ["A\n- [ ] One\n\n", "A\n- [ ] One\n  more of it\n\nLater\n", "A\n\nWords"]) {
+      const added = withTodo(was, "Two"), line = added.split("\n").indexOf("- [ ] Two");
+      expect(withoutTodo(added, { id: "n", line, text: "Two" }).text).toBe(was);
+    }
     expect(withoutTodo("A\r\n- [ ] One\r\n- [ ] Two\r\n\r\nLater", { id: "n", line: 1, text: "One" }).text).toBe("A\r\n- [ ] Two\r\n\r\nLater");
   });
   it("keeps the words around the list, line endings and code", () => {

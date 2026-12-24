@@ -96,6 +96,10 @@
       "types": "./src/startWith.ts",
       "default": "./src/startWith.ts"
     },
+    "./workspaceFolder": {
+      "types": "./src/workspaceFolder.ts",
+      "default": "./src/workspaceFolder.ts"
+    },
     "./kept": {
       "types": "./src/kept.ts",
       "default": "./src/kept.ts"
