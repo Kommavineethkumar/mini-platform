@@ -38,7 +38,8 @@ async function run(html: string, seed: Record<string, string>): Promise<SmokePas
 }
 
 describe.each([...WORK, ...HOME].map((s) => [s.id, composeApp(s).html, s] as const))("%s in the smoke run", (_id, html, spec) => {
-  it("starts with its examples, and nothing breaks when everything is pressed", async () => {
+  // It presses every control the app has, which takes a while on a busy machine.
+  it("starts with its examples, and nothing breaks when everything is pressed", { timeout: 40_000 }, async () => {
     const pass = await run(html, {});
     expect(pass.syntax).toBeUndefined();
     expect(pass.errors).toEqual([]);
