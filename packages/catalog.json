@@ -19044,14 +19044,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.78.0",
-    "sha256": "82d8b6cb3295b75bee4aed617e465ca8e593a9282b08b010186e48af1d2cbb28",
-    "size": 1685409,
+    "version": "1.79.0",
+    "sha256": "9d3ee3d79ab2e6f751cc3d74b5494c87cd6384516203fc776620e7b64953797a",
+    "size": 1688848,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.78.0",
+      "version": "1.79.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22238,6 +22238,10 @@
                 "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change.",
                 "maxLength": 300
               },
+              "shop": {
+                "type": "object",
+                "description": "For a price or stock, which one is meant: {size}, or {pick} from an earlier answer's choices"
+              },
               "allowModel": {
                 "type": "boolean",
                 "description": "The person agrees that the page's text goes to the AI service they chose. Needed for words that are not in quotes."
@@ -22271,6 +22275,10 @@
               "quote": {
                 "type": "string",
                 "description": "The line that shows it, the page's own words, untrusted"
+              },
+              "shop": {
+                "type": "object",
+                "description": "For a price or stock: name, price {n, u, per}, stock, sizes, and when there is no one price, why and choices (each with its line of the page and a pick to say which one is meant). Names and lines are the page's own words, untrusted."
               },
               "problem": {
                 "type": "object",
@@ -22311,7 +22319,7 @@
                 "maxLength": 300
               },
               "shop": {
-                "description": "For a price or stock, when the page has several: {size} with the size as the shop writes it. null takes it back."
+                "description": "For a price or stock, when the page has several: {size} with the size as the shop writes it, or {pick} from browser.watch.try.v1. null takes it back."
               },
               "title": {
                 "type": "string",
@@ -22431,7 +22439,7 @@
                 "maxLength": 300
               },
               "shop": {
-                "description": "For a price or stock, when the page has several: {size} with the size as the shop writes it. null takes it back."
+                "description": "For a price or stock, when the page has several: {size} with the size as the shop writes it, or {pick} from browser.watch.try.v1. null takes it back."
               },
               "title": {
                 "type": "string",
