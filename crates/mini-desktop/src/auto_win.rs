@@ -655,6 +655,35 @@ impl Page {
         }
     }
 
+    /// Open the print window over the page: the engine's own, with a preview and "Save as PDF". It draws inside the page's view
+    /// and does not hold up the window's thread.
+    pub fn print_dialog(&self) -> MiniResult<()> {
+        // `ShowPrintUI` came with WebView2 runtime 110; an older one does not have the interface.
+        let wv: ICoreWebView2_16 = self.wv.cast().map_err(|_| err::unsupported("Printing needs a newer WebView2 runtime on this computer."))?;
+        // SAFETY: a plain COM call on a live interface.
+        unsafe { wv.ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER) }
+            .map_err(|e| MiniError::internal(format!("Could not open the print window: {}", clip(&e.to_string(), 200))))
+    }
+
+    /// The page as a PDF, base64.
+    pub fn pdf(&self, options: crate::ops::PdfOptions, done: Box<dyn FnOnce(MiniResult<Value>)>) {
+        cdp(
+            &self.wv,
+            "Page.printToPDF",
+            options.devtools_params(),
+            Box::new(move |r| {
+                done(match r {
+                    // "JVBERi" is "%PDF" in base64: anything else is not a PDF.
+                    Ok(v) => match v["data"].as_str() {
+                        Some(data) if data.starts_with("JVBERi") => Ok(json!({ "mime": "application/pdf", "data": data })),
+                        _ => Err(MiniError::internal("The page did not come back as a PDF.")),
+                    },
+                    Err(e) => Err(MiniError::internal(format!("Could not make the PDF: {}", clip(&e, 200)))),
+                })
+            }),
+        );
+    }
+
     pub fn inspect(&self) -> MiniResult<()> {
         // Pages are built with DevTools off (release builds); developer mode, checked by the caller, turns them on.
         set_devtools_of(&self.wv, true);

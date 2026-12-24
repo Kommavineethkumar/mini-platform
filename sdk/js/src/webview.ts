@@ -105,8 +105,7 @@ export interface Webview {
   /**
    * Print the page (CR IDE3). With no `toPdf` the system print dialog opens over the page and the promise resolves once
    * it is shown; with `toPdf` the page comes back as a base64 PDF. On macOS the PDF is the page at its own size, so
-   * `pageSize`, `margins` and `landscape` answer `unsupported`; on Linux they are followed. Windows answers `unsupported`
-   * for both for now. Native pages only.
+   * `pageSize`, `margins` and `landscape` answer `unsupported`; on Linux and Windows they are followed. Native pages only.
    */
   print(opts?: { toPdf?: boolean | { pageSize?: string | { width: number; height: number }; margins?: number | { top: number; right: number; bottom: number; left: number }; landscape?: boolean } }): Promise<{ mime?: string; data?: string }>;
   /**
