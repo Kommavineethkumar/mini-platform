@@ -17,7 +17,7 @@ import { keptWords } from "./keptWords";
 import { useKeepFocus } from "./keyFocus";
 import { shownMasked } from "./numbersShown";
 import { ReviewNotes } from "./ReviewNotesList";
-import { addNote, applyStale, clearSent, clearUnsent, editNote, markSent, matchesNoteVersion, notePins, patchKey, pinLabel, pinsThatFit, removeNote, reviewNoteQueues, snapshotOf, stillPending, unsentNotes, type ReviewNote } from "./reviewNotes";
+import { addNote, applyStale, clearSent, clearUnsent, editNote, markSent, matchesNoteVersion, notePins, patchKey, pinLabel, pinsThatFit, removeNote, restoreNotes, reviewNoteQueues, snapshotOf, stillPending, unsentNotes, type ReviewNote } from "./reviewNotes";
 
 /** How long the Editor button waits for the file's patch before it opens the file without a line. */
 const PATCH_WAIT_MS = 1_500;
@@ -122,6 +122,11 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     return () => { off(); if (queueKey.startsWith("draft:")) reviewNoteQueues.drop(queueKey); };
   }, []);
   const editNotes = (fn: (all: ReviewNote[]) => ReviewNote[]) => reviewNoteQueues.update(queueKey, fn);
+  // The unsent comments deleted together, until they are put back or this pane closes.
+  const [deleted, setDeleted] = useState<ReviewNote[]>([]);
+  const undo = useRef<HTMLSpanElement>(null);
+  // The pressed button went with its comments: the keyboard goes to Undo, not to the page.
+  useLayoutEffect(() => { if (deleted.length) undo.current?.querySelector("button")?.focus(); }, [deleted]);
   const [visible, setVisible] = useState(50);
   const [committed, setCommitted] = useState(false);
   const [prUrl, setPrUrl] = useState("");
@@ -333,7 +338,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   const onEscape = (cancel: () => void) => (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancel(); } };
 
   // A folder with no repository has no branch and nothing to stage: say so once, with the one thing left to do.
-  if (noRepo && !wt && !notes.length) return (
+  if (noRepo && !wt && !notes.length && !deleted.length) return (
     <div class="ag-changes" aria-label="Changes in the repository">
       <EmptyPanel size="compact" icon="branch" title="This folder keeps no history" body="It is not a git repository, so there is nothing to compare. The files a run wrote still show below."
         secondary={{ label: "Check again", icon: "refresh", disabled: busy, onClick: refresh }} />
@@ -440,8 +445,14 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
         }}
         onRemove={(id) => { editNotes((all) => removeNote(all, id)); }}
         onClearSent={() => { editNotes(clearSent); }}
-        onClearUnsent={() => { editNotes(clearUnsent); }}
+        onClearUnsent={() => { const gone = unsentNotes(reviewNoteQueues.get(queueKey)); editNotes(clearUnsent); setDeleted(gone); }}
         onSend={(path) => void act(() => sendNotes(path))} />
+      {deleted.length > 0 && (
+        <div class="ag-notes-acts">
+          <span class="muted" role="status">Deleted {deleted.length} unsent comment{deleted.length === 1 ? "" : "s"}.</span>
+          <span ref={undo}><Button size="sm" label="Undo deleting the comments" onClick={() => { editNotes((all) => restoreNotes(all, deleted)); setDeleted([]); }}>Undo</Button></span>
+        </div>
+      )}
       {wt && committed && <Button disabled={busy || running} onClick={() => void act(async () => {
         const run = conv?.lastRunId ? s.runs[conv.lastRunId] : undefined;
         const summary = run?.segments.filter((segment) => segment.type === "text").map((segment) => "text" in segment ? segment.text : "").join("\n") ?? "";

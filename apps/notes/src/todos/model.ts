@@ -1,6 +1,6 @@
 // To-dos in one place (labs): every open checkbox of the notes shown, grouped by when. Pure logic, no imports but the note
 // rules in core.ts: what a line says about a date, which group it falls in, and where a line is in a note that changed since.
-import { TASK_LINE, extractActionItemLines, scanLines, titleOf, toggleTaskLine, type Note } from "../core";
+import { TASK_LINE, extractActionItemLines, scanLines, titleOf, toggleTaskLine, withoutPictures, type Note } from "../core";
 
 export interface Todo {
   /** Stable while the note's lines stay where they are: note, line and words. */
@@ -107,7 +107,8 @@ export function todosIn(notes: readonly Pick<Note, "id" | "text">[], today: stri
     const lines = extractActionItemLines(n.text);
     if (!lines.length) continue;
     const note = noteName(n.text);
-    for (const { line, text } of lines) out.push({ key: `${n.id}:${line - 1}:${text}`, noteId: n.id, note, line: line - 1, text, shown: plainWords(text), due: dueOf(text, today) });
+    // A picture in the line is not part of its words, and a date in the picture's name is not when it is due.
+    for (const { line, text } of lines) { const said = withoutPictures(text); out.push({ key: `${n.id}:${line - 1}:${text}`, noteId: n.id, note, line: line - 1, text, shown: plainWords(said || text), due: dueOf(said, today) }); }
   }
   return out;
 }
