@@ -124,6 +124,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .note-link:hover { background: var(--hover); color: var(--ink); }
 .note-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .note-link > svg { flex: none; }
+.note-link.in-words { min-height: 0; vertical-align: bottom; max-width: 100%; }
 .note-link b { color: var(--ink); font-weight: var(--fw-medium); }
 /* A sheet's "nothing here" lines start where their section's caption starts. */
 .mini-empty-panel.tb-flush[data-size="inline"] { padding-inline: 0; }
