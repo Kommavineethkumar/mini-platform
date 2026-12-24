@@ -14,7 +14,7 @@ import type { Actions } from "./worker";
 
 const actions = mini.typed<Actions>();
 const WEEKS = 13;
-const LEGEND: [DayState, string][] = [["done", "Done"], ["partly", "Partly done"], ["notdone", "Not done"], ["skipped", "Skipped"], ["paused", "Paused"], ["off", "Not due"]];
+const LEGEND: [DayState, string][] = [["done", "Done"], ["partly", "Partly done"], ["notdone", "Not done"], ["skipped", "Skipped"], ["paused", "Paused"], ["off", "Not due"], ["unread", "Could not be read"]];
 
 /** One tab stop: the arrows move by a day or a week, Home and End to the ends of the week. */
 function moveFrom(at: number, key: string, length: number): number | null {
@@ -91,6 +91,7 @@ export function HabitPage({ habit, version, today, onBack, onTick, onDay, onComm
         {status === "active" && <Tick habit={habit} onTick={onTick} />}
       </div>
       {children}
+      {habit.today.state === "unread" && <p class="muted">What was kept is still there. An update of Habits, or a backup, may bring the ticks back.</p>}
       <ErrorNote error={error} />
       <div class="detail">
         {/* Three zeros say nothing about a habit that has only begun: the numbers come with the first day that counts. */}
