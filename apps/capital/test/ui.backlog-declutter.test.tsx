@@ -79,7 +79,7 @@ describe("Capital Backlog, decluttered", () => {
     const disc = host.querySelector<HTMLDetailsElement>("form details.set-disc");
     if (!disc) throw new Error("Expected the More options fold");
     expect(disc.open).toBe(false);
-    for (const name of ["Category", "Energy", "Expected output"]) expect(disc.contains(labelled(name) ?? null)).toBe(true);
+    for (const name of ["Category", "Energy", "What will be done by the end?"]) expect(disc.contains(labelled(name) ?? null)).toBe(true);
     for (const name of ["Title", "Minutes"]) expect(disc.textContent).not.toContain(name);
     await act(() => render(view({ category: categories[1] }), host));
     expect(host.querySelector<HTMLDetailsElement>("form details.set-disc")?.open).toBe(true);

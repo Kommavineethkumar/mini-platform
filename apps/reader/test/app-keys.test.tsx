@@ -39,6 +39,8 @@ const h = vi.hoisted(() => ({
   reports: [] as number[],
   /** The page view's `onLink`, as the App last passed it: how a test follows a link. */
   onLink: null as ((t: LinkTarget) => void) | null,
+  /** What the App answers the shell with, by name. */
+  handled: {} as Record<string, (input: unknown) => unknown>,
 }));
 
 vi.mock("@mini/sdk", () => ({
@@ -58,7 +60,7 @@ vi.mock("@mini/sdk", () => ({
       h.lifecycle = cb;
       return () => { h.lifecycle = undefined; };
     },
-    handle: () => () => {},
+    handle: (name: string, fn: (input: unknown) => unknown) => { h.handled[name] = fn; return () => {}; },
     ui: { setTitle: () => {}, toast: (t: string) => { h.toasts.push(t); } },
     intents: { initial: () => null, send: (input: unknown) => h.send(input) },
     typed: () => ({ call: () => new Promise(() => {}) }),
@@ -136,6 +138,17 @@ beforeEach(async () => {
   h.jumps.length = 0; h.points.length = 0;
 });
 afterEach(async () => { await act(async () => { render(null, host); }); });
+
+it("opens a PDF the person brought into Mini as if it was picked here, and says what is not one", async () => {
+  const openFile = vi.spyOn(session(), "openFile").mockResolvedValue(session().state);
+  const pdf = new File(["%PDF-1.4"], "paper.pdf", { type: "application/pdf" });
+  const bring = (id: string, file: File) => act(async () => { expect(h.handled["file.bring"]?.({ id, file })).toEqual({ taken: true }); });
+  await bring("1", pdf);
+  await bring("1", pdf);
+  await bring("2", new File(["a"], "list.csv"));
+  expect(openFile).toHaveBeenCalledExactlyOnceWith(pdf);
+  expect(host.textContent).toContain("list.csv is not a PDF.");
+});
 
 it.each(["current", "exit", "replacement"] as const)(
   "recovers from a held Presentation module failure (%s)",
