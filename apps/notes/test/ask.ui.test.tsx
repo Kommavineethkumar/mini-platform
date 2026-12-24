@@ -116,7 +116,7 @@ describe("asking", () => {
     expect($(".ask-sent summary")?.textContent).toMatch(/^\d lines? from 1 note (was|were) sent to your model$/);
     expect($<HTMLInputElement>(".list-head input")?.value).toBe("");
   });
-  it("Enter asks where the search has nothing, also when it was pressed first; typing alone, a match or a filter sends nothing", async () => {
+  it("Enter asks where the search has nothing, only once it says what is sent; typing alone, a match or a filter sends nothing", async () => {
     const enter = async (sel = ".list-head input") => { await act(async () => { $(sel)?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); }); await tick(); };
     mocks.api.search.mockImplementation(async (q: string) => mocks.db.filter((n) => n.text.toLowerCase().includes(q.toLowerCase())));
     await start({ labsAsk: true, labsKeptLists: true });
@@ -136,11 +136,9 @@ describe("asking", () => {
     await enter(); await tick(40);
     expect(mocks.prompts).toHaveLength(1);
     expect($(".ask-say")?.textContent).toBe("The code is 4411.");
-    // Pressed before the search has answered, it counts for those words and no others.
+    // Pressed before the search has answered, nobody has seen what would be sent: nothing goes.
     await type(".list-head input", "Where is the gate?"); await enter(); await tick(300);
-    expect(mocks.prompts).toHaveLength(2);
-    await type(".list-head input", "Where is"); await enter(); await type(".list-head input", "Where is it now?"); await tick(300);
-    expect(mocks.prompts).toHaveLength(2);
+    expect(mocks.prompts).toHaveLength(1);
   });
   it("opens the line in its note; the row in the list is the way back, without asking again", async () => {
     await start(); await askIt(Q);

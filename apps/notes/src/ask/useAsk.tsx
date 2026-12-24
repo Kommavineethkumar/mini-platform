@@ -237,14 +237,6 @@ export function useAsk(
     };
   }, [notes]);
 
-  // Enter asks where the search has nothing. Pressed before the search has answered, it waits for that answer, for these words alone.
-  const early = useRef<string | null>(null);
-  useEffect(() => {
-    if (early.current === null || (early.current === query && found === "looking")) return;
-    const go = on && early.current === query && found === "nothing";
-    early.current = null;
-    if (go) void ask(query);
-  }, [query, found, on]);
   // The offer is drawn once: over the list, or in the place of its rows while these words, or more of them, find nothing.
   const none = useRef("");
   if (found === "nothing") none.current = query;
@@ -270,10 +262,9 @@ export function useAsk(
       placeholder: "Search or ask",
       onKeyDown: (e) => {
         if (e.key !== "Enter" || e.isComposing || e.repeat || !wanted) return;
-        // Enter alone counts in the box itself: the button in it that clears the search is pressed with it too.
+        // Enter alone asks only while the offer under it says what is sent, and counts in the box itself: the button in it that clears the search is pressed with it too.
         const alone = !e.shiftKey && !e.altKey && (e.target as Element).tagName === "INPUT";
         if (e.metaKey || e.ctrlKey || (alone && found === "nothing")) { e.preventDefault(); void ask(query); }
-        else if (alone && found === "looking") early.current = query;
       },
       offer: found === "nothing" && wanted && (
         <>
