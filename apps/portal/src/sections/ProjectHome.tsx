@@ -27,6 +27,7 @@ import { ProjectComingUp } from "./ComingUp";
 import { ProjectChanges } from "./ProjectChanges";
 import { ProjectItems } from "./TeamItems";
 import { ProjectApps } from "./ProjectApps";
+import { ProjectTalk } from "./ProjectTalk";
 import { WriteUp } from "./WriteUp";
 
 export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; onTab: (tab: "overview" | "updates" | "milestones") => void }) {
@@ -77,6 +78,8 @@ export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tas
 
       {/* The target date and its "Add to Schedule" are in Overview. */}
       <ProjectComingUp row={row} today={today} onTarget={() => onTab("overview")} />
+
+      <ProjectTalk row={row} />
 
       <ProjectItems row={row} />
 

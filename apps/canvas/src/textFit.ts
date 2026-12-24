@@ -9,10 +9,9 @@ import type { Pt } from "./tools";
 import { LINE, TEXT_SIZE, labelPad, wrapLines } from "./textLayout";
 import type { ShapeId } from "./model";
 
-/** The width of a piece of text at the board's text size. */
+/** The width of a piece of text at the size the shape's words are drawn at: the board's text size unless `px` says another. */
 export type Measure = (text: string) => number;
 
-const STEP = TEXT_SIZE * LINE;
 /** Room under the last line of a text shape, as the text tool has always left. */
 const TEXT_TAIL = 8;
 
@@ -28,10 +27,10 @@ export { labelPad };
  * a line's leading higher than a text field's first line, so `top` is that much above the box. Any other box centres
  * its label both ways, as render.ts `label` does.
  */
-export function editorLayout(kind: string, text: string, w: number, h: number, measure: Measure): { side: number; top: number; centre: boolean } {
-  if (kind === "text") return { side: 0, top: -((LINE - 1) / 2) * TEXT_SIZE, centre: false };
+export function editorLayout(kind: string, text: string, w: number, h: number, measure: Measure, px = TEXT_SIZE): { side: number; top: number; centre: boolean } {
+  if (kind === "text") return { side: 0, top: -((LINE - 1) / 2) * px, centre: false };
   const n = Math.max(1, linesOf(kind, text, w, measure).length);
-  return { side: labelPad(w), top: Math.max(0, (h - n * STEP) / 2), centre: true };
+  return { side: labelPad(w), top: Math.max(0, (h - n * px * LINE) / 2), centre: true };
 }
 
 /** The lines `text` wraps to in a box of `kind` that is `w` wide, as the board draws them. */
@@ -40,10 +39,10 @@ export function linesOf(kind: string, text: string, w: number, measure: Measure)
 }
 
 /** How tall a sticky or text box `w` wide and `h` tall must be to hold `text`: never less than `h`. */
-export function heightFor(kind: string, text: string, w: number, h: number, measure: Measure): number {
+export function heightFor(kind: string, text: string, w: number, h: number, measure: Measure, px = TEXT_SIZE): number {
   if (!grows(kind)) return h;
-  const n = linesOf(kind, text, w, measure).length;
-  const need = kind === "text" ? Math.ceil(n * STEP) + TEXT_TAIL : Math.ceil(n * STEP + labelPad(w) * 2);
+  const n = linesOf(kind, text, w, measure).length, step = px * LINE;
+  const need = kind === "text" ? Math.ceil(n * step) + TEXT_TAIL : Math.ceil(n * step + labelPad(w) * 2);
   return Math.max(h, need);
 }
 
@@ -51,8 +50,8 @@ export function heightFor(kind: string, text: string, w: number, h: number, meas
  * Where in `text` the caret goes for a press at `at`, in board units from the box's top-left corner: on the line under
  * the press, between the two letters nearest it. Lines are laid out as `linesOf` and `editorLayout` place them.
  */
-export function caretAt(kind: string, text: string, w: number, h: number, measure: Measure, at: Pt): number {
-  const { side, top, centre } = editorLayout(kind, text, w, h, measure);
+export function caretAt(kind: string, text: string, w: number, h: number, measure: Measure, at: Pt, px = TEXT_SIZE): number {
+  const { side, top, centre } = editorLayout(kind, text, w, h, measure, px);
   const inner = kind === "text" ? w : Math.max(1, w - side * 2);
   // Each wrapped line with where it starts in `text`. wrapLines works per paragraph and drops only white space.
   const rows: { line: string; start: number }[] = [];
@@ -68,7 +67,7 @@ export function caretAt(kind: string, text: string, w: number, h: number, measur
     para += p.length + 1;
   }
   if (!rows.length) return 0;
-  const row = rows[Math.min(rows.length - 1, Math.max(0, Math.floor((at.y - top) / STEP)))]!;
+  const row = rows[Math.min(rows.length - 1, Math.max(0, Math.floor((at.y - top) / (px * LINE))))]!;
   const left = side + (centre ? (inner - measure(row.line)) / 2 : 0);
   let best = 0, gap = Infinity;
   for (let k = 0; k <= row.line.length; k++) {
@@ -79,13 +78,14 @@ export function caretAt(kind: string, text: string, w: number, h: number, measur
 }
 
 const measures = new Map<string, Measure>();
-/** The width of text in `font` at the board's text size, measured on a canvas (estimated where there is none). */
-export function measureFor(font: string): Measure {
-  let m = measures.get(font);
+/** The width of text in `font` at `px`, the board's text size unless another is given, measured on a canvas (estimated where there is none). */
+export function measureFor(font: string, px = TEXT_SIZE): Measure {
+  const key = `${px}|${font}`;
+  let m = measures.get(key);
   if (!m) {
     const t = canvasTextMeasure(font);
-    m = (text) => t.width(text, TEXT_SIZE);
-    measures.set(font, m);
+    m = (text) => t.width(text, px);
+    measures.set(key, m);
   }
   return m;
 }
