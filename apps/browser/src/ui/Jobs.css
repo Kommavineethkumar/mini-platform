@@ -25,13 +25,17 @@
 .job-page > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .job-acts { flex: none; display: flex; align-items: center; gap: var(--sp-1); }
 .job-list ul { list-style-type: ""; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.job-item { display: flex; flex-direction: column; gap: var(--sp-2); padding-block: var(--sp-4); border-block-end: 1px solid var(--hair); }
+/* What was asked and what came of it on the left; when, and what to do about it, on the right. */
+.job-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-4); padding-block: var(--sp-3); border-block-end: 1px solid var(--hair); }
 .job-item:last-child { border-block-end: 0; }
-.job-item .job-acts { margin-inline-start: calc(-1 * var(--sp-2)); }
-.job-top { display: flex; align-items: baseline; gap: var(--sp-3); font-size: var(--fs-sm); }
-.job-top .job-ask { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
-.job-top .muted { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job-item .job-ask { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+/* A short answer is what the eye should find, so the question is its caption, as on the card. */
+.job-item:has(.job-answer[data-short]) .job-ask { font-weight: var(--fw-regular); color: var(--muted); font-size: var(--fs-sm); }
+.job-side { display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-05); max-width: 260px; font-size: var(--fs-sm); text-align: end; }
+.job-side .job-acts { margin-inline-end: calc(-1 * var(--sp-1)); }
 @media (max-width: 519px) {
+  .job-item { grid-template-columns: minmax(0, 1fr); }
+  .job-side { flex-direction: row; align-items: center; justify-content: space-between; max-width: none; text-align: start; }
   .job-strip { flex-wrap: wrap; }
   .job-main { flex-basis: calc(100% - var(--sp-10)); }
   .job-strip .job-acts { flex-basis: 100%; justify-content: flex-end; }
