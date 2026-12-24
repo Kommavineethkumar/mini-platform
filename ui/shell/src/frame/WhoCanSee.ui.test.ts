@@ -91,7 +91,7 @@ describe("who can see this", () => {
     expect(dialog()?.textContent).toContain("Everyone in Design can see this too.");
     await click(button("Ask for access…"));
     // The manager of the project cannot make a guest a member, so only Olga is named.
-    expect(dialog()?.textContent).toContain("Olga can change this.");
+    expect(dialog()?.textContent).toContain("send them to Olga your own way");
     expect(dialog()?.textContent).not.toContain("Pia");
     expect(button("Copy")).toBeTruthy();
     expect(portal.sent).toEqual([]);
