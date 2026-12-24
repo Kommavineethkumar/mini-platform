@@ -17,7 +17,7 @@ function docItem(d: DocRecord, n: number): LauncherItem {
     detail: { facts: [{ label: "File", value: oneLine(basename(d.path), 300) || "PDF" }, ...(folder ? [{ label: "Folder", value: folder }] : []), { label: "Read", value: `${read}%` }] },
     actions: [
       { do: "open", title: "Continue reading", icon: "reader", view: "main", params: { path: d.path, page: d.page } },
-      ...(d.page > 1 ? [{ do: "open" as const, title: "Start from page 1", icon: "refresh", view: "main", params: { path: d.path, page: 1 } }] : []),
+      ...(d.page > 1 ? [{ do: "open" as const, title: "Start from page 1", icon: "up", view: "main", params: { path: d.path, page: 1 } }] : []),
       { do: "copy", title: "Copy path", icon: "copy", key: "Mod+Shift+C", text: d.path },
       { do: "run", title: "Remove from recent PDFs", icon: "x", action: "reader.forget.v1", input: { path: d.path }, after: "refresh" },
     ],

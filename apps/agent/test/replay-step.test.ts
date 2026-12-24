@@ -126,7 +126,7 @@ describe("Replay: take back one step, on disk", () => {
     h.data.set("src/a.ts", "v3 edited after");
     const late = await undoTakeBack(h, conv(), r.scope, ["src/a.ts"]);
     expect(late.changed).toEqual([]);
-    expect(late.skipped).toEqual([{ path: "src/a.ts", reason: "It was changed after the rewind, so it is left alone." }]);
+    expect(late.skipped).toEqual([{ path: "src/a.ts", reason: "It was changed since, so it is left as it is." }]);
     expect(h.data.get("src/a.ts")).toBe("v3 edited after");
   });
 });

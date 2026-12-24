@@ -23,6 +23,7 @@ import { ME_KEY, PRIVATE_TITLE, REMINDER_ACTIVITY_ID, clean, dueReminders, joinA
 import { nowEnd, nowUpdate, readOnNow, runningNow, type OnNow } from "./meetingNow";
 import { liveAhead, type LiveAhead } from "./liveAhead";
 import { labsOf } from "./labs";
+import { datesDay, mayAskDates, type DatesDay } from "./datesDay";
 import { nextScreen } from "./launcherScreen";
 import { openTimesFor, personKey, readPerson, type OpenTimes } from "./openTime";
 import { mayAskAbout, mayAskToday, plannedFor, plannedToday, type PlannedEvents, type PlannedToday } from "./about";
@@ -30,6 +31,7 @@ import { dayFor, mayReadDay, showsTitles, type DayList } from "./day";
 import { AFTER_SHOWN_MS, afterCard, asksAfter, justEnded, meetingOf, notesActionId, offersNotes, readAsked, soonStarts, withAsked, withNotes, type Asked } from "./aroundMeeting";
 import { countReady, opensReady, readyActionId, readyKey, readyLabel, scheduleKey } from "./readyCard";
 import { findNotes, type MeetingId, type NotesFound } from "./meetingNotes";
+import { asksForOwnTimes, hoursFor, hoursOf, mayReadHours, type HoursList } from "./workHours";
 import { mayAskNext, nextMeetings, sharedAhead, type NextMeeting } from "./nextMeetings";
 import { collabScopeKey, type LauncherAnswer, type WidgetChoice, type WidgetData } from "@mini/types";
 
@@ -47,7 +49,9 @@ export type ScheduleActions = {
   "schedule.live.upcoming.v1": { input: Record<string, never> | undefined; output: LiveAhead };
   "schedule.launcher.next.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
   "schedule.time.open.v1": { input: { minutes: number; from?: string; until?: string; days?: number; limit?: number }; output: OpenTimes };
+  "schedule.hours.read.v1": { input: { from?: string; to?: string } | undefined; output: HoursList };
   "schedule.about.list.v1": { input: { app: string; tasks: string[] }; output: PlannedEvents };
+  "schedule.dates.day.v1": { input: { from: string; to: string }; output: DatesDay };
   "schedule.event.when.v1": { input: { id: string; day?: string }; output: EventWhen };
   "schedule.origin.events.v1": { input: { app: string; params: Record<string, string>; ids?: string[] }; output: OriginEvents };
   "schedule.about.today.v1": { input: Record<string, never> | undefined; output: PlannedToday };
@@ -366,7 +370,15 @@ export default defineWorker<ScheduleActions>({
   // The next open times of a length (openTime.ts), for Board's "Plan time". Times only: no title, no person, no reason.
   async "schedule.time.open.v1"(input, ctx) {
     const [{ events, capped }, me] = await Promise.all([readEvents(ctx), personHere(ctx)]);
-    return openTimesFor(events, input, Date.now(), me, capped);
+    const hours = asksForOwnTimes(ctx.actor, ctx.task) ? hoursOf(ctx.settings) : null;
+    return openTimesFor(events, input, Date.now(), me, capped, hours ?? undefined);
+  },
+
+  // The person's own working hours, for the apps that offer them their own time (workHours.ts). When someone works is theirs to
+  // tell, so who asks is settled before the setting is looked at.
+  async "schedule.hours.read.v1"(input, ctx) {
+    if (!mayReadHours(ctx.actor, ctx.task)) throw Object.assign(new Error("Only Focus, Capital, Board, the Dashboard and you can read your working hours."), { code: "forbidden" });
+    return hoursFor(hoursOf(ctx.settings), input, Date.now());
   },
 
   // The coming events set aside for an app's own tasks (about.ts). The one read that says an Only me event is there for
@@ -375,6 +387,12 @@ export default defineWorker<ScheduleActions>({
     if (!mayAskAbout(ctx.actor, input?.app, ctx.task)) throw Object.assign(new Error("Only the app a task belongs to can ask when it is planned."), { code: "forbidden" });
     const { events, capped } = await readEvents(ctx, { own: true });
     return { ...plannedFor(events, input, Date.now(), capped), ...(labsOf(ctx.settings).dateTime ? { dates: true as const } : {}) };
+  },
+
+  // What the apps picked under "Dates from your apps" have on these days, for the launcher (datesDay.ts): the person alone.
+  async "schedule.dates.day.v1"(input, ctx) {
+    if (!mayAskDates(ctx.actor, ctx.task)) throw Object.assign(new Error("These dates are only for the person."), { code: "forbidden" });
+    return datesDay(input, ctx);
   },
 
   // When one event is, by the id the Dashboard was handed with it, for a tile that keeps showing it (eventWhen.ts). It tells that an

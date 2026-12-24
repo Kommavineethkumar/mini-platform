@@ -14,10 +14,11 @@ import { teammatesOnline } from "./inbox";
 import type { PresenceEvent } from "./inboxLogic";
 import { innerIdOf, isOtherItem } from "./otherWorkspaceModel";
 import { PREVIEW } from "./packPreview";
-import { applyPeople, followFront, followNext, followSays, idleWait, liveOf, peopleIn, prunePeople, reachedIn, refOf, startFollowing, wasLed, type Following, type Front, type Live, type PeopleBook, type Person } from "./peopleHereLogic";
+import { ALONE_MAX, applyPeople, followFront, followNext, followSays, idleWait, liveOf, peopleIn, prunePeople, reachedIn, refOf, startFollowing, wasLed, type Following, type Front, type Live, type PeopleBook, type Person } from "./peopleHereLogic";
 import { openShared, sharedViews } from "./sharedItems";
 import { appById, contexts, eventTaps, failToast, focused, readSetting } from "./store";
 import { visibleInterval } from "./visibleInterval";
+import { ALONE_MS, aloneFrom, followersIn, type Follower } from "./withYouLogic";
 
 /** The list is open, from the faces in the top bar or from the command bar. */
 export const peopleOpen = signal(false);
@@ -53,6 +54,10 @@ const appOf = (id: string) => { const a = appById.value.get(id); return a && { e
 export const peopleHere = computed<Person[]>(() => peopleIn(book.value, contexts.value?.active, Math.max(now.value, latest(book.value)), appOf, teammatesOnline.value));
 /** Of them, the ones heard from in exactly this place (`reachedIn`). */
 export const peopleReached = computed<ReadonlySet<string>>(() => reachedIn(book.value, contexts.value?.active, Math.max(now.value, latest(book.value))));
+const myId = computed(() => { const at = contexts.value?.active; return contexts.value?.accounts.find((a) => a.id === at?.account)?.user.id; });
+/** Who follows this person now, and who asked them to go on alone (state/withYou.ts). */
+export const followersHere = computed<readonly Follower[]>(() => followersIn(book.value, contexts.value?.active, Math.max(now.value, latest(book.value)), myId.value));
+export const leftAloneBy = computed<readonly Follower[]>(() => aloneFrom(book.value, contexts.value?.active, Math.max(now.value, latest(book.value)), myId.value));
 /** The clock ticks every 15 s, and an entry can be newer than that. */
 const latest = (b: PeopleBook): number => { let at = 0; for (const s of b.values()) at = Math.max(at, s.seenAt); return at; };
 
@@ -89,6 +94,15 @@ export const itemInFront = computed(() => { const v = paneInFront.value?.view; r
 let extras: (scopeKey: string) => Record<string, unknown> | null = () => null;
 export function setBeatExtras(of: typeof extras | null): void { extras = of ?? (() => null); }
 
+/** Whom the person asked to follow them no longer, and until when that stands. */
+let alone: { ids: readonly string[]; until: number } = { ids: [], until: 0 };
+/** Tell these teammates' Minis to stop following. They may follow again after a minute. */
+export function goOnAlone(ids: readonly string[]): void {
+  const at = Date.now();
+  alone = { ids: [...new Set([...ids, ...(at < alone.until ? alone.ids : [])])].slice(0, ALONE_MAX), until: at + ALONE_MS };
+  void send();
+}
+
 /** The heartbeat as it would be sent now, or null when this window says nothing: hidden, locked, or in nobody's company. */
 function beatNow(): { scope: CollabScope; live?: Live & Record<string, unknown> } | null {
   if (!windowShown.value || lockedNow.value) return null;
@@ -96,7 +110,9 @@ function beatNow(): { scope: CollabScope; live?: Live & Record<string, unknown> 
   const scope = team(f?.view?.scope ?? scopeFor(contexts.value));
   if (!scope) return null;
   // Off, or not known yet: online, and nothing else.
-  const more = extras(scope.key);
+  // Following someone is told to them in any case, as is asking to go on alone: the person did it.
+  const here = scope.key === peopleScope.value?.key, lead = here ? following.value?.id : undefined, left = here && Date.now() < alone.until ? alone.ids : [];
+  const news = { ...extras(scope.key), ...(lead ? { with: lead } : {}), ...(left.length ? { alone: left } : {}) }, more = Object.keys(news).length ? news : null;
   if (showOpen.value !== true) return { scope, ...(more ? { live: { v: 1, since: 0, ...more } } : {}) };
   return {
     scope,
@@ -311,6 +327,6 @@ export function __resetPeopleHereForTests(): void {
   for (const stop of stops ?? []) stop();
   stops = null;
   clearTimeout(changeTimer); clearTimeout(idleTimer); changeTimer = idleTimer = undefined;
-  sent = null; refused.value = null; place = ""; said = ""; lastInputAt = 0; lastTalkAt = 0; waiting = { ref: "", since: 0 }; since = Date.now();
+  sent = null; refused.value = null; place = ""; said = ""; lastInputAt = 0; lastTalkAt = 0; waiting = { ref: "", since: 0 }; since = Date.now(); alone = { ids: [], until: 0 };
   batch(() => { book.value = new Map(); following.value = null; peopleOpen.value = false; showOpen.value = null; windowShown.value = false; now.value = Date.now(); });
 }
