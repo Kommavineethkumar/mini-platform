@@ -165,7 +165,11 @@
           "limit": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 500
+            "maximum": 2000
+          },
+          "total": {
+            "type": "boolean",
+            "description": "Also say how many notes there are in all"
           }
         }
       },
@@ -186,7 +190,8 @@
                 "updatedAt": {"type": "number", "description": "ms time"}
               }
             }
-          }
+          },
+          "total": {"type": "integer", "description": "How many notes there are in all, when asked for"}
         },
         "required": [
           "notes"

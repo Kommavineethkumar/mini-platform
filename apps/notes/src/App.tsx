@@ -37,6 +37,7 @@ import { ROOM_OPTS } from "./ui/collabApi";
 import { useCopyActions, usePeersByNote, useRoomSync, type CollabRefs } from "./ui/useCollabSession";
 import { useTrashActions } from "./ui/useTrashActions";
 import { useSharedUndo } from "./ui/useSharedUndo";
+import { keepSame, useMoreNotes } from "./ui/moreNotes";
 import { useSideRows, type SideRows } from "./ui/useSideRows";
 import { WS_CHANGED } from "./ui/types";
 import { CollabHeader } from "./ui/CollabHeader";
@@ -111,7 +112,7 @@ export const APP_NAME = "Notes";
 
 /** The shell title band: the open note (the app name as its subtitle), or the app and its note count when nothing is open. */
 export function notesTitle(sel: Sel["kind"], draft: string, count: number | undefined): [title: string, subtitle: string | undefined] {
-  if (sel === "none") return [APP_NAME, count === undefined ? undefined : `${count} ${count === 1 ? "note" : "notes"}`];
+  if (sel === "none") return [APP_NAME, count === undefined ? undefined : `${count.toLocaleString("en-US")} ${count === 1 ? "note" : "notes"}`];
   return [sel === "new" && !draft.trim() ? "New note" : titleOf(draft), APP_NAME];
 }
 
@@ -389,13 +390,15 @@ export function App() {
     return true;
   };
 
+  const loadNow = useRef(async () => {});
+  const moreNotes = useMoreNotes({ store, workspace, notes, load: loadNow, announce });
   const load = useCallback(async function reload() {
     // A room that is still opening, or one that closed because the scope changed, has nothing to show yet.
     if (connecting.current || roomRef.current?.status === "closed") return;
     const ws = mini.context?.workspace;
     const request = ++listRequest.current, version = listVersion.current;
     try {
-      let result = await store.current.list();
+      let result = await moreNotes.read();
       // The list stops at the newest LISTED notes. An older one that is open is read by its id, so it stays open with its words.
       const s = selRef.current;
       if (store.current === api && s.kind === "note" && result.length >= LISTED && !result.some((n) => n.id === s.id)) {
@@ -404,12 +407,14 @@ export function App() {
       }
       if (request !== listRequest.current || ws !== mini.context?.workspace || ws !== workspace.current) return;
       if (version !== listVersion.current) { void reload(); return; }
-      listVersion.current++; setNotes(order(result)); setListError(null); setError(null);
+      listVersion.current++; setNotes((cur) => keepSame(cur, order(result))); setListError(null); setError(null);
       if (store.current === api) followOpenNote(result);
     } catch (e) {
       if (request === listRequest.current && ws === mini.context?.workspace && ws === workspace.current) setListError(explain(e));
     }
   }, []);
+
+  loadNow.current = load;
 
   /** Read Trash separately from notes; a failed read is not an empty list. */
   const loadTrash = useCallback(async () => {
@@ -787,7 +792,7 @@ export function App() {
   }
 
   const trashedForTitle = sel.kind === "trash" ? trash?.find((n) => n.id === sel.id) : undefined;
-  const notesTitles = notesTitle(sel.kind, sel.kind === "trash" ? (trashedForTitle?.text ?? "Deleted note") : draft, notes?.length);
+  const notesTitles = notesTitle(sel.kind, sel.kind === "trash" ? (trashedForTitle?.text ?? "Deleted note") : draft, moreNotes.total ?? notes?.length);
   const shelfProvider = shelf.key ? shelf.provider(shelf.key.appId) : undefined;
   const shelfSource = shelf.key ? shelf.rail?.find((r) => r.provider.appId === shelf.key!.appId)?.sources?.find((x) => x.id === shelf.key!.source) : undefined;
   // Looking at another app's source: the title band names it and the app that keeps it.
@@ -1395,7 +1400,7 @@ export function App() {
   const shell = inShell();
   // ---- the sources rail: Notes' own groupings, then each app's sources (shelf/). A note opened leaves another app's source.
   useEffect(() => { if (sel.kind !== "none") shelf.leave(); }, [sel.kind, selId]);
-  const groups = useMemo(() => railGroups(notes, kind, shelf.rail ?? [], shelf.key), [notes, kind, shelf.rail, shelf.key]);
+  const groups = useMemo(() => railGroups(notes, kind, shelf.rail ?? [], shelf.key, moreNotes.total), [notes, kind, shelf.rail, shelf.key, moreNotes.total]);
   const keptEntry = findKept(groups, shelf.key);
   // A rail that offers only "All notes" is no choice: the note has its room instead.
   const railOn = railFits && groups.length > 1;
@@ -1464,6 +1469,7 @@ export function App() {
     flush, back, openNote, setNotes, order, setDraft, load, loadTrash, announce, keepSpot: place.keepSpot, trashed: (id) => { surface.unlinkTrashed(workspace.current ?? "", id); },
   });
   const list: NoteListProps = {
+    moreNotes,
     inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, setTag, pickTag, kinds, kind, setKind, quick, setQuick, quickCount,
     error, setError, listError, setListError, trashError, load, loadTrash, room, scope, team, personalCopy, readOnly, compact, workspace,
     sortBy, toggleSort, startNew, importNotes: files.pick, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, changedSince: since.changed, pickRow, railOn, lastRow, todayRow: today.row ?? teamToday.row, ask: ask.search, pick: pick.list,
