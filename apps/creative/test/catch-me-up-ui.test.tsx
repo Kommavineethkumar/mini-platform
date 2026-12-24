@@ -84,6 +84,32 @@ describe("catch me up on the screen", () => {
     expect(panel()).toBeNull();
   });
 
+  it("closed from inside, gives the keyboard back to where it was, else to the board", () => {
+    const entries = [card("a", T0 - 9 * MIN), card("b", T0 - 2 * MIN, "shortlist", "Bikes for all")];
+    const lanes = createRef<HTMLDivElement>();
+    const stand = document.body.appendChild(document.createElement("div"));
+    stand.innerHTML = '<section class="lane"><article class="card" tabindex="0"></article></section>';
+    lanes.current = stand;
+    show({ live: liveAt(T0 - 14 * MIN, "b"), entries, lanesRef: lanes });
+    act(() => { vi.advanceTimersByTime(800); });
+    const from = host.querySelector<HTMLElement>('[data-card="a"]');
+    act(() => { from?.focus(); button("Got it")?.focus(); });
+    act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(from);
+    // Come in from nowhere (a press on the panel itself): the board's own stop.
+    act(() => render(null, host));
+    localStorage.clear();
+    (document.activeElement as HTMLElement | null)?.blur();
+    show({ live: liveAt(T0 - 14 * MIN, "b"), entries, lanesRef: lanes });
+    act(() => { vi.advanceTimersByTime(800); });
+    act(() => button("Got it")?.focus());
+    act(() => button("Got it")?.click());
+    expect(panel()).toBeNull();
+    expect(document.activeElement?.matches(".card")).toBe(true);
+    stand.remove();
+  });
+
   it("catches someone up after the page was hidden for a few minutes, and not after a glance away", () => {
     const entries: Entry<Item>[] = [];
     show({ entries });

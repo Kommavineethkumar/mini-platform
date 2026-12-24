@@ -165,7 +165,11 @@ export function NoModel({ model, does }: { model: Model; does: string }) {
   return (
     <div class="say-none">
       <p>{words}</p>
-      {now.kind === "error" ? <Button size="sm" onClick={model.again}>Try again</Button> : now.kind !== "old" && <Button size="sm" onClick={openModels}>Open Settings › Models</Button>}
+      {now.kind === "error" ? <Button size="sm" onClick={(e: MouseEvent) => {
+        // The button goes while it looks: the keyboard stays in the panel, on its field or its heading.
+        (e.currentTarget as HTMLElement | null)?.closest(".say-in")?.querySelector<HTMLElement>(".say-field input, .say-head h2")?.focus({ preventScroll: true });
+        model.again();
+      }}>Try again</Button> : now.kind !== "old" && <Button size="sm" onClick={openModels}>Open Settings › Models</Button>}
     </div>
   );
 }
