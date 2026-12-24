@@ -32,6 +32,8 @@ export interface TeamFound {
   /** There are more of these than this answer holds. */
   more?: ("decisions" | "messages" | "items" | "tasks")[];
   gaps: string[]; note?: string; untrusted: Untrusted;
+  /** Only for the launcher's screen, which lists them in place of the gap that names some: discussions the person never opened, newest first. */
+  unopened?: { total: number; items: FoundItem[] };
 }
 
 const enc = encodeURIComponent;
@@ -134,8 +136,9 @@ export async function searchTeam(ctx: WorkerCtx, input: { query?: unknown; perso
 
   if (said?.gap) gaps.push(said.gap);
   const joined = new Set(here.map((c) => c.title)), shut = listed ? talks.filter((e) => !joined.has(discussionTitle(e.app, e.key))) : [];
-  if (shut.length) {
-    const some = shut.sort((a, b) => b.lastAt - a.lastAt).slice(0, MAX.names).map((e) => `“${e.title}”`).join(", "), rest = shut.length - MAX.names;
+  shut.sort((a, b) => b.lastAt - a.lastAt);
+  if (shut.length && !on) {
+    const some = shut.slice(0, MAX.names).map((e) => `“${e.title}”`).join(", "), rest = shut.length - MAX.names;
     gaps.push(`${shut.length === 1 ? "One discussion here was" : `${shut.length} discussions here were`} never opened by ${at.me.name}, so what was said there was not searched: ${some}${rest > 0 ? ` and ${rest} more` : ""}.`);
   }
   const over = ([["decisions", decided.length > MAX.decisions], ["messages", said?.more === true], ["items", items.length > MAX.items], ["tasks", tasks.length > MAX.tasks]] as const).filter(([, more]) => more).map(([k]) => k);
@@ -145,6 +148,6 @@ export async function searchTeam(ctx: WorkerCtx, input: { query?: unknown; perso
     decisions: decided.slice(0, MAX.decisions).map(({ d, e }) => ({ ...decisionOf(d, me), item: itemOf(e) })),
     messages, items: items.slice(0, MAX.items), tasks: tasks.slice(0, MAX.tasks), ...(over.length ? { more: over } : {}), gaps,
     ...(none ? { note: ws.length > 1 ? "Nothing holds all of these words. Try fewer, or the words a teammate would have used." : "Nothing holds this word. Try another a teammate would have used." } : {}),
-    untrusted: TEAM_WORDS,
+    untrusted: TEAM_WORDS, ...(on && shut.length ? { unopened: { total: shut.length, items: shut.slice(0, MAX.names).map(itemOf) } } : {}),
   };
 }
