@@ -109,6 +109,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- forms */
 .tr-form { display: flex; flex-direction: column; gap: var(--sp-4); }
+/* The fold's own padding goes outside, so it and its fields line up with the others. */
+.tr-form > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
 .tr-field { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .tr-field > .lbl { margin-bottom: 0; }
 .tr-field > .mini-seg { align-self: flex-start; }
