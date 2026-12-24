@@ -51,6 +51,10 @@ describe("a run", () => {
     expect(first).toContain("recipes__find__v1");
     expect(first).not.toContain("recipes__offer__v1");
     expect(second).toContain("recipes__offer__v1");
+    // How an offer is made comes with the recipe that was found.
+    expect(p.requests[0]!.system).not.toContain("press Save there");
+    expect(JSON.stringify(p.requests[1]!.messages)).toContain("press Save there");
+    expect(p.requests[2]!.system).toBe(p.requests[0]!.system);
     for (const r of p.requests) expect((r.tools ?? []).map((t) => t.name)).not.toContain("recipes__routine__create__v1");
     expect(p.invocations.map((x) => x.action)).toEqual(["recipes.find.v1", "recipes.offer.v1"]);
   });

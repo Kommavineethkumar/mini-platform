@@ -10,6 +10,7 @@ import { completion } from "./suggest";
 import { fieldText, isInternal, pageTitle, securityOf } from "./url";
 import { SAVE_LATER_KEY, SEND_PAGE_KEY } from "./tabMenuKeys";
 import { LOOK_AGAIN_LABEL, lookAgainTitle } from "./lookAgain";
+import { POINT_OUT_LABEL } from "./teamPassages";
 
 /** The `toolbar.item` id the band sends when its Reload is Look again (the same as the Browser's own button: reload, then show changes). */
 export const LOOK_AGAIN_ITEM = "lookAgain";
@@ -73,7 +74,7 @@ export const OFFERS_LABEL = "Add from this page…";
  * reason. `id` is also the group's place in the menu's memory (the kit's `useMenuGroups`), so it stays when the words change.
  */
 export const MENU_GROUPS = {
-  kept: { id: "g:kept", label: "Saved and watched", icon: "book" },
+  kept: { id: "g:kept", label: "Your lists", icon: "book" },
   agent: { id: "g:agent", label: "Agent and recipes", icon: "agent" },
   save: { id: "g:save", label: "Save from this page", icon: "folder" },
   read: { id: "g:read", label: "Read and listen", icon: "speaker" },
@@ -274,6 +275,7 @@ const MENU_SEP_2: ToolbarMenuEntry = { id: "s2", kind: "sep" };
 const MENU_COPY_LINK: ToolbarMenuEntry = { id: "menu:copyLink", label: "Copy link", icon: "link" };
 const MENU_TEAM_PAGE: ToolbarMenuEntry = { id: "menu:teamPage", label: "Add to team reading list…", icon: "share" };
 const MENU_SITE_NOTE: ToolbarMenuEntry = { id: "menu:siteNote", label: "Note about this site…", icon: "edit" };
+const MENU_OLD_PAGE: ToolbarMenuEntry = { id: "menu:oldPage", label: "This page is out of date…", icon: "history" };
 const MENU_TEAM_WATCH: ToolbarMenuEntry = { id: "menu:teamWatch", label: "Watch with the team…", icon: "eye" };
 const MENU_TEAM_LINK: ToolbarMenuEntry = { id: "menu:teamLink", label: "Short link for this page…", icon: "link" };
 const MENU_SEND_PAGE: ToolbarMenuEntry = { id: "menu:sendPage", label: "Send to a teammate…", icon: "send" };
@@ -329,9 +331,13 @@ const MENU_SELECTION: readonly ToolbarMenuEntry[] = [
   { id: "page:noteSelection", label: "Save selection to Notes", icon: "note" },
   // The page's own "Send to…" is in this menu too, so this one names what it sends.
   { id: "page:sendSelection", label: "Send selection to…", icon: "send" },
+  { id: "menu:copySource", label: "Copy with source", icon: "copy" },
+  { id: "menu:copyPassage", label: "Copy link to this passage", icon: "link" },
   { id: "page:editor", label: "Open selection in Editor", icon: "code" },
   { id: "page:speak", label: "Read selection aloud", icon: "speaker" },
 ];
+/** The same press as in the menu on selected words, for a page whose right click is the web engine's own (Linux). */
+const MENU_TEAM_PASSAGE: ToolbarMenuEntry = { id: "menu:teamPassage", label: POINT_OUT_LABEL, icon: "share" };
 const MENU_MAKE_APP: ToolbarMenuEntry = { id: "page:makeApp", label: MAKE_APP_LABEL, icon: "puzzle" };
 const MENU_OPEN_PDF: ToolbarMenuEntry = { id: "menu:openPdf", label: "Open in Reader", icon: "reader" };
 const MENU_FOLLOW_SITE: ToolbarMenuEntry = { id: FOLLOW_SITE_ITEM, label: "Follow this site", icon: "plus" };
@@ -459,7 +465,7 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
       ...when(i.videoNotes, { id: VIDEO_NOTES_ROW, label: VIDEO_NOTES_LABEL, icon: "note" }),
     ],
     share: [
-      ...when(!i.standalone && i.teamPage, MENU_SEND_PAGE, MENU_TEAM_PAGE, MENU_TEAM_WATCH, MENU_TEAM_LINK, MENU_SITE_NOTE),
+      ...when(!i.standalone && i.teamPage, MENU_SEND_PAGE, MENU_TEAM_PAGE, MENU_TEAM_WATCH, MENU_TEAM_LINK, MENU_OLD_PAGE, MENU_SITE_NOTE),
       ...when(!i.standalone && i.pick, { id: "menu:pickPage", label: i.pick, icon: "star" }),
       ...when(!i.standalone, i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON, MENU_PACK, MENU_PACK_CHECKS),
     ],
@@ -471,7 +477,7 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
       ...when(i.web && i.followSite, MENU_FOLLOW_SITE), ...when(own && i.liveCard, MENU_CARD_PARTS, MENU_LIVE_CARD),
       ...when(i.web, MENU_TAKE_NOTES, MENU_KEPT_ABOUT), ...when(i.web && i.layout, { id: LAYOUT_ITEM, label: i.layout, icon: "layers" }),
     ],
-    selected: when(i.web, ...MENU_SELECTION),
+    selected: when(i.web, ...when(!i.standalone && i.teamPage, MENU_TEAM_PASSAGE), ...MENU_SELECTION),
     snooze: when(i.canSnooze, ...MENU_SNOOZE, ...when(i.canWait, MENU_SNOOZE_CHANGE), MENU_SNOOZE_PICK, ...when(i.repeats, { id: SNOOZE_STOP, label: "Stop repeating", icon: "refresh", sub: i.repeats }), ...when(!i.sets?.length && !i.snoozed.length, MENU_PAGE_SET)),
     tabs: [MENU_FIND_TABS, ...when(i.comparePages, MENU_COMPARE), ...when(i.canCloseUnpinned, MENU_CLOSE_UNPINNED), ...when(i.canCloseDuplicates, MENU_CLOSE_DUPLICATES)],
     dev: [

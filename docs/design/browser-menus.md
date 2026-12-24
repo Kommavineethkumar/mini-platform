@@ -20,7 +20,7 @@ Reopen closed tab, Print), then the groups:
 
 | Group | What a person looks for there |
 | --- | --- |
-| Saved and watched | Read later, Collections, Answers, Page updates, Watched pages |
+| Your lists | Read later, Collections, Answers, Page updates, Watched pages |
 | Agent and recipes | Ask about this page, point out a part, select a part, run a recipe, make an app from it, practice copy, agent storage |
 | Save from this page | Save to Notes, add to a collection, take a picture, save what's on it, get a table, save its files, add its dates to Schedule, make a how-to guide |
 | Read and listen | Read aloud, Translate page, Dark page |

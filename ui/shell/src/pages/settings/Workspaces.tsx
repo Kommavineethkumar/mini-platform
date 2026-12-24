@@ -122,6 +122,7 @@ function WorkspaceDialog({ ws, pickFolder, names, onClose, onSaved }: { ws?: Loc
   const act = useAction();
   const save = async () => {
     const e = validateWorkspace(f, names, ws?.name);
+    if (pickFolder && !ws?.folder && !f.folder.trim()) e.folder = "Choose a folder first.";
     setErrs(e);
     if (Object.keys(e).length) return;
     const name = f.name.trim(), folder = f.folder.trim() || undefined;
@@ -133,8 +134,9 @@ function WorkspaceDialog({ ws, pickFolder, names, onClose, onSaved }: { ws?: Loc
   return (
     <Dialog title={ws ? (pickFolder ? `Choose a folder for ${ws.name}` : "Edit workspace") : "New workspace"} width={480} onClose={onClose}
       footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving…" : ws ? "Save" : "Create"}</Button></>}>
-      <Field label="Name" value={f.name} onInput={(v) => setF({ ...f, name: v })} error={errs.name} autoFocus={!pickFolder} onEnter={save} placeholder="Mini planning" />
-      <div ref={folderBox}><FolderField label="Folder (optional)" value={f.folder} onInput={(folder) => setF((now) => ({ ...now, folder }))} error={errs.folder} onEnter={pickFolder ? save : undefined} hint={current.value.kind === "remote" ? `Path on ${current.value.name}` : "Apps that work with files start in this folder."} /></div>
+      {/* Its name is not the question when a folder is. */}
+      {!pickFolder && <Field label="Name" value={f.name} onInput={(v) => setF({ ...f, name: v })} error={errs.name} autoFocus onEnter={save} placeholder="Mini planning" />}
+      <div ref={folderBox}><FolderField label={pickFolder ? "Folder" : "Folder (optional)"} value={f.folder} onInput={(folder) => { setF((now) => ({ ...now, folder })); setErrs((now) => ({ ...now, folder: undefined })); }} error={errs.folder ?? (pickFolder ? errs.name : undefined)} onEnter={pickFolder ? save : undefined} hint={current.value.kind === "remote" ? `Path on ${current.value.name}` : "Apps that work with files start in this folder."} /></div>
       <ErrorNote error={act.error} />
     </Dialog>
   );

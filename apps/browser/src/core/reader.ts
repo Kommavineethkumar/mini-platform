@@ -499,7 +499,7 @@ export function placeNotes(blocks: Block[], found: readonly FoundNote[]): { bloc
   }
   let side = 0;
   const notes = order.map((i) => {
-    const n = found[i]!;
+    const n = found[i];
     const label = n.kind === "sidenote" ? String(++side) : n.kind === "margin" ? "" : n.label;
     return { id: ids.get(i)!, label, text: n.text, kind: n.kind };
   });

@@ -53,6 +53,8 @@ export function StartProject({ like, projects = [], places: given, onClose, onCh
   const made = useRef(nothingMade()), plan = useRef<Plan | null>(null);
   useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
 
+  // Once some of it is made, closing loses nothing: the words are in the project.
+  const opened = useRef([draft, from]).current;
   const stopped = !busy && begun(made.current), locked = busy || stopped;
   const edit = (part: Partial<Choice>) => { if (!running.current && !begun(made.current)) { setProblem(""); setDraft((d) => ({ ...d, ...part })); } };
   const pick = (id: string) => { edit({}); if (!running.current && !begun(made.current)) setFrom(id); };
@@ -106,7 +108,7 @@ export function StartProject({ like, projects = [], places: given, onClose, onCh
   ] : [];
   const brings = parts.some((p) => draft[p.key]);
   return (
-    <Dialog title={like ? `Start another like ${like.name}` : "New project"} width={460} onClose={close}
+    <Dialog title={like ? `Start another like ${like.name}` : "New project"} width={460} onClose={close} typed={stopped ? opened : [draft, from]}
       footer={<><Button disabled={busy} onClick={close}>{stopped ? "Close" : "Cancel"}</Button>
         <Button kind="primary" disabled={busy || !bring} busy={busy} onClick={() => void start()}>{busy ? (total ? `Making… ${count} of ${total}` : "Making…") : stopped ? "Go on" : "Start project"}</Button></>}>
       <Field label="Name" value={draft.name} onInput={(name) => edit({ name })} onEnter={() => void start()} disabled={locked} autoFocus placeholder="Autumn launch" />

@@ -15,8 +15,8 @@ export function Asked({ on = true, children }: { on?: boolean; children: Compone
 
 /** For a field that is empty when saving says so: the reason under the form is its reason. */
 export interface Wrong { invalid: boolean; describedBy: string }
-interface FormDialogProps { title: string; sub?: string; width?: number; save: string; /** What the form holds now, for the question before it is lost (the kit's Dialog). */ typed: readonly unknown[]; onSave: () => Promise<void>; onRemove?: () => Promise<void>; onClose: () => void; children: ComponentChildren | ((wrong: Wrong) => ComponentChildren) }
-export function FormDialog({ title, sub, width = 400, save, typed, onSave, onRemove, onClose, children }: FormDialogProps) {
+interface FormDialogProps { title: string; sub?: string; width?: number; save: string; /** What has the keyboard first, when it is not the first box. */ first?: string; /** What the form holds now, for the question before it is lost (the kit's Dialog). */ typed: readonly unknown[]; onSave: () => Promise<void>; onRemove?: () => Promise<void>; onClose: () => void; children: ComponentChildren | ((wrong: Wrong) => ComponentChildren) }
+export function FormDialog({ title, sub, width = 400, save, first, typed, onSave, onRemove, onClose, children }: FormDialogProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(""), errorId = useFieldId("kt-error");
   async function run(work: () => Promise<void>) {
@@ -26,7 +26,7 @@ export function FormDialog({ title, sub, width = 400, save, typed, onSave, onRem
   }
   const submit = () => void run(onSave);
   return (
-    <Dialog title={title} sub={sub} width={width} typed={typed} onClose={onClose} canEscape={() => !document.activeElement?.closest("[data-own-escape]")} footer={<>
+    <Dialog title={title} sub={sub} width={width} first={first} typed={typed} onClose={onClose} canEscape={() => !document.activeElement?.closest("[data-own-escape]")} footer={<>
       {onRemove && <span class="kt-foot-start"><Button kind="danger" disabled={busy} onClick={() => void run(onRemove)}>Remove</Button></span>}
       <Button onClick={onClose}>Cancel</Button>
       <BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={submit}>{save}</BusyButton>

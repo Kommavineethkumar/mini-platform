@@ -7,12 +7,13 @@
 // The press is the person's Play, so the text starts by itself, or waits under Up next while another one is read. Voice takes
 // that only from Mini's own apps (as the shell names the sender) and only for a moment: a pane that starts again later, with
 // what it was opened with, waits for Play. A Voice that does not know `play` waits for Play as well.
+import * as MINI from "@mini/types/appIds";
 import type { OpenViewOptions } from "./ui";
 import { type SendBack, sendTextRequest } from "./sendTo";
 
-export const READ_ALOUD_APP = "dev.mini.voice";
+export const READ_ALOUD_APP = MINI.voice;
 /** The apps whose own row counts as the press on Play. */
-export const READ_ALOUD_FROM: readonly string[] = ["dev.mini.browser", "dev.mini.reader", "dev.mini.agent"];
+export const READ_ALOUD_FROM: readonly string[] = [MINI.browser, MINI.reader, MINI.agent];
 /** How long after the press a text may still start by itself: Voice's pane may have to load first. */
 export const READ_ALOUD_MS = 60_000;
 

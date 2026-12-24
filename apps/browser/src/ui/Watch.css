@@ -39,6 +39,10 @@
 }
 @media (max-width: 420px) { .wd-checks li { grid-template-columns: minmax(0, 1fr); gap: 0; } }
 @media (forced-colors: active) { .wd-now { border: 1px solid CanvasText; } }
+/* A table that is kept up to date (WatchTable.tsx). */
+.wt-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); flex: none; }
+.wt-held .wt-acts { margin-top: var(--sp-2); }
+.wt-held p { margin: 0; overflow-wrap: anywhere; }
 
 /* Watch with your sign-in (SignedWatch.tsx): what is allowed stands in one block, in sight. */
 .wd-form .wd-hint { margin-top: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }

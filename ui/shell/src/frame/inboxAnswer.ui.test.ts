@@ -75,6 +75,26 @@ it("shows what was said, and sends a reply that names whoever said it", async ()
   expect(document.activeElement).toBe(row("n1"));
 });
 
+it("offers a guest of the organisation no answer, whose words the Portal would refuse", async () => {
+  await show(said("n1", "@{user:u} is 3 PM fine?", 10), given("n2", 5));
+  expect(button(row("n1"), "Reply")).toBeDefined();
+  expect(button(row("n2"), "I have this")).toBeDefined();
+  act(() => { contexts.value = JSON.parse(JSON.stringify(contexts.value).replace('"role":"member"', '"role":"guest"')); });
+  for (const id of ["n1", "n2"]) for (const name of ["Reply", "I have this", "Got it"]) expect(button(row(id), name)).toBeUndefined();
+  expect(row("n1").querySelector(".inbox-said")?.textContent).toBe("Is 3 PM fine?");
+});
+
+it("tells a viewer of the workspace that its channel is only read, before anything is typed", async () => {
+  contexts.value = JSON.parse(JSON.stringify(contexts.value).replace('"name":"Design","role":"member"', '"name":"Design","role":"viewer"'));
+  const was = portal;
+  portal = (method, path, body) => (path.includes("/conversations/") && !path.includes("/messages") ? { conversation: { ...conversation, scope: { kind: "workspace", id: "ws_1" } } } : was(method, path, body));
+  await show(said("n1", "@{user:u} is 3 PM fine?", 10));
+  act(() => must(button(row("n1"), "Reply")).click());
+  await settle();
+  expect(row("n1").querySelector('[role="alert"]')?.textContent).toBe("You can read this conversation but not write in it.");
+  expect(must(row("n1").querySelector("textarea")).disabled).toBe(true);
+});
+
 it("shows what was said around it once Reply is pressed, and only then", async () => {
   const line = (id: string, seq: number, from: string, body: string) => ({ ...wrote, id, seq, from, body });
   const all = [line("ms_1", 9, "user:ana", "@{user:u} is 3 PM fine?"), line("ms_0", 8, "user:u", "I can do any day"), line("ms_2", 10, "user:ana", "Or 4")];

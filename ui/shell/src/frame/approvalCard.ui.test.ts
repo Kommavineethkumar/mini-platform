@@ -278,7 +278,7 @@ describe("the approval card in the review dialog", () => {
     expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
     const lines = [...document.querySelectorAll(".ac-stain")];
     expect(lines).toHaveLength(1);
-    expect(lines[0]!.textContent).toBe("Has text from mail.google.com that would be sent to northwind.example. Only a one-time yes is possible.");
+    expect(lines[0].textContent).toBe("Has text from mail.google.com that would be sent to northwind.example. Only a one-time yes is possible.");
     expect(button("Allow for this task")).toBeUndefined();
     expect(button("Always allow…")).toBeUndefined();
   });

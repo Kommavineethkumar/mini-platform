@@ -132,7 +132,7 @@ describe("editing", () => {
     let s = editSeason(state(), "s_work", { name: "  ", quiet: true, slots: [{ days: [9], from: 0, to: 60 }, { days: [1], from: 60, to: 60 }, { days: [2, 2], from: 60, to: 120 }] });
     expect(s.seasons[0]).toMatchObject({ name: "Work", quiet: true, slots: [{ days: [2], from: 60, to: 120 }] });
     s = editSeason(s, "s_work", { name: "Day job" });
-    expect(s.seasons[0]!.name).toBe("Day job");
+    expect(s.seasons[0].name).toBe("Day job");
     expect(editSeason(s, "nope", { name: "X" })).toBe(s);
   });
 
@@ -153,8 +153,8 @@ describe("editing", () => {
   it("starts from Work and Weekend with schedules and nothing else", () => {
     const [w, k] = starterSeasons("ws", () => 0.5);
     expect(w).toMatchObject({ name: "Work", room: null, pins: null, start: null, quiet: false, slots: [{ days: [1, 2, 3, 4, 5], from: 540, to: 1080 }] });
-    expect(k!.name).toBe("Weekend");
-    expect(scheduledAt([w!, k!], at(12, 15))?.season.name).toBe("Weekend");
+    expect(k.name).toBe("Weekend");
+    expect(scheduledAt([w, k], at(12, 15))?.season.name).toBe("Weekend");
   });
 
   it("reads clock values", () => {

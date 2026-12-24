@@ -43,6 +43,7 @@ import { endBeforeMarks, markAsBefore } from "./askBeforeMarks";
 import { askingLines } from "./askPulse";
 import * as miniEnv from "./mini";
 import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewInstance } from "./mini";
+import { setPageInFront } from "./pageNotice";
 import { occlusionHolders, setLocalOcclusion } from "./shell";
 import { onEngineGrab, refreshFrame, setEngineHandsCheck } from "./overlay";
 import { onMarkPressed } from "./highlightsLive";
@@ -1237,7 +1238,7 @@ async function adoptPage(tabId: string, txn?: Transition) {
       outranked = !!txn && !supersedes(cur, tabId, viewInstance(), txn.fence);
       if (outranked) return undefined;
       const o = claim(cur, tabId, viewInstance(), Date.now());
-      o[tabId] = { ...o[tabId], wvId: samePage ? owner!.wvId : undefined, transferring: !samePage, epoch: txn?.fence };
+      o[tabId] = { ...o[tabId], wvId: samePage ? owner.wvId : undefined, transferring: !samePage, epoch: txn?.fence };
       return o;
     }, { strict: true }));
     if (outranked) throw new FencedError();
@@ -1707,6 +1708,17 @@ function wantedPageId() {
   return info && !info.failed && !info.askEngine ? info.wvId : undefined;
 }
 
+/**
+ * A native page is in front of what the Browser draws in its page area, or is about to be (it is loading, or one of the Browser's
+ * own pop-ups has put it away for a moment): a quiet toast said now would be under it (pageNotice.ts).
+ */
+function nativePageInFront(): boolean {
+  const act = activeTab.peek();
+  if (mode.peek() !== "native" || !visible.peek() || cover.peek() || !act || isInternal(act.url)) return false;
+  const info = pages.peek()[act.id];
+  return !info || !(isOff(info) || info.failed || info.askEngine || info.elsewhere);
+}
+
 // A hide sent by a close or menu can still be in flight when the next tab requests a reveal.
 const pendingNativeHides = new Map<string, Promise<boolean>>();
 /** Hidden pages the host was told are only off screen with their window (`reason: "occluded"`), not put away. */
@@ -2071,6 +2083,7 @@ export function startPageEffects() {
     },
   });
   setLocalOcclusion(occludeOwnPage);
+  setPageInFront(nativePageInFront);
   uiTimers.push(whileShown(() => {
     if (!shown.value || cover.value) return;
     const t = activeTab.value;
@@ -2200,7 +2213,7 @@ export function startPageEffects() {
       const live = new Set<string>();
       const open = new Set<string>();
       for (let i = 0; i < list.length; i++) {
-        const t = list[i]!;
+        const t = list[i];
         open.add(t.id);
         if (!putAway(t, aheadTabs.value)) live.add(t.id);
       }

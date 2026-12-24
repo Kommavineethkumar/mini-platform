@@ -128,7 +128,7 @@ it("remembers in host kv, per workspace, not in localStorage", async () => {
   expect(sessionSets()).toHaveLength(0); // debounced: nothing yet
   hide(); await flush();
   expect(sessionSets()).toHaveLength(1);
-  expect(sessionSets()[0]![2]).toBe("ws-a");
+  expect(sessionSets()[0][2]).toBe("ws-a");
   expect(kvHost.data.get(slot("ws-a"))).toMatchObject({ paths: ["a.txt"], active: "a.txt" });
   expect(localStorage.getItem(sessionKey("ws-a"))).toBeNull();
 });

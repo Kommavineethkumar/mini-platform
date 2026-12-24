@@ -64,7 +64,7 @@ describe("forgotten portal password", () => {
       portalUrl: "https://portal.example.test", email: "user@example.test",
       password: "new-password", recoveryCode: "TEST-CODE",
     }), expect.anything());
-    expect(connect.mock.calls[0]![0]).not.toHaveProperty("register");
+    expect(connect.mock.calls[0][0]).not.toHaveProperty("register");
   });
 
   it("clears a submitted code when the person stops waiting and does not replay it", async () => {
