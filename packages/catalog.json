@@ -15636,14 +15636,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.9.0",
+    "version": "0.9.1",
     "sha256": "be078988c1e033c6bfd436f84c5153ac562f69fc98cff3d61c7e3041c3153219",
     "size": 789393,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.9.0",
+      "version": "0.9.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -20486,14 +20486,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "sha256": "b6c8fd787f11814adc05a7b04ddb2cc5bd3d98e8ebcb72df3b3518351046ae42",
     "size": 227194,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30703,14 +30703,14 @@
   },
   {
     "packageId": "dev.mini.keepintouch",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "sha256": "58ff0744921b92f6cef374749b4387498e6608b0cb138e7c67c86395eec9b37a",
     "size": 207128,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
       "name": "Keep in touch",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
