@@ -14,6 +14,7 @@ import type { SbEntry } from "../../state/sidebarModel";
 import { apps, focusedId, layout, winW } from "../../state/store";
 import { Miniature } from "./Miniature";
 import { RoomsList } from "./Rooms";
+import { sidebarCommand } from "./commands";
 
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
 const v = (id: string, appId = id, slot: ViewItem["slot"] = "pane", extra: Partial<ViewItem> = {}): ViewItem => ({ id, appId, viewId: "main", slot, ...extra });
@@ -38,6 +39,27 @@ afterEach(() => { act(() => render(null, root)); root.remove(); __resetRoomsForT
 const draw = () => act(() => render(h(RoomsList, { onMenu: vi.fn() }), root));
 
 describe("the Rooms sidebar", () => {
+  it("a tab in a group can be opened from here: the group's line opens in place, and stays open", () => {
+    const group = { id: "g1", title: "Trip" };
+    sidebarEntries.value = [entry("browser", "alone"), entry("browser", "flights", { group }), entry("browser", "hotel", { group })];
+    draw();
+    const line = () => root.querySelector<HTMLButtonElement>('button[aria-label="Trip, 2 items"]')!;
+    expect(line().getAttribute("aria-expanded")).toBe("false");
+    expect(root.querySelector('[data-entry$="flights"]')).toBeNull();
+    act(() => line().click());
+    expect(line().getAttribute("aria-expanded")).toBe("true");
+    act(() => root.querySelector<HTMLButtonElement>('[data-entry$="flights"] .sb-r')!.click());
+    expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "flights" }), "activate");
+    expect(root.querySelector('button[aria-label="Make a room from Trip"]')).not.toBeNull();
+  });
+
+  it("leaves pinned tabs out of the rows in no room: they stand in the strip above, as in the other layouts", () => {
+    sidebarEntries.value = [entry("browser", "alone"), entry("browser", "mail", { pinned: true })];
+    draw();
+    expect(root.querySelector('[data-entry$="alone"]')).not.toBeNull();
+    expect(root.querySelector('[data-entry$="mail"]')).toBeNull();
+  });
+
   it("first run: the panes on screen, one sentence and one button", () => {
     draw();
     expect(root.querySelector(".rm-here.loose .rm-name")?.textContent).toBe("On screen now");
