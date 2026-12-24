@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import worker, { capClient, viaOf } from "../src/worker";
-import type { BoardData } from "../src/core";
+import type { BoardData, Task } from "../src/core";
 import manifest from "../manifest.json";
 import { ME, PRIYA, fakePortal } from "./fake-portal";
 
@@ -187,14 +187,14 @@ describe("teamboard.tasks.list.v1", () => {
 
   it("says what is held up and by what where the portal knows, and nothing where it does not", async () => {
     const { p, ctx } = await seeded();
-    const [a, b, c, d] = p.tasks;
-    Object.assign(a!, { blocked: true, blockedBy: [{ id: "tsk_x", title: "Sign the contract" }, { id: "tsk_y", title: "Pick a name", done: true }] });
-    Object.assign(b!, { blocked: false, blockedBy: [] });
-    Object.assign(c!, { labels: ["Blocked"] });
-    Object.assign(d!, { blocked: true, blockedBy: [{ id: "tsk_x", title: "Sign the contract" }] });
+    const set = (n: number, o: Partial<Task>) => { p.tasks.splice(n, 1, { ...p.tasks[n], ...o } as Task); };
+    set(0, { blocked: true, blockedBy: [{ id: "tsk_x", title: "Sign the contract" }, { id: "tsk_y", title: "Pick a name", done: true }] });
+    set(1, { blocked: false, blockedBy: [] });
+    set(2, { labels: ["Blocked"] });
+    set(3, { blocked: true, blockedBy: [{ id: "tsk_x", title: "Sign the contract" }] });
     const facts = async () => (await list({}, ctx)).tasks.map((t) => [t.blocked, t.blockedBy]);
     expect(await facts()).toEqual([[true, ["Sign the contract"]], [false, undefined], [true, undefined], [false, undefined]]); // the last one is done
-    Object.assign(c!, { labels: [] });
+    set(2, { labels: [] });
     expect((await list({}, ctx)).tasks[2]).not.toHaveProperty("blocked");
   });
 
