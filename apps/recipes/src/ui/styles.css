@@ -190,7 +190,9 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-app .say { flex: 1; min-width: 0; color: var(--ink2); font-size: var(--fs-sm); }
 .rc-app .btn { flex: none; }
 
+/* What only a screen reader hears stays inside the part that scrolls, or the sheet itself could be scrolled past its end. */
 .rc-group {
+  position: relative;
   border-radius: var(--c-group-r, var(--r-lg));
   background: var(--wash);
   box-shadow: var(--c-group-sh, 0 0 0 1px var(--hair));
@@ -757,3 +759,23 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rc.compact .aw-acts > .btn.ghost:first-child { margin-inline-start: calc(-1 * var(--sp-25)); }
 .aw-did { flex-basis: 100%; margin: 0 0 0 calc(var(--sp-35) + var(--sp-2)); }
 @media (forced-colors: active) { .rc-away { border: 1px solid CanvasText; } }
+
+.rc-stands { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.rc-stands-w { flex: 1; min-width: 200px; }
+/* What usually follows the steps there are, and the way to all the others. */
+.rc-next { display: flex; flex-wrap: wrap; gap: var(--sp-15); border: 0; margin: 0; padding: 0; min-width: 0; }
+.rc-step ~ .rc-next { border-top: 1px solid var(--hair2); padding-top: var(--sp-3); }
+/* What a step finds, under it: enough of it to know it is right, the rest a scroll away. */
+.rc-finds { border-radius: var(--r-md); background: var(--raised); box-shadow: 0 0 0 var(--bw) var(--hair); overflow: hidden; }
+.rc-finds-h { display: flex; align-items: center; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }
+.rc-finds > .rc-finds-h { padding: var(--sp-15) var(--sp-25); }
+.rc-finds-b { max-height: 168px; overflow: auto; padding: 0 var(--sp-25) var(--sp-25); font-size: var(--fs-sm); }
+.rc-finds-b:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-md); }
+.rc-finds[aria-busy] .rc-finds-b { opacity: var(--op-disabled); }
+.rc-finds .pv-paper { padding: 0; background: none; box-shadow: none; }
+.rc-own { margin-top: var(--sp-2); }
+.rc-pick-in { display: flex; flex-direction: column; gap: var(--sp-3); }
+.rc-pick-in section { display: flex; flex-direction: column; gap: var(--sp-15); }
+.rc-pick-app { display: flex; align-items: center; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.rc-pick-in .pk { gap: var(--sp-1); }
+.rc-pick-in .pk-row { padding: var(--sp-2) var(--sp-25); }

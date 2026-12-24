@@ -160,7 +160,10 @@ describe("filling in a step", () => {
 
   it("goes to a step just added, and asks for what it needs", async () => {
     await open(recipe([{ action: "fixture.do.v1", input: { title: "a", count: 1 } }]));
-    await press("Add step");
+    await press("Another step…");
+    await press("Show everything the apps can do");
+    await act(() => { all<HTMLButtonElement>(".pk-row").find((r) => r.textContent?.startsWith("Do it"))?.click(); });
+    await settle();
     expect(document.activeElement).toBe(field(2, "Step 2"));
     await press("Save");
     expect(all('[role="alert"]').at(-1)?.textContent).toBe("Step 2, Do it: fill in “Title”.");
@@ -169,7 +172,7 @@ describe("filling in a step", () => {
 
   it("brings back what an action was given when it is picked again", async () => {
     await open(recipe([{ action: "fixture.do.v1", input: { title: "a", count: 1 } }], { actions: ["fixture.do.v1", "notes.create.v1"] }));
-    await pick(field<HTMLSelectElement>(1, "Step 1"), "Create a note");
+    await pick(field<HTMLSelectElement>(1, "Step 1"), "Write a new note");
     expect(JSON.parse(text(1))).toEqual({});
     await pick(field<HTMLSelectElement>(1, "Step 1"), "Do it");
     expect(JSON.parse(text(1))).toEqual({ title: "a", count: 1 });

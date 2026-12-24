@@ -692,9 +692,11 @@
         "type": "object",
         "properties": {
           "items": {
+            "title": "What to list",
             "description": "The list, or the JSON text of one. In a recipe's step: {{steps.0.output.todos}}"
           },
           "line": {
+            "title": "How a line reads",
             "type": "string",
             "description": "How a line reads, with {{item}}, {{item.title}} (any field) and {{itemNumber}}. Left out: \"- {{item}}\", the thing's title or name"
           },
