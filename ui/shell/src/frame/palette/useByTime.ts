@@ -17,6 +17,8 @@ const NONE: readonly string[] = [];
 export interface ByTimeNow {
   items: PaletteItem[]; failed: readonly string[];
   place: (groups: PaletteGroup[], keep?: number) => PaletteGroup[];
+  /** The words to mark in the preview of a row it found: what was looked for, not the "today" and "did" around it. Null for any other row. */
+  marks: (it: PaletteItem) => string | null;
   /** Return on a row of its own; false for any other row. */
   run: (it: PaletteItem) => boolean;
 }
@@ -57,6 +59,7 @@ export function useByTime({ on, q, actions, workspace, context, opening, before,
   const failed = answer?.failed ?? NONE;
   return useMemo(() => ({
     items, failed,
+    marks: (it) => (read && items.some((i) => i.id === it.id) ? read.words : null),
     place: (groups, keep) => placeByTime(groups, key ? read : null, items, r.now, keep),
     run: (it) => {
       const d = byTimeOf(it);

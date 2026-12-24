@@ -128,7 +128,7 @@ describe("its place in the list", () => {
     expect(out.flatMap((x) => x.items.map((i) => i.id))).toContain(twin.id);
   });
   it("stands before the rows that only say the typed words again, so Return makes it and does not ask about it", () => {
-    const ask: PaletteItem = { id: "agent:ask", kind: "agent", title: 'Ask the agent: "new file notes/ideas.md"' };
+    const ask: PaletteItem = { id: "agent:ask", kind: "agent", title: 'Ask the agent: “new file notes/ideas.md”' };
     const out = placeMake([g([ask])], makeItems("new file notes/ideas.md", here(), [], false), "new file notes/ideas.md");
     expect(out.flatMap((x) => x.items.map((i) => i.title))).toEqual(["New file: notes/ideas.md", ask.title]);
     expect(rows("new folder plans").map((i) => i.title)).toEqual(["New folder: plans"]);

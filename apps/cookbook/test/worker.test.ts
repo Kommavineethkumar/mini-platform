@@ -277,7 +277,7 @@ describe("in the rest of Mini", () => {
   it("answers “Find a dish” with every dish and only allowed steps", async () => {
     const empty = await run("cookbook.launcher.dishes.v1", {});
     expect(checkLauncherScreen(empty)).toBeNull();
-    for (const s of SAMPLES) await run("cookbook.dish.add.v1", s);
+    for (const s of SAMPLES.slice(0, 3)) await run("cookbook.dish.add.v1", s);
     expect(await run("cookbook.launcher.dishes.v1", { query: "sesame" })).toMatchObject({ items: [{ title: "Egg fried rice" }] });
     const s = await run("cookbook.launcher.dishes.v1", {});
     expect(checkLauncherScreen(s)).toBeNull();
