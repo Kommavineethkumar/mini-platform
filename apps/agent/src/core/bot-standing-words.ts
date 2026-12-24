@@ -4,13 +4,13 @@
 /**
  * Why a bot is in the state its avatar draws: the finer reason its chat puts into words. Needs you: `answer` (it asked
  * a question), `approval` (an action waits for a yes), `budget`, `held` (the person paused it), `needs-you` (it waits
- * somewhere this view cannot see). Going: `thinking`, `step` (on a tool, named in `activity`), `working` (going
+ * somewhere this view cannot see), `brought` (it looked around and found something). Going: `thinking`, `step` (on a tool, named in `activity`), `working` (going
  * somewhere else). `elsewhere` (its own turn is over and `count` pieces of work it handed on are going). Trouble: `circuit`, `retry` (`count` failed runs wait), `failed`. Off: `archived`, `triggers-off`.
  * At rest: `ready`, or `new` for a bot that has never run.
  */
 export type BotStandingWhy =
-  | "answer" | "approval" | "budget" | "held" | "needs-you"
-  | "thinking" | "step" | "working" | "elsewhere"
+  | "answer" | "approval" | "budget" | "held" | "needs-you" | "brought"
+  | "thinking" | "step" | "working" | "looking" | "elsewhere"
   | "circuit" | "retry" | "failed"
   | "archived" | "triggers-off"
   | "ready" | "new";
@@ -21,8 +21,10 @@ const STANDING_WORDS: Record<Exclude<BotStandingWhy, "step" | "retry" | "elsewhe
   budget: "Reached its budget",
   held: "Paused by you",
   "needs-you": "Needs you",
+  brought: "Has something for you",
   thinking: "Thinking",
   working: "Working",
+  looking: "Looking around",
   circuit: "Stopped after repeated failures",
   failed: "Last run failed",
   archived: "Archived",

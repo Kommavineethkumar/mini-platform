@@ -38,6 +38,14 @@ export interface BotLooks {
   startedAt: number;
 }
 
+/**
+ * "Only when I ask", chosen by the person: the bot does nothing by itself and does not offer to again. What they had set
+ * before (hours, what they told it) stays beside it, for when they start it again.
+ */
+export type LooksOff = Partial<Omit<BotLooks, "level">> & { v: 1; level: "ask" };
+/** What the person chose last for a bot that is not started, as a draft to start from; undefined when they never chose. */
+export const looksDraft = (raw: unknown): BotLooks | undefined => (isRecord(raw) ? looksOf({ ...raw, level: raw.level === "ask" ? "prepare" : raw.level }) : undefined);
+
 /** How often the apps are compared, inside the hours. Reading a list costs no AI, so a change is seen soon. */
 export const LOOK_EVERY_MIN = 15;
 export const LOOK_TRIGGER_ID = "selflook";

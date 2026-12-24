@@ -8,6 +8,7 @@ import { errMessage, loadEngine } from "../core/session";
 import { stricterMode } from "../core/launch";
 import { parseModelKey } from "../platform/common";
 import { scheduleArgsFromHint } from "./bot";
+import { looksOf } from "../core/bot-looks";
 import { scheduleTriggerOf } from "../core/bot-schedules";
 import type { AgentPlatform, RunOptions } from "../core/types";
 import type { AgentStore } from "../core/store";
@@ -58,6 +59,8 @@ export async function startControllerScheduler(h: ScheduleHost): Promise<Schedul
         chat = await h.store.modifyConversation(summary.id, c => { c.botTriggers = [...(c.botTriggers ?? []), ...orphans.filter(s => !c.botTriggers?.some(t => t.id === s.id)).map(scheduleTriggerOf)]; }) ?? chat;
       } catch (e) { h.note(errMessage(e)); }
     }
+    // a bot its person started looks by itself: its times are the host's too
+    scheduled ||= !!looksOf(chat?.botLooks);
     for (const trigger of chat?.botTriggers ?? []) {
       scheduled ||= trigger.kind === "schedule";
       if (trigger.kind !== "schedule" || known.has(trigger.id)) continue;
