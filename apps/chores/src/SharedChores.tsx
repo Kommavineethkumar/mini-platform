@@ -72,7 +72,7 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
       } catch (e) { hold(row.id); throw e; }
     });
   }
-  const pause = async (c: SharedChore, yes: boolean) => say(yes ? `Paused for everyone: ${c.chore.name}` : `On again: ${c.chore.name}`, yes ? "It is not due for anybody until someone turns it on again." : undefined, await shared.pause(c, yes));
+  const pause = async (c: SharedChore, yes: boolean) => say(yes ? `Paused for everyone: ${c.chore.name}` : `On again: ${c.chore.name}`, yes ? "Not due until someone turns it on again." : undefined, await shared.pause(c, yes));
   function resume(row: ChoreRow) {
     const c = find(row.id);
     if (c) void attempt(() => pause(c, false));

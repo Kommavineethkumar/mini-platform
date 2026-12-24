@@ -267,9 +267,10 @@ describe("a paused chore", () => {
     await press("Undo"); expect(value()).toEqual(bins({ parts: ["Paper"] }));
   });
   it("offers on its page to turn it on again, and nothing that only a chore that is due needs", async () => {
-    await put("asha", factsId("bins1"), bins({ paused: true, pausedBy: { id: "asha", name: "Asha", day: "2026-12-22" }, parts: ["Paper"] })); await put("me1", turnId("bins1", "me1"), { name: "Ben", since: 1 });
+    await put("asha", factsId("bins1"), bins({ paused: true, pausedBy: { id: "asha", name: "Asha", day: "2026-12-22" }, parts: ["Paper"] })); await put("me1", turnId("bins1", "me1"), { name: "Ben", since: 1 }); await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 2 });
     await mount(); await press("Paused (1)"); await press("Take out the bins");
     expect(document.body.textContent).toContain("Paused by Asha, 2 days ago");
+    expect(document.body.textContent).not.toContain("is away just now");
     for (const name of ["Not now", "I’m on it", "Ask for a hand", "Set aside time"]) expect(has(name), name).toBe(false);
     expect(document.querySelector<HTMLInputElement>(".ch-parts input")?.disabled).toBe(true);
     // Changing what it is leaves it paused.

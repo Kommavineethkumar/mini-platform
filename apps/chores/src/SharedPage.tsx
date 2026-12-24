@@ -82,7 +82,7 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
           : <ol ref={takers} class="ch-line" role="list">{line.map((p) => { const last = lastBy(p.id), back = c.back.get(p.id); return (
               <li key={p.id} data-flip-key={p.id} class="ch-taker"><Avatar name={p.name} size={24} /><span class="ch-who">{p.id === me.id ? "You" : p.name}<span class="muted">{back ? `away, back on ${dateText(back, today)}` : last ? `last did it ${doneWhen(last, today)}` : "not done it yet"}</span></span>{p.id === turn?.id && line.length > 1 && <span class="ch-turn" data-yours={mine ? "" : undefined}>{helps ? "This time" : "Next"}</span>}</li>
             ); })}</ol>}
-        {line.length > 1 && !turn && <p class="muted ch-none">Everyone who takes turns is away just now.</p>}
+        {line.length > 1 && !turn && !paused && <p class="muted ch-none">Everyone who takes turns is away just now.</p>}
         {mayWrite && <div class="ch-acts ch-turn-acts">
           {!inLine && <Button size="sm" onClick={() => onTell(`You take turns now: ${name}`, () => shared.join(c))}>Take turns</Button>}
           {mine && !helps && !asks && <Button size="sm" haspopup="dialog" onClick={onAskHand}>Ask for a hand</Button>}
