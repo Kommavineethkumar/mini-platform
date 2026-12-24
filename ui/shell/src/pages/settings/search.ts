@@ -175,6 +175,8 @@ export function searchSettings(sections: readonly SearchableSection[], q: string
 
 // ---------------------------------------------------------------- things Mini has no setting for
 
+/** A set is no lab, so its row has no name of its own to look up. */
+const CODING_ROW = labSetId("coding");
 /** Words people look for that Mini has no setting for: what to say, and the settings that come closest, as [section, row]. */
 const NO_SETTING: readonly { words: readonly string[]; say: string; rows?: readonly (readonly [string, string])[] }[] = [
   { words: ["language", "languages", "translation"], say: "Mini has no language setting yet. It is in English." },
@@ -193,14 +195,14 @@ export function noSettingFor(sections: readonly SearchableSection[], q: string):
   // Always there, so there is nothing to turn on: where it is, and the coding switches that come closest (state/codingFinds.ts).
   // Also while the words are being typed, as long as no setting answers to them.
   const coding = CODING_FINDS.find((f) => f.words.includes(query)) ?? (query.length > 4 ? CODING_FINDS.find((f) => f.words.some((w) => w.startsWith(query)) && !searchSettings(sections, q).length) : undefined);
-  const note = coding ? { say: coding.say, rows: [...coding.labs, labSetId("coding")].map((row) => ["labs", row] as const) } : NO_SETTING.find((n) => n.words.includes(query));
+  const note = coding ? { say: coding.say, rows: [...coding.labs, CODING_ROW].map((row) => ["labs", row] as const) } : NO_SETTING.find((n) => n.words.includes(query));
   if (!note) return undefined;
   const own = searchSettings(sections, q).filter((h) => h.value.startsWith("page:"));
   // An app that has the setting is the answer, so nothing says that there is none.
   if (own.length) return undefined;
   return { say: note.say, hits: (note.rows ?? []).flatMap(([value, row]) => {
     const s = sections.find((x) => x.value === value);
-    return s ? [{ value, label: s.label, icon: s.icon, row, score: 0 }] : [];
+    return s ? [{ value, label: s.label, icon: s.icon, row, ...(row === CODING_ROW ? { match: "Coding set" } : {}), score: 0 }] : [];
   }) };
 }
 

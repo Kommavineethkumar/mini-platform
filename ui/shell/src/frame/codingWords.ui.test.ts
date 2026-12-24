@@ -43,6 +43,7 @@ describe("coding, by the words people type", () => {
     if (find) {
       expect(say).toBe(find.say);
       expect(hits.map((h) => h.row)).toEqual([...find.labs, "labs-set-coding"]);
+      expect(hits.at(-1)?.match).toBe("Coding set");
       expect(inBar(typed)).toContain(id);
     } else {
       expect(say).toBeUndefined();
