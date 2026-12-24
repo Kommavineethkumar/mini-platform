@@ -297,6 +297,9 @@ export type LabId =
   | "severaltasks"
   | "dueahead"
   | "inboxbrief"
+  | "walkcheckin"
+  | "herealready"
+  | "comesround"
   | "messagesbrief"
   | "findnote"
   | "relatednotes"
@@ -1754,6 +1757,28 @@ export const LABS: readonly Lab[] = [
     sentence: "Open a conversation to see what is still asked, the dates in it and what was agreed, and answer one question beside it. You can put one aside until a day, and undo what you just sent.",
     where: "Board: Inbox",
     switch: { kind: "app", app: TEAMBOARD_APP, key: "labsInboxBrief" },
+  },
+  {
+    id: "walkcheckin",
+    name: "Stand-up to check-in",
+    sentence: "The summary at the end of Walk the board also opens a small check-in form filled in from the walk: what is done, next and blocked, with who has it. You edit it, choose how it is going, and post it to the project's check-ins; nothing is sent before you press Post.",
+    where: "Board: More, Walk the board, at the end under Summary",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsWalkCheckin" },
+    alsoNeeds: "walkboard",
+  },
+  {
+    id: "herealready",
+    name: "Is it here already?",
+    sentence: "While you type a new task's title, up to three tasks on this board whose titles mean nearly the same show under the box, to open with one press or to ignore.",
+    where: "On a board you can change: New task, or Add task under a column",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsHereAlready" },
+  },
+  {
+    id: "comesround",
+    name: "Tasks that come round",
+    sentence: "Set a task to come round every week, two weeks, month or few days; when its day has come, one line at the top of the board offers a new copy to add, skip or stop.",
+    where: "On a board you can change: open a task, More, then Comes round…",
+    switch: { kind: "app", app: TEAMBOARD_APP, key: "labsComesRound" },
   },
   {
     id: "messagesbrief",

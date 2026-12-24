@@ -274,6 +274,9 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   plantoday: "Pick today's tasks, see if they fit, and move the ones that slipped in one press.",
   messagesbrief: "Portal's Messages show whose turn it is, and what each conversation still asks.",
   inboxbrief: "The Inbox shows whose turn it is, and what each conversation still asks.",
+  walkcheckin: "End a stand-up on the board with a check-in to edit and post, filled in from the walk.",
+  herealready: "While you type a new task, shows tasks on the board that may be the same.",
+  comesround: "Offers a new copy of a task every week, month or few days. You press to add it.",
   // Check-ins
   leftoff: "Your last check-in's open lines wait above the form, to mark done or carry on.",
   blockersstay: "Lists what is still in everyone's way, and since when.",
