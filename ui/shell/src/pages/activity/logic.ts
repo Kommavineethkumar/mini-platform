@@ -16,7 +16,7 @@ const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Satur
 /** Monday = 0 ... Sunday = 6, for an ISO date (YYYY-MM-DD) read as a calendar day. */
 export function weekdayIndex(date: string): number {
   const [y, m, d] = date.split("-").map(Number);
-  const wd = new Date(Date.UTC(y!, (m ?? 1) - 1, d ?? 1)).getUTCDay(); // 0 = Sunday
+  const wd = new Date(Date.UTC(y, (m ?? 1) - 1, d ?? 1)).getUTCDay(); // 0 = Sunday
   return (wd + 6) % 7;
 }
 
@@ -24,7 +24,7 @@ export function weekdayIndex(date: string): number {
 export function heatDays(days: Stats["days"]): number[] {
   if (!days.length) return [];
   const sorted = [...days].sort((a, b) => a.date.localeCompare(b.date));
-  const pad = weekdayIndex(sorted[0]!.date);
+  const pad = weekdayIndex(sorted[0].date);
   return [...Array<number>(pad).fill(0), ...sorted.map((d) => d.count)];
 }
 
@@ -35,13 +35,13 @@ export function heatTitles(days: Stats["days"]): string[] {
   // A calendar day, not a moment: written in UTC, so no time zone moves it to the day before.
   const day = new Intl.DateTimeFormat([], { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
   const words = (d: Stats["days"][number]) => `${day.format(new Date(`${d.date}T00:00:00Z`))}: ${d.count === 0 ? "no actions" : d.count === 1 ? "1 action" : `${d.count.toLocaleString()} actions`}`;
-  return [...Array<string>(weekdayIndex(sorted[0]!.date)).fill(""), ...sorted.map(words)];
+  return [...Array<string>(weekdayIndex(sorted[0].date)).fill(""), ...sorted.map(words)];
 }
 
 /** "Tuesday" when Tuesdays carry the most actions (weekdays only, as in A5). */
 export function busiestWeekday(days: Stats["days"]): string | undefined {
   const sums = Array<number>(7).fill(0);
-  for (const d of days) sums[weekdayIndex(d.date)]! += d.count;
+  for (const d of days) sums[weekdayIndex(d.date)] += d.count;
   const max = Math.max(...sums.slice(0, 5));
   return max > 0 ? WEEKDAYS[sums.indexOf(max)] : undefined;
 }

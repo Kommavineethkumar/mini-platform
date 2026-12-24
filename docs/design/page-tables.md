@@ -43,7 +43,8 @@ Browser's own window alone. No agent, no recipe and no other app can start, move
   written the way the file writes them.
 * **The column "On the page"** says for each row what happened last, and when: `2026-12-24 16:58 Changed: Price was 12.00`, `New`,
   `Not on the page`, `Yours kept: the page has 11.50`. It is an ordinary column, so it can be sorted, filtered, asked about, seen in any other
-  program and by whoever shares the file. The person may remove it, and it does not come back; words of their own in it are not written over.
+  program and by whoever shares the file. The person may remove it, and it does not come back; words of their own in it are not written over, also when
+  they stand behind one of Mini's marks. That row then gets no new marks until its cell is empty.
 
 ## When it pauses
 

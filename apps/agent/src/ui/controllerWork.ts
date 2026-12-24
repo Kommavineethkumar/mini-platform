@@ -86,7 +86,7 @@ export class ControllerWork {
   }
 
   private loadKey(scope: TeamScope | undefined, bots: readonly ConversationSummary[]): string {
-    return JSON.stringify([scope ?? null, bots.map(b => [b.id, b.title]).sort((a, b) => a[0]!.localeCompare(b[0]!))]);
+    return JSON.stringify([scope ?? null, bots.map(b => [b.id, b.title]).sort((a, b) => a[0].localeCompare(b[0]))]);
   }
 
   /** A teammate's changes during a read require one fresh queue, even if several events arrive. */
@@ -150,7 +150,7 @@ export class ControllerWork {
         const tag = tags[i];
         const tasks = queue.filter((t) => t.assignee === address);
         const member = members?.find((m) => m.address === address);
-        return { id: b.id, title: b.title, ...(address ? { address } : {}), ...(tag ? { tag } : {}), ...(members ? { registered: !!member } : {}), ...(member ? { acceptsFrom: member.acceptsFrom } : {}), tasks, held: Object.fromEntries(tasks.filter((t) => held[t.id] !== undefined).map((t) => [t.id, held[t.id]!])), details: Object.fromEntries(tasks.filter((t) => details[t.id]).map((t) => [t.id, details[t.id]!])) };
+        return { id: b.id, title: b.title, ...(address ? { address } : {}), ...(tag ? { tag } : {}), ...(members ? { registered: !!member } : {}), ...(member ? { acceptsFrom: member.acceptsFrom } : {}), tasks, held: Object.fromEntries(tasks.filter((t) => held[t.id] !== undefined).map((t) => [t.id, held[t.id]])), details: Object.fromEntries(tasks.filter((t) => details[t.id]).map((t) => [t.id, details[t.id]])) };
       });
       if (current()) h.set({ work: { loading: false, team: true, bots: rows } });
     } catch (e) {

@@ -98,7 +98,7 @@ export function VisualStudio({
     const from = next.findIndex((b) => b.id === id);
     if (from < 0) return;
     const [item] = next.splice(from, 1);
-    next.splice(Math.max(0, to), 0, item!);
+    next.splice(Math.max(0, to), 0, item);
     moved.current = document.activeElement;
     change({ blocks: next });
   };
@@ -242,7 +242,7 @@ export function VisualStudio({
                     block(i === 0 ? "Metric" : i === 1 ? "List" : "Card"),
                     block("Button"),
                   ];
-                  blocks[0]!.text = title;
+                  blocks[0].text = title;
                   change({ blocks });
                 }}
               >

@@ -7,6 +7,7 @@ import { api } from "../../api/client";
 import type { PageProps } from "../common/shell";
 import { Accounts } from "./Accounts";
 import { joinFrom } from "./accountsLogic";
+import { arrivedInvite } from "../../state/joinLink";
 
 let root: HTMLDivElement;
 beforeEach(() => {
@@ -39,6 +40,16 @@ it("opens on the invite, stays closed once closed, and opens again for the next 
   expect(invite()).toBeNull();
   await show({ section: "accounts", join: "invite", n: 2 });
   expect(invite()).not.toBeNull();
+});
+
+it("has the invite that opened Mini in it, once", async () => {
+  arrivedInvite.value = "https://team.example.test/invite/abcdefghijklmnop1234";
+  await show({ section: "accounts", join: "invite", n: 5 });
+  expect(invite()?.value).toBe("https://team.example.test/invite/abcdefghijklmnop1234");
+  expect(document.querySelector<HTMLInputElement>('input[name="portal"]')?.value).toBe("https://team.example.test");
+  await press("Cancel");
+  await show({ section: "accounts", join: "invite", n: 6 });
+  expect(invite()?.value).toBe("");
 });
 
 it("opens nothing by itself otherwise", async () => {

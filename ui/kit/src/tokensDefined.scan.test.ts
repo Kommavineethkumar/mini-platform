@@ -23,10 +23,10 @@ const files = dirs.flatMap((d) => { try { return sources(d); } catch { return []
 /** Names set in CSS (`--x:`), in a style object (`"--x"`), by setProperty or by @property, and prefixes built in code (`--uf-${k}`). */
 const set = new Set<string>(), prefixes: string[] = [];
 for (const { text } of [...files, boot]) {
-  for (const m of text.matchAll(/(--[\w-]+)["'`\]]*\s*:/g)) set.add(m[1]!);
-  for (const m of text.matchAll(/["'`](--[\w-]+)["'`]/g)) set.add(m[1]!);
-  for (const m of text.matchAll(/(--[\w-]*)(?:\$\{|["'`]\s*\+)/g)) prefixes.push(m[1]!);
-  for (const m of text.matchAll(/@property (--[\w-]+)/g)) set.add(m[1]!);
+  for (const m of text.matchAll(/(--[\w-]+)["'`\]]*\s*:/g)) set.add(m[1]);
+  for (const m of text.matchAll(/["'`](--[\w-]+)["'`]/g)) set.add(m[1]);
+  for (const m of text.matchAll(/(--[\w-]*)(?:\$\{|["'`]\s*\+)/g)) prefixes.push(m[1]);
+  for (const m of text.matchAll(/@property (--[\w-]+)/g)) set.add(m[1]);
 }
 /** Set by a theme pack's file or by script in a way this scan cannot read, each with where. */
 const ELSEWHERE: Record<string, string> = {
@@ -43,7 +43,7 @@ describe("tokens that exist", () => {
   });
   it("uses no name that nothing sets, unless it gives a fallback", () => {
     const lost = files.flatMap(({ f, text }) => [...text.matchAll(/var\((--[\w-]+)\)/g)]
-      .filter((m) => !set.has(m[1]!) && !fromPack(m[1]!) && !(m[1]! in ELSEWHERE) && !prefixes.some((p) => p.length > 2 && m[1]!.startsWith(p)))
+      .filter((m) => !set.has(m[1]) && !fromPack(m[1]) && !(m[1] in ELSEWHERE) && !prefixes.some((p) => p.length > 2 && m[1].startsWith(p)))
       .map((m) => `${f}:${line(text, m.index)} ${m[1]}`));
     expect(lost).toEqual([]);
   });

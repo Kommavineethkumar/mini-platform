@@ -105,5 +105,5 @@ export function cardLine(d: Download, step: number = sizeStep(), fromBelow = fal
 /** The kind badge on a card: the extension in capitals, or FILE. */
 export function kindOf(name: string): string {
   const m = /\.([A-Za-z0-9]{1,5})$/.exec(name);
-  return m ? m[1]!.toUpperCase() : "FILE";
+  return m ? m[1].toUpperCase() : "FILE";
 }

@@ -763,7 +763,7 @@ describe("a thread", () => {
         log.scrollTop = 410;
         await act(() => { log.dispatchEvent(new Event("scroll")); });
       }
-      await act(() => { frames[0]!(0); });
+      await act(() => { frames[0](0); });
       expect(log.scrollTop, newerScroll ? "Do not overwrite a newer message scroll" : "Preserve the original prepend anchor").toBe(newerScroll ? 410 : 500);
     } finally {
       raf.mockRestore();
@@ -1956,7 +1956,7 @@ it.skipIf(!liveChannel)("creates the exact project channel once on a real dispos
   const [author, peer, control] = await Promise.all([read(f.author.token), read(f.peer.token), read(f.control.token)]);
   expect(writes).toEqual([expect.objectContaining({ kind: "channel", scope: { kind: "project", id: f.project } })]);
   expect(author.conversations).toHaveLength(1);
-  expect(peer.conversations.map(c => [c.id, c.title, c.scope])).toEqual([[author.conversations[0]!.id, "Exact fixture channel", { kind: "project", id: f.project, workspaceId: f.workspace }]]);
+  expect(peer.conversations.map(c => [c.id, c.title, c.scope])).toEqual([[author.conversations[0].id, "Exact fixture channel", { kind: "project", id: f.project, workspaceId: f.workspace }]]);
   expect(control.conversations).toHaveLength(0);
 });
 

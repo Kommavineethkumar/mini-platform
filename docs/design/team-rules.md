@@ -17,6 +17,8 @@ It has no name to type: the rule in words is its name, with the names columns an
 
 A rule cannot finish a task. Only a person can say that work is done, and the Portal refuses it.
 
+**Use rules from another place…** takes the rules of another workspace or project of the same team that this person can open: they choose which, and Mini adds them switched on. They are then this place's own, so a change to one changes nothing in the other. A column is the one of the same name here. A rule that names a column or a person that is not here, or that is here already, says so and cannot be chosen. One **Undo** takes out all that came.
+
 ## What it may do
 
 A rule runs **in the Mini of the person who did what starts it, as them**. The Portal checks each step as it checks a press of theirs, so a rule can never open, change or show what they could not. It acts only in the place the work was done in, so nothing is shown to somebody who could not see it there. There is no account of its own with more rights.
@@ -61,4 +63,4 @@ Two core rooms (`sdk/types/coreRoom.ts`), with the Portal's rules for who may wr
 
 A rule from a newer Mini that says something this one does not know is shown, can be switched off, and does not run here: a rule with a part left out would do something else than the team said.
 
-Code: `sdk/types/teamRules.ts` (what a rule may say, whether it fits, what is kept), `ui/shell/src/state/teamRulesOpen.ts` (in every window, small: hears the Portal's task events, and `itemMoment` of `sharedItems.ts` for the rest), `teamRulesRun.ts` (runs them), `teamRulesLate.ts` (late tasks), `teamRulesMake.ts` (notes and events), `teamRulesStore.ts` (reads and keeps them), `ruleDraft.ts` and `frame/RulesDialog.tsx` (the dialog). Tests: `teamRules.test.ts`, `teamRulesRun.test.ts`, `Rules.ui.test.ts`, and `teamRules.e2e.test.ts` with four people on a real Portal.
+Code: `sdk/types/teamRules.ts` (what a rule may say, whether it fits, what is kept), `ui/shell/src/state/teamRulesOpen.ts` (in every window, small: hears the Portal's task events, and `itemMoment` of `sharedItems.ts` for the rest), `teamRulesRun.ts` (runs them), `teamRulesLate.ts` (late tasks), `teamRulesMake.ts` (notes and events), `teamRulesStore.ts` (reads and keeps them), `ruleDraft.ts` `frame/RulesDialog.tsx` (the dialog), and `ruleElsewhere.ts` with `frame/RulesTake.tsx` (rules from another place). Tests: `teamRules.test.ts`, `teamRulesRun.test.ts`, `Rules.ui.test.ts`, and `teamRules.e2e.test.ts` with four people on a real Portal.

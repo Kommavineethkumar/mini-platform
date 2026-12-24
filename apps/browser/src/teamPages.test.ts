@@ -24,6 +24,8 @@ import "./ui/TeamWantDialog";
 import "./ui/TeamLinkDialog";
 import "./ui/TeamSiteDialog";
 import "./ui/TeamSiteNote";
+import "./ui/TeamOldDialog";
+import "./ui/TeamOldNote";
 import { Main } from "./ui/Main";
 import { ready as init, mini } from "./mini";
 import { activeTab, boot, dispatch, tabs } from "./state";
@@ -34,6 +36,7 @@ import { teamTakeProblem, type TeamTake } from "./core/teamTakes";
 import { teamWantProblem, type TeamFind, type TeamWant } from "./core/teamWants";
 import { teamSiteProblem, type TeamSiteNote } from "./core/teamSites";
 import { teamLinkProblem, type TeamLink } from "./core/teamLinks";
+import { teamOldProblem, type TeamOld } from "./core/teamOld";
 import { REFUSED, laterSide, openTeamPages, teamPages, teamPagesStatus } from "./teamPages";
 import { askTeamPassage } from "./teamPassages";
 import { askTake } from "./teamTakes";
@@ -49,7 +52,7 @@ let spies: { mockRestore(): void }[] = [];
 let toast: ReturnType<typeof vi.fn>;
 
 /** The team's room on the Portal: it says who wrote each entry, whatever the entry itself says. */
-type Held = TeamEntry | TeamPassage | TeamTake | TeamWant | TeamFind | TeamSiteNote | TeamLink;
+type Held = TeamEntry | TeamPassage | TeamTake | TeamWant | TeamFind | TeamSiteNote | TeamLink | TeamOld;
 let entries: Map<string, CollabEntry<Held>>;
 let listeners: Set<() => void>;
 let seq = 0, offline = false;
@@ -65,7 +68,7 @@ const collab = {
     const at = scope;
     const guard = (id: string, value?: Held) => {
       if (offline) throw Object.assign(new Error("offline"), { collabCode: "collab_offline" });
-      const passage = value && (id.startsWith("h:") ? teamTakeProblem(id, value) : /^[ab]:/.test(id) ? teamWantProblem(id, value) : teamPassageProblem(id, value)), known = passage === undefined ? value && (id.startsWith("l:") ? teamLinkProblem(id, value) : teamSiteProblem(id, value)) : passage, problem = known === undefined ? value && teamPagesProblem(id, value) : known;
+      const passage = value && (id.startsWith("h:") ? teamTakeProblem(id, value) : /^[ab]:/.test(id) ? teamWantProblem(id, value) : teamPassageProblem(id, value)), known = passage === undefined ? value && (id.startsWith("o:") ? teamOldProblem(id, value) : id.startsWith("l:") ? teamLinkProblem(id, value) : teamSiteProblem(id, value)) : passage, problem = known === undefined ? value && teamPagesProblem(id, value) : known;
       if (problem) throw new Error(problem);
     };
     return {
@@ -642,6 +645,137 @@ describe("a note on a whole site", () => {
     await press("Add", need(dialog()));
     expect(need(dialog()).textContent).toContain("The note was not saved. Check your connection");
     expect(need(dialog()).querySelector("textarea")?.value).toBe("Prices are in euros");
+  });
+});
+
+describe("a page that is out of date", () => {
+  const mark = (over: object = {}): TeamOld => ({ v: 1, url: "https://a.example/story", title: "Story a", why: "The times changed", to: { url: "https://b.example/story", title: "Story b" }, at: Date.now() - 1_000, by: people.ben, ...over });
+  const add = (id: string, over: object = {}) => act(async () => { write("u_ben", id, mark(over)); await wait(); });
+  const choice = () => need(need(dialog()).querySelector("select"), "the choice");
+  const pick = (label: string) => act(async () => { const c = choice(); c.value = need([...c.options].find((o) => o.textContent === label), label).value; c.dispatchEvent(new Event("change", { bubbles: true })); await wait(); });
+  const front = (id: string) => act(async () => { await dispatch({ type: "activate", id, now: Date.now() } as never); await wait(); });
+
+  it("tells the team what is wrong with it and which open tab to use instead, with no sign-in in either address", async () => {
+    await open("n", { url: "https://n.example/new?access_token=abc", title: "The new one" });
+    await open("secret", { url: "https://secret.example/", title: "Secret", private: true });
+    await open("o", { url: "https://me:pw@o.example/old", title: "The old one" });
+    await item("menu:oldPage");
+    const d = need(dialog());
+    expect(d.textContent).toContain("Everyone in Harbour sees it when they open this page.");
+    expect(d.textContent).toContain("You aren’t told who opens it.");
+    expect(document.activeElement?.tagName).toBe("TEXTAREA");
+    await type(d.querySelector("textarea"), " Prices are \n from 2025 ");
+    expect([...choice().options].map((o) => o.textContent)).toEqual(["None yet", "The new one", "Story a", "Another address…"]);
+    await pick("The new one");
+    expect(need(dialog()).textContent).toContain("https://n.example/new");
+    expect(need(dialog()).textContent).toContain("Sign-in details were taken out");
+    await press("Tell the team", need(dialog()));
+    expect(inRoom()).toEqual([{ v: 1, url: "https://o.example/old", title: "The old one", why: "Prices are from 2025", to: { url: "https://n.example/new", title: "The new one" }, at: expect.any(Number), by: people.asha }]);
+    expect(dialog()).toBeNull();
+    expect(toast).toHaveBeenLastCalledWith("Teammates who open this page now see that it’s out of date.");
+    // One's own words are no news to oneself.
+    expect(note()).toBeNull();
+  });
+
+  it("takes an address or a short link of the team, and refuses the page itself and what is no page", async () => {
+    write("u_ben", "l:prices", { v: 1, url: "https://p.example/", title: "Prices", at: 1, by: people.ben });
+    await item("menu:oldPage");
+    await pick("Another address…");
+    const field = () => need(dialog()).querySelector<HTMLInputElement>("input");
+    for (const [typed, says] of [["", "Type the address of a web page."], ["go/nothing", "The team has no short link with that name."], ["a.example/story", "That is the same page."], ["localhost:3000", "Only this computer can open that page"]] as const) {
+      await type(field(), typed);
+      await press("Tell the team", need(dialog()));
+      expect(need(dialog()).textContent, typed).toContain(says);
+      expect(document.activeElement, typed).toBe(field());
+    }
+    expect(entries.size).toBe(1);
+    await type(field(), "go/prices");
+    await press("Tell the team", need(dialog()));
+    expect(inRoom()).toContainEqual(expect.objectContaining({ url: "https://a.example/story", to: { url: "https://p.example/", title: "Prices" } }));
+  });
+
+  it("stands over the page first of all, opens the newer one, and stays away after Got it until it is changed", async () => {
+    write("u_ben", "p:pageone", bens({ url: "https://a.example/story", title: "Story a" }));
+    await add("o:mark1");
+    expect(note()?.textContent).toContain("Ben says this page is out of date: The times changed");
+    const before = JSON.stringify([...entries]);
+    await press("Open the newer page");
+    expect(activeTab.peek()?.url).toBe("https://b.example/story");
+    expect(note()).toBeNull();
+    const many = tabs.peek().tabs.length;
+    await front("a");
+    await press("Open the newer page");
+    expect(tabs.peek().tabs).toHaveLength(many);
+    await front("a");
+    await press("Got it");
+    expect(note()?.textContent).toContain("For the Friday sailing");
+    expect(JSON.stringify([...entries])).toBe(before);
+    expect(names).toEqual([]);
+    await add("o:mark1", { why: "It moved again", at: Date.now() });
+    expect(note()?.textContent).toContain("It moved again");
+    await open("p", { url: "https://a.example/story", private: true });
+    expect(note()).toBeNull();
+  });
+
+  it("says what a teammate wrote before one's own words take its place, and can be taken back", async () => {
+    await add("o:mark1");
+    await item("menu:oldPage");
+    expect(need(dialog()).querySelector(".tl-has")?.textContent).toContain("“The times changed” Saving puts your words in place of theirs.");
+    await type(need(dialog()).querySelector("textarea"), "Closed for good");
+    await press("Save", need(dialog()));
+    expect([...entries]).toEqual([["o:mark1", expect.objectContaining({ value: expect.objectContaining({ why: "Closed for good", to: { url: "https://b.example/story", title: "Story b" }, by: people.asha }) })]]);
+    await item("menu:oldPage");
+    expect(need(dialog()).querySelector("textarea")?.value).toBe("Closed for good");
+    await press("It’s up to date", need(dialog()));
+    expect(entries.size).toBe(0);
+    expect(dialog()).toBeNull();
+  });
+
+  it("does not write over what somebody changed while the dialog was open, and keeps what was typed", async () => {
+    await item("menu:oldPage");
+    await type(need(dialog()).querySelector("textarea"), "Closed for good");
+    offline = true;
+    await press("Tell the team", need(dialog()));
+    expect(need(dialog()).textContent).toContain("That was not saved. Check your connection");
+    offline = false;
+    await add("o:mark1");
+    await press("Tell the team", need(dialog()));
+    expect(need(dialog()).textContent).toContain("Somebody has just changed this. Close it and look again.");
+    expect(need(dialog()).querySelector("textarea")?.value).toBe("Closed for good");
+    expect(inRoom()).toEqual([expect.objectContaining({ by: people.ben })]);
+  });
+
+  it("is on the Team side of Read later, on the page's own row too, and others ask before they take it away", async () => {
+    write("u_ben", "p:pageone", bens({ url: "https://a.example/story", title: "Story a" }));
+    await add("o:mark1");
+    await add("o:mark2", { url: "https://www.a.example/story/", at: 5 });
+    await open("l", { url: "mini://readlater" });
+    await press("Team");
+    expect([...root.querySelectorAll("h2")].map((x) => x.textContent)).toContain("Out of date");
+    expect(root.querySelectorAll(".tp-old")).toHaveLength(1);
+    expect(root.textContent).toContain("Use “Story b” instead");
+    await press("Story a is up to date");
+    expect(need(dialog()).textContent).toContain("Ben said “Story a” is out of date.");
+    await press("It’s up to date", need(dialog()));
+    // Two people had marked it at the same moment: both marks go.
+    expect([...entries.keys()]).toEqual(["p:pageone"]);
+    expect(root.querySelector(".tp-old")).toBeNull();
+  });
+
+  it("is not offered on a private tab or to somebody who may only look, who is still told of it", async () => {
+    await open("p", { url: "https://p.example/", private: true });
+    await item("menu:oldPage");
+    expect(dialog()).toBeNull();
+    expect(toast).toHaveBeenLastCalledWith("Pages in private tabs are not shared.");
+    await front("a");
+    await add("o:mark1");
+    await toScope(personal); await toScope(scopeOf("viewer"));
+    expect(note()?.textContent).toContain("out of date");
+    expect(need([...posted].reverse().find((x) => x.type === "toolbar.state" && x.state)).state).not.toMatchObject({ menu: expect.arrayContaining([expect.objectContaining({ id: "menu:oldPage" })]) });
+    await open("l", { url: "mini://readlater" });
+    await press("Team");
+    expect(root.textContent).toContain("Out of date");
+    expect([...root.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? "").filter((x) => /up to date|Edit what/.test(x))).toEqual([]);
   });
 });
 

@@ -28,7 +28,7 @@ describe("open / activate / close", () => {
     s = open(s, "b");
     s = open(s, "c", undefined, { after: "a" });
     expect(s.tabs.map((t) => t.id)).toEqual(["a", "c", "b"]);
-    expect(s.tabs[1]!.group).toBe("g1");
+    expect(s.tabs[1].group).toBe("g1");
   });
 
   it("closing the active tab activates the most recently used neighbour of the same mode", () => {
@@ -52,14 +52,14 @@ describe("open / activate / close", () => {
   it("activating wakes a sleeping tab and bumps lastActive", () => {
     let s = open(open(emptyTabs(), "a"), "b");
     s = r(s, { type: "sleep", id: "a" });
-    expect(s.tabs[0]!.sleeping).toBe(true);
+    expect(s.tabs[0].sleeping).toBe(true);
     s = r(s, { type: "activate", id: "a", now: 9999 });
     expect(s.tabs[0]).toMatchObject({ sleeping: false, lastActive: 9999 });
   });
 
   it("never sleeps the active tab", () => {
     const s = r(open(emptyTabs(), "a"), { type: "sleep", id: "a" });
-    expect(s.tabs[0]!.sleeping).toBeFalsy();
+    expect(s.tabs[0].sleeping).toBeFalsy();
   });
 });
 
@@ -86,7 +86,7 @@ describe("pin, groups, move", () => {
     s = r(s, { type: "toggleGroup", id: "g" });
     expect(s.groups[0]).toMatchObject({ name: "Research", collapsed: true });
     s = r(s, { type: "renameGroup", id: "g", name: "Read" });
-    expect(s.groups[0]!.name).toBe("Read");
+    expect(s.groups[0].name).toBe("Read");
     s = r(s, { type: "removeGroup", id: "g" });
     expect(s.groups).toEqual([]);
     expect(s.tabs.every((t) => !t.group)).toBe(true);
@@ -102,7 +102,7 @@ describe("pin, groups, move", () => {
     s = r(s, { type: "createGroup", id: "g", name: "G", tabId: "a" });
     s = r(s, { type: "move", id: "c", beforeId: "a" });
     expect(s.tabs.map((t) => t.id)).toEqual(["c", "a", "b"]);
-    expect(s.tabs[0]!.group).toBe("g");
+    expect(s.tabs[0].group).toBe("g");
     s = r(s, { type: "move", id: "c", beforeId: null });
     expect(s.tabs.map((t) => t.id)).toEqual(["a", "b", "c"]);
   });
@@ -114,7 +114,7 @@ describe("pin, groups, move", () => {
     s = r(s, { type: "createGroup", id: "grp", name: "G", tabId: "b" });
     const sec = sections(s);
     expect(sec.pinned.map((t) => t.id)).toEqual(["a"]);
-    expect(sec.grouped[0]!.tabs.map((t) => t.id)).toEqual(["b"]);
+    expect(sec.grouped[0].tabs.map((t) => t.id)).toEqual(["b"]);
     expect(sec.loose.map((t) => t.id)).toEqual(["c", "g"]);
     expect(sec.priv.map((t) => t.id)).toEqual(["p"]);
   });
@@ -144,7 +144,7 @@ describe("sleep, agent control, private", () => {
     let s = open(emptyTabs(), "ag", undefined, { agent: true });
     s = r(s, { type: "release", id: "ag" });
     expect(s.tabs[0]).toMatchObject({ agent: false });
-    expect(s.tabs[0]!.control).toBeUndefined();
+    expect(s.tabs[0].control).toBeUndefined();
   });
 
   it("closePrivate removes private tabs and moves the active tab", () => {
@@ -227,7 +227,7 @@ describe("opener and open time", () => {
   it("records when a tab opened and which tab opened it", () => {
     const s = open(open(emptyTabs(), "a", undefined, {}, 1000), "b", undefined, { parentId: "a" }, 2000);
     expect(s.tabs[1]).toMatchObject({ openedAt: 2000, parentId: "a" });
-    expect(s.tabs[0]!.parentId).toBeUndefined();
+    expect(s.tabs[0].parentId).toBeUndefined();
   });
 });
 
