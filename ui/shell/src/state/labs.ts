@@ -1569,7 +1569,7 @@ export const LABS: readonly Lab[] = [
     id: "asknotes",
     name: "Ask your notes",
     sentence: "Ask a question in the search box and get an answer made only from your notes, each sentence beside the line it came from. When they don't say, it says so. Your question and the lines that may answer it go to the model you chose in Settings › Models, only when you ask.",
-    where: "Notes list: type in the search box, then \"Ask your notes\" or Cmd+Enter",
+    get where() { return `Notes list: type in the search box, then "Ask your notes" or ${formatShortcut("Mod+Enter")}`; },
     switch: { kind: "app", app: NOTES_APP, key: "labsAsk" },
   },
   {

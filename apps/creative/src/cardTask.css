@@ -1,0 +1,24 @@
+/* A card's task (CardTask.tsx): one quiet pill under the card's words, as Canvas marks a shape that became a task. Done is the tick and
+   the word in the ok ink. Kit tokens only. */
+.creative-app .card-task {
+  display: inline-flex; align-items: center; gap: var(--sp-1); align-self: flex-start; box-sizing: border-box; min-width: 0; max-width: 100%;
+  padding: var(--sp-05) var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-pill); background: transparent;
+  color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+.creative-app .card-task > svg { flex: none; }
+.creative-app .card-task:hover { color: var(--ink); background: var(--hover); }
+.creative-app .card-task:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; color: var(--ink); }
+.creative-app .card-task[data-done], .creative-app .card-task[data-done]:is(:hover, :focus-visible) { color: var(--ok-ink); }
+/* A task made while the card is on screen; one that was there when the session opened does not move. */
+.creative-app .card-task[data-arriving] { animation: creative-task-in var(--dur-layout) var(--ease) backwards; }
+@keyframes creative-task-in { from { opacity: 0; translate: 0 -4px; } }
+:root[data-motion="reduced"] .creative-app .card-task, :root[data-frame-hidden] .creative-app .card-task { transition: none; animation: none; }
+@media (prefers-reduced-motion: reduce) { .creative-app .card-task { transition: none; animation: none; } }
+@media (forced-colors: active) { .creative-app .card-task { border-color: ButtonText; } }
+@media (pointer: coarse) { .creative-app .card-task { min-height: 44px; padding-inline: var(--sp-3); } }
+
+/* Make a task: the dialog lives in a portal, outside .creative-app. */
+.creative-task-form { display: flex; flex-direction: column; gap: var(--sp-3); }
+.creative-task-form p { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.creative-task-form > .set-disc > summary { min-height: var(--row); color: var(--muted); font-size: var(--fs-sm); cursor: pointer; }
+.creative-task-form > .set-disc > summary:hover { color: var(--ink); }
