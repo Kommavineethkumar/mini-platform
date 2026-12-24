@@ -286,10 +286,10 @@ Then, in the script (not async; Mini saves it):
 ${FILES_BUILD_TEXT}
 - Mini's Records button imports, exports and backs up: write none of that.
 ${OPEN_RECORD_BUILD_TEXT}
-- Never store a total: work it out from the records, or declare it in one: "total": "worked: price times amount". Keep settings with save(), not in a table, and no records in localStorage. When another copy of the app changes a setting, window gets a "storage" event: load() it and redraw, saving nothing. Changing an app: a new field is empty on old records, and a word taken out of a choice stays on them; to rename or retype a field, add a new one, copy the value at start where it is empty, and keep the old declared.
-- A person can share the records with their workspace: Mini draws that line at the top or in an empty <div data-mini-team></div>. Write no sharing, sync or sign-in, and never say only this person sees them. A shared record also has addedBy (a name) and mine (true or false), undefined while private: a "Mine" filter is r.mine !== false. Declare neither.
-- mini.people() -> [{ name, me }], who uses the shared records, [] while private. For who does something, suggest these names (<datalist>) and keep the name as text.
-- mini.comments("leads", id) -> { count, open() } or null: on a record's page, a Comment button calling open(). Mini shows the rest.`;
+- Never store a total: work it out from the records, or declare it in one: "total": "worked: price times amount". Keep settings with save(), not in a table, and no records in localStorage. When another copy changes a setting, window gets a "storage" event: load() it and redraw, saving nothing. Changing an app: a new field is empty on old records, a word taken out of a choice stays on them; to rename or retype a field, add a new one, copy the value at start where it is empty, and keep the old declared.
+- A person can share the records with their workspace: Mini draws that at the top or in an empty <div data-mini-team></div>. Write no sharing or sign-in, never say only this person sees them. A shared record also has addedBy (a name) and mine: a "Mine" filter is r.mine !== false. Declare neither.
+- mini.people() -> [{ name, me }], who uses the shared records, or []. For who does something, suggest these (<datalist>), kept as text.
+- mini.comments("leads", id) -> { count, open(), hand? } or null: a record's page has a Comment button calling open() and, with hand, "Hand over" calling hand(). Call mini.viewing("leads", id) as it opens, mini.viewing() on close.`;
 
 /** What is wrong with an app's tables: the declaration itself, and uses in the script that it does not cover. */
 export function tableProblems(html: string, script: string): string[] {
@@ -643,7 +643,9 @@ export interface RecordStore {
   /** Who uses the shared records: for an app that gives work to someone. */
   people?(): { name: string; me: boolean }[];
   /** What teammates said about one shared record: how much, and a way to Mini's own comments on it. Null where there are none to have. */
-  comments?(table: string, id: string): { count: number; open(): void } | null;
+  comments?(table: string, id: string): { count: number; open(): void; hand?(): void } | null;
+  /** The person has the page of this record open, or none any more: while records are shared, teammates see who has one open. */
+  showing?(on: { table: string; id: string } | null, by: "page" | "sheet"): void;
   changeShared?(table: string, id: string, record: AppRecord | null): Promise<void>;
   /**
    * Many changes at once, settled when all of them are kept. `saved` hears of each part as it is kept, so that a caller can
@@ -1125,6 +1127,12 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           const t = byName(String(name));
           if (!t) throw new Error(`This app has no table called "${String(name)}".`);
           return store?.comments?.(t.name, String(id)) ?? null;
+        },
+        // `sheet`: Mini's own window of a record (openRecord.ts), which can stand over the page of another one.
+        viewing: (name?: unknown, id?: unknown, sheet?: unknown) => {
+          const t = name === undefined || name === null ? null : byName(String(name));
+          if (t === undefined) throw new Error(`This app has no table called "${String(name)}".`);
+          store?.showing?.(t && id ? { table: t.name, id: String(id) } : null, sheet === true ? "sheet" : "page");
         },
       };
     },

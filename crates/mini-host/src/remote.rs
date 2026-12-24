@@ -213,6 +213,8 @@ pub struct Hub {
     pairing_generation: AtomicU64,
     change_notify: Arc<Notify>,
     sse_tx: broadcast::Sender<String>,
+    /// Held while a snapshot for the phones is built and sent, so that one built earlier is never sent after a newer one.
+    phone_order: Mutex<()>,
     state_readers: AtomicUsize,
 }
 
@@ -237,6 +239,7 @@ impl Default for Hub {
             pairing_generation: AtomicU64::new(0),
             change_notify: Arc::new(Notify::new()),
             sse_tx,
+            phone_order: Mutex::new(()),
             state_readers: AtomicUsize::new(0),
         }
     }
@@ -2300,11 +2303,18 @@ async fn http_direct_events(
     Query(query): Query<HashMap<String, String>>,
 ) -> ApiResult<Response> {
     let (device_id, token_hash) = verify_direct_client(&s, &session_id, &headers, Some(&query))?;
-    let initial = direct_snapshot(&s)?;
+    // Listening starts before the first snapshot is built, and no other is built meanwhile: nothing is missed or comes twice.
+    let (mut rx, initial) = {
+        let _in_order = s
+            .remote
+            .phone_order
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        (s.remote.sse_tx.subscribe(), direct_snapshot(&s)?)
+    };
     // What this phone was last sent: a snapshot that matches it is skipped.
     let mut sent_digest = snapshot_digest(&initial);
     let initial = serde_json::to_string(&initial).unwrap_or_else(|_| "{}".into());
-    let mut rx = s.remote.sse_tx.subscribe();
     let s2 = s.clone();
     let sid2 = session_id.clone();
 
@@ -2564,6 +2574,11 @@ pub(crate) fn broadcast_remote_update(state: &S, reason: &str) {
     state.remote.notify_changed();
     if state.remote.sse_tx.receiver_count() > 0 {
         // Built once, scoped to the pairing, for every phone. Each phone skips it if it says what that phone already has.
+        let _in_order = state
+            .remote
+            .phone_order
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if let Ok(snap) = direct_snapshot(state) {
             let _ = state.remote.sse_tx.send(format!(
                 "{SNAPSHOT_PREFIX}{:016x}:{snap}",
@@ -3705,6 +3720,43 @@ mod tests {
         .await;
         while let Ok(ev) = bus.try_recv() {
             assert_ne!(ev.kind, "remote.state", "no event stream could read it");
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_snapshot_built_earlier_never_reaches_a_phone_after_a_newer_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _stop, _sid, _headers) = paired_host(dir.path()).await;
+        let state = &host.state;
+        let mut phone = state.remote.sse_tx.subscribe();
+        let step = AtomicU64::new(0);
+        // The shell, the host's own events and pairing all send from tasks of their own.
+        for _ in 0..12 {
+            std::thread::scope(|s| {
+                for _ in 0..4 {
+                    s.spawn(|| {
+                        {
+                            let mut shell = state.remote.shell.lock().unwrap();
+                            let n = step.fetch_add(1, Ordering::SeqCst);
+                            *shell = Some(ShellMirror {
+                                status_items: vec![json!({ "appId": "step", "n": n })],
+                                updated_at: Some(now_ms()),
+                                ..Default::default()
+                            });
+                        }
+                        broadcast_remote_update(state, "shell");
+                    });
+                }
+            });
+            let mut last = None;
+            while let Ok(m) = phone.try_recv() {
+                let snap: Value =
+                    serde_json::from_str(&m[SNAPSHOT_PREFIX.len() + 17..]).unwrap();
+                let n = snap["shell"]["statusItems"][0]["n"].as_u64().unwrap();
+                assert!(last <= Some(n), "{n} came after {last:?}");
+                last = Some(n);
+            }
+            assert_eq!(last, Some(step.load(Ordering::SeqCst) - 1), "the newest comes last");
         }
     }
 

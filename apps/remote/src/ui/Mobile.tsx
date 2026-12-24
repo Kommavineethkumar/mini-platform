@@ -38,6 +38,8 @@ import { toPhoneCommand, type ToPhoneWire } from "../tophone";
 import { FromComputer, useFromComputer } from "./FromComputer";
 import { Today } from "./Today";
 import { WentOff, useWentOff } from "./WentOff";
+import { updatesCommand, type UpdatesWire } from "../pageupdates";
+import { PageUpdates, usePageUpdates } from "./PageUpdates";
 
 type Tab = "controls" | "needs" | "apps" | "capture" | "hand";
 
@@ -75,6 +77,13 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
     sessionId: sessionOf(ctl.source), digest: phone ? (s.tophone ?? null) : null,
     online: phone && ctl.conn === "live" && s.hostOnline !== false, send: sendFrom,
   });
+  // What is new on the pages the person has Mini watch. Kept here, so what was seen goes on to the computer from any tab.
+  const sendUpdates = useCallback((params: UpdatesWire) => ctl.source.send(updatesCommand(params), null), [ctl.source]);
+  const buzz = useCallback(() => { if (ctl.settings.hapticFeedback) { try { globalThis.navigator?.vibrate?.(120); } catch { /* unsupported */ } } }, [ctl.settings.hapticFeedback]);
+  const updates = usePageUpdates({
+    sessionId: sessionOf(ctl.source), digest: phone ? (s.pageupdates ?? null) : null, online: phone && ctl.conn === "live" && s.hostOnline !== false,
+    visible: ctl.visible, dnd: s.shell.dnd.enabled, send: sendUpdates, say: ctl.say, buzz,
+  });
   // The pad an app puts on the phone while it presents: only on a paired phone.
   const sendPad = useCallback((params: PadWire) => ctl.source.send(padCommand(params), null), [ctl.source]);
   const sendTeam = useCallback((params: TeamWire) => ctl.source.send(teamCommand(params), null), [ctl.source]);
@@ -93,7 +102,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
   // Kept here, not on the first tab, so a timer that ends while another tab is open is still said and kept.
   const went = useWentOff(ctl, phone);
   const tabs: { id: Tab; label: string; icon: string; badge?: number }[] = [
-    { id: "controls", label: "Controls", icon: "keyboard", badge: tab === "controls" ? 0 : from.fresh + went.list.length },
+    { id: "controls", label: "Controls", icon: "keyboard", badge: tab === "controls" ? 0 : from.fresh + went.list.length + updates.fresh },
     // Needs you only while something does (or while it is the open tab, so answering the last one does not jump away).
     ...(needs > 0 || tab === "needs" ? [{ id: "needs" as const, label: "Needs you", icon: "bell", badge: needs }] : []),
     { id: "apps", label: "Apps", icon: "grid" },
@@ -128,6 +137,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
             {phone && <PhonePad digest={s.phonepad ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendPad} haptic={ctl.haptic} />}
             {phone && <Today ctl={ctl} online={ctl.conn === "live" && s.hostOnline !== false} onNeeds={() => pick("needs")} />}
             {phone && <FromComputer from={from} apps={s.apps} say={ctl.say} haptic={ctl.haptic} />}
+            {phone && <PageUpdates updates={updates} online={ctl.conn === "live" && s.hostOnline !== false} send={sendUpdates} haptic={ctl.haptic} />}
             {phone && <RunCards digest={s.runcard ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendRunCard} haptic={ctl.haptic} />}
             {timing && <SetTimer ctl={ctl} onClose={() => setTiming(false)} />}
             {phone && <WentOff ctl={ctl} went={went} />}

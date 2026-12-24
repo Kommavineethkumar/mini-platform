@@ -25,7 +25,7 @@ vi.mock("../src/api", () => {
       },
       search: (query: string, path = "") => worker["files.search.v1"]({ query, path }, ctx()),
       read: (path: string, options?: { trackRecent?: boolean }) => worker["files.read.v1"]({ path, ...options }, ctx()),
-      write: (path: string, content: string, expectedRevision: string) => worker["files.write.v1"]({ path, content, expectedRevision }, ctx()),
+      write: (path: string, content: string, expectedRevision: string, checkpoint = true) => worker["files.write.v1"]({ path, content, expectedRevision, checkpoint }, ctx()),
       create: (path: string, content = "") => worker["files.create.v1"]({ path, content }, ctx()),
       createFolder: (path: string) => worker["files.folder.create.v1"]({ path }, ctx()),
       rename: (path: string, name: string) => worker["files.rename.v1"]({ path, name }, ctx()),
@@ -703,4 +703,45 @@ it("asks about unsaved edits before a dragged file is moved", async () => {
   expect(disk.fake.files.get("README.md")?.content).toBe("# Hello");
   await press(buttonIn(document.body, "Keep editing"));
   expect(root.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("# Changed");
+});
+
+const boxes = () => [...root.querySelectorAll<HTMLInputElement>('.pv-page input[type="checkbox"]')];
+const pressBox = async (label: string) => { await act(async () => { boxes().find((b) => b.getAttribute("aria-label") === label)?.click(); }); await settle(); };
+
+it("ticks a task on the page with one press, changes only that line of the file, and takes the tick away again", async () => {
+  const text = "# Trip\r\n\r\nNot a box: [ ]\r\n\r\n- [ ] Book **the** train\r\n  1. [x] Ask Mina\r\n\r\n> * [ ] Pack\r\n";
+  await mount({ "trip.md": text });
+  const now = () => disk.fake.files.get("trip.md")?.content;
+  expect(boxes().map((b) => [b.getAttribute("aria-label"), b.checked, b.disabled])).toEqual([["Book the train", false, false], ["Ask Mina", true, false], ["Pack", false, false]]);
+  await pressBox("Book the train");
+  expect(now()).toBe(text.replace("- [ ] Book", "- [x] Book"));
+  expect(boxes().map((b) => b.checked)).toEqual([true, true, false]);
+  await pressBox("Ask Mina"); await pressBox("Pack"); await pressBox("Book the train");
+  expect(now()).toBe(text.replace("[x] Ask", "[ ] Ask").replace("[ ] Pack", "[x] Pack"));
+  // Pressing again is the way back, so a list of ticks does not push out the checkpoints of real edits.
+  expect((await worker["files.checkpoint.list.v1"]({ path: "trip.md" }, disk.fake.ctx)).checkpoints).toEqual([]);
+});
+
+it("does not tick over a file that changed on disk, and says so", async () => {
+  await mount({ "trip.md": "- [ ] Book\n" });
+  const file = disk.fake.files.get("trip.md");
+  if (file) file.content = "- [ ] Book a boat\n";
+  await pressBox("Book");
+  expect(disk.fake.files.get("trip.md")?.content).toBe("- [ ] Book a boat\n");
+  expect(boxes().map((b) => b.checked)).toEqual([false]);
+  expect(root.textContent).toContain("The file changed since you opened it.");
+});
+
+it.each(["ideas.md", "groceries"])("opens the new file %s ready to write in", async (name) => {
+  await mount({ "README.md": "r" });
+  await press(root.querySelector<HTMLElement>('[aria-label="New file"]'));
+  await write(field(modal("New file"), "Name"), name);
+  await press(buttonIn(modal("New file"), "Create file"));
+  await settle();
+  const text = root.querySelector("textarea");
+  expect([text?.getAttribute("aria-label"), document.activeElement === text]).toEqual([`Edit ${name}`, true]);
+  // Left as it is, it says that it is empty, and has the way back in.
+  await press(buttonIn(root, "Cancel"));
+  expect(root.querySelector(".preview-column")?.textContent).toContain("This file is empty");
+  expect(buttonIn(root, "Write in it")).not.toBeNull();
 });

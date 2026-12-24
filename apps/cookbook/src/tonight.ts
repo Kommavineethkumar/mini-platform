@@ -3,7 +3,7 @@
 import { dayInWords } from "./days";
 import { cooksText, type Dinner, type DinnersValue, isEatingOut, mine, readDinners, readyText } from "./dinners";
 import { listed } from "./sentences";
-import type { Copy } from "./teamCopy";
+import type { Copy } from "@mini/sdk/teamCopy";
 
 /** Names in one sentence; more are counted. */
 const NAMED = 3;

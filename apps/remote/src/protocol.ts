@@ -24,6 +24,7 @@ import type { StatusDigest } from "./mystatus";
 import type { CheckinDigest } from "./checkinpad";
 import type { MatesDigest } from "./mates";
 import type { ChangesDigest } from "./changes";
+import type { UpdatesDigest } from "./pageupdates";
 import type { ShelfDigest } from "./teamshelf";
 import type { TeamDigest } from "./teamcard";
 
@@ -341,6 +342,8 @@ export interface RemoteSnapshot {
   changes?: ChangesDigest | null;
   /** What the team keeps on its shelf. Taken out of `shell.statusItems` (as `SHELF_STATUS`). */
   shelf?: ShelfDigest | null;
+  /** What is new on the pages the person has Mini watch. Taken out of `shell.statusItems` (as `UPDATES_STATUS`). */
+  pageupdates?: UpdatesDigest | null;
 }
 
 // ------------------------------------------------------------------ Commands

@@ -10,6 +10,7 @@ import { troubleOf, type Fix } from "../watch/core/trouble";
 import { MINUTE } from "../watch/core/types";
 import type { ShownWatch } from "../watch/worker";
 import { askWatch, checkNow, followWatch, hasLog, HISTORY_LABEL, historyShown, keepWatch, loadNoticesOutside, loadWatched, noticesOutside, openModels, openNoticeSettings, openPermissions, pauseAll, pauseWatch, removeWatch, removeWatches, setRightAway, watched, watchedStatus, WATCHED_LABEL } from "../watchPages";
+import { canStartRecipe, openRecipesFor } from "../watchRecipe";
 import { loadWatchOffers, setWatchOffersOn, watchOffersOn } from "../watchOffer";
 import { Found, Popup, SiteTile, anchorBelow } from "./common";
 import { focusFell } from "./focusFell";
@@ -85,6 +86,9 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
   const history = historyShown.value, historyRow = history ? all.find((w) => w.id === history) : undefined;
   useEffect(() => () => { historyShown.value = null; }, []);
   const leaveHistory = () => { const id = history; historyShown.value = null; requestAnimationFrame(() => { (links().find((el) => el.dataset.watch === id) ?? heading.current)?.focus(); }); };
+  // Whether Recipes is here, known before a menu opens, so that no row turns up in one under the pointer.
+  const [recipes, setRecipes] = useState(false);
+  useEffect(() => { let live = true; void canStartRecipe().then((yes) => { if (live) setRecipes(yes); }); return () => { live = false; }; }, []);
   const pick = (run: () => unknown) => () => { closeMenu(); run(); };
 
   // A press can move a row to another group, or take it off: the keyboard goes along with it, else to the row now in its place.
@@ -141,6 +145,7 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
           {menuRow.rule.kind !== "answer" && <MenuItem icon="edit" shortcut="E" onClick={() => { const w = menuRow; closeMenu(); askWatch({ url: w.url, title: w.title, watch: w }); }}>{menuRow.table ? "Table in Tables…" : "Edit…"}</MenuItem>}
           <MenuItem icon="history" onClick={() => { const { id } = menuRow; setMenu(null); historyShown.value = id; }}>{HISTORY_LABEL}</MenuItem>
           {!menuRow.table && <MenuItem icon="list" onClick={pick(() => setLog(menuRow.id))}>{kept ? "Log…" : "Keep a log…"}</MenuItem>}
+          {recipes && groupOf(menuRow) !== "over" && <MenuItem icon="wand" onClick={pick(() => openRecipesFor(menuRow))}>When it changes, do…</MenuItem>}
           {groupOf(menuRow) !== "over" && <MenuItem icon="bell" check={menuRow.tell === "notice"} onClick={pick(() => void setRightAway(menuRow, menuRow.tell !== "notice"))}>Tell me right away</MenuItem>}
           {groupOf(menuRow) !== "over" && <MenuItem icon="refresh" onClick={pick(() => void act(menuRow, () => checkNow(menuRow)))}>Check now</MenuItem>}
           {menuRow.status === "on" && actOf(menuRow, now, onOpen).label !== "Pause" && <MenuItem icon="pause" onClick={pick(() => void act(menuRow, () => pauseWatch(menuRow, true)))}>Pause</MenuItem>}
