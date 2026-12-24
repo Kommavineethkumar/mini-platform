@@ -451,9 +451,10 @@ export async function buildAppWithEsbuild(appDir) {
     })());
   }
 
-  // 2. Worker bundle (when src/worker.ts or src/worker.js exists)
-  const workerEntry = ["src/worker.ts", "src/worker.js"].map((f) => join(appDir, f)).find(existsSync);
-  if (workerEntry) {
+  // 2. Worker bundle (when src/worker.ts or src/worker.js exists), and the small one its widgets read from (manifest `entry.widgetWorker`)
+  for (const name of ["worker", "widget-worker"]) {
+    const workerEntry = [`src/${name}.ts`, `src/${name}.js`].map((f) => join(appDir, f)).find(existsSync);
+    if (!workerEntry) continue;
     tasks.push((async () => {
       const built = await esbuild.build({
         entryPoints: [workerEntry],
@@ -486,9 +487,9 @@ export async function buildAppWithEsbuild(appDir) {
       const outputs = Object.values(built.metafile.outputs);
       const imported = outputs.flatMap((o) => (o.imports ?? []).map((i) => i.path));
       if (imported.length) {
-        throw new Error(`[mini] dist/worker.js has an import statement (${imported.join(", ")}): workers must be dependency-free single modules`);
+        throw new Error(`[mini] dist/${name}.js has an import statement (${imported.join(", ")}): workers must be dependency-free single modules`);
       }
-      writeFileSync(join(distDir, "worker.js"), built.outputFiles[0].contents);
+      writeFileSync(join(distDir, `${name}.js`), built.outputFiles[0].contents);
     })());
   }
 

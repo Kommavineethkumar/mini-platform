@@ -4,6 +4,7 @@
 // Mirror of crates/mini-contract/src/widgets.rs: same constants, same rules, same messages. Change both together.
 
 import type { WidgetData } from "./index";
+import { widgetOptionProblems, type WidgetOption } from "./widgetOptions.ts";
 
 export type WidgetPlacement = "topbar" | "sidebar" | "dashboard" | "menubar";
 export const WIDGET_PLACEMENTS: readonly WidgetPlacement[] = ["topbar", "sidebar", "dashboard", "menubar"];
@@ -160,6 +161,8 @@ export interface WidgetExt {
   source?: WidgetSource;
   /** Capabilities the widget's runs may use: fewer than the app has, never more. */
   needs?: string[];
+  /** What a person may choose about it where they put it ("Choose what it shows…"): at most 4. The answers are the `input` of its runs. */
+  options?: WidgetOption[];
 }
 
 /** One widget of `CatalogEntry.widgets`: what a person chooses from for an app that is not installed yet. */
@@ -277,6 +280,7 @@ export function widgetProblems(m: any, w: any, at: string): string[] {
     if (!Array.isArray(w.needs)) p.push(`${at}.needs must be a list of capability ids`);
     else for (const n of w.needs) if (!caps.has(n)) p.push(`${at}.needs ${n}: the app does not declare it (a widget can have less than its app, never more)`);
   }
+  p.push(...widgetOptionProblems(w.options, m.actions).map((x) => `${at}: ${x}`));
   return p;
 }
 
