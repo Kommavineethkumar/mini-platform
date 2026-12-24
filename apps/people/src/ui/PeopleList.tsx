@@ -2,8 +2,9 @@
 // and two thousand people scroll like twenty. One Tab stop; the arrows, Home, End, Page keys and typing a name move in it.
 import type { RefObject } from "preact";
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, createTypeahead, Icon, listStep, matchTypeahead, typeaheadChar, useListMotion } from "@mini/kit";
+import { createTypeahead, Icon, listStep, matchTypeahead, typeaheadChar, useListMotion } from "@mini/kit";
 import type { Contact } from "../types";
+import { Face } from "./Photo";
 import type { RowPicks } from "./usePicks";
 import { type Group, shownName, underName } from "./words";
 
@@ -178,7 +179,7 @@ function Row({ c, open, stop, picks, onOpen, onFocus }: { c: Contact; open: bool
       aria-current={open && !picks.on ? "true" : undefined} onClick={press} onFocus={() => onFocus(c.id)}>
       {picks.on
         ? <span class="pp-pick mini-check" data-pick-box="" aria-hidden="true"><span class="box" data-checked={picked ? "" : undefined}>{picked && <Icon name="check" size={11} />}</span></span>
-        : <Avatar name={name} size={32} />}
+        : <Face name={name} size={32} photo={c.photo} />}
       <span class="pp-row-text">
         <span class="pp-row-name"><bdi>{name}</bdi>{c.nickname && c.name && <span class="pp-row-nick"><bdi>{c.nickname}</bdi></span>}</span>
         {under && <span class="pp-row-under"><bdi>{under}</bdi></span>}

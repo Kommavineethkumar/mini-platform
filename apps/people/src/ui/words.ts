@@ -2,6 +2,7 @@
 import { dayWords } from "../core/days";
 import { SEARCH_MOST } from "../core/keepintouch";
 import { byName, compareNames, initialOf } from "../core/keys";
+import { LINKED_PHOTO } from "../core/vcard";
 import { zoneName } from "../core/zones";
 import type { Contact, Draft, FileRead, ImportPlan, SamePair, TypedKind } from "../types";
 
@@ -80,14 +81,21 @@ const PLURAL = (word: string, n: number) => (n === 1 || word.endsWith("s") ? wor
 
 /** What will not come along, in sentences; empty when everything does. */
 export function leftSaid(read: Pick<FileRead, "left" | "empty" | "shortened">, plan: Pick<ImportPlan, "joined">, source = "the file"): string[] {
-  const left = Object.entries(read.left).filter(([, n]) => n > 0);
+  const { photo = 0, [LINKED_PHOTO]: linked = 0, ...others } = read.left;
+  const left = Object.entries(others).filter(([, n]) => n > 0);
   return [
     left.length ? `People does not keep ${listed(left.map(([w]) => PLURAL(w, 2)))}, so ${listed(left.map(([w, n]) => `${n} ${PLURAL(w, n)}`))} will be left out.` : "",
+    photo ? `${many(photo, "photo", "photos")} could not be read and will be left out.` : "",
+    linked ? `${many(linked, "photo is only a link", "photos are only links")} to the web. People does not open those, so ${linked === 1 ? "it" : "they"} will be left out.` : "",
     plan.joined ? `${many(plan.joined, "card", "cards")} for someone already in ${source} ${plan.joined === 1 ? "is" : "are"} joined into one.` : "",
     read.empty ? `${many(read.empty, "empty card is", "empty cards are")} skipped.` : "",
     read.shortened ? `${many(read.shortened, "very long detail is", "very long details are")} shortened.` : "",
   ].filter(Boolean);
 }
+
+/** The photos of an import: how many are ready, and how many people have one at the end. */
+export const photosSaid = (done: number, total: number, good: number): string =>
+  done < total ? `Reading photos: ${done.toLocaleString("en")} of ${total.toLocaleString("en")}.` : good ? `${peopleSaid(good)} ${good === 1 ? "comes" : "come"} with a photo.` : "";
 
 /** `n`: people of the import who come with the names of others. */
 export const connectedSaid = (n: number): string => `${peopleSaid(n)} ${n === 1 ? "comes" : "come"} with who they are connected to, such as a partner or a child.`;
