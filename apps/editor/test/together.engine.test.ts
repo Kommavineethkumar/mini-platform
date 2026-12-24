@@ -65,6 +65,21 @@ describe("one person's copy", () => {
     expect(bytesOf(lean(all, a, b).toJSON())).toBeLessThan(100);
     expect(lean(all, a, b).apply(a).eq(b)).toBe(true);
   });
+  it("never sends half of an emoji where one takes the place of another", () => {
+    const half = /\\ud[89a-f]/i;
+    for (const [from, to] of [["a 😀 b", "a 😃 b"], ["😀😀", "😃😀"], ["😀😀", "😀😃😄"], ["😀\nx\n😀", "😃\ny\n🙃"], ["𝑥", "🎉"], ["\u{1f600}", "\u{1fa00}"]] as const) {
+      const a = doc(from), b = doc(to), step = between(a, b);
+      expect(JSON.stringify(step.toJSON()), `${from} to ${to}`).not.toMatch(half);
+      expect(step.apply(a).eq(b)).toBe(true);
+      expect(changeOf(step.toJSON(), a)?.apply(a).eq(b)).toBe(true);
+    }
+    // The browser tells of the same edit as a change of the second half.
+    const a = doc("one 😀 two"), b = doc("one 😃 two"), step = lean(put(a, 5, 6, "😃".slice(1)), a, b);
+    expect(step.toJSON()).toEqual([4, [2, "😃"], 4]);
+    // An ordinary edit is left as it is.
+    const plain = put(a, 6, 6, "!");
+    expect(lean(plain, a, plain.apply(a))).toBe(plain);
+  });
   it("puts words aside only when their place changed too", () => {
     const base = doc("one\ntwo\nthree\n"), mine = typed(copyAt(base, 3), put(base, 7, 7, " and a half"));
     const far = caughtUp(mine, doc("zero\none\ntwo\nthree\n"), 900, false);
@@ -245,6 +260,20 @@ describe("several people in one text", () => {
     expect(ben.engine.ended).toBe(true);
     expect(ben.text).toBe("bye!");
     expect(space.rows.size).toBe(0);
+  });
+
+  it("stops saying that typing is refused once it goes through", async () => {
+    const time = new Time(), space = new Space(time);
+    space.start("one two");
+    const [asha, ben] = [new Person(space, "asha"), new Person(space, "ben")], write = asha.write;
+    asha.write = async () => "refused";
+    asha.type(0, 0, "zero ");
+    await time.pass(60_000);
+    expect(asha.engine.problem).toBe("refused");
+    asha.write = write;
+    await time.pass(10_000);
+    expect(ben.text).toBe("zero one two");
+    expect(asha.engine.problem).toBeNull();
   });
 
   it("follows a caret through the steps since", async () => {
