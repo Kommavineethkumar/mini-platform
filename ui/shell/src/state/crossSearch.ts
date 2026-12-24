@@ -29,6 +29,8 @@ export interface HitFacts {
   /** The column that takes a review to get into. */
   reviewed?: string;
   readOnly?: true;
+  /** An event with a call: from when until when it can be joined (unix ms). */
+  call?: { from: number; until: number };
   /** A recipe runs from its row as it is: all steps, nothing to fill in, nothing that asks. */
   runs?: true;
 }
@@ -190,7 +192,7 @@ export function hitTarget(h: CrossHit, installed: (appId: string) => boolean): {
     case "tab": return { appId: h.appId, params: { tabId: h.ref } };
     case "recent": return { appId: h.appId, params: { path: h.ref, ...(h.line ? { line: h.line } : {}) } };
     case "chat": case "bot": return { appId: h.appId, params: { conversationId: h.ref } };
-    case "note": return { appId: h.appId, params: { noteId: h.ref } };
+    case "note": return { appId: h.appId, params: { noteId: h.ref, ...(h.params ?? {}) } };
     // The Editor opens the file at the line; without it, Files shows it.
     case "file": return installed(EDITOR_APP) ? { appId: EDITOR_APP, params: { path: h.ref, ...(h.line ? { line: h.line } : {}) } } : { appId: h.appId, params: { path: h.ref, ...(h.line ? { line: h.line } : {}) } };
     // Teamboard's board reads `task`; `taskId` is the name the action contract uses.

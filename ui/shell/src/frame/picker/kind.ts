@@ -9,7 +9,7 @@ const WORD: Record<PaletteKind, string> = {
   event: "Event", document: "Document", notebook: "Page", capital: "Capital", session: "Session", routine: "Routine",
 };
 /** Rows of the wide "view" kind that are something plainer, by how their id starts. */
-const BY_ID: readonly (readonly [string, string])[] = [["snippet:", "Snippet"], ["symbol:", "Symbol"], ["command:", "Command"], ["page:", "Page"], ["theme:", "Theme"], ["view:", "View"]];
+const BY_ID: readonly (readonly [string, string])[] = [["snippet:", "Snippet"], ["symbol:", "Symbol"], ["command:", "Command"], ["page:", "Page"], ["theme:", "Theme"], ["view:", "View"], ["glance:reminder:", "Reminder"]];
 
 /** The word for `it`, or null where it would say nothing new: a row that is not one of a kind (an answer, an undo), one whose
  *  second line is the word already, and, with nothing typed, one under a heading that names the kind. */

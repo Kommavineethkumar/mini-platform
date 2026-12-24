@@ -82,6 +82,13 @@ export function eventsOf(out: unknown): Row[] {
   return Array.isArray(list) ? list.filter((e): e is Row => !!e && typeof e === "object" && (e as Row).busy !== true && (e as Row).redacted !== true) : [];
 }
 
+/** How long before an event its call can be joined: what the Schedule's own Join goes by. */
+const JOIN_EARLY_MS = 10 * 60_000;
+/** When the call of an event can be joined, or undefined when it has none: a live session in Mini, or an https link. */
+export function callOf(e: Row, start: number, end: number): { from: number; until: number } | undefined {
+  return (e.live === true && e.private !== true) || /^https:\/\//i.test(str(e.link)) ? { from: start - JOIN_EARLY_MS, until: end } : undefined;
+}
+
 /** The soonest first, then those of the last days; a repeating event is one row, at its next time. */
 export function hitsFromEvents(events: readonly Row[], q: string, appId: string, now: number, max = MORE_PER_KIND): CrossHit[] {
   const found = events.flatMap((e) => {
@@ -93,13 +100,13 @@ export function hitsFromEvents(events: readonly Row[], q: string, appId: string,
     const left = wordsOf(q).filter((w) => w !== day.toLowerCase()).join(" ");
     if (!says(left, title, people.join(" "))) return [];
     const over = (Number.isFinite(end) ? end : start) <= now;
-    return [{ id, title, start, end, day: str(e.day) || str(e.start).slice(0, 10), people, over, onlyMe: e.private === true, named: titleMatch(left, title) > 0 }];
+    return [{ id, title, start, end, day: str(e.day) || str(e.start).slice(0, 10), people, over, onlyMe: e.private === true, call: callOf(e, start, end), named: titleMatch(left, title) > 0 }];
   });
   found.sort((a, b) => Number(b.named) - Number(a.named) || Number(a.over) - Number(b.over) || (a.over ? b.start - a.start : a.start - b.start));
   const seen = new Set<string>();
   return found.filter((e) => !seen.has(e.id) && seen.add(e.id)).slice(0, max).map((e) => {
     const when = e.start <= now && !e.over ? `Now, until ${clock(e.end)}` : whenWords(e.start, now);
-    return { id: `event:${appId}:${e.id}`, kind: "event" as const, title: e.title, sub: when, appId, ref: e.id, params: { eventId: e.id, day: e.day }, hay: `${dayWords(e.start, now)} ${e.people.join(" ")}`, ...(e.onlyMe ? { facts: { private: true as const } } : {}) };
+    return { id: `event:${appId}:${e.id}`, kind: "event" as const, title: e.title, sub: when, appId, ref: e.id, params: { eventId: e.id, day: e.day }, hay: `${dayWords(e.start, now)} ${e.people.join(" ")}`, ...(e.onlyMe || e.call ? { facts: { ...(e.onlyMe ? { private: true as const } : {}), ...(e.call ? { call: e.call } : {}) } } : {}) };
   });
 }
 
