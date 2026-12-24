@@ -432,9 +432,12 @@ export function App() {
     const letGo = () => { had.current = null; };
     // Focus in another part of the page (parked thoughts, recent blocks) is that part's own to look after.
     const elsewhere = (e: FocusEvent) => { if (e.target instanceof Node && !card.current?.contains(e.target)) letGo(); };
+    // Left on purpose: the control is still there and still on, so there is nothing to give back.
+    const left = (e: FocusEvent) => { const el = e.target as Element; queueMicrotask(() => { if (el === had.current && el.isConnected && !el.matches(":disabled")) letGo(); }); };
     document.addEventListener("pointerdown", letGo, true);
     document.addEventListener("focusin", elsewhere);
-    return () => { document.removeEventListener("pointerdown", letGo, true); document.removeEventListener("focusin", elsewhere); };
+    document.addEventListener("focusout", left);
+    return () => { document.removeEventListener("pointerdown", letGo, true); document.removeEventListener("focusin", elsewhere); document.removeEventListener("focusout", left); };
   }, []);
   useLayoutEffect(() => {
     const was = had.current, now = document.activeElement;
