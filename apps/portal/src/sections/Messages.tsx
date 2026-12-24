@@ -2,9 +2,9 @@
 // A list (kind filter, search, unread, last line) and the open thread (paged history, live messages, sends that wait
 // offline, mentions, the portal's own "not delivered" lines), with a composer that suggests people after @, a members
 // panel, and new conversations: a DM, a channel, or mail, to another portal too when the org exchanges mail outside it.
-import type { ComponentChildren, RefObject } from "preact";
+import { Fragment, type ComponentChildren, type RefObject } from "preact";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AutoChunkSentinel, Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Pill, Segmented, Select, Sheet, Spinner, TextArea, inShell } from "@mini/kit";
+import { AutoChunkSentinel, Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Pill, Segmented, Select, Sheet, Spinner, TextArea, inShell, reducedMotion } from "@mini/kit";
 import { BriefItems, Days, Facts, HeldStrip, LaterButton, MailMark, RECENT, TriageFirst, TriageMenu, TriageSum, TriageTabs, TriageUndo, TurnChip, ItemLinks, Words, answerBody, lastWords, lineKey, shortWhen, triageEmpty, useKeep, type Keeper, GivingStrip, useBots, type BotLines,
   triageRows, useBriefThread, useHeldSend, useTriage, useTriageKeys, type Aside, type Attention, type Line, type Turn } from "@mini/briefs";
 import type { ConversationHandle, MiniMessages } from "@mini/sdk";
@@ -18,6 +18,8 @@ import { messagesFor } from "../messagesClient";
 import { bare, workspaceDisplayNames } from "../util";
 import { findReference } from "../partnerShare";
 import { ReceivedPartnerProposal } from "./ReceivedPartnerProposal";
+import { cameSince, firstNew, linesOver, newIsFurtherBack } from "../whereInLog";
+import { OverLine, ToFirstNew, ToNewest } from "./PlaceInLog";
 import "./messages.css";
 import {
   KIND_LABEL, PAGE, addressLabel, byRecent, canWrite, conversationTitle, encodeMentions, filterConversations, lastLine, latestSeq,
@@ -64,9 +66,10 @@ const PREVIEWS = 30;
 /** How far back a link to one message pages before giving up on it. */
 const FIND_PAGES = 20;
 
+const clock = (at: number): string => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 function when(at: number, now = Date.now()): string {
   const d = new Date(at), today = new Date(now);
-  if (d.toDateString() === today.toDateString()) return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (d.toDateString() === today.toDateString()) return clock(at);
   return d.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
@@ -742,6 +745,12 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
   const handle = useRef<ConversationHandle | null>(null);
   const log = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  /** How far this person had read when they opened the conversation, or last looked away from it: what came after is new, also once it is marked as read. */
+  const [newFrom, setNewFrom] = useState(0);
+  const placed = useRef(false);
+  const allRead = useRef(true);
+  /** The reader is further up than the end: the newest message there was then, and whether it is out of sight. */
+  const [up, setUp] = useState<{ seq: number; far: boolean } | null>(null);
   const scrollVersion = useRef(0);
   const prependFrame = useRef(0);
   const [attempt, setAttempt] = useState(0);
@@ -757,8 +766,13 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
     setOlderFailed(false);
     handle.current = h;
     setStatus("loading"); setError(""); setItems([]); setOlder(false);
+    placed.current = false;
     const offs = [
-      h.subscribe("message", (m) => setItems((l) => upsert(l, m))),
+      h.subscribe("message", (m) => {
+        // Read as it comes in, at the end and in sight: it is not where new messages start.
+        if (allRead.current && stick.current && document.visibilityState !== "hidden") setNewFrom(from => Math.max(from, m.seq));
+        setItems((l) => upsert(l, m));
+      }),
       h.subscribe("error", (f) => setFailed((x) => ({ ...x, [f.clientId]: plainText(f.error.message) }))),
     ];
     void (async () => {
@@ -769,6 +783,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
         learn(c.names);
         setConv(c);
         setReadSeq(readSeqOf(c, me));
+        setNewFrom(c.mine.some(m => m.address === me) ? readSeqOf(c, me) : 0);
         setItems((l) => page.reduce(upsert, l));
         setMore(oldestSeq(page) > 1 && Number.isFinite(oldestSeq(page)));
         setStatus("ready");
@@ -889,15 +904,58 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
   const { of: marksOn, press: pressMark, canChange } = useMarks({ account: s.account, org: bare(s.org.id), conversation: id, me: bare(me.replace(/^user:/, "")), items, ready: status === "ready" && !brief });
   const marks = useMemo(() => items.reduce((n, m) => n + (m.pending || !marksOn(m.id).length ? 0 : 1), 0), [items, marksOn]);
 
-  // Keep the newest in view while the reader is at the bottom.
+  // A brief (Labs) has its own days and its own line where new messages start.
+  const fresh = useMemo(() => (brief ? null : firstNew(items, me, newFrom, more)), [brief, items, me, newFrom, more]);
+  const furtherBack = status === "ready" && !brief && newIsFurtherBack(items, me, newFrom, more);
+  allRead.current = !fresh && !furtherBack;
+  const over = useMemo(() => (brief ? null : linesOver(items, fresh)), [brief, items, fresh]);
+
+  /** To the line where new messages start, with a little of what was read before it. */
+  const showNew = (el: HTMLElement, line: HTMLElement) => {
+    el.scrollTop += line.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientHeight / 6;
+  };
+  // Keep the newest in view while the reader is at the bottom. With more new messages than fit, it opens where they start,
+  // and so it does for what came in while the window was out of sight.
   useEffect(() => {
     const el = log.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
+    if (!el || !stick.current) return;
+    el.scrollTop = el.scrollHeight;
+    if (status !== "ready") return;
+    const looking = placed.current && document.visibilityState !== "hidden";
+    placed.current = true;
+    const line = looking || focus || land ? null : el.querySelector<HTMLElement>("[data-fresh]");
+    if (line && line.getBoundingClientRect().top < el.getBoundingClientRect().top) { stick.current = false; showNew(el, line); }
   }, [items.length, status, marks]);
   const onScroll = () => {
     scrollVersion.current++;
     const el = log.current;
-    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    if (!el) return;
+    const below = el.scrollHeight - el.scrollTop - el.clientHeight;
+    stick.current = below < 40;
+    if (stick.current) { setUp(null); return; }
+    const far = below > el.clientHeight / 2, seq = latestSeq(held.current);
+    setUp(u => (u?.far === far ? u : { seq: u?.seq ?? seq, far }));
+  };
+  const came = up ? cameSince(items, me, up.seq) : 0;
+  const toNewest = () => {
+    const el = log.current;
+    if (!el) return;
+    // The button goes once the end is reached, so the keyboard is in the log before that.
+    el.focus({ preventScroll: true });
+    el.scrollTo({ top: el.scrollHeight, behavior: reducedMotion() ? "auto" : "smooth" });
+  };
+  const toFirstNew = async () => {
+    const h = handle.current;
+    log.current?.focus({ preventScroll: true });
+    for (let i = 0, list = held.current; i < FIND_PAGES && oldestSeq(list) > newFrom; i++) {
+      const got = await loadOlder(true);
+      if (!got || handle.current !== h) return;
+      list = got;
+    }
+    requestAnimationFrame(() => {
+      const el = log.current, line = el?.querySelector<HTMLElement>("[data-fresh]");
+      if (el && line && handle.current === h) { stick.current = false; showNew(el, line); }
+    });
   };
 
   const member = !!conv && canWrite(conv, me);
@@ -932,7 +990,8 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
     }
   };
   useEffect(() => {
-    const visible = () => { void mark(); };
+    // Looked away with everything read: what comes in from here on is what will be new on coming back.
+    const visible = () => { if (document.visibilityState === "hidden" && status === "ready" && member && latest <= readSeq) setNewFrom(latest); void mark(); };
     visible();
     document.addEventListener("visibilitychange", visible);
     return () => document.removeEventListener("visibilitychange", visible);
@@ -1103,6 +1162,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
       {about?.closed && <p class="msg-note" role="note">{about.closed}</p>}
       {brief && conv && status === "ready" && <Facts b={b} turn={turn} conv={conv} names={names} me={me} />}
       {status === "error" && <div class="msg-note"><ErrorNote error={error} /><Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Try again</Button></div>}
+      {furtherBack && <ToFirstNew busy={older} onPress={() => void toFirstNew()} />}
       <div ref={log} class="msg-log" role="log" aria-label={`Messages${title ? ` in ${title}` : ""}`}
         aria-describedby={historyScope ? [place && `${historyId}-where`, !member && `${historyId}-read-only`].filter(Boolean).join(" ") || undefined : undefined}
         aria-busy={status === "loading" || older} onScroll={onScroll} tabIndex={0}>
@@ -1121,16 +1181,18 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
         {status === "ready" && !items.length && <p class="msg-note">No messages yet. {member ? "Write the first one below." : ""}</p>}
         {brief ? <BriefItems b={b} items={shownItems} conv={conv} title={title} me={me} names={names} failed={failed} canAnswer={member} onDm={onDm} onAnswer={answer} keep={keep} bots={botLines} via={viaWords}
           extra={m => <>{sentCard(asSent.get(rowKey(m)) ?? m)}<MessageCards items={carried.get(m.id) ?? []} /><ShareRef text={m.body} /><ReceivedPartnerProposal message={m} conversationId={id} kind={kind} me={me} /></>} /> : <ol class="msg-items" onKeyDown={moveBetweenAdds}>
-          {items.map(m => {
+          {items.map((m, i) => {
+            const line = over?.get(i);
             const original = canShowOriginal ? noticeOriginal(m, items, id) : undefined;
-            return <Row key={rowKey(m)} m={m} conversationId={id} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined}
+            return <Fragment key={rowKey(m)}>{line && <OverLine over={line} />}<Row m={m} conversationId={id} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined}
               highlight={!m.pending && m.id === highlight} onDm={onDm} sent={sentCard(m)} add={addTools} addStop={!m.pending && m.id === newest}
               marks={m.pending ? [] : marksOn(m.id)} change={changeOf(m)} {...(pressMark ? { onMark: pressMark } : {})}
               answers={<Answers m={m} items={items} names={names} me={me} onFind={onFind} />} {...(member && canAnswer(m) ? { onReply: (to: Message) => setReplying({ ...to }) } : {})}
-              onShowOriginal={original ? event => showOriginal(event, m, original) : undefined} />;
+              onShowOriginal={original ? event => showOriginal(event, m, original) : undefined} /></Fragment>;
           })}
         </ol>}
       </div>
+      {status === "ready" && !brief && up && (up.far || came > 0) && <ToNewest came={came} onPress={toNewest} />}
       {brief && later.held && <HeldStrip held={later.held} onUndo={() => { later.undo(); }} />}
       {brief && botLines && <GivingStrip bots={botLines} />}
       {brief && <Days b={b} names={names} me={me} />}
@@ -1154,13 +1216,13 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
 
 const preciseMessageTime = new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeStyle: "long" });
 
-/** Keep the log compact, but let people distinguish the original dates of old messages. */
+/** The clock only, since the day stands over the day's first message; the whole date is in the tooltip and read out. */
 function MessageTime({ at }: { at: number }) {
   const date = new Date(at);
   if (!Number.isFinite(date.getTime())) return <span class="muted">Time unavailable</span>;
   const precise = preciseMessageTime.format(date);
   return <time class="num muted" dateTime={date.toISOString()} title={precise}>
-    <span aria-hidden="true">{when(at)}</span><span class="sr-only">{precise}</span>
+    <span aria-hidden="true">{clock(at)}</span><span class="sr-only">{precise}</span>
   </time>;
 }
 

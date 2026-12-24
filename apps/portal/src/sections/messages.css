@@ -57,6 +57,16 @@ button.msg-group-head:focus-visible { outline: 2px solid var(--focus-ring); outl
 .msg-log:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .msg-more { display: flex; justify-content: center; padding: var(--sp-15) 0 var(--sp-05); }
 .msg-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+/* The day over its first message, and the line where new messages start. */
+.msg-over { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4) var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
+.msg-over::before, .msg-over::after { content: ""; flex: 1; height: 1px; background: var(--hair-0); }
+.msg-over[data-fresh]::before, .msg-over[data-fresh]::after { background: var(--progress); opacity: .4; }
+.msg-over-new { color: var(--progress-ink); font-weight: var(--fw-semibold); }
+/* The way to either end lies over the log, and takes no room from it. */
+.msg-jump { position: relative; z-index: 1; height: 0; display: flex; justify-content: center; }
+.msg-jump > * { position: absolute; box-shadow: var(--hover-shadow); }
+.msg-jump[data-at="top"] > * { top: var(--sp-2); }
+.msg-jump[data-at="end"] > * { bottom: var(--sp-2); }
 .msg-item { padding: var(--sp-15) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-05); border-left: 2px solid transparent; }
 /* What a message sent to a teammate points at: Open, and who has it. */
 .msg-sent { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); }
