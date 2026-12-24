@@ -168,6 +168,27 @@
       "default": false
     },
     {
+      "key": "labsHostPlan",
+      "type": "boolean",
+      "title": "Labs: Session plan",
+      "description": "A session plan in a live Creative session: whoever runs it lays the session out in a few steps (the usual ones for its kind, or their own), each with a length and, if they like, a lane of the board to call. Everyone sees the steps as a path under the live bar, each as long as its minutes, filling as the step's time goes; the lane the step calls is lit, and the live bar's timer counts the step down. Past its time the step turns warm instead of red, and the host moves everyone on with one button that names the next step. Moving on is a courtesy, not a lock. Off by default; also in Settings \u203a Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFollowHost",
+      "type": "boolean",
+      "title": "Labs: Follow the host",
+      "description": "Follow the host in a live Creative session: whoever runs it can have everyone's board follow the card they are on, shown as a soft ring in the host's colour with their name that glides from card to card, and can bring everyone to one card with a single press, even people looking around. Following is never a lock: anyone who reaches for the board is left to look around on their own, with one button to follow again. Off by default; also in Settings \u203a Labs.",
+      "default": false
+    },
+    {
+      "key": "labsGiveFloor",
+      "type": "boolean",
+      "title": "Labs: Give the floor",
+      "description": "Give the floor in a live Creative session: whoever runs it can hand the floor to one person, raised hands first, and everyone sees a banner in that person's colour with how long they have had it. The room can go quiet while they speak: floating reactions rest and are saved, then rise together for the speaker when they pass the floor back. Off by default; also in Settings \u203a Labs.",
+      "default": false
+    },
+    {
       "key": "labsHoldMove",
       "type": "boolean",
       "title": "Labs: Move cards by holding them",
