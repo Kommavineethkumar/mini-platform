@@ -5,7 +5,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, Icon, Segmented } from "@mini/kit";
 import { cardsText, fromLine, shortenedText, type CardsArrival, type NewCard } from "./arrivals";
-import { cardSourceKey, sourceIcon, sourceWords } from "./cardSource";
+import { sourceIcon, sourceWords } from "./cardSource";
 import { whenText } from "./Home";
 import { defaultTitle, KIND_ICON, KIND_LABEL, KINDS, LANES, LIMITS, type Kind } from "./model";
 import { CHOICES, firstChoice, type Choice, type Peek } from "./sessionChoices";
@@ -88,7 +88,7 @@ export function AddToSession({ arrival, choices, now, blocked, failed, returnPro
   // The chosen one stays in sight when the list is short, wherever it stands.
   const first = choices.slice(0, many), shown = session && !first.includes(session) ? [...first, session] : first;
   const more = choices.length - first.length;
-  const places = new Set(arrival.cards.map((c) => cardSourceKey(c.source)));
+  const places = new Set(arrival.cards.map((c) => (c.source ? sourceWords(c.source) : "")));
   const cut = shortenedText(arrival.shortened);
   return (
     <Dialog title={ADD_TITLE} sub={blocked ? <span role="status">{blocked}</span> : undefined} class="creative-offer creative-add" width={560} first=".add-row input:checked" onClose={onCancel}
@@ -105,11 +105,12 @@ export function AddToSession({ arrival, choices, now, blocked, failed, returnPro
         </p>
         {returnProblem && <p class="offer-why" role="alert">{returnProblem}</p>}
         <Picks paper legend="Cards" cards={arrival.cards.map((c) => c.text)} picked={picked} left={arrival.left} onPick={(i, v) => setPicked((p) => p.map((x, j) => (j === i ? v : x)))}
-          // Said under each card only when they are not all from one place, which the line above names.
+          // Said under each card only when they would not all say the same, which the line above says already.
           under={places.size > 1 ? (i) => { const s = arrival.cards[i]?.source; return s && <span class="paper-from"><Icon name={sourceIcon(s)} size={12} />{sourceWords(s)}</span>; } : undefined}
           all={arrival.cards.length > 4 && <button type="button" class="link-quiet" onClick={() => setPicked((p) => p.map(() => !p.some(Boolean)))}>{picked.some(Boolean) ? "Leave all out" : "Take all"}</button>} />
         {cut && <p class="muted offer-count" role="note">{cut}</p>}
-        <fieldset class="add-where">
+        {/* With no session here yet there is nothing to choose between. */}
+        {choices.length > 0 && <fieldset class="add-where">
           <legend class="offer-label">Where</legend>
           {shown.map((c) => (
             <Where key={c.session} name={name} checked={to === c.session} onChoose={() => setChosen({ to: c.session })} onEnter={go} icon={KIND_ICON[c.kind]} title={c.title}
@@ -117,7 +118,7 @@ export function AddToSession({ arrival, choices, now, blocked, failed, returnPro
           ))}
           {more > 0 && <button type="button" class="add-more" onClick={() => setMany((n) => n + CHOICES.more)}><Icon name="down" size={14} />{`Show ${Math.min(more, CHOICES.more)} more`}</button>}
           <Where name={name} checked={to === null} onChoose={() => setChosen({ to: null })} onEnter={go} icon="plus" title="New session" when="Starts with these cards" />
-        </fieldset>
+        </fieldset>}
         {session ? (
           <div key="lane" class="offer-kind add-into">
             <span class="offer-label" aria-hidden="true">Lane</span>

@@ -93,7 +93,8 @@ describe("the sheet", () => {
     await send(fromBoard());
     expect(text()).toContain("From Board: In review");
     expect(text()).toContain("All 3 cards will be added.");
-    expect(chosen()).toBe("New session");
+    // With no session here there is nothing to choose between, and the line above says where they are all from.
+    expect([chosen(), sheet()?.querySelector(".add-where"), sheet()?.querySelector(".paper-from")]).toEqual([undefined, null, null]);
     expect(sheet()?.querySelector<HTMLInputElement>('input[type="text"]')?.value).toBe("In review");
     expect(sessions()).toEqual([]);
     const boxes = [...(sheet()?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]') ?? [])];

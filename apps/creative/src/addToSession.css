@@ -1,7 +1,7 @@
 /* "Add to a session" (AddToSession.tsx): the sheet's two lists. The cards on their way are small paper cards, as they will look on the
    board; one left out goes faint and flat. The places they can go are plain rows, and the chosen one is filled with the kit's
    selection. */
-.creative-add .offer-cards.paper .offer-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: var(--sp-2); max-height: min(30vh, 264px); padding: var(--sp-05, 3px); margin-top: var(--sp-05); }
+.creative-add .offer-cards.paper .offer-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: var(--sp-2); flex: none; max-height: min(34vh, 288px); padding: var(--sp-05, 3px); margin-top: var(--sp-05); }
 .creative-add .offer-cards.paper li { min-width: 0; display: flex; }
 .creative-add .offer-cards.paper .mini-check { flex: 1; min-width: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-sm)); background: var(--ground-solid); box-shadow: var(--card-shadow); cursor: pointer; transition: box-shadow var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 .creative-add .offer-cards.paper .mini-check:has(input:not(:checked)) { background: transparent; box-shadow: none; outline: 1px dashed var(--line-2); outline-offset: -1px; color: var(--muted); }
