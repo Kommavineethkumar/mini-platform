@@ -735,6 +735,8 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
   if (kind === "steps") { void import("./picker/stepsRun").then((m) => m.runStepsPayload(payload), failToast); return; }
   // Something new to make (palette/make.ts), picked in the floating launcher.
   if (kind === "make") { void import("./palette/makeRun").then((m) => m.runMakePayload(payload), failToast); return; }
+  // Something done with a reminder there (palette/reminders.ts): the toast and its Undo are in this window.
+  if (kind === "reminder") { void import("./palette/reminderRun").then((m) => m.runReminderPayload(payload), failToast); return; }
   // The same for several picked at once (palette/groupActions.ts).
   if (kind === "hits") {
     void import("./palette/groupRun").then((m) => m.runGroupPayload(payload), failToast);
