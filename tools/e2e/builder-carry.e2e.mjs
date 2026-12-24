@@ -44,7 +44,7 @@ await run(async () => {
     await asha.picture("3-done");
   });
   await check("a copy that is there is brought to the next version, as one more version of it", async () => {
-    await asha.build("Call it Orders this week", [answer("Orders", "Orders this week")], 2);
+    await asha.build("Call it Weekly list", [answer("Orders", "Weekly list")], 2);
     await carry();
     must((await text()).includes(`${sales.name} has a copy from version 1.`), await text());
     await asha.picture("4-again");
