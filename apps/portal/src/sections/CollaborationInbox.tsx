@@ -384,7 +384,7 @@ function ExternalReviewLine({ account, review, onRefreshed }: { account: string;
       if (active.current) setBusy(false);
     }
   };
-  const color = w.tone === "ok" ? "var(--ok, #1a7f37)" : w.tone === "warn" ? "var(--warn, #9a6700)" : "var(--muted, #6e7781)";
+  const color = w.tone === "ok" ? "var(--ok-ink)" : w.tone === "warn" ? "var(--warn-ink)" : "var(--muted, #6e7781)";
   return (
     <section class="muted" style={{ marginTop: "var(--sp-1)", fontSize: "var(--fs-body)" }} aria-label="Linked review outside Mini">
       <div>
