@@ -1,4 +1,4 @@
-// Look again (Labs), marks in the page: the pure part. With the diff open, or from the chip, the changed passages are marked in the
+// Look again, marks in the page: the pure part. With the diff open, or from the chip, the changed passages are marked in the
 // page itself so the person sees where a change is, and can step through them (src/lookAgainMarks.ts holds the state, the UI is in
 // ui/LookAgain.tsx).
 //

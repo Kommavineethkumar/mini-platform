@@ -2,7 +2,7 @@ import type { RefObject } from "preact";
 import { useState, useRef, useLayoutEffect, useMemo } from "preact/hooks";
 import { Button, Pill, Section, Segmented, Select, Sheet, TextArea } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, useNow, useResource } from "../kitx";
+import { Async, EmptyState, Failed, Note, useNow, useResource } from "../kitx";
 import { useSession } from "../session";
 import { bare, fmtTime } from "../util";
 import { mini, toPortalError } from "../host";
@@ -383,14 +383,13 @@ function Review({ account, offer, place, now, titleRef, refreshing, refresh, cur
         footer={<Button onClick={closeEvidence}>Back to handoff</Button>}>
         {evidence.state === "loading" ? <p role="status">Checking shared evidence…</p>
           : evidence.state === "ready" ? <SnapshotBody view={viewOfSnapshot(evidence.content)} reviewsUnavailable />
-          : <><p role="alert">Shared evidence could not be confirmed.</p>
-            <Button size="sm" onClick={e => void openEvidence(evidence.id, evidence.request, e.detail === 0 ? e.currentTarget : null)}>Retry shared evidence</Button></>}
+          : <Failed error="Shared evidence could not be confirmed."><Button size="sm" onClick={e => void openEvidence(evidence.id, evidence.request, e.detail === 0 ? e.currentTarget : null)}>Retry shared evidence</Button></Failed>}
       </Sheet>}
       {decisionUnconfirmed && status === "offered" && <>
         <p role="status">Portal did not confirm this handoff decision. Check what Portal recorded without sending it again.</p>
         <Button size="sm" disabled={busy || refreshing || decisionPending} onClick={() => void checkDecision()}>Check handoff decision</Button>
       </>}
-      {error && <div role="alert">{error}</div>}
+      <Failed error={error} />
     </Section>
   );
 }

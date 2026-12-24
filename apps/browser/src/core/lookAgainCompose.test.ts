@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Look again (Labs): the composed reading takes text from open shadow roots and slots where the page draws it, matches the
+// Look again: the composed reading takes text from open shadow roots and slots where the page draws it, matches the
 // Reader's snapshot on a page without web components, and an older light-DOM reading starts again only when it would differ.
 import { afterEach, describe, expect, it } from "vitest";
 import { COMPOSED_FORMAT, LOOK_FETCH_SCRIPT } from "./lookAgainCompose";

@@ -10,6 +10,7 @@ import { BOARD_TOOLS, CHECK_PLAN, PLAN_STEP_UPDATE, READ_ONLY_VIRTUAL, TODO_TOOL
 import type { ActionInfo, AgentPlatform, AskResult, BotTriggerOutput, ContentBlock, Conversation, DeadLetterEntry, Goal, KvStore, ResumePoint, ResumeTool, Run, RunOptions, RunSummary } from "./types";
 import type { TurnResult } from "./loop";
 import { chatScope, provideResume } from "./session";
+import { countGoOn } from "./after-restart";
 
 export const OWNER_ID = globalThis.crypto.randomUUID();
 export const HEARTBEAT_MS = 10_000;
@@ -51,6 +52,28 @@ export function forgetGoalRun(goal: Goal, runId: string): Goal | undefined {
   delete finals[runId];
   const { resumeTokens: _tokens, resumeFinals: _finals, ...rest } = goal;
   return { ...rest, ...(Object.keys(tokens).length ? { resumeTokens: tokens } : {}), ...(Object.keys(finals).length ? { resumeFinals: finals } : {}) };
+}
+
+/** Runs at work in this process, by the storage they write. Only the process itself knows that one of them is alive. */
+const atWork = new WeakMap<KvStore, Set<string>>();
+/** Runs of other views whose owner went quiet, seen by a view that was already open then (`AWAKE_MS`). */
+const quiet = new WeakMap<KvStore, Map<string, { beat: number; sure: boolean }>>();
+/**
+ * After a laptop wakes, every view finds every heartbeat old, before the owners get to write the next one. A view that
+ * was open when the owner last wrote waits this long, awake, before it believes that the owner is gone.
+ */
+export const AWAKE_MS = HEARTBEAT_MS + 5_000;
+
+function ownerIsGone(kv: KvStore, runId: string, beat: number): boolean {
+  let seen = quiet.get(kv);
+  if (!seen) quiet.set(kv, (seen = new Map()));
+  const known = seen.get(runId);
+  if (known?.beat === beat) return known.sure;
+  const look = { beat, sure: false };
+  seen.set(runId, look);
+  // A timer, not the clock: time asleep must not count.
+  setTimeout(() => { look.sure = true; }, AWAKE_MS);
+  return false;
 }
 
 /** The checkpoint is part of the run record, so parallel results cannot overwrite one another. */
@@ -99,6 +122,9 @@ export class ExecutionCheckpoint {
 
   start(): void {
     this.active = true;
+    let mine = atWork.get(this.store.kv);
+    if (!mine) atWork.set(this.store.kv, (mine = new Set()));
+    mine.add(this.run.id);
     const tick = () => {
       this.timer = setTimeout(() => {
         if (!this.active || !this.run.resume) return;
@@ -111,6 +137,7 @@ export class ExecutionCheckpoint {
 
   stop(): void {
     this.active = false;
+    atWork.get(this.store.kv)?.delete(this.run.id);
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
   }
@@ -196,13 +223,17 @@ export async function recoveryResult(
   tool: ResumeTool,
   actions: readonly ActionInfo[],
   ask: () => Promise<AskResult | undefined>,
+  /** What can be found out without the person: a result, or "run" when it is safe to call. */
+  find?: () => Promise<ToolResult | "run" | undefined>,
 ): Promise<ToolResult | undefined> {
   if (tool.result) return tool.result;
   if (tool.state === "intent" || readOnly(tool, actions)) return undefined;
+  const known = await find?.();
+  if (known) return known === "run" ? undefined : known;
   const answer = await ask();
-  if (answer?.status !== "answered") throw new ResumeDecisionRequired("The interrupted action needs your decision before the run can continue.");
+  if (answer?.status !== "answered") throw new ResumeDecisionRequired("One step may already have happened. The job goes on once you say whether it did.");
   if (answer.choiceId === "retry") return undefined;
-  if (answer.choiceId !== "skip" && answer.choiceId !== "done") throw new ResumeDecisionRequired("Choose retry, skip, or mark the action done.");
+  if (answer.choiceId !== "skip" && answer.choiceId !== "done") throw new ResumeDecisionRequired("Say whether the step happened before the job goes on.");
   return {
     type: "tool_result", toolUseId: tool.toolUseId,
     content: answer.choiceId === "done"
@@ -344,8 +375,11 @@ export function lastAlive(run: Pick<Run, "startedAt" | "steps" | "resume">): num
   return at;
 }
 
-/** Fence a stale generation using the exact record observed, never a fresh heartbeat. */
-export async function findInterruptedRuns(store: AgentStore, now = Date.now()): Promise<Run[]> {
+/**
+ * Fence a stale generation using the exact record observed, never a fresh heartbeat. `openSince`: when the view that asks
+ * was opened. An owner that wrote after that may only have slept with this computer (`AWAKE_MS`).
+ */
+export async function findInterruptedRuns(store: AgentStore, now = Date.now(), openSince?: number): Promise<Run[]> {
   const cas = store.kv.compareExchange?.bind(store.kv);
   if (!cas) return [];
   const interrupted: Run[] = [];
@@ -390,6 +424,9 @@ export async function findInterruptedRuns(store: AgentStore, now = Date.now()): 
       }
       if (summary.status !== run.status) await store.refreshRunIndex(run.id);
       if (now - run.resume.heartbeatAt <= OWNER_TIMEOUT_MS) continue;
+      // The view's own run is at work, however long this computer slept: its next heartbeat is on the way.
+      if (run.resume.ownerId === OWNER_ID && atWork.get(store.kv)?.has(run.id)) continue;
+      if (openSince !== undefined && run.resume.heartbeatAt >= openSince && !ownerIsGone(store.kv, run.id, run.resume.heartbeatAt)) continue;
       // The run ended when its owner was last seen, not when the loss was noticed: the silence after it is not run time.
       // Its steps keep their state: resuming reads a step still waiting on a request, and discarding says how each was left.
       const next: Run = { ...run, status: "interrupted", reason: "interrupted", endedAt: lastAlive(run), resume: { ...run.resume, generation: run.resume.generation + 1 } };
@@ -450,7 +487,7 @@ async function reconcileProvider(p: AgentPlatform, run: Run & { resume: ResumePo
 }
 
 /** Claim the interrupted generation and continue the original run with its original limits. */
-export async function resumeRun(p: AgentPlatform, runId: string, input: { options?: Partial<RunOptions>; signal?: AbortSignal; onRun?: (run: Run, conv: Conversation) => void } = {}) {
+export async function resumeRun(p: AgentPlatform, runId: string, input: { options?: Partial<RunOptions>; signal?: AbortSignal; byItself?: boolean; onRun?: (run: Run, conv: Conversation) => void } = {}) {
   const store = new AgentStore(p.store);
   const cas = p.store.compareExchange?.bind(p.store);
   if (!cas) throw new Error("Atomic storage is required to resume a run safely.");
@@ -465,7 +502,7 @@ export async function resumeRun(p: AgentPlatform, runId: string, input: { option
   const stoppedBeforeClaim = (): TurnResult => ({ run, conversation: conv, text: "" });
   const actions = await p.listTools();
   if (input.signal?.aborted) return stoppedBeforeClaim();
-  if (!p.ask && (run.resume.pendingTools ?? []).some((tool) => !tool.result && tool.state === "dispatched" && !readOnly(tool, actions))) {
+  if (!p.ask && !p.callOutcome && (run.resume.pendingTools ?? []).some((tool) => !tool.result && tool.state === "dispatched" && !readOnly(tool, actions))) {
     throw new Error("This host cannot ask what to do with the interrupted action.");
   }
   const options: RunOptions = { ...run.resume.options, ...input.options, mode: run.mode, research: run.research, maxSteps: run.maxSteps };
@@ -474,7 +511,7 @@ export async function resumeRun(p: AgentPlatform, runId: string, input: { option
   const reviewed = await reconcileProvider(p, { ...run, resume: run.resume }, input.signal);
   // Stop during read-only preparation must not consume the recoverable checkpoint.
   if (input.signal?.aborted) return stoppedBeforeClaim();
-  const next: Run = { ...reviewed, status: "running", reason: undefined, endedAt: undefined, resume: { ...reviewed.resume, ownerId: OWNER_ID, generation: run.resume.generation + 1, heartbeatAt: Date.now(), ownerView: input.options?.ownerView } };
+  const next: Run = { ...reviewed, status: "running", reason: undefined, endedAt: undefined, resume: { ...reviewed.resume, ownerId: OWNER_ID, generation: run.resume.generation + 1, heartbeatAt: Date.now(), ownerView: input.options?.ownerView, cutAt: lastAlive(run), byItself: input.byItself ? countGoOn(run) : undefined } };
   if (!await cas(K.run(runId), run, next)) throw new Error("Another owner already took this run.");
   try {
     await publishStatus(store, next);

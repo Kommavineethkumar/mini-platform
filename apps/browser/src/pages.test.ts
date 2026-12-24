@@ -1351,6 +1351,23 @@ describe("authoritative navigation", () => {
     emit({ id, event: "navigated", loading: false, loadVersion: 5, canGoForward: true });
     expect(P.pages.value.a).toMatchObject({ loading: false, canForward: true });
   });
+  it("says that an address did not open when the engine told of the load first, and only for the last address asked for", async () => {
+    await open("a", "https://a.example/"); await P.ensurePage(S.tabs.value.tabs[0]!);
+    const id = P.pages.value.a!.wvId, words = "Could not open https://gone.example/: net::ERR_CONNECTION_REFUSED";
+    wv.navigate.mockImplementationOnce(async () => { emit({ id, event: "loading", url: "https://gone.example/" }); throw new Error(words); });
+    await expect(P.navigate("a", "https://gone.example/")).rejects.toThrow(words);
+    expect(P.pages.value.a).toMatchObject({ wvId: id, loading: false, failed: words });
+    // The next address clears it, and a failure of the one before it that comes late says nothing.
+    let fail: (e: Error) => void = () => {};
+    wv.navigate.mockImplementationOnce(() => { emit({ id, event: "loading", url: "https://gone.example/" }); return new Promise((_, no) => { fail = no; }); });
+    const first = P.navigate("a", "https://gone.example/").catch((e: Error) => e.message);
+    await vi.waitFor(() => expect(wv.navigate).toHaveBeenCalledTimes(2));
+    await P.navigate("a", "https://b.example/");
+    emit({ id, event: "loading", url: "https://b.example/" });
+    fail(new Error(words));
+    expect(await first).toBe(words);
+    expect(P.pages.value.a).toMatchObject({ loading: true, failed: undefined });
+  });
   it("surfaces a crashed page with its engine for recovery", async () => {
     await open("a", "https://a.example/"); await P.ensurePage(S.tabs.value.tabs[0]!);
     emit({ id: P.pages.value.a?.wvId, event: "closed", reason: "Renderer crashed" });
