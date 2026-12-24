@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.15.0",
+  "version": "1.16.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"

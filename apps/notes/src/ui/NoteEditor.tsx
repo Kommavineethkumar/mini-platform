@@ -42,7 +42,8 @@ import { useFolds } from "../parts/useFolds";
 import { useParts } from "../parts/useParts";
 import { useNotePictures } from "../pictures/useNotePictures";
 import { RelatedNotes } from "../related/RelatedNotes";
-import { sendNote } from "../sendTo";
+import { answerSelection, selectedMarkdown } from "@mini/sdk/sendTo";
+import { noteShare, sendNote } from "../sendTo";
 import { useFollowUp } from "../followup/useFollowUp";
 import { useBoardSend } from "../board/useBoardSend";
 import type { Todos } from "../todos/useTodos";
@@ -234,6 +235,16 @@ export function NoteEditor({
   const again = useAgainWeekly({ noteId: sel.kind === "note" && current && writable && !conflict && !previewing ? sel.id : null, draft, shared: !!room || (team && !personalCopy), taRef });
   const runRecipe = useRecipeThis(current, draftTitle, !!room || (team && !personalCopy));
   const selected = () => { const ta = taRef.current; return showWrite && ta && ta.value === draft ? ta.value.slice(ta.selectionStart, ta.selectionEnd) : ""; };
+  // "Send to…" on the shell's card beside words selected in the note: as the note has them, a picked checklist with its boxes in Preview
+  // too, and with the way back to it.
+  const selectedShare = useRef<() => ReturnType<typeof noteShare>>(() => null);
+  selectedShare.current = () => {
+    if (sel.kind !== "note" && sel.kind !== "new") return null;
+    const s = document.getSelection(), at = s?.rangeCount && !s.isCollapsed ? s.getRangeAt(0).commonAncestorContainer : null;
+    const picked = at && previewRef.current?.contains(at) ? selectedMarkdown(previewDraft, s?.toString() ?? "") : selected();
+    return picked.trim() ? noteShare({ id: sel.kind === "note" ? sel.id : undefined, title: draftTitle, text: draft }, picked) : null;
+  };
+  useEffect(() => answerSelection(mini, () => selectedShare.current()), []);
   /** Send to…: the note is saved first, so that a new one can be opened again from where it was sent. */
   const sendTo = async (words: string) => {
     const text = draft, title = draftTitle, ws = workspace.current;
