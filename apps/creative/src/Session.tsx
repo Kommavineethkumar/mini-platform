@@ -89,7 +89,7 @@ import { sessionDid } from "./sharedSession";
 import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
 import { RecapSent } from "./RecapSent";
-import { RecapRow } from "./RecapGo";
+import { RecapBack, RecapRow, type GoToCard, type RecapLeft } from "./RecapGo";
 import { mayPass } from "./tryAgain";
 import { appOfHandler, keepCame, readCame, type Came } from "./cameOf";
 import { ADD_TO_TASK, TASK_ICON, toTask } from "./addToTask";
@@ -2299,7 +2299,7 @@ const RecapPanel = memo(function RecapPanel({ recap, groups, canCopy, onCopy, on
   /** How it went, for the host (Labs; hostNotes.ts): opens the host's notes once the session has ended. */
   onNotes?: () => void;
   /** Brings a card of the recap into sight on the board, lit for a moment. */
-  onCard?: (id: string) => void;
+  onCard?: GoToCard;
 }) {
   const [open, setOpen] = useState(false);
   const [arriving, setArriving] = useState(() => arrive && motionLevel() === "full");
@@ -2421,7 +2421,7 @@ const RecapPanel = memo(function RecapPanel({ recap, groups, canCopy, onCopy, on
                 : recap.votes === 0 && canVote && <p class="muted recap-nudge">No votes yet. Press <span class="recap-nudge-vote" aria-hidden="true"><Icon name="up" size={12} /></span><span class="sr-only">Vote</span> on the cards you like most.</p>}
               <div class="recap-lanes">
                 {groups.filter((g) => g.stage === "agreed").map(groupOf)}
-                {actionItems && actionItems.actions.length > 0 && <ActionItemsRecap ai={actionItems} rowStyle={rows(actionItems.actions.length)} />}
+                {actionItems && actionItems.actions.length > 0 && <ActionItemsRecap ai={actionItems} rowStyle={rows(actionItems.actions.length)} onCard={onCard} />}
                 {groups.filter((g) => g.stage !== "agreed").map(groupOf)}
               </div>
               {!veiled && awards.length > 0 && <section aria-label="Reactions">
@@ -4822,15 +4822,17 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   }, [board, narrow, showLane]);
   // From the recap (RecapGo.tsx): the same, found again behind a search or in a closed stack. One function for as long as the
   // session is open, so the recap is not drawn again for a change on the board it does not tell of.
-  const recapCard = useRef((_id: string) => {});
-  recapCard.current = (id) => {
+  const recapCard = useRef<GoToCard>(() => {});
+  const [recapLeft, setRecapLeft] = useState<RecapLeft | null>(null);
+  recapCard.current = (id, row) => {
     if (!cards.has(id)) { setNotice({ text: CARD_GONE, tone: "ok" }); return; }
     const top = stacks?.under.get(id);
     if (found && !found.has(id)) setFind(NO_FIND);
     if (top) setOpenStacks((was) => new Set(was).add(top));
     showCard(id);
+    setRecapLeft({ id, row });
   };
-  const onRecapCard = useCallback((id: string) => recapCard.current(id), []);
+  const onRecapCard = useCallback<GoToCard>((id, row) => recapCard.current(id, row), []);
   const hasCard = useCallback((id: string) => cards.has(id), [cards]);
   // Follow the host: bring a card into sight, its lane first on a narrow window; the keyboard stays where it was.
   const leadShowCard = useCallback((id: string) => {
@@ -5901,6 +5903,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && (
         <div class="creative-undo-float">
           {undoShown && !error && undoOffer && <UndoNotice text={undoOffer.text} said={undoOffer.said} open={undoOffer.open} onUndo={undoRemoval} onDismiss={dropUndo} hold={holdUndo} />}
+          {recapLeft && !undoShown && <RecapBack key={recapLeft.id} left={recapLeft} keys={() => !picking && !draggingRef.current && !overlayOpen()} onDone={() => setRecapLeft(null)} />}
         </div>
       )}
       {presentOn && pathOpen && canShow && (
