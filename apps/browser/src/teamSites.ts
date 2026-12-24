@@ -17,7 +17,7 @@ const REFUSED: Record<Refusal, string> = {
   notWeb: "Only sites on the web can have a note.",
   here: "Only this computer can open that site, so there is nothing to tell the team.",
 };
-const FULL = `The team has notes on ${TEAM_SITES_MAX} sites already. Remove one, then add this one.`;
+const FULL = `The team has ${TEAM_SITES_MAX} site notes already. Remove one, then add this one.`;
 
 export function askSiteNote(p: { url: string; private?: boolean }): void {
   const offer = siteOffer(p);
