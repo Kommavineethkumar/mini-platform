@@ -13,7 +13,7 @@ const apiMocks = vi.hoisted(() => ({
   list: vi.fn(async () => ({ path: "", entries: [{ path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false }] })),
   recent: vi.fn(async (): Promise<{ items: { id: string }[] }> => ({ items: [] })), bookmarks: vi.fn(async (): Promise<{ bookmarks: string[] }> => ({ bookmarks: [] })),
   read: vi.fn(async (_path: string): Promise<{ path?: string; preview: Record<string, unknown>; revision?: string }> => ({ preview: { kind: "markdown", content: "# Welcome", outline: ["Welcome"], size: 9 }, revision: contentHash("# Welcome") })),
-  checkpoints: vi.fn(async (_path?: string) => ({ checkpoints: [] as any[] })),
+  checkpoints: vi.fn(async (_path?: string) => ({ checkpoints: [] as unknown[] })),
   search: vi.fn(async (): Promise<Pick<FilesActions["files.search.v1"]["output"], "results">> => ({ results: [] })),
   diff: vi.fn(async (id: string): Promise<Omit<FilesActions["files.checkpoint.diff.v1"]["output"], "checkpoint"> & { checkpoint: unknown }> => ({ diff: `--- checkpoint\n+++ current\n-old line from ${id}\n+# Welcome`, checkpoint: { id }, currentExists: true, review: { path: "README.md", currentHash: `reviewed-${id}` } })),
   restore: vi.fn(async (id: string) => ({ restored: true, path: "README.md", checkpointId: id })),
@@ -42,7 +42,7 @@ const allBanners = async () => {
   if (more && more.getAttribute("aria-expanded") !== "true") await act(() => { more.click(); });
 };
 document.body.append(host);
-if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as never;
 // Some tests give the checkpoint list a lasting reply. Put back the default empty list so a later test
 // sees the same replies whether it runs alone or after them.
 afterEach(() => { render(null, host); sdkMocks.slot = "full-page"; apiMocks.checkpoints.mockReset(); });
@@ -447,13 +447,13 @@ describe("Files view", () => {
   });
 
   it("renders line numbers for code and a collapsible JSON tree", async () => {
-    apiMocks.read.mockResolvedValueOnce({ preview: { kind: "code", content: "first\nsecond", size: 12 } } as any);
+    apiMocks.read.mockResolvedValueOnce({ preview: { kind: "code", content: "first\nsecond", size: 12 } } as never);
     await mount();
     // The numbers are drawn by the lines themselves (styles.css), so what is read and copied is the file's own text.
     expect([...host.querySelectorAll(".code-line")].map((line) => line.textContent)).toEqual(["first\n", "second"]);
 
     render(null, host);
-    apiMocks.read.mockResolvedValueOnce({ preview: { kind: "json", tree: { ok: true }, content: "{\"ok\":true}", size: 11 } } as any);
+    apiMocks.read.mockResolvedValueOnce({ preview: { kind: "json", tree: { ok: true }, content: "{\"ok\":true}", size: 11 } } as never);
     await mount();
     expect(host.querySelector('[aria-label="JSON preview"]')).toBeTruthy();
     expect(host.textContent).toContain("ok");
@@ -2707,7 +2707,7 @@ describe("Checkpoints rewind", () => {
   it("offers Open in Reader for a PDF and hands it over as the standard open.file intent", async () => {
     sdkMocks.toast.mockClear(); sdkMocks.send.mockClear();
     apiMocks.list.mockResolvedValueOnce({ path: "", entries: [{ path: "papers/a.pdf", name: "a.pdf", kind: "file", size: 90000, mtime: 1, hidden: false, blocked: false }] });
-    apiMocks.read.mockResolvedValueOnce({ preview: { kind: "pdf", summary: "PDF document · 87.9 KB", size: 90000 } } as any);
+    apiMocks.read.mockResolvedValueOnce({ preview: { kind: "pdf", summary: "PDF document · 87.9 KB", size: 90000 } } as never);
     await mount();
     const button = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Open in Reader")) as HTMLButtonElement;
     expect(button).toBeTruthy();
@@ -2774,7 +2774,7 @@ describe("Checkpoints rewind", () => {
     sdkMocks.toast.mockClear();
     sdkMocks.send.mockClear();
     sdkMocks.send.mockResolvedValueOnce({ ok: false, handler: null, status: "none" }).mockResolvedValueOnce({ ok: false, handler: null, status: "none" });
-    apiMocks.read.mockResolvedValueOnce({ preview: { kind: "pdf", summary: "PDF document · 1.0 KB", size: 1000 } } as any);
+    apiMocks.read.mockResolvedValueOnce({ preview: { kind: "pdf", summary: "PDF document · 1.0 KB", size: 1000 } } as never);
     await mount();
     const button = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Open in Reader")) as HTMLButtonElement;
     await act(async () => { button.click(); for (let i = 0; i < 6; i++) await Promise.resolve(); });

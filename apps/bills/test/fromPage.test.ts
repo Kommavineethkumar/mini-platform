@@ -1,6 +1,6 @@
 // What a page sends to Bills: only fields that are what they should be, no long number, and nothing worked out that the page does not say.
 import { describe, expect, it } from "vitest";
-import { alreadyHere, isTheirs, pageAmount, readPageBill } from "../src/fromPage";
+import { alreadyHere, isTheirs, pageAmount, readPageBill, trialFrom } from "../src/fromPage";
 import type { BillOut } from "../src/outlook";
 import { webPage } from "../src/pricePage";
 
@@ -19,7 +19,7 @@ describe("reading what was sent", () => {
   });
   it("drops prices that are not prices, those for the first months and those that are there twice", () => {
     expect(read({ prices: [price(0), price(-5), price(11900, { currency: "Rs" }), price(11900, { unit: "moon" }), price(9900, { intro: true }), price(17900), price(17900), "x", null] })?.prices).toEqual([price(17900)]);
-    expect(read({ prices: Array.from({ length: 50 }, (_, i) => price(100 + i)) })?.prices).toHaveLength(12);
+    expect(read({ prices: Array.from({ length: 50 }, (_, i) => price(100 + i)) })?.prices).toHaveLength(24);
   });
   it("keeps no card, account or customer number: not in the name, not in the address", () => {
     expect(read({ title: "Power 4111111111111111 bill No.20264411", prices: [price(100)] })?.name).toBe("Power bill");
@@ -33,8 +33,10 @@ describe("reading what was sent", () => {
     expect(read({ said: "5/1/2027" })?.said).toBe("5/1/2027");
     expect(read({ said: "5/1/2027", next: "2027-01-05" })?.said).toBeUndefined();
     expect(read({ trial: { days: 30 } })?.trial).toEqual({ days: 30 });
+    expect(read({ trial: { months: 1 } })?.trial).toEqual({ months: 1 });
+    expect([trialFrom({ days: 30 }, "2026-12-25"), trialFrom({ months: 1 }, "2027-01-31"), trialFrom({ until: "2027-01-24" }, TODAY), trialFrom(undefined, TODAY)]).toEqual([{ text: "30 days", until: "2027-01-24" }, { text: "1 month", until: "2027-02-28" }, null, null]);
     expect(read({ trial: { until: "2027-01-24" } })).toMatchObject({ trial: { until: "2027-01-24" }, next: "2027-01-24" });
-    for (const trial of [{ days: 0 }, { days: 4000 }, { days: "30" }, { until: "2026-01-01" }, 5]) expect(read({ trial })?.trial).toBeUndefined();
+    for (const trial of [{ days: 0 }, { days: 4000 }, { days: "30" }, { months: 13 }, { until: "2026-01-01" }, 5]) expect(read({ trial })?.trial).toBeUndefined();
   });
   it("offers to follow only an open page of prices", () => {
     expect(read({ prices: [price(100)] })?.watch).toBeUndefined();

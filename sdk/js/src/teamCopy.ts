@@ -1,27 +1,27 @@
-// The team's list as this device last read it, for the morning reminder, the launcher, the widget and an agent: a worker can not open a
-// room, but the SDK keeps a copy of each room in the app's own storage. The copy does not say who this person is there, nor what the place
-// is called, so the view keeps that beside it when a room opens.
-import type { WorkerCtx } from "@mini/sdk/worker";
+// What the team shares in an app as this device last read it (`@mini/sdk/teamCopy`), for a reminder, the launcher, a widget and an agent:
+// a worker can not open a room, but the SDK keeps a copy of each room in the app's own storage (collab.ts). The copy does not say who this
+// person is there, nor what the place is called, so the view keeps that beside it when a room opens.
 import { collabScopeKey } from "@mini/types";
 import { addDays, isDay, localDay } from "./days";
+import type { WorkerCtx } from "./worker";
 
-/** Who I am in a workspace or project, by its key, what it is called, and the day its list was last opened here. */
+/** Who I am in a workspace or project, by its key, what it is called, and the day it was last opened here. */
 const ME = "me:";
-/** A list nobody opened here for this long says nothing any more: the person may have left, and what it says is old. */
+/** What nobody opened here for this long says nothing any more: the person may have left, and what it says is old. */
 const STALE_DAYS = 30;
 
 type Cap = <T>(capability: string, op: string, args?: unknown) => Promise<T>;
 interface Kept { key: string; value: unknown }
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 
-export const keepMe = (cap: Cap, scope: string, { id, name, looks }: { id: string; name: string; looks: boolean }, today: string): Promise<unknown> => cap("storage.kv", "set", { key: ME + scope, value: { v: 1, id, on: today, in: name, ...(looks ? { looks } : {}) } });
+export const keepMe = (cap: Cap, scope: string, { id, name, looks }: { id: string; name: string; looks?: boolean }, today: string): Promise<unknown> => cap("storage.kv", "set", { key: ME + scope, value: { v: 1, id, on: today, in: name, ...(looks ? { looks } : {}) } });
 
 export interface Copy<T> {
   me: string;
-  /** This person may only look there. */
-  looks: boolean;
-  /** The workspace or project, and the last day something of the list was read. */
+  /** The workspace or project, and the last day something of the room was read. */
   name: string; day: string;
+  /** This person may look but not change anything there. */
+  looks?: boolean;
   entries: { id: string; value: T; seq: number; by: string; at: number }[];
 }
 type ProblemOf = (id: string, value: unknown) => string | null;
@@ -39,9 +39,9 @@ async function copyOf<T>(ctx: WorkerCtx, scope: string, place: unknown, room: st
     return isObj(e) && e.tomb !== true && typeof e.seq === "number" && typeof e.by === "string" && typeof e.at === "number" && problemOf(id, e.value) === null
       ? [{ id, value: e.value as T, seq: e.seq, by: e.by, at: e.at }] : [];
   });
-  // The list goes on being read while the app is open, so a change that is here says more than the day it was opened.
+  // The room goes on being read while the app is open, so a change that is here says more than the day it was opened.
   const changed = localDay(Math.max(0, ...entries.map((e) => e.at)));
-  return { me: place.id, looks: place.looks === true, name: typeof place.in === "string" && place.in ? place.in : "your team", day: changed > place.on && changed <= today ? changed : place.on, entries };
+  return { me: place.id, name: typeof place.in === "string" && place.in ? place.in : "your team", day: changed > place.on && changed <= today ? changed : place.on, ...(place.looks === true ? { looks: true } : {}), entries };
 }
 /** The room of that name in this workspace and those of its projects it was opened in lately: Mini keeps each workspace's storage apart. */
 export async function readCopies<T>(ctx: WorkerCtx, room: string, problemOf: ProblemOf, today: string): Promise<Copy<T>[]> {

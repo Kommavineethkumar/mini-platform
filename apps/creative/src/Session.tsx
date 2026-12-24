@@ -10,7 +10,7 @@ import { memo } from "preact/compat";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
 import {
-  ariaKeyShortcuts, AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LinkButton, LIVE_REACTION_MARKS, LiveBar, LivePeople, liveSpan, liveRefusalText, MenuItem, MenuSep, modPressed, motionLevel, frameHidden, Popover, Spinner,
+  ariaKeyShortcuts, AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LinkButton, LIVE_REACTION_MARKS, LiveBar, LivePeople, liveSpan, liveRefusalText, MenuItem, MenuSep, modPressed, motionLevel, frameHidden, mayWriteHere, Popover, Spinner,
   Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, useAutoChunk, useCollabRoom, useDoorway, useLiveSession, withTrail, type CollabPeerLike, type TrailStop,
 } from "@mini/kit";
 import {
@@ -461,6 +461,7 @@ const cardTitle = (readonly: boolean) => readonly ? READ_KEYS : CARD_KEYS;
 
 /** The menu row, and what a press on a card's label does. */
 export const onlyLabel = (l: Label): string => `Show only ${LABEL_TEXT[l]} cards`;
+export const onlyBy = (name: string): string => `Show only cards by ${name}`;
 
 /** Whether a menu or a dialog has the keyboard, so card keys leave it alone. */
 const overlayOpen = () => document.querySelector('[role="menu"], [role="dialog"]') !== null;
@@ -904,6 +905,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
     if (k === KEYS.pick && !e.repeat) { e.preventDefault(); act.pick(view, e.shiftKey); return; }
     if (k === KEYS.source && !e.repeat) { if (openSourceOf(self)) e.preventDefault(); return; }
     if (k === KEYS.task && !e.repeat && !e.shiftKey) { const step = act.task(view); if (step) { e.preventDefault(); step.run(); } return; }
+    if (k === KEYS.by && !e.repeat && !e.shiftKey) { if (card.by) { e.preventDefault(); act.only({ by: card.by.id }); } return; }
     if (readonly || e.repeat) return;
     if (k === KEYS.vote) { e.preventDefault(); if (picked && act.going(view).length > 1) act.voteMany(); else act.vote(view, true); }
     else if (k === KEYS.edit && !fixed) { e.preventDefault(); startEdit(); }
@@ -1027,7 +1029,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
     <li
       ref={el} style={hold !== null || reveal !== undefined || turn !== undefined || tactile ? { ...(hold !== null ? { minHeight: `${hold}px` } : {}), ...(reveal !== undefined ? { "--ri": Math.min(reveal, 12) } : {}), ...(turn !== undefined ? { "--ti": Math.min(turn, 16) } : {}), ...(tactile ? { "--rest": `${restTilt(view.id)}deg` } : {}) } as JSX.CSSProperties : undefined} class={`card${onScreen ? " on" : ""}${landed ? " landed" : ""}${arrived ? " arrived" : ""}${told ? " told" : ""}${menu ? " menu-open" : ""}${dragged ? " dragging" : ""}${dragged && lift ? " lifting" : ""}${back ? " back" : ""}${stackMore > 0 ? " stack-top" : ""}${stackMore > 0 && stackOpen ? " stack-open" : ""}${tucked ? " tucked" : ""}${stackOver ? " stack-over" : ""}${turn !== undefined ? " turning" : ""}${picked ? " picked" : ""}`} data-card={view.id} data-flip-key={view.id} data-heat={lit ? heat : undefined} data-by-hue={byHue}
       onAnimationEnd={onAnimationEnd}
-      tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={`ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown ${ariaKeyShortcuts(COPY_KEYS) ?? ""} ${ariaKeyShortcuts(PICK_ALL_KEYS) ?? ""}${readonly ? " X T" : " X T V E L 1 2 3 Delete Alt+ArrowUp Alt+ArrowDown"}`}
+      tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={`ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown ${ariaKeyShortcuts(COPY_KEYS) ?? ""} ${ariaKeyShortcuts(PICK_ALL_KEYS) ?? ""}${card.by ? " W" : ""}${readonly ? " X T" : " X T V E L 1 2 3 Delete Alt+ArrowUp Alt+ArrowDown"}`}
       draggable={canDrag} onDragStart={onDragStart} onDragEnd={() => { if (tactile) letGo(); onDrag?.(null); }}
       onDragEnter={stackable ? onStackOver : undefined} onDragOver={stackable ? onStackOver : undefined} onDragLeave={stackable ? onStackLeave : undefined} onDrop={stackable ? onStackDropHere : undefined}
       onMouseDown={(e) => { if ((e.shiftKey || modPressed(e)) && picks(e)) e.preventDefault(); /* no words selected on the way */ else if (canDrag && grab.current && e.button === 0) pressWithoutWords(e.currentTarget, e.detail); }} onClick={onPress}
@@ -1127,7 +1129,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
         {card.fromApp
           ? <span class="by from-app"><Icon name={TRAIL_APP_ICON.builder} size={12} /><span class="ell">{appCardSource(card)}</span></span>
           : card.anon ? <CardWriter card={card} mine={ownAnon} />
-          : <span class="by" data-only={card.by ? "by" : undefined} title={card.by ? `Show only cards by ${card.by.name}` : undefined}>{card.by ? card.by.name : `From ${writerOf(card)}`}</span>}
+          : <span class="by" data-only={card.by ? "by" : undefined} title={card.by ? `${onlyBy(card.by.name)} (W)` : undefined}>{card.by ? card.by.name : `From ${writerOf(card)}`}</span>}
         {/* Carry on from last time (lastTime.ts): the day this action was agreed, beside the name of who wrote it then. */}
         {card.last && <span class="from-last" title="Brought in from an earlier session"><Icon name="history" size={12} /><span class="ell">{cardOrigin(card)}</span></span>}
         {/* Where it came from in another app, and the way back there (SourceChip.tsx). */}
@@ -4392,7 +4394,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const onRecapNote = useCallback(() => { void handoffNow.current.makeNote(); }, []);
   const onRecapTask = useCallback(() => { void handoffNow.current.addToTask(); }, []);
   const onRecapApp = useCallback(() => { void handoffNow.current.makeApp(null); }, []);
-  const hasTasks = nextTasks.length > 0;
+  // Board takes nothing from someone whose access to the team is view only.
+  const mayTask = mayWriteHere(mini), hasTasks = mayTask && nextTasks.length > 0;
   // Once it has ended, a team that meets again goes on from here (nextSession.ts); it is there without a card too.
   const nextNow = useRef({ onNext, failed, busy: false });
   nextNow.current.onNext = onNext;
@@ -4405,8 +4408,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   } } } : undefined), [onward, ended]);
   const next = useMemo<NextJobs>(() => ({
     ...nextOne,
-    ...(hasTasks ? { tasks: onRecapTasks } : {}), followUp: { label: planned ? OPEN_FOLLOW_UP : PLAN_FOLLOW_UP, run: onRecapFollowUp }, board: onRecapBoard, app: onRecapApp, link: onRecapTask,
-  }), [hasTasks, nextOne, planned]);
+    ...(hasTasks ? { tasks: onRecapTasks } : {}), followUp: { label: planned ? OPEN_FOLLOW_UP : PLAN_FOLLOW_UP, run: onRecapFollowUp }, board: onRecapBoard, app: onRecapApp, ...(mayTask ? { link: onRecapTask } : {}),
+  }), [hasTasks, mayTask, nextOne, planned]);
   const onRecapLaunch = useCallback(() => setLaunchOpen(true), []);
   const share = useMemo<ShareJobs>(() => ({ send: onRecapSend, note: onRecapNote }), []);
   const copyRecapNow = useRef(copyRecap);
@@ -5538,7 +5541,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       // Where the session goes on.
       copyable && { key: "canvas", rank: 2, row: <MenuItem icon="grid" onClick={menuDo(() => { void putOnBoard(); })}>Put on a board</MenuItem> },
       copyable && { key: "app", rank: 2, row: <MenuItem icon="puzzle" onClick={menuDo(() => { void makeApp(null); })}>Make an app from this</MenuItem> },
-      canCopy() && { key: "task", rank: 2, row: <MenuItem icon={TASK_ICON} onClick={menuDo(() => { void addToTask(); })}>{ADD_TO_TASK}</MenuItem> },
+      canCopy() && mayTask && { key: "task", rank: 2, row: <MenuItem icon={TASK_ICON} onClick={menuDo(() => { void addToTask(); })}>{ADD_TO_TASK}</MenuItem> },
       carryOn && canCopy() && { key: "take", rank: 2, row: <MenuItem icon="popout" onClick={menuDo(() => { void takeAway(null); })}>{TAKE_SHAPE}</MenuItem> },
       bringable && otherPlaces > 0 && { key: "bring", rank: 2, row: <MenuItem icon="plus" onClick={menuDo(() => setBringing(true))}>{BRING}</MenuItem> },
       toBuild.length > 0 && { key: "fan-out", rank: 2, row: <MenuItem icon="wand" onClick={menuDo(() => { void fanOutToBuilder(); })}>{fanOutLabel(toBuild.length)}</MenuItem> },

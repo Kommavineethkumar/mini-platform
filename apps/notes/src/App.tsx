@@ -10,7 +10,7 @@ import { useBesideNote } from "./besideNote";
 import { usePageDrop } from "./sources/usePageDrop";
 import { useFileDrop } from "./files/useFileDrop";
 import { withoutFilePlaces } from "./files/model";
-import { APP_ID, KEY_PREFIX, LISTED, type AgentAccess, type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, agentsOnlyRead, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine } from "./core";
+import { APP_ID, KEY_PREFIX, LISTED, type AgentAccess, type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, agentsOnlyRead, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine, wordCount } from "./core";
 import type { ConflictView } from "./ConflictBanner";
 import { conflictSentence, resolve, type Choice } from "./conflict";
 import { createNoteSync, type NoteSync } from "./noteSync";
@@ -119,18 +119,6 @@ const NO_ROWS: readonly string[] = [];
 const LONG_DRAFT = 20_000;
 
 const sortSetting = (): "recent" | "title" => (mini.settings.sort === "title" ? "title" : "recent");
-const UNICODE_WS = /\s/;
-function wordCount(t: string): number {
-  let count = 0;
-  let inWord = false;
-  for (let i = 0; i < t.length; i++) {
-    const c = t.charCodeAt(i);
-    const ws = c === 32 || (c >= 9 && c <= 13) || (c >= 160 && UNICODE_WS.test(t[i]));
-    if (ws) inWord = false;
-    else if (!inWord) { inWord = true; count++; }
-  }
-  return count;
-}
 export const APP_NAME = "Notes";
 
 /** The shell title band: the open note (the app name as its subtitle), or the app and its note count when nothing is open. */

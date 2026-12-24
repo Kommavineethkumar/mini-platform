@@ -119,7 +119,7 @@ describe("editor worker", () => {
     expect(await worker["editor.write.v1"]({ path: "notes/é.md", content: "héllo", createDirs: true }, ctx)).toEqual({ path: "notes/é.md", bytes: 6 });
     expect(files["notes/é.md"]).toBe("héllo");
     expect(calls[0].args).toEqual({ path: "${workspace}/notes/é.md", content: "héllo", createDirs: true });
-    await expect(worker["editor.write.v1"]({ path: "a", content: 5 as any }, ctx)).rejects.toThrow(/content/);
+    await expect(worker["editor.write.v1"]({ path: "a", content: 5 as never }, ctx)).rejects.toThrow(/content/);
   });
 });
 

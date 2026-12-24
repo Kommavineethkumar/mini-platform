@@ -1,6 +1,7 @@
 // The chores of the team in front: the same list as one's own, with whose turn each is and who did it last.
 import { mini } from "@mini/sdk";
 import { Button, EmptyPanel, IconButton, MenuItem, Popover, Skeleton } from "@mini/kit";
+import { useWide } from "@mini/kit/src/useWide";
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { AheadDialog } from "./AheadDialog";
@@ -25,7 +26,6 @@ import { type Away, doneWhen, handFor, helping, lastText, noteText, onItFor, par
 import { SharedPage } from "./SharedPage";
 import { ShareSomeDialog } from "./ShareSomeDialog";
 import { LIST, show } from "./told";
-import { useWide } from "./useChores";
 import type { Back, Shared } from "./useShared";
 
 type Open = { kind: "add" } | { kind: "ideas" } | { kind: "some" } | { kind: "edit"; id: string; was: SharedChore } | { kind: "done-on"; id: string } | { kind: "put-off"; id: string } | { kind: "ask-hand"; id: string } | { kind: "note"; id: string } | { kind: "entry"; id: string; entry: SharedDone } | { kind: "gone" } | { kind: "away" } | { kind: "ahead" } | { kind: "lately" } | { kind: "remind" };
