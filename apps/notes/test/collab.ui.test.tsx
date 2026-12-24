@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
   openView: vi.fn(),
   sidebar: new Map<string, (value: { id: string; action: string }) => Promise<unknown>>(),
+  /** What Notes named as the item it shows, newest last; and how Mini hands it a teammate's key. */
+  shared: { shown: [] as unknown[], open: undefined as ((key: string) => unknown) | undefined, waiting: undefined as string | undefined },
   request: vi.fn<(method: string, path: string, body?: unknown) => Promise<unknown>>(),
   api: {
     list: vi.fn(async () => [{ id: "n_local", text: "Only mine", title: "Only mine", pinned: false, createdAt: 1, updatedAt: 1 }]),
@@ -33,6 +35,14 @@ vi.mock("@mini/sdk", async (actual) => ({
       return () => { mocks.sidebar.delete(name); };
     } },
     ui: { setTitle: vi.fn(), toast: mocks.toast, toastError: mocks.toastError, openView: mocks.openView },
+    shared: {
+      show: (item: unknown) => { mocks.shared.shown.push(item); },
+      onOpen: (cb: (key: string) => unknown) => {
+        mocks.shared.open = cb;
+        if (mocks.shared.waiting !== undefined) { cb(mocks.shared.waiting); mocks.shared.waiting = undefined; }
+        return () => { mocks.shared.open = undefined; };
+      },
+    },
   },
 }));
 import { createCollabRoom, type CollabDriver, type CollabDriverContext, type CollabDriverEvent, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
@@ -78,6 +88,8 @@ function relay() {
       setHold = { id, enter: entered, wait };
       return { started, release };
     },
+    /** Hold the next write, whatever it is, on its way to the portal. */
+    holdNext() { return this.holdSet("*"); },
     setStatus(status: "offline" | "live") { for (const member of members) member.deliver({ k: "status", status }); },
     refuseNextWrite() { refuseNext = true; },
     replayNextWithoutSession() { actorless = true; },
@@ -93,7 +105,7 @@ function relay() {
         async send(ops) {
           traffic.sends++;
           const holding = setHold;
-          if (holding && ops.some(op => op.op === "set" && op.id === holding.id)) {
+          if (holding && ops.some(op => op.op === "set" && (holding.id === "*" || op.id === holding.id))) {
             setHold = undefined;
             holding.enter();
             await holding.wait;
@@ -1663,5 +1675,129 @@ describe("Add to a task… from a team note", () => {
     await click(moreRow(ADD));
     expect(sent()).toEqual([]);
     expect(mocks.toastError).toHaveBeenCalledExactlyOnceWith("Board is not installed here. Install it from the Library, then try again.");
+  });
+});
+
+describe("the open note as one of the team's shared items", () => {
+  beforeEach(() => { mocks.shared.shown.length = 0; mocks.shared.waiting = undefined; mocks.stored.clear(); });
+  const named = () => mocks.shared.shown.at(-1);
+  const send = async (key: string) => { await act(async () => { must(mocks.shared.open)(key); }); await tick(); };
+  const errors = () => host.textContent ?? "";
+  const openRow = (title: string) => click([...host.querySelectorAll(".item")].find((row) => row.querySelector(".title")?.textContent === title));
+
+  it("names the team note that is open, follows its new title, and names none once it is closed or deleted", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Launch plan"));
+    await mount(teamScope("member"));
+    expect(named()).toBeNull();
+    await openRow("Launch plan");
+    expect(named()).toEqual({ key: "n_a", title: "Launch plan" });
+    await asha.update("n_a", note("n_a", "Launch plan, June", false, 2));
+    await vi.waitFor(() => expect(named()).toEqual({ key: "n_a", title: "Launch plan, June" }));
+    await asha.remove("n_a");
+    await vi.waitFor(() => expect(named()).toBeNull());
+  });
+
+  it("names a note for a person who can only view, too", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Launch plan"));
+    await mount(teamScope("viewer"));
+    await openRow("Launch plan");
+    expect(named()).toEqual({ key: "n_a", title: "Launch plan" });
+  });
+
+  it("never names a note on this device", async () => {
+    await mount(personalCollabScope("ws_1", { workspace: "Home" }));
+    await openRow("Only mine");
+    expect(textarea().value).toBe("Only mine");
+    expect(mocks.shared.shown.every((item) => item === null)).toBe(true);
+  });
+
+  it("names a new note only once the team has it", async () => {
+    await mount(teamScope("member"));
+    const send = net.holdNext();
+    await click(byLabel("New note"));
+    await act(async () => { const ta = textarea(); ta.value = "Fresh idea"; ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true })); });
+    await send.started;
+    await tick();
+    expect(named()).toBeNull();
+    send.release();
+    await vi.waitFor(() => expect(named()).toMatchObject({ title: "Fresh idea" }));
+  });
+
+  it("names nothing in my personal copy, and a teammate's key goes back to the team's notes", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Launch plan"));
+    await mount(teamScope("member"));
+    await openRow("Launch plan");
+    await click(host.querySelector(".collab-pill"));
+    await click(byText("Switch to my personal copy"));
+    await openRow("Launch plan");
+    expect(named()).toBeNull();
+    await type("Launch plan, my way");
+    await send("n_a");
+    expect(textarea().value).toBe("Launch plan");
+    expect(named()).toEqual({ key: "n_a", title: "Launch plan" });
+    expect(asha.get("n_a")?.value.text).toBe("Launch plan");
+  });
+
+  it("opens a teammate's key, also when Notes was opened for it", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Launch plan"));
+    await asha.update("n_b", note("n_b", "Budget"));
+    mocks.shared.waiting = "n_b";
+    await mount(teamScope("member"));
+    await vi.waitFor(() => expect(textarea().value).toBe("Budget"));
+    await send("n_a");
+    expect(textarea().value).toBe("Launch plan");
+    expect(named()).toEqual({ key: "n_a", title: "Launch plan" });
+  });
+
+  it("saves what is typed before it opens another note", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Launch plan"));
+    await asha.update("n_b", note("n_b", "Budget"));
+    await mount(teamScope("member"));
+    await openRow("Budget");
+    await act(async () => { const ta = textarea(); ta.value = "Budget, final"; ta.dispatchEvent(new Event("input", { bubbles: true })); });
+    await send("n_a");
+    expect(textarea().value).toBe("Launch plan");
+    expect(asha.get("n_b")?.value.text).toBe("Budget, final");
+  });
+
+  it("says so when the note is gone, and never opens a note of the person's own by a teammate's key", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Launch plan"));
+    mocks.stored.set("note:n_own", note("n_own", "Only mine"));
+    await mount(teamScope("member"));
+    await openRow("Launch plan");
+    for (const key of ["n_gone", "n_own"]) {
+      await send(key);
+      expect(errors()).toContain("That note is no longer in the team's notes.");
+      expect(textarea().value).toBe("Launch plan");
+    }
+  });
+
+  it("switches back to the team when Notes was left on the personal copy", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Launch plan"));
+    const team = teamScope("member");
+    const c = fakeCollab(team, net);
+    c.setScope(personalCollabScope("ws_1", { workspace: "Design" }));
+    vi.mocked(c.collab.setMode).mockImplementation(() => { setTimeout(() => c.setScope(team), 5); });
+    mocks.state.collab = c.collab;
+    mocks.shared.waiting = "n_a";
+    await act(async () => { render(<App />, host); });
+    await vi.waitFor(() => expect(textarea().value).toBe("Launch plan"));
+    expect(c.collab.setMode).toHaveBeenCalledTimes(1);
+    expect(errors()).not.toContain("That note is in a team's notes.");
+  });
+
+  it("says where the note is when no team's notes are on screen", async () => {
+    await mount(personalCollabScope("ws_1", { workspace: "Home" }));
+    await send("n_local");
+    expect(errors()).toContain("That note is in a team's notes.");
+    expect(host.querySelector('textarea[aria-label="Note text"]')).toBeNull();
   });
 });
