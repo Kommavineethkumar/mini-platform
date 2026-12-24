@@ -7,7 +7,9 @@ words, see the rows behind a figure, find, sort, keep only some rows, change cel
 src/desk.ts       the files open in one view: opening, sheets, order, typing, saving, looking at the disk again. No DOM
 src/edits.ts      what was typed, step by step; the file as opened stays the ground, so Undo also works past a save
 src/made.ts       tables that are no file yet, and the check on one another app hands over; paste.ts is the clipboard, Making.tsx their dialogs
+src/Tidy.tsx      "Tidy up": the panel over ui/tables/src/tidy, what the person left as it is, and the one line beside an answer
 src/shifted.ts    a question and its conditions after a column came or went
+src/Bring.tsx     a second table beside this one: add its columns, or compare the two; others.ts reads that table and never writes to it
 src/disk.ts       saving over a file and to a new name, with every way that can fail; hostDisk.ts is Mini's host behind it (diskOver.ts, also the worker's)
 src/append.ts     rows a log adds at the end of a CSV file while no view is open
 src/asking.ts     what is asked of a sheet: one list of conditions for the table and the question, the chosen group, what is kept of it
@@ -46,6 +48,18 @@ short one. A cell goes to the column of its name, wherever the person moved it; 
 at the right (files up to 1 MB). While the file has changes here that are not saved, or Excel or LibreOffice has it open, nothing is written and the
 answer says `wait`. With `once`, a row that is at the end already is left out, so a call that is made again adds nothing twice. Text of a page is one
 line and never a formula. Not into .xlsx: Mini's workers cannot open a zip.
+
+**Tidy up** (`ui/tables/src/tidy/`, no model) looks a table over in short turns: figures that are read as words or that a workbook keeps as text, rows
+that are there twice, one word written in several ways, dates written in several ways, stray spaces, empty rows and columns. Certain things start
+ticked, look-alikes ("Travell") never do, and what can be read two ways (3/4/2026, 1,200 beside 12,50) is told about and left. Codes with noughts in
+front, ids, units, shares, signs that differ, joiners of Tamil and Persian and spaces that set a line in are not touched. A fix is one step of `edits.ts`.
+In a workbook a figure kept as text reads the same as the number it should be, so `asNumber` (`file/typed.ts`) marks the typed text; the cell keeps its look.
+
+**A second table** (More › "Add columns from another table…", "Compare with another table…") is matched by a column of each (`ui/tables/src/match/`). Capital
+letters, spaces at the ends and the way a number or a date is written do not count, and the dialog says when that mattered. Nothing else is
+forgiven: "00731" is not 731, and it says so. An empty cell matches nothing, a key that stands several times takes the first row, and a row here never
+becomes two. Two lists without a column that names their rows are compared whole. Both are worked through in steps of 12 ms, and closing the
+dialog stops them. Added columns are one step in `edits.ts`: their cells are held as the column's own (`fills`), so 200,000 of them are one change and typing on stays quick.
 
 **Asking.** The field stands in one line over the table; an answer opens under it, with the table to its right from 860 px, below it
 under that, and in place of it once a group's rows are shown in a view narrower than 560 px. The conditions on the rows are one list

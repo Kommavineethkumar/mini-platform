@@ -48,7 +48,6 @@ export function ChorePage({ row, today, version, onDone, onDoneOn, onResume, onM
           : <Button icon={row.doneToday ? "check" : undefined} disabled={row.doneToday} onClick={() => onDone(row)}>{row.doneToday ? "Done today" : "Done"}</Button>}
         <Button haspopup="dialog" onClick={() => onDoneOn(row)}>Done on another day</Button>
         {!paused && <Button haspopup="menu" onClick={(e) => onMenu(menuAt(e, row, "not-now"))}>Not now</Button>}
-        <span class="ch-grow" />
         <IconButton icon="more" label={`More for ${row.name}`} haspopup="menu" onClick={(e) => onMenu(menuAt(e, row))} />
       </div>
       {!paused && row.due && <AsideTime host={mini} date={{ id: row.id, title: row.name, day: row.due < today ? today : row.due, open: { view: "main", params: { chore: row.id } } }} />}

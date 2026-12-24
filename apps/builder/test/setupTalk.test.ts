@@ -37,7 +37,7 @@ describe("the conversation", () => {
     expect(t.plan!.blueprint).toBe("live");
     expect(steps(t)).toEqual(["what", "name", "surfaces", "publisher"]);
     expect(progress(t)).toEqual({ done: 1, of: 4 });
-    expect(t.lines.at(-1)!.text).toContain("Live widget app");
+    expect(t.lines.at(-1)!.text).toContain("Checklist");
     expect(nextStep(t)).toBe("name");
 
     t = answer(t, "Release board");

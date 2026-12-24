@@ -1,6 +1,7 @@
 // The team actions for people in one project, each with their own Mini and one Portal between them: tools/e2e/two-people.ts.
 // What Ben does in Mini's own window is done here the way the shell does it: the same rooms, titles and entries.
 import { expect, it } from "vitest";
+import { aboutValue } from "@mini/types/aboutPeople";
 import { parseCoreDoc } from "@mini/types/coreRoom";
 import { entryValue } from "@mini/types/discussionIndex";
 import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
@@ -310,6 +311,14 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent reads what the team's words me
     await room(ben, "starters", { id: "who-to-ask", value: askValue([{ id: "a", topic: "Billing", who: { id: ben.id, name: "Ben" } }, { id: "b", topic: "Website", who: { id: "u_gone", name: "Leo" } }], "Ben") });
     expect(await read(asha)).toMatchObject({ words: [{ word: "NPI", askedBy: "Ben" }], ask: [{ topic: "Billing", ask: "Ben" }, { topic: "Website", ask: "Leo", left: true }], gaps: [] });
 
+    // Ben says of himself what he does and when: an agent finds him by it, and Vic, who may only look, reads it too.
+    await room(ben, "about", { id: `about-${ben.id}`, value: aboutValue({ does: "Invoices and refunds", reach: "Call me", hours: { from: 540, to: 1020, zone: "Asia/Kolkata" } }, "Ben") });
+    await room(asha, "about", { id: "about-u_else", value: aboutValue({ does: "Refunds" }, "Someone else") });
+    expect(await read(vic, "refunds")).toMatchObject({ words: [], ask: [], people: [{ name: "Ben", about: { does: "Invoices and refunds", reach: "Call me", hours: { from: "09:00", to: "17:00", zone: "Asia/Kolkata", now: expect.stringMatching(/^\d\d:\d\d$/) } } }], total: 1 });
+    expect((await read(asha, "billing")).ask).toMatchObject([{ ask: "Ben", about: { reach: "Call me" } }]);
+    const who = (await asha.asAgent("Claude", "platform.team.people.v1")).output.people;
+    expect(who.filter((p: { about?: unknown }) => p.about)).toMatchObject([{ name: "Ben", about: { does: "Invoices and refunds" } }]);
+
     const { card, done } = await allowed(asha, EXPLAIN, { title: "NPI", text: "New product introduction" });
     // The card says which word and what it will say.
     expect(JSON.stringify(card)).toContain("NPI");
@@ -408,6 +417,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent says who waits for whom, and a
     expect(await seen(asha)).toMatchObject({ gaps: [], onOthers: { tasks: [{ task: task.id, title: "Release page", to: "Ben", stands: "no_answer", where: "Launch", link: expect.stringContaining("dev.mini.teamboard") }] }, onYou: { tasks: [] } });
     expect(await seen(ben)).toMatchObject({ onOthers: { tasks: [] }, onYou: { tasks: [{ task: task.id, title: "Release page", addedBy: "Asha", where: "Launch" }] } });
 
+    // Before a meeting: the same for whoever is on it, with a guest told apart and what they say of their day.
+    expect(await allowed(ben, "platform.team.status.set.v1", { text: "Out from 3 pm", until: "cleared" })).toMatchObject({ done: { status: "ok" } });
+    const { output: met } = await asha.asAgent("Claude", "platform.team.waiting.v1", { people: ["Asha", "Ben", "Dana Guest"] });
+    expect(met).toMatchObject({ people: [{ name: "Ben", status: { text: "Out from 3 pm", via: "Claude" } }], notHere: ["Dana Guest"], gaps: [], onOthers: { tasks: [{ task: task.id }] } });
+
     const { card, done } = await allowed(asha, "platform.team.task.ask.v1", { task: task.id, title: "Release page", to: "Ben", text: "Can it go out on Friday?" });
     expect(JSON.stringify(card)).toMatch(/Release page/);
     expect(JSON.stringify(card)).toMatch(/Can it go out on Friday\?/);
@@ -450,7 +464,55 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent reads what a teammate wrote to
     expect(messages[1]).toMatchObject({ from: `user:${asha.id}`, via: "Claude", body: "Friday works for me." });
     expect((await read(ben, "Asha")).messages.at(-1)).toMatchObject({ from: "Asha", via: "Claude", unread: true });
 
+    // Its mistake is put right, and Ben reads the new words as corrected. What Asha writes herself is hers.
+    const sent = { to: "Ben", conversation: c.id, seq: 2, was: "Friday works for me." };
+    const right = await allowed(asha, "platform.team.message.correct.v1", { ...sent, text: "Thursday works for me." });
+    expect(right.card).toMatchObject({ preview: { text: "Instead of “Friday works for me.”:\nThursday works for me." }, where: { text: expect.stringMatching(/Ben/) } });
+    expect(right.done).toMatchObject({ status: "ok", output: { changed: true, seq: 2 } });
+    expect((await read(ben, "Asha")).messages.at(-1)).toMatchObject({ text: "Thursday works for me.", via: "Claude", corrected: true });
+    await hers.portal("POST", `conversations/${c.id}/messages`, { body: "See you then", clientId: "t-2" });
+    expect(await allowed(asha, "platform.team.message.correct.v1", { ...sent, seq: 3, was: "See you then", text: "Bye" })).toMatchObject({ done: { status: "failed", why: expect.stringMatching(/themselves/) } });
+    await his.portal("POST", `conversations/${c.id}/messages/${messages[0].id}/pin`, { on: true });
+    expect((await read(asha, "Ben")).pinned).toEqual([{ seq: 1, from: "Ben", text: "Can we move the launch to **Friday**?", by: "Ben" }]);
+    const gone = await allowed(asha, "platform.team.message.takeback.v1", { ...sent, was: "Thursday works for me." });
+    expect(gone).toMatchObject({ card: { preview: { text: "Thursday works for me." } }, done: { status: "ok", output: { changed: true } } });
+    expect((await read(ben, "Asha")).messages[1]).toMatchObject({ takenBack: true });
+
     // The other way round starts from nothing: no conversation yet, and none with someone who is not here.
     expect(await allowed(asha, "platform.team.message.send.v1", { to: "Zoe", text: "Hello" })).toMatchObject({ done: { status: "failed", why: expect.stringMatching(/Nobody here is called Zoe/) } });
+  } finally { await t.end(); }
+}, 120_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("an agent asks a teammate, waits, and has the answer as soon as it is there: by message, by a pick and on a task", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: ["dev.mini.platform"], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben"), his = shell(t, ben);
+    const wait = async (input: Record<string, unknown>) => { const from = Date.now(), { output } = await asha.asAgent("Claude", "platform.team.wait.v1", input); return { ...output, ms: Date.now() - from }; };
+    const { done: sent } = await allowed(asha, "platform.team.message.send.v1", { to: "Ben", text: "Which colour for the page?" }), { conversation, seq } = sent.output;
+    expect(await wait({ conversation, after: seq, seconds: 2 })).toMatchObject({ answered: false, messages: [], after: seq });
+    const answer = wait({ conversation, after: seq, from: "Ben" });
+    await his.portal("POST", `conversations/${conversation}/messages`, { body: "Blue", clientId: "t-2" });
+    const got = await answer;
+    expect(got).toMatchObject({ answered: true, messages: [{ from: "Ben", text: "Blue" }], after: seq + 1 });
+    expect(got.ms).toBeLessThan(10_000);
+
+    // A question with answers, picked by Ben's own agent after he allowed it.
+    await his.keep("Read this first");
+    const about = { app: APP, key: KEY, title: "Launch board", text: "Ship on Friday?" };
+    const { done: asked } = await allowed(asha, "platform.team.question.ask.v1", { ...about, answers: ["Yes", "No"] });
+    const pick = wait({ app: APP, key: KEY, after: asked.output.seq });
+    expect((await allowed(ben, "platform.team.discussion.join.v1", { app: APP, key: KEY })).done.status).toBe("ok");
+    expect((await allowed(ben, "platform.team.question.answer.v1", { ...about, seq: asked.output.seq, pick: ["Yes"] })).done.status).toBe("ok");
+    expect(await pick).toMatchObject({ answered: true, people: 1, question: { answers: [{ text: "Yes", by: ["Ben via Claude"] }, { text: "No", by: [] }] } });
+
+    // On a task: a word there, and then that it is done.
+    const direct = (p: Person, method: string, path: string, body?: unknown) => p.call(method, `/portal/${p.account}/${path}`, body);
+    const { task } = await direct(asha, "POST", `projects/${t.project}/tasks`, { title: "Release page", assignee: `user:${ben.id}` });
+    const { done: on } = await allowed(asha, "platform.team.task.ask.v1", { task: task.id, title: "Release page", to: "Ben", text: "How is it going?" });
+    await direct(ben, "POST", `tasks/${task.id}/comments`, { body: `@{${asha.id}} Nearly there.` });
+    const word = await wait({ task: task.id, after: on.output.after });
+    expect(word).toMatchObject({ answered: true, messages: [{ from: "Ben", text: "@Asha Nearly there." }] });
+    await direct(ben, "PATCH", `tasks/${task.id}`, { column: "done" });
+    expect(await wait({ task: task.id, after: word.after })).toMatchObject({ answered: true, done: true, messages: [] });
   } finally { await t.end(); }
 }, 120_000);

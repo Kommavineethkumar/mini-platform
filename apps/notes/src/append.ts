@@ -83,7 +83,13 @@ function join(above: string[], below: string[]): string[] {
  * `replace` (always with a heading): the text takes the place of all that is under the heading, with the smaller headings
  * inside it, for a list that is written again each time. The rest of the note, above and below, is the person's own and stays.
  */
-export function appendText(markdown: string, ask: Pick<AppendAsk, "text" | "heading" | "at" | "replace">): string {
+export const appendText = (markdown: string, ask: Pick<AppendAsk, "text" | "heading" | "at" | "replace">): string => appendPut(markdown, ask).text;
+
+/** What an append made of a note: the text, and which lines of it are the added ones. None when it took the place of others. */
+export interface AppendPut { text: string; added?: { line: number; lines: string[]; /** Its first line is a heading that was made for the rest. */ head: boolean } }
+
+/** `appendText`, with where it put the lines (the way back takes exactly those out again, appendUndo.ts). */
+export function appendPut(markdown: string, ask: Pick<AppendAsk, "text" | "heading" | "at" | "replace">): AppendPut {
   // Windows line ends stay when all are; in a mix, every line keeps its own.
   const nl = markdown.includes("\r\n") && !/(?:^|[^\r])\n/.test(markdown) ? "\r\n" : "\n";
   const lines = markdown.split(nl);
@@ -94,7 +100,12 @@ export function appendText(markdown: string, ask: Pick<AppendAsk, "text" | "head
     const m = code[line]?.code ? null : HEADING.exec(l);
     return m ? [{ line, level: m[1]?.length ?? 1, name: foldName(plainTitle(m[2] ?? "")) }] : [];
   });
-  const splitAt = (at: number, middle: string[]) => join(join(lines.slice(0, at), middle), lines.slice(at));
+  let put: AppendPut["added"];
+  const splitAt = (at: number, middle: string[], head = false) => {
+    const upTo = join(lines.slice(0, at), middle), from = middle.findIndex((l) => !blank(l));
+    put = { line: upTo.length - (middle.length - from), lines: join(middle.slice(from), []), head };
+    return join(upTo, lines.slice(at));
+  };
   let out: string[];
   if (ask.heading === undefined) {
     out = splitAt(ask.at === "top" ? titleAt + 1 : lines.length, added);
@@ -118,12 +129,12 @@ export function appendText(markdown: string, ask: Pick<AppendAsk, "text" | "head
       const sections = heads.filter((h) => h.line !== titleAt);
       const level = Math.min(above, sections.length ? Math.min(...sections.map((h) => h.level)) : 2);
       const made = join([`${"#".repeat(level)} ${ask.heading}`], added);
-      out = splitAt(ask.at === "top" ? sections[0]?.line ?? lines.length : lines.length, made);
+      out = splitAt(ask.at === "top" ? sections[0]?.line ?? lines.length : lines.length, made, true);
     }
   }
   const text = out.join(nl);
   if (text.length > MAX_TEXT) throw new Error(NOTE_FULL);
-  return text;
+  return { text, ...(put ? { added: put } : {}) };
 }
 
 /** The new note an append by title makes when there is none: the title, then the text as it would be added to it. */

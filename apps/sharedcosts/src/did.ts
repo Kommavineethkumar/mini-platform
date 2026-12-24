@@ -21,6 +21,7 @@ export function didWords(before: Whole, after: Whole, changes: readonly Change[]
     return has && !had ? "confirmed a payment" : "changed a payment";
   }
   if (changes.some((c) => c.id.startsWith("p."))) return "changed who is in the group";
-  const { archived } = after.group;
+  const { archived, settleBy } = after.group;
+  if (before.group.settleBy !== settleBy) return settleBy ? "set a day to settle up by" : "took away the day to settle up by";
   return !!before.group.archived === !!archived ? "changed the group’s details" : archived ? "archived the group" : "brought the group back into use";
 }

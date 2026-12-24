@@ -218,6 +218,23 @@ describe("on a personal board", () => {
   };
   const facts = () => [...(plan()?.querySelectorAll(".pt-pick .pt-m") ?? [])].map((x) => x.textContent);
 
+  it("counts the free time in the hours the person set in Schedule, and none on a day off", async () => {
+    schedule([]);
+    h.actions = [...PLAN, "schedule.hours.read.v1"];
+    const events = h.call.getMockImplementation();
+    let hours: unknown = { own: true, days: [{ day: DAY, off: false, hours: [{ start: `${DAY}T10:00`, end: `${DAY}T15:00` }, { start: `${DAY}T15:30`, end: `${DAY}T19:00` }] }] };
+    h.call.mockImplementation(async (id: string, input: unknown) => { if (id !== "schedule.hours.read.v1") return events?.(id, input); if (hours instanceof Error) throw hours; return hours; });
+    h.kv.set(KEY, { v: 1, days: { [DAY]: { picks: [{ id: "now", minutes: 30 }] } } });
+    await mount(); await open();
+    expect(h.call).toHaveBeenCalledWith("schedule.hours.read.v1", { from: DAY, to: DAY });
+    expect(sentence()).toBe("1 task, 30 min. You have 4 hr free before 7 PM.");
+    const again = async (next: unknown) => { hours = next; await act(async () => { window.dispatchEvent(new Event("focus")); await new Promise((r) => setTimeout(r, 0)); }); };
+    await again({ own: true, days: [{ day: DAY, off: true, hours: [] }] });
+    expect(sentence()).toBe("1 task, 30 min.");
+    await again(new Error("Refused"));
+    expect(sentence()).toBe("1 task, 30 min. You have 3 hr 30 min free before 6 PM.");
+  });
+
   it("with Schedule here, says whether it fits, gives each task an open time, and takes them all back at once", async () => {
     const events = schedule([{ id: "lunch", title: "Secret lunch", start: `${DAY}T15:00`, end: `${DAY}T16:00` }, { id: "had", task: "now", start: `${DAY}T17:00`, end: `${DAY}T17:30` }]);
     h.kv.set(KEY, { v: 1, days: { [DAY]: { picks: [{ id: "now", minutes: 30 }, { id: "week", minutes: 60 }, { id: "late", minutes: 90 }] } } });
@@ -236,6 +253,13 @@ describe("on a personal board", () => {
     await key("z", document.body);
     expect(events.map((e) => e.id)).toEqual(["lunch", "had"]);
     expect([plan()?.querySelector(".pt-foot .pt-said")?.textContent, !!named("Put it in my schedule")]).toEqual(["2 tasks taken off your schedule.", true]);
+  });
+
+  it("counts a task that has two times today once, not its second time as taken", async () => {
+    schedule([{ id: "one", task: "now", start: `${DAY}T15:00`, end: `${DAY}T16:00` }, { id: "two", task: "now", start: `${DAY}T16:00`, end: `${DAY}T17:00` }]);
+    h.kv.set(KEY, { v: 1, days: { [DAY]: { picks: [{ id: "now", minutes: 120 }, { id: "week", minutes: 60 }] } } });
+    await mount(); await open();
+    expect(sentence()).toBe("2 tasks, 3 hr. You have 3 hr 30 min free before 6 PM.");
   });
 
   it("says why when Schedule asks for approval or does not answer, and offers nothing to an older one", async () => {

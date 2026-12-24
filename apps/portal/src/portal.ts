@@ -7,7 +7,7 @@ import { packetHistoryOf, packetLineageOf } from "./packetHistory";
 import type { BundleStatus } from "./catalogbundle";
 // One place that knows the portal API. Every endpoint the app uses is a function here;
 // every failure is a PortalError with words for people (see host.ts).
-import { botLookOf, parseAddress, parseMessage, type ExternalReview, type Message, type OrgNotification } from "@mini/types";
+import { botLookOf, parseAddress, parseMessage, type Address, type ExternalReview, type Message, type OrgNotification } from "@mini/types";
 import { mini, toPortalError, type PortalError } from "./host";
 import { normDelivery, type IdpMapping, type IdpPlan, type WebhookDelivery } from "./governance";
 import type { AccessApplied, AccessChange, AccessNotice, AccessPreview, AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayCapacity, GatewayReconcile, GatewayRequest, GatewayRequestLog, GatewayView, Milestone, OrgAccess, OrgTask, Person, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ProjectAccess, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
@@ -2244,6 +2244,20 @@ export const messageMarks = async (targetAccount: string, o: string, conversatio
 export const markMessage = async (targetAccount: string, o: string, conversation: string, message: string, emoji: string, on: boolean): Promise<Mark[]> =>
   marksOf((await req<any>("POST", `/orgs/${enc(o)}/conversations/${enc(conversation)}/messages/${enc(message)}/reactions`, { emoji, on }, targetAccount))?.marks);
 const messagePath = (o: string, conversation: string, message: string) => `/orgs/${enc(o)}/conversations/${enc(conversation)}/messages/${enc(message)}`;
+/** A pinned message as the list at the top carries it: the start of its words, and who pinned it. */
+export type Pin = Message & { by: Address; cut: boolean };
+const pinsOf = (r: any, conversation: string): Pin[] => asList(r, "pins").flatMap((p: any) => {
+  const m = parseMessage({ id: p?.message, conversation, seq: p?.seq, from: p?.from, at: p?.at, body: p?.text, subject: p?.subject, mentions: [], hops: 0 });
+  return m ? [{ ...m, by: `user:${String(p.by)}` as Address, cut: p.cut === true }] : [];
+});
+/** What is pinned at the top of a conversation, the newest first, asked now and never from the cache; `null` on a portal without it. */
+export const messagePins = async (targetAccount: string, o: string, conversation: string): Promise<{ canPin: boolean; pins: Pin[] } | null> => {
+  const r: any = await orMissing(readForExplicitCheck(targetAccount, `/orgs/${enc(o)}/conversations/${enc(conversation)}/pins`));
+  return r ? { canPin: r.canPin === true, pins: pinsOf(r, conversation) } : null;
+};
+/** Pins a message for everyone in the conversation, or unpins it; what is pinned then. */
+export const pinMessage = async (targetAccount: string, o: string, conversation: string, message: string, on: boolean): Promise<Pin[]> =>
+  pinsOf(await req<any>("POST", `${messagePath(o, conversation, message)}/pin`, { on }, targetAccount), conversation);
 /** Gives one's own message other words; the message as everyone reads it then. */
 export const correctMessage = async (targetAccount: string, o: string, conversation: string, message: string, body: string): Promise<Message | null> =>
   parseMessage((await req<any>("PATCH", messagePath(o, conversation, message), { body }, targetAccount))?.message);

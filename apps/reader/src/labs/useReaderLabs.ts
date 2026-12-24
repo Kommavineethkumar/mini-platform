@@ -6,6 +6,7 @@ import type { DocState, ReaderSession } from "../session";
 import type { PageScrollerHandle, ScrollerFind } from "../view/PageScroller";
 import type { CompareMemory } from "./ComparePanel";
 import type { RenderQueue } from "../view/renderQueue";
+import type { LearnApi } from "../learn/known";
 import { useBeside, type BesideApi } from "./useBeside";
 import { useBlanks, type BlanksApi } from "./useBlanks";
 import { nthOnPage } from "./passage";
@@ -77,6 +78,9 @@ export interface LabsApi {
   blanks: BlanksApi;
   /** The last comparison, kept in memory while this PDF is open so that closing the panel does not lose it. */
   compared: { current: CompareMemory | null };
+  /** Learn a PDF's words (learn/): what it adds to the terms' list, their card and the pages, once it is loaded. */
+  learn: LearnApi | null;
+  setLearn(learn: LearnApi | null): void;
 }
 
 /** The two tools that share the card and the way back: turning one off puts out what it lit, and nothing of the other's. */
@@ -89,6 +93,7 @@ export function useReaderLabs(deps: LabDeps, s: DocState, others: { open: boolea
   const [opened, setOpened] = useState<{ kind: LabKind; generation: number } | null>(null);
   const [lit, setLit] = useState<{ generation: number; page: number; block: string; brief: boolean; of?: CardTool; passage: NonNullable<ScrollerFind["passage"]> } | null>(null);
   const compared = useRef<CompareMemory | null>(null);
+  const [learn, setLearn] = useState<LearnApi | null>(null);
   const depsRef = useRef(deps);
   depsRef.current = deps;
   const generation = s.generation, ready = s.status === "ready";
@@ -164,5 +169,5 @@ export function useReaderLabs(deps: LabDeps, s: DocState, others: { open: boolea
 
   const showing = lit && lit.generation === generation ? lit : null;
   const find = useMemo<ScrollerFind | null>(() => (showing ? { query: "", opts: NO_OPTIONS, hit: null, passage: showing.passage } : null), [showing]);
-  return { on, deps, panel, open, close, go, unlight, find, lit: showing?.block || null, brief: !!showing?.brief, terms, cards, visit, back: back?.generation === generation ? back : null, goBack, forgetBack, beside, tables, blanks, compared };
+  return { on, deps, panel, open, close, go, unlight, find, lit: showing?.block || null, brief: !!showing?.brief, terms, cards, visit, back: back?.generation === generation ? back : null, goBack, forgetBack, beside, tables, blanks, compared, learn, setLearn };
 }

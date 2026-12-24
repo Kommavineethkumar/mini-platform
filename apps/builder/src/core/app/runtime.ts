@@ -35,6 +35,7 @@ import { watchBootSource } from "./watch";
 import { type AppSurfaces, surfaceBootSource, WIDGET_KEY } from "./surfaces";
 import { RECORD_PREFIX, SEEDED_KEY, type RecordStore } from "./records";
 import { type CallHow, SAVE_LIMITS, type SaveError, saveNotice, saveQueue } from "./saving";
+import { SOURCES_PREFIX } from "./sources";
 import { PREVIEW_NOTES } from "./uses";
 
 /** The kv key prefix the shim keeps localStorage under, so it never collides with other keys. */
@@ -82,6 +83,8 @@ export interface AppErrorMessage {
 
 interface BootConfig {
   prefix: string;
+  /** Prefix of the person's choices of what the app reads (sources.ts): nothing the page can reach writes there. */
+  sources: string;
   /** Prefix of the keys records are kept under (records.ts). */
   records: string;
   limit: number;
@@ -95,7 +98,7 @@ interface BootConfig {
 
 /** The source the generated page runs before the model's script. `panel`: what draws the way into Mini's Records window, in an installed app (recordsPanel.ts). */
 export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables" | "links" | "sends" | "shows" | "watches">, html = "", panel = ""): string {
-  const config: BootConfig = { prefix: KV_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, save: SAVE_LIMITS, valueMax: VALUE_MAX, quiet: [WIDGET_KEY, SEEDED_KEY], notes: PREVIEW_NOTES };
+  const config: BootConfig = { prefix: KV_PREFIX, sources: SOURCES_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, save: SAVE_LIMITS, valueMax: VALUE_MAX, quiet: [WIDGET_KEY, SEEDED_KEY], notes: PREVIEW_NOTES };
   // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
   // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts),
   // `mini.send` (sends.ts), `mini.show` (shows.ts) or `mini.watch` (watch.ts).
@@ -187,12 +190,26 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
   let reach: unknown;
   // Cross-app data (core/app/crossApp.ts): true when the app's script calls `mini.use`, so `mini` is given it.
   let use = false;
+  // Stands around `mini.use` in an installed app: what the person lets it read (sources.ts). Set once, before the app's script.
+  type Gate = (host: AppHost, action: string, input: unknown, ask: (action: string, input: unknown) => Promise<unknown>) => Promise<unknown>;
+  let gate: Gate | null = null;
+  let begun = false;
   // The declared uses (core/app/uses.ts) present in the manifest, passed through the host.
   let uses: string[] = [];
   let local: ReturnType<typeof storage> | null = null;
   let ready: Promise<void> | null = null;
   // Everything the page keeps goes through one queue, bound to the host in `kv` (saving.ts).
   const queue = makeQueue(async (op, args, how) => (host ? host.cap("storage.kv", op, args, how) : null), config.save);
+  // The queue as the page's own code can reach it (`__mb.saving`): what the person chose the app may read is not written through it.
+  const theirs: typeof queue = Object.freeze({
+    ...queue,
+    put: (key: string, value: unknown, from?: object) => {
+      if (!String(key).startsWith(config.sources)) queue.put(String(key), value, from);
+    },
+    drop: (key: string) => {
+      if (!String(key).startsWith(config.sources)) queue.drop(String(key));
+    },
+  });
   // Null in the preview and the smoke run: nothing there is meant to stay, and what fails is Builder's to show.
   let notice: ReturnType<typeof makeNotice> | null = null;
   let wake: () => void = () => {};
@@ -345,7 +362,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
 
   // Records (records.ts) are kept beside localStorage, under their own keys: a seed and a dump name them as they are.
   const own = (key: string) => key.startsWith(config.records);
-  const memory = (seed?: Record<string, unknown>, sampleUse?: (action: string) => string | undefined) => {
+  const memory = (seed?: Record<string, unknown>, sampleUse?: (action: string, input?: unknown) => string | undefined | Promise<string>) => {
     const data = new Map<string, unknown>();
     for (const [k, v] of Object.entries(seed ?? {})) data.set(own(k) ? k : config.prefix + k, v);
     return Object.freeze({
@@ -353,7 +370,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
         // Nothing leaves the frame: what would reach the internet, files, a model or the activity log is refused in words
         // (`PREVIEW_NOTES` for the declared uses); another app's data is refused with its own sentence.
         if (capability === "actions.invoke") {
-          const sample = sampleUse?.(String(args.action));
+          const sample = await sampleUse?.(String(args.action), args.input);
           if (sample !== undefined) return { output: JSON.parse(sample) as unknown };
           throw new Error("Other apps' data shows once this app is installed in Mini.");
         }
@@ -460,6 +477,7 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
 
   const start = async (fn: (localStorage: unknown, sessionStorage: unknown, mini: unknown) => unknown, map?: LineMap) => {
     if (map && Number.isFinite(map.at) && Number.isFinite(map.from)) lineMap = { at: map.at, from: map.from };
+    begun = true;
     const shim = local ?? kv(memory());
     // Thousands of records take a few seconds after Mini has started: until the script runs, no button here does anything.
     const opening = setTimeout(() => notice?.opening(true), config.save.openingMs);
@@ -500,8 +518,11 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
       ...(use && h
         ? {
             use: async (action: unknown, input?: unknown) => {
-              const res = (await h.cap("actions.invoke", "invoke", { action: String(action), input: input ?? {} })) as { output?: unknown } | null;
-              return res && typeof res === "object" && "output" in res ? res.output : null;
+              const ask = async (id: string, sent: unknown) => {
+                const res = (await h.cap("actions.invoke", "invoke", { action: id, input: sent ?? {} })) as { output?: unknown } | null;
+                return res && typeof res === "object" && "output" in res ? res.output : null;
+              };
+              return gate ? gate(h, String(action), input, ask) : ask(String(action), input);
             },
           }
         : {}),
@@ -562,7 +583,9 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
   type Plug = (host: unknown, local: unknown, fail: (err: unknown) => void, mini: () => Record<string, unknown>) => Record<string, unknown>;
   const plugs: Plug[] = [];
   const before: Array<(host: unknown) => Promise<void>> = [];
+  // A plug is given the host itself, so none is taken once the app's own script may run.
   const plug = (fn: Plug, first?: (host: unknown) => Promise<void>) => {
+    if (begun) return;
     if (typeof fn === "function") plugs.push(fn);
     if (typeof first === "function") before.push(first);
   };
@@ -587,7 +610,10 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
       memory,
       start,
       flush: () => queue.flush(),
-      saving: Object.freeze({ queue, read, no, say: (why: string, value?: unknown) => notice?.say(why, value) }),
+      gate: (fn: Gate) => {
+        if (!begun) gate ??= fn;
+      },
+      saving: Object.freeze({ queue: theirs, read, no, say: (why: string, value?: unknown) => notice?.say(why, value) }),
       refresh: (keys: string[]) => refresh(keys),
       errors,
       plug,
