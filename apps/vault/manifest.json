@@ -21,6 +21,7 @@
       "slots": [
         "full-page",
         "pane",
+        "sidebar-panel",
         "window"
       ],
       "default": "full-page"
