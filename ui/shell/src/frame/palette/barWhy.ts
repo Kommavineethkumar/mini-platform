@@ -16,6 +16,7 @@ import { PINNED_GROUP_KEY } from "./pins";
 import { MAKE_GROUP_KEY } from "./make";
 import { OPEN_NOW_GROUP_KEY } from "./openNow";
 import { QUICK_GROUP_KEY } from "./quickAdd";
+import { SETTING_GROUP_KEY } from "./settingWords";
 
 /** At most this many reasons are given, most telling first. */
 export const WHY_MAX = 3;
@@ -143,6 +144,10 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
       return out;
     case MAKE_GROUP_KEY:
       add("What you typed asks for something new.", "Nothing is made until you press it.");
+      return out;
+    case SETTING_GROUP_KEY:
+      if (query) add("What you typed names this setting. It changes right here, and nothing changes until you press it.");
+      else add("With nothing typed, the settings you can change from here are listed after the Settings pages.");
       return out;
     case QUICK_GROUP_KEY:
       add("What you typed says what to make or when it is, so making it comes first.", "Nothing is made until you press it.");
