@@ -64,7 +64,7 @@ export function KeepInTouchSection({ contact: c, today, onSay }: KeepInTouchProp
   return (
     <section class="pp-strip" ref={root} aria-labelledby="kit-heading" data-app="keepintouch">
       <div class="pp-strip-text"><h2 class="pp-h2" id="kit-heading">Keep in touch</h2><p class="pp-quiet">{line}</p></div>
-      {acts}
+      {acts && <span class="pp-strip-acts">{acts}</span>}
     </section>
   );
 }

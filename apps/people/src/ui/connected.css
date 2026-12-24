@@ -3,6 +3,12 @@
 .pp-linked { display: grid; gap: var(--sp-15); }
 .pp-linked .mini-chips > .btn { color: var(--muted); }
 
+/* A long name gives way, so what they are to the person stays in sight. */
+.pp-linked-said { display: flex; min-width: 0; }
+.pp-linked-said > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pp-linked-said > bdi { flex: 0 1 auto; }
+.pp-linked-said > span { flex: 0 0 auto; max-width: calc(var(--fs-meta) * 16); white-space: pre; }
+
 .pp-linked-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-25); padding: var(--sp-2); font-family: var(--font); line-height: var(--lh); }
 .pp-linked-form p { margin: 0; overflow-wrap: anywhere; }
 .pp-linked-ask > b { font-weight: var(--fw-semibold); }
