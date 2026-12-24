@@ -48,7 +48,7 @@ export function Policies() {
           <div>
             <h2 class="portal-policy-title">{a.label}</h2>
             <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{a.blurb}</div>
-            <div class="portal-policy-affects"><span class="muted">Who it affects</span> {a.affects}</div>
+            <div class="portal-policy-affects"><span class="muted">Who it affects:</span> {a.affects}</div>
           </div>
           {editable && area === "data" && <SnapshotStorage key={org} org={org} />}
           {!editable && <Note icon="lock">Only owners and admins can edit policies. You are seeing what is in force.</Note>}

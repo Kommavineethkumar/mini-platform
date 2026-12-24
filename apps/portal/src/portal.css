@@ -34,14 +34,14 @@
 .pt-meta { font-size: var(--pt-fs-sm); color: var(--muted); }
 .pt-lead { font-size: var(--pt-fs-lead); line-height: 1.45; }
 /* Buttons at the vision's size: 34px, a hairline border, 14px of side padding. Small and large keep the kit's sizes. */
-.portal-page .btn:not(.sm):not(.lg) {
+.portal-page .btn:not(.sm, .lg, .mini-linkbtn) {
   min-height: var(--hit-lg);
   padding: 0 var(--sp-35);
   border: var(--bw) solid var(--hair2);
   border-radius: var(--c-btn-r, var(--pt-btn-radius));
   font-weight: var(--pt-btn-weight);
 }
-.portal-page .btn.primary:not(.sm):not(.lg), .portal-page .btn.danger:not(.sm):not(.lg) { border-color: transparent; }
+.portal-page .btn.primary:not(.sm):not(.lg), .portal-page .btn.danger:not(.sm, .lg, .mini-linkbtn) { border-color: transparent; }
 .portal-page .chip, .adm-queue .chip { border-radius: var(--c-chip-r, var(--r-pill)); font-size: var(--fs-sm); padding: 0 var(--pt-chip-pad-x, var(--sp-25)); }
 /* Table heads speak in sentence case at the small step: not mono, not uppercase, not tracked out. */
 .portal-page .tbl th { font-family: inherit; font-size: var(--pt-fs-sm); font-weight: var(--fw-semibold); text-transform: none; letter-spacing: 0; height: auto; padding: var(--sp-2) var(--sp-25); }
@@ -114,6 +114,7 @@
 
 /* A choice written as a sentence: "In every workspace, next date first". The select lies unseen over its words. */
 .portal-sentence { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); min-width: 0; margin: 0; padding: 0; border: 0; font-size: var(--pt-fs-body); color: var(--muted); }
+.portal-sentence > span { display: inline-flex; align-items: center; gap: var(--sp-05); min-width: 0; }
 .portal-sentence > button { margin-left: var(--sp-1); }
 .portal-quiet { position: relative; display: inline-flex; align-items: center; gap: var(--sp-05); max-width: 100%; min-height: var(--hit-sm); box-sizing: border-box; padding: 0 var(--sp-1); border-radius: var(--r-sm); color: var(--ink2); vertical-align: middle; transition: background-color var(--dur-fast) var(--ease); }
 .portal-quiet > [aria-hidden]:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

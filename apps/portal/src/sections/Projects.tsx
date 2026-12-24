@@ -137,7 +137,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
       </ChipGroup>}
       {/* The place and the order as one sentence. They start out plain, and only a changed one offers the way back. */}
       {(manyWorkspaces || ordered) && (all.length > 1 || filterSet) && <fieldset class="portal-sentence" aria-label="Where and in what order">
-        {manyWorkspaces && <span>In <QuietSelect label="Workspace" value={ws} set={!!ws} words={(name, id) => (id ? name : "every workspace")} options={[{ value: "", label: "Every workspace" }, ...s.org.workspaces.map((w) => ({ value: bare(w.id), label: w.name }))]} onChange={setWs} />{ordered && ","}</span>}
+        {manyWorkspaces && <span>In <QuietSelect label="Workspace" value={ws} set={!!ws} words={(name, id) => `${id ? name : "every workspace"}${ordered ? "," : ""}`} options={[{ value: "", label: "Every workspace" }, ...s.org.workspaces.map((w) => ({ value: bare(w.id), label: w.name }))]} onChange={setWs} /></span>}
         {ordered && <QuietSelect label="Sort projects" value={sort} set={sort !== "attention"} words={(name) => (manyWorkspaces ? name.charAt(0).toLowerCase() + name.slice(1) : name)} options={SORTS} onChange={setSort} />}
         {filterSet && <LinkButton tone="muted" onClick={() => { setWs(""); if (ordered) setSort("attention"); }}>Clear</LinkButton>}
       </fieldset>}
