@@ -40,7 +40,7 @@ function News({ c, door, onAll }: { c: Controller; door: Door; onAll: () => void
     }).catch(() => {});
     messageBox()?.focus({ preventScroll: true });
   };
-  return <section class="hero-skills hero-bots" aria-label={`New from ${host.team}`}>
+  return <div class="tc-news"><section class="hero-skills hero-bots" aria-label={`New from ${host.team}`}>
     <div class="hero-skills-h">New from {host.team}</div>
     <ul class="hero-bots-row">
       {fresh.slice(0, NEWS_SHOWN).map(({ chat, mark }) => <li key={chat.id}>
@@ -50,7 +50,7 @@ function News({ c, door, onAll }: { c: Controller; door: Door; onAll: () => void
         </button>
       </li>)}
       {fresh.length > NEWS_SHOWN && <li><button type="button" class="hero-chip" onClick={onAll}>All {fresh.length} new chats</button></li>}
-      <li><button type="button" class="hero-chip tc-news-away" aria-label="Put these away" title="Put these away. They stay in Shared chats." onClick={putAway}><Icon name="x" size={14} /></button></li>
+      <li><button type="button" class="hero-chip" aria-label="Put these away" title="Put these away. They stay in Shared chats." onClick={putAway}><Icon name="x" size={14} /></button></li>
     </ul>
-  </section>;
+  </section></div>;
 }
