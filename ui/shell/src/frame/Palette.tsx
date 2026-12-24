@@ -171,6 +171,8 @@ import { shelfRowOf, teamActions, teamCommand, teamOpens, withoutShelfRows, with
 import { GO_TO_WORDS } from "./openAppsCommands";
 import { placeSettings, settingOf } from "./palette/settingWords";
 import { SettingDetail } from "./palette/SettingDetail";
+import { WidgetBeside } from "./palette/WidgetBeside";
+import { widgetOfCommand } from "./widgetGlanceCommands";
 import { settingMenu, uncovered, useSettingRows } from "./palette/settingUse";
 import { ANSWER_KEY, answerSays, askedOf, isAnswerRow } from "./palette/answerHere";
 import { useAnswerHere } from "./palette/answerOpen";
@@ -2417,6 +2419,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       {quickCur && <QuickAddDetail row={quickCur} verb={mainLabel()} asking={ask?.itemId === cur.id} onRun={() => run(cur)} onChange={() => changeQuick(cur)} />}
       {settingCur && <SettingDetail data={settingCur} verb={mainLabel()} onRun={() => run(cur)} onOpen={() => settings.open(cur)} />}
       {(() => { const r = textRowOf(cur); return r ? <TextToolDetail key={cur.id} row={r} way={tools.way(cur, whereTextGoes())} verb={mainLabel()} onRun={() => run(cur)} onCopy={() => runTextTool(cur, tools, textRun, true)} onAnother={tools.another} /> : null; })()}
+      {(() => { const w = standalone ? undefined : widgetOfCommand((cur.data as { command?: string } | undefined)?.command); return w ? <WidgetBeside key={cur.id} w={w} onClose={close} /> : null; })()}
       <ThingDetail it={cur} />
       {cur.kind === "verb" && !quickCur && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.id.startsWith("sel:") ? "Runs as you, with the selected text." : "Runs as you, with the text you typed."}</div>}
       {(() => {

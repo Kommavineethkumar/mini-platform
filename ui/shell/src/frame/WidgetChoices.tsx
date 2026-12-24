@@ -6,8 +6,8 @@ import { Button, Dialog, ErrorNote, Listbox, NumberField, SettingRow, Toggle } f
 import { widgetOptionDefault, widgetOptionValue, withWidgetOption, type WidgetOption } from "@mini/types";
 import { explain } from "../api/client";
 import { appById, failToast, toast } from "../state/store";
-import { askChoices, canChoose, choiceAsk, choose, optionsOf, SAME_THERE, type ChoiceAsk, type Choices } from "../state/widgetOptions";
-import { addAnotherToSidebar, openWidgetTarget, sidebarWidgets, topbarWidgets } from "../state/widgets";
+import { askChoices, canChoose, choiceAsk, choose, optionsOf, placedAt, SAME_THERE, type ChoiceAsk, type Choices } from "../state/widgetOptions";
+import { addAnotherToSidebar, openWidgetTarget, sidebarWidgets } from "../state/widgets";
 import { instanceKey } from "../state/widgetsModel";
 
 type Input = Record<string, unknown> | undefined;
@@ -82,7 +82,7 @@ function Rows({ app, options, input, onChange }: { app: string; options: readonl
 }
 
 function PlacedChoices({ ask }: { ask: Extract<ChoiceAsk, { kind: "placed" }> }) {
-  const w = (ask.place === "topbar" ? topbarWidgets : sidebarWidgets).value.find((x) => x.id === ask.id);
+  const w = placedAt(ask.place, ask.id);
   const [why, setWhy] = useState("");
   const close = () => { choiceAsk.value = null; };
   // Taken out, its app gone, or Mini began Presenting: the sheet has nothing it may show.

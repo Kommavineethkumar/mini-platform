@@ -1,18 +1,19 @@
 // "Choose what it shows…": what a person chose about a placed widget (docs/CONTRACT.md § 3.7 "Choosing what it shows"). The app declares
 // the options (`widgets[].options`), the placement keeps the answers in its `input`, and the widget's own data says what was chosen.
-// Which sheet is open is here; frame/WidgetChoices.tsx draws it, for the sidebar, the top bar and the Widget Gallery alike.
-import { signal } from "@preact/signals";
+// Which sheet is open is here; frame/WidgetChoices.tsx draws it, for the sidebar, the top bar, the menu bar and the Widget Gallery alike.
+import { signal, untracked } from "@preact/signals";
 import { readWidgetChoices, readWidgetNone, withWidgetOption, type WidgetChoice, type WidgetData, type WidgetOption } from "@mini/types";
 import { api } from "../api/client";
 import { appById, dismissToast, toast } from "./store";
 import { audienceFilter } from "./widgetAudience";
 import { buttonAllowed, instanceKey, type SidebarWidget, type StatusLine } from "./widgetsModel";
+import { menubarChoices, menubarPrefs, saveMenubar, setMenubarInput } from "./menubarPrefs";
 import { setSidebarInput, setTopbarInput, sidebarWidgets, topbarWidgets, widgetStates } from "./widgets";
 
 type Ref = Pick<SidebarWidget, "app" | "widget" | "input">;
-export type ChoicePlace = "sidebar" | "topbar";
+export type ChoicePlace = "sidebar" | "topbar" | "menubar";
 /** The open sheet: one that is placed, changed at once, or one more of a widget, placed with its choices by the sheet's button. */
-export type ChoiceAsk = { kind: "placed"; place: ChoicePlace; id: string } | { kind: "another"; app: string; widget: string; size: "s" | "m" };
+export type ChoiceAsk = { kind: "placed"; place: ChoicePlace; /** In the menu bar a widget stands once, so there it is `menubarId`. */ id: string } | { kind: "another"; app: string; widget: string; size: "s" | "m" };
 export const choiceAsk = signal<ChoiceAsk | null>(null);
 
 const defOf = (w: Pick<Ref, "app" | "widget">) => appById.value.get(w.app)?.manifest.widgets?.find((x) => x.id === w.widget);
@@ -62,6 +63,19 @@ export const openChoices = (place: ChoicePlace, id: string): void => { choiceAsk
 
 /** What `from` answered: the choices, and with none of them what makes there be some, in the app's words. */
 export interface Choices { list: WidgetChoice[]; none?: string }
+export const menubarId = (w: Pick<Ref, "app" | "widget">): string => `${w.app}/${w.widget}`;
+/** The widget a sheet is about, as it is placed now. Read inside a component it follows the change. */
+export function placedAt(place: ChoicePlace, id: string): Ref | undefined {
+  return place === "menubar" ? menubarChoices.value.widgets.find((w) => menubarId(w) === id) : (place === "topbar" ? topbarWidgets : sidebarWidgets).value.find((x) => x.id === id);
+}
+/** False when another one there shows the same already; in the menu bar there is only one of each. */
+function setInput(place: ChoicePlace, id: string, input: Ref["input"]): boolean {
+  if (place !== "menubar") return (place === "topbar" ? setTopbarInput : setSidebarInput)(id, input);
+  const w = placedAt(place, id);
+  if (w) void saveMenubar(setMenubarInput(menubarPrefs.peek(), w, input));
+  return true;
+}
+
 /** What `from` answers for a widget that is set like this. Refused or failed is an error in words. */
 export async function askChoices(app: string, o: WidgetOption, input: Ref["input"]): Promise<Choices> {
   if (!o.from || !buttonAllowed(appById.peek().get(app), o.from)) return { list: [] };
@@ -74,14 +88,13 @@ export const SAME_THERE = "You have one that shows this already.";
 let lastSaid: number | undefined;
 /** Change one choice of a placed widget at once, with Undo. Answers why not, in words. */
 export function choose(place: ChoicePlace, id: string, option: string, value: string | number | boolean): string | undefined {
-  const list = place === "topbar" ? topbarWidgets : sidebarWidgets, set = place === "topbar" ? setTopbarInput : setSidebarInput;
-  const w = list.peek().find((x) => x.id === id);
+  const w = untracked(() => placedAt(place, id));
   if (!w) return undefined;
   const was = w.input, next = withWidgetOption(optionsOf(w), was, option, value);
   if (instanceKey(w.app, w.widget, next) === instanceKey(w.app, w.widget, was)) return undefined;
-  if (!set(id, next)) return SAME_THERE;
+  if (!setInput(place, id, next)) return SAME_THERE;
   // One notice for the sheet: the one before it goes, so Undo always takes back what was changed last.
   if (lastSaid !== undefined) dismissToast(lastSaid);
-  lastSaid = toast(`Changed what ${defOf(w)?.title ?? "the widget"} shows`, { icon: "check", undo: true, action: "Undo", onAction: () => { set(id, was); } });
+  lastSaid = toast(`Changed what ${defOf(w)?.title ?? "the widget"} shows`, { icon: "check", undo: true, action: "Undo", onAction: () => { setInput(place, id, was); } });
   return undefined;
 }

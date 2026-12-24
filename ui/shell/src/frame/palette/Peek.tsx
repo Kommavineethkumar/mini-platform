@@ -38,7 +38,7 @@ export function scrollPeek(e: KeyboardEvent): boolean {
 }
 
 /** Whether the detail side is drawn at all: a narrow window and the floating palette leave it out (styles.css, bar.css). */
-const drawn = (side: Element | null | undefined): side is HTMLElement => !!side && !side.closest("[hidden]") && getComputedStyle(side).display !== "none";
+export const drawn = (side: Element | null | undefined): side is HTMLElement => !!side && !side.closest("[hidden]") && getComputedStyle(side).display !== "none";
 
 export interface PeekProps { item: PaletteItem; query: string; actions: readonly ActionInfo[]; locked: boolean; context?: Context }
 
