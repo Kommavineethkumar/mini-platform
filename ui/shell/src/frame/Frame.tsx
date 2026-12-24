@@ -504,7 +504,8 @@ export function Frame() {
       {def ? <><def.Chrome /><FrameInbox /></> : (
         <>
           {(mode !== "hidden" || sidebarGlidingOut.value) && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
-          {mode === "hidden" && lm === "shell" && sidebarHidden.value && edgeRevealOn.value && <div class="sb-edge" data-edge={currentPeekEdge()} aria-hidden="true" onMouseEnter={startPeek} onMouseLeave={leavePeek} onMouseDown={pressEdge} />}
+          {/* Out of the way, by the person or because the window is too narrow for it, it comes back at the window's edge. Not at phone widths. */}
+          {mode === "hidden" && lm === "shell" && (sidebarHidden.value || (stage === "full-shell" && !toolsPhone.value)) && edgeRevealOn.value && <div class="sb-edge" data-edge={currentPeekEdge()} aria-hidden="true" onMouseEnter={startPeek} onMouseLeave={leavePeek} onMouseDown={pressEdge} />}
           <TopBand />
         </>
       )}

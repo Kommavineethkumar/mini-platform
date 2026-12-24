@@ -76,6 +76,10 @@ export class Interpreter {
     for (const [k, v] of Object.entries(globals)) this.builtins.declare(k, v);
   }
 
+  /** Gives scripts a variable from outside; one of that name is replaced. */
+  define(name: string, v: unknown): void { this.top.declare(name, v); }
+  isBuiltin(name: string): boolean { return this.builtins.vars.has(name); }
+
   /** Source text of a script function (how tools are saved), or undefined for built-in functions. */
   sourceOf(fn: unknown): string | undefined {
     const n = typeof fn === "function" ? this.closures.get(fn)?.node : undefined;

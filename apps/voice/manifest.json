@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.voice",
   "name": "Voice",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -251,7 +251,7 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. No recording is kept."
+      "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. The words you tell Voice it gets wrong are kept until you remove them. No recording is kept."
     },
     {
       "id": "actions.invoke",

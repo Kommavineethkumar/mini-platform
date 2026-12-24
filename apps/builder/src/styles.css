@@ -235,8 +235,9 @@
 .bd-work-apps { flex: none; padding-inline: var(--sp-15) var(--sp-2); color: var(--muted); }
 .bd-work-apps:hover { color: var(--ink); }
 /* The app being made and the version on screen read as one thing. */
-.bd-work-id { display: flex; align-items: baseline; gap: var(--sp-05); min-width: 0; padding-left: var(--sp-15); border-left: 1px solid var(--hair); }
+.bd-work-id { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; padding-left: var(--sp-15); border-left: 1px solid var(--hair); }
 .bd-work-version { flex: none; font-size: var(--fs-sm); white-space: nowrap; }
+.bd-work-id:has(.bd-work-live) .bd-work-version { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .bd-work-name { min-width: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 /* The app name reads as a title until pressed; then it is a field of the same size. */
 .bd-work-h { display: flex; min-width: 0; margin: 0; font: inherit; }
@@ -414,6 +415,13 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 /* The panel is outside .bd, where --r-in has no value. */
 .bd-pub .ed-issues { border-radius: var(--r-sm); }
 .bd-pub .ed-issues ul { display: grid; gap: var(--sp-1); margin: 0; padding-left: var(--sp-4); overflow-wrap: anywhere; }
+.bd-pub-since ul { display: grid; gap: var(--sp-05); margin: var(--sp-05) 0 0; padding-left: var(--sp-4); overflow-wrap: anywhere; }
+.bd-pub-older { align-self: flex-start; }
+.bd-pub-rows { display: grid; gap: var(--sp-2); max-height: 260px; margin: 0 -1px; padding: 1px; overflow-y: auto; list-style: none; }
+.bd-pub-rows li { display: flex; align-items: center; gap: var(--sp-2); }
+.bd-pub-rows li > .grow { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+.bd-pub-rows b { font-weight: 600; }
+.mini-banner-body ul.bd-loss { margin: 0 0 var(--sp-1); padding: 0; list-style: none; overflow-wrap: anywhere; }
 .bd-pub-act { display: flex; gap: var(--sp-2); }
 .bd-pub-act .btn:first-child { flex: 1; }
 .bd-pub-act .btn { justify-content: center; }
@@ -932,7 +940,7 @@ ul.fo-gaps { margin: 0; padding-left: var(--sp-25); color: var(--muted); }
 .bd-about-id { display: flex; align-items: center; gap: var(--sp-3); }
 .bd-look-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-1); }
 /* Try another way (Labs): the question before a copy. */
-.bd-another-from { margin: 0 0 var(--sp-3); }
+.bd-another-from, .bd-notes-before { margin: 0 0 var(--sp-3); }
 .bd-another-ways { margin: 0 0 var(--sp-3); }
 /* App notes (Labs): the dialog's list of notes. */
 .bd-notes-list { display: flex; flex-direction: column; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }

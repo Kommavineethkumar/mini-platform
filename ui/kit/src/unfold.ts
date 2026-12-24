@@ -12,29 +12,16 @@
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { personActed } from "./acted";
-import { land, play, toMs } from "./flight";
+import { carry, further, land, play, pushedSince, slide, slidesBegun, toMs } from "./flight";
 import { motionLevel } from "./motion";
+import { ASIDE, beside, isEl, landIfScrolled, placedElsewhere, places, type Place } from "./neighbours";
 
-/** How far up from the fold its neighbours are followed, and how many of them at most. */
-const LEVELS = 8;
-const FEW = 48;
 /** A place read longer ago than this is no longer where a thing stands (a save that took its time, a scroll in between). */
 const FRESH_MS = 400;
-/** Moved sideways by more than this, a thing went to another place in the row and not up or down: it is not slid there. */
-const ASIDE = 24;
-
 /** Where the things around a fold stood when its heading was pressed. */
-export interface Unfold { fold: HTMLElement; open: boolean; at: number; stood: Map<HTMLElement, { x: number; y: number }> }
+export interface Unfold { fold: HTMLElement; open: boolean; at: number; stood: Map<HTMLElement, { x: number; y: number }>; read?: number }
 
 const now = () => (typeof performance === "undefined" ? Date.now() : performance.now());
-const isEl = (n: Element): n is HTMLElement => typeof (n as HTMLElement).animate === "function" && (n as HTMLElement).style !== undefined && !n.hasAttribute("data-exit");
-
-/** The boxes a neighbour draws: itself, or its children when it has no box of its own (`display: contents`). */
-function boxes(el: Element): HTMLElement[] {
-  if (!isEl(el)) return [];
-  if (el.childElementCount > 0 && getComputedStyle(el).display === "contents") return [...el.children].flatMap(boxes);
-  return [el];
-}
 
 /**
  * Read where the heading of `fold` and everything beside it, and beside what holds it, stands now. What follows comes
@@ -44,53 +31,12 @@ function boxes(el: Element): HTMLElement[] {
 export function beforeUnfold(fold: HTMLElement, open: boolean): Unfold | null {
   const level = motionLevel();
   if (level === "off" || document.visibilityState === "hidden" || typeof fold.animate !== "function" || !personActed()) return null;
-  const stood: Unfold["stood"] = new Map();
+  const stood = new Map<HTMLElement, Place>();
   if (level === "full") {
-    const after: Element[] = [], ahead: Element[] = [];
-    let at: HTMLElement | null = fold;
-    for (let i = 0; at && at !== document.body && i < LEVELS; i++, at = at.parentElement) {
-      if (/^(fixed|absolute)$/.test(getComputedStyle(at).position)) break;
-      let n = after.length + ahead.length;
-      for (let s = at.nextElementSibling; s && n < FEW * 2; s = s.nextElementSibling, n++) after.push(s);
-      for (let s = at.previousElementSibling; s && n < FEW * 2; s = s.previousElementSibling, n++) ahead.push(s);
-    }
-    const vh = window.innerHeight;
     const head = fold.firstElementChild;
-    // What stands up to a window away can come into sight, or leave it.
-    for (const el of [...(head ? [head] : []), ...after, ...ahead].flatMap(boxes)) {
-      if (stood.size >= FEW) break;
-      const r = el.getBoundingClientRect();
-      if ((r.width > 0 || r.height > 0) && r.bottom > -vh && r.top < 2 * vh) stood.set(el, { x: r.left, y: r.top });
-    }
+    places([...(head ? [head] : []), ...beside(fold)], stood);
   }
-  return { fold, open, at: now(), stood };
-}
-
-/** The scrolled surfaces around `el`, and where each is scrolled to. */
-function scrolled(el: HTMLElement): [HTMLElement, number][] {
-  const out: [HTMLElement, number][] = [];
-  for (let n = el.parentElement; n; n = n.parentElement) if (n.scrollHeight > n.clientHeight + 1) out.push([n, n.scrollTop]);
-  return out;
-}
-
-/**
- * A surface that keeps itself at its end (a chat) answers the new height by scrolling, now or a frame later, and what is
- * sliding would then start from the wrong place. When that happens in the first two frames everything lands at once.
- * A size observer made last is heard last, after all of that and still before the frame is drawn.
- */
-function landIfScrolled(fold: HTMLElement, moved: HTMLElement[]): void {
-  if (typeof ResizeObserver !== "function") return;
-  const at = scrolled(fold);
-  if (!at.length) return;
-  const look = (again: boolean) => {
-    const ro = new ResizeObserver(() => {
-      ro.disconnect();
-      if (at.some(([el, top]) => Math.abs(el.scrollTop - top) > 1)) for (const el of moved) land(el);
-      else if (again) requestAnimationFrame(() => look(false));
-    });
-    ro.observe(fold);
-  };
-  look(true);
+  return { fold, open, at: now(), stood, read: slidesBegun() };
 }
 
 /** Bring the page from where `was` found it to where it is now that the fold is open, or closed. `content`: what it opened. */
@@ -98,6 +44,7 @@ export function afterUnfold(was: Unfold, content: readonly HTMLElement[]): void 
   const { fold, open, stood } = was;
   const level = motionLevel();
   // Whatever is still under way from the press before this one was read where it was drawn: it carries on from there.
+  const pushed = new Map([...stood.keys()].map((el) => [el, pushedSince(el, was.read)]));
   for (const el of stood.keys()) land(el);
   for (const el of content) land(el);
   if (level === "off" || document.visibilityState === "hidden" || !fold.isConnected || now() - was.at > FRESH_MS) return;
@@ -109,19 +56,17 @@ export function afterUnfold(was: Unfold, content: readonly HTMLElement[]): void 
   const vh = window.innerHeight;
 
   // Work out every flight before starting one, so none disturbs what the next one measures.
-  const slides: { el: HTMLElement; from: number; dy: number }[] = [];
+  const slides: { el: HTMLElement; from: number; top: number; dy: number }[] = [];
   const reset: HTMLElement[] = [];
   if (full) for (const [el, { x, y: from }] of stood) {
     if (!el.isConnected) continue;
-    const r = el.getBoundingClientRect(), dy = from - r.top, aside = Math.abs(x - r.left) > ASIDE;
+    const r = el.getBoundingClientRect(), dy = further(from - r.top, pushed.get(el) ?? 0), aside = Math.abs(x - r.left) > ASIDE;
     if ((Math.abs(dy) < 0.5 && !aside) || (r.width === 0 && r.height === 0)) continue;
     // One that travels only outside the window has nothing to show.
     if (Math.max(r.top, from) + r.height <= 0 || Math.min(r.top, from) >= vh) continue;
-    const own = getComputedStyle(el);
-    // Out of the flow, or placed or moved by something else: a virtual list, an entrance of its own.
-    if (/^(fixed|absolute)$/.test(own.position) || (own.transform && own.transform !== "none")) continue;
+    if (placedElsewhere(el)) continue;
     // A form that lays its fields out anew (the button at the end of the row is now under it): sliding it would cross them.
-    if (aside) reset.push(el); else slides.push({ el, from, dy });
+    if (aside) reset.push(el); else slides.push({ el, from, top: r.top, dy });
   }
   // What comes up from far below starts just under the window's edge: the rest of the way is not seen, only felt as speed.
   const rising = slides.filter((s) => s.dy > 0);
@@ -133,9 +78,11 @@ export function afterUnfold(was: Unfold, content: readonly HTMLElement[]): void 
     return !t || t === "none";
   }) : [];
 
-  for (const { el, dy } of slides) {
+  for (const { el, top, dy } of slides) {
     const by = dy > 0 ? dy - over : dy;
-    if (Math.abs(by) >= 0.5) play(el, [{ transform: `translate(0px, ${by}px)` }, { transform: "none" }], { duration, easing });
+    if (Math.abs(by) < 0.5) continue;
+    carry(el, top, by, was.read);
+    slide(el, 0, by, { duration, easing });
   }
   // What opened waits a beat when something has to leave its place first, so words do not cross.
   const delay = slides.length ? toMs(token("--dur-fast", ""), 70) : 0;
