@@ -3,6 +3,7 @@
 import { PLATFORM_APP_ID, PLATFORM_GUIDE_ACTION } from "@mini/types";
 import { DOCUMENT_TOOLS } from "./document/names";
 import { COMING_UP, SOURCES } from "./coming-up";
+import { notForAgents } from "./not-for-agents";
 import { findOrders } from "./orders";
 import { RECEIPT_REVIEW } from "./receipt";
 import { RECIPE_FIND, RECIPES_APP } from "./recipeOffer";
@@ -233,7 +234,7 @@ export function filterActions(actions: ActionInfo[], f: ToolFilter): ActionInfo[
   // Worth its place only with something to join, and an allowlist has to name it: it reads the person's reminders too, a platform read.
   const joins = f.comingUp !== false && SOURCES.filter((s) => actions.some((a) => a?.id === s.list && a.appId === s.appId)).length > 1;
   return actions.filter((a) => {
-    if (!a || typeof a.id !== "string") return false;
+    if (!a || typeof a.id !== "string" || notForAgents(a.id)) return false;
     if (exclude.has(a.appId)) {
       const memoryOk = f.memory !== false || !a.id.startsWith("agent.memory.");
       const recallOk = (f.memory !== false && f.recall !== false) || !RECALL_TOOLS.has(a.id);
