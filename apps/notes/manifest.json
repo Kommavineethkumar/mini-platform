@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.65.0",
+  "version": "1.65.2",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1430,6 +1430,10 @@
                 },
                 "text": {
                   "type": "string"
+                },
+                "said": {
+                  "type": "string",
+                  "description": "The same, with a date at its end in words: Pay the deposit, due 25 Dec"
                 },
                 "line": {
                   "type": "number",

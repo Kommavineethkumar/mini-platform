@@ -26,6 +26,8 @@ export interface AwayListProps extends AwayWords {
   canAnswer: boolean;
   onOpenEvent: (o: Occurrence) => void;
   onOpenTask: (task: string) => void;
+  /** Opens the form that tells the team these days. Null where they know, or there is nobody to tell. */
+  onTell?: (() => void) | null;
   /** The window this list is in holds changes that opening another event would lose. */
   unsaved?: boolean;
 }
@@ -141,22 +143,23 @@ export function AwayTick({ on, onTick, seen, problem, show, list }: AwayTickProp
 }
 
 /** Above the week, right after the event was added, until it is put away. */
-export function AwayLine({ view, onOpen, onClose }: { view: AwayView; onOpen: () => void; onClose: () => void }) {
+export function AwayLine({ view, onOpen, onTell, onClose }: { view: AwayView; onOpen: () => void; onTell?: AwayListProps["onTell"]; onClose: () => void }) {
   return (
     <section class="hold-line away-line" aria-label="Days away">
       <Icon name="cal" size={14} />
       <span class="hold-said" role="status">{lineSaid(view.list, view.done.length > 0)}</span>
       {countOf(view.list) + view.done.length > 0 && <Button size="sm" haspopup="dialog" onClick={onOpen}>See them</Button>}
+      {onTell && <Button size="sm" kind="ghost" haspopup="dialog" title="Everyone here can see which days, once you share them" onClick={onTell}>Say you are away…</Button>}
       <span class="grow" />
       <IconButton icon="x" size={14} label="Hide this line" onClick={onClose} />
     </section>
   );
 }
 
-export function AwayDialog({ onClose, ...list }: AwayListProps & { onClose: () => void }) {
+export function AwayDialog({ onClose, onTell, ...list }: AwayListProps & { onClose: () => void }) {
   const { value } = list.view.event;
   return (
-    <Dialog title="While you are away" sub={<><bdi>{short(value.title)}</bdi>, {awaySaid(value)}</>} width={560} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Close</Button>}>
+    <Dialog title="While you are away" sub={<><bdi>{short(value.title)}</bdi>, {awaySaid(value)}</>} width={560} onClose={onClose} footer={<>{onTell && <Button kind="ghost" onClick={onTell}>Say you are away…</Button>}<span class="grow" /><Button kind="primary" onClick={onClose}>Close</Button></>}>
       <AwayList {...list} />
     </Dialog>
   );
