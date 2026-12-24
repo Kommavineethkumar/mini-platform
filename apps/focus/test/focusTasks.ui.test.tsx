@@ -40,7 +40,7 @@ describe("on", () => {
   it("fills the intention, waits for Start, and opens the task once that block is done", async () => {
     host.state.actions.set(LIST, () => board(7));
     await mount();
-    expect(host.callsTo(LIST).map((c) => c.input)).toEqual([{ assignee: "me", limit: 500 }]);
+    expect(host.callsTo(LIST).map((c) => c.input)).toEqual([{ limit: 500 }]);
     expect(rows()).toHaveLength(3);
     expect(rows()[1]?.textContent).toBe("Task 1Doing");
     await act(async () => { rows()[1]?.click(); });
@@ -117,7 +117,7 @@ describe("on", () => {
     expect(root.querySelector(".lab-line")?.textContent).toContain("could not be read");
     host.state.actions.set(LIST, () => board(0));
     await press("Try again");
-    expect(root.querySelector(".lab-line")?.textContent).toBe("No open tasks are assigned to you on the Team board.");
+    expect(root.querySelector(".lab-line")?.textContent).toBe("No open tasks on your board.");
     await press("Start 25m");
     expect(host.store().get("focus.session")).toMatchObject({ status: "active" });
   });

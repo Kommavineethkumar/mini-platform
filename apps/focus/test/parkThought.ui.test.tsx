@@ -191,6 +191,24 @@ describe("once no block runs", () => {
     expect(new Set(invokes().map((i) => i.idempotencyKey)).size).toBe(1);
   });
 
+  it("lets the person make it again once an attempt has ended with no word, and only then", async () => {
+    seed("Call the bank");
+    host.state.actions.set(TASK, () => ({}));
+    host.onInvoke(() => { throw Object.assign(new Error("Could not reach the portal"), { code: "upstream_error" }); });
+    await mount();
+    await press("Make it a task");
+    expect(root.textContent).not.toContain("Make the task again");
+    const ended = { status: "denied", error: { code: "conflict", message: "x", detail: { reason: "already_ran", outcome: "error", errorCode: "upstream_error" } } };
+    host.onInvoke(() => ended);
+    await press("Make it a task");
+    expect(new Set(invokes().map((i) => i.idempotencyKey)).size).toBe(1);
+    host.onInvoke(() => ({ status: "ok", output: {} }));
+    await press("Make the task again");
+    expect(invokes().map((i) => i.idempotencyKey)).toEqual(["focus.parked:t0:task:0", "focus.parked:t0:task:0", "focus.parked:t0:task:1"]);
+    expect(rows()).toEqual([]);
+    expect(root.textContent).not.toContain("Make the task again");
+  });
+
   it("tries again under a new key only after an attempt known to have failed", async () => {
     seed("Call the bank");
     host.state.actions.set(TASK, () => ({}));

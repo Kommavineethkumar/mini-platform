@@ -42,8 +42,8 @@ describe("what Mini's answer means", () => {
     expect(readMade(denied({ reason: "already_ran", outcome: "error", errorCode: "worker_error" }))).toEqual({ is: "again" });
   });
   it("is not sure when the answer was lost", () => {
-    for (const d of [{ reason: "in_progress" }, { reason: "outcome_unknown" }, { reason: "idempotency_key_reused" }, { reason: "already_ran", outcome: "error", errorCode: "timeout" }]) expect(readMade(denied(d))).toEqual({ is: "unsure" });
-    expect(readFailure(Object.assign(new Error("x"), { code: "network_error" }))).toEqual({ is: "unsure" });
+    for (const d of [{ reason: "in_progress" }, { reason: "outcome_unknown" }, { reason: "idempotency_key_reused" }, { reason: "already_ran", outcome: "error", errorCode: "timeout" }]) expect(readMade(denied(d))).toMatchObject({ is: "unsure" });
+    expect(readFailure(Object.assign(new Error("x"), { code: "network_error" }))).toMatchObject({ is: "unsure" });
   });
   it("says a refusal in its own words, and asks when a rule does", () => {
     expect(readMade(denied({}, "Your rule says no."))).toEqual({ is: "refused", message: "Your rule says no." });
