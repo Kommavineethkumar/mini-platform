@@ -40,10 +40,10 @@ describe("Settings › Appearance › Top bar", () => {
     for (const id of ["topbar-search", "topbar-relay", "topbar-voice", "island"]) expect(root.querySelector(`[data-setting="${id}"]`), id).not.toBeNull();
     // As shipped: the Search entry is new to the band and starts off; the other two start on.
     expect(sw("Search entry")?.getAttribute("aria-checked")).toBe("false");
-    expect(sw("Relay chip")?.getAttribute("aria-checked")).toBe("true");
+    expect(sw("Remote access button")?.getAttribute("aria-checked")).toBe("true");
     expect(sw("Voice button")?.getAttribute("aria-checked")).toBe("true");
     await act(() => { sw("Search entry")?.click(); });
-    await act(() => { sw("Relay chip")?.click(); });
+    await act(() => { sw("Remote access button")?.click(); });
     await act(() => { sw("Voice button")?.click(); });
     expect([topbarSearchEntry.value, topbarRelayChip.value, topbarVoiceButton.value]).toEqual([true, false, false]);
     expect(JSON.parse(localStorage.getItem("mini.topbar.search") ?? "null")).toBe(true);

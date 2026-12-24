@@ -90,7 +90,7 @@ function PairedDevices({ navigate }: { navigate: PageProps["navigate"] }) {
             control={<Button disabled={action.busy} onClick={() => revoke(d.id, d.label)}>Revoke {d.label || "device"}</Button>} />
         )) : <div class="hint" style={{ padding: "var(--sp-2) var(--sp-3)" }}>
           <span role="status">{devices ? "No paired devices." : load.loading ? "Checking paired devices…" : "Mini couldn’t check paired devices."}</span>{" "}
-          <Button onClick={() => navigate("settings", { section: "relay" })}>{devices ? "Pair one in Mini Relay" : "Open Mini Relay"}</Button>
+          <Button onClick={() => navigate("settings", { section: "relay" })}>{devices ? "Pair a device" : "Open Use Mini remotely"}</Button>
         </div>}
       </SettingGroup>
     </Section>

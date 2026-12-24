@@ -382,6 +382,26 @@ describe("plain words and what comes first", () => {
     await input("Tunnel token", "secret");
     expect(needs()).toEqual([]);
   });
+  it("once on, puts letting a device in straight after Turn off, with one main button", async () => {
+    current.status = { ...current.status, state: "running", url: "https://mini.example.com" };
+    vi.spyOn(api, "pairRelay").mockResolvedValue({ token: "t", url: "https://mini.example.com/#pair=t", expiresAt: Date.now() + 300_000, scope: "full" });
+    await mount();
+    expect(order().slice(0, 4)).toEqual(["relay-connection", "relay-pair", "relay-address", "relay-kind"]);
+    const main = () => [...root.querySelectorAll(".btn.primary")].map((b) => b.textContent);
+    expect(main()).toEqual(["Create pairing link"]);
+    // What the device may do is said beside the button; changing it is one press away, and opens by itself once it is changed.
+    expect(root.querySelector('[data-setting="relay-pair-link"]')?.textContent).toContain("everything you can do in this Mini");
+    const more = must(root.querySelector<HTMLDetailsElement>('details[data-more="relay-pair-options"]'));
+    expect(more.open).toBe(false);
+    for (const id of ["relay-pair-scope", "relay-pair-remember"]) expect(more.querySelector(`[data-setting="${id}"]`), id).not.toBeNull();
+    await click("Create pairing link");
+    expect(root.querySelector('svg[role="img"]')).not.toBeNull();
+    expect(main()).toEqual([]);
+    expect(button("Create a new link")).toBeDefined();
+    await input("Device access", "read-only");
+    expect(more.open).toBe(true);
+    expect(root.querySelector('[data-setting="relay-pair-link"]')?.textContent).toContain("The device can look, but not change settings");
+  });
   it("keeps the technical words under More options", async () => {
     current.config = { ...current.config, dnsEnabled: false };
     current.status = { ...current.status, state: "running", url: "https://mini.example.com" };
