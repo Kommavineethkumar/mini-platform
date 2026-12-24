@@ -354,7 +354,7 @@ describe("templates, slash commands and mentions", () => {
   });
 
   it("lists UI commands and built-in templates", () => {
-    expect(UI_SLASH_COMMANDS.map((c) => c.name)).toEqual(["schedule", "goal", "resume", "plan", "act", "review", "compact", "fork", "branch", "clear", "model", "effort", "mode", "bot", "memory", "tasks", "pin", "export"]);
+    expect(UI_SLASH_COMMANDS.map((c) => c.name)).toEqual(["schedule", "goal", "resume", "chat", "work", "vibe", "plan", "act", "review", "compact", "fork", "branch", "clear", "model", "effort", "mode", "bot", "memory", "tasks", "pin", "export"]);
     expect(BUILTIN_TEMPLATES.map((t) => t.name)).toEqual(["review-changes", "plan-feature", "bug-hunt", "summarize-thread", "write-tests", "fill"]);
     expect(BUILTIN_TEMPLATES.every((t) => t.builtin && t.body)).toBe(true);
   });
