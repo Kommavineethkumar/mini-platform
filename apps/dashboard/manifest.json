@@ -124,7 +124,7 @@
       "key": "labsWrapup",
       "type": "boolean",
       "title": "Labs: Wrap up the day",
-      "description": "From 4 PM until midnight, a card at the top of the Dashboard shows what your apps recorded as finished today, what is still open, and what is first tomorrow, with one line you can write for tomorrow. You can change the hour on the card. Not shown on a dashboard your organization sets. Off by default; also in Settings › Labs.",
+      "description": "From 4 PM until midnight, a card at the top of the Dashboard shows what your apps recorded as finished today, what is still open, and what comes first on Schedule tomorrow, with one line you can write for tomorrow. You can change the hour on the card. In a team workspace, focus blocks are left out, and the first event can be one you are not on. Not shown on a dashboard your organization sets. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

@@ -8,6 +8,7 @@
 //             says "in Done, changed today" and nothing stronger. In a team workspace only tasks assigned to the person are asked for.
 //   Schedule  `schedule.events.list.v1` for tomorrow. An event only the person can see comes back without its title; Schedule's
 //             own widget (which the Dashboard may show) names it when it is among its rows.
+// In an organisation's workspace the host lists no widget of Focus, an app for the person alone, so its blocks are left out there too.
 // An app that is not installed is left out. One that could not be read is named in one quiet line, never shown as "nothing".
 import type { RequestsResult } from "../client";
 import type { OpenTarget, WidgetData } from "./types";
@@ -162,7 +163,7 @@ export function buildWrap(input: WrapInput, now: number): Wrap {
     { id: "open", title: "Still open", lines: open, empty: "Nothing due or waiting for you." },
   ];
   // With no Schedule and nothing due there is nothing to say about tomorrow, so the part is left out.
-  if (next.length || scheduleRead) sections.push({ id: "tomorrow", title: "First tomorrow", lines: next, empty: scheduleCut ? "No event found for tomorrow." : "Nothing on your schedule tomorrow." });
+  if (next.length || scheduleRead) sections.push({ id: "tomorrow", title: "First on Schedule tomorrow", lines: next, empty: scheduleCut ? "No event found for tomorrow." : "Nothing on your schedule tomorrow." });
   const notes = [...failed].map(([why, apps]) => `Couldn't read ${listWords(apps)}: ${why}`);
   if (scheduleCut) notes.push("Schedule holds more events than could be read, so one may be missing here.");
   if (hidden.length) notes.push(`Hidden while someone else may be looking: ${listWords(hidden)}.`);
