@@ -1225,8 +1225,8 @@ describe("organisation board", () => {
       await flush();
 
       expect(host.querySelector(".tb-undo")).toBeNull();
-      expect(host.querySelector(".tb-sr")?.textContent).toContain("Team Board could not confirm this move.");
-      expect(sdk.mini.ui.toastError).toHaveBeenCalledWith(expect.stringContaining("Team Board could not confirm this move."));
+      expect(host.querySelector(".tb-sr")?.textContent).toContain("Board could not confirm this move.");
+      expect(sdk.mini.ui.toastError).toHaveBeenCalledWith(expect.stringContaining("Board could not confirm this move."));
       expect(boardCalls).toBe(before + 1);
       expect(card().closest(".col")?.textContent).toContain("To do");
       expect(same().querySelector(".t-title")?.textContent).toBe(otherTitle);

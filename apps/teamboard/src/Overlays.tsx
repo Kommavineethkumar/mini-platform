@@ -73,7 +73,7 @@ export function ShareDialog({ api, board, filter, shown, total, view, scope, lef
       if (typeof saved?.id !== "string" || !saved.id.trim() || saved.title !== portalTitle ||
           saved.kind !== "report" || saved.visibility !== "org" || saved.workspaceId !== req.share.workspaceId ||
           saved.projectId !== (req.share.projectId ?? null)) {
-        throw new Error("Team Board could not confirm the snapshot was shared. Check Shared in Portal before sending another copy.");
+        throw new Error("Board could not confirm the snapshot was shared. Check Shared in Portal before sending another copy.");
       }
       mini.ui.toast(`Shared with members of ${who}. They can open it in Portal.`);
       onClose();
