@@ -24,6 +24,11 @@ import { tasksScreen } from "./launcherScreen";
 import { FORMS_ROOM, entriesOf, readForms, seenBy } from "./forms";
 import { TEAM_ONLY, answeredTask, formsScreen, keepRequest, listForms, pickForm, placeOf, readAnswers, type FormRooms, type FormsList } from "./formActions";
 import { boardPageLinks } from "./pageLinks";
+import { EVENTS, daysAsked, readAhead } from "./roomAhead";
+import { roomAnswer } from "./roomAnswer";
+import type { RoomAnswer } from "./roomAnswer";
+import { elsewhereOf } from "./roomElsewhere";
+import { roomOf } from "./room";
 import { boardReport, type BoardReport } from "./report";
 import { keepWork, linkedAsked, linkedWork, madeAsked, privateLinks, roomEntries, sharedLinks, tasksOfWork, workAsked, workGiven, type LinkedWork, type LinkStore, type WorkTasks } from "./workTasks";
 import { changePrivate, privateKey, readPrivate } from "./privateWork";
@@ -46,6 +51,7 @@ export type Actions = {
     output: { board: { workspace: string | null; project: string | null; projectId?: string; columns: { id: string; name: string }[]; doneColumn?: string; readOnly?: true; finishOnBoard?: true }; tasks: SlimTask[] };
   };
   "teamboard.task.get.v1": { input: { id: string; comments?: boolean; project?: string }; output: OneTask };
+  "teamboard.room.v1": { input: { project?: string } | undefined; output: RoomAnswer };
   "teamboard.report.v1": { input: { days?: number; project?: string; assignee?: string } | undefined; output: BoardReport };
   "teamboard.work.tasks.v1": { input: { from?: string; back: Record<string, unknown>; tasks?: string[] }; output: WorkTasks };
   "teamboard.work.linked.v1": { input: { from: string; board?: string }; output: LinkedWork };
@@ -414,6 +420,16 @@ async function todays(ctx: WorkerCtx): Promise<{ day: string; raw: unknown; pick
   return { day, raw, picks, data: picks.length ? await need(ctx).board() : null };
 }
 
+/** One page of the organisation's tasks: the most the portal gives at once. */
+const ORG_PAGE = 500;
+const ROOM_WAIT_MS = 5_000;
+/** An answer the rest can do without: null when it is refused or takes too long. */
+async function soon<T>(asked: Promise<T>): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ROOM_WAIT_MS); });
+  try { return await Promise.race([asked.catch(() => null), late]); } finally { clearTimeout(timer); }
+}
+
 /** A widget's whole read may take five seconds; without Notes' answer by then the tasks are shown alone. */
 const NOTES_WAIT_MS = 3_000;
 /** How the picked to-dos stand in their notes, asked only when one is picked on a personal board. Null: no answer, or no Notes. */
@@ -590,6 +606,21 @@ export default defineWorker<Actions>({
     }
     // One person's report does not repeat their name, and a personal board has only one person.
     return boardReport(data, input, Date.now(), !isPersonal(ctx) && (!who || direct === "bots" || direct === "mybots"));
+  },
+
+  /** Who has room, as the view on the board shows it (roomAnswer.ts). Only reads, as the person asking: their board, what Schedule tells them, and the other boards they may open. */
+  async "teamboard.room.v1"(input, ctx) {
+    if (isPersonal(ctx)) throw Object.assign(new Error("Who has room is for a team's board. This one is personal."), { code: "invalid_input" });
+    const api = needIn(ctx, input?.project), today = dayString(new Date());
+    const [data, meId, said, rows] = await Promise.all([
+      boardOf(ctx, api, input?.project), makeMe(ctx)("me").catch(() => ""),
+      soon(Promise.resolve().then(() => ctx.invoke<unknown>(EVENTS, daysAsked(today)))), soon(api.orgTasks({ limit: ORG_PAGE })),
+    ]);
+    const here = ctx.context as Ctx, at = input?.project ? { ...here, project: input.project } : here;
+    // More than one page is asked person by person only in the view, where somebody waits for it.
+    const elsewhere = rows && rows.length < ORG_PAGE ? elsewhereOf({ rows, missed: new Set() }, data.people, data.tasks, at) : null;
+    const room = roomOf({ tasks: data.tasks, columns: data.board.columns, doneColumn: boardDoneColumn(data.board), people: data.people, meId: "", today });
+    return roomAnswer({ room, people: data.people, meId, ahead: said === null ? null : readAhead(said, data.people, meId, today), elsewhere, today });
   },
 
   /** The tasks an item is linked to (workTasks.ts). Only reads, as the person: their board, its room, or their own links on this device. */

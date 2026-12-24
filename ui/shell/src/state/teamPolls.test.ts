@@ -1,7 +1,7 @@
 // The rules of a poll: whose it is, which answers count, when it ends, and what goes when somebody asks the next one.
 import { describe, expect, it } from "vitest";
 import type { CoreEntry } from "@mini/types/coreRoom";
-import { KEEP_MS, countPoll, lateWith, madeKey, madeValue, parsePoll, pollKey, pollPickId, pollPickValue, pollValue, pollsOf, tidyPolls, type Poll } from "@mini/types/teamPolls";
+import { KEEP_MS, POLLS_KEPT, countPoll, lateWith, madeKey, madeValue, parsePoll, pollKey, pollPickId, pollPickValue, pollValue, pollsOf, tidyPolls, type Poll } from "@mini/types/teamPolls";
 import { parsePickSlot, winnerOf } from "@mini/types/itemQuestion";
 
 const T = 1_800_000_000_000, HOUR = 3_600_000;
@@ -69,6 +69,11 @@ describe("tasks made of it", () => {
 });
 
 describe("what goes", () => {
+  it("keeps the last thirty closed ones, so that the room never fills up", () => {
+    const all = Array.from({ length: 32 }, (_, i) => asked(`p${i}`, "u_priya", { closed: { people: 0 } }, T + i * HOUR));
+    expect(pollsOf(all, T + 40 * HOUR).over).toHaveLength(POLLS_KEPT);
+    expect(tidyPolls(all, T + 40 * HOUR).map((o) => o.id)).toEqual(["poll:p0:u_priya", "poll:p1:u_priya"]);
+  });
   it("takes out what nobody reads any more, and leaves the rest of the room alone", () => {
     const old = asked("old", "u_priya", { closed: { people: 1 } }), oldPick = pick(of(old), "u_leo", [0]), now = T + KEEP_MS + HOUR;
     const fresh = asked("new", "u_leo", {}, now), freshPick = pick(of(fresh), "u_ana", [0], now), other = entry("look:x:u_priya", "u_priya", { v: 1 }), left = entry("pick:none:u_leo", "u_leo", {}), junk = entry("poll:junk:u_leo", "u_leo", 3);
