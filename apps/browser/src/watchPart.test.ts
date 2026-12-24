@@ -44,7 +44,7 @@ it("names the part, watches it with the words as typed, and offers Undo", async 
   askOfPart(" when it says “85” ");
   await watchPart();
   expect(pick.stop).toHaveBeenCalled(); expect(partWatching.value).toBeNull();
-  expect(call).toHaveBeenCalledWith("browser.watch.create.v1", expect.objectContaining({ url: "https://rates.example/", tabId: "t", title: "Rates", ask: "when it says “85”", part: expect.objectContaining({ v: 1, says: "84.91" }) }), expect.anything());
+  expect(call).toHaveBeenCalledWith("browser.watch.create.v1", expect.objectContaining({ url: "https://rates.example/", tabId: "t", title: "Rates", ask: "when it says “85”", tell: "notice", part: expect.objectContaining({ v: 1, says: "84.91" }) }), expect.anything());
   expect(call.mock.calls[0]?.[1]).not.toHaveProperty("allowModel");
   expect(quietToast).toHaveBeenCalledWith("Watching “One dollar” on Rates, every hour.", expect.objectContaining({ label: "Undo" }), 8000);
   quietToast.mock.calls[0]?.[1].run(); expect(call).toHaveBeenLastCalledWith("browser.watch.remove.v1", { id: "w1" }, expect.anything());

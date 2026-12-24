@@ -116,7 +116,7 @@ export async function watchPart(allowModel = false): Promise<void> {
   patch({ busy: true, needsModel: undefined });
   let made: Made;
   try {
-    made = await call<Made>("create", { url: p.url, tabId: p.tabId, ask: p.ask.trim(), part: p.part.ref, ...(tab?.title ? { title: cut(tab.title, 120) } : {}), ...(allowModel ? { allowModel } : {}) });
+    made = await call<Made>("create", { url: p.url, tabId: p.tabId, ask: p.ask.trim(), ...(p.ask.trim() ? { tell: "notice" } : {}), part: p.part.ref, ...(tab?.title ? { title: cut(tab.title, 120) } : {}), ...(allowModel ? { allowModel } : {}) });
   } catch (e) {
     if (turn !== mine) return;
     const { message, detail } = e as { message?: string; detail?: { reason?: string } };
@@ -138,5 +138,5 @@ export async function watchPart(allowModel = false): Promise<void> {
   const on = `Watching “${name}” on ${cut(made.watch.title || hostName(p.url), 40)}, ${made.watch.when}.`;
   // The first look failed in a way that may pass: said, and tried again.
   if (wrong) { quietToast(`${on} ${made.watch.problemSays ?? ""} Mini tries again soon.`, { label: "Undo", run: undo }, 8000); return; }
-  quietToast(made.alreadyTrue ? `${on} It is so already, so you’ll hear when it happens again.` : on, { label: "Undo", run: undo }, 8000);
+  quietToast(made.alreadyTrue ? `${on} It is so already, so you’ll hear when it happens again.` : p.ask.trim() ? on : `${on} Changes are in Page updates.`, { label: "Undo", run: undo }, 8000);
 }

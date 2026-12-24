@@ -117,7 +117,7 @@ const REMIND = 7 * DAY;
 export function worthNotice(w: Watch, now: number): boolean {
   const p = w.problem;
   // Without a connection no page can be reached, and the person sees that for themselves.
-  if (!p || p.code === "no_connection" || w.status !== "on" || w.tell !== "notice") return false;
+  if (!p || p.code === "no_connection" || w.status !== "on" || w.tell === "quiet") return false;
   const stays = lasting(p.code), sure = stays ? p.code === "blocked" || p.n >= 2 : w.fails >= 3 && now - p.first >= patience(w.every);
   if (!sure) return false;
   const n = w.noticed;

@@ -38,6 +38,7 @@ import { canAddCard, collectPage, collecting } from "../collectCard";
 import { startCollections } from "../collections";
 import { startHistoryWhere } from "../historyWhere";
 import { noteTrailSaved, startProjectTrail } from "../projectTrail";
+import { startWatchesPages, watchesPages } from "../watchesPages";
 import { laterReading, learnArticle, markTabRead, saveTabForLater, startReadLater, waitingRow } from "../readLater";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { cancelDownload, downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
@@ -123,6 +124,7 @@ const LazyDetailsChip = lazyModule(() => import("./DetailsPanel").then((m) => m.
 const LazyDetailsPanel = lazyModule(() => import("./DetailsPanel").then((m) => m.DetailsPanel));
 const LazyDetailsDialog = lazyModule(() => import("./DetailsDialog").then((m) => m.DetailsDialog));
 const LazyReadLaterPage = lazyModule(() => import("./ReadLater").then((m) => m.ReadLaterPage));
+const LazyPageUpdatesPage = lazyModule(() => import("./PageUpdates").then((m) => m.PageUpdatesPage));
 const LazyTeamPageDialog = lazyModule(() => import("./TeamPageDialog").then((m) => m.TeamPageDialog));
 const LazyTeamPassageDialog = lazyModule(() => import("./TeamPassageDialog").then((m) => m.TeamPassageDialog));
 const LazyTeamGroupDialog = lazyModule(() => import("./TeamGroupDialog").then((m) => m.TeamGroupDialog));
@@ -719,6 +721,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     for (const id of PALETTE_ACTION_IDS) stops.push(mini.handle(id, (_input: unknown, ctx?: UiHandlerCtx) => runPaletteAction(id, ctx)));
     stops.push(startReadPages());
     stops.push(startReadLater());
+    stops.push(startWatchesPages());
     stops.push(startCollections());
     stops.push(startProjectTrail()); // Labs, Projects: which pages belong to the project the person is in
     stops.push(startHistoryWhere()); // Labs, History by workspace: whether History shows every workspace
@@ -1478,7 +1481,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     color: waits ? undefined : info?.color,
     canBack: info?.canBack, canForward: info?.canForward, loading: !!info?.loading,
     engineBadge: badge?.label, engineName: shortName(engInfo), tabCount: summary.visibleNonPrivateCount + (tab && !tab.peek && !tab.snoozedUntil && tab.private ? 1 : 0),
-    bookmarked: !!bookmarked, waitsToBeRead: toRead, reader: rd ? (rd.state === "ready" ? "ready" : "loading") : "off", zoom: zoomed,
+    bookmarked: !!bookmarked, waitsToBeRead: toRead, watchesPages: watchesPages.value, reader: rd ? (rd.state === "ready" ? "ready" : "loading") : "off", zoom: zoomed,
     downloadsBusy: busy, downloadsUnseen: unseen, closedCount: closed, inspectable, print: canSavePdf(engInfo, tab, info) ? printLabel(engInfo) : undefined, standalone, canShare: !!shareData(tab), teamPage: canAskTeamPage(tab), pick: pickLabel(tab),
     walkthroughOn: walkthroughOn(),
     designPick: canPointOut,
@@ -1631,6 +1634,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         case "menu:history": await openInternal("history"); break;
         case "menu:bookmarks": await openInternal("bookmarks"); break;
         case "menu:readLater": await openInternal("readlater"); break;
+        case "menu:updates": await openInternal("updates"); break;
         case "menu:copyLink": if (tab) await copyAndToast(tab.url, "Link copied", "Couldn't copy the link"); break;
         case "menu:share": await sharePage(); break;
         case "menu:teamPage": if (tab) askTeamPage(tab); break;
@@ -1942,6 +1946,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
             onOpenBackground={(x) => void openTab(x.url, { after: tab?.id, activate: false, profile: x.profile ?? null }).catch(toastErr)} onOpenBeside={beside}
             onOpenTeam={(u, behind) => void openTab(u, { after: tab?.id, activate: !behind }).catch(toastErr)}
             reader={{ prefs, onPrefs: setPrefs, gather: settings.value.labsGathered && !tab?.private }} />}
+          {internal === "updates" && <LazyPageUpdatesPage onOpen={(u) => void import("../viewHandoff").then((m) => m.handleViewParams({ url: u.url, ...(u.quote ? { quote: u.quote.replace(/^…|…$/g, "") } : {}) })).catch(toastErr)} />}
           {internal === "collections" && <LazyCollectionsPage viewerId={tab?.id} onOpen={(x) => void openCard(x, true).catch(toastErr)} onOpenBackground={(x) => void openCard(x, false).catch(toastErr)} onOpenBeside={beside}
             onOpenGroup={tab?.private ? undefined : (name, urls) => openFolderAsGroup({ name, urls, viewerId: tab?.id })} />}
           {internal === "extensions" && <LazyExtensionsPage />}
@@ -2103,6 +2108,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
             <MenuSep />
             <MenuItem icon="book" onClick={() => { setMenu(null); void openInternal("readlater"); }}>Read later</MenuItem>
             <MenuItem icon="layers" onClick={() => { setMenu(null); void openInternal("collections"); }}>Collections</MenuItem>
+            {watchesPages.value && <MenuItem icon="eye" onClick={() => { setMenu(null); void openInternal("updates"); }}>Page updates</MenuItem>}
             {/* Its place at rest went to Send to…; the address field's and a tab's own menu have it at once. */}
             <MenuItem icon="link" disabled={!menu.pageSource} onClick={() => {
               setMenu(null);
@@ -2345,7 +2351,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     if (activate && card.words) void (await import("../passageOpen")).showPassage(id, card.words);
   }
 
-  async function openInternal(page: "history" | "bookmarks" | "readlater" | "collections") {
+  async function openInternal(page: "history" | "bookmarks" | "readlater" | "collections" | "updates") {
     const url = `mini://${page}`;
     // Opening the tool is not a request to bring a snoozed tab back early.
     const existing = tabs.value.tabs.find((t) => t.url === url && !t.private && !t.snoozedUntil);

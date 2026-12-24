@@ -99,6 +99,8 @@ export interface ToolbarInput {
   bookmarked: boolean;
   /** The page is on the Read later list and not read yet: the item offers "Mark as read" in place of saving it. */
   waitsToBeRead?: boolean;
+  /** Some page is watched, so there is a list of what changed to open. */
+  watchesPages?: boolean;
   reader: "off" | "loading" | "ready";
   zoom: number;
   downloadsBusy: number;
@@ -209,6 +211,8 @@ const MENU_REOPEN_DISABLED: ToolbarMenuEntry = { id: "menu:reopen", label: "Reop
 const MENU_HISTORY: ToolbarMenuEntry = { id: "menu:history", label: "History", icon: "history" };
 const MENU_BOOKMARKS: ToolbarMenuEntry = { id: "menu:bookmarks", label: "Bookmarks", icon: "bookmark" };
 const MENU_READ_LATER: ToolbarMenuEntry = { id: "menu:readLater", label: "Read later", icon: "book" };
+/** Only while a page is watched (docs/design/page-updates.md). */
+const MENU_UPDATES: ToolbarMenuEntry = { id: "menu:updates", label: "Page updates", icon: "eye" };
 const MENU_SEP_2: ToolbarMenuEntry = { id: "s2", kind: "sep" };
 const MENU_COPY_LINK: ToolbarMenuEntry = { id: "menu:copyLink", label: "Copy link", icon: "link" };
 const MENU_TEAM_PAGE: ToolbarMenuEntry = { id: "menu:teamPage", label: "Add to team reading list…", icon: "share" };
@@ -408,7 +412,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web) m.push({ id: "zoom", kind: "zoom", label: "Zoom", sub: `${Math.round(i.zoom * 100)}%` });
   m.push(MENU_FIND);
   if (i.web && i.openPdf) m.push(MENU_OPEN_PDF);
-  m.push(MENU_SEP_4, MENU_READ_LATER, MENU_COLLECTIONS);
+  m.push(MENU_SEP_4, MENU_READ_LATER, MENU_COLLECTIONS, ...(i.watchesPages ? [MENU_UPDATES] : []));
   // A blank tab or a built-in page has no address to copy.
   if (i.web) m.push(MENU_COPY_LINK);
   m.push(i.closedCount === 0 ? MENU_REOPEN_DISABLED : MENU_REOPEN_ENABLED);

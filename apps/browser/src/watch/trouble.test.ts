@@ -149,7 +149,7 @@ function mini(sites: Record<string, Site>, policy?: Ctx["policy"]) {
   const watches = () => (kv.get(WATCH_KV.list) as { watches: Watch[] }).watches;
   return {
     kv, toasts, asked, sites, ctx, watches, code: () => watches().map((w) => w.problem?.code),
-    watchAll: async (every = 60) => { for (const host of Object.keys(sites)) await watchActions["browser.watch.create.v1"]({ url: `https://${host}/page`, every }, ctx); },
+    watchAll: async (every = 60, tell?: string) => { for (const host of Object.keys(sites)) await watchActions["browser.watch.create.v1"]({ url: `https://${host}/page`, every, ...(tell ? { tell } : {}) }, ctx); },
     /** The host's own schedule, every 15 minutes. */
     run: async (hours: number) => { for (let i = 0; i < hours * 4; i++) { clock += 15 * MINUTE; await watchActions[TICK_ACTION]({}, ctx); } },
     list: async () => (await watchActions["browser.watch.list.v1"]({}, ctx)).watches,
@@ -171,7 +171,7 @@ describe("a bad day", () => {
   });
   it("a night without a connection is no notice, no mark against any page, and no lost change", async () => {
     const m = mini(hosts(5, good));
-    await m.watchAll();
+    await m.watchAll(60, "notice");
     for (const h of Object.keys(m.sites)) m.sites[h] = DEAD;
     await m.run(10);
     expect(m.toasts).toEqual([]);
@@ -181,7 +181,21 @@ describe("a bad day", () => {
     for (const h of Object.keys(m.sites)) m.sites[h] = good("<p>An extra show was added on Friday evening</p>");
     await m.run(1);
     expect(m.code()).toEqual([undefined, undefined, undefined, undefined, undefined]);
-    expect(m.toasts.map((t) => t.text)).toEqual([expect.stringContaining("5 pages you watch have news")]);
+    expect(m.toasts.map((t) => t.text)).toEqual([expect.stringContaining("5 pages you watch changed")]);
+  });
+  it("a page that breaks at night is told of when quiet hours end, though its own next look is at night again", async () => {
+    clock = new Date(2026, 11, 24, 23, 0, 0).getTime();
+    const m = mini(hosts(1, good)), woken: any[] = [], cap = m.ctx.cap;
+    m.ctx.cap = async (c, op, args) => { if (c === "schedule" && op === "set" && args?.id === "watch.updates") woken.push(args.cron); return cap(c, op, args); };
+    await m.watchAll();
+    m.sites["s0.example"] = { status: 404, body: "" };
+    await m.run(6);
+    expect(m.toasts).toEqual([]);
+    const eight = new Date(2026, 11, 25, 8, 0, 0);
+    expect(woken.at(-1)).toBe(`${eight.getUTCMinutes()} ${eight.getUTCHours()} * * *`);
+    clock = eight.getTime();
+    await watchActions["browser.watch.updates.tell.v1"]({}, m.ctx);
+    expect(m.toasts.map((t) => t.text)).toEqual([expect.stringMatching(/^Mini can’t check “Page”/)]);
   });
   it("one dead site among good ones is that site's trouble, said after some hours", async () => {
     const m = mini(hosts(3, good));

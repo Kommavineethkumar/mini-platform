@@ -51,7 +51,7 @@ function host(html: string, open?: Eval) {
   return { state, toasts, ops, sent, ctx, kv, watch };
 }
 type Host = ReturnType<typeof host>;
-const create = (h: Host, input: Record<string, unknown> = {}) => watchActions["browser.watch.create.v1"]({ url: URL_, part: RATE, ...input }, h.ctx);
+const create = (h: Host, input: Record<string, unknown> = {}) => watchActions["browser.watch.create.v1"]({ url: URL_, part: RATE, tell: "notice", ...input }, h.ctx);
 const later = async (h: Host, html?: string, minutes = 70) => { if (html !== undefined) h.state.html = html; clock += minutes * 60_000; return watchActions[TICK_ACTION]({}, h.ctx); };
 const checks = async (h: Host) => (await watchActions["browser.watch.results.v1"]({ id: h.watch().id }, h.ctx)).checks;
 
@@ -68,6 +68,15 @@ describe("a part that is only a number", () => {
     const { events } = await watchActions["browser.watch.events.v1"]({}, h.ctx);
     expect(events).toMatchObject([{ kind: "match", watch: { part: "One dollar" }, quote: "85.02" }]);
   });
+});
+
+it("waits for the day's summary unless it was to tell right away, and is named by its part there", async () => {
+  const h = host(rates("84.91"));
+  await create(h, { tell: undefined });
+  await later(h, rates("85.02"));
+  expect(h.toasts).toEqual([]);
+  const { updates } = await watchActions["browser.watch.updates.v1"]({}, h.ctx);
+  expect(updates).toMatchObject([{ title: "One dollar, Rates", added: ["85.02"], gone: ["84.91"], rightAway: false }]);
 });
 
 it("reads a price from the part alone, whatever else the page sells", async () => {
