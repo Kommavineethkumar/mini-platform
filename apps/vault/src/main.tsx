@@ -14,7 +14,7 @@ import { clearCopied, copyText } from "./clipboard";
 import { easyBecause } from "./easy";
 import { createReuseTracker, type ReuseTracker } from "./reuse";
 import { ExportCard, ImportCard } from "./Transfer";
-import { focusFell } from "./focus";
+import { focusFell, useFocusBack } from "./focus";
 import { heldDelete } from "./heldDelete";
 import "./styles.css";
 
@@ -324,6 +324,7 @@ export function App() {
   // The rare login fields fold under "More details", which opens itself while one of them holds a value or a save failed.
   const detailsOpen = userDetailsOpen || !!form.totpSecret || !!form.notes || !!formError;
   const [saving, setSaving] = useState(false);
+  useFocusBack(saving);
   // Said once the person leaves the password or rests, not while its first letters are typed.
   const [passwordTyped, setPasswordTyped] = useState(false);
   useEffect(() => {
