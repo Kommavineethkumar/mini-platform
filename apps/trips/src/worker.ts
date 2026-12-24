@@ -1,5 +1,6 @@
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
+import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetChoice, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { type Also, besideChanged, besideGone, besideNew, follow, type Invoke, putOn, takeOff } from "./alongside";
@@ -90,6 +91,7 @@ export type Actions = FileActions & {
   "trips.putback.v1": { input: { trip: string; key: string }; output: { trip: string } };
   "trips.kept.list.v1": { input: KeptListInput; output: KeptList };
   "trips.dates.list.v1": { input: DatesInput; output: DatesList };
+  "trips.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "trips.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "trips.pages.list.v1": { input: { trip: string }; output: { /** Whether this Mini can watch a page. */ can: boolean; pages: PageOut[] } };
   "trips.page.set.v1": { input: { trip: string; item: string; url: string; /** For a flight, train or bus: a notice may come at any hour in the last 4 hours before it leaves. */ anyHour?: boolean }; output: { page?: PageOut; undo: Undo } };
@@ -184,8 +186,8 @@ function held(b: Booking, { team }: Trip, onlyMe: boolean | undefined, was?: Boo
   // A code typed beside a phone number that everyone sees, or the other way round, is a new one of the person's own.
   const added = was && !was.mine ? (["code", "phone"] as const).filter((k) => b[k] && !was[k]) : [], beside = added.length === 1 && b.code && b.phone ? added[0] : undefined;
   const own = onlyMe ?? (was && (was.code || was.phone) && !added.length ? !!was.mine : true);
-  // Who else has the code still does, whatever becomes of the phone number.
-  const theirs = !b.code && keeper && keeper.id !== team.self.id ? { keeper } : {};
+  // Who else has the code still does, whatever becomes of the phone number. So does the person, on another computer of theirs, when this one never had it.
+  const theirs = !b.code && keeper && (keeper.id !== team.self.id || (was && !was.code && !was.phone)) ? { keeper } : {};
   if (!own || (!b.code && !b.phone)) return { ...next, ...theirs };
   if (beside) return { ...next, keeper: team.self, ...theirs, mine: beside };
   // Of the two, one that the team knows already and that stays as it is stays with the team.
@@ -512,6 +514,13 @@ export default defineWorker<Actions>({
     // others go on is not among the person's days.
     const day = today(), trips = (await readTrips(ctx)).filter((t) => (!t.to || t.to >= range.from) && !isTheirs(rowOf(t, day))), inside = await readIn(ctx, trips.map((t) => t.id));
     return { icon: "map", dates: datesInRange(tripDates(trips.map((trip) => ({ trip, contents: forSelf(inside.get(trip.id) ?? emptyContents(), trip.team?.self.id) }))), range) };
+  },
+
+  // By name and dates alone: the list it is shown in may be on a shared screen. A trip that a team shares is not the person's own to link.
+  async "trips.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    const day = today(), own = (await readTrips(ctx)).filter((t) => !t.team).map((t) => rowOf(t, day)).sort(compareTrips);
+    return linkedItems(input, own.map((r) => ({ key: mineKey(r.id), title: r.name, kind: "Trip", detail: r.dates ?? r.when })));
   },
 
   async "trips.remind.v1"(_input, ctx) {

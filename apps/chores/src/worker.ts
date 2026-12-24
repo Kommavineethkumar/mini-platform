@@ -1,11 +1,12 @@
 import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
+import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import {
   changeEntry, CHORES_MAX, compareRows, findByName, lastSentence, markDone, nameTaken, newChore, parseLater, parseNote, parsePast, problem, putOffTo, readChore, reminderText, removeEntry, rowOf, summaryText, withFields,
   type Chore, type ChoreFields, type ChoreRow, type PutOff, type PutOffBy,
 } from "./core";
-import { dateText, daysBetween, isDay, localDay } from "./days";
+import { capital, dateText, daysBetween, isDay, localDay } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
 import { doneScreen, dueWidget, findScreen } from "./glances";
 import { choreDates } from "./forSchedule";
@@ -39,6 +40,7 @@ export type Actions = FileActions & {
   "chores.restore.v1": { input: Which & { ids?: string[] }; output: { restored: { id: string; name: string }[]; undo: Undo } };
   "chores.deleted.v1": { input: Record<string, never>; output: { chores: { id: string; name: string; when: string }[] } };
   "chores.dates.list.v1": { input: DatesInput; output: DatesList };
+  "chores.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "chores.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "chores.widget.due.v1": { input: Record<string, never>; output: WidgetData };
   "chores.launcher.done.v1": { input: { query?: string }; output: LauncherAnswer };
@@ -260,6 +262,13 @@ export default defineWorker<Actions>({
     // What the shared chores say must not keep the person's own from showing.
     const [own, team] = await Promise.all([readAll(ctx), readHere<SharedValue>(ctx, ROOM, entryProblem, day).catch(() => null)]);
     return { icon: "check", dates: datesInRange([...choreDates(own.map((c) => rowOf(c, day)), day), ...(team && team !== "none" ? teamDates(team, day) : [])], range) };
+  },
+
+  // The person's own chores only: a shared one is not theirs alone to name.
+  async "chores.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    const day = today(), rows = (await readAll(ctx)).map((c) => rowOf(c, day)).sort(compareRows);
+    return linkedItems(input, rows.map((r) => ({ key: mineKey(r.id), title: r.name, kind: "Chore", detail: capital(r.when) })));
   },
 
   async "chores.remind.v1"(_input, ctx) {

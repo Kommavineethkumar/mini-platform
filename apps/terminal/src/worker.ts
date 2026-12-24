@@ -7,6 +7,8 @@ import { agentSummary } from "./agents";
 import { afterCommand, CLEAR_LINE, type Mark, markOf, parseFollow, parseMark, parseTask, reusable, SCROLLBACK_MAX, TASK_OUTPUT_BYTES, taskName } from "./task";
 import { sessionsWidget, toView } from "./sessions";
 import { sessionsScreen } from "./launcherScreen";
+import { WORK_KEY } from "./atwork/key";
+import { workList } from "./atwork/list";
 import type { LauncherAnswer } from "@mini/types";
 
 /** What terminal.run reads from a session beyond the shared PtySession fields; the host sets these when shell integration is on. */
@@ -46,6 +48,12 @@ const READY_MS = 5_000;
 /** Whether to report coding agents: on unless the person turned recognition off. A host that hands over no settings counts as on. */
 const detects = (ctx: { settings?: Record<string, unknown> }) => ctx.settings?.agentDetect !== false;
 
+/** Labs, Sessions by what they are doing: the names Terminal kept, or undefined while the lab is off. A host that can't say has none. */
+async function atWork(ctx: Pick<WorkerCtx, "cap"> & { settings?: Record<string, unknown> }): Promise<{ kept: unknown } | undefined> {
+  if (ctx.settings?.labsAtWork !== true) return undefined;
+  return { kept: (await ctx.cap<{ value?: unknown } | null>("storage.kv", "get", { key: WORK_KEY }).catch(() => null))?.value };
+}
+
 /**
  * Whether a command runs in a session now, and how its last one ended, only as far as the shell says: with no shell integration
  * both are left out, so a session that cannot tell is never taken for an idle one. The command's text is not given: it is terminal
@@ -66,12 +74,14 @@ export default defineWorker<TerminalActions>({
 
   async "terminal.widget.sessions.v1"(_input, ctx) {
     const r = await ctx.cap<any>("host.pty", "list", {});
-    return sessionsWidget(Array.isArray(r) ? r : r?.sessions ?? [], Date.now(), { agents: detects(ctx) });
+    const list: PtySession[] = Array.isArray(r) ? r : r?.sessions ?? [], opts = { agents: detects(ctx) }, work = await atWork(ctx);
+    return sessionsWidget(list, Date.now(), opts, work && workList(list, work.kept, opts));
   },
 
   async "terminal.launcher.sessions.v1"(_input, ctx) {
     const r = await ctx.cap<PtySession[] | { sessions?: PtySession[] } | null>("host.pty", "list", {});
-    return sessionsScreen(Array.isArray(r) ? r : r?.sessions ?? [], { agents: detects(ctx) });
+    const work = await atWork(ctx);
+    return sessionsScreen(Array.isArray(r) ? r : r?.sessions ?? [], { agents: detects(ctx), ...(work ? { work } : {}) });
   },
 
   /** Labs, Work through a note's commands: Notes offers a note's commands to Terminal only while this is on. */
