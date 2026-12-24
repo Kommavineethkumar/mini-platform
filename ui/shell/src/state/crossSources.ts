@@ -51,7 +51,7 @@ const shortDay = dateWords({ weekday: "short", day: "numeric", month: "short" })
 const dayNumber = (ms: number): number => { const d = new Date(ms); return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000); };
 
 /** The day of `at` as a person says it: "Today", "Tomorrow", "Friday" within the week, "Fri 9 Jan" after it. */
-function dayWords(at: number, now: number): string {
+export function dayWords(at: number, now: number): string {
   const days = dayNumber(at) - dayNumber(now);
   return days === 0 ? "Today" : days === 1 ? "Tomorrow" : days === -1 ? "Yesterday" : days > 1 && days < 7 ? weekday(at) : shortDay(at);
 }
