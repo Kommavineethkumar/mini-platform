@@ -189,7 +189,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.7.0",
+    "version": "1.8.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -260,7 +260,7 @@
     }
   },
   "dev.mini.portal": {
-    "version": "0.4.1",
+    "version": "0.5.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},

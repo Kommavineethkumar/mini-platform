@@ -132,7 +132,8 @@ describe("portal.kept.list.v1", () => {
     const f = ctxOf();
     await list({}, f.ctx);
     expect(f.calls.every((c) => c.cap === "portal.api" && c.op === "request" && c.args.method === "GET" && c.args.account === "acct_1")).toBe(true);
-    expect(paths(f.calls).every((p) => p.startsWith("orgs/org_9/knowledge/tree?path="))).toBe(true);
+    // The organisation's pages are listed beside them (orgPages.ts): their heads, once, and never one page's text.
+    expect(paths(f.calls).filter((p) => !p.startsWith("orgs/org_9/knowledge/tree?path="))).toEqual(["orgs/org_9/snapshots?kind=page&limit=100"]);
     expect(paths(f.calls).some((p) => p.includes("/entries/"))).toBe(false);
     // Each read may be answered from the host's short memory of the same question (portal-kept-PK1), never older than 20 s.
     expect(f.calls.every((c) => c.args.maxAgeMs === 20_000)).toBe(true);
@@ -171,7 +172,7 @@ describe("portal.kept.list.v1", () => {
   it("wrong org: an org the person is not in answers nothing; an answer naming another org is not trusted", async () => {
     const other = ctxOf({ context: { ...CONTEXT, org: "acct_1/org_other" } });
     expect(await list({}, other.ctx)).toEqual({ sources: [], items: [], total: 0 });
-    expect(paths(other.calls)).toEqual(["orgs/org_other/knowledge/tree?path="]);
+    expect(paths(other.calls).sort()).toEqual(["orgs/org_other/knowledge/tree?path=", "orgs/org_other/snapshots?kind=page&limit=100"]);
     const table = portal();
     table["orgs/org_9/knowledge/tree?path="] = tree("", [folder("org", { kind: "org", id: "org_1", name: "Elsewhere" }), folder("workspaces")], []);
     const spoofed = await list({}, ctxOf({ table }).ctx);

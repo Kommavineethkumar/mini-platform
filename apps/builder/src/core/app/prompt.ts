@@ -10,6 +10,7 @@ import { notesText } from "../appnotes";
 import { DEFAULT_STYLE, frameFor, type Style } from "./look";
 import { withoutStyle } from "./planread";
 import { platformPromptLines } from "./platform";
+import { RECORDS_BUILD_TEXT } from "./records";
 
 /** One chat message, the shape `mini.models` takes. */
 export interface PromptMessage {
@@ -99,8 +100,8 @@ OUTPUT FORMAT
 - Then the file: start with <!doctype html>, end with </html>. No markdown fences, no explanation before or after.
 
 HARD RULES
-- Everything inline: one <script> at the end of <body>. No external requests, no CDN, no web fonts, no images by URL, no fetch/XMLHttpRequest (the only ways out are the Mini calls below, each declared in "uses"). Pictures, charts and icons are inline SVG or CSS; icons use stroke="currentColor", 16-20px, stroke-width 1.5-2. No emoji anywhere, not even in sample data.
-- Write the script in this order: constants and the examples, state read with load(), one render function per view, event wiring (one binding per action), then the first render. Declare every const and let before any function that runs at start reads it.
+- Everything inline: one <script> at the end of <body>. No external requests, no CDN, no web fonts, no images by URL, no fetch/XMLHttpRequest (the only ways out are the Mini calls below). Pictures, charts and icons are inline SVG or CSS; icons use stroke="currentColor", 16-20px, stroke-width 1.5-2. No emoji anywhere, not even in sample data.
+- Write the script in this order: constants and the examples, tables and settings, one render function per view, event wiring (one binding per action), then the first render. Declare every const and let before any function that runs at start reads it.
 - Every function you write must be called. Every button must work. No placeholder text, no lorem ipsum, no "Item 1", "John Doe" or "Test", no TODO.
 - Put user text on the page with textContent, or escape it before innerHTML.
 - Attach events in the script (addEventListener or el.onclick = ...), never with onclick="..." attributes.
@@ -115,23 +116,27 @@ MINI CALLS (use one only when the request or the build brief calls for it; \`min
 - await mini.use("<action id>", input): reads from another app, only with an id the brief names.
 - mini.inbox(function (text) { ... }): lines handed to the app from elsewhere in Mini; treat each like typed input.
 - Reminders at a set time: keep localStorage "app:reminders" as [{"at": <ms>, "text": "..."}]; Mini notifies when each is due.
-- Home widget: after every change save localStorage "app:widget" as {"value","label","caption"}.
+- Home widget: after every change the person makes, save localStorage "app:widget" as {"value","label","caption"}, worked out from their own records and never from the examples.
 - Files: <input type="file"> with FileReader to bring one in; a Blob with URL.createObjectURL and a[download] to save one.
+
+${RECORDS_BUILD_TEXT}
 
 THE PAGE
 - One primary button per view. Every list has an empty state.
 - Use the PAGE structure in the request and the supplied controls. Put secondary actions in More. Keep keyboard access.
 - Use one app style block for unique elements only. Leave the base classes intact. Colour only with var(--page), var(--card), var(--border), var(--text), var(--muted), var(--accent), var(--on-accent) and var(--danger), never a fixed colour.
-- Use uid() for local record IDs. Save real edits under app: keys inside try/catch. Keep examples in demo state.
+- Keep settings and single values under app: keys with load() and save().
 - Render every view from the same saved records. Check the worked example before returning the file.
 - Plain human words in labels and messages. No ids, keys or technical terms on screen.`;
 
 /**
- * The capability section: what the app can use from Mini beyond its own storage and notifications, from the shared guide
- * (core/capabilityBrief.ts), for exactly the ids core/app/uses.ts enables.
+ * The capability section: what the app declares before it can call it, from the shared guide (core/capabilityBrief.ts). The
+ * internet and the AI model are not here: `mini.fetch` and `mini.ask` (MINI CALLS) need no declaration, because the sites and
+ * the use are read from the code. Teaching a second spelling of each made models write both, and the person was asked twice.
+ * An app that still declares and calls `mini.net.fetch` or `mini.model.ask` keeps working (core/app/uses.ts).
  */
-const CAPABILITY_SECTION = `MINI CAPABILITIES (the app reaches outside itself only through these, on the \`mini\` object the script is given)
-${appCapabilityBriefText()}`;
+const CAPABILITY_SECTION = `MINI CAPABILITIES (two more calls on the \`mini\` object, only for an app that declares them in "uses")
+${appCapabilityBriefText(["host.fs", "activity.read"])}`;
 
 const SYSTEM_PROMPT = `${SYSTEM_PROMPT_BASE}
 
@@ -177,9 +182,9 @@ WHAT MINI GIVES THE APP (the builder can use only this)
 ${platformPromptLines().join("\n")}
 - The person's files, read only: mini.fs.list(path) and mini.fs.read(path) inside their workspace folder (capability "host.fs"). No writing and no other folders.
 - Mini's activity log, read only: mini.activity.list({limit}) (capability "activity.read"), only for an app that is about what happened in Mini.
-- Each of these is declared in "uses" with a plain reason, shown to the person before the app is installed, and does not run in Builder's preview (the app shows a short message there). Use one only when the request cannot be met without it, and ask for the least: one host, one purpose. Most apps need none.
+- These two are declared in "uses" with a plain reason the person reads before the app is installed. Like the internet and other apps' data, they do not run in Builder's preview (the app shows a short message there). Use any of them only when the request cannot be met without it, and ask for the least. Most apps need none.
 - Built into the page and fine to use: dates and times (Date, Intl), number and money formatting, inputs of type date, time, number, range and color, <dialog>, drag and drop, keyboard shortcuts, CSS animation, and charts or pictures drawn by hand with inline SVG or <canvas>.
-- Not there: any other way to the internet than mini.fetch or declared mini.net.fetch(url) (no plain fetch, no XMLHttpRequest, no WebSocket, no APIs that need a key or a sign-in, no maps or pictures from a URL), links to websites, accounts, sign-in, several people or devices, sharing and sync, opening a file or folder by its path (only the workspace folder through mini.fs, or a file the person picks or saves), camera and microphone, saved passwords, running programs, any AI other than mini.ask, other apps' data other than mini.use with an action listed for this Mini, any work while the app is closed other than the reminders above, emoji, pictures or fonts from a URL.
+- Not there: any other way to the internet than mini.fetch (no plain fetch, no XMLHttpRequest, no WebSocket, no APIs that need a key or a sign-in, no maps or pictures from a URL), links to websites, accounts, sign-in, several people or devices, sharing and sync, opening a file or folder by its path (only the workspace folder through mini.fs, or a file the person picks or saves), camera and microphone, saved passwords, running programs, any AI other than mini.ask, other apps' data other than mini.use with an action listed for this Mini, any work while the app is closed other than the reminders above, emoji, pictures or fonts from a URL.
 - Usual swaps: live or looked-up data -> mini.fetch from a free public API that needs no key, with the last result saved and shown when a call fails, or the person types the values in when no such API exists; sign-in or a team -> a list of names kept on this computer; AI suggestions, summaries or rewrites -> mini.ask from a button, or rules, templates and ready-made lists when the request never asked for AI; email or share -> the text shown in a box, ready to copy; export or backup -> a file the person saves, import -> a file the person picks; photos -> inline SVG shapes, initials or colour tags; a reminder at a set time -> the "app:reminders" list, which Mini shows even while the app is closed; adding something from elsewhere in Mini -> mini.inbox.
 
 ONE QUESTION, ONLY WHEN IT TRULY MATTERS
@@ -193,7 +198,7 @@ Keep the brief under 700 words; anything longer is cut from the end, so put what
 OUTPUT FORMAT (plain text, these headings, in this order; no code, no HTML, no markdown fences, nothing before or after). The person can read APP, FOR, VIEWS, FEATURES, SWAPPED and DONE WHEN, so write those in everyday words with no key names or code.
 APP: <name, 2-4 words> - <what it is for, one sentence>
 FOR: <who uses it and the job it does for them>
-DATA: <each kind of thing kept: its fields with type and default, and the "app:" key it is saved under>
+DATA: <each kind of thing kept as a table: its name, the word for one, its fields with type, which must be given, choices in order, links, and the field that names a record; then each setting with its default and "app:" key>
 VIEWS: <each view in one line: its name, what it is for, and how the person gets there; "One view" for a simple tool>
 STYLE: <focus|list-detail|board|dashboard|canvas> <blue|teal|rust|red|#rrggbb> <regular|compact> <sans|book|rounded>
 SCREEN: <main object, labelled result, primary action, selected item if any>
@@ -201,7 +206,7 @@ FEATURES: <action → state change → visible result, including invalid input a
 RULES: <every calculation as a formula, validation, sort order, and how dates, money and counts are shown>
 STATES: <the empty state of each list or view (one sentence each), what an error looks like, and any loading or "Thinking…" state>
 SAMPLE: <up to four realistic examples in DATA format, or none. Supply real game content separately.>
-MINI: <what the app uses from Mini and how it is called; the permissions for the header: "storage.kv", "notify" or none; and each capability for "uses" with its exact host and a plain reason, or "no capabilities">
+MINI: <what the app uses from Mini and how it is called; the permissions for the header: "storage.kv", "notify", "net.fetch", "model" or none; and "host.fs" or "activity.read" for "uses" with a plain reason, only when it is needed>
 SWAPPED: <each wish Mini cannot do and what the app does in its place; "Nothing" when there is none>
 DONE WHEN: <one worked example with exact values, one failure or undo, one reopen check>
 TRY: <only when the worked example takes a few clicks: up to 8 lines, each one of press "<button label>", fill "<field label>" with "<value>", expect "<text shown>", expect no "<text>". The builder uses these labels and texts exactly. Leave TRY out for dragging, timing or drawing.>
@@ -334,7 +339,7 @@ export function editMessages(history: PromptHistory, current: string, change: st
   change = fitAsk(change);
   const file = `@@APP\n${JSON.stringify(history.header)}\n@@END\n${current}`;
   // A change of layout brings the new page structure (`pageText`); the style itself is code's, so STYLE lines stay out.
-  const asked = EDIT_INSTRUCTION + change + notesText(notes) + (plan.page ? `\n\n${plan.page}` : "");
+  const asked = EDIT_INSTRUCTION + change + notesText(notes) + (plan.others ? `\n\n${plan.others}` : "") + (plan.page ? `\n\n${plan.page}` : "");
   // The plan rides inside the same token budget: the change's own plan is fitted first, then the app's brief takes what is
   // left. A file so large that nothing is left gets neither, and the request is what it always was.
   let used = estimateTokens(SYSTEM_PROMPT) + estimateTokens(first) + estimateTokens(file) + estimateTokens(asked);
@@ -355,6 +360,8 @@ export interface EditPlan {
   change?: string;
   /** The new page structure (`pageText`), only when the change moves the app to another layout. */
   page?: string;
+  /** The other apps' actions the change's words name (`catalogText`), so it can add a `mini.use` that works. */
+  others?: string;
 }
 
 /** How the app's plan is introduced on a later change, under the person's first request. */

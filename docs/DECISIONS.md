@@ -2,6 +2,22 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-24: The menu bar window (see `docs/superpowers/specs/2026-12-24-menubar-ask-see-start-design.md`)
+
+The owner chose the layout from a clickable design: "Ask, see, start", the control panel with it, "Ask" named "Chat", and the conversation as its own view.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D120 | The menu bar window asks, shows and starts | One box sends a chat message to Mini's agent, a sentence to the Builder or a note to Notes, through the actions those apps already offer, run as the person: the same rules, approvals and default mode as in Mini. A message turns the window into its conversation. A control panel, one press away, holds switches (Pause work, Do Not Disturb, Presenting) and the pinned actions. The window is as tall as its content, 200 to 600 points. | The main shell still owns everything (D27's glance model): the window keeps only unsent words, and a lock forgets what was asked there. The notch island can neither ask nor switch. Linux still has the tray menu only. |
+
+## 2026-12-23: A pane from another workspace (see the workspace model, pull request 565)
+
+Builder's calls, made while letting two workspaces share one window. Waiting for the owner's review in the pull request.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D103 | Two workspaces side by side | (1) One pane can show an app of another workspace of the person's. The window stays in its own workspace: the sidebar, the palette, agents and the layout keep working in the one in front. (2) The pane is a page of the shell that hosts the app's frame, not an app pane with a mark on it. So a row, an open or an agent's action that looks for "the Notes pane" can only find this workspace's. (3) The app's token is bound to the other workspace's address, as in its own window, and the host checks each call against it. Nothing is carried across: what the person copies or drags by hand is what moves. (4) A line above the app always says whose workspace it is, and has the way there. (5) What the app opens stays in its workspace, in the same pane or one beside it. (6) A workspace the person loses shows as gone and its app stops. (7) It opens from the workspace menu ("Show another workspace beside this") and the palette ("Show beside this: …"). | `state/otherWorkspaceModel.ts`, `state/otherWorkspace.ts` (`openOtherWorkspace`), `frame/OtherWorkspacePane.tsx`. Saved with the layout as an address (account, organisation, workspace, project). A shared layout carries no address, so the pane asks which workspace. The learning pane can call `openOtherWorkspace({context, app, view, params})`. The pane is not offered in a separate window or where only one pane fits. |
+
 ## 2026-12-23: Tabs, chats and sessions share the same actions (see `docs/dev/SIMPLE_FIRST.md`)
 
 Builder's calls, made while making the sidebar's rows work together. Waiting for the owner's review in the pull request.

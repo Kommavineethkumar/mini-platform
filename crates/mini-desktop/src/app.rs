@@ -1250,12 +1250,17 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         }
                         ShellIpc::MenubarClose => native.hide_menubar(),
                         ShellIpc::MenubarReady => native.push_menubar_state(),
+                        ShellIpc::MenubarSize { height } if win == crate::native::MENUBAR_WINDOW => native.size_menubar(height),
+                        ShellIpc::MenubarSize { .. } => tracing::debug!(%win, "a menu bar size from a window that is not the menu bar's"),
                         // Only the island's own page shapes the island.
                         ShellIpc::IslandReady if win == crate::native::ISLAND_WINDOW => native.push_island_state(),
                         ShellIpc::IslandExpand { expanded } if win == crate::native::ISLAND_WINDOW => native.set_island_expanded(expanded),
                         ShellIpc::IslandReady | ShellIpc::IslandExpand { .. } => tracing::debug!(%win, "an island message from a window that is not the island"),
                         ShellIpc::MenubarAction { op, params } => {
-                            native.hide_menubar();
+                            // A switch changes in place; everything else goes somewhere, so the popover gets out of the way.
+                            if !matches!(op.as_str(), "pause" | "resume") {
+                                native.hide_menubar();
+                            }
                             match op.as_str() {
                                 "open" => bgrt.open(&native, target),
                                 "settings" => {

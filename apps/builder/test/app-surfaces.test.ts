@@ -654,11 +654,13 @@ describe("file import and export", () => {
     expect(errors(page(`${PLAIN}\nconst a = document.createElement("a"); a.href = "data:text/plain," + encodeURIComponent("x"); a.download = "x.txt"; a.click();`))).toEqual([]);
   });
 
-  it("the preview lets the app save a file and still has no network, navigation, popups or same origin", () => {
+  it("the preview lets the app save a file and hear its forms, and still has no network, navigation, popups or same origin", () => {
     const d = appDraft(FILES);
     const sandbox = previewSandbox(d).split(" ");
     expect(sandbox).toContain("allow-downloads");
-    for (const flag of ["allow-same-origin", "allow-popups", "allow-top-navigation", "allow-top-navigation-by-user-activation", "allow-forms", "allow-popups-to-escape-sandbox"]) expect(sandbox).not.toContain(flag);
+    // Without it the browser drops the submit and Save does nothing in the preview. `form-action 'none'` below keeps it from going anywhere.
+    expect(sandbox).toContain("allow-forms");
+    for (const flag of ["allow-same-origin", "allow-popups", "allow-top-navigation", "allow-top-navigation-by-user-activation", "allow-popups-to-escape-sandbox"]) expect(sandbox).not.toContain(flag);
     expect(previewSandbox(draftOf("focus"))).toBe("allow-scripts");
     const doc = buildAppDoc(page(FILES, FILES_BODY), { theme: "light" });
     const csp = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(doc)?.[1] ?? "";
@@ -698,7 +700,7 @@ describe("what the planner is told", () => {
 
   it("has a line for each capability and each built-in convention, with the exact call", () => {
     expect(lines).toHaveLength(PLATFORM.length + BUILT_IN.length);
-    expect(BUILT_IN.map((b) => b.label)).toEqual(["Reminders", "Home widget", "Added from Mini", "Other apps", "Files"]);
+    expect(BUILT_IN.map((b) => b.label)).toEqual(["Records", "Reminders", "Home widget", "Added from Mini", "Other apps", "Files"]);
     const text = lines.join("\n");
     for (const call of ['"app:reminders"', '"app:widget"', "mini.inbox(", 'type="file"', "URL.createObjectURL(", "a.download"]) expect(text).toContain(call);
     for (const line of lines) expect(brief).toContain(line);
