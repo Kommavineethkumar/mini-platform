@@ -2,7 +2,7 @@ import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
 import { FoldedRows, Rare } from "@mini/kit/src/foldedRows";
-import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, listStep, textPx, useListMotion, type DeskProject } from "@mini/kit";
+import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, listStep, useListMotion, type DeskProject } from "@mini/kit";
 import { cmdPill, commandAlert, commandSaid, type CmdRun } from "./cmdStatus";
 import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, type AccessWord, type Held } from "./accessTaken";
 import type { FindState } from "./FindBar";
@@ -49,6 +49,8 @@ import { EditorFolderRow } from "./editorFolder";
 import { findSend, findable } from "./findInFiles";
 import { mayNamePlaces, type SelectedPlaces, selectedPlaces } from "./selectedPlaces";
 import { resolvePath, type FileLink } from "./shellint";
+import { placeElsewhere } from "./linkPlace";
+import type { FolderStat } from "@mini/kit/src/workspacePath";
 import { RepeatMark, useRepeat, type RepeatLab } from "./repeatLab";
 import { useServers, type Servers } from "./servers";
 import { useScripts, type ScriptsLab } from "./scriptsLab";
@@ -479,6 +481,7 @@ export function App() {
     onLogChange: () => commandLabs.current?.changed(),
     onRunAgain: (id) => { void runAgain(id); },
     onRunOnly: (id, command, cwd) => { const why = last.only(id, command, cwd); if (why && !ptyTaken()) mini.ui.toast(why); },
+    onPutNext: (id, command, cwd) => { const why = last.put(id, command, cwd); if (why && !ptyTaken()) mini.ui.toast(why); },
     onAskLast: (id) => { last.ask(id); },
     onShowLast: (id) => showStart(live.current.get(id)),
     onAfterLine: () => setAfterLine((n) => n + 1),
@@ -931,8 +934,8 @@ export function App() {
   })).current;
   const runAgain = async (id = activeRef.current) => { const why = await last.again(id); if (why && !ptyTaken()) mini.ui.toast(why); };
 
-  const openLink = (uri: string) => {
-    void mini.intents.send({ intent: "open.url", data: linkData(uri, activeRef.current, sessionsRef.current) })
+  const openLink = (uri: string, beside = false) => {
+    void mini.intents.send({ intent: "open.url", data: linkData(uri, activeRef.current, sessionsRef.current), ...(beside ? { beside } : {}) })
       .then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch(() => {});
   };
 
@@ -941,7 +944,7 @@ export function App() {
     // A place in a file means text, whatever its name says (Makefile, an extension nobody knows).
     const page = l.line ? { line: l.line, ...(l.col ? { column: l.col } : {}) } : undefined;
     const mime = page || /(?:^|[\\/])[^\\/.]+$/.test(path) ? { mime: "text/plain" } : {};
-    void mini.intents.send({ intent: "open.file", data: { path, ...mime, ...(page ? { page } : {}) } })
+    void (async () => mini.intents.send((l.line && await placeElsewhere(l, path, cwd, ((p) => mini.fs.stat(p)) as FolderStat)) || { intent: "open.file", data: { path, ...mime, ...(page ? { page } : {}) } }))()
       .then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); })
       .catch((e) => mini.ui.toastError(explain(e)));
   };
@@ -1803,7 +1806,7 @@ export function App() {
     session: activeLive, activeId, over: compact, shellIntegration: () => settingsRef.current.shellIntegration, broadcasting, showTerminal, opening: () => commandLabs.current?.hide(),
   });
   const serving = useServers({
-    activeId, live: (id) => live.current.get(id), agent: (id) => !!sessionsRef.current.find((s) => s.id === id)?.agent, short: compact, open: openLink, select,
+    activeId, live: (id) => live.current.get(id), agent: (id) => !!sessionsRef.current.find((s) => s.id === id)?.agent, short: compact, open: (url) => openLink(url, true), select,
   });
   servers.current = serving;
   const lists = useCommandLabs({
@@ -2096,8 +2099,9 @@ export function App() {
 
       {lists.panel}
       {team.panel}
-      {/* One column at a time: an open list stands where the sessions are, which the tabs still reach. */}
-      {!compact && !lists.open && !team.open && (
+      {/* One column at a time: an open list stands where the sessions are, which the tabs still reach. With one session, in its
+          tab, there is nothing to list: the terminal has the room. */}
+      {!compact && !lists.open && !team.open && ((sessions?.length ?? 0) > 1 || !!sessions?.some((s) => !placeOf.has(s.id))) && (
         <aside class="side" aria-label="Sessions" data-mini-region="sessions" data-mini-region-label="Sessions">
           <div class="head" data-mini-region="sessions/header" data-mini-region-label="Sessions header"><span>Sessions</span>{!!sideRows.length && <span class="count"><RollingTally value={sideRows.length} /></span>}</div>
           {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys go between the rows inside it */}
@@ -2112,7 +2116,7 @@ export function App() {
                 </button>
               );
             })}
-            {sessions !== null && !sideRows.length && <div style={{ padding: "var(--sp-3) var(--sp-2)", fontSize: textPx(12.5) }} class="muted">Sessions you start appear here.</div>}
+            {sessions !== null && !sideRows.length && <div style={{ padding: "var(--sp-3) var(--sp-2)", fontSize: "var(--fs-sm)" }} class="muted">Sessions you start appear here.</div>}
           </div>
         </aside>
       )}
@@ -2188,9 +2192,9 @@ export function App() {
           <Rare n={tab?.broadcast ? 0 : 3}>{broadcastable && tab && <MenuItem icon="speaker" onClick={() => { setMoreMenu(null); toggleBroadcast(tab.key); }} shortcut={sk("broadcast")}>{tab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>}</Rare>
           <Rare n={4}>{inProjects.row(() => setMoreMenu(null))}</Rare>
           <Rare n={3}>{setupsLab.rows(() => setMoreMenu(null), noStart)}</Rare>
-          {closedName() && <MenuItem icon="refresh" disabled={noStart} onClick={() => { setMoreMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
+          {closedName() && <MenuItem icon="undo" disabled={noStart} onClick={() => { setMoreMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
           {endedHere.length > 1 && <>
-            <MenuItem icon="plus" disabled={noStart} onClick={() => { setMoreMenu(null); void startEnded(endedHere); }}>{`Start all ${endedHere.length} stopped shells`}</MenuItem>
+            <MenuItem icon="play" disabled={noStart} onClick={() => { setMoreMenu(null); void startEnded(endedHere); }}>{`Start all ${endedHere.length} stopped shells`}</MenuItem>
             <MenuItem icon="x" disabled={busy} onClick={() => { setMoreMenu(null); void closeEnded(); }}>{`Close all ${endedHere.length} stopped shells`}</MenuItem>
           </>}
           {(activeId || broadcastable || inProjects.on || closedName() || endedHere.length > 1) && <MenuSep />}
@@ -2220,7 +2224,7 @@ export function App() {
           {projectTabs.row(menuTab, tabMenu, () => setTabMenu(null))}
           <MenuSep />
           <MenuItem icon="x" onClick={() => { setTabMenu(null); void closeTab(menuTab.key); }}>{panes(menuTab.layout).length > 1 ? `Close tab (${panes(menuTab.layout).length} sessions)` : "Close tab"}</MenuItem>
-          {closedName() && <MenuItem icon="refresh" disabled={noStart} onClick={() => { setTabMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
+          {closedName() && <MenuItem icon="undo" disabled={noStart} onClick={() => { setTabMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
         </Popover>
       )}
 
@@ -2240,6 +2244,7 @@ export function App() {
           saveSnippet={() => { setMenu(null); openSnippets(selectionRef.current.trim()); }}
           share={!team.canShare ? undefined : selectionRef.current.trim() ? () => { setMenu(null); team.shareText(selectionRef.current); }
             : activeLive()?.last.entry ? () => { setMenu(null); team.shareLast(); } : undefined}
+          runbook={team.canShare && activeLive()?.last.entry ? () => { setMenu(null); team.bookOfCommands(); } : undefined}
           copyOutput={activeId && cmdRuns[activeId]?.took !== undefined ? () => { setMenu(null); void copyLastOutput(); } : undefined}
           runAgain={activeId && cmdRuns[activeId]?.took !== undefined ? () => { setMenu(null); void runAgain(); } : undefined}
           repeat={repeats.row(() => setMenu(null))}
@@ -2333,6 +2338,8 @@ function TerminalMenu(p: {
   repeat?: ComponentChildren;
   /** Share the selection with the workspace, or the last command when nothing is selected; absent where there is nothing to share or no team. */
   share?: () => void;
+  /** Make a runbook for the team from what ran here; absent like `share`. */
+  runbook?: () => void;
   clear: () => void; history: () => void; snippets: () => void; splitRight: () => void; splitDown: () => void; exportOutput: () => void;
   /** Out of the terminal to the row of tabs: Tab is the shell's, so the row shows the key that leaves. */
   leave: () => void;
@@ -2360,7 +2367,7 @@ function TerminalMenu(p: {
         {p.tell && <MenuItem icon="chat" onClick={p.tell.askNew}>Ask in a new chat</MenuItem>}
         {send}
       </>}
-      {!p.selected && p.share && <MenuItem icon="share" onClick={p.share}>Share the last command…</MenuItem>}
+      {!p.selected && p.share && <MenuItem icon="users" onClick={p.share}>Share the last command…</MenuItem>}
       <MenuItem icon="doc" onClick={p.paste} shortcut={OS === "mac" ? "⌘V" : OS === "win" ? "Ctrl+V" : "Ctrl+Shift+V"}>Paste</MenuItem>
       <MenuItem icon="search" onClick={p.find} shortcut={`${MOD}F`}>Find…</MenuItem>
       {p.findFiles && <MenuItem icon="filter" onClick={p.findFiles}>Find in files</MenuItem>}
@@ -2368,7 +2375,7 @@ function TerminalMenu(p: {
         <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the agent</MenuItem>
         {!snippetLater && <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>}
         {send}
-        {p.share && <MenuItem icon="share" onClick={p.share}>Share selection…</MenuItem>}
+        {p.share && <MenuItem icon="users" onClick={p.share}>Share selection…</MenuItem>}
       </>}
       {!p.selected && !p.runAgain && send}
       {p.openCall && <MenuItem icon="term" onClick={p.openCall} sub="Nothing runs until you confirm there">Open in Mini's bar</MenuItem>}
@@ -2378,6 +2385,7 @@ function TerminalMenu(p: {
         <MenuItem icon="x" onClick={p.clear} shortcut={`${MOD}K`}>Clear output</MenuItem>
         <MenuItem icon="history" onClick={p.history} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
         <MenuItem icon="zap" onClick={p.snippets} shortcut={sk("snippets")}>Snippets…</MenuItem>
+        {p.runbook && <MenuItem icon="list" onClick={p.runbook}>Make a runbook from commands…</MenuItem>}
         <MenuItem icon="split" onClick={p.splitRight} shortcut={sk("splitRight")}>Split right</MenuItem>
         <MenuItem icon="dock" onClick={p.splitDown} shortcut={sk("splitDown")}>Split down</MenuItem>
         <MenuItem icon="download" onClick={p.exportOutput} shortcut={sk("export")}>Export output…</MenuItem>

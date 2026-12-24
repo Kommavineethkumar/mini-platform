@@ -16,6 +16,9 @@ describe("the Reminders widget", () => {
     expect(first).toMatchObject({ title: "Drink water", subtitle: "every 2 hours", open: { app: "core", view: "reminders" }, private: true });
     expect(first).not.toHaveProperty("action");
     expect(remindersWidget([{ ...WATER, when: "Daily at 09:00" }], NOW)).toMatchObject({ items: [{ subtitle: "Every day" }] });
+    const monthly = remindersWidget([{ id: "rent", text: "Pay rent", when: "Every month", nextAt: NOW + 60_000, repeats: "month" }], NOW), [rent] = "items" in monthly ? monthly.items : [];
+    expect(rent).toMatchObject({ title: "Pay rent", subtitle: "Every month", icon: "sync" });
+    expect(rent).not.toHaveProperty("action");
     expect(second).toMatchObject({ title: "5-minute timer", action: { id: "platform.reminder.remove.v1", icon: "check", undo: { id: "platform.reminder.set.v1", input: { id: "tea", text: "5-minute timer is up", at: "2026-12-24T10:05:00.000Z" } } } });
   });
 
@@ -33,5 +36,12 @@ describe("the Reminders widget", () => {
     const set = manifest.actions.find((a) => a.id === "platform.reminder.set.v1");
     for (const a of remindersWidget([], NOW).actions) for (const key of Object.keys(a.input)) expect(Object.keys(set?.input.properties ?? {})).toContain(key);
     expect(checkWidgetData(manifest.widgets[0]?.preview)).toBeNull();
+  });
+});
+
+describe("a reminder on days of the week", () => {
+  it("says them in words, the week from Monday", () => {
+    const said = (days?: number[]) => { const d = remindersWidget([{ id: "a", text: "A", when: "x at 09:00", nextAt: NOW + 1, daily: "09:00", ...(days ? { days } : {}) }], NOW); return "items" in d ? d.items[0]!.subtitle : ""; };
+    expect([said(), said([1, 2, 3, 4, 5]), said([4]), said([0, 6]), said([5, 1, 3])]).toEqual(["Every day", "Every weekday", "Every Thursday", "Every Saturday and Sunday", "Every Mon, Wed and Fri"]);
   });
 });

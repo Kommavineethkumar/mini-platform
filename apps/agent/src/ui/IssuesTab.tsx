@@ -1,5 +1,6 @@
 // The Issues tab: every Issue on this device, grouped, with the person's choices, and a Clear that asks once.
-import { Button, EmptyPanel, LinkButton, ago } from "@mini/kit";
+import { agoInline } from "./agoInline";
+import { Button, EmptyPanel, LinkButton } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { IssueChange } from "../core/run-health-issues";
 import type { IssueGroup, IssueView } from "../core/run-health-view";
@@ -35,15 +36,15 @@ export function IssuesTab({ c, s }: { c: Controller; s: UiState }) {
   const row = (v: IssueView) => {
     const title = titleOf(v);
     const name = names.get(v.fp) ?? title;
-    const where = [issueWhere(v, botName), issueFacts(v).join(" · "), `last seen ${ago(v.lastSeenAt)}`];
+    const where = [issueWhere(v, botName), issueFacts(v).join(" · "), `last seen ${agoInline(v.lastSeenAt)}`];
     const latest = v.group === "open" && typeof c.openDiagnose === "function" ? v.runIds.at(-1) : undefined;
     if (v.group === "snoozed" && v.snoozedUntil) where.push(`Snoozed until ${new Date(v.snoozedUntil).toLocaleDateString()}`);
     return (
-      <li key={v.fp} style={{ padding: "var(--sp-2) 0" }}>
+      <li key={v.fp} class="ag-issue">
         <b>{title}</b>
-        <div class="muted">{where.join(" · ")}</div>
+        <div class="muted ag-issue-line">{where.join(" · ")}</div>
         {latest && <div><LinkButton label={`${DIAGNOSE_TITLE} The latest run: ${name}`} onClick={() => void c.openDiagnose(latest)}>{DIAGNOSE_TITLE}</LinkButton></div>}
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" }}>
+        <div class="ag-issue-acts">
           {CHANGES_FOR[v.group].map((k) => {
             const hintId = `issue-hint-${v.fp}-${k}`;
             return (
@@ -73,7 +74,7 @@ export function IssuesTab({ c, s }: { c: Controller; s: UiState }) {
       const id = `issues-group-${g}`;
       return (
         <section key={g}>
-          <h3 class="cap" id={id} style={{ margin: 0, fontSize: "inherit" }}>{GROUP_LABELS[g]} · {groups[g]?.length}</h3>
+          <h3 class="cap" id={id} style={{ margin: 0 }}>{GROUP_LABELS[g]} · {groups[g]?.length}</h3>
           <ul aria-labelledby={id} style={{ listStyle: "none", margin: 0, padding: 0 }}>{groups[g]?.map(row)}</ul>
         </section>
       );

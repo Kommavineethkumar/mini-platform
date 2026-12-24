@@ -77,7 +77,7 @@ export function TakePhoto({ name, has, over, file, boxes, small, onFiles, onRemo
         title={has ? "Change or remove the photo" : "Add a photo. You can also paste a picture, or drop one here"}
         onClick={(e) => { if (!has) { choose(); return; } const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4 }); }}>
         {children}
-        <span class="pp-photo-mark" aria-hidden="true"><Icon name="image" size={13} /></span>
+        <span class="pp-photo-mark" aria-hidden="true"><Icon name="image" size={14} /></span>
       </button>
       <input ref={input} type="file" hidden accept={ACCEPT} aria-label="Choose a picture" onChange={(e) => { const files = [...(e.currentTarget.files ?? [])]; e.currentTarget.value = ""; if (files.length) onFiles(files); }} />
       {menu && <Popover x={menu.x} y={menu.y} width={200} label={`Photo${of}`} onClose={() => setMenu(null)}><PhotoRows has={has} choose={choose} onRemove={() => { setMenu(null); onRemove(); }} /></Popover>}

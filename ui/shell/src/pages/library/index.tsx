@@ -2,7 +2,7 @@ import { blockedHostNotice } from "../../state/hostCompatibility";
 // Library (L1): catalog of apps, installed apps, updates; install, review, settings, install from file, publish.
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, PageHead, Pill, reducedMotion, Select, Skeleton, Table, Tabs, Toggle, useAutoChunk, useFieldId, useRovingGrid, textPx, Waiting } from "@mini/kit";
+import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, PageHead, Pill, reducedMotion, Select, Skeleton, Table, Tabs, Toggle, useAutoChunk, useFieldId, useRovingGrid, Waiting } from "@mini/kit";
 import type { ContextsTree } from "@mini/types";
 import { api, type CatalogWithStatus, type ShellApp } from "../../api/client";
 import { useApps, useContexts } from "../common/data";
@@ -57,7 +57,8 @@ import { InstalledRowActs } from "./InstalledRowActs";
 import { InstalledUseLine } from "./InstalledUseLine";
 import { KIND_CHIPS, canSummary, programsOf, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, kindOf, appHue, noticesOf, scopeFilterOptions, enginePackView, isEnginePack, isShared, isSharedByMe, type EnginePackView, type EngineRowFacts, type KindFilter, type LibTab, type RichEntry } from "./logic";
 import { matchesPurpose, purposeChips, type PurposeFilter } from "./purposes";
-import { bestFirst, findIn, hitsIn, whyFound } from "./findApps";
+import { insteadWords } from "../../state/calmRows";
+import { bestFirst, findIn, hitsIn, meantSearch, whyFound } from "./findApps";
 import { noteSeen } from "./newApps";
 import { openLedgerLinkOr } from "../../frame/PaneTouch";
 import { labGroupId } from "../settings/labsGroups";
@@ -142,7 +143,7 @@ function ScopedRecommendations({ scope, nameOf }: { scope: NonNullable<ReturnTyp
       if (attempt.current === request) attempt.current = undefined;
     }
   };
-  return <section aria-label="Workspace recommendations">
+  return <section class="lib-rec" aria-label="Workspace recommendations">
     <Button size="sm" disabled={read.kind === "loading"} onClick={() => void check()}>
       {read.kind === "idle" ? "Review workspace recommendations" : read.kind === "loading" ? "Checking recommendations…" :
         read.kind === "failed" ? "Retry recommendations" : "Check recommendations again"}
@@ -337,7 +338,8 @@ export function LibraryPage(props: PageProps) {
   }, [packToGet, props.params]); // eslint-disable-line react-hooks/exhaustive-deps
   // `library {tab: "apps", show: <package id>}` (Settings › Connected agents' "Add Platform tools") opens that app's details
   // once the catalogue has it and it is not installed here. Nothing is installed: the person presses Install there.
-  const showId = typeof p.show === "string" ? p.show : undefined;
+  // The launcher's "Get …" comes by route alone, as `library/show/<package id>`.
+  const showId = typeof p.show === "string" ? p.show : sub.startsWith("show/") ? sub.slice(5) : undefined;
   const shownFor = useRef<unknown>();
   useEffect(() => {
     if (!showId || shownFor.current === props.params) return;
@@ -368,11 +370,14 @@ export function LibraryPage(props: PageProps) {
   const kindRow = !forChips.length ? kindChips : moreKinds || kind !== "all" ? kindChips.filter((c) => c.value !== "all" && c.value !== "app") : [];
   const hasMoreKinds = forChips.length > 0 && kindChips.some((c) => c.value !== "all" && c.value !== "app");
   const tabEntries = tab === "updates" ? updates : entries;
-  const shown = useMemo(() => (filterCatalog(tabEntries, { tab: tab === "installed" ? "apps" : tab, scope, query, kind, tree: tree.data }) as RichEntry[]).filter((e) => matchesPurpose(e, purpose)), [tabEntries, tab, scope, query, kind, purpose, tree.data]);
+  // With one slip in it ("recipie") a search that finds nothing is made for the word that was meant, and the count line says so.
+  const meant = useMemo(() => (tab === "apps" && query.trim() ? meantSearch(entries, query) : null), [tab, entries, query]);
+  const sought = meant ?? query;
+  const shown = useMemo(() => (filterCatalog(tabEntries, { tab: tab === "installed" ? "apps" : tab, scope, query: sought, kind, tree: tree.data }) as RichEntry[]).filter((e) => matchesPurpose(e, purpose)), [tabEntries, tab, scope, sought, kind, purpose, tree.data]);
   // Library › Apps: the order the person chose (kept on this device), and how many show out of how many.
   useEffect(() => { if (sort === "used") void loadUsage(); }, [sort]);
   const opens = useMemo(() => new Map((usageInfo.value?.apps ?? []).map((u) => [u.app, u.opens])), [usageInfo.value]); // eslint-disable-line react-hooks/exhaustive-deps
-  const listed = useMemo(() => (tab !== "apps" ? shown : sort === "suggested" && query.trim() ? bestFirst(shown, query) : sortCatalog(shown, sort, opens)), [shown, sort, opens, tab, query]);
+  const listed = useMemo(() => (tab !== "apps" ? shown : sort === "suggested" && query.trim() ? bestFirst(shown, sought) : sortCatalog(shown, sort, opens)), [shown, sort, opens, tab, query, sought]);
   // Apps people here share that are not added yet: on top of the Apps tab, where someone told about one looks first.
   const sharedHere = useMemo(() => (tab === "apps" && !query.trim() && scope === "all" && kind === "all" && purpose === "all" ? listed.filter((e) => isShared(e) && !e.installed && !isSharedByMe(e, tree.data)) : []), [listed, tab, query, scope, kind, purpose, tree.data]);
   // What came to the catalogue since this device first saw it: read from a full answer only, never from the quick local preview.
@@ -482,7 +487,7 @@ export function LibraryPage(props: PageProps) {
             empty={installedEmpty}
             onRowClick={(e) => openSettings(e.id)}
             columns={[
-              { key: "app", title: "App", render: ({ app: a }) => <span data-app-row={a.id} style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-25)" }}><AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={28} /><span><b style={{ fontWeight: "var(--fw-semibold)" }}>{a.manifest.name}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{a.manifest.publisher.name}</span>{noteOf(a) && <span class="muted" data-installed-note style={{ display: "block", fontSize: textPx(11.5), whiteSpace: "normal" }}>{noteOf(a)!.line}</span>}{installedOffLine(a) && !noteOf(a) && <span class="muted" data-installed-off style={{ display: "block", fontSize: textPx(11.5), whiteSpace: "normal" }}>{installedOffLine(a)}</span>}<InstalledUseLine app={a} onRemove={removeApp} /></span></span> },
+              { key: "app", title: "App", render: ({ app: a }) => <span data-app-row={a.id} style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-25)" }}><AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={28} /><span><b style={{ fontWeight: "var(--fw-semibold)" }}>{a.manifest.name}</b><span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{a.manifest.publisher.name}</span>{noteOf(a) && <span class="muted" data-installed-note style={{ display: "block", fontSize: "var(--fs-sm)", whiteSpace: "normal" }}>{noteOf(a)!.line}</span>}{installedOffLine(a) && !noteOf(a) && <span class="muted" data-installed-off style={{ display: "block", fontSize: "var(--fs-sm)", whiteSpace: "normal" }}>{installedOffLine(a)}</span>}<InstalledUseLine app={a} onRemove={removeApp} /></span></span> },
               { key: "scope", title: "Installed for", render: (e) => <span style={{ display: "inline-flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>{e.installs.map((i) => {
                 const blocked = i.active && !!blockedHostNotice(e.app);
                 // One copy that runs here is the usual case: plain words, so a coloured pill still means something needs a look.
@@ -535,7 +540,7 @@ export function LibraryPage(props: PageProps) {
     if (streetOn && tab === "apps" && streetMode === "street") {
       return <StreetView entries={listed} tree={tree.data} onGet={get} onUpdate={update} onDetails={(e) => setSelected(catalogKey(e))} onSettings={openSettings} />;
     }
-    const grid = (list: RichEntry[], label?: string) => <CatalogGrid label={label} view={view} query={query} entries={list} all={entries} sources={sources} tree={tree.data} apps={apps.data} engines={engineRows.data} selected={selected} isNew={isNew} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} mayStartUpdate={mayStartUpdate} />;
+    const grid = (list: RichEntry[], label?: string) => <CatalogGrid label={label} view={view} query={sought} entries={list} all={entries} sources={sources} tree={tree.data} apps={apps.data} engines={engineRows.data} selected={selected} isNew={isNew} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} mayStartUpdate={mayStartUpdate} />;
     const part = (id: string, title: string, list: RichEntry[]) => list.length > 0 && <section class="lib-shared" aria-labelledby={id}><h3 id={id}>{title}</h3>{grid(list, title)}</section>;
     if (!sharedHere.length && !split) return grid(listed);
     return <>
@@ -610,9 +615,8 @@ export function LibraryPage(props: PageProps) {
         {tab === "apps" && !(hostDown && !entries.length) && <CatalogSources rows={sourceList} busy={catalog.loading} onRetry={() => void catalog.reload()} />}
         {tab === "apps" && updates.length > 0 && (
           // A quiet line, not a banner: the Updates tab carries the count and the review shows new permissions first.
-          <div role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", color: "var(--ink)", fontSize: "var(--fs-body)" }}>
-            <span style={{ color: "var(--progress)", display: "flex" }}><Icon name="refresh" size={15} /></span>
-            <span><b style={{ fontWeight: "var(--fw-semibold)" }}>{updates.length} {updates.length === 1 ? "update" : "updates"} ready:</b> <span class="muted">{nameTwo(updates)}</span></span>
+          <div role="status" class="lib-ready">
+            <span class="lib-ready-t"><Icon name="refresh" size={15} /><span><b>{updates.length} {updates.length === 1 ? "update" : "updates"} ready:</b> <span class="muted">{nameTwo(updates)}</span></span></span>
             <Button size="sm" onClick={() => setTab("updates")}>Review updates</Button>
             {!checkingContext && !catalog.error && <UpdateAllButton offers={updates.flatMap((e) => offerFromEntry(e) ?? [])} onDone={refresh}
               onGone={() => { if (focusIsLost()) document.querySelector<HTMLElement>('.lib-bar [role="tab"][aria-selected="true"]')?.focus(); }}
@@ -621,8 +625,8 @@ export function LibraryPage(props: PageProps) {
         )}
         {tab === "updates" && browserUnverified && <div role="status" class="lib-strip">Couldn’t verify the built-in Browser update.</div>}
         {tab === "updates" && unchecked.length > 0 && (
-          <div role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", padding: "var(--sp-25) var(--sp-35)", borderRadius: "var(--r-lg)", background: "var(--warn-wash)" }}>
-            <span style={{ flex: 1 }}>Couldn’t check updates for {nameTwo(unchecked)}. Installed versions are unchanged.</span>
+          <div role="status" class="lib-strip">
+            <span>Couldn’t check updates for {nameTwo(unchecked)}. Installed versions are unchanged.</span>
             <Button size="sm" disabled={catalog.loading} onClick={() => void catalog.reload()}>Check again</Button>
           </div>
         )}
@@ -634,7 +638,7 @@ export function LibraryPage(props: PageProps) {
             <ul class="lib-recent-row">
               {recentEntries.map((e) => (
                 <li key={catalogKey(e)}><button type="button" class="lib-recent-chip" title={`Open details for ${e.name}`} aria-haspopup="dialog" onClick={() => setSelected(catalogKey(e))}>
-                  <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={18} /><span>{e.name}</span>
+                  <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} packId={e.packageId} name={e.name} category={e.category} size={18} /><span>{e.name}</span>
                 </button></li>
               ))}
             </ul>
@@ -643,7 +647,7 @@ export function LibraryPage(props: PageProps) {
         )}
         {tab === "apps" && shown.length > 0 && (
           <div class="lib-meta">
-            <span class="lib-count muted" role="status" data-testid="lib-count">{countLine(shown.length, appsTotal, filtersActive, kind === "theme")}</span>
+            <span class="lib-count muted" role="status" data-testid="lib-count">{countLine(shown.length, appsTotal, filtersActive, kind === "theme")}{meant && ` · ${insteadWords(meant)}`}</span>
             <span style={{ flex: 1 }} />
             {/* One result has no order to choose. */}
             {shown.length > 1 && <span class="lib-sort"><span class="muted" aria-hidden="true">Sort</span><Select<CatalogSort> width={140} ariaLabel="Sort apps" value={sort} onChange={setSort} options={SORT_OPTIONS} /></span>}
@@ -745,7 +749,7 @@ function CatalogCard({ list, entry: e, engine, all, sources, tree, installedApp,
     <div role="listitem" data-grid-cell class={`card lib-card${selected ? " sel" : ""}`} style={{ "--h": appHue(e.packageId) }}>
       <span class="lib-aw" aria-hidden="true" />
       <div class="lib-top">
-        <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={list ? 28 : 40} />
+        <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} packId={e.packageId} name={e.name} category={e.category} size={list ? 28 : 40} />
         <div class="lib-name">
           <button type="button" class="lib-open" data-grid-focus tabIndex={tabIndex} title={e.name} aria-haspopup="dialog" aria-describedby={`${id}-by ${id}-sum${block ? ` ${id}-blk` : ""}`} onClick={onOpen}><span class="lib-open-t"><Hit text={engine?.label ?? e.name} query={query} /></span></button>
           <div id={`${id}-by`} class="lib-by muted">{fresh && <><span class="lib-new">New</span> · </>}{entryByline(e, tree)}</div>

@@ -18,6 +18,18 @@ describe("places.count and places.read", () => {
   });
 });
 
+describe("places.look", () => {
+  const ASK = { type: "places.look", id: "p1", context: { workspace: "acc/w", account: "acc", org: "o", project: "p" }, room: "s.abc" };
+  it("carries the place and the room, and nothing else", () => {
+    expect(ok(ASK)).toEqual(ASK);
+    expect(ok({ ...ASK, context: { ...ASK.context, role: "owner" }, app: "dev.mini.notes" })).toEqual(ASK);
+  });
+  it("is dropped without an id, a whole place or a plain room name", () => {
+    for (const bad of [{ id: undefined }, { context: undefined }, { context: null }, { context: {} }, { context: { workspace: 5 } }, { context: { workspace: "w", org: 7 } }, { context: "w" },
+      ...[undefined, "", "S.a", "s/a", "../s", "s a", "s.a?x", "s.a\n", `s.${"a".repeat(63)}`, ["s.a"]].map((room) => ({ room }))]) expect(ok({ ...ASK, ...bad })).toBeNull();
+  });
+});
+
 describe("places.take", () => {
   const ASK = { type: "places.take", id: "p1", view: "main", params: { carry: { v: 1 } }, carries: "words", what: { title: "Names", lines: ["One", "Two"], count: 2 } };
   it("passes what it is made of and nothing else", () => {

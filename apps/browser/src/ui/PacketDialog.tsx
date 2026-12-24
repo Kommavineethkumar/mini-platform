@@ -12,6 +12,7 @@ import { beginDraftPreparation, discardDraftPreparation, draftPreparationMatches
 import { bookmarks, tabs } from "../state";
 import { copyAndToast, copyText, useOcclusion } from "../tabActions";
 import { PacketSendChecks } from "./PacketSendChecks";
+import "./PacketDialog.css";
 
 type Row = PacketCandidate & { id: string; source: "tab" | "bookmark" | "saved" };
 type PickedPage = Pick<Row, "id" | "url" | "title" | "note" | "private" | "excerpt">;
@@ -733,47 +734,47 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
     onClose();
   };
   return (
-    <Dialog title={revisionLink ? "Revise research packet" : "Send research packet"} sub="A reading list for a Portal project: links, with your notes." width={560} {...(busy ? {} : { onClose: dismiss })}
+    <Dialog title={revisionLink ? "Revise research packet" : "Send research packet"} sub="A reading list for a Portal project: links, with your notes." width={560} class="pkt" {...(busy ? {} : { onClose: dismiss })}
       footer={<><Button onClick={dismiss} disabled={busy}>Cancel</Button><Button kind="primary" disabled={composing || !plan || !journalReady || !prepareReady || busy || stale || otherPreparation || (!!preparation && !receiptForActive)} onClick={() => void send()}>{busy ? "Sending…" : receiptForActive ? "Send reviewed packet" : target?.recoverablePacketPrepare && savedDraft ? "Prepare saved packet"
         : revisionLink ? "Send revised packet" : target?.versionedPackets ? "Send new packet" : "Send"}</Button></>}>
       {closeBlocked && <p role="status">Finish typing before closing the packet.</p>}
-      {journalFailed && <div>
+      {journalFailed && <div class="pkt-acts">
         <p role="alert">Mini couldn't read the previous packet check. Nothing was sent.</p>
         <Button size="sm" onClick={() => retryJournal.current()}>Retry previous packet check</Button>
       </div>}
-      {prepareFailed && <div>
+      {prepareFailed && <div class="pkt-acts">
         <p role="alert">Mini couldn't verify a previous packet preparation. Nothing was sent.</p>
         <Button size="sm" onClick={() => retryPreparation.current()}>Retry previous preparation check</Button>
       </div>}
       {(otherPreparation || (preparation && !activePreparation)) && <p role="status">A previous packet preparation needs to be checked in its original account and project.</p>}
       {activePreparation && <div class="pkt-acts">
         <p role="status">{receiptForActive ? "Preparation confirmed. Review the saved draft before sending." : "A saved preparation needs a check. Checking Portal will not send the packet."}</p>
-        <Button disabled={busy} onClick={() => void recoverPreparation("check")}>Check preparation</Button>
+        <Button size="sm" disabled={busy} onClick={() => void recoverPreparation("check")}>Check preparation</Button>
         {discardReview && discardReview.key === activePreparation.request.prepareKey ? <>
-          <Button disabled={busy} onClick={() => reviewDiscard()}>Keep preparation</Button>
-          <Button disabled={busy} onClick={() => void recoverPreparation("discard", discardReview)}>Discard preparation only</Button>
+          <Button size="sm" disabled={busy} onClick={() => reviewDiscard()}>Keep preparation</Button>
+          <Button size="sm" disabled={busy} onClick={() => void recoverPreparation("discard", discardReview)}>Discard preparation only</Button>
           <p role="status">This removes only the local preparation. Your saved draft stays on this device.</p>
-        </> : <Button disabled={busy} onClick={() => reviewDiscard(activePreparation.request.prepareKey)}>Review discarding preparation</Button>}
+        </> : <Button size="sm" disabled={busy} onClick={() => reviewDiscard(activePreparation.request.prepareKey)}>Review discarding preparation</Button>}
       </div>}
-      {stale && draftNotes && <div style={{ marginBottom: "var(--sp-2)" }}>
+      {stale && draftNotes && <div class="pkt-acts">
         <p>Copy the notes and page links before you close this draft. This won’t copy excerpts or send anything to Portal.</p>
-        <Button disabled={composing} onClick={() => void copyDraftNotes()}>Copy draft notes</Button>
+        <Button size="sm" disabled={composing} onClick={() => void copyDraftNotes()}>Copy draft notes</Button>
         {copyStatus && <div role="status">{copyStatus}</div>}
       </div>}
       {!account && <div role="status" style={{ fontSize: "var(--fs-sm)" }}>Sign in to a Portal account (Portal app) to send a packet.</div>}
-      {account && !choices && (destinationError ? <div>
+      {account && !choices && (destinationError ? <div class="pkt-acts">
         <p role="alert">Couldn’t load Portal projects. {destinationError}</p>
         <Button size="sm" onClick={() => retryDestinations.current()}>Retry loading projects</Button>
       </div> : <p role="status">Loading Portal projects…</p>)}
       {account && choices && !choices.length && !error && <div role="status" style={{ fontSize: "var(--fs-sm)" }}>You are not in any Portal project yet.</div>}
-      {revisionLink && !base && <div>
+      {revisionLink && !base && <div class="pkt-acts">
         {baseError ? <p role="alert">{baseError}</p> : <p role="status">Checking the packet you opened in Portal…</p>}
         {baseCanRetry && <button type="button" class="btn sm" aria-disabled={!baseError || undefined}
           onClick={() => { if (baseError) retryBase.current(); }}>Retry loading this revision</button>}
       </div>}
-      {revisionLink && base && !target?.versionedPackets && <div role="status">
-        This destination cannot accept packet revisions right now. Your draft is still here.{" "}
-        <Button disabled={busy} onClick={() => void refreshRevisionSupport()}>Check Portal again</Button>
+      {revisionLink && base && !target?.versionedPackets && <div class="pkt-acts">
+        <p role="status">This destination cannot accept packet revisions right now. Your draft is still here.</p>
+        <Button size="sm" disabled={busy} onClick={() => void refreshRevisionSupport()}>Check Portal again</Button>
       </div>}
       {revisionLink && base && target?.versionedPackets && <div role="status">Based on revision {revisionLink.revision}. This sends a new copy to {target?.projectName ?? "the original project"} without changing the earlier one.</div>}
       {!revisionLink && choices && choices.length > 0 && (
@@ -792,17 +793,17 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
       <Field label="Title" value={title} disabled={editingDisabled} onInput={value => editPacket(() => setTitle(value))} onCompositionStart={() => compose(true)}
         onCompositionEnd={value => { compose(false); editPacket(() => setTitle(value)); }} />
       <Checkbox checked={excerpts} disabled={editingDisabled} onChange={value => editPacket(() => setExcerpts(value))} label="Save a short excerpt from each page" sub="Off: links and your notes only. The pages themselves are never copied." />
-      {missing.length > 0 && <section aria-label="Selected pages that changed">
+      {missing.length > 0 && <section aria-label="Selected pages that changed" class="pkt-gone">
         <p role="status">A selected page changed, closed, or has a different excerpt. To send, remove it or return to what you picked.</p>
-        {missing.map(page => <div key={pageKey(page)} style={{ overflowWrap: "anywhere", marginBottom: "var(--sp-2)" }}>
+        {missing.map(page => <div key={pageKey(page)} class="pkt-gone-page">
           <strong>{page.title || page.url}</strong><div>{page.url}</div>
           {(notes[pageKey(page)] ?? page.note) && <div>Note: {notes[pageKey(page)] ?? page.note}</div>}
           <Button size="sm" disabled={editingDisabled} onClick={() => editPacket(() => removePage(page))}>Remove {page.title || "changed page"} from packet</Button>
         </div>)}
       </section>}
-      <fieldset ref={pagesBox} aria-label="Pages to include" style={{ flexShrink: 0, maxHeight: 220, overflow: "auto", margin: "var(--sp-2) 0", padding: "0 var(--sp-3) 0 0", border: 0, minWidth: 0 }}>
+      <fieldset ref={pagesBox} aria-label="Pages to include" class="pkt-pages" style={{ maxHeight: 220 }}>
         {rows.filter((r) => r.url).map((r) => (
-          <div key={pageKey(r)} data-flip-key={pageKey(r)} style={{ padding: "3px 0" }}>
+          <div key={pageKey(r)} data-flip-key={pageKey(r)} class="pkt-page">
             <Checkbox checked={isPicked(r)} disabled={editingDisabled} onChange={checked => editPacket(() => choosePage(r, checked))} label={`${r.title || r.url}`} sub={`${r.source === "tab" ? (r.private ? "Private tab" : "Open tab") : r.source === "saved" ? "From the saved packet" : "Bookmark"} · ${r.url}`} />
             {isPicked(r) && !missing.some(page => pageKey(page) === pageKey(r)) && <Field ariaLabel={`Note for ${r.title || r.url}`} value={notes[pageKey(r)] ?? r.note ?? ""} disabled={editingDisabled} onInput={(v) => editPacket(() => setNotes((n) => ({ ...n, [pageKey(r)]: v })))}
               onCompositionStart={() => compose(true)} onCompositionEnd={v => { compose(false); editPacket(() => setNotes(n => ({ ...n, [pageKey(r)]: v }))); }} placeholder="Why it matters (optional)" />}
@@ -813,7 +814,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
         Only the first {PACKET_MAX_ENTRIES} eligible pages go in this packet. The review below shows what was left out.
       </div>}
       {plan ? (
-        <section aria-label="What will be sent" style={{ fontSize: "var(--fs-sm)", lineHeight: 1.45 }}>
+        <section aria-label="What will be sent" style={{ fontSize: "var(--fs-sm)", lineHeight: "var(--lh)" }}>
           {plan.confirm.slice(0, -1).map((l, i) => <div key={i} style={{ paddingTop: "var(--sp-05)" }}>{l}</div>)}
           <div style={{ paddingTop: "var(--sp-05)" }}>{revisionLink ? "The earlier revision will stay exactly as it was." : target?.versionedPackets ? "This starts a new packet, even if another has the same title." : "This Portal shares a standalone copy, not a revision history."}</div>
           <ol style={{ paddingInlineStart: "var(--sp-5)" }}>

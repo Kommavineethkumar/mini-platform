@@ -5,11 +5,14 @@ import { Button, Pill, TextArea } from "@mini/kit";
 import { ListenTimer } from "./LiveBits";
 import { useDictation, type Speech } from "./useDictation";
 
-export function SpeakBox({ label, value, max, onText, speech, onStart, onBusy, disabled, focus }: { label: string; value: string; max: number; onText: (t: string) => void; speech: Speech; /** The microphone is about to open. */ onStart: () => void; /** Words are still coming, so what is in the box is not all of it. */ onBusy: (on: boolean) => void; disabled?: boolean; /** Take the keyboard when it appears. */ focus?: boolean }) {
+/** What is said, after what is there already. */
+export const joined = (was: string, words: string) => [was.trimEnd(), words].filter(Boolean).join(" ");
+
+export function SpeakBox({ label, value, max, onText, speech, onStart, onBusy, disabled, focus, onLeft }: { label: string; value: string; max: number; onText: (t: string) => void; speech: Speech; /** The microphone is about to open. */ onStart: () => void; /** Words are still coming, so what is in the box is not all of it. */ onBusy: (on: boolean) => void; disabled?: boolean; /** Take the keyboard when it appears: the words, or the button to speak. */ focus?: boolean | "speak"; /** As in `useDictation`: the box goes while somebody still speaks into it. */ onLeft?: () => ((words: string) => void) | null }) {
   const root = useRef<HTMLDivElement>(null), now = useRef(value);
-  useLayoutEffect(() => { if (focus) root.current?.querySelector("textarea")?.focus(); }, []);
+  useLayoutEffect(() => { if (focus) root.current?.querySelector<HTMLElement>(focus === "speak" ? "button" : "textarea")?.focus(); }, []);
   now.current = value;
-  const d = useDictation(speech, (words) => onText([now.current.trimEnd(), words].filter(Boolean).join(" ")));
+  const d = useDictation(speech, (words) => onText(joined(now.current, words)), onLeft);
   const listening = d.phase === "listening", busy = d.phase !== "off";
   useEffect(() => { onBusy(busy); }, [busy]);
   return (

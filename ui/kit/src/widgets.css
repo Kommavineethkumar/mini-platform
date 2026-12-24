@@ -9,7 +9,7 @@
   --wg-fill: var(--wgl-fill, var(--mat-thin)); --wg-fill-solid: var(--wgl-fill-solid, var(--raised)); --wg-filter: var(--wgl-filter, var(--mat-thin-filter));
   --wg-rim: var(--wgl-rim, inset 0 1px 0 var(--highlight), inset 0 0 0 .5px var(--hair2)); --wg-shadow: var(--wgl-shadow, var(--card-shadow));
   --wg-specular: var(--wgl-specular, none); --wg-ink: var(--wgl-ink, var(--ink)); --wg-ink-2: var(--wgl-ink-2, var(--ink2)); --wg-ink-3: var(--wgl-ink-3, var(--muted));
-  --wg-accent: var(--wgl-accent, #e4501c); --wg-accent-ink: var(--wgl-accent-ink, color-mix(in oklab, var(--wg-accent) 84%, #000)); --wg-on-accent: var(--wgl-on-accent, #fff); --wg-hair: var(--wgl-hair, var(--hair)); --wg-chip: var(--wgl-chip, var(--fill2));
+  --wg-accent: var(--wgl-accent, #e4501c); --wg-count: var(--wg-accent-ink); --wg-accent-ink: var(--wgl-accent-ink, color-mix(in oklab, var(--wg-accent) 84%, #000)); --wg-on-accent: var(--wgl-on-accent, #fff); --wg-hair: var(--wgl-hair, var(--hair)); --wg-chip: var(--wgl-chip, var(--fill2));
   --wg-pane: var(--wgl-pane, var(--fill)); --wg-pane-rim: var(--wgl-pane-rim, inset 0 0 0 .5px var(--hair)); --wg-solid-pane: var(--wgl-solid-pane, var(--raised));
   --wg-solid-ink: var(--wgl-solid-ink, var(--ink)); --wg-solid-ink-2: var(--wgl-solid-ink-2, var(--muted)); --wg-solid-hair: var(--wgl-solid-hair, var(--hair));
   --wg-radius: var(--wgl-radius, 24px); --wg-radius-s: var(--wgl-radius-s, 20px); --wg-radius-pane: var(--wgl-radius-pane, 15px);
@@ -22,7 +22,7 @@
   --wg-fill: var(--wgd-fill, var(--mat-thin)); --wg-fill-solid: var(--wgd-fill-solid, var(--raised)); --wg-filter: var(--wgd-filter, var(--mat-thin-filter));
   --wg-rim: var(--wgd-rim, inset 0 1px 0 rgba(255,255,255,.09), inset 0 0 0 1px var(--hair)); --wg-shadow: var(--wgd-shadow, var(--card-shadow));
   --wg-specular: var(--wgd-specular, none); --wg-ink: var(--wgd-ink, var(--ink)); --wg-ink-2: var(--wgd-ink-2, var(--ink2)); --wg-ink-3: var(--wgd-ink-3, var(--muted));
-  --wg-accent: var(--wgd-accent, #ff6a33); --wg-accent-ink: var(--wgd-accent-ink, color-mix(in oklab, var(--wg-accent) 80%, #fff)); --wg-on-accent: var(--wgd-on-accent, #111216); --wg-hair: var(--wgd-hair, var(--hair)); --wg-chip: var(--wgd-chip, var(--fill2));
+  --wg-accent: var(--wgd-accent, #ff6a33); --wg-count: var(--wg-accent); --wg-accent-ink: var(--wgd-accent-ink, color-mix(in oklab, var(--wg-accent) 80%, #fff)); --wg-on-accent: var(--wgd-on-accent, #111216); --wg-hair: var(--wgd-hair, var(--hair)); --wg-chip: var(--wgd-chip, var(--fill2));
   --wg-pane: var(--wgd-pane, var(--fill)); --wg-pane-rim: var(--wgd-pane-rim, inset 0 0 0 1px var(--hair)); --wg-solid-pane: var(--wgd-solid-pane, #0b0b0d);
   --wg-solid-ink: var(--wgd-solid-ink, var(--ink)); --wg-solid-ink-2: var(--wgd-solid-ink-2, var(--muted)); --wg-solid-hair: var(--wgd-solid-hair, var(--hair));
   --wg-radius: var(--wgd-radius, 24px); --wg-radius-s: var(--wgd-radius-s, 20px); --wg-radius-pane: var(--wgd-radius-pane, 15px);
@@ -75,7 +75,8 @@
 /* Beside the detail pane the head is narrow, so a longer title takes a second line before it is cut. */
 .wg[data-split] .wg-chip { height: auto; min-height: 24px; border-radius: var(--r-lg); }
 .wg[data-split] .wg-chip-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; line-height: 1.25; padding-block: var(--sp-05); overflow-wrap: anywhere; }
-.wg-chip .wg-count { margin-left: var(--sp-05); min-width: 16px; height: 16px; padding: 0 5px; border-radius: var(--r-pill); background: var(--wg-accent); color: var(--wg-on-accent); font-size: var(--fs-micro); font-weight: var(--fw-bold); display: inline-grid; place-items: center; font-variant-numeric: tabular-nums; }
+/* Small white figures need a deeper orange than a ring does; in dark the figures are the dark ones. */
+.wg-chip .wg-count { margin-left: var(--sp-05); min-width: 16px; height: 16px; padding: 0 5px; border-radius: var(--r-pill); background: var(--wg-count, var(--wg-accent)); color: var(--wg-on-accent); font-size: var(--fs-micro); font-weight: var(--fw-bold); display: inline-grid; place-items: center; font-variant-numeric: tabular-nums; }
 .wg-tools { position: absolute; top: 7px; right: 7px; z-index: 5; display: flex; align-items: center; gap: 1px; color: var(--wg-ink-3); }
 .wg[data-split] .wg-tools { color: var(--wg-solid-ink-2); }
 
@@ -139,10 +140,25 @@ button.wv-tick:focus-visible { outline: 2px solid var(--focus-ring, var(--accent
 button.wv-tick[data-busy], button.wv-tick:active { color: var(--raised); background: var(--ok); border-color: var(--ok); }
 .wv-acts { flex: none; display: flex; flex-direction: column; gap: var(--sp-15); margin-top: var(--sp-15); min-width: 0; }
 .wv-acts-row { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
-.wv-add { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; min-height: 30px; padding: 0 var(--sp-1) 0 var(--sp-2); border-radius: var(--r-pill); background: var(--fill2); color: var(--wv-ink-2); }
+.wv-add { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; min-height: 30px; padding: 0 var(--sp-1) 0 var(--sp-2); border-radius: var(--r-pill); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--field-line); /* inside the box: a widget clips what stands out of its foot */ color: var(--wv-ink-2); }
 .wv-add:focus-within { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -1px; }
 .wv-add input { flex: 1; min-width: 0; min-height: 26px; padding: 0; border: 0; outline: 0; background: none; color: var(--wv-ink); font: inherit; font-size: var(--fs-sm); text-overflow: ellipsis; }
 .wv-add input::placeholder { color: var(--wv-ink-2); opacity: 1; }
+/* What the box made of the words, on a line of its own under them: the day that was read, or the first of several lines. */
+.wv-addbox { display: flex; flex-direction: column; min-width: 0; }
+.wv-add:is([data-day], [data-many]) { flex-wrap: wrap; row-gap: 0; padding-block: var(--sp-05); border-radius: var(--r-lg); }
+.wv-add-more { flex: 1 0 100%; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-15); min-width: 0; padding-inline-start: var(--sp-5); padding-block-end: var(--sp-05); font-size: var(--fs-meta); }
+/* Two lines at most: enough to see that the lines were read as meant. */
+.wv-add-few { flex: 1 0 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; min-width: 0; box-sizing: border-box; margin-block-end: var(--sp-1); padding-inline-start: var(--sp-5); overflow: hidden; font-size: var(--fs-meta); text-wrap: pretty; overflow-wrap: anywhere; }
+.wv-add-q { flex: 1 1 0; min-height: 26px; display: flex; align-items: center; color: var(--wv-ink); font-size: var(--fs-sm); }
+.wv-day { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 20px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--fill2); color: var(--wv-ink-2); font: inherit; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wv-day:hover { color: var(--wv-ink); }
+.wv-day:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -1px; }
+.wv-add-note { padding: var(--sp-1) var(--sp-2) 0; color: var(--wv-ink-2); font-size: var(--fs-meta); text-wrap: pretty; }
+.wv-add-note:empty { display: none; }
+/* Text dragged over the widget may be dropped on it: it goes into the box. */
+[data-wdrop] { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -2px; }
+[data-wdrop] .wv-add { background: var(--sel); }
 .wv-act-t { flex: none; font-size: calc(11.5px * var(--text-scale, 1)); color: var(--wv-ink-2); }
 /* An app names its own action: a long name keeps to half the row, so the title beside it is still read. */
 .wv-li > :is(.wv-act, .wv-act-t) { max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -217,6 +233,11 @@ button.wv-foot:hover { color: var(--wv-ink); }
 .wv-s .wv-mrow { row-gap: 0; }
 .wv-small.center { align-items: flex-start; justify-content: center; }
 .wv-small .wv-first { min-height: 22px; padding: 0; margin: 0; gap: 7px; }
+/* In a small card with a time, a row and a button the row gives way first: a squeezed time cannot be read. */
+.wv-small > .wv-when { flex: none; }
+.wv-small:has(> .wv-when) > .wv-first { min-height: 0; }
+/* A time beside the title is read whole; the title gives way. */
+.wv-small .wv-first > .wv-badge { flex: none; margin-inline-start: auto; padding: 0; background: none; box-shadow: none; overflow: visible; }
 
 /* the glass summary pane */
 .wv-sum { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 3px; color: var(--wg-ink); }

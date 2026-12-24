@@ -11,11 +11,12 @@ import { ENV_APPS } from "./projectEnv";
 import { batch, computed, effect, signal } from "@preact/signals";
 import { announce } from "./announce";
 import { audienceContext } from "./audience";
+import { BUILDER_APP } from "./builderHook";
 import { glanceAudience } from "./glanceSafeStore";
-import { labProjects } from "./labSignals";
+import { labProjects, labsKnown } from "./labSignals";
 import { openUrl } from "./openUrl";
 import {
-  addItems, addProject, addRows, briefOf, byId, canHold, cleanName, deleteProject, emptyProjects, followLive, freeName, holds, itemKey, keysFor, listProjects, looseOf, MAX_PROJECTS, newProjectId, nextColor, noteShare, paired, pairProjects, followMoves,
+  addItems, addProject, addRows, briefOf, byId, canHold, cleanName, deleteProject, emptyProjects, followLive, freeName, holds, itemKey, keysFor, listProjects, looseOf, placeKey, teamId, MAX_PROJECTS, newProjectId, nextColor, noteShare, paired, pairProjects, followMoves,
   outside, parseProjects, removeItems, restoreItems, serializeProjects, toggleApp, updateProject,
   type Project, type ProjectItem, type ProjectsState, type TeamProject,
 } from "./projects";
@@ -65,6 +66,19 @@ export const teamProjects = computed<TeamProject[]>(() => {
 export const projects = computed<Project[]>(() => (labProjects.value ? listProjects(projectsState.value, teamProjects.value) : []));
 /** The project this window is in, or null. */
 export const currentProject = computed<Project | null>(() => projects.value.find((p) => p.id === currentId.value) ?? null);
+/**
+ * The project the person is in, by `placeKey`: the sidebar's, else the team's space the whole window is in. Null in none, undefined
+ * while it is not known yet (Mini is starting), which is not the same as having left.
+ */
+export const placeNow = computed<string | null | undefined>(() => {
+  if (!labsKnown.value || !contexts.value) return undefined;
+  const p = currentProject.value, space = activeContext.value?.project;
+  return p ? placeKey(p) : space ? teamId(space) : null;
+});
+/** The projects a person can be in here, by `placeKey`: the sidebar's, and the team's without the lab. */
+export const places = computed<{ key: string; name: string }[]>(() =>
+  labProjects.value ? projects.value.map((p) => ({ key: placeKey(p), name: p.name })) : teamProjects.value.map((t) => ({ key: teamId(t.id), name: t.name })));
+export const placeName = (key: string | undefined): string | undefined => places.value.find((p) => p.key === key)?.name;
 /** The place for what is in no project: kept as the window's project under a name no project has. */
 const LOOSE = "loose";
 /** This window shows what is in no project. */
@@ -217,7 +231,7 @@ const things = (n: number) => (n === 1 ? "1 thing" : `${n} things`);
 const named = (rows: readonly SbEntry[]) => (rows.length === 1 ? rows[0]?.title : things(rows.length));
 
 /** A team's project the person has put nothing in is not saved yet: this saves it and answers the id to use. */
-function own(id: string): string | null {
+export function ownProject(id: string): string | null {
   const p = find(id);
   if (!p) return null;
   if (!p.team || projectsState.peek().projects.some((x) => x.id === p.id)) return p.id;
@@ -263,7 +277,7 @@ export function newProject(rows: readonly SbEntry[] = [], o: { name?: string; en
 
 /** Put rows in a project, with an Undo. Says so when none could go in. */
 export function addToProject(id: string, rows: readonly SbEntry[], o: { quiet?: boolean } = {}): boolean {
-  const target = own(id);
+  const target = ownProject(id);
   if (!target) return false;
   const p = find(target);
   const r = addRows(projectsState.peek(), target, p ? rows.filter((e) => !isOf(p, e)) : rows, Date.now());
@@ -281,12 +295,30 @@ export function addToProject(id: string, rows: readonly SbEntry[], o: { quiet?: 
 
 /** Put things found by search in a project. They need not be open. */
 export function addFound(id: string, found: readonly ProjectItem[]): boolean {
-  const target = own(id);
+  const target = ownProject(id);
   if (!target) return false;
   const r = addItems(projectsState.peek(), target, found);
   if (r.full) toast(`${find(target)?.name ?? "This project"} is full.`, { icon: "warn" });
   if (!r.added.length || !commit(r.state)) return false;
   announce(`Added ${r.added.length === 1 ? r.added[0]?.title : things(r.added.length)}`);
+  return true;
+}
+/** The projects saved for another workspace of the person, the one opened last first. None with the lab off, or where the file can't be read. */
+export function projectsOf(ws: string): Project[] {
+  if (!labProjects.peek()) return [];
+  const saved = read(ws);
+  return saved.keep ? [] : listProjects(saved.state, []);
+}
+/** Put a thing in a project of another workspace, in that workspace's own file. False when it is not in it after: the file can't be read, or the project is full or gone. */
+export function addToProjectOf(ws: string, projectId: string, item: ProjectItem): boolean {
+  const here = ws === loadedWs;
+  if (here) flushProjects();
+  const saved = read(ws), project = saved.keep ? undefined : saved.state.projects.find((p) => p.id === projectId);
+  if (!project) return false;
+  const r = addItems(saved.state, projectId, [item]);
+  if (!r.added.length) return !r.full;
+  try { local?.setItem(projectsKey(ws), serializeProjects(r.state)); } catch { return false; }
+  if (here) projectsState.value = r.state;
   return true;
 }
 /** The project in words for the Agent, or null while someone else may be looking. */
@@ -314,7 +346,7 @@ export const inProject = (p: Project, e: SbEntry): boolean => holds(p, e) || isO
 export function passOver(e: SbEntry) { passed.value = new Set([...passed.peek(), keyOf(e)]); }
 
 export function editProject(id: string, patch: Parameters<typeof updateProject>[2]): boolean {
-  const target = own(id);
+  const target = ownProject(id);
   return !!target && commit(updateProject(projectsState.peek(), target, patch));
 }
 /** The environment sheet: which project's, what it starts with when that is not what is saved, and whether the Agent proposed it. */
@@ -323,7 +355,7 @@ let opened = 0;
 export function openEnvSheet(id: string, env?: ProjectEnv, fromAgent = false) { envSheet.value = { id, at: ++opened, ...(env ? { env } : {}), ...(fromAgent ? { fromAgent } : {}) }; }
 /** Keep what the person saved. The first time, the apps this kind of work leans on go into the project too, the ones that are installed. */
 export function saveEnvironment(id: string, env: ProjectEnv): boolean {
-  const target = own(id), had = target ? find(target)?.env : undefined;
+  const target = ownProject(id), had = target ? find(target)?.env : undefined;
   if (!target) return false;
   let next = updateProject(projectsState.peek(), target, { env });
   if (!had) for (const a of ENV_APPS[env.kind]) if (appById.peek().get(a)?.enabled && !next.projects.find((p) => p.id === target)?.apps.includes(a)) next = toggleApp(next, target, a);
@@ -334,7 +366,7 @@ export function saveEnvironment(id: string, env: ProjectEnv): boolean {
 }
 /** The two may ask each other, or not any more. */
 export function pairUp(a: string, b: string, on: boolean): boolean {
-  const x = own(a), y = own(b);
+  const x = ownProject(a), y = ownProject(b);
   return !!x && !!y && commit(pairProjects(projectsState.peek(), x, y, on));
 }
 /** The projects `p` may ask, and that may ask it. */
@@ -343,10 +375,19 @@ export const pairedWith = (p: Project): Project[] => projects.value.filter((x) =
 export const pairSheet = signal<string | null>(null);
 export const skipEnvironment = (id: string) => { editProject(id, { envAsked: true }); };
 export function toggleProjectApp(id: string, appId: string) {
-  const target = own(id);
+  const target = ownProject(id);
   if (!target) return;
   const had = find(target)?.apps.includes(appId);
   if (commit(toggleApp(projectsState.peek(), target, appId))) announce(`${appName(appId)} ${had ? "taken out" : "added"}`);
+}
+
+/** An app made in Builder was added to Mini: every project that holds it in Builder (`row`) gets the app itself among its apps. Only adds. */
+export function joinInstalled(row: string, appId: string): void {
+  if (!labProjects.peek() || projectsLocked.peek()) return;
+  const key = keyOf({ appId: BUILDER_APP, id: row });
+  let next = projectsState.peek();
+  for (const p of next.projects) if (!p.apps.includes(appId) && p.items.some((i) => itemKey(i) === key)) next = toggleApp(next, p.id, appId);
+  commit(next);
 }
 
 /** Delete with no dialog and an Undo. Nothing in it is closed or deleted, and a team's project stays the team's. */

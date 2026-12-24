@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canCloseReview, decisionError, reviewProgress, reviewScopeLabel, reviewScopes, secureUrl, ssoBody, ssoDirty, ssoDraft, ssoErrors, webhookUrlError, mappingErrors, parseSnapshot, planSummary } from "./governance";
+import { canCloseReview, decisionError, reviewProgress, reviewScopeLabel, reviewScopes, secureUrl, ssoBody, ssoDirty, ssoDraft, ssoErrors, webhookUrlError, mappingProblem, parseSnapshot, planSummary } from "./governance";
 import { normReview, normSso } from "./portal";
 import type { AccessReviewItem, MeOrg } from "./types";
 
@@ -82,11 +82,11 @@ describe("access reviews", () => {
 describe("identity-provider group mappings", () => {
   const ok = { group: "eng", workspaceId: "w1", role: "member" };
   it("checks rows before saving", () => {
-    expect(mappingErrors([ok], ["w1"])).toBeNull();
-    expect(mappingErrors([{ ...ok, group: " " }], ["w1"])).toMatch(/group name/);
-    expect(mappingErrors([{ ...ok, workspaceId: "zz" }], ["w1"])).toMatch(/workspace/);
-    expect(mappingErrors([{ ...ok, role: "owner" }], ["w1"])).toMatch(/role/);
-    expect(mappingErrors([ok, ok], ["w1"])).toMatch(/twice/);
+    expect(mappingProblem([ok], ["w1"])).toBeNull();
+    expect(mappingProblem([{ ...ok, group: " " }], ["w1"])?.problem).toMatch(/group name/);
+    expect(mappingProblem([{ ...ok, workspaceId: "zz" }], ["w1"])?.problem).toMatch(/workspace/);
+    expect(mappingProblem([{ ...ok, role: "owner" }], ["w1"])?.problem).toMatch(/role/);
+    expect(mappingProblem([ok, ok], ["w1"])?.problem).toMatch(/twice/);
   });
   it("reads a pasted snapshot strictly", () => {
     expect(parseSnapshot('{"eng":["a"]}')).toEqual({ groups: { eng: ["a"] } });

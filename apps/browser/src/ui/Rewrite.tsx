@@ -69,7 +69,7 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
     if (!focus || focus.tabId !== tabId || focus.article !== article || status !== "asking" || askMode === "goal" ||
         focus.from.isConnected || (active !== document.body && active !== focus.from)) return;
     // Goal already focuses its text field. In the other modes, resume at the selected mode.
-    askForm.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+    askForm.current?.querySelector<HTMLButtonElement>('[role="radio"][aria-checked="true"]')?.focus({ preventScroll: true });
   }, [tabId, article, status, askMode]);
   useLayoutEffect(() => {
     const focus = dropFocus.current;
@@ -142,7 +142,7 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
       {st.status === "asking" && (
         <form ref={askForm} class="rw-ask" onSubmit={(e) => { e.preventDefault(); run(); }}>
           {st.preparationFailed && <p class="rw-note" role="alert">Couldn’t finish this rewrite. Your settings are still here. Try again.</p>}
-          <Segmented label="Rewrite it" value={st.ask.mode} items={MODES} onChange={(mode) => {
+          <Segmented kind="choice" label="Rewrite it" value={st.ask.mode} items={MODES} onChange={(mode) => {
             if (mode !== "goal") composingGoal.value = false;
             setAsk(tabId, { ...st.ask, mode });
           }} />

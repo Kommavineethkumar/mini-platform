@@ -76,7 +76,7 @@ export function GraphProgressPreview({ c, observe }: { c: Controller; observe: (
   };
   if (!c.canPreviewTaskGraphProgress()) return null;
   const at = snapshot ? new Date(snapshot.observedAt) : undefined;
-  return <div>
+  return <div class="ag-doc" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
     <span ref={opener}><Button size="sm" disabled={busy} onClick={() => void refresh()}>{snapshot ? "Refresh preview" : "Preview progress"}</Button></span>
     {busy && <p role="status">Reading the plan status…</p>}
     {failed && <p role="alert">Mini could not read the current plan status.</p>}

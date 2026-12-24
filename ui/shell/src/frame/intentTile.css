@@ -9,12 +9,12 @@
 .it-row { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .it-glyph { flex: none; display: flex; color: var(--sys-accent); }
 .it-room { width: 34px; height: 24px; align-items: center; justify-content: center; border-radius: var(--r-sm); border: 1px solid currentColor; font-size: var(--fs-micro); font-weight: var(--fw-semibold); } /* style-ok: the room mark matches the 34 x 24 glyph beside other rows */
-.it-because { margin: 0; color: var(--ink); line-height: 1.4; overflow-wrap: anywhere; }
-.it-miss { margin: 0 var(--sp-05); color: var(--warn-ink); line-height: 1.4; }
+.it-because { margin: 0; color: var(--ink); line-height: var(--lh); overflow-wrap: anywhere; }
+.it-miss { margin: 0 var(--sp-05); color: var(--warn-ink); line-height: var(--lh); }
 /* The fold itself is .tech-disc (pages/common/techDetails.css): Mini's chevron, not the browser's triangle. */
 .it-why.tech-disc > summary { color: var(--muted); font-size: var(--fs-meta); }
 .it-why.tech-disc > summary:hover { color: var(--ink); }
-.it-why ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-05); color: var(--ink2); font-size: var(--fs-meta); line-height: 1.4; }
+.it-why ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-05); color: var(--ink2); font-size: var(--fs-meta); line-height: var(--lh); }
 .lp-chip.on { border-color: var(--sys-accent); box-shadow: inset 0 0 0 1px var(--sys-accent); color: var(--accent-text); } /* style-ok: a 2px edge, so the chosen chip differs by more than hue */
-.it-note { margin: 0; padding: 0 var(--sp-05); color: var(--muted); font-size: var(--fs-micro); line-height: 1.35; }
+.it-note { margin: 0; padding: 0 var(--sp-05); color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh); }
 @media (forced-colors: active) { .it-plan { border-color: CanvasText; } .lp-chip.on { outline: 2px solid Highlight; } }

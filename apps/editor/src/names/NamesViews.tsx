@@ -29,5 +29,5 @@ export function NameActions({ names, follow }: { names: Names; follow: { subscri
 export function NamesBack({ names }: { names: Names }) {
   const { before } = names;
   if (!before) return null;
-  return <button type="button" class="sb ed-names-back" title={`Back to ${before.name}, line ${before.line.toLocaleString()} (${formatShortcut(isApplePlatform() ? "Ctrl+-" : "Alt+Left")})`} onClick={names.step}><Icon name="left" size={11} /><span>Back<span class="to"> to {before.name}</span></span></button>;
+  return <button type="button" class="sb ed-names-back" title={`Back to ${before.name}, line ${before.line.toLocaleString()} (${formatShortcut(isApplePlatform() ? "Ctrl+-" : "Alt+Left")})`} onClick={names.step}><Icon name="left" size={12} /><span>Back<span class="to"> to {before.name}</span></span></button>;
 }

@@ -79,7 +79,7 @@ export function openSaveToNotes(c: Pick<Controller, "mini">, chat: { id: string;
   return "Notes could not be opened from here.";
 }
 
-const VIA = { page: "Browser", document: "Reader", note: "Notes", chat: "Agent" } as const;
+const VIA = { page: "Browser", document: "Reader", file: "Files", note: "Notes", chat: "Agent" } as const;
 
 /**
  * Words of an answer with the passage they come from: the words, the passage as a quote, then its source line, which Notes reads

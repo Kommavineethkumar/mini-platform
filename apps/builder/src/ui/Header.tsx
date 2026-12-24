@@ -1,3 +1,4 @@
+import { TASK_LINK_ICON, TASK_LINK_LABEL } from "@mini/sdk/taskLink";
 import { Button, Icon, IconButton, MenuItem, MenuSep, Popover, shortcutTitle } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
@@ -27,6 +28,8 @@ export interface MoreScope {
   team?: "show" | "shown";
   /** The app is a copy of one that this teammate shows, and can be suggested to them. */
   suggestTo?: string;
+  /** Labs, Copy to another workspace: the lab is on and the person has another one. */
+  carry?: boolean;
   /** There is nothing made yet (the first version is being made, or it failed): only the rows that need no app are shown. */
   empty?: boolean;
 }
@@ -34,11 +37,11 @@ export interface MoreScope {
 /** Where "Send to…" sends the open app (core/handoff.ts), with the same words and icons Canvas and Creative use. */
 export const SEND_ROWS: readonly { label: string; to: "creative" | "canvas"; icon: string }[] = [
   { label: "Get feedback in a session", to: "creative", icon: "users" },
-  { label: "Put on a board", to: "canvas", icon: "note" },
+  { label: "Put on a board", to: "canvas", icon: "grid" },
 ];
 
 /** Where a More row goes: a Builder pane, or the Start screen for another app. */
-export type MoreTarget = Pane | "start" | "keys" | "send" | "about" | "team";
+export type MoreTarget = Pane | "start" | "keys" | "send" | "about" | "team" | "carry";
 export interface MoreRow { label: string; to: MoreTarget; icon?: string; dev?: true }
 
 /**
@@ -53,6 +56,7 @@ export function moreRows(scope: MoreScope): MoreRow[] {
       scope.team !== undefined && { label: scope.team === "shown" ? "What the team says" : scope.suggestTo ? `Suggest to ${scope.suggestTo}…` : "Show to the team…", to: "team", icon: "chat" },
       scope.org && { label: "Project reviews", to: "workshop", icon: "users" },
       scope.send === true && { label: "Send to…", to: "send", icon: "send" },
+      scope.carry === true && { label: "Copy to another workspace…", to: "carry", icon: "layers" },
       { label: "Keyboard shortcuts", to: "keys", icon: "keyboard" },
       { label: "Code", to: "code", icon: "code", dev: true },
       { label: "Export the project", to: "ship", icon: "download", dev: true },
@@ -100,6 +104,8 @@ export interface HeaderProps {
   share?: ComponentChildren;
   /** Send the open app to Creative or Canvas ("Send to…", core/handoff.ts). */
   onSend?: (to: "creative" | "canvas") => void;
+  /** Put a link to the open app on a Board task. Absent where Mini is not there, and for an app that is not kept yet. */
+  onToTask?: () => void;
 }
 
 /**
@@ -148,6 +154,7 @@ export function Header(p: HeaderProps) {
               <MenuItem icon="left" onClick={() => setSending(false)}>Back</MenuItem>
               <MenuSep />
               {SEND_ROWS.map((r) => <MenuItem key={r.to} icon={r.icon} onClick={() => { close(); p.onSend?.(r.to); }}>{r.label}</MenuItem>)}
+              {p.onToTask && <MenuItem icon={TASK_LINK_ICON} onClick={() => { close(); p.onToTask?.(); }}>{TASK_LINK_LABEL}</MenuItem>}
             </>
           ) : <>
           {everyday.map((r) => <MenuItem key={r.label} icon={r.icon} onClick={pick(r.to)}>{r.label}</MenuItem>)}
