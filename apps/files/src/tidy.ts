@@ -1,7 +1,7 @@
 // Tidy a folder, for the actions (files.tidy.*, files.large.v1): what would go where, what is left and why, and the words for
 // it. The sheet (tidy/) groups with the same tables, so a folder tidied by hand and one tidied by a recipe end up alike. Pure.
 import { formatBytes } from "./core";
-import { fold, inUse, kindOf, looksLikeCode, looseFiles, monthOf, MONTHS, plural, standing, type Entry } from "./tidy/plan";
+import { fold, inUse, kindOf, looksLikeCode, looseFiles, monthOf, MONTHS, packageOf, plural, PROJECT_ENDING, standing, type Entry } from "./tidy/plan";
 
 export type TidyBy = "kind" | "month" | "kindAndMonth";
 export interface TidyAsk { path: string; by: TidyBy; olderThanDays?: number }
@@ -39,14 +39,31 @@ export function checkNumber(value: unknown, field: string): number | undefined {
 }
 
 /** Files that make a folder part of a project even when they lie further up. `.git` alone does not: notes are kept in git too. */
-const BUILT = new Set(["package.json", "cargo.toml", "pyproject.toml", "go.mod", "pom.xml", "build.gradle", "composer.json", "gemfile"]);
-const NO_MOVE = "Moving its files can stop it from working, so nothing was moved.";
-/** Why this folder is not tidied, in words, or nothing. `above` holds what lies in each folder over it, the nearest first. */
-export function codeRefusal(path: string, entries: readonly Entry[], above: readonly { path: string; names: readonly string[] }[] = []): string | undefined {
-  if (looksLikeCode(entries)) return `${first(placeWords(path))} looks like the folder of a code project. ${NO_MOVE}`;
-  const project = above.find((folder) => folder.names.some((name) => BUILT.has(name.toLowerCase())));
-  return project && `${first(placeWords(path))} is part of the code project in ${placeWords(project.path)}. ${NO_MOVE}`;
+const BUILT = new Set(["package.json", "cargo.toml", "pyproject.toml", "go.mod", "pom.xml", "build.gradle", "composer.json", "gemfile", "build.gradle.kts", "pubspec.yaml", "package.swift", "mix.exs"]);
+const CAN_BREAK = "Moving its files can stop it from working";
+/** What lies in each folder over one, the nearest first. */
+export type Above = readonly { path: string; names: readonly string[] }[];
+/** What this folder is that keeps it from being tidied, as one sentence, or nothing. */
+function whatItIs(path: string, entries: readonly Entry[], above: Above): string | undefined {
+  const made = packageOf(path);
+  if (made) return made === path ? `${first(placeWords(path))} belongs to an app.` : `${first(placeWords(path))} is inside ${placeWords(made)}, which belongs to an app.`;
+  if (looksLikeCode(entries)) return `${first(placeWords(path))} looks like the folder of a code project.`;
+  const project = above.find((folder) => folder.names.some((name) => BUILT.has(name.toLowerCase()) || PROJECT_ENDING.test(name)));
+  return project && `${first(placeWords(path))} is part of the code project in ${placeWords(project.path)}.`;
 }
+/** Why this folder is not tidied, in words, or nothing: once something was asked to move its files, and (`leaveWords`) before that. */
+export const tidyRefusal = (path: string, entries: readonly Entry[], above: Above = []): string | undefined => {
+  const is = whatItIs(path, entries, above);
+  return is && `${is} ${CAN_BREAK}, so nothing was moved.`;
+};
+export const leaveWords = (path: string, entries: readonly Entry[], above: Above = []): string | undefined => {
+  const is = whatItIs(path, entries, above);
+  return is && `${is} ${CAN_BREAK}, so Files leaves them where they are.`;
+};
+/** Why a file that is there keeps its name: the words both Undos and both ways to tidy use. */
+export const GONE = "It is no longer where the tidy put it";
+export const NAME_USED = "Another file has its old name now";
+export const alreadyIn = (folder: string) => `Already in “${line(folder)}”`;
 
 const byName = (a: { name: string }, b: { name: string }) => fold(a.name) < fold(b.name) ? -1 : fold(a.name) > fold(b.name) ? 1 : a.name < b.name ? -1 : 1;
 
@@ -54,7 +71,7 @@ const byName = (a: { name: string }, b: { name: string }) => fold(a.name) < fold
 export function tidyPlan(ask: TidyAsk, entries: readonly Entry[], now: number, hash: (text: string) => string): { plan: TidyPlan; moves: TidyMove[] } {
   const left = new Map<string, number>(), leave = (reason: string) => { left.set(reason, (left.get(reason) ?? 0) + 1); };
   const moves: TidyMove[] = [];
-  const days = ask.olderThanDays;
+  const days = ask.olderThanDays, home = fold(ask.path.split("/").at(-1) ?? "");
   for (const entry of entries) if (entry.kind === "file" && !entry.hidden && !entry.name.startsWith(".")) {
     if (entry.blocked) leave("Files keeps these closed");
     else if (inUse(entry.name)) leave("Still in use by another app");
@@ -65,6 +82,8 @@ export function tidyPlan(ask: TidyAsk, entries: readonly Entry[], now: number, h
     if ((ask.by !== "kind" || days) && !month) { leave("No date to go by"); continue; }
     if (days && now - (file.mtime ?? now) < days * DAY_MS) { leave(`Changed in the last ${days === 1 ? "day" : `${days} days`}`); continue; }
     const top = ask.by === "month" ? month : kind, there = standing(entries, top);
+    // A picture in "Pictures" is where it belongs. By both, the month alone would be a new idea, so it stays too.
+    if (fold(top) === home) { leave(`${first(placeWords(ask.path))} is its folder already`); continue; }
     if (there && (there.kind !== "dir" || there.blocked)) { leave(`Something else here is called “${line(there.name)}”`); continue; }
     if (moves.length >= MAX_TIDY_FILES) { leave(`Over the ${MAX_TIDY_FILES} files one tidy moves, so tidy again for these`); continue; }
     // A folder that is there keeps the name it has, "pictures" too.

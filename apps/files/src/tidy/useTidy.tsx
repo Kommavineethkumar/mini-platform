@@ -7,9 +7,8 @@ import { mini } from "@mini/sdk";
 import { api } from "../api";
 import { useLabSwitch } from "../labSwitch";
 import type { MoreRow } from "../MoreMenu";
-import { requireSafePath, WORKSPACE } from "../policy";
-import { steps, type Jobs } from "../pick/useJobs";
-import { runTidy, undoTidy, type TidyDisk } from "./run";
+import type { Jobs } from "../pick/useJobs";
+import { lastTidy, runTidy, undoTidy, type TidyDisk } from "./run";
 import { plural, worthTidying, type Entry } from "./plan";
 import { TidySheet } from "./TidySheet";
 import { useWeekly, type WeeklySend } from "./weekly";
@@ -34,14 +33,15 @@ export interface TidyNeeds {
 }
 
 export const disk: TidyDisk = {
-  // Files has no action that makes a folder. This is the same host call its copy action makes: one level, never replacing anything.
-  make: async (folder) => (await mini.cap<{ created?: boolean } | undefined>("host.fs", "mkdir", { path: `${WORKSPACE}/${requireSafePath(folder)}`, recursive: false }))?.created === true,
-  count: async (folder) => {
+  move: api.tidyMove, back: api.tidyBack,
+  names: async (folder) => {
     const reply = await api.list(folder, true);
     if (!Array.isArray(reply?.entries)) throw new Error("Files could not read this folder.");
-    return reply.entries.length;
+    return reply.entries.map((entry) => entry.name);
   },
 };
+
+const BUSY = "Files is busy with another change. Try again in a moment.";
 
 export interface Tidy {
   rows: MoreRow[];
@@ -68,16 +68,25 @@ export function useTidy(needs: TidyNeeds): Tidy {
     openFor: (folder) => setOpen({ folder, workspace: workspace.current, asked: true }),
     rows: on ? [{ key: "tidy", label: "Tidy this folder…", icon: "layers", disabled: busy, onSelect: show }] : [],
     offer: weekly.line ?? (loose > 0 && !busy && !needs.jobs.ended && <p class="tidy-offer">{plural(loose, "file")} here can go into folders. <Button size="sm" kind="ghost" onClick={show}>Tidy…</Button></p>),
-    layer: mine && <TidySheet folder={mine.folder} onClose={() => setOpen(undefined)} onTidy={(moves, how) => {
-      if (!needs.available()) return "Files is busy with another change. Try again in a moment.";
-      const go = () => needs.jobs.start({
-        owner: on ? TIDY_KEY : "", kind: "move", total: moves.length,
-        run: async (watch) => weekly.done(await runTidy(moves, steps, disk, watch), mine.folder, how), back: (job, watch) => undoTidy(job, steps, disk, watch),
-      });
-      setOpen(undefined);
-      // Unsaved edits are asked about before their file is moved, as for one file.
-      if (moves.some((move) => needs.holdsDraft(move.path))) needs.guard(go); else go();
-      return undefined;
-    }} />,
+    layer: mine && <TidySheet folder={mine.folder} onClose={() => setOpen(undefined)} last={() => lastTidy(mine.folder, { list: (prefix) => mini.kv.list(prefix, mine.workspace), get: (key) => mini.kv.get(key, mine.workspace) })}
+      onBack={(it) => {
+        if (!needs.available()) return BUSY;
+        const go = () => needs.jobs.start({ owner: on ? TIDY_KEY : "", kind: "move", doing: "Putting back", total: it.count, run: (watch) => undoTidy(it.id, it.count, disk, watch), back: async (job) => job });
+        setOpen(undefined);
+        if (needs.holdsDraft(mine.folder)) needs.guard(go); else go();
+        return undefined;
+      }}
+      onTidy={(moves, how) => {
+        if (!needs.available()) return BUSY;
+        const go = () => needs.jobs.start({
+          owner: on ? TIDY_KEY : "", kind: "move", total: moves.length,
+          run: async (watch) => weekly.done(await runTidy(mine.folder, moves, disk, watch), mine.folder, how),
+          back: (job, watch) => undoTidy(job.tidy ?? "", job.done.length, disk, watch, job.done.map((file) => file.to)),
+        });
+        setOpen(undefined);
+        // Unsaved edits are asked about before their file is moved, as for one file.
+        if (moves.some((move) => needs.holdsDraft(move.path))) needs.guard(go); else go();
+        return undefined;
+      }} />,
   };
 }

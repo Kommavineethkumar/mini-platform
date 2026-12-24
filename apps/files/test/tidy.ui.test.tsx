@@ -36,6 +36,11 @@ vi.mock("../src/api", () => {
       restoreTrash: (id: string) => worker["files.trash.restore.v1"]({ id }, ctx()),
       emptyTrash: () => worker["files.trash.empty.v1"](undefined, ctx()),
       copy: (path: string, to?: string) => worker["files.copy.v1"](to === undefined ? { path } : { path, to }, ctx()),
+      tidyMove: async (ask: { moves: { name: string; folder: string }[] }) => {
+        await calls.gate;
+        return worker["files.tidy.move.v1"](ask, ctx());
+      },
+      tidyBack: (id: string, most: number) => worker["files.tidy.undo.v1"]({ id, most }, ctx()),
       move: async (path: string, to: string) => { await calls.gate; if (calls.fail.has(path)) throw new Error("This file is in use."); return worker["files.move.v1"]({ path, to }, ctx()); },
     },
   };
@@ -58,7 +63,8 @@ vi.mock("@mini/sdk", () => ({ mini: {
   request: async () => sdk.apps, intents: { send: sdk.send },
   ui: { setTitle: () => {}, toast: sdk.toast, toastError: () => {} },
   kv: {
-    get: async (key: string, workspace?: string) => sdk.saved.get(`${workspace}:${key}`),
+    list: async (prefix: string) => [...disk.fake.store.keys()].filter((key) => key.startsWith(prefix)),
+    get: async (key: string, workspace?: string) => key.startsWith("files:tidy:") ? disk.fake.store.get(key) : sdk.saved.get(`${workspace}:${key}`),
     set: async (key: string, value: unknown, workspace?: string) => { sdk.kvSet(key, value, workspace); sdk.saved.set(`${workspace}:${key}`, value); },
   },
 } }));
@@ -136,13 +142,14 @@ it("shows every folder and file first, leaves out what is unticked or taken, mov
   expect(on("Pictures/map.png") && on("Meetings/notes.md") && on("agenda.md") && on("budget.csv") && on("taken.png") && on(".env")).toBe(true);
   await press(buttonIn(line(), "Undo"));
   await settle(); await settle();
-  expect(line()?.textContent).toContain("Put back 2 items. The folder made for them went to Trash.");
+  expect(line()?.textContent).toContain("Put back 2 items. The empty folder made for them is gone.");
   expect(files().filter((p) => !p.startsWith(".mini-trash"))).toEqual(Object.keys(FILES).sort());
   expect(rows()).not.toContain("Meetings");
 });
 
-it("can be stopped, and asks about unsaved edits before their file moves", async () => {
-  await mount({ "a.md": "a", "b.md": "b", "c.md": "c" });
+it("asks about unsaved edits before their file moves, and can be stopped", async () => {
+  const many = Object.fromEntries(Array.from({ length: 130 }, (_, i) => [`${String(i).padStart(3, "0")}.md`, "x"]));
+  await mount(many);
   await press(buttonIn(root, "Edit"));
   const text = root.querySelector<HTMLTextAreaElement>(".text-preview textarea");
   if (!text) throw new Error("no editor");
@@ -150,7 +157,7 @@ it("can be stopped, and asks about unsaved edits before their file moves", async
   await open();
   await press(go());
   expect(modal("Discard unsaved changes?")).not.toBeNull();
-  expect(files()).toEqual(["a.md", "b.md", "c.md"]);
+  expect(files()).toEqual(Object.keys(many));
   let release = () => {};
   calls.gate = new Promise<void>((done) => { release = done; });
   await press(buttonIn(modal("Discard unsaved changes?"), "Discard changes"));
@@ -158,8 +165,8 @@ it("can be stopped, and asks about unsaved edits before their file moves", async
   await press(buttonIn(root, "Stop"));
   release();
   await settle();
-  expect(line()?.textContent).toContain("Moved 1 of 3 items into 1 folder. Stopped before the rest.");
-  expect(files()).toEqual(["Documents/a.md", "b.md", "c.md"]);
+  expect(line()?.textContent).toContain("Moved 100 of 130 items into 1 folder. Stopped before the rest.");
+  expect(on("Documents/099.md") && on("100.md")).toBe(true);
 });
 
 const DOWNLOADS = Object.fromEntries(["a.png", "b.png", "c.png", "d.md", "e.md", "f.csv", "g.csv", "h.zip"].map((name) => [`Downloads/${name}`, name]));
@@ -208,10 +215,36 @@ it("checks what another app asks for: a folder inside the workspace, that is the
   expect(modal("Tidy Downloads")).not.toBeNull();
 });
 
-it("warns before the files of a project move", async () => {
-  await mount({ ...FILES, ".git/HEAD": "ref" });
+it("leaves a code project and the folders in it alone, and says why", async () => {
+  await mount({ ...FILES, "package.json": "{}", "docs/a.md": "a", "docs/b.png": "b" });
   await open();
-  expect(sheet()?.textContent).toContain("This looks like the folder of a code project.");
+  expect(sheet()?.textContent).toContain("The workspace folder looks like the folder of a code project. Moving its files can stop it from working, so Files leaves them where they are.");
+  expect(go()).toBeNull();
+  await press(buttonIn(sheet(), "Close"));
+  await command({ tidy: "docs" });
+  expect(modal("Tidy docs")?.textContent).toContain("“docs” is part of the code project in the workspace folder.");
+  expect(modal("Tidy docs")?.querySelector(".btn.primary")).toBeNull();
+});
+
+it("puts a tidy back from the sheet when its line is long gone, and says what stayed", async () => {
+  sdk.params = { tidy: "Downloads" };
+  await mount({ ...DOWNLOADS, "a.md": "a" });
+  expect(modal("Tidy Downloads")?.textContent).not.toContain("Tidied");
+  await press(modal("Tidy Downloads")?.querySelector(".btn.primary") ?? null);
+  await settle(); await settle();
+  // Another visit: nothing of the tidy is left in this window.
+  await act(() => render(null, root));
+  await act(() => render(<App />, root));
+  await settle(); await settle();
+  disk.fake.files.set("Downloads/d.md", { content: "another", kind: "file", mtime: 1 });
+  expect(modal("Tidy Downloads")?.textContent).toContain("Tidied today: 8 files moved.");
+  await press(buttonIn(modal("Tidy Downloads"), "Put them back"));
+  await settle(); await settle();
+  expect(line()?.textContent).toContain("Put back 7 of 8 items.");
+  expect(line()?.textContent).toContain("Another file has its old name now");
+  expect(buttonIn(line(), "Undo")).toBeNull();
+  expect(disk.fake.files.get("Downloads/d.md")?.content).toBe("another");
+  expect(on("Downloads/Documents/d.md") && on("Downloads/a.png")).toBe(true);
 });
 
 describe("Do this every week?", () => {

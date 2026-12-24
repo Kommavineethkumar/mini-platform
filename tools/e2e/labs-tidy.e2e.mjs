@@ -67,7 +67,7 @@ try {
   await check("leaves out, renames, moves for real, and one Undo puts everything back", async () => {
     const sheet = frame.getByRole("dialog", { name: "Tidy Shared desk" });
     await sheet.getByRole("tab", { name: "By kind" }).click();
-    await sheet.getByText("1 file stays where it is, in no clear group").waitFor();
+    await sheet.getByText("1 file stays where it is").waitFor();
     await sheet.getByRole("button", { name: "Rename the folder Documents" }).focus();
     await page.keyboard.press("Enter");
     await page.keyboard.type("Reading");
@@ -80,7 +80,7 @@ try {
     assert.equal(readFileSync(join(desk, "Pictures/Signs.png"), "utf8"), "older signs");
     assert.equal(readFileSync(join(desk, "Reading/NW-104 brief.md"), "utf8"), "NW-104 brief.md\n");
     await line(frame).getByRole("button", { name: "Undo" }).click();
-    await line(frame).getByText("Put back 19 items. The 5 folders made for them went to Trash.").waitFor({ timeout: 30000 });
+    await line(frame).getByText("Put back 19 items. The 5 empty folders made for them are gone.").waitFor({ timeout: 30000 });
     assert.deepEqual(readdirSync(desk).sort(), before);
     assert.ok(existsSync(join(desk, "Pictures/Signs.png")));
     await snap(page, "tidy-undone-light-wide");

@@ -3,6 +3,7 @@ import { isSystemClutter } from "@mini/kit/src/nativePath";
 import { platformKind } from "@mini/kit/src/platform";
 import type { RestoreReview } from "./core";
 import type { PutBackAsk } from "./keepfolder/putBack";
+import type { TidyMoveInput } from "./tidy/move";
 import type { FilesActions } from "./worker";
 
 const files = mini.typed<FilesActions>();
@@ -22,6 +23,8 @@ export const api = {
   /** Leave `to` out to duplicate beside the original. */
   copy: (path: string, to?: string) => files.call("files.copy.v1", to === undefined ? { path } : { path, to }),
   move: (path: string, to: string) => files.call("files.move.v1", { path, to }),
+  tidyMove: (ask: TidyMoveInput) => files.call("files.tidy.move.v1", ask),
+  tidyBack: (id: string, most: number) => files.call("files.tidy.undo.v1", { id, most }),
   createCheckpoint: (path: string, label?: string) => files.call("files.checkpoint.create.v1", { path, label }),
   checkpoints: (path?: string) => files.call("files.checkpoint.list.v1", path ? { path } : {}),
   diff: (id: string) => files.call("files.checkpoint.diff.v1", { id }),
