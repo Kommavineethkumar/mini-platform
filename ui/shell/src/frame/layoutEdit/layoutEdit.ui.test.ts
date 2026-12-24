@@ -221,16 +221,16 @@ describe("saving", () => {
     expect(q(".ed-dirty")!.textContent).toContain("2 unsaved");
     const boxes = [...dlg.querySelectorAll<HTMLButtonElement>('[role="checkbox"]')];
     expect(boxes.map((b) => b.getAttribute("aria-label"))).toEqual(["All workspaces", "Personal", "Work", "Side"]);
-    expect(boxes[0]!.getAttribute("aria-checked")).toBe("true"); // a new layout applies everywhere until narrowed
-    act(() => boxes[0]!.click()); // none
+    expect(boxes[0].getAttribute("aria-checked")).toBe("true"); // a new layout applies everywhere until narrowed
+    act(() => boxes[0].click()); // none
     const save = () => [...dlg.querySelectorAll<HTMLButtonElement>(".ft button")].at(-1)!;
     expect(save().disabled).toBe(true);
-    act(() => boxes[1]!.click());
-    act(() => boxes[3]!.click());
-    expect(boxes[0]!.getAttribute("aria-checked")).toBe("mixed");
+    act(() => boxes[1].click());
+    act(() => boxes[3].click());
+    expect(boxes[0].getAttribute("aria-checked")).toBe("mixed");
     expect(save().textContent).toBe("Save to 2 workspaces");
     await act(async () => { save().click(); await new Promise((r) => setTimeout(r, 0)); });
-    const v = (vi.mocked(api.saveCoreSettings).mock.calls[0]![0] as Record<string, LayoutEditStore>)[LAYOUT_EDIT_KEY]!;
+    const v = (vi.mocked(api.saveCoreSettings).mock.calls[0][0] as Record<string, LayoutEditStore>)[LAYOUT_EDIT_KEY];
     expect(v.workspaces).toEqual(["w1", "w3"]);
     expect(v.shell["shell.sidebar.footer"]).toEqual({ padding: { t: 10 } });
     expect(phase.value).toBe("off");
@@ -239,7 +239,7 @@ describe("saving", () => {
   it("saves to all workspaces as 'all'", async () => {
     const dlg = await withEdit();
     await act(async () => { [...dlg.querySelectorAll<HTMLButtonElement>(".ft button")].find((b) => b.textContent === "Save to all")!.click(); await new Promise((r) => setTimeout(r, 0)); });
-    expect((vi.mocked(api.saveCoreSettings).mock.calls[0]![0] as Record<string, LayoutEditStore>)[LAYOUT_EDIT_KEY]!.workspaces).toBe("all");
+    expect((vi.mocked(api.saveCoreSettings).mock.calls[0][0] as Record<string, LayoutEditStore>)[LAYOUT_EDIT_KEY].workspaces).toBe("all");
   });
 
   it("reverts to the original layout from the dialog", async () => {

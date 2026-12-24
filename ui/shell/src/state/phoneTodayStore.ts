@@ -7,6 +7,7 @@
 //
 // Nothing is asked with the switch off, with no such phone, or while Mini is locked, and then nothing is published but that. Beside
 // a team's schedule, an event only the person can see travels with its time and no name.
+import * as MINI from "@mini/types/appIds";
 import { computed, effect, signal } from "@preact/signals";
 import type { ActionInfo, InvokeRequest, InvokeResponse } from "@mini/types";
 import { phoneReads, type PairedPhones } from "../../../../apps/remote/src/phones";
@@ -200,7 +201,7 @@ export function wirePhoneToday(d: PhoneTodayDeps = live): void {
   eventTaps.add((ev) => {
     if (!labPhoneToday.peek()) return;
     const e = ev as { type?: string; appId?: unknown };
-    const changed = reaches && e.type === "widget.changed" && (e.appId === "dev.mini.schedule" || e.appId === "dev.mini.teamboard" || e.appId === "dev.mini.notes");
+    const changed = reaches && e.type === "widget.changed" && (e.appId === MINI.schedule || e.appId === MINI.teamboard || e.appId === MINI.notes);
     if (!changed && !(e.type === "remote.state" && !reaches)) return;
     clearTimeout(settle);
     settle = setTimeout(() => { void lookForPhone(true); }, SETTLE_MS);

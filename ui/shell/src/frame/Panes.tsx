@@ -413,8 +413,8 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, ed
   const dimmed = paneDimmed(item.id, focusDimmed.value, focusLit.value, focusOnePane.value, focusDimActive.value);
   const lit = focusDimActive.value && focusLit.value === item.id;
   return (
-    <section ref={ref} id={`pane-${item.id}`} class={`pane${lifting ? " lifting" : ""}${absorbing ? " absorbing" : ""}${attaching ? " attaching" : ""}`} data-pane={item.id} data-pos={pos} data-working={islands.value[item.appId]?.kind === "working" ? "" : undefined} data-dock={item.slot === "dock" ? "" : undefined} data-mini-region={item.slot === "dock" ? "shell.dock" : "shell.pane"} data-mini-region-label={item.slot === "dock" ? "Dock" : "Pane"} data-bare={bare ? "" : undefined} data-plane-edge={edge ? "" : undefined} data-side-col={onPlane ? "" : undefined} data-skin-target={skin?.kind === "view" && skin.id === item.id ? "true" : undefined} data-from={absorbing ? came!.from : undefined} data-focus={focusedPane && multi ? "1" : undefined} data-bar-anchor={barAnchorPane.value === item.id ? "" : undefined} data-focus-dim={dimmed ? "" : undefined} data-focus-lit={lit ? "" : undefined} data-slide-over={slideOver} data-sayland={sayGlow.value === item.id ? "" : undefined} style={style}
-      aria-label={`${itemTitle(item).app}${titles.value[item.id]?.title ? ` · ${titles.value[item.id]!.title}` : ""}${rimLabel(item.id)}`}
+    <section ref={ref} id={`pane-${item.id}`} class={`pane${lifting ? " lifting" : ""}${absorbing ? " absorbing" : ""}${attaching ? " attaching" : ""}`} data-pane={item.id} data-pos={pos} data-working={islands.value[item.appId]?.kind === "working" ? "" : undefined} data-dock={item.slot === "dock" ? "" : undefined} data-mini-region={item.slot === "dock" ? "shell.dock" : "shell.pane"} data-mini-region-label={item.slot === "dock" ? "Dock" : "Pane"} data-bare={bare ? "" : undefined} data-plane-edge={edge ? "" : undefined} data-side-col={onPlane ? "" : undefined} data-skin-target={skin?.kind === "view" && skin.id === item.id ? "true" : undefined} data-from={absorbing ? came.from : undefined} data-focus={focusedPane && multi ? "1" : undefined} data-bar-anchor={barAnchorPane.value === item.id ? "" : undefined} data-focus-dim={dimmed ? "" : undefined} data-focus-lit={lit ? "" : undefined} data-slide-over={slideOver} data-sayland={sayGlow.value === item.id ? "" : undefined} style={style}
+      aria-label={`${itemTitle(item).app}${titles.value[item.id]?.title ? ` · ${titles.value[item.id].title}` : ""}${rimLabel(item.id)}`}
       onAnimationEnd={absorbing || attaching ? (e) => { if (e.target !== e.currentTarget) return; if (absorbing) lastAbsorbed.value = null; else if ((e as AnimationEvent).animationName === "seam-magnet-flash") lastAttached.value = null; } : undefined}
       onPointerDownCapture={() => focusView(item.id)}>
       {def ? def.PaneHead && <def.PaneHead item={item} focusedPane={focusedPane} multi={multi} pos={pos} onPointerDown={onDown} /> : !bare && (merged
@@ -818,8 +818,8 @@ export function Panes() {
     const draft: GripDraft = { next: null };
     const apply = (w: number[]) => {
       const slotW = new Map<string, number>();
-      slots.forEach((c, k) => { if (c && k < w.length) slotW.set(c.id, w[k]!); });
-      draft.next = (l) => applyWidths(l, allCols.map((c, k) => slotW.get(c.id) ?? ws[k]!));
+      slots.forEach((c, k) => { if (c && k < w.length) slotW.set(c.id, w[k]); });
+      draft.next = (l) => applyWidths(l, allCols.map((c, k) => slotW.get(c.id) ?? ws[k]));
     };
     const host = grip.parentElement as HTMLElement;
     const frames = frameCoalescer((ev) => {
@@ -891,8 +891,8 @@ export function Panes() {
   const rendered = [...cols, ...(dock ? [dock] : [])].sort((a, b) => (a.id < b.id ? -1 : 1));
   const slotIndex = new Map<string, number>();
   slots.forEach((c, i) => { if (c) slotIndex.set(c.id, i); });
-  const names = NAMES[n]!;
-  const nameOf = (i: number) => (slots[i] ? itemTitle(slots[i]!).app : names[i]!);
+  const names = NAMES[n];
+  const nameOf = (i: number) => (slots[i] ? itemTitle(slots[i]).app : names[i]);
 
   /** `aria-value*` of a column grip: the leading pane's share of the pair (computed from layout ratios without subscribing Panes to every window-resize pixel). */
   const estStageW = Math.max(MIN_PANE * Math.max(1, vis), stageW > 0 ? stageW : winW.peek() - (sidebarShown.value ? 260 : 0));
@@ -980,7 +980,7 @@ export function Panes() {
         const v = colValue(i);
         return (
           <div key={`g${i}`} class="grip v" data-plane-grip={i === planeAt - 1 ? "" : undefined} role="separator" aria-orientation="vertical" aria-label={`Resize ${names[i]} and ${names[i + 1]}`} tabIndex={0}
-            aria-valuemin={v.min} aria-valuemax={v.max} aria-valuenow={v.now} aria-valuetext={v.text} aria-controls={slots[i] ? `pane-${slots[i]!.id}` : undefined}
+            aria-valuemin={v.min} aria-valuemax={v.max} aria-valuenow={v.now} aria-valuetext={v.text} aria-controls={slots[i] ? `pane-${slots[i].id}` : undefined}
             style={{ gridColumn: 2 * i + 2, gridRow: spanAll ? "1" : "1 / -1" }}
             onPointerDown={(e) => startColResize(e as PointerEvent, i)} onKeyDown={(e) => keyGrip(e as KeyboardEvent, i)} onFocus={() => gripFocus(i)}
             onDblClick={() => setLayout(resetWidths(layout.value))}><span class="grip-hit" aria-hidden="true" /></div>
@@ -1145,7 +1145,7 @@ function PaneSwitch({ items, shown }: { items: ViewItem[]; shown: string | null 
               const d = k === "ArrowRight" ? 1 : k === "ArrowLeft" ? -1 : 0;
               if (!d) return;
               e.preventDefault();
-              const next = items[(items.indexOf(it) + d + items.length) % items.length]!;
+              const next = items[(items.indexOf(it) + d + items.length) % items.length];
               focusView(next.id);
               requestAnimationFrame(() => document.querySelector<HTMLElement>('.pane-switch [aria-selected="true"]')?.focus());
             }}>

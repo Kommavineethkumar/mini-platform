@@ -344,7 +344,7 @@ describe("Try again on a failed download", () => {
     await mount();
     const [aRetry, bRetry] = buttons();
     try {
-      await act(() => { aRetry!.click(); bRetry!.click(); });
+      await act(() => { aRetry.click(); bRetry.click(); });
       expect(navigate).toHaveBeenCalledExactlyOnceWith("w1", a.url);
       expect(live.downloads.peek()).toEqual([a, b]);
       expect((buttons()[1] as HTMLButtonElement).disabled).toBe(true);

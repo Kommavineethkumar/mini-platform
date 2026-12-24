@@ -9,13 +9,14 @@
 // While no such phone is paired nothing is asked. While Mini is locked nothing is asked either, and the phone hears only that.
 import { computed, effect, signal } from "@preact/signals";
 import type { InvokeRequest, InvokeResponse } from "@mini/types";
+import * as MINI from "@mini/types/appIds";
 import { phoneReads, type PairedPhones } from "../../../../apps/remote/src/phones";
 import { parseUpdatesDigest, parseUpdatesWire, placeMark, type SeenMark, type UpdatesDigest, type UpdatesLast, type UpdatesWire } from "../../../../apps/remote/src/pageupdates";
 import { api, explain, req } from "../api/client";
 import { lockedNow } from "./audience";
 import { activeContext, eventTaps, openView } from "./store";
 
-const BROWSER = "dev.mini.browser", LIST = "browser.watch.phone.v1", SEEN = "browser.watch.seen.v1";
+const BROWSER = MINI.browser, LIST = "browser.watch.phone.v1", SEEN = "browser.watch.seen.v1";
 /** How often it looks whether a phone is paired, and reads the list again for one that is. */
 export const LOOK_EVERY_MS = 60_000;
 /** While a code waits for a phone it looks this often: one that may only read cannot say that it is there. */

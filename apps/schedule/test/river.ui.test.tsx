@@ -704,7 +704,7 @@ describe("the River in Schedule", () => {
     await act(() => need(button("At a glance"), "River").click());
     await vi.waitFor(() => expect(root.textContent).toContain("Write the release notes"));
 
-    const text = root.textContent!;
+    const text = root.textContent;
     expect(text).toContain("45 minutes free before Design review");
     expect(text).toContain("1:1 with Ama and Design review overlap for 30 minutes");
     expect(text).toContain("6 hours 45 minutes free after 1:1 with Ama");
@@ -717,7 +717,7 @@ describe("the River in Schedule", () => {
     await act(async () => { here.click(); });
 
     expect(mineUpdate).toHaveBeenCalledTimes(1);
-    const [, value] = mineUpdate.mock.calls[0]!;
+    const [, value] = mineUpdate.mock.calls[0];
     expect(value).toEqual({ title: "Write the release notes", kind: "build", start: at(9, 30), end: at(10, 15), host, attendees: [], notes: PLANNED_NOTE,
       about: { app: "dev.mini.teamboard", task: "t1", title: "Write the release notes" } });
     // Nothing that is shared, and no event with guests, was touched.
@@ -813,7 +813,7 @@ describe("the River in Schedule", () => {
     await act(() => need(buttonStarting("Write the release notes"), "release notes block").click());
     await act(async () => { need(buttonStarting("Plan here"), "Plan here").click(); });
     await vi.waitFor(() => expect(button("Undo")).toBeTruthy());
-    mock.mine[0]!.seq = 8;
+    mock.mine[0].seq = 8;
     await act(async () => { need(button("Undo"), "Undo").click(); });
     expect(mineRemove).not.toHaveBeenCalled();
     expect(root.textContent).toContain("changed after you planned it");

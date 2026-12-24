@@ -62,13 +62,13 @@ describe("sidebar entries", () => {
       ["c3", "chat", "New chat", null],
       ["run:r3", "run", "Needs your approval", "c3"],
     ]);
-    expect(e[0]!.state).toEqual({ active: false, agent: true, unread: false });
-    expect(e[2]!.state?.active).toBe(true);
-    expect(e[1]!.state).toEqual({ agent: true, loading: true });
-    expect(e[4]!.state).toEqual({ agent: true, loading: false });
+    expect(e[0].state).toEqual({ active: false, agent: true, unread: false });
+    expect(e[2].state?.active).toBe(true);
+    expect(e[1].state).toEqual({ agent: true, loading: true });
+    expect(e[4].state).toEqual({ agent: true, loading: false });
     // A run row names its chat, for lists that show it flat rather than nested.
-    expect([e[1]!.subtitle, e[4]!.subtitle]).toEqual(["Summarise PRs", "New chat"]);
-    expect(e[0]!.actions?.map((action) => action.id)).not.toContain("delete");
+    expect([e[1].subtitle, e[4].subtitle]).toEqual(["Summarise PRs", "New chat"]);
+    expect(e[0].actions?.map((action) => action.id)).not.toContain("delete");
   });
   it("shows a persisted pause without a spinner after reconnect, without replacing approval or interrupted status", () => {
     const chat = { id: "c", title: "Chat", updatedAt: 1, lastRunId: "r" };

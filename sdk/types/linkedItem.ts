@@ -1,6 +1,7 @@
 // Links between items in different apps (docs/design/item-links.md): the shapes that an app, Platform tools and Mini's window share.
 // An item is named by its app and its key, as a link to a shared item names it (itemLink.ts). A key that starts with `mine:` is of
 // something only this person has. Nothing here has a title in it: a name is asked of the item's own app each time it is shown.
+import * as MINI from "./appIds.ts";
 import { appNameFromId } from "./appNames";
 import { parseSharedKey } from "./sharedItem";
 
@@ -12,7 +13,7 @@ export const mineId = (key: string): string | null => (key.startsWith(MINE) && k
 export interface ItemRef { app: string; key: string }
 
 /** The app that keeps which items belong together (Platform tools), and its actions. */
-export const LINKS_APP = "dev.mini.platform";
+export const LINKS_APP = MINI.platform;
 export const ITEMS_LINKED = "platform.items.linked.v1";
 export const ITEMS_FIND = "platform.items.find.v1";
 export const ITEMS_LINK = "platform.items.link.v1";

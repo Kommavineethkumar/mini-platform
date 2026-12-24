@@ -37,12 +37,26 @@ Hindi, Tamil, Telugu, Bengali, Marathi, Gujarati, Kannada, Malayalam, Punjabi an
   with रुपये, ரூ., টাকা or ₹ on either side of a number in any of these scripts' digits. "Rs", টাকা and روپے are the money of the country
   the page's address or language names. A page only in Hindi, Marathi, Gujarati, Telugu, Kannada, Malayalam or Punjabi is taken for one
   from India.
+* **What changes by itself** (`core/timeWords.ts`): dates, "5 मिनट पहले", "vor 2 Stunden", views and "Seite 2 von 5" are no change, a fare or a
+  rent is. The same lists serve what changed since the last visit ([Look again](../../apps/browser/src/core/lookAgain.ts)).
+* **Times, gates and status.** "Gleis 4", "सुबह 10 बजे", "நிலை: தாமதம்" and their like, for a watch on the details of a journey.
+* **Pages that are none**: a check that a person is there, no access, not found, being worked on, needs JavaScript. A wording that also stands in
+  the name of a product ("Wartung", பராமரிப்பு) is left out.
+* **The offer to watch** knows "sold out", "coming soon" and the button that buys.
 * **Whole words.** Tamil, Malayalam, Kannada and Telugu join endings to a word. Words in quotes are still found only as they stand.
+
+## Not covered
+
+* A watch for new posts, and a question whose answer Mini brings back, are asked for in English.
+* "Add dates from this page" is not part of the watcher. It knows the month names of the page's own language, not its digits.
+* Notices, hints and what a watch says it will do are in English.
 
 ## How sure each language is
 
 Nobody who speaks these languages has read the lists. The samples in `test-support/watchAsks.ts` and `stockLines.ts` were written apart from them, which
-catches gaps, not odd wording.
+catches gaps, not odd wording. The last set was read before the lists saw it: of 272 sentences 193 came out right (between half in German and seven in
+eight in Hindi), 79 were left to a reader, and none was taken for something else. Since then most of the 79 are known.
+`tools/e2e/page-watch-languages.mjs` runs eleven watches in ten languages in the real Mini.
 
 | | Languages |
 | --- | --- |

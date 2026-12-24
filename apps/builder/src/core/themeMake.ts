@@ -249,7 +249,7 @@ function pageHints(html: string): string {
   if (top.length) parts.push(`Colours used most on the page: ${top.join(", ")}`);
   const fonts = new Set<string>();
   for (const m of html.matchAll(/font-family\s*:\s*([^;}{]+)/gi)) {
-    const first = m[1]!.split(",")[0]!.replace(/!important/gi, "").replace(/["']/g, "").trim();
+    const first = m[1].split(",")[0].replace(/!important/gi, "").replace(/["']/g, "").trim();
     if (first && !/^(inherit|initial|unset|var\()/i.test(first)) fonts.add(first);
     if (fonts.size >= 4) break;
   }

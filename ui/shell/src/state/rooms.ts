@@ -388,14 +388,14 @@ export function resizeRoom(room: Room, i: number, df: number, o: { stageW: numbe
   if (i < 0 || i + 1 >= ws.length) return room;
   const total = ws.reduce((a, b) => a + b, 0) || 1;
   const f = ws.map((w) => w / total);
-  const pair = f[i]! + f[i + 1]!;
+  const pair = f[i] + f[i + 1];
   const minF = Math.min(pair / 2, MIN_PANE / Math.max(1, o.stageW));
   const before = f.slice(0, i).reduce((a, b) => a + b, 0);
-  let seam = before + f[i]! + df;
+  let seam = before + f[i] + df;
   if (!o.free) seam = snapWeight(seam);
   seam = Math.max(before + minF, Math.min(before + pair - minF, seam));
   f[i] = seam - before;
-  f[i + 1] = pair - f[i]!;
+  f[i + 1] = pair - f[i];
   const weights = f.map((x) => Math.round(x * s.mode * 1000) / 1000);
   const panes = (s.panes ?? []).map((p) => ({ ...p, size: weights[p.col] }));
   return { ...room, layout: { ...s, weights, panes, updatedAt: o.now }, updatedAt: o.now };
@@ -441,7 +441,7 @@ export function moveRoom(s: RoomsState, id: string, to: number, now: number): Ro
   const next = [...list];
   const [r] = next.splice(from, 1);
   const at = Math.max(0, Math.min(next.length, to));
-  next.splice(at, 0, r!);
+  next.splice(at, 0, r);
   // Everything above and including the moved room becomes placed, so the order the person made holds.
   const placed = new Set(next.slice(0, at + 1).map((x) => x.id));
   return { ...s, rooms: s.rooms.map((x) => (placed.has(x.id) ? { ...x, pinned: true, order: next.findIndex((y) => y.id === x.id), ...(x.id === id ? { updatedAt: now } : {}) } : x)) };
@@ -461,7 +461,7 @@ export function placeExactly(rs: RoomsState, ids: readonly string[], now: number
 export function deleteRoom(s: RoomsState, id: string): { state: RoomsState; removed: Room | null; index: number } {
   const index = s.rooms.findIndex((r) => r.id === id);
   if (index < 0) return { state: s, removed: null, index: -1 };
-  return { state: { ...s, rooms: s.rooms.filter((r) => r.id !== id) }, removed: s.rooms[index]!, index };
+  return { state: { ...s, rooms: s.rooms.filter((r) => r.id !== id) }, removed: s.rooms[index], index };
 }
 /** Undo a delete: the room comes back with its id, at its place. Refused when the list is full or the id is in use again. */
 export function restoreRoom(s: RoomsState, room: Room, index: number): RoomsState {
@@ -586,7 +586,7 @@ export function noteArrangement(s: RoomsState, l: ShellLayout, maxCols: Mode, no
     : { n: 1, firstAt: now, lastAt: now, ms: Math.max(0, ms), days: [day] };
   const seen = { ...s.seen, [sig]: next };
   const keys = Object.keys(seen);
-  if (keys.length > MAX_SEEN) keys.sort((a, b) => seen[a]!.lastAt - seen[b]!.lastAt).slice(0, keys.length - MAX_SEEN).forEach((k) => { delete seen[k]; });
+  if (keys.length > MAX_SEEN) keys.sort((a, b) => seen[a].lastAt - seen[b].lastAt).slice(0, keys.length - MAX_SEEN).forEach((k) => { delete seen[k]; });
   return { ...s, seen };
 }
 /** Add time on screen to an arrangement already seen (the timer ticks while the window shows it). */
@@ -1086,7 +1086,7 @@ export function serializeRooms(s: RoomsState, max = MAX_STORED): string {
   let cur = s;
   let json = JSON.stringify(cur);
   const steps: ((x: RoomsState) => RoomsState)[] = [
-    (x) => ({ ...x, rooms: x.rooms.map((r) => ({ ...r, tabs: Object.fromEntries(Object.entries(r.tabs).map(([k, t]) => [k, { active: t!.active, recent: [] }])) })) }),
+    (x) => ({ ...x, rooms: x.rooms.map((r) => ({ ...r, tabs: Object.fromEntries(Object.entries(r.tabs).map(([k, t]) => [k, { active: t.active, recent: [] }])) })) }),
     (x) => ({ ...x, rooms: x.rooms.map((r) => ({ ...r, visits: r.visits.slice(-1) })) }),
     (x) => ({ ...x, seen: {} }),
   ];

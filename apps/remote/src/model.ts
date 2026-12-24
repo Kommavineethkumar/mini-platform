@@ -54,7 +54,7 @@ export function clip(text: string, n: number): string {
 export function prettyAction(id: string): string {
   const parts = id.replace(/\.v\d+$/i, "").split(/[._-]+/).filter(Boolean);
   const s = parts.join(" ");
-  return s ? s[0]!.toUpperCase() + s.slice(1) : id;
+  return s ? s[0].toUpperCase() + s.slice(1) : id;
 }
 
 export function plural(n: number, one: string, many = `${one}s`): string {
@@ -600,7 +600,7 @@ export function coerceForm(fields: FormField[], values: FormValues): CoerceResul
     const path=f.path??[f.key];
     let target=nested;
     for(const key of path.slice(0,-1)) {if(!isObj(target[key]))target[key]={};target=target[key] as Record<string,unknown>;}
-    target[path[path.length-1]!]=input[f.key];
+    target[path[path.length-1]]=input[f.key];
   }
   return {ok:true,input:nested};
 }
