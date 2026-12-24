@@ -14,7 +14,7 @@ import { scheduleTriggerOf } from "../core/bot-schedules";
 import { scheduledRuns, type ScheduledRun } from "../core/schedule-queue";
 import { expandSlashTemplate } from "../core/skills";
 import { loadFileCommands } from "../core/file-commands";
-import { netSnapshotDiffs } from "../core/snapshots";
+import { netSnapshotDiffs, snapshotName, snapshotRefs } from "../core/snapshots";
 import { refreshBg } from "../core/bg-tasks";
 import { activeHandoffScope } from "./handoffScope";
 import { answerParam } from "../core/usedIn";
@@ -43,7 +43,9 @@ import { goesOnByItself } from "../core/after-restart";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, MAX_BRANCHES, branchForRegenerate, branchFromItem, forkConversation, switchBranch } from "../core/branch";
 import { type BranchCompare, type CompareChoice, compareChoices, loadBranchCompare } from "./run/compare";
-import { noteFileChange, noteMine, rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
+import { RECEIPT_APPS, type ReceiptReview } from "../core/receipt";
+import { receiptState, saveReceipt, undoReceipt } from "../core/receipt-save";
+import { NOTE_LINES, noteFileChange, noteMine, rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
 import { tellTakeBack, toldSteps, type TellTakeBack } from "../core/replay-tell";
 import type { NightCrewHost } from "./nightCrewDesk";
 import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Queued, type SessionState } from "../core/session";
@@ -145,6 +147,7 @@ import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
 import type { Address, GitDiff, GitMerged, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
 import { actionMessage, type SurfaceActed, type SurfaceShown } from "../core/surface";
+import { keptChange, noteGroupUndone, putGroupBack, type TogetherChange } from "../core/together";
 import { createSurfaceWaits } from "./surfaceModel";
 import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
 import { ghostRewind, ghostShownText, type GhostSent } from "../core/replay-ghost";
@@ -415,6 +418,20 @@ export class Controller {
   readonly store: AgentStore;
   /** Labs (generative UI): the surfaces a run in this view waits on; their cards settle them (ui/SurfaceCard.tsx). */
   readonly surfaceWaits = createSurfaceWaits(() => this.set({}));
+  /** The person's presses on a receipt's card (ui/ReceiptCard.tsx): their own changes, sent as Undo's are. No run and no model. */
+  readonly receipts = {
+    state: (r: ReceiptReview) => receiptState(this.byPress(), r),
+    save: async (r: ReceiptReview, rows: Parameters<typeof saveReceipt>[2], again: boolean) => {
+      const done = await saveReceipt(this.byPress(), r, rows, { now: Date.now, again });
+      if (rows.length > done.failed.length) await this.tellNext(`The person saved these from the receipt card: ${done.saved.map((s) => `“${s.title}” in ${RECEIPT_APPS[s.app].name}`).join(", ")}.`);
+      return done;
+    },
+    undo: async (r: ReceiptReview) => {
+      const done = await undoReceipt(this.byPress(), r, { now: Date.now });
+      await this.tellNext("The person took back what they had saved from the receipt card.");
+      return done;
+    },
+  };
   /** Stain (labs, round one hundred and one): how this view tells Mini's window that a value was forgotten (tests replace it). */
   stainShellPost: ShellPost = postToShell;
   readonly memory: LazyMemoryEngine;
@@ -8163,6 +8180,11 @@ export class Controller {
 
   // ---------------------------------------------------------------- Replay (labs): rewind to a message, and undo it
 
+  /** Told to the agent with the person's next message in the open chat (`conv.fileNotes`). A chat at work, or gone, is not told: the agent can look. */
+  private async tellNext(line: string): Promise<void> {
+    await this.editConv((conv) => { conv.fileNotes = [...(conv.fileNotes ?? []), line].slice(-NOTE_LINES); }).catch(() => undefined);
+  }
+
   /** The platform for one press of Undo, Redo or Go back (core/going-back.ts `byThePerson`), saying once when a rule makes Mini ask. */
   private byPress(): UndoPlatform {
     let said = false;
@@ -8171,6 +8193,45 @@ export class Controller {
       said = true;
       try { this.mini.ui.toast?.("One of your rules asks first. Answer in Requests and this goes on."); } catch { /* outside the shell */ }
     });
+  }
+
+  /** Undo a group of changes the agent made together (core/together.ts), newest first; what changed since, and what can't go back, stays and is said. */
+  undoTogether(runId: string, stepId: string): Promise<string | undefined> {
+    return this.oneUndo(async () => {
+      const run = this.state.runs[runId] ?? await this.store.getRun(runId);
+      const conv = this.state.conv;
+      const from = run?.steps.find((x) => x.id === stepId)?.together;
+      if (!run || !conv || !from) return "This is no longer kept.";
+      if (this.state.sessions[conv.id]?.running) return "Wait for the agent to finish first.";
+      const next = structuredClone(run);
+      const together = next.steps.find((x) => x.id === stepId)!.together!;
+      const files = (conv.checkpoints ?? []).flatMap((x) => x.files);
+      // One that was under way when Mini closed may or may not be there.
+      for (const x of together.changes) if (x.state === "making") x.state = "unknown";
+      const back: TogetherChange[] = [];
+      await putGroupBack({
+        p: this.byPress(), together, task: `together:${stepId}`,
+        ctx: conv.projectId ? { workspace: conv.projectWorkspace, project: conv.projectId } : undefined,
+        load: (i) => keptChange(this.store.kv, together.changes[i]!, next.steps, files),
+        onBack: (i) => {
+          const change = together.changes[i]!;
+          back.push(change);
+          const step = next.steps.find((x) => x.id === change.stepId);
+          if (step) step.takenBack = true;
+        },
+      });
+      this.set({ runs: { ...this.state.runs, [runId]: next } });
+      await this.store.saveRun(next);
+      if (back.length) await this.editConv((c) => {
+        noteGroupUndone(c, together, back);
+        const refs = new Set(back.flatMap((x) => x.copies ?? []));
+        for (const cp of c.checkpoints ?? []) {
+          const gone = cp.files.filter((f) => snapshotRefs(f).some((r) => refs.has(r))).map(snapshotName);
+          if (gone.length) cp.undone = { ...cp.undone, at: Date.now(), files: [...new Set([...(cp.undone?.files ?? []), ...gone])] };
+        }
+      }, conv.id);
+      return undefined;
+    }, (error) => error).catch(errMessage);
   }
 
   private replayHost(): ReplayHost {

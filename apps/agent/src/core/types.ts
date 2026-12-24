@@ -188,7 +188,7 @@ export interface Step {
    * `handoff` passes the task to another bot; `escalate` switches from triage to primary model; `surface` shows the
    * person a surface in the chat (Labs: generative UI).
    */
-  virtual?: "ask" | "delegate" | "plan" | "review" | "handoff" | "surface";
+  virtual?: "ask" | "delegate" | "plan" | "review" | "handoff" | "surface" | "together";
   /** Sub-classification for loop steps (`"fanout"` for `delegate_parallel`, `"escalate"` for `escalate_model`, `"report"` for `report_issue`, `"upkeep"` for the run keeping its own checklist, plan or goal: `UPKEEP_TOOLS`). */
   virtualKind?: "fanout" | "escalate" | "report" | "upkeep";
   /** The sub-agent run of a delegate step; its steps are grouped under this one. */
@@ -212,6 +212,10 @@ export interface Step {
   blocked?: boolean;
   /** The action answered `settled: false` or `outcome: "unknown"`: it was started, and whether it took effect is not known. */
   unsettled?: boolean;
+  /** What speaks against a change its app answered with "ok" (core/change-held.ts). Taken off once it was put right. */
+  check?: import("./change-held").ChangeCheck;
+  /** The app's answer, or the file read back, shows what this change saved. */
+  shown?: true;
   /** For an ask step: what it waits for (sign-in, MFA, captcha) and the question. `questions` carries several at once. */
   ask?: { prompt: string; choices?: { id: string; label: string }[]; allowText?: boolean; waitFor?: WaitFor; questions?: AskQuestionPart[] };
   /** What the sub-agent of this step waits on the person for right now. Written only for a chat's own board (liveboard/now.ts). */
@@ -2295,6 +2299,20 @@ export type StartFreshResult = { ok: true; past: BotPastChatSummary; conversatio
  * What else goes with an `actions.invoke`: a stained call's `stain`, in the shape the host accepts (TRUST-HOST.md Part 2),
  * and the call's retry key (core/invoke-key.ts), with which the host never runs a side-effecting action twice.
  */
+export interface Step {
+  /** Of a `change_together` step: its list (core/together.ts). */
+  together?: import("./together").Together;
+  /** What this step changed was put back with the rest of its group: it is not there to undo again. */
+  takenBack?: true;
+}
+export interface AgentPlatform {
+  /**
+   * List several changes and, when the mode would ask about any of them, raise the one request for all (`actions.invoke/together`,
+   * CONTRACT § 4.3). `itself`: that one still asks when it is made. Rejects with code `not_found` when the host has no such op.
+   */
+  changeTogether?(task: string, o: { mode: Mode; changes: { action: string; input: unknown; stays?: true }[] }, context?: RunContext): Promise<{ request?: string; expiresAt?: number; changes: { asks: "no" | "list" | "itself" }[] }>;
+}
+
 export interface InvokeExtra {
   stain?: TrustStain;
   idempotencyKey?: string;

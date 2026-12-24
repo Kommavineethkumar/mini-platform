@@ -172,6 +172,12 @@ export interface MiniCollab {
   room<T = unknown, A = unknown>(name: string, opts?: CollabRoomOptions<T>): Promise<CollabRoom<T, A>>;
   /** Ask the shell to show this app's personal copy, or the team's again. The shell answers with a new scope. */
   setMode(mode: "personal" | "team"): void;
+  /**
+   * Show Mini's own view of who can see and change what is here. `item`: the name of what is open, for the view's words. `ask`:
+   * somebody who can only look starts at the question to a person who can change that; Mini sends nothing until they press Send.
+   * For a press only. Nothing comes back, so an app never learns who is on the list or whether anybody asked.
+   */
+  who?(opts?: { item?: string; ask?: boolean }): void;
 }
 
 /** What a room needs from its surroundings. `mini.collab` supplies it; tests pass fakes. */
@@ -298,6 +304,8 @@ const liveSeq = (r: { seq: number } | undefined): number => (r && !("tomb" in r)
 const NOT_STORED = "not_stored";
 /** How long an answered write waits for what others wrote just before it. */
 const CAUGHT_UP_MS = 2_000;
+/** How long the portal may take to answer once the host's live feed of it stopped, before the room says it is offline. */
+const FEED_ANSWER_MS = 5_000;
 const num = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 const validId = (x: unknown): x is string => typeof x === "string" && x.length > 0 && x.length <= 256;
 
@@ -1294,10 +1302,15 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   };
   // The host's live feed of this org stopped or came back. Stopped may be only the feed, so the portal is asked: a room that
   // looks live while nothing can reach it is the worst of the two.
+  const askNow = async () => {
+    // A connection that hangs open refuses nothing: with the feed gone quiet too, no answer in this time is an answer.
+    const wait = setTimeout(() => { if (!closed && !accessRemoved) goOffline(); }, FEED_ANSWER_MS);
+    try { await catchUp(true); } finally { clearTimeout(wait); }
+  };
   sub("portal.feed", (e) => {
     const d = isRecord(e.data) ? e.data : (e as Record<string, unknown>);
     if (d.account !== scope.account || typeof d.orgId !== "string" || !sameId(d.orgId, scope.orgId)) return;
-    if (d.open === true) backAgain(); else if (visible) void catchUp(true);
+    if (d.open === true) backAgain(); else if (visible) void askNow();
   });
   const network = globalThis as Partial<Pick<Window, "addEventListener" | "removeEventListener">>;
   if (network.addEventListener) {
@@ -2520,6 +2533,10 @@ export function makeCollab(c: CapCaller, a: CollabAccess): MiniCollab {
     setMode(mode) {
       a.init();
       a.post("collab.mode", { mode });
+    },
+    who(opts = {}) {
+      a.init();
+      a.post("collab.who", { ...(opts.item ? { item: opts.item.slice(0, 120) } : {}), ...(opts.ask ? { ask: true } : {}) });
     },
   };
 }

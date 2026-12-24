@@ -71,7 +71,10 @@ it("off: nothing shows, nothing is read or asked for", async () => {
 it("on: says what is finished, open and first tomorrow, and every line opens its app", async () => {
   const h = host();
   store = (await mountLab(root, { host: h, settings: ON })).store;
-  expect(card()?.textContent).toContain("Launch plan50 min of focus");
+  // Time on a task that is still open is time, and no more: it has no tick and does not stand under what is finished.
+  const part = (h: string) => [...root.querySelectorAll(`[aria-labelledby="${h}"] li`)].map((l) => [l.textContent, !!l.querySelector(".wu-check")]);
+  expect(part("wu-h-focus")).toEqual([["Launch plan50 min", false]]);
+  expect(part("wu-h-done").every(([t, tick]) => tick && !String(t).includes("Launch plan"))).toBe(true);
   expect(card()?.textContent).toContain("Buy stampsto-do in Home");
   expect(card()?.textContent).toContain("Send the invoice");
   expect(card()?.textContent).toContain("1 agent run waiting for you");
@@ -94,7 +97,7 @@ it("names tomorrow's first event from the day Schedule gives the Dashboard, with
   const m = await mountLab(root, { host: h, settings: ON });
   store = m.store;
   expect(card()?.textContent).toContain("Dentist");
-  expect(asked).toEqual([{ from: "2026-01-15", to: "2026-01-15" }]);
+  expect(asked).toEqual([{ from: "2026-01-15", to: "2026-01-15" }, { from: "2026-01-14", to: "2026-01-14", limit: 100 }]);
   expect(h.reads.some((r) => r.action.startsWith("schedule."))).toBe(false);
   expect(widget).toBe(0);
   // What is on the card is kept nowhere.
@@ -186,6 +189,31 @@ it("one thing for tomorrow: kept, shown the next morning, ticked off and unticke
   await act(async () => { box()?.click(); });
   await tick(at(8, 1, 15));
   expect(root.querySelector(".wu-notes")).toBeNull();
+});
+
+it("before days off, the line is for the day the tasks go to, and shows on that day", async () => {
+  await tick(at(18, 0, 16)); // a Friday
+  const h = host();
+  let own: (v: unknown) => void = () => {};
+  h.readHours = () => new Promise((ok) => { own = ok; });
+  const m = await mountLab(root, { host: h, settings: ON });
+  store = m.store;
+  const label = () => [...root.querySelectorAll("label")].map((l) => l.textContent).find((t) => t?.startsWith("One thing for"));
+  await type("Call Dana");
+  expect(label()).toContain("One thing for Monday");
+  // Their own hours arrive after the line was written: they work on Sundays. The line goes where the tasks go.
+  await act(async () => own({ own: true, days: Array.from({ length: 16 }, (_, i) => { const d = new Date(2026, 0, 16 + i, 12); return { day: `2026-01-${String(d.getDate()).padStart(2, "0")}`, off: [5, 6].includes(d.getDay()), hours: [] }; }) }));
+  await settle();
+  expect(label()).toContain("One thing for Sunday");
+  expect(root.textContent).toContain("It shows here from Sunday until you tick it off.");
+  expect(root.textContent).not.toContain("Monday");
+  await saved(m.mem, (v) => expect(v).toMatchObject({ notes: [{ day: "2026-01-16", text: "Call Dana", from: "2026-01-18" }] }));
+  await tick(at(8, 0, 17));
+  expect(root.querySelector(".wu-notes")).toBeNull();
+  await tick(at(8, 0, 18));
+  expect(root.querySelector(".wu-notes")?.textContent).toContain("For todayCall Dana");
+  await tick(at(8, 0, 19));
+  expect(root.querySelector(".wu-notes")?.textContent).toMatch(/Written .*Call Dana/);
 });
 
 it("the hour is chosen in More, by keyboard too", async () => {
@@ -332,6 +360,27 @@ it("settles the day in one press, says what it did, and Undo puts back exactly t
 });
 const saved2 = async (mem: Map<string, unknown>, f: (v: unknown) => void) => vi.waitFor(() => f(mem.get(CARRY_KEY)), { timeout: 2000 });
 
+it("a task with time set aside later today says so and stays, and is asked about again once that time is over", async () => {
+  const b = boardHost(three().slice(0, 2));
+  b.h.readDay = async (input) => ({ events: (input as { from: string }).from === D ? [{ title: "Send the invoice", start: `${D}T17:30`, end: `${D}T18:30`, private: true }] : [] });
+  const m = await mountLab(root, { host: b.h, settings: ON });
+  store = m.store;
+  expect(rows()).toEqual([["Send the invoice", expect.stringMatching(/^Planned .*5:30.*6:30.* today$/), "Leave it"], ["Call Dana", "Was due Monday", "Tomorrow"]]);
+  // A tick taken back is no choice to move it.
+  const box = root.querySelector<HTMLInputElement>(".wu-row input");
+  await act(async () => { box?.click(); }); await act(async () => { box?.click(); });
+  expect(rows()[0]?.[2]).toBe("Leave it");
+  await press("Move 1 to tomorrow");
+  expect(b.dues()).toEqual([D, "2026-01-15"]);
+  expect(rows().map((r) => r[0])).toEqual(["Send the invoice"]);
+  expect(openOf()).toContain("1 moved to tomorrow.");
+  expect(button("Done for today")?.className).toContain("primary");
+  await tick(at(18, 31));
+  expect(rows()).toEqual([["Send the invoice", "Due today", "Tomorrow"]]);
+  await press("Move to tomorrow");
+  expect(b.dues()).toEqual(["2026-01-15", "2026-01-15"]);
+});
+
 it("each task has its own choice, by menu or by ticking what is done, and what stays as it is is not asked again", async () => {
   const b = boardHost(three());
   store = (await mountLab(root, { host: b.h, settings: ON })).store;
@@ -459,7 +508,7 @@ it("a board that fails has nothing to settle and is never called empty; a slow a
   expect(rows()).toHaveLength(2);
   await act(async () => { late({ digests: [{ id: "f", title: "Launch plan", focusedMin: 50, completedAt: at(10).toISOString() }] }); });
   await settle();
-  expect(card()?.textContent).toContain("50 min of focus");
+  expect(card()?.textContent).toContain("Launch plan50 min");
   expect(card()?.textContent).not.toContain("Still waiting");
 });
 
@@ -560,7 +609,7 @@ it("copies what got done", async () => {
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: write } });
   store = (await mountLab(root, { host: host(), settings: ON })).store;
   await press("Copy what you finished today");
-  expect(write.mock.calls[0]?.[0]).toBe("Finished today, Wednesday, January 14\n- Buy stamps (to-do in Home)\n- Launch plan (50 min of focus)");
+  expect(write.mock.calls[0]?.[0]).toBe("Finished today, Wednesday, January 14\n- Buy stamps (to-do in Home)\n\nFocus time\n- Launch plan (50 min)");
 });
 
 it("carries a task to the person's own next working day, when they set their hours in Schedule", async () => {

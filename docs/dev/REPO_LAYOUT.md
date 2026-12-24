@@ -35,7 +35,7 @@ mini/
 | --- | --- | --- |
 | `ui/kit` (`@mini/kit`) | Design tokens (`tokens.css`), icons and Preact components shared by the shell and apps | shell-frame |
 | `ui/deck` (`@mini/deck`) | Writes slides as a PowerPoint file: shapes, text, tables, pictures and notes, with a team's colour and logo. No dependencies and no UI | shell-frame |
-| `ui/filetext` (`@mini/filetext`) | The words of a file a person added to a message: PDF (the Reader's pdf.js, loaded when needed), Word, Excel, PowerPoint and plain text. No UI. Used by the menu bar's box and the Agent's composer | shell-frame |
+| `ui/filetext` (`@mini/filetext`) | The words of a file a person added to a message: PDF (the Reader's pdf.js, loaded when needed), Word, Excel, PowerPoint and plain text. No UI. Used by the menu bar's box and the Agent's composer. Its `headless`, `facts`, `days` and `titles` need no browser: Files' and Recipes' workers read documents and find dates, amounts and senders with them | shell-frame |
 | `ui/tables` (`@mini/tables`) | Tables as data and on screen: reading and saving CSV and .xlsx (`file/`), questions and their answers (`ask/`), the grid and the sentence (`view/`). Used by the Tables app | unassigned |
 | `ui/shell` (`@mini/shell`) | The core interface (Preact + Vite): frame, panes, sidebar, island, palette, bridge to app iframes. Embedded in the binary | shell-frame; `src/pages/` is shell-pages |
 | `sdk/js` (`@mini/sdk`) | The app-side library: bridge handshake, typed host client, view helpers, worker typings, `./vite` preset | sdk-apps |

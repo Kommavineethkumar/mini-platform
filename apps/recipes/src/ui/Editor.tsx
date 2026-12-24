@@ -21,6 +21,7 @@ import { type Next, type NewStep, canBeStep, choicesOf, forEachOne, nextAfter, s
 import { offersFor, readInput } from "../stepFields";
 import { type StepWhen, eachThing } from "../stepEach";
 import { useLab } from "./useLab";
+import { FILE_TEXT, TEXT_FIND } from "../readInside";
 import type { IdeaNote } from "../ideas";
 import { IdeaIntro } from "./IdeaIntro";
 import type { RunNote } from "../fromRun";
@@ -104,6 +105,7 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
 }) {
   const [base] = useState(() => recipe ?? (copyOf ? ownCopy(copyOf) : BLANK));
   const failLab = useLab("labsStepRetry");
+  const readsInside = useLab("labsReadInside");
   const [saved] = useState(() => formOf(base));
   const [asSaved] = useState(() => JSON.stringify(idea || did || starter ? { ...formOf(base), ...draft } : formOf(base)));
   const [start] = useState<RecipeForm>(() => ({ ...formOf(base), ...draft }));
@@ -204,11 +206,13 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
   // The host's own entry of one of these, where it lists it, also says what the action takes.
   const own: readonly ActionInfo[] = useMemo(() => OWN_ACTIONS.map((o) => ({ ...o, ...actions.find((a) => a.id === o.id) })), [actions]);
   const known = useMemo(() => [...actions.filter((a) => !own.some((o) => o.id === a.id)), ...own], [actions, own]);
+  // The steps that read a document are offered with their switch in Labs on, and where a recipe has one already.
+  const offered = (a: ActionInfo) => readsInside || (a.id !== FILE_TEXT && a.id !== TEXT_FIND) || start.picked.includes(a.id);
   const byApp = useMemo(() => {
     const m = new Map<string, ActionInfo[]>();
-    for (const a of [...actions.filter((a) => a.appId !== "dev.mini.recipes" && a.appId !== AGENT_APP), ...own.filter((o) => o.id !== QUESTION)]) m.set(a.appId, [...(m.get(a.appId) ?? []), a]);
+    for (const a of [...actions.filter((a) => a.appId !== "dev.mini.recipes" && a.appId !== AGENT_APP), ...own.filter((o) => o.id !== QUESTION)].filter(offered)) m.set(a.appId, [...(m.get(a.appId) ?? []), a]);
     return [...m.entries()];
-  }, [actions]);
+  }, [actions, own, readsInside]);
   const actionSays = (id: string) => { const a = known.find((x) => x.id === id); return a ? sayOf(a) : id; };
   const outputOf = (id: string) => known.find((a) => a.id === id)?.output;
   // What the person puts in as a step, the recipe may do. One allowed only for that stops being so when its last step goes, so
@@ -226,7 +230,7 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
     for (const id of gone) forSteps.current.delete(id);
     setPicked((c) => c.filter((p) => !gone.includes(p)));
   }, [used]);
-  const choices = useMemo(() => choicesOf([...known.filter((a) => canBeStep(a, own) && a.id !== BOT_TRIGGER), { ...known.find((a) => a.id === BOT_TRIGGER), id: BOT_TRIGGER, appId: AGENT_APP, appName: "Mini’s agent", title: "Start a Bot", sideEffect: "external" as const }]), [known]);
+  const choices = useMemo(() => choicesOf([...known.filter((a) => canBeStep(a, own) && offered(a) && a.id !== BOT_TRIGGER), { ...known.find((a) => a.id === BOT_TRIGGER), id: BOT_TRIGGER, appId: AGENT_APP, appName: "Mini’s agent", title: "Start a Bot", sideEffect: "external" as const }]), [known, readsInside]);
   const [picking, setPicking] = useState<{ each?: string; change?: (action: string) => void } | null>(null);
   /** The person added a step here: from now on the steps show what they find (StepFinds.tsx). */
   const [live, setLive] = useState(false);
@@ -390,8 +394,8 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
       </div>
       <PromptRefs prompt={prompt} words={stepWords} />
       <div>
-        <div class="lbl">Mode</div>
-        <Segmented<Mode> kind="choice" label="Mode" value={mode} onChange={changeMode} items={(["read", "ask", "full"] as Mode[]).map((m) => ({ value: m, label: MODE_INFO[m].label }))} />
+        <div class="lbl">What it may do</div>
+        <Segmented<Mode> kind="choice" label="What it may do" value={mode} onChange={changeMode} items={(["read", "ask", "full"] as Mode[]).map((m) => ({ value: m, label: MODE_INFO[m].label }))} />
         <div class="hint">{mode === "ask" ? ASK_HINT : MODE_INFO[mode].sub}</div>
       </div>
       <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>

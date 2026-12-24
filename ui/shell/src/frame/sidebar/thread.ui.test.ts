@@ -2,9 +2,10 @@
 // The Thread layout (Thread.tsx): the lens control and its per-app memory, the app header, the pane map, pane marks and the
 // dimming of apps that are not on screen. Model: state/threadModel.test.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { apps, focusedId, layout, paletteOpen, sidebarSheet, winW } from "../../state/store";
+import { apps, focusedId, layout, paletteOpen, sidebarSheet, sidebarWidth, winW } from "../../state/store";
 import { DEFAULT_LAYOUT, folded, lensByApp, now, sidebarEntries, sidebarLayout } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { labGravity } from "../../state/labs";
@@ -142,8 +143,8 @@ it("puts up to three of the focused app's quick actions beside the lens, shown o
   expect(line()?.querySelector('[role="radiogroup"]')).not.toBeNull();
   expect(acts().map((b) => b.getAttribute("aria-label"))).toEqual(["New tab", "New window", "Reopen tab"]);
   expect(acts().every((b) => b.getAttribute("data-rest") === "hover")).toBe(true);
-  // Only the chosen lens word shows at rest; the others wait for hover or focus inside the lens line.
-  expect(radios().map((r) => r.getAttribute("data-rest"))).toEqual(radios().map((r) => (r.getAttribute("aria-checked") === "true" ? null : "hover")));
+  // The three words always show, so the switch reads as one; only its dot waits for hover or focus.
+  expect(radios().map((r) => r.getAttribute("data-rest"))).toEqual(radios().map(() => null));
   // A core page has no app actions; nothing focused yet, the same. The lens control stays.
   act(() => { layout.value = { mode: 1, items: [{ id: "settings", appId: "core", viewId: "settings", slot: "pane" }] }; focusedId.value = "settings"; });
   expect(acts()).toHaveLength(0);
@@ -151,6 +152,17 @@ it("puts up to three of the focused app's quick actions beside the lens, shown o
   act(() => { layout.value = { mode: 1, items: [] }; });
   expect(acts()).toHaveLength(0);
   expect(radios()).toHaveLength(3);
+});
+
+it("keeps room for the views: a narrow sidebar leaves quick actions to the top bar, and the chosen view's name is never cut", () => {
+  const was = sidebarWidth.value, css = document.head.appendChild(document.createElement("style"));
+  css.textContent = readFileSync("src/frame/sidebar/thread.css", "utf8");
+  try {
+    act(() => render(h(Both, {}), root));
+    const shown = (width: number) => { act(() => { sidebarWidth.value = width; }); return root.querySelectorAll(".th-head [data-rest-scope] > .sb-ib").length; };
+    expect([200, 212, 248, 274, 320].map(shown)).toEqual([0, 1, 2, 3, 3]);
+    expect(radios().map((r) => getComputedStyle(r).flexShrink)).toEqual(radios().map((r) => (r.getAttribute("aria-checked") === "true" ? "0" : "1")));
+  } finally { css.remove(); act(() => { sidebarWidth.value = was; }); }
 });
 
 it("draws the pane map only with two or more panes, and a cell focuses its pane", () => {

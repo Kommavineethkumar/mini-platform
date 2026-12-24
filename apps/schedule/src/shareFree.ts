@@ -26,9 +26,9 @@ export function workingDays(now: number, count: number, hours: WorkHours = COMMO
 }
 
 /** The open times of those days in working hours, soonest first. `me` is null where every event is this person's (a local schedule). */
-export function openTimes(o: { occurrences: Occurrence[]; /** What takes their time in other workspaces. */ also?: readonly Span[]; days: number[]; me: Person | null; shortest: number; now: number; hours?: WorkHours | undefined }): Span[] {
+export function openTimes(o: { occurrences: Occurrence[]; /** What takes their time in other workspaces. */ also?: readonly Span[]; /** What the team keeps free of meetings (kept.ts): not offered for one. */ kept?: readonly Span[]; days: number[]; me: Person | null; shortest: number; now: number; hours?: WorkHours | undefined }): Span[] {
   const { me } = o;
-  const busy: Span[] = [...o.occurrences.filter((x) => me === null || takesTimeOf(x, me, me)).map((x) => x.value), ...(o.also ?? [])];
+  const busy: Span[] = [...o.occurrences.filter((x) => me === null || takesTimeOf(x, me, me)).map((x) => x.value), ...(o.also ?? []), ...(o.kept ?? [])];
   return o.days.flatMap((d) => openStretches(busy, d, Math.max(o.now, d), false, o.hours)
     .map((s) => ({ start: quarterFrom(s.start), end: s.end }))
     .filter((s) => s.end - s.start >= o.shortest * MINUTE));
@@ -87,10 +87,12 @@ const commonHours = (now: number, hour12: boolean): string => {
 };
 
 /** What the times go by, so that an open time is never read as more than it is. `own`: the person's own hours in words, when they set them. */
-export function freeGoesBy(o: { onlyMe: OnlyMeRead; offline: boolean; now: number; hour12: boolean; own?: string | undefined }): string {
+export function freeGoesBy(o: { onlyMe: OnlyMeRead; offline: boolean; now: number; hour12: boolean; own?: string | undefined; /** Time kept free of meetings was left out. */ kept?: boolean; /** Days this person is away were left out. */ away?: boolean }): string {
   const by = o.onlyMe === "none" ? "the events on this schedule" : `the events you are on in this schedule${o.onlyMe === "counted" ? " and your Only me events" : ""}`;
   return [
     `Goes by ${by}, ${o.own ? `in your working hours: ${o.own}` : `on weekdays from ${commonHours(o.now, o.hour12)}`}. Other calendars are not visible here.`,
+    o.away ? "The days you are away are left out." : "",
+    o.kept ? "Time kept free of meetings here is left out." : "",
     o.onlyMe === "missing" ? "Your Only me events could not be opened, so they are not counted." : "",
     o.offline ? "You are offline, so the latest changes may be missing." : "",
   ].filter(Boolean).join(" ");

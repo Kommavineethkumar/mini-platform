@@ -41,7 +41,7 @@ export function TeamDishPage({ id, servings, shared, eaters, row, acts, desk, on
       </Top>
       <About dish={dish} copy={copying(desk)} />
       <div class="hint">
-        <p class="muted">{row.mine ? "You shared it" : `Shared by ${row.from}`}</p>
+        <p class="muted">{row.mine ? "You shared it" : `Shared by ${row.from}`}{row.lately && `. ${row.lately}`}</p>
         <Wished row={row} />
         {mayWrite && <WishButton row={row} acts={acts} />}
       </div>

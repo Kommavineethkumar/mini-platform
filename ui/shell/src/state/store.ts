@@ -15,7 +15,7 @@ import { goalsHere, type ApprovalRequest, type Context, type ContextsTree, type 
 import { bundledApps, loadBundledApps } from "./bundledApps";
 import { UNDO_WINDOW_MS, getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
 import { readAbout } from "@mini/types/reminderAbout";
-import { NOTICE_MS, REMINDERS_APP, REMINDER_SET, againInput, remindedOf } from "./reminderTimersModel";
+import { HOUR_MS, NOTICE_MS, REMINDER_SET, againInput, remindedOf } from "./reminderTimersModel";
 import { namesFromApps } from "./actionNames";
 import { noteWentOff } from "./reminderWent";
 import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, renewSession, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
@@ -77,6 +77,7 @@ import { parseOpenContext } from "./bridgeMsg";
 import { PREVIEW } from "./packPreview";
 import { startSwitchTimer } from "./switchTiming";
 import { setAppLookup } from "./askWords";
+import { readAnew } from "./sameRead";
 
 // ------------------------------------------------------------------ small persistence helpers
 const ls = {
@@ -2285,6 +2286,7 @@ export function handleEvent(ev: MiniEvent) {
   if (ev.type === "settings.changed" || ev.type === "data.restored" || ev.type === "events.lagged") {
     invalidateCoreSettingsCache();
   }
+  if (ev.type.startsWith("portal.") || ev.type === "events.lagged") readAnew(); // before the taps: they read again
   for (const tap of eventTaps) { try { tap(ev); } catch (e) { console.warn("[mini] event tap failed", e); } }
   if (ev.type !== "view.open.here") forwardHostEvent(ev);
   switch (ev.type) {
@@ -2328,9 +2330,10 @@ export function handleEvent(ev: MiniEvent) {
       const reminded = remindedOf(from, text);
       if (reminded) {
         const about = readAbout((view?.params as { about?: unknown } | undefined)?.about);
-        const shown = toast(text, { icon: "bell", ...(about ? { second: { label: "Open", run: () => { void import("./reminderOpen").then((m) => m.openAbout(about), failToast); } } } : {}), private: true, ttl: NOTICE_MS, source: { app: REMINDERS_APP }, action: "Again in 10 min", onAction: () => {
-          api.invoke({ action: REMINDER_SET, input: againInput(reminded, Date.now(), about) }).catch((e) => failToast(e));
-        } });
+        const again = (wait?: number) => { api.invoke({ action: REMINDER_SET, input: againInput(reminded, Date.now(), about, wait) }).catch((e) => failToast(e)); };
+        // Mini's own words, so no "From Platform tools" under them. Two buttons at most: one about something opens it, any other can wait an hour as well as ten minutes.
+        const second = about ? { label: "Open", run: () => { void import("./reminderOpen").then((m) => m.openAbout(about), failToast); } } : { label: "In 1 hour", run: () => again(HOUR_MS) };
+        const shown = toast(text, { icon: "bell", second, private: true, ttl: NOTICE_MS, source: { app: "core" }, action: "Again in 10 min", onAction: () => again() });
         noteWentOff(reminded, shown, toasts);
         break;
       }

@@ -163,11 +163,12 @@ function filesStop(room: string, roomName: string | undefined, path: string, cou
   return { room, ...(roomName ? { roomName } : {}), itemId: fileItemId(path), kind: "files", count: Math.max(1, Math.min(count, 9999)) };
 }
 
-/** The paths a call names directly: its `path` (a read, write, create, rename, checkpoint, bookmark), and a review's. */
+/** The paths a call names directly: its `path` (a read, write, create, rename, checkpoint, bookmark), a list of files to read, and a review's. */
 function namedPaths(input: unknown): unknown[] {
   if (!plain(input)) return [];
   const out: unknown[] = [];
   if (input.path !== undefined) out.push(input.path);
+  if (Array.isArray(input.files)) out.push(...input.files.filter((f) => typeof f === "string"));
   if (plain(input.review) && input.review.path !== undefined) out.push(input.review.path);
   return out;
 }
