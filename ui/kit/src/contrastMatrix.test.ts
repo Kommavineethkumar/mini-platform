@@ -84,6 +84,17 @@ describe("contrast matrix (WCAG 2.2 AA), light and dark", () => {
     }
   });
 
+  it("keeps the colours of code at 4.5:1 or more on the tints of a merge conflict in the Editor", () => {
+    const low: string[] = [];
+    for (const theme of ["light", "dark"] as const) for (const tint of ["--progress-wash", "--ok-wash", "--fill2"]) {
+      const f = parseColor(value(theme, tint) ?? ""), ground = opaque(theme, "--ground");
+      if (!f || !ground) throw new Error(`${theme} ${tint} is not a colour`);
+      const bg = blendOver(f.rgb, f.alpha, ground);
+      for (const fg of [...TEXT, "--private"]) { const a = opaque(theme, fg), r = a ? contrastRatio(a, bg) : 0; if (r < 4.5) low.push(`${theme} ${fg} on ${tint}: ${r.toFixed(2)}:1`); }
+    }
+    expect(low).toEqual([]);
+  });
+
   it("keeps every text token at 4.5:1 or more on every opaque surface", () => {
     expect([...under("light", TEXT, SURFACES, 4.5), ...under("dark", TEXT, SURFACES, 4.5)]).toEqual([]);
   });
