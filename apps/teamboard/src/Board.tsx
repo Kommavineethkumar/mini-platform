@@ -779,14 +779,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
       else mini.ui.openView({ view: "main", params: { task: id }, newInstance: true });
       return;
     }
-    // Showing another board changes this view too, so a draft here comes first.
+    // An older Mini shows the other board in this view, so a draft here comes first. A newer one shows it beside.
     if (!mayLeave()) { refuseLeave(); return; }
     if (!row || personal) { missing(id); return; }
     void projectOf(id, row).then(at => {
       if (!current()) return;
       if (!mayLeave()) { refuseLeave(); return; }
       if (!at) { missing(id); return; }
-      mini.ui.openView({ view: "main", params: { task: id }, context: boardContext(at.project) });
+      mini.ui.openView({ view: "main", params: { task: id }, context: boardContext(at.project), beside: true });
     }).catch(() => { if (current()) unfound(); }); // the portal may just be out of reach: the row stays
   }, [data, wantTick, api, personal, ctx.account, ctx.org, ctx.workspace, ctx.project, setOpenId]);
 
@@ -945,7 +945,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     }
     mini.ui.openView({ view: "main", params: { task: id }, context: {
       account: ctx.account, org, workspace: `${ctx.account}/${workspace}`, ...(project ? { project } : {}),
-    } });
+    }, beside: true });
     return "routed";
   };
 

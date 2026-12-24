@@ -124,6 +124,14 @@ describe("bridge message validation", () => {
       expect(ok({ mini: 1, type: "openView", view: "m", context: bad })).toBeNull();
     }
   });
+  it("openView beside: only true or false, and only with a place to open in", () => {
+    const context = { account: "acct_1", org: "org_b", workspace: "acct_1/ws_b", project: "prj_1" };
+    expect(ok({ mini: 1, type: "openView", view: "main", context, beside: true })).toMatchObject({ context, beside: true });
+    expect(ok({ mini: 1, type: "openView", view: "main", context, beside: false })).not.toHaveProperty("beside");
+    expect(ok({ mini: 1, type: "openView", view: "main", beside: true })).not.toHaveProperty("beside");
+    for (const bad of ["true", 1, null, {}, [], "right"]) expect(ok({ mini: 1, type: "openView", view: "main", context, beside: bad })).toBeNull();
+    expect(ok({ mini: 1, type: "openView", view: "main", context: { workspace: "" }, beside: true })).toBeNull();
+  });
   it("openView ifOpen and closeView", () => {
     expect(ok({ mini: 1, type: "openView", app: "dev.mini.notes", view: "about", ifOpen: true })).toMatchObject({ view: "about", ifOpen: true });
     expect(ok({ mini: 1, type: "openView", view: "m", ifOpen: false })).not.toHaveProperty("ifOpen");

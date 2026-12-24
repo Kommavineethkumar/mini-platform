@@ -4,7 +4,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { InstalledApp } from "@mini/types";
 import * as bridge from "./bridge";
-import { apps, contexts, focusedId, layout, toasts, winW, openView } from "../state/store";
+import { apps, contexts, focusedId, hooks, layout, toasts, winW, openView } from "../state/store";
 import { sidebarEntries, entries } from "../state/sidebar";
 import { sidebarCommand } from "./sidebar/commands";
 import { runUiInvoke } from "./uiInvoke";
@@ -19,6 +19,7 @@ import { parseToolbarState } from "@mini/types/toolbar";
 import { toolbarStates } from "../state/toolbar";
 import { layoutMode } from "../state/layoutModeModel";
 import { takeGlowAsk, takeGlowPane } from "../state/glowOpen";
+import { takeBesideAsk } from "../state/besideOpen";
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 
 vi.mock("./Panes", () => ({ Panes: () => null, isInteracting: () => false, ViewBody: () => null, PaneHeader: () => null, dropHoverSignal: { value: null }, arrange: vi.fn() }));
@@ -270,6 +271,25 @@ it("routes AppFrame openView messages through to split panes, targeted params, a
     await vi.waitFor(() => expect(as).toHaveBeenCalledTimes(2));
     await new Promise((r) => setTimeout(r, 0));
     expect(takeGlowAsk("dev.mini.canvas", "main")).toBe(false);
+    // `beside`, another app's view: the host is asked as before and hears nothing of it, and a refusal leaves no ask behind.
+    const same = (x: { workspace: string }, y: { workspace: string }) => x.workspace === y.workspace;
+    as.mockClear();
+    await send({ app: "dev.mini.canvas", context: team, beside: true });
+    await vi.waitFor(() => expect(as).toHaveBeenCalledTimes(1));
+    expect(as.mock.calls[0]).toEqual(["app-token", expect.objectContaining({ appId: "dev.mini.canvas", viewId: "main", context: team })]);
+    expect(as.mock.calls[0]?.[1]).not.toHaveProperty("beside");
+    expect(takeBesideAsk("dev.mini.canvas", "main", team, same)).toBe(true);
+    as.mockRejectedValueOnce(new Error("no grant"));
+    await send({ app: "dev.mini.canvas", context: team, beside: true });
+    await vi.waitFor(() => expect(as).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(takeBesideAsk("dev.mini.canvas", "main", team, same)).toBe(false);
+    // The app's own view goes the same way as a sidebar answer's, with its own id and never one the message could name.
+    const beside = vi.spyOn(hooks, "openBeside").mockResolvedValue(null);
+    const before = layout.value;
+    await send({ params: { tabId: "far" }, context: team, beside: true, appId: "dev.mini.canvas" });
+    expect(beside).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ appId, viewId: "main", params: { tabId: "far" }, context: team }));
+    expect(layout.value).toBe(before);
   } finally {
     vi.unstubAllGlobals();
     render(null, root);
