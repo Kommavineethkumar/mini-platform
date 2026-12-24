@@ -199,6 +199,7 @@ In Labs, off until you turn it on:
 - **See and correct what it remembers:** Each memory says where it came from, and you can edit it or have the Agent forget it.
 - **Do the next thing from an answer:** Turn a list into tasks, put a date on your Schedule, or send an answer to another app.
 - **Rules in your own words:** Write a rule such as "never book before 10" once under Your rules, and it holds in every chat, bot and scheduled job. A message that sounds like a rule has a button to keep it.
+- **One line under a reply:** Copy, ask again, the time, the apps it used and See steps share one line, and each fact is said once.
 - **Open what it made:** Under an answer, press a task, note, event or file the Agent made or changed to open it.
 - **Pick anything with @:** Type @ to point at a task, an event, a file or an app, and ask about what is open beside the chat.
 - **Ask in another project:** Send your own message to a new chat in another project or workspace from the message's menu.
