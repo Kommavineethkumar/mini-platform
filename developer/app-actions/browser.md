@@ -863,7 +863,7 @@ It takes nothing.
 
 `browser.page.snooze.v1`
 
-Puts a web page away until a time, from its address, without opening it. It comes back then as a tab of the person's own. A page that is snoozed already takes the new time. A link that may hold a sign-in code is refused, because snoozed pages are kept.
+Puts a web page away until a time, from its address, without opening it. It comes back then as a tab of the person's own, once or on a rule such as every Monday. A page that is snoozed already takes the new time. A link that may hold a sign-in code is refused, because snoozed pages are kept.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -876,7 +876,11 @@ const out = await ctx.invoke("browser.page.snooze.v1", { url: "https://example.c
 | Field | Type | What it is |
 | --- | --- | --- |
 | `url` (needed) | string | Web address, starting with http or https. At most 2000 characters. |
-| `until` (needed) | string | When it comes back, as a date and time with its offset, e.g. 2026-12-25T09:00:00+01:00. Ahead, and within a year. At most 40 characters. |
+| `until` (needed) | string | When it comes back, as a date and time with its offset, e.g. 2026-12-25T09:00:00+01:00. Ahead, and within a year. With repeat, the first time. At most 40 characters. |
+| `repeat` | object | Only when it should come back again and again. |
+| `repeat.at` | string | HH:MM, 24-hour, in the person's own time. |
+| `repeat.days` | list of integers | Days of the week, 0 is Sunday. None: every day. |
+| `repeat.monthDay` | integer | Once a month on this day. Never beside days. 1 to 31. |
 
 **What comes back**
 

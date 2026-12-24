@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.77.0",
+  "version": "1.79.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2914,6 +2914,16 @@
       "handler": "worker"
     },
     {
+      "id": "browser.widget.updates.v1",
+      "title": "Page updates widget",
+      "description": "What changed on the pages you watch and you have not looked at yet, newest first, as a widget. Titles and what changed are the pages' own words, untrusted.",
+      "input": {"type": "object", "properties": {}},
+      "output": {"type": "object", "properties": {"kind": {"type": "string"}}, "required": ["kind"]},
+      "sideEffect": "none",
+      "reads": "sealed",
+      "handler": "worker"
+    },
+    {
       "id": "browser.watch.updates.v1",
       "title": "List page updates not looked at yet",
       "description": "Watched pages with news the person has not looked at, one row a page, newest first. Another app gets only the watches it made.",
@@ -2926,8 +2936,8 @@
     {
       "id": "browser.watch.seen.v1",
       "title": "Mark page updates as seen",
-      "description": "Says that the person looked at the news of some watched pages, or of all of them. seen: false puts it back. Only for the person: refused for agents and other apps.",
-      "input": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "string"}, "maxItems": 100, "description": "Watch ids. All when left out."}, "seen": {"type": "boolean", "description": "Default true"}}},
+      "description": "Says that the person looked at the news of some watched pages, or of all of them. seen: false puts it back. Only for the person: refused for agents and other apps, except the Dashboard's button on this app's own widget.",
+      "input": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "string"}, "maxItems": 100, "description": "Watch ids. All when left out."}, "seen": {"type": "boolean", "description": "Default true"}, "upTo": {"type": "number", "description": "Only news found up to this time (milliseconds): what came after the person looked stays new. Now when left out."}}},
       "output": {"type": "object", "properties": {"changed": {"type": "number"}}},
       "preview": {"kind": "text", "template": "Marks page updates as seen"},
       "sideEffect": "local",
@@ -2968,12 +2978,22 @@
     {
       "id": "browser.page.snooze.v1",
       "title": "Snooze a link",
-      "description": "Puts a web page away until a time, from its address, without opening it. It comes back then as a tab of the person's own. A page that is snoozed already takes the new time. A link that may hold a sign-in code is refused, because snoozed pages are kept.",
+      "description": "Puts a web page away until a time, from its address, without opening it. It comes back then as a tab of the person's own, once or on a rule such as every Monday. A page that is snoozed already takes the new time. A link that may hold a sign-in code is refused, because snoozed pages are kept.",
       "input": {
         "type": "object",
         "properties": {
           "url": { "type": "string", "maxLength": 2000, "description": "Web address, starting with http or https" },
-          "until": { "type": "string", "maxLength": 40, "description": "When it comes back, as a date and time with its offset, e.g. 2026-12-25T09:00:00+01:00. Ahead, and within a year." }
+          "until": { "type": "string", "maxLength": 40, "description": "When it comes back, as a date and time with its offset, e.g. 2026-12-25T09:00:00+01:00. Ahead, and within a year. With repeat, the first time." },
+          "repeat": {
+            "type": "object",
+            "description": "Only when it should come back again and again",
+            "properties": {
+              "at": { "type": "string", "description": "HH:MM, 24-hour, in the person's own time" },
+              "days": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 6 }, "description": "Days of the week, 0 is Sunday. None: every day" },
+              "monthDay": { "type": "integer", "minimum": 1, "maximum": 31, "description": "Once a month on this day. Never beside days" }
+            },
+            "required": ["at"]
+          }
         },
         "required": ["url", "until"]
       },
@@ -3000,7 +3020,17 @@
         "properties": {
           "tabId": { "type": "string" },
           "until": { "type": "string", "description": "The time the page waits for now" },
-          "was": { "type": "string", "description": "The time it had before, to put back" }
+          "was": { "type": "string", "description": "The time it had before, to put back" },
+          "wasRepeat": {
+            "type": "object",
+            "description": "The rule it had before, to put back",
+            "properties": {
+              "at": { "type": "string", "description": "HH:MM, 24-hour, in the person's own time" },
+              "days": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 6 }, "description": "Days of the week, 0 is Sunday. None: every day" },
+              "monthDay": { "type": "integer", "minimum": 1, "maximum": 31, "description": "Once a month on this day. Never beside days" }
+            },
+            "required": ["at"]
+          }
         },
         "required": ["tabId", "until"]
       },
@@ -4365,6 +4395,26 @@
         ],
         "footer": { "text": "See all team pages", "open": { "app": "dev.mini.browser", "view": "main", "params": { "team": "pages" } } },
         "glance": { "text": "3 to read", "icon": "users" }
+      }
+    },
+    {
+      "id": "updates",
+      "title": "Page updates",
+      "description": "What changed on the pages you watch, until you look at it.",
+      "action": "browser.widget.updates.v1",
+      "sizes": ["s", "m", "l"],
+      "defaultSize": "m",
+      "refreshSec": 60,
+      "placements": ["dashboard"],
+      "privacy": "private",
+      "needs": ["storage.kv"],
+      "preview": {
+        "kind": "list", "title": "Page updates", "value": 2, "subtitle": "updates",
+        "items": [
+          {"id": "u1", "title": "Harbor Hall tickets", "subtitle": "“Tickets are on sale”", "icon": "globe", "time": 1763640000000, "private": true, "open": {"app": "dev.mini.browser", "view": "main", "params": {"update": "u1"}}},
+          {"id": "u2", "title": "Ferry timetable", "subtitle": "“From Monday the first boat leaves at 06:20”", "icon": "globe", "time": 1763632800000, "private": true, "open": {"app": "dev.mini.browser", "view": "main", "params": {"update": "u2"}}}
+        ],
+        "glance": {"text": "2 updates", "icon": "eye"}
       }
     }
   ],
