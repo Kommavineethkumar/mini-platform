@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { desktopFontName, FONT_FAMILIES, fontOptions, fontStackOf, LINUX_STACK } from "./textFont";
+import { desktopFontName, FONT_FAMILIES, fontInstalled, fontOptions, fontStackOf, LINUX_STACK } from "./textFont";
 import { applyPlatform } from "./platform";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -50,7 +50,12 @@ describe("the desktop's own font", () => {
     expect(desktopFontName(canvas({ ...base, "-webkit-system-font": 20 }))).toBe("Ubuntu Sans");
     expect(desktopFontName(canvas({ ...base, "-webkit-system-font": 77 }))).toBeNull(); // a font not in the list
     expect(desktopFontName(canvas(base))).toBeNull(); // an engine without the keyword
-    expect(fontOptions("default", () => false, "linux", "Ubuntu Sans")[0]).toEqual({ value: "default", label: "System font, Ubuntu Sans (Default)" });
+    expect(fontOptions("default", () => false, "linux", "Ubuntu Sans")[0]).toEqual({ value: "default", label: "Ubuntu Sans (Default)" });
+    // Segoe UI answered with the default sans is not offered; the same face really installed is.
+    const alias = canvas({ ...base, "sans-serif": 40, "Segoe UI": 40 });
+    expect(fontInstalled("Segoe UI", alias, "linux")).toBe(false);
+    expect(fontInstalled("Segoe UI", alias, "windows")).toBe(true);
+    expect(fontInstalled("Segoe UI", canvas({ ...base, "sans-serif": 40, "Segoe UI": 41 }), "linux")).toBe(true);
   });
 
   it("limits the colour emoji face to the emoji blocks, so text symbols stay text", () => {

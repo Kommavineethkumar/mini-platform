@@ -32,6 +32,9 @@ export const FONT_FAMILIES: readonly string[] = [
   "Atkinson Hyperlegible", "Arial", "Verdana", "Tahoma", "Trebuchet MS", "Georgia",
 ];
 
+/** Interface fonts of other systems, which fontconfig stands in for with the default sans. */
+const NOT_LINUX: readonly string[] = ["Helvetica Neue", "Avenir Next", "Segoe UI", "Tahoma", "Trebuchet MS", "Verdana"];
+
 /** The name the OS gives its interface font, where it has one name (Linux desktops each choose their own). */
 export function systemFontName(p: PlatformKind = platformKind()): string | null {
   if (p === "mac" || p === "ios") return "SF Pro";
@@ -111,9 +114,11 @@ function measurer(doc: Document | undefined): ((font: string) => number) | null 
  * fallback, against two fallbacks so a family that happens to match one of them is still found. False when it cannot
  * be measured.
  */
-export function fontInstalled(family: string, doc: Document | undefined = typeof document === "undefined" ? undefined : document): boolean {
+export function fontInstalled(family: string, doc: Document | undefined = typeof document === "undefined" ? undefined : document, p: PlatformKind = platformKind()): boolean {
   const width = measurer(doc);
   if (!width) return false;
+  // Linux answers Apple's and Microsoft's interface fonts with its own default sans when they are missing: that is no such font.
+  if (p === "linux" && NOT_LINUX.includes(family) && width(`"${family}", monospace`) === width("sans-serif")) return false;
   return ["monospace", "serif"].some((generic) => width(`"${family}", ${generic}`) !== width(generic));
 }
 
@@ -141,7 +146,7 @@ export function fontOptions(current: TextFont = getTextFont(), installed: (famil
   const system = systemFontName(p);
   const families = FONT_FAMILIES.filter((f) => f !== system && (f === current || installed(f)));
   return [
-    { value: "default", label: system ? `${system} (Default)` : desktop ? `System font, ${desktop} (Default)` : "System font (Default)" },
+    { value: "default", label: system ? `${system} (Default)` : desktop ? `${desktop} (Default)` : "System font (Default)" },
     { value: "google", label: WEB_FONT_NAME },
     ...families.map((f) => ({ value: f, label: f })),
   ];
