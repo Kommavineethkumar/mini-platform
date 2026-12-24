@@ -107,6 +107,52 @@ describe("Moldable by talking", () => {
     expect(headers(t.ui)).toEqual(["title", "status", "due"]);
   });
 
+  it("asks which column when the name fits several, and proposes the one picked with the keyboard on its Accept", async () => {
+    const t = await open(true, undefined, VIEW, 'const tasks = [{ title: "Ship", "start date": "2020-01-02", "end date": "2020-02-01" }, { title: "Fix", "start date": "2020-01-01", "end date": "2020-03-01" }];');
+    await propose(t.ui, "sort by date, newest first");
+    expect(t.ui.qa(".sf-hunk")).toHaveLength(0);
+    const ask = need(t.ui.q('fieldset[aria-label="Which column do you mean by “sort by date, newest first”?"]'), "question");
+    // the rows happen to be in that order by start date already: still asked, and said when picked
+    await click(need([...ask.querySelectorAll("button")].find((b) => b.textContent === "start date")));
+    expect(status(t.ui)).toBe("With start date, the view already looks like that.");
+    expect(t.ui.qa(".sf-hunk")).toHaveLength(0);
+    await propose(t.ui, "put the date first");
+    const which = need(t.ui.q('fieldset[aria-label^="Which column"]'), "question");
+    expect(which.querySelector("p")?.textContent).toBe("put the date first: which column do you mean?");
+    expect([...which.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["start date", "end date"]);
+    expect(status(t.ui)).toBe("Pick the column you mean. Nothing has changed yet.");
+    await click(need([...which.querySelectorAll("button")][1]));
+    await settle();
+    expect(t.ui.q('fieldset[aria-label^="Which column"]')).toBeNull();
+    expect(t.ui.qa(".sf-hunk")).toHaveLength(1);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe('Accept: Put "end date" first');
+    expect(t.services.session.listTools()[0].changes).toBeUndefined();
+    await click(document.activeElement as HTMLElement);
+    await settle();
+    expect(headers(t.ui)[0]).toBe("end date");
+  });
+
+  it("says when a change takes the place of an accepted one, replaces it, and brings it back on Undo", async () => {
+    const t = await open(true);
+    await propose(t.ui, "show only the first 1");
+    await click(need(t.ui.q('button[aria-label^="Accept:"]')));
+    await settle();
+    await propose(t.ui, "sort by title and show only the first 2");
+    const hunks = t.ui.qa(".sf-hunk");
+    expect(hunks.map((h) => h.querySelector(".sf-hunk-instead")?.textContent)).toEqual(["This takes the place of a change you accepted: Show only the first row. Undo brings it back."]);
+    expect(hunks[0].querySelectorAll("table")[1].querySelectorAll("tbody tr")).toHaveLength(2);
+    await click(need(t.ui.q('button[aria-label="Accept: Show only the first 2 rows"]')));
+    await settle();
+    const rows = () => t.ui.qa('section[aria-label="Preview"] > div .mo-table tbody tr').length;
+    expect(t.services.session.listTools()[0].changes?.map((c) => c.says)).toEqual(["Show only the first 2 rows"]);
+    expect(rows()).toBe(2);
+    await click(need(t.ui.q('button[aria-label="Undo: Show only the first 2 rows"]')));
+    await settle();
+    expect(t.services.session.listTools()[0].changes?.map((c) => c.says)).toEqual(["Show only the first row"]);
+    expect(rows()).toBe(1);
+    expect(need(t.ui.q('section[aria-label="Changes made by talking"] output')).textContent).toBe("Undone: Show only the first 2 rows. Back as before: Show only the first row.");
+  });
+
   it("proposes a suggestion in one press", async () => {
     const t = await open(true);
     const idea = t.ui.qa('[aria-label="Suggestions"] button')[0];

@@ -41,6 +41,8 @@ export const takenWords = (title: string): string => `${title || "A new note"} i
 /** The note is longer than a sticky holds: the strip says so and nothing is sent until it is shorter. */
 export const tooLongForSticky = (text: string): boolean => text.length > SURFACE_TEXT_MAX;
 export const TOO_LONG = `Too long for a sticky or a card (${SURFACE_TEXT_MAX.toLocaleString("en")} characters at most): the other places keep the last version that fit until this is shorter.`;
+/** The same limit, for a note the person is putting somewhere for the first time: why not, and what to do. */
+export const TOO_LONG_TO_PUT = `Not put there: a sticky or a card holds ${SURFACE_TEXT_MAX.toLocaleString("en")} characters at most, and this note is longer. Shorten it, or put part of it in a new note first.`;
 
 /** What "Make a separate copy" says: the other places keep their words and stop following this note. */
 export function separateWords(where: readonly string[]): string {

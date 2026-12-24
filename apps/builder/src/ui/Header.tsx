@@ -181,15 +181,18 @@ function AppName({ name, onRename }: { name: string; onRename: (name: string) =>
         onBlur={() => close(true)} />
     );
   }
+  // The name is the screen's heading and its own label, so a screen reader says which app is open.
   return (
-    <button type="button" ref={(button) => {
-      // Only the keyboard close owns focus. A click or Tab away keeps its own destination.
-      if (button && editState.current === "restore") {
-        editState.current = "closed";
-        button.focus({ preventScroll: true });
-      }
-    }} class="bd-work-name ell" aria-label="App name" title={`Rename ${name}`} onClick={() => setEditing(true)}>
-      {name}
-    </button>
+    <h1 class="bd-work-h">
+      <button type="button" ref={(button) => {
+        // Only the keyboard close owns focus. A click or Tab away keeps its own destination.
+        if (button && editState.current === "restore") {
+          editState.current = "closed";
+          button.focus({ preventScroll: true });
+        }
+      }} class="bd-work-name ell" title={`Rename ${name}`} onClick={() => setEditing(true)}>
+        {name}
+      </button>
+    </h1>
   );
 }

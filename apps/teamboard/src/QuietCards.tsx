@@ -64,7 +64,7 @@ export function QuietChoice({ quiet }: { quiet: QuietState }) {
           {QUIET_CHOICES.map((d) => <option key={d} value={String(d)}>Quiet after {d} days</option>)}
         </select>
       </span>
-      {quiet.only && <span class="tb-quiet-hint muted">Cards past the first column and not done. {QUIET_HINT}</span>}
+      {quiet.only && <span class="tb-quiet-hint muted">Cards past the first column or To do, and not done. {QUIET_HINT}</span>}
     </>
   );
 }
