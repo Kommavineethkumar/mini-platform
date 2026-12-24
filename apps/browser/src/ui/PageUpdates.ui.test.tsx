@@ -53,6 +53,18 @@ describe("what is new", () => {
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }));
     expect(titles()).toEqual(["Page b"]);
   });
+  it("names several new posts, each a press away, and leaves the others when one is opened", async () => {
+    const list_ = [{ title: "Letter 5", url: "https://a.example/5" }, { title: "Letter 4", url: "https://a.example/4" }];
+    list = [update("a", { ask: "new posts", quote: "Letter 5", now: "8 new posts, the newest “Letter 5”", posts: { n: 8, list: list_ } }), update("b", { url: "https://b.example/1", now: "New post: “Only one”", posts: { n: 1, list: [{ title: "Only one", url: "https://b.example/1" }] } })];
+    await show();
+    expect([...root.querySelectorAll(".pu-now")].map((x) => x.textContent)).toEqual(["8 new posts", "New post: “Only one”"]);
+    expect(need(root.querySelector(".pu-posts")).textContent).toBe("Letter 5Letter 4and 6 more");
+    expect(root.querySelectorAll(".pu-posts")).toHaveLength(1);
+    await press("Letter 4");
+    expect(onOpen.mock.calls[0]?.[0]).toMatchObject({ url: "https://a.example/4" });
+    expect(onOpen.mock.calls[0]?.[0]).not.toHaveProperty("quote");
+    expect(titles()).toEqual(["Page a", "Page b"]);
+  });
   it("marks all as seen, and takes that back", async () => {
     await show();
     await press("Mark all as seen");

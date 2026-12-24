@@ -9,7 +9,7 @@ import { createContext, type ComponentChildren, type JSX, type RefObject } from 
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { useLook } from "./look";
 import { runFoldsWork } from "../core/chat-mode";
-import type { FanoutChild, Mode, Run, Step } from "../core/types";
+import type { FanoutChild, Run, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { ReceiptCard } from "./ReceiptCard";
 import { reviewOf } from "../core/receipt";

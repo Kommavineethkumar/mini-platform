@@ -6,7 +6,7 @@ import { emptyRooms, placeExactly, type Room, type RoomsState } from "./rooms";
 import {
   DAY_MIN, MAX_SEASONS, addSeason, bringsText, cleanSlot, clockValue, daysText, editSeason, emptySeasons, freeName, makeSeason, moveSeason, nextChange, offerWords, parseClock,
   parseSeasons, placedOf, planSeason, pruneSeasons, removeSeason, restoreSeason, scheduledAt, seasonWhy, slotText, snoozeOffer, starterSeasons,
-  type Season, type SeasonsState,
+  type SeasonsState,
 } from "./seasons";
 
 // Wednesday 9 December 2026; Friday is the 11th, Saturday the 12th.

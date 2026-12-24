@@ -27,9 +27,9 @@ describe("what is handed over", () => {
     expect(sent.text).toMatch(/^What you have:\s+Buy more soon\.$/);
     expect(sent.list).toBeUndefined();
   });
-  it("sends the first rows and counts the rest", () => {
+  it("sends every row, which the SDK cuts to a few for a model", () => {
     const sent = makeAppFrom(chat, `| A | B |\n|---|---|\n${Array.from({ length: 9 }, (_, i) => `| a${i} | ${i} |`).join("\n")}`);
-    expect([sent.table?.rows.length, sent.table?.count, sent.text]).toEqual([5, 9, undefined]);
+    expect([sent.table?.rows.length, sent.table?.count, sent.text]).toEqual([9, 9, undefined]);
   });
   it("leaves two tables, a table in code and one with a nameless column in the words", () => {
     for (const md of [`${TABLE}\n\nand\n\n${TABLE}`, `\`\`\`\n${TABLE}\`\`\``, "| | Plan A |\n|---|---|\n| Price | 3 |"]) {

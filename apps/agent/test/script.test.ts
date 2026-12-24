@@ -1,6 +1,6 @@
 // `run_script`: a script over many items (core/script.ts, core/script-engine.ts). It only looks and lists; each change on its
 // list is then a call like any other, with the same rules, questions, guard and record.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Control } from "../src/core/control";
 import { runTurn } from "../src/core/loop";
 import { ItemNames, changeLine, checkList, listQuestion, shapeOf, type ListedChange } from "../src/core/script";
@@ -24,6 +24,15 @@ describe("the engine", () => {
     );
     expect(asked).toEqual([["notes.list", { limit: 3 }]]);
     expect(r).toEqual({ ok: true, value: { looked: 2 }, changes: [{ tool: "notes.update", input: { id: "a", title: "Rent" } }] });
+  });
+
+  it("runs, and ends one that waits for ever, where there is no setInterval, as in Mini's background engine", async () => {
+    vi.stubGlobal("setInterval", undefined);
+    vi.stubGlobal("clearInterval", undefined);
+    try {
+      expect(await run(`return (await read("a.b", {})).n + 1;`, async () => ({ n: 1 }))).toEqual({ ok: true, value: 2, changes: [] });
+      expect(await run(`await new Promise(() => {});`, none, { thinkMs: 120 })).toEqual({ ok: false, error: TOO_LONG });
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it("ends at a return, and answers nothing when there is none", async () => {

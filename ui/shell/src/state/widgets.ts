@@ -10,7 +10,7 @@ import { api, explain, HostError } from "../api/client";
 import { sameContext } from "./contextSwitch";
 import { GLANCE_WIDGETS_MAX } from "./glanceModel";
 import { addMenubarWidget, hasMenubarWidget, menubarPrefs, menubarChoices, menubarWidgetsFull, saveMenubar } from "./menubarPrefs";
-import { activeWorkspaceId, apps, appById, boot, contexts, eventTaps, openView, readSetting, failToast, toast } from "./store";
+import { activeWorkspaceId, apps, appById, boot, contexts, eventTaps, openView, readSetting, failToast } from "./store";
 import {
   addSidebarWidget, addTopbarWidget, instanceKey, moveShownWidget, parseSidebarWidgets, parseTopbarWidgets, removeSidebarWidget, serializeSidebarWidgets, setSidebarWidgetStyle, setWidgetInput,
   SIDEBAR_WIDGETS_KEY, SIDEBAR_WIDGETS_MAX, TOPBAR_WIDGETS_KEY, TOPBAR_WIDGETS_MAX, teamLayoutRef, type GalleryWidget, type SidebarWidget, type Target,
@@ -509,6 +509,21 @@ export const openWidgetTarget = (o: { app: string; view?: string; params?: unkno
 // ---------------------------------------------------------------- wiring
 
 let wired = false;
+const WIDGET_CACHE_MAX = 12;
+const widgetStatesCache = new Map<string, Record<string, WidgetState>>();
+const widgetCtxKey = (c: Parameters<typeof sameContext>[0]) => (c ? `${c.account ?? ""}\0${c.org ?? ""}\0${c.workspace}\0${c.project ?? ""}` : "");
+function saveWidgetStatesCache(c: Parameters<typeof sameContext>[0], st: Record<string, WidgetState>) {
+  const k = widgetCtxKey(c);
+  if (!k) return;
+  if (widgetStatesCache.has(k)) widgetStatesCache.delete(k);
+  widgetStatesCache.set(k, st);
+  while (widgetStatesCache.size > WIDGET_CACHE_MAX) {
+    const oldest = widgetStatesCache.keys().next().value;
+    if (oldest === undefined) break;
+    widgetStatesCache.delete(oldest);
+  }
+}
+
 export function wireWidgets(): void {
   if (wired) return;
   wired = true;
@@ -516,11 +531,14 @@ export function wireWidgets(): void {
   effect(() => {
     const context = contexts.value?.active;
     if (context === previousContext || sameContext(context, previousContext)) return;
+    const prev = previousContext;
     previousContext = context;
     untracked(() => {
+      if (prev) saveWidgetStatesCache(prev, widgetStates.peek());
       ++contextVersion;
       requests.clear();
-      widgetStates.value = {};
+      const hit = widgetStatesCache.get(widgetCtxKey(context));
+      widgetStates.value = hit ? { ...hit } : {};
       // The host refreshes the widgets of the context they were watched in, so the new one is told too.
       rewatchAll();
     });

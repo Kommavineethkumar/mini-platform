@@ -454,6 +454,36 @@ describe("showing an app to the team", () => {
     expect(vic.root.querySelector(".bd-team-shelf")?.textContent).toContain("Ben");
     chen.close();
   });
+  it("says what is new from the team where there is no model either, and keeps the app's name for whoever carries on with it", async () => {
+    const none: Partial<Host> = { model: { ...model, catalog: async () => ({ access: "none" as const }) } };
+    const team = fakeTeam(), asha = await builder(team, "ua", "Asha", none), draft = await ashasApp(asha.store), needs = "Changing this app in words needs a model.";
+    await asha.start(draft);
+    await until("the line that stays", () => asha.root.textContent?.includes(needs));
+    const his = await openTeamApps(team.person("ub", "Ben")) as TeamApps, hers = await openTeamApps(team.person("ua", "Asha")) as TeamApps;
+    await hers.show({ projectId: draft.projectId ?? "", name: "Habits", about: "", number: 2, page: { header, html: page("Two") } });
+    const [app] = hers.list();
+    await his.say(app, "Bigger title");
+    await until("the comment", () => asha.root.textContent?.includes("There is a new comment on this app from your team."));
+    expect(asha.root.textContent).not.toContain(needs);
+    await press(asha.button("Read"));
+    await until("the dialog", dialog);
+    await press(asha.button("Close", dialog() ?? document));
+    // Read: what stays is said again.
+    await until("the line that stays", () => asha.root.textContent?.includes(needs));
+
+    // Ben has an app of that name already.
+    await hers.offerHand(app.key, "Chen waits for it");
+    const ben = await builder(team, "ub", "Ben", none);
+    await ben.store.create("Habits");
+    await ben.start(draftOf("focus"));
+    await until("the shelf", () => ben.root.querySelector(".bd-team-shelf .bd-app-open"));
+    await press(ben.root.querySelector<HTMLElement>(".bd-team-shelf .bd-app-open"));
+    await until("the app", () => ben.root.querySelector("iframe"));
+    await press(ben.button("Carry on with it"));
+    await until("his own", async () => (await ben.store.projects()).length === 2);
+    expect((await ben.store.projects()).map((x) => x.name)).toEqual(["Habits", "Habits"]);
+    hers.close(); his.close();
+  });
   it("asks a teammate for an answer, and tells the maker before publishing", async () => {
     const { team, asha } = await shown();
     await press(asha.button("Show it", document));
@@ -932,6 +962,8 @@ describe("showing an app to the team", () => {
     expect(ben.root.textContent).not.toMatch(/isn't among your apps here|Pay me/);
     await press(ben.button("Cancel"));
     expect(ben.root.querySelector(".bd-team-asks textarea")).toBeNull();
+    // Nor does the reason come up once the box is closed: it was answered.
+    expect(ben.root.textContent).not.toContain("isn't among your apps here");
     await asha.start(draftOf("focus"));
     await act(async () => { hers(came); });
     await until("the app itself", () => asha.root.querySelector(".bd-thread-composer"));

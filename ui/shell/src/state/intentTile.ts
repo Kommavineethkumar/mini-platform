@@ -394,7 +394,7 @@ export function readIntent(i: TileInput): TileResult {
   cols = cols.slice(0, limit);
   const writeAt = cols.findIndex((c) => c.role === "write");
   const codeAt = cols.findIndex((c) => c.role === "code");
-  const lead = writeAt >= 0 ? writeAt : codeAt >= 0 ? codeAt : 0;
+  const lead = writeAt >= 0 ? writeAt : Math.max(codeAt, 0);
   const weights = cols.map((_, k) => (even || cols.length === 1 ? 1 : k === lead ? 2 : 1));
   const placed = new Set([...cols, ...(dock ? [dock] : [])].flatMap((p) => ("id" in p.ref ? [p.ref.id] : [])));
   const evenWord = all.find((w) => COMPARE_WORDS.has(w)) ?? all.find((w) => EVEN_WORDS.has(w)) ?? null;

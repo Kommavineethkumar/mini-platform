@@ -977,7 +977,13 @@ export function App() {
     if (takeFocus) setTimeout(() => { const ta = taRef.current; ta?.focus(); if (text) ta?.setSelectionRange(0, 0); }, 0);
     return true;
   };
-  const startNew = () => beginNew(true);
+  /** A new note opens at the top of all notes: under a filter it does not fit, it would be saved and not be in the list. A kept list
+   *  (labs) that is on goes by filters of its own. */
+  const startNew = async () => {
+    if (!await beginNew(true)) return false;
+    if (!lists.on) { setTag(null); setKind(null); setQuick(null); }
+    return true;
+  };
   /** A new note already named (startNamed.ts), beside what the person is doing: the keyboard stays there, and nothing is kept until they type. */
   const startNamed = async (title: string) => {
     const text = startText(title);
@@ -1694,7 +1700,7 @@ export function App() {
       {showEditor && !keptEntry && !pageShown && !goThrough.shown && (
         <NoteEditor refs={refs} sel={sel} compact={alone} shell={shell} inTrash={inTrash} readOnly={readOnly} team={team} personalCopy={personalCopy}
           notes={notes} room={room} ctx={ctx} error={error} setError={setError}
-          trashed={trashed} purging={purging} restoreNote={restoreNote} setConfirmPurge={setConfirmPurge}
+          trashError={trashError} loadTrash={loadTrash} trashed={trashed} purging={purging} restoreNote={restoreNote} setConfirmPurge={setConfirmPurge}
           whereKept={whereKept} back={back} startNew={startNew} startFrom={startFrom}
           startKind={startKind}
           current={current} draft={draft} draftTitle={draftTitle} previewDraft={previewDraft} mode={mode} setMode={setMode} peerEditing={peerEditing}

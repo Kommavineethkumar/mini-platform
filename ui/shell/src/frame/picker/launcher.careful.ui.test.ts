@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { apps, paletteOpen, paletteRow, paletteSeed, toasts } from "../../state/store";
+import { apps, paletteOpen, paletteSeed, toasts } from "../../state/store";
 import { launcherSettings, loadLauncherSettings } from "../../state/launcherSettings";
 import { paletteSession } from "../../state/desktopBridge";
 import { NO_LAUNCHER_SETTINGS } from "@mini/types/launcherSettings";

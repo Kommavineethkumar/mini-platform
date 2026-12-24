@@ -523,6 +523,19 @@ function hasInlineMd(s: string): boolean {
   return false;
 }
 
+/** Where in `s` the letter stands that starts at `i` of `s.toLowerCase()`: a capital İ is two letters there, so what follows it is further on. */
+function atInText(s: string, low: string, i: number): number {
+  if (low.length === s.length) return i;
+  let at = 0, lowAt = 0;
+  for (const c of s) {
+    const next = lowAt + c.toLowerCase().length;
+    if (next > i) break;
+    lowAt = next;
+    at += c.length;
+  }
+  return at;
+}
+
 function isSubseq(hay: string, needle: string): boolean {
   let j = 0;
   const nlen = needle.length;
@@ -540,8 +553,9 @@ export function snippetFor(text: string, ws: string[], radius = 48): string {
   const title = titleSpan(text);
   const bodyStart = title ? title.end : 0;
   const limit = Math.max(0, radius * 2);
+  // Asked for a little longer than the excerpt, so that the preview's own "…" is always past the cut.
   if (!ws.length) {
-    const p = previewOf(title ? `T\n${text.slice(bodyStart)}` : text, limit + 1);
+    const p = previewOf(title ? `T\n${text.slice(bodyStart)}` : text, limit + 3);
     const base = p || plainLine(text.slice(0, title ? title.end : text.length));
     return base.slice(0, wholeAt(base, limit));
   }
@@ -559,7 +573,6 @@ export function snippetFor(text: string, ws: string[], radius = 48): string {
     let hitStart = -1;
     let hitEnd = -1;
     let hitPlain = "";
-    let hitRaw = "";
     let hitAt = -1;
     let hitInPicture = false;
     for (let pos = scanStart; pos <= len;) {
@@ -593,8 +606,7 @@ export function snippetFor(text: string, ws: string[], radius = 48): string {
                 hitStart = pos;
                 hitEnd = end;
                 hitPlain = p;
-                hitRaw = raw;
-                hitAt = best;
+                hitAt = atInText(p, lowP, best);
                 break;
               }
             }
@@ -606,81 +618,41 @@ export function snippetFor(text: string, ws: string[], radius = 48): string {
     }
 
     if (hitAt >= 0) {
-      // Collect only enough preceding non-picture lines to cover SNIPPET_LEAD + 1 word boundary.
-      const prevLines: { raw: string; plain: string }[] = [];
-      let prevChars = 0;
-      let pEnd = hitStart - 1;
-      while (pEnd >= scanStart && prevChars + hitAt <= SNIPPET_LEAD + 32) {
-        const prevNl = pEnd > scanStart ? text.lastIndexOf("\n", pEnd - 1) : scanStart - 1;
-        const pStart = Math.max(scanStart, prevNl + 1);
-        const raw = text.slice(pStart, pEnd);
-        const p = isPictureLine(raw) ? "" : plainLine(raw);
-        if (p) {
-          prevLines.push({ raw, plain: p });
-          prevChars += p.length + 2;
-        }
-        pEnd = prevNl;
+      // As many lines before it as the lead and the start of a word need, and as many after it as the excerpt can show.
+      const said = (raw: string) => { const p = isPictureLine(raw) ? "" : plainLine(raw); return p ? p.length + 2 : 0; };
+      let winStart = hitStart;
+      for (let chars = hitAt; winStart > scanStart && chars <= SNIPPET_LEAD + 32;) {
+        const prev = winStart - 1 > scanStart ? Math.max(scanStart, text.lastIndexOf("\n", winStart - 2) + 1) : scanStart;
+        chars += said(text.slice(prev, winStart - 1));
+        winStart = prev;
       }
-      prevLines.reverse();
-      const hasMoreBefore = pEnd >= scanStart;
-
-      // Collect enough following non-picture lines to cover limit + 16 chars for wholeAt.
-      const nextLines: { raw: string; plain: string }[] = [];
-      let afterChars = hitPlain.length - hitAt;
-      let nextPos = hitEnd < len ? hitEnd + 1 : len + 1;
-      while (nextPos <= len && afterChars <= limit + 16) {
-        const nl = text.indexOf("\n", nextPos);
-        const end = nl < 0 ? len : nl;
-        const raw = text.slice(nextPos, end);
-        const p = isPictureLine(raw) ? "" : plainLine(raw);
-        if (p) {
-          nextLines.push({ raw, plain: p });
-          afterChars += p.length + 2;
-        }
-        if (nl < 0) break;
-        nextPos = nl + 1;
+      let winEnd = hitEnd;
+      for (let chars = hitPlain.length - hitAt; winEnd < len && chars <= limit + 16;) {
+        const nl = text.indexOf("\n", winEnd + 1), next = nl < 0 ? len : nl;
+        chars += said(text.slice(winEnd + 1, next));
+        winEnd = next;
       }
-      const hasMoreAfter = nextPos <= len;
-
-      // Join local window with the exact same heading/list rules as previewOf.
-      let win = "", item = false, heading = false;
-      for (const l of prevLines) {
-        const isItem = LIST_LINE.test(l.raw);
-        win = joinPlain(heading && /[\p{L}\p{N})]$/u.test(win) ? `${win}:` : win, l.plain, item && isItem);
-        heading = HEADING_LINE.test(l.raw);
-        item = isItem;
-      }
-      const hitIsItem = LIST_LINE.test(hitRaw);
-      const beforeHit = win;
-      win = joinPlain(heading && /[\p{L}\p{N})]$/u.test(win) ? `${win}:` : win, hitPlain, item && hitIsItem);
-      const winAt = (beforeHit ? win.length - hitPlain.length : 0) + hitAt;
-      heading = HEADING_LINE.test(hitRaw);
-      item = hitIsItem;
-      for (const l of nextLines) {
-        const isItem = LIST_LINE.test(l.raw);
-        win = joinPlain(heading && /[\p{L}\p{N})]$/u.test(win) ? `${win}:` : win, l.plain, item && isItem);
-        heading = HEADING_LINE.test(l.raw);
-        item = isItem;
-      }
+      // Made plain by the same rules as the whole note, so it reads the same.
+      const plainFrom = (to: number) => flatten(`T\n${text.slice(winStart, to)}`, len + limit);
+      const win = plainFrom(winEnd), winAt = plainFrom(hitEnd).length - hitPlain.length + hitAt;
 
       const lead = Math.max(0, winAt - SNIPPET_LEAD);
       const space = lead > 0 ? win.indexOf(" ", lead - 1) : -1;
       const from = space >= 0 && space < winAt ? space + 1 : wholeAt(win, lead);
       const to = wholeAt(win, Math.min(win.length, from + limit));
-      const ellipBefore = from > 0 || (hasMoreBefore && prevLines.length > 0);
-      const ellipAfter = to < win.length || hasMoreAfter;
-      return `${ellipBefore ? "…" : ""}${win.slice(from, to)}${ellipAfter ? "…" : ""}`;
+      return `${from > 0 ? "…" : ""}${win.slice(from, to)}${to < win.length ? "…" : ""}`;
     }
 
     if (!hitInPicture) {
       // No body line matched: if under-title preview exists, return its bounded prefix (word was only in title or absent).
-      const under = previewOf(title ? `T\n${text.slice(bodyStart)}` : text, limit + 1);
+      const under = previewOf(title ? `T\n${text.slice(bodyStart)}` : text, limit + 3);
       if (under) return under.slice(0, wholeAt(under, limit));
     }
   }
 
   const body = title ? `T\n${text.slice(title.end)}` : text;
-  const max = text.length + limit;
+  // Made plain, a list of short lines is longer than the note: each gets a comma.
+  const max = text.length * 2 + limit;
   // A long note is made plain only as far as the excerpt reaches: past a found word by the excerpt's length and the
   // longest word, so that no other word can start before the found one.
   const beyond = limit + ws.reduce((most, w) => Math.max(most, w.length), 0) + 2;
@@ -704,6 +676,7 @@ export function snippetFor(text: string, ws: string[], radius = 48): string {
   let at = -1;
   for (const w of ws) { const i = low.indexOf(w); if (i >= 0 && (at < 0 || i < at)) at = i; }
   if (at < 0) return flat.slice(0, wholeAt(flat, limit));
+  at = atInText(flat, low, at);
   // From the start of a word, when one starts close enough.
   const lead = Math.max(0, at - SNIPPET_LEAD);
   const space = lead > 0 ? flat.indexOf(" ", lead - 1) : -1;

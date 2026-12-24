@@ -147,7 +147,7 @@ export interface StartScreenProps {
   /** Make an app from a sketch (Trail, Labs; ui/ArrivedSketch.tsx): the screen drawn on the board, under the note. */
   sketch?: ComponentChildren;
   /** Make an app from this (Labs; ui/SeedCard.tsx): what another app handed over, above the box, and the apps that suit it, under it. */
-  seed?: { card: ComponentChildren; offers: readonly SeedOffer[] };
+  seed?: { card: ComponentChildren; offers: readonly SeedOffer[]; /** It is a table: its card (ui/SeedSheet.tsx) stands in the place of all of these, and of the box. */ table?: ComponentChildren };
   /** Why a send from another app was not filled in, in plain words. */
   problem?: string;
   onDismissProblem?: () => void;
@@ -211,7 +211,9 @@ export function StartScreen(p: StartScreenProps) {
   const choice = useReadyChoice(p.onUseReady, fill);
   const sheet = useSheetStart(p.onUseSheet && { onMake: p.onUseSheet, words: text, onWords: fill, prominent: noModel, ...(model?.access === "ready" ? { onAsk: onSend } : {}) });
   const own = useOwnStart(p.onUseOwn && { onMake: p.onUseOwn, prominent: noModel });
-  const ways = sheet.step || own.step || <div class="bd-start-ways">{sheet.entry}{own.entry}</div>;
+  // A file that is dropped meanwhile has its own card, and this one comes back when that is closed.
+  const table = !sheet.step && p.seed?.table;
+  const ways = table ? null : sheet.step || own.step || <div class="bd-start-ways">{sheet.entry}{own.entry}</div>;
   // With no model a press makes the ready-made app at once: there is nothing to choose. A second press waits for the first.
   const making = useRef(false);
   const useReady = (id: string) => {
@@ -241,8 +243,8 @@ export function StartScreen(p: StartScreenProps) {
     <main ref={start} class="bd-start" aria-labelledby="bd-start-h">
       <div class="bd-start-col">
         <div class="bd-start-intro">
-          <h1 id="bd-start-h" class="bd-start-h">{p.seed ? "What should it become?" : "What do you want to make?"}</h1>
-          <p class="bd-start-sub muted">{p.seed ? "Pick one below, or say it in your own words." : "Say it in a sentence. You get an app you can try straight away."}</p>
+          <h1 id="bd-start-h" class="bd-start-h">{table ? "Your table as an app" : p.seed ? "What should it become?" : "What do you want to make?"}</h1>
+          <p class="bd-start-sub muted">{table ? "This is what was found in it. Change what is not right." : p.seed ? "Pick one below, or say it in your own words." : "Say it in a sentence. You get an app you can try straight away."}</p>
         </div>
         {p.problem && (
           <Banner tone="warn" role="status" title={p.problem}
@@ -251,13 +253,13 @@ export function StartScreen(p: StartScreenProps) {
         {/* One of these at a time, the one that can cost the person their work first. */}
         {p.trouble}
         {noModel && ways}
-        {noModel && p.onUseReady && (
+        {noModel && !table && p.onUseReady && (
           <section class="bd-start-ideas" aria-labelledby="bd-start-ready-h">
             <div class="bd-start-ideas-head"><h2 id="bd-start-ready-h" class="bd-start-cap muted small">Start with one that is ready to use</h2>{seeAll}</div>
             <StarterCards onPick={(ex) => useReady(READY_CARDS[ex.picture])} />
           </section>
         )}
-        {!p.trouble && model?.access === "denied" && (
+        {!p.trouble && !table && model?.access === "denied" && (
           <Banner tone="warn" role="status" title="Builder isn't allowed to use a model yet."
             action={onOpenPermissions && <Button size="sm" onClick={onOpenPermissions}>Open permissions</Button>}>
             {model.message}
@@ -276,9 +278,9 @@ export function StartScreen(p: StartScreenProps) {
         )}
         {p.origin && p.sketch}
         {!p.origin && p.forProject && <ForProjectNote {...p.forProject} toBox={() => boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true })} />}
-        {p.seed?.card}
-        {noModel && <p class="bd-start-model muted small">{p.onUseReady ? "Or describe your own. " : ""}Builder needs a model to write it.</p>}
-        <div class="bd-start-box" ref={boxRef} onPaste={sheet.onPaste}>
+        {table || p.seed?.card}
+        {noModel && !table && <p class="bd-start-model muted small">{p.onUseReady ? "Or describe your own. " : ""}Builder needs a model to write it.</p>}
+        <div class="bd-start-box" ref={boxRef} hidden={Boolean(table)} onPaste={sheet.onPaste}>
           <TextArea ariaLabel="Describe your app" placeholder="For example, an equipment log that shows who has what and when it is due back" rows={3}
             value={text} onInput={setText} />
           <div class="bd-start-foot">
@@ -291,7 +293,7 @@ export function StartScreen(p: StartScreenProps) {
               : <Button kind={noModel || sheet.step || own.step ? "" : "primary"} size="sm" icon="send" onClick={send} disabled={!text.trim()}>Make it</Button>}
           </div>
         </div>
-        {p.seed && !noModel && <SeedOffers offers={p.seed.offers} words={text} onPick={fill} />}
+        {p.seed && !table && !noModel && <SeedOffers offers={p.seed.offers} words={text} onPick={fill} />}
         {!noModel && ways}
         {p.same?.(text)}
         {/* An idea only fills the box, which needs a model: until there is one, its picture makes the ready-made app, above. */}

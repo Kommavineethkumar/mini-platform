@@ -176,3 +176,14 @@ it("puts a blocker on the list of one of the person's next meetings, with or wit
     expect(root.textContent).not.toContain("A task goes on");
   } finally { delete host.invoke; delete host.ui.toast; }
 });
+
+it("offers no new task to somebody who may only look at the board, and still opens the one there is", async () => {
+  tasks = [{ id: "t9", title: "No access to photos", column: "To do", updatedAt: 1 }];
+  saveLocal([blocked("- Waiting for the contract\n- No access to photos")]);
+  Object.assign(fake, { collab: { ...(fake as { collab?: object }).collab, teamScope: () => ({ capabilities: { canWrite: false } }) } });
+  try {
+    await mount(App);
+    expect(acts()).toEqual(["Open task"]);
+    expect(root.textContent).not.toContain("A task goes on");
+  } finally { delete (fake as { collab?: { teamScope?: unknown } }).collab?.teamScope; }
+});
