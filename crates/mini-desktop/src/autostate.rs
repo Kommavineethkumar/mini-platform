@@ -320,8 +320,8 @@ pub const PAGE_SHELL_KEYS: [&str; 11] =
     ["Mod+K", "Mod+Shift+K", "Mod+Shift+A", "Mod+,", "Mod+/", "Mod+\\", "Mod+;", "Mod+Shift+;", "Mod+Shift+G", "Mod+Shift+H", "Mod+Shift+D"];
 
 /// The Browser commands a native page may name for a key of the Browser's pressed in it (`browserKeyOf` in `page-peek.js`), as
-/// the macOS menu names them. Each opens a panel or keeps the page for later; nothing that closes, deletes or leaves the page.
-pub const PAGE_BROWSER_KEYS: [&str; 2] = ["browser.findInTabs", "browser.readLater"];
+/// the macOS menu names them. Each opens a field or a panel or keeps the page for later; nothing that closes, deletes or leaves the page.
+pub const PAGE_BROWSER_KEYS: [&str; 4] = ["browser.find", "browser.findInTabs", "browser.focusAddress", "browser.readLater"];
 
 /// Parse a hook message. Messages without the right nonce, or malformed, yield nothing; the page can send
 /// anything to the handler, so nothing here is trusted beyond being data.

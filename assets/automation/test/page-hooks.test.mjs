@@ -173,7 +173,9 @@ test("a page names the Browser's own keys, holds none of them back, and leaves t
   assert.equal(press('B', 'KeyB', shift).defaultPrevented, false);
   press('\u0430', 'KeyF', alt); // a Cyrillic layout: the physical key
   press('\u0418', 'KeyB', shift);
-  const named = ['browser.findInTabs', 'browser.readLater', 'browser.findInTabs', 'browser.readLater'];
+  press('f', 'KeyF', { ctrlKey: true });
+  press('l', 'KeyL', { ctrlKey: true });
+  const named = ['browser.findInTabs', 'browser.readLater', 'browser.findInTabs', 'browser.readLater', 'browser.find', 'browser.focusAddress'];
   assert.deepEqual(posts, named.map((command) => ({ n: 'n1', b: [{ k: 'browserKey', command }] })));
   // AltGr+F as Windows and Linux report it, and Ctrl+Alt+F where it types another character (Hungarian [, Croatian [).
   press('[', 'KeyF', alt, true);
@@ -181,7 +183,8 @@ test("a page names the Browser's own keys, holds none of them back, and leaves t
   press('\u0111', 'KeyF', alt);
   press('\u00f0', 'KeyF', {}, true);
   // Other chords, a held key, a letter that only sits where B does, and a key the page took.
-  press('f', 'KeyF', { ctrlKey: true });
+  press('w', 'KeyW', { ctrlKey: true });
+  press('L', 'KeyL', shift);
   press('F', 'KeyF', { ...alt, shiftKey: true });
   press('f', 'KeyF', { ...alt, metaKey: true });
   press('f', 'KeyF', { ...alt, repeat: true });

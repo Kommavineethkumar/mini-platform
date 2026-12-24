@@ -107,7 +107,10 @@
   const browserKeyOf = (e) => {
     if (!e.ctrlKey || e.metaKey || e.getModifierState?.('AltGraph')) return null;
     if (e.altKey && !e.shiftKey && e.code === 'KeyF' && letter(e, 'f', 'KeyF')) return 'browser.findInTabs';
-    if (!e.altKey && e.shiftKey && letter(e, 'b', 'KeyB')) return 'browser.readLater';
+    if (e.altKey) return null;
+    if (e.shiftKey) return letter(e, 'b', 'KeyB') ? 'browser.readLater' : null;
+    if (letter(e, 'f', 'KeyF')) return 'browser.find';
+    if (letter(e, 'l', 'KeyL')) return 'browser.focusAddress';
     return null;
   };
   window.addEventListener('keydown', (e) => {
