@@ -13,6 +13,7 @@ import { deskNow, deskTape, forgetTapeSpan, openTape, restoreMoment, rewindOpen,
 import { labFork, labTape } from "../state/labs";
 import { forkFromMoment } from "../state/forkMomentStore";
 import { recallAppName } from "../state/layoutRecallStore";
+import { useBackdrop } from "./useBackdrop";
 
 /** The legend every Tape surface carries: what is on the film and what is not. */
 export const TAPE_ON = "On the tape: which panes stood where, how they were split, and each page's address.";
@@ -81,21 +82,6 @@ export function TapePreviewMount() {
 }
 
 // ---------------------------------------------------------------- Rewind the desk
-
-/** A press on the dim backdrop (not the dialog) closes it. */
-function useBackdrop(close: () => void) {
-  const ref = useRef<HTMLDivElement>(null);
-  const latest = useRef(close);
-  latest.current = close;
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const down = (e: PointerEvent) => { if (e.target === el) latest.current(); };
-    el.addEventListener("pointerdown", down);
-    return () => el.removeEventListener("pointerdown", down);
-  }, []);
-  return ref;
-}
 
 /** Mounted with the other overlays (frame/FrameOverlays.tsx). */
 export function RewindDeskMount() {
