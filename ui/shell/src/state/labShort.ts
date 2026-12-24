@@ -452,6 +452,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   otherschedules: "Your own events from every workspace in one schedule, and what clashes. Only you see them.",
   datedone: "Mark a chore or a bill done from Schedule, and undo it there.",
   weekwent: "Says how the week's hours went on your events, beside the week before.",
+  pointSets: "A short agenda to begin with, and your own sets of points to use again.",
   workhours: "Offers you time only in the hours and on the days you work, without your lunch.",
   catchUp: "What your meetings of the last two weeks decided, with what is new to you marked.",
   findSaid: "Search in Schedule also finds decisions and next steps written down in meetings.",
