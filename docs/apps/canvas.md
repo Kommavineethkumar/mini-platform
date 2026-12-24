@@ -694,7 +694,7 @@ On a map that grows to both sides, a new top-level child goes on the side that h
 
 ### Fold and unfold
 
-Select a node that has children and press `Mod+.` to fold it. The children and everything below them are then hidden. They are not drawn and cannot be clicked, but they stay on the board and still count toward the 2000 shape limit. Press `Mod+.` again to unfold. Adding a child to a folded node unfolds it. Folded branches are left out of PNG and SVG export. Canvas does not draw a marker on a folded node.
+Select a node that has children and press `Mod+.` to fold it. The children and everything below them are then hidden. They are not drawn and cannot be clicked, but they stay on the board and still count toward the 2000 shape limit. A small mark beside the node says how many are hidden, for example `+2`. Press `Mod+.` again to unfold. Adding a child to a folded node unfolds it. Folded branches are left out of PNG and SVG export. Canvas does not draw a marker on a folded node.
 
 ### Move nodes by dragging
 

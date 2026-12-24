@@ -13,6 +13,7 @@ import { SPROUT_R, type SproutButton, type SproutGhost } from "./sprout";
 import { VOTE_DOTS_SHOWN, type VoteMark } from "./vote";
 import type { Dir } from "./connectorOps";
 import { isBox, isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type Shape, type ShapeId } from "./model";
+import { dirOfRoot, mindForest, subtreeOf } from "./mindTree";
 import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
 import type { Guide } from "./snap";
 import { HEX_INSET, boxed, handlePoints, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
@@ -857,6 +858,29 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, co
   g.restore();
 }
 
+/** The mark on a folded mind map node: its height, its words' size and how far off the node it sits, in canvas units. */
+const FOLD = { h: 22, size: 13, gap: 6 } as const;
+
+/** How many nodes a folded one hides, on the side its branch grew: without it a folded branch looks deleted. */
+function drawFolded(g: CanvasRenderingContext2D, layout: Layout, id: ShapeId, s: BoxShape, m: Mat, pal: Palette, patch: string, zoom: number, dpr: number) {
+  const forest = mindForest(layout.doc), node = forest.nodes.get(id), n = node?.children.length ? subtreeOf(forest, id).length - 1 : 0;
+  if (!node || n < 1) return;
+  const root = dirOfRoot(layout.doc.get(node.root)), dir = root === "both" ? node.side ?? "right" : root;
+  const words = `+${n}`;
+  g.save();
+  g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+  g.font = `${FOLD.size}px ${pal.font}`;
+  const w = Math.max(FOLD.h, cachedTextWidth(g, words) + 14), { h, gap } = FOLD;
+  const x = dir === "right" ? s.w + gap : dir === "left" ? -gap - w : (s.w - w) / 2;
+  const y = dir === "down" ? s.h + gap : dir === "up" ? -gap - h : (s.h - h) / 2;
+  g.beginPath(); g.roundRect(x, y, w, h, h / 2);
+  g.fillStyle = patch; g.fill();
+  g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = s.stroke === "none" ? pal.muted : pal.fills[s.stroke].stroke; g.stroke();
+  g.fillStyle = pal.ink; g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillText(words, x + w / 2, y + h / 2 + 0.5);
+  g.restore();
+}
+
 /** The dot grid: a dot every `GRID_BASE` canvas units at 100 %, never closer than `GRID_MIN_PX` on screen. */
 export const GRID_BASE = 24;
 export const GRID_MIN_PX = 12;
@@ -1188,6 +1212,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       return;
     }
     drawShape(g, s, m, pal, zoom, id === editing, dpr, up, scene.tallies?.get(id), patchOf(s));
+    if (scene.crisp && zoom >= 0.22 && s.mind?.folded === true) drawFolded(g, layout, id, s, m, pal, patchOf(s), zoom, dpr);
   };
   for (const id of list) {
     const p = hasMoved ? moved.get(id) : undefined, s = p ? p.shape : doc.get(id)!;
@@ -1225,7 +1250,9 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       if (!b || layout.hidden.has(id)) continue;
       const line = isConnector(doc.get(id)) ? lineOf(id) : null;
       if (line) traceMark(g, line, color, zoom); else outline(g, b, color, zoom, true, dpr);
-      if (first) { tag(g, b.x - 4 / zoom, b.y - 4 / zoom, p.name, color, pal, zoom); first = false; }
+      // Over a frame the tag stands above the frame's own name, not on it.
+      const over = doc.get(id)?.kind === "frame" ? FRAME_LABEL.size + FRAME_LABEL.gap : 0;
+      if (first) { tag(g, b.x - 4 / zoom, b.y - (4 + over) / zoom, p.name, color, pal, zoom); first = false; }
     }
   }
   // Several shapes selected: each keeps a thin line and the dashed box around them all leads, so a full board selected stays readable.
