@@ -33,7 +33,7 @@ const portal = vi.hoisted(() => ({
   convs: [] as Conv[], room: new Map<string, { value: unknown; seq: number }>(), head: 0, log: [] as string[],
   offline: false, viewer: false, conflict: null as null | (() => void), outsider: "u_out",
   tasks: [] as Record<string, unknown>[], people: [] as unknown[], noTasks: "" as "" | "refused" | "lost", status: {} as Record<string, unknown>, words: {} as Record<string, unknown>,
-  picks: new Map<string, { value: unknown; seq: number; by: string; at: number }>(), picksHead: 0, noPicks: false,
+  picks: new Map<string, { value: unknown; seq: number; by: string; at: number }>(), picksHead: 0, noPicks: false, noIndex: false,
 }));
 /** What must be there, or the test stops here. */
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
@@ -96,6 +96,7 @@ vi.mock("../api/client", async (orig) => {
     }
     if (!path.includes("/items")) return {};
     if (method === "GET") return json({ head: portal.head, entries: Object.fromEntries([...portal.room].map(([id, e]) => [id, { ...e, by: "u_priya", at: 1 }])) });
+    if (portal.noIndex) throw new TypeError("Failed to fetch");
     portal.conflict?.(); portal.conflict = null;
     const op = body.ops[0], now = portal.room.get(op.id);
     if ((now?.seq ?? 0) !== op.ifSeq) return json({ applied: [], rejected: [{ i: 0, code: "conflict", current: { ...now, id: op.id } }] });
@@ -160,7 +161,7 @@ const entry = (key = "launch") => portal.room.get(discussionEntryId(CANVAS, key)
 const count = () => document.querySelector<HTMLButtonElement>(".ph-talk");
 
 beforeEach(() => {
-  Object.assign(portal, { convs: [], room: new Map(), head: 0, log: [], offline: false, viewer: false, conflict: null, status: {}, words: {}, picks: new Map(), picksHead: 0, noPicks: false, tasks: [], noTasks: "", people: [{ id: "u_me", name: "Sara" }, { id: "u_priya", name: "Priya" }, { id: "../x", name: "Bad" }, null] });
+  Object.assign(portal, { convs: [], room: new Map(), head: 0, log: [], offline: false, viewer: false, conflict: null, status: {}, words: {}, picks: new Map(), picksHead: 0, noPicks: false, noIndex: false, tasks: [], noTasks: "", people: [{ id: "u_me", name: "Sara" }, { id: "u_priya", name: "Priya" }, { id: "../x", name: "Bad" }, null] });
   localStorage.clear();
   root = document.createElement("div"); document.body.appendChild(root);
   layout.value = { mode: 1, items: [{ id: "p", appId: CANVAS, viewId: "main", slot: "pane" }] } as never;
@@ -1198,11 +1199,41 @@ describe("a task from a comment", () => {
     await click(person("Priya"));
     await click(button("Make task", sheet()));
     expect(portal.tasks).toEqual([{ title: "Draw the poster", assignee: "user:u_priya", notes: `From a comment by Priya on Launch plan in Canvas.\n\nDraw the poster, @Sara\nIn two sizes\n\nmini://open?app=${CANVAS}&item=launch&ws=ws` }]);
-    expect(messages()[0].textContent).toContain("Task made");
+    expect(messages()[0].textContent).toContain("You made a task");
     await flush(30);
     expect(document.activeElement).toBe(messages()[0].querySelector(".idisc-more"));
-    await click(button("Open the task Draw the poster", sheet()));
+    await click(button("Open the task from Priya's comment: Draw the poster, @Sara In two sizes", sheet()));
     expect(layout.value.items.find((i) => i.appId === "dev.mini.teamboard")?.params).toMatchObject({ workspace: "ws", task: "tsk_1" });
+    expect(discussionSheet.value).toBeNull();
+  });
+
+  it("still says so after Mini was closed, and to everyone else in the place", async () => {
+    board();
+    talk("launch", ["Draw the poster", "And print it"]);
+    await show(); await open();
+    await choose(0, "Make a task");
+    await click(button("Make task", sheet()));
+    await choose(0, "Make a task");
+    await click(button("Make task", sheet()));
+    // Closed, with all this window knew, and opened again by somebody who may only read.
+    await act(async () => { render(null, root); sharedForgot("p"); resetDiscussionsForTests(); contexts.value = null; });
+    await show("viewer"); await open();
+    expect(messages()[0].textContent).toContain("You made a task");
+    expect(messages()[1].textContent).not.toContain("a task");
+    await click(button("Open task 2 from Priya's comment: Draw the poster", sheet()));
+    expect(layout.value.items.find((i) => i.appId === "dev.mini.teamboard")?.params).toMatchObject({ task: "tsk_2" });
+  });
+
+  it("says when it is made but could not be shown under the comment", async () => {
+    board();
+    talk("launch", ["Do it"]);
+    await show(); await open();
+    await choose(0, "Make a task");
+    portal.noIndex = true;
+    await click(button("Make task", sheet()));
+    expect(portal.tasks).toHaveLength(1);
+    expect(sheet().querySelector('input[aria-label="Task"]')).toBeNull();
+    expect(toasts.value.map((x) => x.text)).toContain("Task made. Mini could not show it under the comment.");
   });
 
   it("gives it to no one unless asked to, and Escape puts the form away and leaves the sheet", async () => {
