@@ -50,7 +50,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
     const { thing } = await t.of("Asha").action("belongings.add.v1", { name: "Projector", place: "Cellar", price: 450, serial: "SN-77" }) as { thing: { id: string } };
     await t.of("Asha").action("belongings.photo.add.v1", { id: thing.id, photo: `${THUMB}BBBB`, thumb: THUMB });
     const asha = await open("Asha"), ben = await open("Ben"), vic = await open("Vic");
-    const teamTab = async (p: typeof asha) => { const tab = await until("the team's tab", () => p.root.querySelectorAll<HTMLElement>("[role=tab]")[1]); tab.click(); };
+    const teamTab = async (p: typeof asha) => { const tab = await until("the team's tab", () => p.root.querySelectorAll<HTMLElement>('[aria-label="Whose things"] button')[1]); tab.click(); };
     await teamTab(ben); await teamTab(vic);
     await ben.says("share?");
     expect(vic.find("Add a shared thing")).toBeUndefined();
@@ -135,7 +135,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
       return v?.kind === "item" && v.next?.length === 2 ? c : undefined;
     });
     expect(copy.me).toBe(id("Ben"));
-    expect(morningOf(copy.entries, copy.me, days(22))).toEqual({ back: 0, mine: 0, wanted: 1, broken: 0, look: 0 });
+    expect(morningOf(copy.entries, copy.me, days(22))).toEqual({ back: 0, mine: 0, wanted: 1, broken: 0, look: 0, care: 0 });
     // And for an answer about it: the worker finds the same copy by the workspace it is asked in.
     expect(await t.of("Ben").action("belongings.shared.v1", { query: "projector" })).toMatchObject({ count: 1, things: [{ name: "Projector", hasIt: "You", lookedAfterBy: "Asha", booked: [{ by: "You" }, { by: "Asha" }] }] });
 
@@ -170,6 +170,13 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
     await ben.press("I'll look after it");
     for (const p of [asha, vic]) await until("who looks after it now", () => !words(p.root).includes("look after it any more") && /Looked after by\s*Ben/.test(words(p.root)));
     expect(things()[0]?.value).toMatchObject({ owner: { id: id("Ben"), name: "Ben" } });
+    // Ben writes down its regular care. Anyone who may change things does it, and everyone reads by whom; Vic is offered nothing.
+    await ben.press("More for Projector");
+    await ben.anywhere("Write down its regular care");
+    await ben.fill("What it needs", "Clean the filter");
+    await ben.anywhere("Save");
+    for (const p of [asha, vic]) await p.says("Clean the filter, every 3 months");
+    expect(vic.find("Done today: Clean the filter")).toBeUndefined();
     // Asha stops sharing it, and takes that back: it comes back for everyone as it was.
     await asha.press("More for Projector");
     await asha.anywhere("Stop sharing");
