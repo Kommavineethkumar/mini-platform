@@ -126,8 +126,12 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
     await ben.says("2 would use it");
     await asha.press("Figma, ");
     await asha.press("We pay for it now");
-    await asha.fill("Renews next", day(30));
+    // It is tried for free first, so whoever looks after it is asked about it before the first payment.
+    await asha.fill("Renews next", day(6));
+    [...document.querySelectorAll<HTMLElement>("label")].find((l) => words(l).includes("free trial"))?.click();
     await asha.anywhere("Add it");
+    for (const p of [asha, ben, vic]) await p.says("Keep or cancel Figma");
+    await vic.says("Free until");
     for (const p of [ben, vic]) await p.says("Asha looks after it · 2 use it");
     await until("the notice for Ben", () => ben.told().length > 0);
     expect([asha.told(), ben.told(), vic.told()]).toEqual([["Ben asks the team to pay for Figma"], ["The team pays for Figma now, which you asked for"], []]);
@@ -148,6 +152,19 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
     await asha.says("You asked everyone today. 1 has answered.");
     for (const p of [asha, vic]) await p.says("3 seats, 1 uses it");
     await until("answered", () => !words(ben.root).includes("Do you use this?"));
+
+    // Ben can not look after it any more: Asha sees that and takes it over, and he is told. Vic is offered nothing.
+    await ben.press("Miro, ");
+    await ben.press("More");
+    await ben.anywhere("Find someone to look after it");
+    await asha.says("Needs someone to look after it");
+    await vic.says("needs someone to look after it");
+    expect(vic.find("I'll look after Miro")).toBeUndefined();
+    ben.front(false);
+    await asha.press("I'll look after Miro");
+    await until("the notice for Ben", () => ben.told().includes("Asha looks after Miro now"));
+    await ben.says("Asha looks after it");
+    expect(room.entries().filter((e) => e.id.startsWith("o:"))).toEqual([]);
 
     // It is done: over for everyone, and no longer in what the team pays.
     await asha.press("Hosting is cancelled");

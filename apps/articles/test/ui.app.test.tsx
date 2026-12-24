@@ -233,3 +233,14 @@ it("keeps copies for a site that is ready offline out of Saved, until Save is pr
   expect(must(document.querySelector(".pane [aria-pressed]")).getAttribute("aria-pressed")).toBe("true");
   expect(puts()).toEqual([]);
 });
+
+it("offers nothing to look for or to mark while only pages are saved, and all of it once a site is followed", async () => {
+  const rows = () => all('[role="menuitem"]').map((r) => r.querySelector(".t")?.firstChild?.textContent);
+  await start({ change: (s) => { s.sites = []; s.posts = []; } });
+  await press("More");
+  expect(rows()).toEqual(["Bring sites from another reader", "Keyboard shortcuts"]);
+  await stop();
+  await start();
+  await press("More");
+  expect(rows()).toEqual(["Look for new posts", "Mark all as read", "Words to watch or leave out", "Bring sites from another reader", "Take your sites with you", "Keyboard shortcuts"]);
+});

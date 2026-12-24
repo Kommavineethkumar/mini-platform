@@ -1,8 +1,8 @@
 // Putting a frame round shapes and taking it off again (framing.ts): everything stays where it is on the board, the lines
 // between the shapes go in and out with them, and what is in front stays in front.
 import { describe, expect, it } from "vitest";
-import { canFrame, FRAME_ROOM, frameAroundOps, unframeOps } from "../src/framing";
-import { transact, type Doc, type DocOp, type Shape, type ShapeId } from "../src/model";
+import { canFrame, FRAME_ROOM, frameAroundOps, removeUnlockedOps, unframeOps } from "../src/framing";
+import { removeOps, transact, type Doc, type DocOp, type Shape, type ShapeId } from "../src/model";
 import { Layout } from "../src/spatial";
 import { connector, rect } from "./fixtures/boards";
 
@@ -82,5 +82,42 @@ describe("taking a frame off", () => {
 
   it("does nothing to a shape that is no frame", () => {
     expect(unframeOps(new Layout(board()), A)).toEqual({ ops: [], kept: [] });
+  });
+});
+
+describe("deleting a frame that holds locked shapes", () => {
+  const F = "f:1" as ShapeId, G = "f:2" as ShapeId, NEXT = "z:1" as ShapeId;
+  const locked = { locked: true };
+  const held = (extra: [ShapeId, Shape][] = []): Doc => new Map<ShapeId, Shape>([
+    [F, rect({ kind: "frame", parent: root("A"), x: 100, y: 50, w: 600, h: 400, rot: 0.3 })],
+    [A, rect({ parent: { id: F, pos: "A" }, x: 10, y: 10, ...locked })],
+    [B, rect({ parent: { id: F, pos: "B" }, x: 200, y: 10 })],
+    [G, rect({ kind: "frame", parent: { id: F, pos: "C" }, x: 10, y: 200, w: 200, h: 150 })],
+    [C, rect({ parent: { id: G, pos: "A" }, x: 20, y: 20, ...locked })],
+    [NEXT, rect({ parent: root("B") })],
+    ...extra,
+  ]);
+
+  it("takes the rest, leaves them where they were in the frame's place, and one undo brings it all back", () => {
+    const doc = held(), was = new Layout(doc), { ops, kept } = removeUnlockedOps(was, [F]), after = transact(doc, ops), now = new Layout(after.doc);
+    expect(kept).toEqual([A, C]);
+    expect(now.tree.order).toEqual([A, C, NEXT]);
+    // Places are written whole in a turned frame's space, so to within a unit.
+    for (const [i, b] of places(now, kept).entries()) for (const [j, n] of b.entries()) expect(Math.abs(n - (places(was, kept)[i]?.[j] ?? 0))).toBeLessThanOrEqual(1);
+    expect(kept.map((id) => (now.doc.get(id) as { locked?: boolean }).locked)).toEqual([true, true]);
+    expect(new Map(transact(after.doc, after.inverse).doc)).toEqual(new Map(doc));
+  });
+
+  it("leaves a locked frame with all it holds, and a locked line only while both its shapes stay", () => {
+    const line = (to: ShapeId) => connector({ parent: { id: F, pos: "D" }, from: { shape: A, side: "auto" }, to: { shape: to, side: "auto" }, ...locked });
+    const doc = held([[L, line(C)], [OUT, line(B)]]);
+    const { ops, kept } = removeUnlockedOps(new Layout(new Map([...doc, [G, { ...must(doc.get(G)), ...locked }]] as [ShapeId, Shape][])), [F]);
+    expect(kept).toEqual([A, G, L]);
+    expect(ops.filter((o) => o.op === "delete").map((o) => o.id).sort()).toEqual([B, F, OUT].sort());
+  });
+
+  it("is a plain delete with nothing locked inside", () => {
+    const l = new Layout(board());
+    expect(removeUnlockedOps(l, [A])).toEqual({ ops: removeOps(l.doc, l.tree, [A]), kept: [] });
   });
 });

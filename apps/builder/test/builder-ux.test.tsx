@@ -168,7 +168,7 @@ describe("Start › Your apps", () => {
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: host() }), root); });
     await press("Start from a template");
     await until(() => root.querySelector(".bd-start") === null && document.querySelector('[role="dialog"]') !== null, "the template picker");
-    expect(root.querySelector('.bd-side [aria-current="page"]')?.textContent).toContain("Compose");
+    expect(root.querySelector('.bd-side [aria-current="page"]')?.textContent).toContain("Set up your app");
     // Leaving the picker without choosing goes back to where it was opened from.
     await press("Cancel");
     expect(root.querySelector(".bd-start")).not.toBeNull();

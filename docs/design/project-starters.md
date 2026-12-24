@@ -150,11 +150,18 @@ test machine". The welcome says what matters today; this list is the same for ev
 * **Ticks are shared, and the card says so.** What somebody ticked follows them to another computer, and the team sees in the dialog
   how far each one is, as does whoever opens "Get Ben started…". Putting the list away is told to nobody. A viewer cannot write to the
   place, so their ticks stay on their computer, and the card says that instead.
+* **What was missing in them.** Whoever works through the list knows best what it leaves out. "Something missing?" on the card tells the
+  person who wrote it, in one line (`frame/MissingStepDialog.tsx`), and says that everybody in the place can read it. They find it on
+  their Home, once their own first steps and welcome are not in the way, and "Add it to the steps…" opens the list with it as a new
+  step to put into words. It can be put away too. The dialog shows what waits to anybody who may change the list, also when the
+  writer has left. A viewer is not offered it, because they could not tell anybody.
 * **What is kept.** In the place's `starters` room, one entry `first-steps` and one `steps-<them>` for each person who ticked something.
   The Portal records who wrote an entry, and ticks under another person's id are ignored. A step keeps its id when its words change,
-  so its ticks stay. Ticks older than 180 days go when the list is next changed.
+  so its ticks stay. Ticks older than 180 days go when the list is next changed. What somebody missed is an entry `missing-<word>` of
+  theirs, and `missing-seen` says which of them were looked at.
 
-The rules are in `state/firstSteps.ts` (pure), what is read and written in `state/firstStepsStore.ts`.
+The rules are in `state/firstSteps.ts` (pure), what is read and written in `state/firstStepsStore.ts`. What was missing: `state/stepsMissing.ts` and
+`state/stepsMissingStore.ts`.
 
 ## Who to ask
 
@@ -176,6 +183,33 @@ team writes it once, for a workspace or a project (`frame/WhoToAskDialog.tsx`).
 
 The rules are in `sdk/types/whoToAsk.ts` (pure), what is read and written in `state/whoToAskStore.ts`. The list is read when the command bar opens
 in a team's place, when somebody is welcomed, and by its dialog. Agents read it with the team's words (below).
+
+## Meet your team
+
+A new teammate sees names. This says who the people are: each person writes a few words about themselves, once for a workspace, and
+everybody in it reads them (`frame/MeetTeamDialog.tsx`).
+
+* **What somebody can say.** What they do here, the best way to reach them, their usual hours, and one thing that is good to know. All
+  of it is optional, and nothing is filled in for them: Mini does not suggest a job, and does not guess hours from when they are here.
+* **Reading it.** Whoever is here now comes first, then who wrote something, then the rest by name, each with "Write a message". Hours
+  stand in the reader's own time, with the person's own under them where the two clocks differ, and with "outside their usual hours"
+  when that is so. What the team asks somebody about (above) is shown with them.
+* **Finding somebody.** By name, or by what they do: "About Asha" in the command bar, and a find field in the list from seven people on.
+* **Finding a time.** "Find a time" beside somebody, where the workspace has Schedule (`frame/FindTimeDialog.tsx`). It offers the next times
+  when neither is busy, by Schedule's own rules, in the usual hours of both where they wrote them, with what time that is for the other
+  where the clocks differ. When the two days do not meet it says so, and offers what is early or late for the reader, never the other
+  way round without saying it. "Invite" puts an event in the workspace's Schedule after looking once more that the time is still open;
+  Undo takes it out, unless somebody changed it. The hello on a first day goes by the same hours.
+* **Where it opens.** "Meet your team…" in the command bar and in "Here now" behind More, and the welcome card, which also says what each
+  person does. "Introduce yourself" is there too, and on the first steps card, until something is written.
+* **Writing it.** Only the person, for themselves. An entry counts only when its author is the person it is about, so words that somebody
+  else puts under a name are never shown. "Undo" and "Take it away" work as for every list here. In the next workspace the form starts
+  from what they wrote in the last one, on this computer, and nothing is shared there until they press "Save".
+* **What is kept.** One entry `about-<person>` in the workspace's `about` room. Viewers can read but not write. Somebody who left is
+  not shown.
+
+What is kept is in `sdk/types/aboutPeople.ts`, how it is said in `state/aboutPeople.ts` (both pure), what is read and written in `state/aboutStore.ts`.
+Agents read it with who is on the team, and find somebody by it.
 
 ## The words you use
 
@@ -252,7 +286,10 @@ Handing work over gives it away. Somebody who is out for a week wants it looked 
   keeps the cover while its end stays the same. The note for later is `back-<them>~<who covered>` in the `starters` room, until "Got it".
   Everybody in the workspace can read both, and the forms say so. An older Mini shows the status without who covers.
 
-The rules are in `state/cover.ts` (pure), the reads and writes in `state/coverStore.ts`.
+An agent can do the same for the person, who is asked first: say that they are away and who covers, read what they look after for others,
+and read what was kept for them ([collaboration-framework.md](collaboration-framework.md), "What someone says of themselves").
+
+What an entry may say is `sdk/types/teamStatus.ts`, the rules are in `state/cover.ts` (pure), the reads and writes in `state/coverStore.ts`.
 
 ## The story so far
 

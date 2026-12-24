@@ -271,6 +271,47 @@ describe("platform worker", () => {
         { capability: "storage.kv", op: "delete", args: { key: "reminder:mum" } },
       ]);
     });
+    it("one that comes every month is shown, then waits for the next, on its own day", async () => {
+      vi.setSystemTime(Date.parse("2026-01-20T09:00:00Z"));
+      const set = ctx();
+      expect(await run("platform.reminder.set.v1", { id: "rent", text: "Pay rent", at: "2026-01-31T09:00+01:00", repeats: "month", timeZone: "europe/berlin" }, set.c))
+        .toEqual({ id: "rent", text: "Pay rent", when: "Every month", nextAt: Date.parse("2026-01-31T08:00Z"), repeats: "month", day: 31, timeZone: "Europe/Berlin" });
+      const value = (set.calls[0]?.args as { value: unknown }).value;
+      expect(value).toEqual({ text: "Pay rent", at: Date.parse("2026-01-31T08:00Z"), again: { repeats: "month", day: 31, minute: 540, zone: "Europe/Berlin" } });
+      vi.setSystemTime(Date.parse("2026-01-31T08:00:01Z"));
+      const { c, calls } = timer({ "storage.kv/get": () => ({ value }) });
+      expect(await run("platform.reminder.fire.v1", { id: "rent" }, c)).toEqual({ shown: true });
+      expect(calls.map((x) => `${x.capability} ${x.op}`)).toEqual(["storage.kv get", "schedule remove", "notify toast", "storage.kv set", "schedule set"]);
+      expect(calls[3]?.args).toMatchObject({ value: { at: Date.parse("2026-02-28T08:00Z"), again: { day: 31 } } });
+    });
+    it("one missed for months is shown once; a zone left out is the offset of its time", async () => {
+      const again = { repeats: "year", day: 5, minute: 540, zone: 60 }, at = Date.parse("2024-03-05T08:00Z");
+      vi.setSystemTime(Date.parse("2026-12-24T11:00Z"));
+      const { c, calls } = timer({ "storage.kv/get": () => ({ value: { text: "Renew", at, again } }) });
+      expect(await run("platform.reminder.fire.v1", { id: "mum" }, c)).toEqual({ shown: true });
+      expect(calls.filter((x) => x.op === "toast")).toHaveLength(1);
+      expect(calls.find((x) => x.op === "set")?.args).toMatchObject({ value: { at: Date.parse("2027-03-05T08:00Z") } });
+      const set = ctx();
+      await run("platform.reminder.set.v1", { text: "Renew", at: "2027-03-05T09:00+01:00", repeats: "year" }, set.c);
+      expect(set.calls[0]?.args).toMatchObject({ value: { again } });
+    });
+    it("keeps what it is about, gives it to the notice, and takes nothing that cannot be opened", async () => {
+      const about = { app: "dev.mini.notes", params: { noteId: "n1" }, workspace: "local:ws_1" }, set = ctx();
+      expect(await run("platform.reminder.set.v1", { id: "mum", text: "Budget", at: "2026-12-24T17:00Z", about }, set.c)).toMatchObject({ when: "Once", about });
+      const value = (set.calls[0]?.args as { value: Record<string, unknown> }).value;
+      expect(value.about).toEqual(about);
+      vi.setSystemTime(AT + 2_000);
+      const { c, calls } = timer({ "storage.kv/get": () => ({ value }), "schedule/list": () => ({ schedules: [{ id: "reminder-mum", action: "platform.reminder.fire.v1", input: { id: "mum" } }] }) });
+      expect(await run("platform.reminder.list.v1", {}, c)).toMatchObject({ reminders: [{ id: "mum", about }] });
+      await run("platform.reminder.fire.v1", { id: "mum" }, c);
+      expect(calls.find((x) => x.op === "toast")?.args).toEqual({ text: "Reminder: Budget", deliver: true, view: { viewId: "reminder", params: { about } } });
+      for (const bad of ["x", {}, { app: "dev.mini.notes" }, { app: "dev.mini.browser", url: "javascript:alert(1)" }, { app: "a b", params: {} }, { app: "dev.mini.notes", params: { x: "y".repeat(5_000) } }])
+        await refused(run("platform.reminder.set.v1", { text: "x", inMinutes: 5, about: bad }, ctx().c));
+    });
+    it("refuses a repeat it does not know, or one with no first time", async () => {
+      for (const x of [{ at: "2026-12-25T09:00Z", repeats: "decade" }, { inMinutes: 5, repeats: "month" }, { daily: "09:00", repeats: "month" }, { at: "2026-12-25T09:00Z", repeats: "month", timeZone: "Mars/Base" }, { at: "2026-12-25T09:00Z", repeats: "month", day: 32 }])
+        await refused(run("platform.reminder.set.v1", { text: "x", ...x }, ctx().c));
+    });
     it("a window that counted it down shows it at its moment, and whoever takes it off is the only one to show it", async () => {
       vi.setSystemTime(AT);
       const first = ctx({ ...kept(AT), "schedule/remove": () => ({ removed: true }) }), second = ctx({ ...kept(AT), "schedule/remove": () => ({ removed: false }) });

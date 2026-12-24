@@ -81,8 +81,11 @@ export function useWays(team: TeamDecks | undefined, shared: { id: string; place
       return { asked: ids.length, undo: async () => { const left = ids.filter((id) => room.get(id)); try { if (left.length) await room.batch(left.map((id) => ({ op: "del" as const, id }))); } catch { throw away(); } } };
     },
     unwant: async ({ id, front, from, who: name }) => {
-      await put(wantedEntry(id), undefined);
-      return async () => { await put(wantedEntry(id), { front, from, who: name }); };
+      const at = wantedEntry(id), was = room.get(at), answered = () => new Error("Somebody answered this one already.");
+      if (!was) throw answered();
+      // Two who answer it in the same moment would both add a card.
+      try { await room.remove(at, { ifSeq: was.seq }); } catch (e) { throw (e as { collabCode?: string }).collabCode === "collab_conflict" ? answered() : away(); }
+      return async () => { await put(at, { front, from, who: name }); };
     },
   };
 }

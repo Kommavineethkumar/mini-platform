@@ -6,9 +6,9 @@ import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { balancesScreen, balancesWidget, entryOut, type EntryOut, explain, type ExplainOut, findScreen, type GroupFull, type GroupOut, groupOut, type GroupRow, groupRow, inOrder, sayIn, summary, toCsv } from "./answers";
 import { changedFields, type CostFields, costFrom, fieldsOf, paymentFrom, type PaymentFields, personIn, type Problem } from "./costs";
 import { guessCurrency, isCurrency } from "./currencies";
-import { dayInWords, dayOf } from "./days";
+import { dayInWords, dayOf, isDay } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
-import { type Cost, type Entry, forMe, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, QUESTION_MAX, type Person, tally } from "./group";
+import { type Cost, type Entry, forMe, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, QUESTION_MAX, type Person, sumsOf, tally } from "./group";
 import { costDates } from "./forSchedule";
 import { toDecimal } from "./money";
 import { comingUp, nextOf } from "./monthly";
@@ -44,7 +44,7 @@ export type Actions = FileActions & {
   "sharedcosts.entry.delete.v1": { input: { id: string }; output: Saved };
   "sharedcosts.entry.restore.v1": { input: { id: string; /** False: its share was not in Spending when it was deleted. */ share?: boolean }; output: Saved };
   "sharedcosts.group.add.v1": { input: { name: string; people: string[]; currency?: string; trip?: string }; output: GroupSaved };
-  "sharedcosts.group.update.v1": { input: { group: string; name?: string; currency?: string; archived?: boolean; intoSpending?: boolean; trip?: string }; output: GroupSaved };
+  "sharedcosts.group.update.v1": { input: { group: string; name?: string; currency?: string; archived?: boolean; intoSpending?: boolean; trip?: string; settleBy?: string }; output: GroupSaved };
   "sharedcosts.group.delete.v1": { input: { group: string }; output: GroupSaved };
   "sharedcosts.group.restore.v1": { input: { id: string }; output: GroupSaved };
   "sharedcosts.person.save.v1": { input: { group: string; person?: string; name: string }; output: GroupSaved };
@@ -90,6 +90,12 @@ function currencyFrom(given: unknown): string {
 function tripFrom(given: unknown): string | undefined {
   if (given === undefined || given === "") return undefined;
   if (!isTripId(given)) throw refuse("trip is a trip's id, as trips.list.v1 gives it.");
+  return given;
+}
+/** The day a group agrees to settle up by. An empty one takes it away. */
+function settleFrom(given: unknown): string | undefined {
+  if (given === "") return undefined;
+  if (!isDay(given)) throw refuse("The day to settle up by is a date like 2027-01-31.");
   return given;
 }
 function groupName(given: unknown): string {
@@ -375,6 +381,14 @@ export default defineWorker<Actions>({
         const trip = tripFrom(input.trip), { trip: linked, ...rest } = d.group;
         before.trip = linked ?? "";
         d.group = trip ? { ...rest, trip } : rest;
+      }
+      if (input.settleBy !== undefined) {
+        const day = settleFrom(input.settleBy), { settleBy: had, ...rest } = d.group;
+        before.settleBy = had ?? "";
+        d.group = day ? { ...rest, settleBy: day } : rest;
+        // Else the day would be set and never show. Putting back an older one is fine.
+        if (day && day >= today()) { const sums = sumsOf(d.group, d.entries); if (sums.payments && sums.met) throw refuse("What is owed now is for costs after that day. Pick a later day.", "conflict"); }
+        said = day ? `To settle by ${dayInWords(day, today())}:` : "No day to settle up by any more:";
       }
       if (input.intoSpending !== undefined) {
         const { spend, ...rest } = d.group;

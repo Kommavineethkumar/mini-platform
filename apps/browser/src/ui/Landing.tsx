@@ -1,6 +1,7 @@
 // Downloads land (Labs, browse.html#downloads-land): the strip at the bottom of the pane where a finished download lands as a
 // card, and the shelf of recent ones. A card can be dragged into another pane or app (it carries the file's location, never the
-// address it came from), a PDF can be opened in Reader with the existing `open.file` intent, and the location can be copied:
+// address it came from), one press keeps a copy in the workspace's folder and opens it in its app (KeepDownload.tsx; from an older
+// Mini a PDF opens in Reader as before), and the location can be copied:
 // every drag has buttons beside it. Nothing is opened or run on its own. The strip sits in the pane's flow under the page, so
 // it never covers a native page. With the Labs switch off it draws nothing.
 import type { RefObject } from "preact";
@@ -14,6 +15,8 @@ import { downloadOriginOf } from "../askWhere";
 import { downloadOriginLine } from "../core/askDownload";
 import { copyText } from "../tabActions";
 import { mini } from "../mini";
+import { keepable, keeping } from "../keepDownload";
+import { KeepDownload } from "./KeepDownload";
 import { focusFell } from "./focusFell";
 
 export function DownloadLanding() {
@@ -26,8 +29,9 @@ export function DownloadLanding() {
   const retryAnchor = useRef<HTMLButtonElement>();
   const [hovered, setHovered] = useState(false);
   const [focusWithin, setFocusWithin] = useState(false);
-  const held = hovered || focusWithin;
   const oldest = cards[cards.length - 1]?.id;
+  // A card whose copy is on its way stays until that is over: how it went is said on it.
+  const held = hovered || focusWithin || (!!oldest && keeping.value.includes(oldest));
 
   // The oldest landed card settles onto the shelf after a while, but never while the pointer or focus is on the strip.
   useEffect(() => {
@@ -126,7 +130,8 @@ function LandCard({ d, fresh }: { d: Download; fresh?: boolean }) {
     const isLanded = landed.peek().some(row => row.id === d.id);
     return fresh ? isLanded : !isLanded && shelfOpen.peek() && shelf.peek().some(row => row.id === d.id);
   };
-  const readable = canOpenInReader(d);
+  const keep = keepable(d);
+  const readable = !keep && canOpenInReader(d);
   const opening = openingDownloads.value.includes(d.id);
   // Labs, Ask from where it asked, round sixty-four (core/askDownload.ts `downloadOriginLine`): where the download came from, the
   // same line as its row in the Downloads list, for as long as that row is listed. Only shown; the drag never carries it.
@@ -151,6 +156,7 @@ function LandCard({ d, fresh }: { d: Download; fresh?: boolean }) {
         <div class="dll-sub">{fresh ? <><Icon name="check" size={11} /> Landed · </> : null}{cardLine(d)}</div>
         {from && <div class="dll-sub dll-from" data-download-from="" title={from}>{from}</div>}
         {warning && <div class="dll-sub dll-from dll-warn" data-download-warning="" title={warning}>{warning}</div>}
+        {keep && <KeepDownload d={d} sub="dll-sub dll-from" ok={currentCard} />}
       </div>
       <div class="dll-acts">
         {readable && <Button size="sm" kind="ghost" label={opening ? `Opening ${d.name} in Reader` : `Open ${d.name} in Reader`} disabled={opening} onClick={() => { if (currentCard()) void openDownloadInReader(d); }}>{opening ? "Opening…" : "Open"}</Button>}
