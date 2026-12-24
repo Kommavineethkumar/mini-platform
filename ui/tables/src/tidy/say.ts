@@ -18,7 +18,7 @@ export function title(sheet: Sheet, f: Finding): string {
   switch (f.what) {
     case "numbers":
       if (!f.parts.length) return `${many(f.unclear?.rows.length ?? 0, "number")} can be read in two ways`;
-      if (f.uncounted) return `${many(f.uncounted, "number")} ${f.uncounted === 1 ? "is" : "are"} read as words`;
+      if (f.uncounted === n) return `${many(n, "number")} ${one ? "is" : "are"} read as words`;
       return f.asNumbers ? `${many(n, "number")} ${one ? "is" : "are"} kept as text` : `${many(n, "number")} ${one ? "is" : "are"} written differently`;
     case "repeated": return `${many(n, "row")} ${one ? "is" : "are"} there twice`.replace("twice", f.parts.some((p) => p.rows.length > 1) ? "more than once" : "twice");
     case "spelling": {
@@ -50,7 +50,7 @@ export function why(sheet: Sheet, f: Finding): string {
   switch (f.what) {
     case "numbers":
       if (!f.parts.length) return "";
-      return `${f.uncounted ? sheet.columns[f.column]?.kind === "text" ? `Because of them nothing in ${name} can be added up.` : "Answers leave them out until they are numbers." : f.asNumbers ? "Excel leaves them out when it adds up this column." : `Most of ${name} is written plainly. Other apps may not count these.`}${signs ? " The currency sign goes, as in the other rows." : ""}`;
+      return `${f.uncounted ? sheet.columns[f.column]?.kind === "text" ? `Because of them nothing in ${name} can be added up.` : f.uncounted < rowsOf(f) ? `${f.uncounted.toLocaleString("en-US")} of them ${f.uncounted === 1 ? "is" : "are"} read as words, so answers leave ${f.uncounted === 1 ? "it" : "them"} out.` : `Answers leave ${f.uncounted === 1 ? "it" : "them"} out for now.` : f.asNumbers ? "Excel leaves them out when it adds up this column." : `Most of ${name} is written plainly. Other apps may not count these.`}${signs ? " The currency sign goes, as in the other rows." : ""}`;
     case "repeated": return "The first of each stays. Two equal rows can both be right, so untick those.";
     case "spelling": return f.parts.some((p) => !p.sure) ? "Tick only what means the same." : "";
     case "spaces": return "At the ends, or more than one between words.";
@@ -85,5 +85,7 @@ export function done(sheet: Sheet, f: Finding, chosen: Chosen): string {
   return `Changed ${many(n, "cell")} in ${columnsOf(sheet, f)}.`;
 }
 
+/** The line beside an answer that leaves out figures it could count. */
+export const uncountedWords = (sheet: Sheet, u: { column: number; cells: number }): string => `${many(u.cells, "cell")} in ${cut(nameOf(sheet, u.column))} could be read as ${u.cells === 1 ? "a number" : "numbers"}.`;
 /** The line beside an answer whose groups are most likely one. */
 export const apartWords = (a: Apart): string => `${quoted(a.from)} is counted apart from ${quoted(a.to)}${a.more ? `, and ${many(a.more, "more group is", "more groups are")} like it` : ""}.`;

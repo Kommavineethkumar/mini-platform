@@ -8,7 +8,7 @@ import { fingerprint, readAll, replaceFile, same, Stopped, writeNew, type Disk, 
 import { Edits, type Mark, type Shape, type Typed } from "./edits";
 import { changesOf, fitsDraft, fitsMade, type Draft, type Keep, type Recent, type SheetPlace } from "./keep";
 import { EMPTY, fileNameOf, type Made, newKey, type Source } from "./made";
-import { answer, csvBytes, find, fits, holdsAnything, keep, type Making, newTable, openTable, order, pastedTable, read, rowsIn, starters, withChanges, xlsxBytes } from "./parts";
+import { answer, csvBytes, find, fits, holdsAnything, keep, type Making, newTable, openTable, order, pastedTable, read, rowsIn, runsOf, starters, withChanges, xlsxBytes, type Fix } from "./parts";
 import { filtersTo, questionTo } from "./shifted";
 import { basename, folderOf, joinPath, requireTable, wrongKind } from "./policy";
 import { copyFailure, count, openFailure, saveFailure, type Failure } from "./words";
@@ -644,6 +644,16 @@ export class Desk {
     this.done(f, `Removed ${column.unnamed ? "the column" : `the column ${column.name}`}`);
     return true;
   }
+  /** A fix of "Tidy up" (Tidy.tsx), as one step. Its rows and columns are places on screen. False when nothing changed; the file may have refused, and says why. */
+  async tidy(fix: Fix): Promise<boolean> {
+    const f = this.front;
+    if (!f || !this.canType(f)) return false;
+    const { edits, sheet } = f;
+    if (fix.is === "cells") { if (!edits.typeAt(sheet, fix.cells)) return false; this.redraw(f); this.typed(f); return true; }
+    if (fix.is === "columns") { const gone = new Set(fix.columns.map((c) => edits.columns(sheet)[c]?.col)); return this.reshape((e) => ({ shape: { columns: e.columns(sheet).filter((c) => !gone.has(c.col)) }, at: { row: 0, col: [...gone][0] ?? 0 } })); }
+    const all = rowsIn(edits.rows(sheet)), gone = new Set(fix.rows.map((place) => all[place]));
+    return this.reshape((e) => ({ shape: { rows: runsOf(rowsIn(e.rows(sheet)).filter((r) => !gone.has(r))) }, at: { row: all[fix.rows[0]] ?? 0, col: 0 } }));
+  }
   private done(f: OpenFile, words: string): void {
     const at = f.edits.mark();
     this.d.toast(words, "Undo", () => { if (this.files.includes(f)) { this.show(f); if (f.edits.is(at)) void this.undo(); else this.d.toast("There are newer changes. Use Undo in the menu to go back step by step."); } });
@@ -674,10 +684,11 @@ export class Desk {
     this.typed(f);
     if (at.sheet !== f.sheet) await this.setSheet(at.sheet, f);
     // The cell is shown even where a condition or a word had left its row out.
-    const v = f.sheets.get(at.sheet);
-    if (v && at.row < v.shown.rows && !v.rows.includes(at.row)) { v.rows = order(v.shown, [...v.rows, at.row].sort((a, b) => a - b), v.sort); this.tell(); }
+    this.bring(at.row, f.sheets.get(at.sheet));
     return at;
   }
+  /** Puts a row on screen that a condition or a word had left out. */
+  bring(row: number, v = this.view()): void { if (v && row < v.shown.rows && !v.rows.includes(row)) { v.rows = order(v.shown, [...v.rows, row].sort((a, b) => a - b), v.sort); this.tell(); } }
   /** Takes back everything that is not saved. It is one step: Undo brings it all again. */
   leaveChanges(): void {
     const f = this.front, n = f ? this.unsaved(f) : 0;

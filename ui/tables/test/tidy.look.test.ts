@@ -1,6 +1,7 @@
 // What "Tidy up" finds in tables as people send them, and above all what it leaves alone.
 import { describe, expect, it } from "vitest";
-import { atFirst, examples, fixOf, look, marks, say, size } from "../src/tidy/index";
+import { answer } from "../src/ask/index";
+import { apart, atFirst, examples, fixOf, look, marks, say, size, uncounted } from "../src/tidy/index";
 import { seen } from "../src/tidy/dates";
 import { reading } from "../src/tidy/numbers";
 import { slipOf } from "../src/tidy/spelling";
@@ -184,6 +185,21 @@ describe("dates", () => {
   });
 });
 
+describe("the line beside an answer", () => {
+  const by = async (cells: string[], costs?: string[]) => { const s = await csv(`Kind;Cost\n${cells.map((c, i) => `${c};${costs?.[i] ?? "5"}`).join("\n")}\n`); return { s, a: answer(s, { measure: { of: "sum", column: 1 }, by: { column: 0 }, only: [] }) }; };
+  it("names groups that are most likely one, and none that answers put together already", async () => {
+    const { s, a } = await by([...times(5, "Travel"), "Travell", "travel ", ...times(3, "Food")]), near = apart(s, a);
+    expect(near && say.apartWords(near)).toBe("“Travell” is counted apart from “Travel”.");
+    expect(apart(s, a, (column1, from) => column1 === "Kind" && from === "Travell")).toBeNull();
+    const fine = await by([...times(5, "Travel"), "TRAVEL", "travel ", ...times(3, "Food"), "", ""]);
+    expect(apart(fine.s, fine.a)).toBeNull();
+  });
+  it("counts the figures that were left out and can be read", async () => {
+    const { s, a } = await by(times(20, "Food"), [...times(9, "5", "7.50"), "5/-", "unpaid"]);
+    expect(uncounted(s, a)).toEqual({ column: 1, cells: 1 });
+  });
+});
+
 describe("the whole table", () => {
   it("finds rows and columns with nothing in them", async () => {
     const s = await csv("Name,Fax,Town\nLin,,Pune\nBo,,Salem\n\u00a0,\u00a0,\u00a0\nCy,,Erode\n"), list = await look(s);
@@ -202,6 +218,20 @@ describe("the whole table", () => {
     for (let turn = 0; turn < 9; turn++) { const [f] = await look(s); if (!f) break; s = fixed(s, f); }
     expect(await titles(s)).toEqual([]);
     expect([cells(s, 0).slice(-2), cells(s, 1).slice(-2), cells(s, 2).slice(-2)]).toEqual([["Food", "Rent"], ["1200", "3"], ["2026-04-07", "2026-08-13"]]);
+  });
+  it("takes any text for text, however odd", async () => {
+    const odd = ["<img src=x onerror=alert(1)>", "=1+1", "__proto__", "constructor", "\u0000a", "((((", "a".repeat(5000), "💸 rent", "\ud800", "١٬٢٠٠٫٥"], s = await csv(`Kind,Cost\n${odd.map((o) => `"${o}","${o}"`).join("\n")}\n`);
+    for (const f of await look(s)) { expect(say.title(s, f)).toBeTruthy(); expect(say.button(f, atFirst(f))).toBeTruthy(); }
+  });
+  it("looks at 40,000 rows in short turns, one after the other", async () => {
+    const s = await csv(`Id,Kind,Cost\n${Array.from({ length: 40_000 }, (_, i) => `o${i},${i % 5 ? "Food" : "food "},${i % 3 ? i : `"1,${100 + (i % 900)}"`}`).join("\n")}`);
+    let turns = 0, on = true;
+    const tick = (): void => { turns++; if (on) setImmediate(tick); };
+    setImmediate(tick);
+    const list = await look(s);
+    on = false;
+    expect(list.map((f) => f.what)).toEqual(["spelling", "numbers"]);
+    expect(turns).toBeGreaterThan(3);
   });
   it("can be stopped", async () => {
     const stop = new AbortController(), s = await column("Kind", ["a", "b"]);

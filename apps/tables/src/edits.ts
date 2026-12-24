@@ -3,7 +3,7 @@
 // what each sheet shows, what to hand `TableFile.save`, and what is not saved yet. Rows and columns go by the numbers they keep
 // (@mini/tables, SheetChanges); `rowAt` and `placeOf` go between those and the places on screen. Pure.
 import type { FileSheet, RowRun, SheetChanges } from "@mini/tables";
-import { countRows, cut, put, rowsIn, runsOf } from "./parts";
+import { countRows, cut, put, rowsIn, runsOf, within } from "./parts";
 
 export type Cells = ReadonlyMap<string, string>;
 export interface Typed { sheet: number; row: number; col: number; text: string }
@@ -200,8 +200,7 @@ export class Edits {
   private differing(sheet: number): Typed[] {
     const now = this.cells(sheet), was = this.saved.cells.get(sheet) ?? NONE, out: Typed[] = [];
     if (now === was) return out;
-    const rows = this.shapes.get(sheet)?.rows || this.saved.shapes.get(sheet)?.rows ? this.rows(sheet) : null, columns = this.shapes.get(sheet)?.columns, there = columns && new Set(columns.map((c) => c.col)), held = new Map<number, boolean>();
-    const stands = (row: number): boolean => { if (!rows) return true; let h = held.get(row); if (h === undefined) { h = rows.some(([first, count]) => row >= first && row < first + count); held.set(row, h); } return h; };
+    const rows = this.shapes.get(sheet)?.rows || this.saved.shapes.get(sheet)?.rows ? this.rows(sheet) : null, columns = this.shapes.get(sheet)?.columns, there = columns && new Set(columns.map((c) => c.col)), stands = rows ? within(rows) : () => true;
     for (const key of new Set([...now.keys(), ...was.keys()])) {
       const at = cellAt(key), text = now.get(key) ?? this.original(sheet, key);
       if (text !== (was.get(key) ?? this.original(sheet, key)) && stands(at.row) && (!there || there.has(at.col))) out.push({ sheet, ...at, text });
@@ -218,6 +217,14 @@ export class Edits {
   }
   /** How many things are not saved: a cell, a row or a column each count as one. Nothing when there is nothing to save. */
   count(): number {
+    // Asked for every time the screen is drawn, and one press can change 100,000 cells.
+    if (this.counted?.saved === this.saved && this.is(this.counted.mark)) return this.counted.n;
+    const n = this.counting();
+    this.counted = { mark: { cells: new Map(this.now), shapes: new Map(this.shapes) }, saved: this.saved, n };
+    return n;
+  }
+  private counted: { mark: Mark; saved: Mark; n: number } | null = null;
+  private counting(): number {
     let n = 0;
     for (const sheet of this.sheets()) {
       n += this.differing(sheet).length;
@@ -255,7 +262,7 @@ export class Edits {
       const base = this.base(sheet), own = base?.rows ?? 0, cells = this.differing(sheet), was = this.saved, first = was.cells.get(sheet) ?? NONE;
       if (!base) continue;
       const grown = [...first.keys()].some((k) => cellAt(k).row >= own), shape = this.shapes.get(sheet), then = was.shapes.get(sheet);
-      if (!grown && !then && !shape) { if (cells.length) { out.cells.push(...cells); out.rows[sheet] = own; } continue; }
+      if (!grown && !then && !shape) { if (cells.length) { out.cells = out.cells.concat(cells); out.rows[sheet] = own; } continue; }
       const touched = new Set([...first.keys()].map((k) => cellAt(k).row)), onDisk = [...rowsIn(this.standing(sheet, was))].filter((r) => (r < own && !touched.has(r)) || !this.blank(sheet, r, was)), rowOf = new Map(onDisk.map((r, i) => [r, i]));
       const before = this.named(sheet, was), colOf = new Map(before.map((c, i) => [c.col, i])), columns = this.columns(sheet), text = (row: number, col: number): string => this.cells(sheet).get(cellKey(row, col)) ?? (row < own ? base.text(row, col) : "");
       let row = onDisk.length, col = before.length;
@@ -268,12 +275,12 @@ export class Edits {
         rows.push(rowOf.get(r) as number);
         if (r < own) for (const c of missing ? columns.map((x) => x.col) : back) { const t = text(r, c); if (t) again.push({ sheet, row: r, col: c, text: t }); }
       }
-      const now = new Map([...again, ...cells.filter((c) => this.placeOf(sheet, c.row) >= 0)].map((c) => [cellKey(c.row, c.col), c])), runs = runsOf(rows), next = columns.map((c) => ({ col: colOf.get(c.col) as number, name: c.name }));
+      const stands = within(this.rows(sheet)), now = new Map([...again, ...cells.filter((c) => stands(c.row))].map((c) => [cellKey(c.row, c.col), c])), runs = runsOf(rows), next = columns.map((c) => ({ col: colOf.get(c.col) as number, name: c.name }));
       const sheetCells = [...now.values()].map((c) => ({ ...c, row: rowOf.get(c.row) as number, col: colOf.get(c.col) as number })), made: Shape = {};
       if (!same(runs, row ? [[0, row]] : [])) made.rows = runs;
       if (!same(next, before.map((c, i) => ({ col: i, name: c.name })))) made.columns = next;
       if (!sheetCells.length && !made.rows && !made.columns) continue;
-      out.cells.push(...sheetCells); out.rows[sheet] = onDisk.length;
+      out.cells = out.cells.concat(sheetCells); out.rows[sheet] = onDisk.length;
       if (made.rows || made.columns) out.shapes[sheet] = made;
     }
     return out;

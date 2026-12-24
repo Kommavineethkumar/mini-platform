@@ -1,5 +1,7 @@
-// Two groups of an answer that are most likely one: the only thing "Tidy up" says without being asked. Pure.
+// What makes an answer wrong and can be put right: figures that are not counted for the way they are written, and two groups that are
+// most likely one. The only things "Tidy up" says without being asked. Pure.
 import type { Answer, Sheet } from "../types";
+import { reading } from "./numbers";
 import { spellings } from "./spelling";
 
 export interface Apart { column: number; from: string; to: string; /** How many other groups are like it. */ more: number }
@@ -14,4 +16,17 @@ export function apart(sheet: Sheet, a: Answer, left?: (column: string, from: str
     .filter((x) => x.from !== x.to && !left?.(column.name, x.from));
   const [first] = slips;
   return first ? { column: by.column, ...first, more: slips.length - 1 } : null;
+}
+
+/** How many of the rows an answer had to leave out hold a figure after all, and in which column. */
+export function uncounted(sheet: Sheet, a: Answer): { column: number; cells: number } | null {
+  const m = a.question.measure, column = m.of === "rows" ? undefined : sheet.columns[m.column];
+  if (m.of === "rows" || !a.left.other || column?.kind !== "number" || !column.adds) return null;
+  let cells = 0;
+  for (const r of a.rows) {
+    if (sheet.key(r, m.column) !== null) continue;
+    const one = reading(sheet.text(r, m.column));
+    if (one && (!one.point || !one.comma || one.point.n === one.comma.n)) cells++;
+  }
+  return cells ? { column: m.column, cells } : null;
 }

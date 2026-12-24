@@ -1,6 +1,5 @@
 // "Tidy up" on a workbook: a figure kept as text becomes a number that Excel adds up, in the look its cell had. messy.xlsx is by
 // openpyxl; what is asserted of the saved XML here was also read back with openpyxl and added up by LibreOffice.
-import { writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { asNumber, openTable, withCells } from "../src/file/index";
 import { atFirst, fixOf, look, say } from "../src/tidy/index";
@@ -26,7 +25,6 @@ describe("figures that a workbook keeps as text", () => {
     const style = (ref: string, bytes: Uint8Array) => / s="(\d+)"/.exec(cell(bytes, ref))?.[1];
     for (const [ref, value] of [["C4", "1200"], ["C5", "300"], ["C6", "450"], ["C7", "12.5"]]) { expect(cell(saved, ref)).toMatch(new RegExp(`<v>${value}</v>`)); expect(cell(saved, ref)).not.toContain(" t="); expect(style(ref, saved)).toBe(style(ref, fixture("messy.xlsx"))); }
     expect((await look(again.sheet)).filter((x) => x.what === "numbers")).toEqual([]);
-    if (process.env.TIDY_OUT) writeFileSync(process.env.TIDY_OUT, saved);
   });
 
   it("leaves codes with noughts in front, days, shares and formulas as they are", async () => {

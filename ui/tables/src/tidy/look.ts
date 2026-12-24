@@ -126,7 +126,7 @@ export async function look(sheet: FileSheet, opts: LookOptions = {}): Promise<Fi
       }
       for (const { finding, to } of jobs) {
         const parts = [...to.values()].filter((p) => p.rows.length);
-        if (finding.id === "spaces") spaces.push(...parts); else if (parts.length || finding.unclear?.rows.length) out.push({ ...finding, parts: parts.sort((a, b) => Number(b.sure) - Number(a.sure) || b.rows.length - a.rows.length) });
+        if (finding.id === "spaces") for (const p of parts) spaces.push(p); else if (parts.length || finding.unclear?.rows.length) out.push({ ...finding, parts: parts.sort((a, b) => Number(b.sure) - Number(a.sure) || b.rows.length - a.rows.length) });
       }
     }
   }
