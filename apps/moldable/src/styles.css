@@ -163,6 +163,7 @@
   .mo-tabs [role="tab"][aria-selected="true"], .mo-row[aria-selected="true"], .mo-row[aria-current] { outline: 2px solid Highlight; outline-offset: -2px; }
   .mo-line[aria-current] { outline: 1px solid CanvasText; outline-offset: -1px; }
   .mo-split { background: CanvasText; }
+  .mo-editor, .mo-coach, .mo-result, .mo-debugger, .mo-error { border: 1px solid CanvasText; }
 }
 
 /* charts */
