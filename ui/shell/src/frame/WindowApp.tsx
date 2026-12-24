@@ -18,6 +18,7 @@ import "../state/developerMode"; // answers the bridge message `developerMode.as
 import { pushAllSettings, pushSettingsNow } from "./settingsPush";
 import { firstRun, hooks, isRuntimeWindow, isStandaloneWindow, popMode, toast } from "../state/store";
 import { wireRemoteSync } from "../state/remoteSync";
+import { watchAccess } from "../state/accessChanged";
 import { wireAudience } from "../state/audience";
 import { wireSuggestions } from "../state/suggestions"; // widget suggestions (AK10)
 import { wireGlance } from "../state/glanceBoot";
@@ -52,6 +53,7 @@ export function WindowApp() {
     wireAudience(); // who is looking at widgets: locked, presenting, org ceilings (AK9)
     wireLassoPrefs(); // the Lasso shortcuts (core setting `lasso`)
     if (!isRuntimeWindow) wireRemoteSync();
+    if (!isRuntimeWindow) watchAccess(); // somebody let this person change things here, or only look
     if (!isRuntimeWindow && isDesktop()) wireGlance(); // the menu bar popover and the notch island draw what this window publishes
     if (!isRuntimeWindow && isDesktop()) wireMenubarKey(postDesktop, (text) => toast(text, { icon: "warn" }), shortcutOs); // its key, from any app
     if (!isRuntimeWindow) wireFirstLook(); // Labs: First look, Builder's switch

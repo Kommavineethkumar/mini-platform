@@ -34,7 +34,7 @@ import { useTeam } from "./useTeam";
 import { StatusPill, useData } from "./parts";
 import { useRecipeFiles } from "./RecipeFile";
 import { RoutineSheet } from "./RoutineSheet";
-import { type Start, startsFor } from "../ready/starts";
+import { type Start, searchStarts, startsFor } from "../ready/starts";
 import { deviceDays } from "../readInside";
 import { happenedFor } from "../ready/happened";
 import { useSidebarRows } from "./sidebarRows";
@@ -60,7 +60,7 @@ import { useModel } from "./setup";
 import { inWords, lastRunWords, startWords } from "../routineWords";
 import { fixStep, plainWhy } from "../whyFailed";
 import { canUndo } from "../runDid";
-import { type Begin, RoutineOffers, StartsFold } from "./RoutineOffers";
+import { type Begin, RoutineOffers, StartsFold, StartsFound } from "./RoutineOffers";
 import { openSwitch } from "./AskToRead";
 import { Away, useAway } from "./Away";
 import { SkipRuns } from "./SkipRuns";
@@ -349,8 +349,11 @@ export function App() {
   const searching = q.trim() !== "";
   const shown = useMemo(() => (searching ? searchRecipes(d.recipes ?? [], q) : d.recipes ?? []), [d.recipes, q]);
 
+  // What starts a ready-made routine is not in any recipe: those stand under Routines, and a search finds them from here.
+  const shownStarts = useMemo(() => (searching ? searchStarts(starts, q) : []), [starts, q]);
+  const pickStart = (start: Start) => setPanel({ kind: "start", start });
   // Nothing holds every word: what comes close, by the words that matter (../find.ts).
-  const near = useMemo(() => (searching && !shown.length ? findRecipes(d.recipes ?? [], q, NEAR_MAX).map((x) => x.recipe) : []), [d.recipes, q, shown]);
+  const near = useMemo(() => (searching && !shown.length && !shownStarts.length ? findRecipes(d.recipes ?? [], q, NEAR_MAX).map((x) => x.recipe) : []), [d.recipes, q, shown, shownStarts]);
   const gallery = useRef<GalleryHandle | null>(null);
 
   // The button that clears a search goes away with it: typing goes on in the search field.
@@ -397,7 +400,7 @@ export function App() {
     <div ref={barRef} class={`rc-bar${compact ? " rc-stay" : ""}`}>
       <div class="rc-search" title="Press / to search. Enter opens the recipe when only one matches.">
         <Field value={q} onInput={setQ} placeholder="Search recipes" icon="search" width={compact ? "100%" : 220}
-          onEnter={() => { const one = shown.length === 1 ? shown[0] : undefined; if (searching && one) setPanel({ kind: "detail", id: one.id }); }}
+          onEnter={() => { const one = shown.length === 1 ? shown[0] : undefined, start = !shown.length && shownStarts.length === 1 ? shownStarts[0] : undefined; if (searching && one) setPanel({ kind: "detail", id: one.id }); else if (start) pickStart(start); }}
           trailing={q ? <IconButton icon="x" size={12} label="Clear search" onClick={clearSearch} /> : <span aria-hidden="true"><Kbd>/</Kbd></span>} />
       </div>
       {!searching && (d.recipes?.length ?? 0) > GROUPS_FROM && <GroupsButton gallery={gallery} />}
@@ -411,7 +414,8 @@ export function App() {
 
   // What a search found, said once the typing rests.
   const [found, setFound] = useState("");
-  const foundNow = tab === "recipes" && searching && d.recipes !== null ? (typesForWeek(q) ? `“${SET_UP_TITLE}”${shown.length ? ` and ${plural(shown.length, "recipe")}` : ""} found` : shown.length ? `${plural(shown.length, "recipe")} found` : `No recipes found for ${q.trim()}${near.length ? `. ${near.length === 1 ? "One comes" : `${near.length} come`} close` : ""}`) : "";
+  const hits = [...(typesForWeek(q) ? [`“${SET_UP_TITLE}”`] : []), ...(shown.length ? [plural(shown.length, "recipe")] : []), ...(shownStarts.length ? [plural(shownStarts.length, "ready-made routine")] : [])];
+  const foundNow = tab === "recipes" && searching && d.recipes !== null ? (hits.length ? `${hits.length > 2 ? `${hits.slice(0, -1).join(", ")} and ${hits.at(-1)}` : hits.join(" and ")} found` : `No recipes found for ${q.trim()}${near.length ? `. ${near.length === 1 ? "One comes" : `${near.length} come`} close` : ""}`) : "";
   useEffect(() => {
     if (!foundNow) { setFound(""); return; }
     const t = setTimeout(() => setFound(foundNow), 500);
@@ -461,11 +465,12 @@ export function App() {
               ) : shown.length === 0 && !searching ? (
                 <Empty icon="wand" title="Nothing here" sub="Make one from a task you repeat: give it inputs, steps and a prompt." action={<Button icon="plus" onClick={newRecipe}>New recipe</Button>} />
               ) : shown.length === 0 ? (
-                <NoMatch q={q.trim()} close={near.length > 0} onClear={clearSearch}
+                <NoMatch q={q.trim()} close={near.length > 0 || shownStarts.length > 0} onClear={clearSearch}
                   onNew={() => { setAsking(false); setPanel({ kind: "edit", key: newDraftKey(), draft: starterFromWords(q), starter: true }); }}>
+                  {shownStarts.length > 0 && <StartsFound starts={shownStarts} onStart={pickStart} />}
                   {near.length > 0 && cards(near, "No matches, but these come close")}
                 </NoMatch>
-              ) : cards(shown)}
+              ) : <>{cards(shown)}{shownStarts.length > 0 && <StartsFound starts={shownStarts} onStart={pickStart} />}</>}
             </>
           ) : (<>
             {d.routines && <PausedLine p={pauseAll} rows={d.routines} />}
