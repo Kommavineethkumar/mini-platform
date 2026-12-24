@@ -374,17 +374,17 @@ describe("turning it off", () => {
 });
 
 describe("what this device says is in use, for the app's actions while it is closed", () => {
-  const mark = (p: { kv: ReturnType<typeof fakeKv> }) => p.kv.get(`team/v1/${KEY}`);
+  const mark = (p: { kv: ReturnType<typeof fakeKv> }) => p.kv.get("team/v1/in-use");
   it("names the shared copy while a person uses it, and nothing otherwise", async () => {
     const o = office(), sam = o.person("sam"), kim = o.person("kim");
     const s = await sam.open(), k = await kim.open();
     expect(await mark(sam)).toBeUndefined();
     await s.share({ copy: false });
-    expect(await mark(sam)).toEqual({ scope: "w:acc_1/org_1/ws_1" });
+    expect(await mark(sam)).toEqual({ at: `collab/v1/t/w:acc_1/org_1/ws_1/${KEY}.t-` });
     await settle();
     expect(await mark(kim)).toBeUndefined();
     await k.join();
-    expect(await mark(kim)).toEqual({ scope: "w:acc_1/org_1/ws_1" });
+    expect(await mark(kim)).toEqual({ at: `collab/v1/t/w:acc_1/org_1/ws_1/${KEY}.t-` });
     await k.leave();
     expect(await mark(kim)).toBeUndefined();
     await k.join(); await s.stop({}); await settle();
@@ -393,11 +393,11 @@ describe("what this device says is in use, for the app's actions while it is clo
   });
   it("is taken away when the app opens with no team", async () => {
     const kv = fakeKv("ws_1");
-    await kv.set(`team/v1/${KEY}`, { scope: "w:acc_1/org_1/ws_1" });
+    await kv.set("team/v1/in-use", { at: `collab/v1/t/w:acc_1/org_1/ws_1/${KEY}.t-` });
     const h = fakeCollabHost(personalScope("ws_1"), { kv });
     const t = await openTeamRecords(h.host, { key: KEY, tables: ["deals"], mine: privateStores().store });
     await t.checked;
-    expect(await kv.get(`team/v1/${KEY}`)).toBeUndefined();
+    expect(await kv.get("team/v1/in-use")).toBeUndefined();
   });
 });
 

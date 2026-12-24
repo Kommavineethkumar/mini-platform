@@ -260,6 +260,14 @@ describe("Thread with Point at your app", () => {
     expect(onUnpin).toHaveBeenCalledWith("#add");
   });
 
+  it("keeps the selected parts and their quick changes in the box's own frame, with no other ideas beside them", () => {
+    show({ turns: [turn("a")], head: 0, pins: [pinned("Add habit", "#add")] });
+    expect(root.querySelector(".bd-thread-composer .bd-pins .bd-tweaks")).not.toBeNull();
+    expect(root.querySelector(".bd-turn-next")).toBeNull();
+    show({ turns: [turn("a")], head: 0, pins: [] });
+    expect(root.querySelector(".bd-turn-next")).not.toBeNull();
+  });
+
   it("shows only the person's words in the chat, with what they pointed at under them", () => {
     show({ turns: [turn("a", { ask: "make it green\n\nAbout what I pointed at:\n1. the button “Go”, at #go: <button>Go</button>\nChange only what I pointed at, unless the change needs more." })], head: 0 });
     expect(texts(".bd-turn-ask")).toEqual(["make it green"]);

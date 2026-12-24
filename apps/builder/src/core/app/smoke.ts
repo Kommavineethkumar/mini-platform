@@ -485,7 +485,11 @@ function smokeInFrame(
   const appLine = (line: number) => {
     for (const s of Array.from(doc.scripts)) {
       const m = /\},\{at:(\d+),from:(\d+)\}\)\s*$/.exec(s.textContent ?? "");
-      if (m) return line >= Number(m[1]) ? line - Number(m[1]) + Number(m[2]) : null;
+      if (!m) continue;
+      // A page with scheduled jobs has several of these: the one whose lines hold this one.
+      const at = Number(m[1]);
+      if (line >= at && line < at + (s.textContent ?? "").split("\n").length) return line - at + Number(m[2]);
+      if (line < at) return null;
     }
     return line > 0 ? line : null;
   };
@@ -503,6 +507,8 @@ function smokeInFrame(
     else win.addEventListener("load", () => resolve(), { once: true });
   });
   const shown = (el: Element) => {
+    // The panel Mini draws for scheduled jobs (jobs.ts) is not the app's own: the jobs are run on their own, below.
+    if (el.closest("[data-mini-jobs]")) return false;
     for (let n: Element | null = el; n; n = n.parentElement) {
       if ((n as HTMLElement).hidden || win.getComputedStyle(n).display === "none") return false;
     }
@@ -902,6 +908,8 @@ function smokeInFrame(
       await observe();
     }
     await wait(cfg.stepMs);
+    // The app's scheduled jobs (jobs.ts), each once, with what the app holds by now.
+    await (win as { __mbRunJobs?: () => Promise<void> }).__mbRunJobs?.();
     await mb.flush();
     warnings = warnings.concat(lint());
   };

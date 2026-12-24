@@ -146,17 +146,17 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     try { await host.kv.set(memoryKey(s), known, workspace()); } catch { /* the workspace moved on, or storage is full: only offline opens lose by it */ }
   };
   /**
-   * `team/v1/<key>` names the shared copy on this device while it is what this person uses. The app's actions run with no
+   * `team/v1/in-use` says where the shared copy is on this device while it is what this person uses. The app's actions run with no
    * page open (apps/builder/src/core/app/records.ts), and this is how they know which records are meant.
    */
   let marked: string | undefined;
   const mark = async () => {
-    const want = using === "team" ? team?.key : undefined, k = `team/v1/${key}`;
+    const want = using === "team" && team ? `collab/v1/t/${team.key}/${key}.t-` : "", k = "team/v1/in-use";
     try {
-      if (marked === undefined) { const m = await host.kv.get<{ scope?: string }>(k, workspace()); marked = m?.scope ?? ""; }
-      if (marked === (want ?? "")) return;
-      await (want ? host.kv.set(k, { scope: want }, workspace()) : host.kv.delete(k, workspace()));
-      marked = want ?? "";
+      if (marked === undefined) { const m = await host.kv.get<{ at?: string }>(k, workspace()); marked = m?.at ?? ""; }
+      if (marked === want) return;
+      await (want ? host.kv.set(k, { at: want }, workspace()) : host.kv.delete(k, workspace()));
+      marked = want;
     } catch { marked = undefined; /* the workspace moved on: read again there */ }
   };
   const teamHost: CollabHost = {

@@ -83,7 +83,13 @@ try {
     const before = await call("POST", "/actions/invoke", { action: "agent.conversations.list.v1", input: {} }).catch(() => null);
     await box().fill("And once more");
     await box().press("Enter");
-    await until(async () => (await answers().count()) === 2, "a second answer", 30000);
+    // Written while Mini works, it is held and goes by itself.
+    await menu.locator(".mb-going").waitFor();
+    await box().fill("One last thing");
+    await box().press("Enter");
+    await menu.getByText("Sends when Mini is done").waitFor({ timeout: 3000 });
+    await until(async () => (await answers().count()) === 3, "the held message was sent and answered", 40000);
+    assert.equal(await box().inputValue(), "");
     const after = await call("POST", "/actions/invoke", { action: "agent.conversations.list.v1", input: {} }).catch(() => null);
     if (before && after) assert.equal(JSON.stringify(after.output).split("\"id\"").length, JSON.stringify(before.output).split("\"id\"").length, "no second chat was made");
     const asks = model.calls.filter((c) => c.messages?.some((m) => m.role === "user" && String(m.content).includes("And once more")));
@@ -96,11 +102,12 @@ try {
     const allow = menu.locator(".mb-req .btn.primary").first();
     await allow.waitFor({ timeout: 30000 });
     await shot("menubar-needs-you");
-    assert.match(await menu.locator(".mb-line").textContent(), /^1 waiting for you · 1 running$/);
+    assert.equal(await menu.locator(".mb-line").textContent(), "Your conversation");
+    assert.equal(await menu.locator(".mb-face").getAttribute("data-mood"), "needs-you");
     if ((await allow.textContent())?.trim() === "Allow once") {
       await until(async () => allow.isEnabled(), "Allow once wakes");
       await allow.click();
-      await until(async () => (await answers().count()) === 3, "the answer after the yes", 30000);
+      await until(async () => (await answers().count()) === 4, "the answer after the yes", 30000);
       assert.match(await answers().last().textContent(), /Saved it as a new note/);
     } else {
       await menu.getByRole("button", { name: "Stop", exact: true }).first().click();

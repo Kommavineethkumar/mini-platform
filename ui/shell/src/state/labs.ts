@@ -687,8 +687,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "nocode",
     name: "No-code view",
-    sentence: "Switch from Compose to chat and see your app change in a live preview.",
-    where: "Builder › Compose, before Undo",
+    sentence: "Make an app by describing it, with the chat beside the live app, and change it by hand: select a part, edit its text or try another style.",
+    where: "Builder: Start, and No-code in the studio",
     switch: { kind: "app", app: BUILDER_LAB_APP, key: "labsNoCode" },
   },
   {

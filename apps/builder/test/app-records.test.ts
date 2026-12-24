@@ -357,16 +357,14 @@ describe("trying the app", () => {
 describe("the actions while the records are shared (docs/design/builder-team-data.md)", () => {
   const shared = (over: Record<string, unknown> = {}) => fakeMini({
     "tb:leads:A": { id: "A", company: "Private", createdAt: 1, updatedAt: 1 },
-    "team/v1/k3y9": { scope: "w:a/o/ws" },
+    "team/v1/in-use": { at: "collab/v1/t/w:a/o/ws/k3y9.t-" },
     "collab/v1/t/w:a/o/ws/k3y9.t-leads/e/S": { value: { company: "Shared", stage: "Won", contact: "P", createdAt: 5 }, seq: 2, at: 9, by: "kim" },
     "collab/v1/t/w:a/o/ws/k3y9.t-leads/e/T": { tomb: true, seq: 3, at: 9, by: "kim" },
     "collab/v1/t/w:a/o/ws/k3y9.t-contacts/e/P": { value: { name: "Priya", createdAt: 5 }, seq: 1, at: 9, by: "kim" },
     ...over,
   });
-  const d = () => ({ ...draft(), teamKey: "k3y9" });
-
   it("a look-up answers from the shared copy, never from the private records, and says how fresh it is", async () => {
-    const run = worker(shared(), d());
+    const run = worker(shared());
     const all = await run("leads.list");
     expect(all.items).toMatchObject([{ id: "S", company: "Shared", stage: "Won", contactName: "Priya" }]);
     expect(all.total).toBe(1);
@@ -375,7 +373,7 @@ describe("the actions while the records are shared (docs/design/builder-team-dat
   });
 
   it("a change is refused in words, and touches nothing", async () => {
-    const mini = shared(), run = worker(mini, d()), before = JSON.stringify([...mini.kv]);
+    const mini = shared(), run = worker(mini), before = JSON.stringify([...mini.kv]);
     for (const [name, input] of [["leads.add", { company: "X" }], ["leads.update", { id: "S", company: "X" }], ["leads.remove", { id: "S" }]] as const)
       await expect(run(name, input)).rejects.toThrow("These leads are shared with the workspace. Open Pipeline to change them.");
     expect(JSON.stringify([...mini.kv])).toBe(before);
@@ -383,8 +381,8 @@ describe("the actions while the records are shared (docs/design/builder-team-dat
 
   it("with nothing shared, everything is as before", async () => {
     const mini = shared();
-    mini.kv.delete("team/v1/k3y9");
-    const run = worker(mini, d()), all = await run("leads.list");
+    mini.kv.delete("team/v1/in-use");
+    const run = worker(mini), all = await run("leads.list");
     expect(all.items).toMatchObject([{ company: "Private" }]);
     expect(all).not.toHaveProperty("note");
     await run("leads.update", { id: "A", company: "Changed" });

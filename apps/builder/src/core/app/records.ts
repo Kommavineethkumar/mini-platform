@@ -198,7 +198,8 @@ Then, in the script (nothing here is asynchronous, and Mini saves it):
 - add and update throw an Error with a plain sentence when a value does not fit: catch it and show err.message by the form.
 - leads.onChange(render): called after every change, by the person here or by Mini's Agent. Draw from all() in it, and do not call render() after a change yourself. A form being typed in must survive a redraw.
 - leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own; they carry demo: true, are never saved and need no demo() or real(). Give examples of a linked table first, with ids to link to.
-- Work out every total and count from the records each time; never store one. Keep settings with save(), not in a table. Do not keep a second copy of the records in localStorage.`;
+- Work out every total and count from the records each time; never store one. Keep settings with save(), not in a table. Do not keep a second copy of the records in localStorage.
+- A person can share the records with their workspace: Mini draws that line itself, at the top of the page or in an empty <div data-mini-team></div> where you want it. Never write your own sharing, sync or sign-in, and never say that only this person can see the records. Teammates' changes come through onChange.`;
 
 /** What is wrong with an app's tables: the declaration itself, and uses in the script that it does not cover. */
 export function tableProblems(html: string, script: string): string[] {
@@ -392,7 +393,7 @@ type CapHost = {
 } | null;
 
 /** Records in the app's own storage, one key each. Serialised into the page. */
-export function kvRecordStore(host: CapHost, prefix: string, trouble: (message: string) => void): RecordStore & { rows(start: string): Promise<[string, unknown][]> } {
+export function kvRecordStore(host: CapHost, prefix: string, trouble: (message: string) => void): RecordStore & { shared(): Promise<((table: string) => Promise<unknown[]>) | null> } {
   const puts = new Map<string, unknown>();
   const drops = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -445,7 +446,21 @@ export function kvRecordStore(host: CapHost, prefix: string, trouble: (message: 
   };
   return {
     load: async (table) => (await rows(`${prefix}${table}:`)).map(([, v]) => v),
-    rows,
+    /**
+     * While shared records are what this person uses: how to read the copy of them on this device. Null otherwise. For what
+     * runs with no page and so has no way to the workspace itself. Mini's own script keeps the mark (sdk/js/src/teamRecords.ts).
+     */
+    shared: async () => {
+      const at = ((await call("get", { key: "team/v1/in-use" })) as { value?: { at?: unknown } | null } | null)?.value?.at;
+      if (typeof at !== "string" || !at) return null;
+      return async (table) => {
+        const start = `${at}${table}/e/`;
+        return (await rows(start)).flatMap(([k, e]) => {
+          const kept = e as { value?: unknown; tomb?: true; at?: number } | null;
+          return kept && !kept.tomb && kept.value && typeof kept.value === "object" ? [{ ...kept.value, id: k.slice(start.length), updatedAt: kept.at ?? 0 }] : [];
+        });
+      };
+    },
     put: (table, record) => {
       const key = `${prefix}${table}:${record.id}`;
       drops.delete(key);
@@ -654,6 +669,11 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           restore: (record: unknown) => {
             const r = tools.read(t, record);
             if (!r) throw new Error(`Give the ${t.one} that remove() returned.`);
+            // One of the person's own (a scheduled job made it, jobs.ts) ends the examples, as add() does.
+            if (!real && r.demo !== true) {
+              settle();
+              tellAll();
+            }
             if (real) save(t, r);
             else {
               examples.get(t.name)?.set(r.id, r);
@@ -876,11 +896,9 @@ export interface RecordWorkerConfig {
   preview: number;
   /** The app's name, for what a refusal says. */
   app: string;
-  /** The key its records are shared under (team.ts), for an app that has one. */
-  team?: string;
 }
 
-export function recordWorkerConfig(ns: string, tables: readonly TableSpec[], app: string, team?: string): RecordWorkerConfig {
+export function recordWorkerConfig(ns: string, tables: readonly TableSpec[], app: string): RecordWorkerConfig {
   return {
     tables: [...tables],
     ids: Object.fromEntries(tables.map((t) => [t.name, recordActionIds(ns, t.name)])),
@@ -890,7 +908,6 @@ export function recordWorkerConfig(ns: string, tables: readonly TableSpec[], app
     pageMax: RECORD_LIMITS.pageMax,
     preview: RECORD_LIMITS.preview,
     app,
-    ...(team ? { team } : {}),
   };
 }
 
@@ -902,30 +919,12 @@ type Handler = (input: unknown, ctx: WorkerCtx) => Promise<unknown>;
 /** The worker's side of the tables: list, add, update and remove over the same keys the page uses. Serialised into worker.js. */
 export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore): Record<string, Handler> {
   const table: Record<string, Handler> = {};
-  /**
-   * Where the shared copy is on this device, while shared records are what this person uses (sdk/js/src/teamRecords.ts
-   * keeps the mark). A worker has no way to the workspace itself: it can read that copy, and changes nothing in it.
-   */
-  const sharedAt = async (ctx: WorkerCtx): Promise<string | null> => {
-    if (!cfg.team) return null;
-    const res = (await ctx.cap("storage.kv", "get", { key: `team/v1/${cfg.team}` })) as { value?: { scope?: unknown } | null } | null;
-    const scope = res?.value?.scope;
-    return typeof scope === "string" && scope ? `collab/v1/t/${scope}/${cfg.team}.t-` : null;
-  };
+  const storeOf = (ctx: WorkerCtx) => makeStore(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.prefix, () => undefined);
   const mayChange = async (ctx: WorkerCtx, many: string) => {
-    if (await sharedAt(ctx)) throw new Error(`These ${many} are shared with the workspace. Open ${cfg.app} to change them.`);
+    if (await storeOf(ctx).shared()) throw new Error(`These ${many} are shared with the workspace. Open ${cfg.app} to change them.`);
   };
-  /** Every table's records, read once per call and only when needed. `at`: the shared copy, in place of the app's own. */
-  const reader = (ctx: WorkerCtx, at: string | null = null) => {
-    const kv = makeStore(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.prefix, () => undefined);
-    const load = async (name: string): Promise<unknown[]> => {
-      if (!at) return kv.load(name);
-      const start = `${at}${name}/e/`;
-      return (await kv.rows(start)).flatMap(([k, e]) => {
-        const kept = e as { value?: unknown; tomb?: true; at?: number } | null;
-        return kept && !kept.tomb && kept.value && typeof kept.value === "object" ? [{ ...kept.value, id: k.slice(start.length), updatedAt: kept.at ?? 0 }] : [];
-      });
-    };
+  /** Every table's records, read once per call and only when needed. */
+  const reader = (ctx: WorkerCtx, load: (table: string) => Promise<unknown[]> = storeOf(ctx).load) => {
     const seen = new Map<string, AppRecord[]>();
     return async (name: string): Promise<AppRecord[]> => {
       const had = seen.get(name);
@@ -967,9 +966,9 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
 
     table[ids.list] = async (input, ctx) => {
       const q = given(input);
-      const at = await sharedAt(ctx);
-      const rows = reader(ctx, at);
-      const fresh = at ? { note: `These ${t.many} are shared with the workspace. This is how they were the last time ${cfg.app} was open on this computer.` } : {};
+      const shared = await storeOf(ctx).shared();
+      const rows = reader(ctx, shared ?? undefined);
+      const fresh = shared ? { note: `These ${t.many} are shared with the workspace. This is how they were the last time ${cfg.app} was open on this computer.` } : {};
       const linked = await links(rows);
       const own = await rows(t.name);
       const rowsOf = (name: string) => linked.get(name) ?? [];
