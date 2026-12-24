@@ -26,6 +26,7 @@ mod layout_edit_setting;
 mod leash;
 mod links;
 mod mcp_connect;
+mod mcp_sign_in;
 mod log_event_bench;
 mod messages;
 mod metrics;

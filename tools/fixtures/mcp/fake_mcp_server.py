@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A tiny MCP server for tests: a program (newline-delimited JSON-RPC 2.0), or a web address with --http.
 
-usage: fake_mcp_server.py [--pidfile PATH] [--child-pidfile PATH] [--era ERA] [--tools PATH] [--http PORT [--key KEY]]
+usage: fake_mcp_server.py [--pidfile PATH] [--child-pidfile PATH] [--era ERA] [--tools PATH] [--http PORT [--key KEY | --sign-in]]
 
 Tools: echo {text}, env {name} (the value of an environment variable, or null), envnames (sorted names),
 inject (returns text that tries to instruct the model), fail (isError result), slow {ms},
@@ -17,6 +17,7 @@ read {path} and write {path, text} (what the server itself may open), ask (needs
   future   only a version nobody speaks yet
 --tools names a JSON file `{tool name: {field: value}}`, read at every listing: changed fields, or new tools.
 --http listens on 127.0.0.1:PORT (0 picks one, printed as `listening PORT`); --key wants `Authorization: Bearer KEY`.
+--sign-in wants a key from the sign-in service beside it (`fake_sign_in.py`), at the address /mcp.
 """
 import base64, json, os, subprocess, sys, time
 
@@ -170,6 +171,8 @@ def web(port):
     def plain(v):
         return base64.b64decode(v[9:-2]).decode() if v and v.startswith("=?base64?") and v.endswith("?=") else v
 
+    gate = None
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
@@ -182,11 +185,34 @@ def web(port):
             self.end_headers()
             self.wfile.write(data)
 
+        def do_GET(self):
+            r = gate and gate.get(self.path)
+            if not r:
+                return self.send(405 if self.path == "/mcp" else 404)
+            status, kind, body, location = r
+            self.send_response(status)
+            self.send_header("Content-Type", kind + "; charset=utf-8")
+            self.send_header("Content-Length", str(len(body.encode())))
+            if location:
+                self.send_header("Location", location)
+            self.end_headers()
+            self.wfile.write(body.encode())
+
         def do_POST(self):
-            req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            if gate and self.path != "/mcp":
+                r = gate.post(self.path, raw.decode(), self.headers.get("Authorization"))
+                return self.send(*r) if r else self.send(404)
+            req = json.loads(raw)
             method, id, params = req.get("method"), req.get("id"), req.get("params") or {}
             if opt("--key") and self.headers.get("Authorization") != "Bearer " + opt("--key"):
                 return self.send(401)
+            no = gate and gate.allows(self.headers.get("Authorization"), method, params)
+            if no:
+                self.send_response(no[0])
+                self.send_header("WWW-Authenticate", no[1])
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
             if id is None:
                 return self.send(202)
             try:
@@ -208,6 +234,9 @@ def web(port):
                 self.send(e.status if ERA in ("modern", "future") else 200, {"jsonrpc": "2.0", "id": id, "error": e.error})
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    if "--sign-in" in args:
+        from fake_sign_in import SignIn
+        gate = SignIn("http://127.0.0.1:%d" % server.server_address[1])
     print("listening", server.server_address[1], flush=True)
     server.serve_forever()
 
