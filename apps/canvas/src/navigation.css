@@ -14,8 +14,7 @@
 
 /* Presenting: the editing chrome goes, the board stays, and a slim bar sits over its bottom edge. */
 .canvas-app[data-presenting] > .bar,
-.canvas-app[data-presenting] > .surface-strip,
-.canvas-app[data-presenting] > .cap-note,
+.canvas-app[data-presenting] > .canvas-notes:not(:has(> .mini-error-note)),
 .canvas-app[data-presenting] .main > :not(.stage),
 .canvas-app[data-presenting] .stage > :not(canvas) { display: none; }
 .canvas-app .canvas-present { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; outline: none; } /* style-ok: above the stage's layers (3), below the toast (10) */
