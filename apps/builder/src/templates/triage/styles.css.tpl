@@ -5,4 +5,5 @@
 .rk::marker { color: var(--faint); font-variant-numeric: tabular-nums; }
 .rk b { margin-right: 8px; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.row, .row:hover, .row:active { padding: 0; background: none; }
 .muted { color: var(--muted); }

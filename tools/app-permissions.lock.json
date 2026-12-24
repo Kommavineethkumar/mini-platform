@@ -250,8 +250,13 @@
     }
   },
   "dev.mini.flashcards": {
-    "version": "0.5.1",
+    "version": "0.6.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "schedule.event.create.v1"
+        ]
+      },
       "storage.kv": {}
     }
   },
@@ -291,7 +296,7 @@
     }
   },
   "dev.mini.moldable": {
-    "version": "0.13.0",
+    "version": "0.14.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -440,7 +445,7 @@
     }
   },
   "dev.mini.recipes": {
-    "version": "1.13.0",
+    "version": "1.14.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},

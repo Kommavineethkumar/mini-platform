@@ -194,7 +194,6 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 @keyframes sb-needs-ping { 0% { opacity: .9; transform: scale(.85); } 70%, 100% { opacity: 0; transform: scale(1.25); } }
 :root[data-motion="reduced"] .sb-item.needs .sb-fw::after { animation: none; opacity: .6; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-item.needs .sb-fw::after { animation: none; opacity: .6; } }
-.sb-item.dim .t, .sb-r.dim .t { color: var(--sb-label2); }
 .sb-item.dim .sb-fw { opacity: .8; }
 .sb-right { display: flex; align-items: center; gap: var(--sp-15); flex: none; visibility: var(--sb-meta-visibility, inherit); }
 .sb-meta { color: var(--sb-label3); font-size: var(--fs-meta); flex: none; font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
@@ -288,6 +287,8 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sb-th > img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .sb-th .sb-fw { position: absolute; right: 3px; bottom: 3px; width: 8px; height: 8px; }
 .sb-pilerow:hover .sb-th { left: calc(var(--i) * 7px); }
+/* One thing is not a pile: it stands flat, in the middle of the pile's room, not turned at its left edge. */
+.sb-th:only-child { margin-left: 6px; transform: none; }
 .sb-loose { display: flex; align-items: center; gap: var(--sp-2); min-height: max(36px, var(--row, 28px)); margin: var(--sp-15) var(--sp-2) 0; padding: 0 var(--sp-15) 0 var(--sp-2); border-radius: var(--r-lg); flex: none; color: var(--sb-label2); }
 /* The button fills the row (its hit area is the whole row height, never just the text line); a button centres its text vertically itself. */
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
