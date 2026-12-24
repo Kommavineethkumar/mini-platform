@@ -920,7 +920,7 @@ describe("with the switch off, or a private tab", () => {
   it("the store refuses a highlight while the switch is off or the page is private", async () => {
     const parts = [{ block: 0, start: 0, end: 6, text: "I went" }];
     expect(await S.highlight({ url: article.url, title: "", private: true }, parts, "yellow")).toBeNull();
-    settings.value = { ...DEFAULT_SETTINGS };
+    settings.value = { ...DEFAULT_SETTINGS, labsGathered: false };
     expect(await S.highlight({ url: article.url, title: "" }, parts, "yellow")).toBeNull();
     expect(kv.m.size).toBe(0);
   });
