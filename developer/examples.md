@@ -133,12 +133,12 @@ Publishing the pinned notes is a courtesy to the person, so a failure is logged 
 ### 6. Autosave and being a good frame
 
 ```ts file=../apps/notes/src/App.tsx lines=80-85
+  return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]);
+};
 
 const UNDO = "Undo";
 /** How soon a note is saved once a teammate's edit was laid into it. */
 const MERGED_SAVE_MS = 400;
-/** No rows of ours are drawn (another app's shelf is), so there is nothing for list motion to follow. */
-const NO_ROWS: readonly string[] = [];
 ```
 
 The editor saves 700 ms after typing stops. When the view is hidden or the workspace changes it **flushes at once**, so switching away never loses text; when it becomes visible again it reloads, because an action may have changed the data in the meantime. It also opens the note named by `mini.view.params` when it is opened from the sidebar or a Dashboard card.
@@ -146,8 +146,8 @@ The editor saves 700 ms after typing stops. When the view is hidden or the works
 The same component reacts to the workspace changing and to visibility:
 
 ```ts file=../apps/notes/src/App.tsx lines=93-94
-    const c = t.charCodeAt(i);
-    const ws = c === 32 || (c >= 9 && c <= 13) || (c >= 160 && UNICODE_WS.test(t[i]!));
+  let inWord = false;
+  for (let i = 0; i < t.length; i++) {
 ```
 
 ### 7. Errors in plain words
@@ -161,15 +161,15 @@ The same component reacts to the workspace changing and to visibility:
   update: (id: string, patch: { text?: string; pinned?: boolean; kind?: NoteKind; agentAccess?: AgentAccess }, expectedWorkspace?: string, expectedUpdatedAt?: number) => notes.call("notes.update.v1", { id, ...patch, expectedWorkspace, ...(expectedUpdatedAt !== undefined ? { expectedUpdatedAt } : {}) }).then((r) => r.note),
   /** Moves the note to Trash; `permanent` deletes it for good. */
   remove: (id: string, expectedWorkspace?: string, permanent = false, expectedTrashedAt?: number) => notes.call("notes.delete.v1", { id, expectedWorkspace, ...(permanent ? { permanent: true, expectedTrashedAt } : {}) }).then((r) => r.deleted),
+  /** To Trash and back for a job over many notes (picknotes/): only while the note is as it was then. `toTrash` answers when it went, which `fromTrash` names. */
+  toTrash: (id: string, expectedWorkspace: string | undefined, expectedUpdatedAt: number) => notes.call("notes.delete.v1", { id, expectedWorkspace, expectedUpdatedAt }).then((r) => ({ deleted: r.deleted, trashedAt: r.undo?.input.expectedTrashedAt })),
+  fromTrash: (id: string, expectedWorkspace: string | undefined, expectedTrashedAt: number) => notes.call("notes.restore.v1", { id, expectedWorkspace, expectedTrashedAt }).then((r) => r.note),
   restore: (id: string, expectedWorkspace?: string) => notes.call("notes.restore.v1", { id, expectedWorkspace }).then((r) => r.note),
   trash: (kind?: NoteKind) => notes.call("notes.trash.list.v1", kind ? { kind } : {}).then((r) => r.notes),
   revisions: (id: string) => notes.call("notes.revisions.list.v1", { id }).then((r) => r.revisions),
   /** Adds `.md` files as notes; answers what became a note and what was skipped, each with why (portable.ts). */
   importFiles: (files: ImportFile[], duplicates?: "keep", expectedWorkspace?: string) => notes.call("notes.import.v1", { files, ...(duplicates ? { duplicates } : {}), expectedWorkspace }),
   restoreRevision: (id: string, revisionId: string, expectedWorkspace?: string) => notes.call("notes.revisions.restore.v1", { id, revisionId, expectedWorkspace }).then((r) => r.note),
-};
-
-/** Say what went wrong in plain words. */
 ```
 
 The view maps host error codes to sentences. Nothing the person sees is a code.

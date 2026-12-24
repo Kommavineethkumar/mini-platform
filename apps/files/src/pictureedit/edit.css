@@ -1,0 +1,113 @@
+/* Crop and resize a picture (Labs, labsPictureEdit). The picture has the room; what is chosen stands beside it, or under it
+   where the pane is narrow, and what the copy will weigh stays at the foot beside the button that saves it. */
+.mini-dialog.pe-dialog { --dlg-top: max(calc(3 * var(--dvh)), var(--traffic-clear)); height: calc(100 * var(--dvh) - var(--dlg-top) - var(--sp-3) - var(--bottom-inset)); max-height: 860px; }
+.pe-dialog > .dh { padding-bottom: var(--sp-3); }
+.pe-dialog > .db { container-type: size; padding: 0; gap: 0; border-top: 1px solid var(--hair-0); }
+.pe-dialog > .df:has(.pe-foot) { display: block; }
+.pe-title { display: flex; gap: var(--sp-2); font-variant-numeric: tabular-nums; }
+.pe-title > * { flex: none; }
+.pe-title > .pe-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.pe { display: flex; flex: 1; min-height: 0; }
+.pe-work { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; background: var(--fill); }
+.pe-stage { display: flex; flex: 1; align-items: center; justify-content: center; min-width: 0; min-height: 0; padding: var(--sp-6); overflow: hidden; }
+.pe-paper { --pe-a: color-mix(in srgb, var(--ink) 7%, var(--ground)); --pe-b: color-mix(in srgb, var(--ink) 15%, var(--ground)); position: relative; flex: none; background: repeating-conic-gradient(var(--pe-b) 0 25%, var(--pe-a) 0 50%) 0 0 / 16px 16px; }
+.dark .pe-paper { --pe-a: color-mix(in srgb, var(--ink) 48%, var(--ground)); --pe-b: color-mix(in srgb, var(--ink) 54%, var(--ground)); }
+.pe-paper.white, .dark .pe-paper.white { background: white; /* style-ok: the paper a JPEG puts under see-through parts */ }
+.pe-paper > canvas { display: block; width: 100%; height: 100%; }
+.pe-paper > canvas[data-pixels] { image-rendering: pixelated; }
+.pe-dim { position: absolute; inset: 0; fill: var(--scrim-lightbox); fill-opacity: .72; pointer-events: none; }
+
+/* The crop's own lines lie on a photo, not on Mini's ground: light with a dark edge in both themes, so they show on any picture. */
+.pe-crop { --pe-line: color-mix(in srgb, white 94%, transparent); /* style-ok: see above */ --pe-edge: color-mix(in srgb, black 60%, transparent); /* style-ok: see above */
+  position: absolute; box-sizing: border-box; cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; outline: none; box-shadow: 0 0 0 1px var(--pe-line), 0 0 0 2px var(--pe-edge); /* style-ok: the crop's line */ }
+.pe-crop:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.pe-thirds { position: absolute; inset: 0; opacity: 0; transition: opacity var(--dur-base) var(--ease); pointer-events: none; }
+.pe-crop[data-active] .pe-thirds { opacity: 1; }
+.pe-thirds > i { position: absolute; background: var(--pe-line); box-shadow: 0 0 0 .5px var(--pe-edge); /* style-ok: hairline */ opacity: .75; }
+.pe-thirds > i:nth-child(1), .pe-thirds > i:nth-child(2) { top: 0; bottom: 0; width: 1px; left: 33.333%; }
+.pe-thirds > i:nth-child(2) { left: 66.667%; }
+.pe-thirds > i:nth-child(3), .pe-thirds > i:nth-child(4) { left: 0; right: 0; height: 1px; top: 33.333%; }
+.pe-thirds > i:nth-child(4) { top: 66.667%; }
+
+/* A handle takes a press well around what it shows: a bar on a side, an angle on a corner. */
+.pe-handle { position: absolute; width: 28px; height: 28px; }
+.pe-handle::before { content: ""; position: absolute; box-sizing: border-box; filter: drop-shadow(0 0 1px var(--pe-edge)); }
+.pe-handle:is([data-handle="n"], [data-handle="s"]) { left: 14px; right: 14px; width: auto; cursor: ns-resize; }
+.pe-handle:is([data-handle="e"], [data-handle="w"]) { top: 14px; bottom: 14px; height: auto; cursor: ew-resize; }
+.pe-handle[data-handle="n"], .pe-handle[data-handle^="n"] { top: -14px; }
+.pe-handle[data-handle="s"], .pe-handle[data-handle^="s"] { bottom: -14px; }
+.pe-handle[data-handle="w"], .pe-handle[data-handle$="w"] { left: -14px; }
+.pe-handle[data-handle="e"], .pe-handle[data-handle$="e"] { right: -14px; }
+.pe-handle:is([data-handle="nw"], [data-handle="se"]) { cursor: nwse-resize; }
+.pe-handle:is([data-handle="ne"], [data-handle="sw"]) { cursor: nesw-resize; }
+.pe-handle:is([data-handle="n"], [data-handle="s"])::before { left: calc(50% - min(11px, 25%)); width: min(22px, 50%); height: 4px; top: 12px; border-radius: var(--r-2xs); background: var(--pe-line); }
+.pe-handle:is([data-handle="e"], [data-handle="w"])::before { top: calc(50% - min(11px, 25%)); height: min(22px, 50%); width: 4px; left: 12px; border-radius: var(--r-2xs); background: var(--pe-line); }
+.pe-handle:is([data-handle="nw"], [data-handle="ne"], [data-handle="sw"], [data-handle="se"])::before { width: 16px; height: 16px; border: 0 solid var(--pe-line); }
+.pe-handle[data-handle="nw"]::before { left: 11px; top: 11px; border-width: 4px 0 0 4px; border-top-left-radius: var(--r-2xs); }
+.pe-handle[data-handle="ne"]::before { right: 11px; top: 11px; border-width: 4px 4px 0 0; border-top-right-radius: var(--r-2xs); }
+.pe-handle[data-handle="sw"]::before { left: 11px; bottom: 11px; border-width: 0 0 4px 4px; border-bottom-left-radius: var(--r-2xs); }
+.pe-handle[data-handle="se"]::before { right: 11px; bottom: 11px; border-width: 0 4px 4px 0; border-bottom-right-radius: var(--r-2xs); }
+
+.pe-bar { display: flex; flex: none; align-items: center; gap: var(--sp-05); padding: var(--sp-15) var(--sp-3); border-top: 1px solid var(--hair-0); background: var(--sheet); }
+.pe-gap { flex: 1; }
+.pe-short { display: none; }
+
+.pe-panel { display: flex; flex: none; flex-direction: column; gap: var(--sp-5); box-sizing: border-box; width: 316px; min-height: 0; overflow: auto; padding: var(--sp-4) var(--sp-4) var(--sp-5); border-inline-start: 1px solid var(--hair-0); }
+.pe-group { display: flex; flex: none; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.pe-head { display: flex; align-items: center; justify-content: space-between; min-height: var(--hit-sm); }
+.pe-head > h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+/* The words of these two stand in line with what is above them, their hover wash a little out. */
+.pe-head > .btn { margin-inline-end: calc(-1 * var(--sp-2)); }
+.pe-group > .mini-disc > .mini-disc-head { width: auto; margin-inline: calc(-1 * var(--sp-2)); }
+.pe-panel .mini-seg { display: flex; }
+.pe-panel .mini-seg > button { flex: 1 1 auto; justify-content: center; padding-inline: var(--sp-15); }
+.pe-sizes { display: flex; flex-direction: column; gap: var(--sp-2); }
+.pe-sizes .mini-radio > span:last-child { flex: 1; min-width: 0; }
+.pe-choice { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
+.pe-dims { flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.pe-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-2) var(--sp-3); }
+.pe-num { min-width: 0; }
+.pe-quiet { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
+
+.pe-group .mini-disc-body { padding-inline: 0; }
+/* What the person should know about the copy stands last, at the foot of the column where there is room, so it moves nothing. */
+.pe-notes { display: flex; flex-direction: column; gap: var(--sp-15); margin: auto 0 0; padding: 0; list-style: none; color: var(--ink2); font-size: var(--fs-sm); line-height: 1.45; }
+.pe-notes > li { display: flex; align-items: flex-start; gap: var(--sp-15); }
+.pe-notes svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
+
+.pe-foot { display: flex; flex-direction: column; gap: var(--sp-2); }
+.pe-end { display: flex; align-items: center; gap: var(--sp-2) var(--sp-4); min-height: calc(var(--fs-body) * 1.5 + var(--fs-sm) * 1.5); }
+.pe-end p { margin: 0; }
+.pe-result { flex: 1; min-width: 0; transition: opacity var(--dur-base) var(--ease); }
+.pe-result[data-waiting] { opacity: .6; }
+.pe-weight { font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
+.pe-weight > strong { font-weight: var(--fw-semibold); }
+.pe-was, .pe-less { color: var(--muted); }
+.pe-less { padding-inline-start: var(--sp-2); }
+.pe-less.over { color: var(--danger-ink); }
+.pe-facts { overflow: hidden; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.pe-buttons { display: flex; flex: none; gap: var(--sp-2); margin-inline-start: auto; }
+.pe-ask { flex: 1; min-width: 0; font-size: var(--fs-body); }
+/* Narrow: the picture above, what is chosen scrolls under it. */
+@container (max-width: 700px) {
+  .pe { flex-direction: column; }
+  .pe-work { flex: 0 0 min(46cqh, 24rem); }
+  .pe-stage { padding: var(--sp-4) var(--sp-5); }
+  .pe-bar { padding: var(--sp-1) var(--sp-2); }
+  .pe-panel { flex: 1 1 0; width: auto; border-inline-start: 0; border-top: 1px solid var(--hair-0); }
+}
+@container (max-width: 420px) {
+  .pe-bar .btn { padding-inline: var(--sp-15); }
+  .pe-long { display: none; }
+  .pe-short { display: inline; }
+}
+@media (max-width: 560px) {
+  .pe-end { flex-direction: column; align-items: stretch; }
+  .pe-buttons { margin: 0; }
+  .pe-buttons > * { flex: 1; justify-content: center; }
+}
+@media (forced-colors: active) {
+  .pe-crop { border: 2px solid Highlight; }
+  .pe-handle::before { background: Highlight; border-color: Highlight; }
+}

@@ -30,7 +30,7 @@ beforeEach(() => {
   vi.spyOn(api, "invoke").mockImplementation(async (r) => {
     const input = r.input as { id?: string; text: string; at?: string };
     if (!r.action.includes(".list.")) calls.push({ action: r.action, input });
-    if (r.action.includes(".set.")) list = [...list.filter((x) => x.id !== input.id), { id: input.id ?? "new", text: input.text, when: "Once", nextAt: Date.parse(input.at!) }];
+    if (r.action.includes(".set.")) list = [...list.filter((x) => x.id !== input.id), { id: input.id ?? "new", text: input.text, when: input.at ? "Once" : "Repeats", nextAt: input.at ? Date.parse(input.at) : null }];
     if (r.action.includes(".remove.")) list = list.filter((x) => x.id !== input.id);
     return { status: "ok", invocation: "i", output: { reminders: list } } as never;
   });
@@ -64,6 +64,22 @@ it("changes the words and leaves the moment as it was", async () => {
   await settle();
   expect(calls[0]).toEqual({ action: "platform.reminder.set.v1", input: { id: "tea", text: "Eggs", at: new Date(was).toISOString() } });
   expect(names()).toContain("Eggs");
+});
+it("changes how often one repeats, and puts one back as it was", async () => {
+  list = [{ id: "water", text: "Drink water", when: "Every 2 hours", nextAt: Date.now() + 7_200_000, every: "2h" }, { id: "vit", text: "Vitamins", when: "Daily at 09:00", nextAt: Date.now() + 7_300_000, daily: "09:00" }] as never;
+  await mount();
+  await press("Change Drink water");
+  type("How many", "0");
+  const save = async () => { act(() => { root.querySelector(".rem-edit")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await settle(); };
+  await save();
+  expect(root.querySelector('[role="alert"]')!.textContent).toContain("whole number");
+  type("How many", "3");
+  await save();
+  expect(calls.at(-1)).toEqual({ action: "platform.reminder.set.v1", input: { id: "water", text: "Drink water", every: "3h" } });
+  await press("Take off Vitamins");
+  act(() => { toasts.value.find((t) => t.action === "Undo")!.onAction!(); });
+  await settle();
+  expect(calls.at(-1)).toMatchObject({ action: "platform.reminder.set.v1", input: { id: "vit", text: "Vitamins", daily: "09:00" } });
 });
 it("refuses a time that has passed, in words", async () => {
   await mount();
