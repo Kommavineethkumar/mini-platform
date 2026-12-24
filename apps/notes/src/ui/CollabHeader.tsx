@@ -21,7 +21,7 @@ export function CollabHeader({ scope, rs, room, width, shell, team, personalCopy
   if (!team && !personalCopy) return null;
   return (
     <header class="notes-head" data-mini-region="collab-bar" data-mini-region-label="Collaboration bar">
-      <CollabStatusPill scope={scope} peers={rs.peers} status={room ? rs.status : undefined} compact={width < 360} personalCopy={personalCopy}
+      <CollabStatusPill scope={scope} peers={rs.peers} status={room ? rs.status : undefined} compact={width < 360 || (shell && readOnly && !personalCopy)} personalCopy={personalCopy}
         readOnly={readOnly} workspaceLabel={shell ? "icon" : undefined}
         onPersonalCopy={team && (personalCopy || teamRoom.current) ? (on) => void (on ? openCopy(false) : backToTeam()) : undefined}
         onFork={team && !personalCopy && teamRoom.current ? () => void openCopy(true) : undefined}
