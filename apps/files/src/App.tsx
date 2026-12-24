@@ -1,3 +1,4 @@
+import { SEND_TO, sendFileText, sendTextRequest, sendTo } from "@mini/sdk/sendTo";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Fragment, type ComponentChildren, type JSX } from "preact";
 import { mini } from "@mini/sdk";
@@ -1581,6 +1582,14 @@ export function App() {
   const pathCopyPreview = previewRequest.current, pathCopyWorkspace = mini.context?.workspace;
   const copyPath = () => selection ? copyText(selection, () =>
     mounted.current && previewRequest.current === pathCopyPreview && mini.context?.workspace === pathCopyWorkspace) : false;
+  /** "Send to…": the open file's words (prose as written, code as a block) to an app the person picks. Not while it is being
+   *  edited here, and not for a file with no text to show: a picture or a PDF is opened or copied, not read out. */
+  const sendable = !edit && !!rawText(preview)?.trim();
+  const sendFile = async (file: string) => {
+    const name = basename(file), focused = document.activeElement;
+    const req = sendTextRequest({ text: sendFileText(rawText(preview) ?? "", /[^.]\.([^.]+)$/.exec(name)?.[1] ?? ""), title: name, back: { view: "main", params: { path: file } } });
+    if (req) await sendTo(mini, req, () => { if (focused instanceof HTMLElement && focused.isConnected) focused.focus({ preventScroll: true }); });
+  };
   const openCheckpoints = useCallback(() => { setCheckpointOpen(true); void loadCheckpointList(selection ?? undefined); }, [loadCheckpointList, selection]);
   useLayoutEffect(() => mini.handle("files.checkpoint.open.v1", async () => {
     openCheckpoints();
@@ -1994,7 +2003,7 @@ export function App() {
           { key: "duplicate-file", label: "Duplicate", icon: "copy", disabled: itemBusy, onSelect: () => duplicateItem(selection) },
           { key: "copy-file", label: "Copy to…", icon: "copy", disabled: itemBusy, onSelect: () => openPicker("Copy", selection) },
           { key: "move-file", label: "Move to…", icon: "move", disabled: itemBusy, onSelect: () => openPicker("Move", selection) },
-        ], [
+        ], sendable ? [{ key: "send-file", label: SEND_TO, icon: "send", onSelect: () => void sendFile(selection) }] : [], [
           { key: "trash-file", label: "Move to Trash", icon: "trash", disabled: itemBusy, onSelect: () => trashItem(selection) },
         ]]} />}</div>
         {!checkpointOpen && restoreNotice}
