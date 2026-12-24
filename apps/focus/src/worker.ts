@@ -5,7 +5,7 @@ import { digestText } from "./digestText";
 import { cleanTitle } from "./blockPlan";
 import { focusScreen } from "./launcherScreen";
 import { BLOCK_MAX, BLOCK_MIN, endAsked, endProblem, extendProblem, lengthUntil, MORE_MIN } from "./moreTime";
-import { blockOrigin, isRecord, readOrigin } from "./sentIn";
+import { blockOrigin, packFrom, readFrom } from "./sentIn";
 import { changeKey, readKey } from "./store";
 import { BROWSER_APP, KEPT_KEY, keptFrom, packKept, packSites, parseKept, parseSites, pruneKept, SITES_KEY, tieOpen, waitsNow, withKept, withoutKept } from "./waitingSites";
 import { placeOf, type TaskPlace } from "./focusTasks";
@@ -36,18 +36,21 @@ async function set(c: WorkerCtx, key: string, value: unknown, i: Input) {
   try { return await c.cap("storage.kv", "setGuarded", {key,value,expectedWorkspace:i.expectedWorkspace}); }
   catch (e) { if (!(e instanceof Error) || !/Unknown capability op storage\.kv\/setGuarded/i.test(e.message)) throw e; guard(i,c); return c.cap("storage.kv", "set", {key,value}); }
 }
-// Where the block on the timer came from ("Focus on this", sentIn.ts), beside the session and by its start, which no other block
-// has: a session is read by other apps and agents, and what the person was sent from is only for Focus's own screen.
+// Where the last blocks came from ("Focus on this", sentIn.ts), beside the session and its log and by their start, which no other
+// block has: a session is read by other apps and agents, and what the person was sent from is only for Focus's own screen.
 const SELF = "dev.mini.focus", FROM_KEY = "focus.from";
 async function keepOrigin(c: WorkerCtx, i: Input, s: Session) {
  const origin = blockOrigin({ from: i.from, back: i.back, title: s.title }, c.actor, SELF);
  // The block has started: a line that could not be kept is never in its way.
- if (origin) await set(c, FROM_KEY, { startedAt: s.startedAt, origin }, i).catch(() => {});
+ if (origin) await get<unknown>(c, FROM_KEY).then(kept => set(c, FROM_KEY, packFrom([...readFrom(kept).filter(([at]) => at !== s.startedAt), [s.startedAt, origin]]), i)).catch(() => {});
+}
+/** Where blocks came from, for Focus's own screen; empty for anyone else who asks. */
+async function origins(c: WorkerCtx) {
+ const own = c.actor?.kind === "user" || (c.actor?.kind === "app" && c.actor.appId === SELF);
+ return new Map(own ? readFrom(await get<unknown>(c, FROM_KEY).catch(() => undefined)) : []);
 }
 async function withOrigin<T extends { session?: Session | undefined }>(c: WorkerCtx, answer: T) {
- const own = c.actor?.kind === "user" || (c.actor?.kind === "app" && c.actor.appId === SELF);
- const kept = own && answer.session ? await get<unknown>(c, FROM_KEY).catch(() => undefined) : undefined;
- const from = isRecord(kept) && kept.startedAt === answer.session?.startedAt ? readOrigin(kept.origin) : null;
+ const from = answer.session ? (await origins(c)).get(answer.session.startedAt) : undefined;
  return from ? { ...answer, from } : answer;
 }
 function remaining(s: Session) { return Math.max(0, s.status === "paused" ? s.remainingMs ?? 0 : Date.parse(s.endsAt) - Date.now()); }
@@ -354,7 +357,7 @@ export default defineWorker<Actions>({
  async "focus.together.times.v1"(i,c) { guard(i,c); return tellTimes(c, storeOf(c), i.times, typeof i.place === "string" ? i.place : "", Date.now()); },
  async "focus.together.due.v1"(_i,c) { return due(c); },
  async "focus.together.start.v1"(i,c) { return startTogether(i,c); },
- async "focus.session.digest.v1"(i,c) { return digest(i,c); },
+ async "focus.session.digest.v1"(i,c) { const r=await digest(i,c), from=await origins(c); return {...r,recent:r.recent.map(d=>{ const o=from.get(d.id); return o ? {...d,from:o} : d; })}; },
  async "focus.digest.list.v1"(i,c) { return digestList(i,c); },
  async "focus.presets.list.v1"(_i,c) { return {presets:await get(c,PRESETS_KEY) ?? defaults}; },
  async "focus.presets.save.v1"(i,c) {
