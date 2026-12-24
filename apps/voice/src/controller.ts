@@ -13,7 +13,7 @@ import { NoiseGate } from "./core/gate";
 import { CLOSING_WARN_MS } from "./core/liveBits";
 import { acknowledgement, echoesSpoken, isNonSpeech, StepNarration, type Spoken } from "./core/narration";
 import { CALL_ANSWER_MS, CALL_SAY, CALL_STILL_MS, hungUpNote, MAIN_AGENT, MISSES_BEFORE_TAP, pickUpLine, RING_MAX_MS, type CallWith } from "./core/call";
-import type { AskResult } from "./core/ownCalls";
+import type { AskResult, DictateResult } from "./core/ownCalls";
 import { applyAllFixes, type WordFix } from "./core/wordFixes";
 import type { Face, Session, VoiceError, VoiceSettings } from "./core/types";
 import { talkPointMessage, type HeardSample, type TalkAgentTarget, type TalkMark, type TalkMarksMessage } from "@mini/types/talkPoint";
@@ -175,6 +175,8 @@ export class VoiceController {
   private misses = 0;
   /** A voice message has just been kept: the session is over, whatever "After Mini answers" says. */
   private messageKept = false;
+  /** What was said to `dictate`, until the view that asked takes it. In memory only. */
+  private written: { n: number; text: string } | null = null;
   /** The person hung up: work already asked for goes on without them (any other interruption stops it). */
   private hangingUp = false;
 
@@ -262,6 +264,26 @@ export class VoiceController {
     this.dispatch({ type: "open", source, leaving: to });
     this.armIdle();
     await this.begin("toggle");
+  }
+
+  /** Write down what is said until Done, for a box in Voice's own view. The words go to nobody from here: that view takes them (`takeWritten`). */
+  dictate(source: string): DictateResult {
+    const ph = this.s.phase;
+    if (this.s.call || this.starting || ph === "starting" || ph === "listening" || ph === "thinking") return { reason: "busy" };
+    if (this.open) this.end();
+    this.touch();
+    this.warm();
+    this.written = null;
+    this.dispatch({ type: "open", source, dictating: true });
+    this.armIdle();
+    void this.begin("toggle");
+    return { n: this.s.n };
+  }
+  takeWritten(n: unknown): string {
+    if (this.written?.n !== n) return "";
+    const { text } = this.written ?? { text: "" };
+    this.written = null;
+    return text;
   }
 
   /** The shortcut went down. Hold to talk, tap to keep listening; with a recording running in `toggle` mode it sends. */
@@ -485,7 +507,7 @@ export class VoiceController {
     const s = this.s;
     // Whoever takes the words wants to know that some are being said, also where silence does not send them.
     if (this.sayIt && s.phase === "listening" && !this.gated && v > SPEECH_ON) this.speechHeard();
-    if (s.phase !== "listening" || s.mode !== "toggle" || !(this.p.settings().autoSend || s.call) || s.leaving) return; // a message has pauses in it, so Send ends it; on a call nobody is there to press Send
+    if (s.phase !== "listening" || s.mode !== "toggle" || !(this.p.settings().autoSend || s.call) || s.leaving || s.dictating) return; // a message has pauses in it, so Send ends it; on a call nobody is there to press Send
     const t = this.p.now();
     // With the gate listening, it decides what is speech (onRaw); until it knows the room, the meter's own thresholds do.
     if (!this.gated) {
@@ -657,6 +679,7 @@ export class VoiceController {
     this.heardAt = now;
     const fixed = this.p.wordFixes || this.p.teamWords ? await this.withFixes(text) : text;
     if (mine !== this.session) return;
+    if (this.s.dictating) { this.written = { n: this.s.n, text: fixed }; this.end(); return; }
     await this.send(fixed, mine);
   }
 

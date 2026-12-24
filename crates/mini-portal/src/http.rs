@@ -919,6 +919,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/projects/{p}/workshop-publication", post(publish_project_workshop))
         .route("/projects/{p}/workshop-publication/{key}", get(read_project_workshop_receipt))
         .route("/orgs/{org}/tasks", get(org_tasks))
+        .route("/orgs/{org}/tasks/given", get(tasks_given))
         .route(
             "/tasks/{id}",
             get(get_task).patch(patch_task).delete(delete_task),
@@ -2598,6 +2599,7 @@ async fn read_project_workshop_receipt(
 }
 
 tx_handlers! {
+    read tasks_given(Path(org): Path<String>) |tx, u| tasks::given::given(tx, u, &org);
     read org_tasks(Path(org): Path<String>, Q(f): Q<tasks::TaskFilter>) |tx, u| tasks::org_tasks(tx, u, &org, &f);
     read get_task(Path(id): Path<String>) |tx, u| tasks::get_task(tx, u, &id);
     read assigned_agent_preflight(Path(id): Path<String>, JsonIn(input): JsonIn<tasks::AssignedAgentPreflightIn>) |tx, u| tasks::assigned_agent_preflight(tx, u, &id, &input);
