@@ -74,6 +74,8 @@ In Work mode a small request goes straight ahead. For a big one the Agent looks 
 
 The loop holds the run itself: from the moment a job turns out to be big, the run may only look, and Mini's host refuses a change too. How big is big, what "done" is checked against, and where none of this applies: [A plan before a big job](../design/agent-plan-first.md). The code is `apps/agent/src/core/plan-first.ts`, `src/core/plan-check.ts` and `src/ui/PlanCard.tsx`; the tests are `test/plan-first.test.ts`, `test/plan-first.ui.test.tsx` and `test/plan-card.test.tsx`.
 
+**Many small steps in one go.** For the same thing done to many items the Agent writes one short script (`run_script`) in place of a call for each. The script only looks, and lists what it would change; the list is shown whole before the first change, and each change is then a call like any other, with the same rules, questions, limits and way back: [Many small steps in one go](../design/agent-scripts.md). The code is `apps/agent/src/core/script.ts` and its neighbours; the tests are `test/script.test.ts`, `test/script-thread.test.ts` and `test/ui-script-steps.test.tsx`.
+
 ## "Done" only when the app shows it
 
 Mini holds each change against what the app answered: an app that says nothing was removed, or that saved another day than it was sent, is not reported as done. It costs no extra call, since most apps answer with what they saved; a written file is read back by Mini itself. The agent hears of it at once and can put it right, and what is left is said under the answer. What counts and what cannot be told: ["Done" only when the app shows it](../design/agent-changes-held.md). The code is `apps/agent/src/core/change-held.ts`; the tests are `test/change-held.test.ts`.

@@ -38,7 +38,10 @@ const FAMILY_NOUN: Record<StepFamily, [string, string]> = {
 const FAMILY_ORDER: StepFamily[] = ["read", "page", "edit", "command", "mcp", "subagent", "question", "plan", "review", "escalate", "other"];
 
 /** "3 reads, 2 edits, 1 command": steps counted by family. */
-export function familySummary(steps: readonly Step[]): string {
+export function familySummary(all: readonly Step[]): string {
+  // A script is counted by the calls it made, not as one more beside them.
+  const led = new Set(all.flatMap((s) => (s.batch ? [s.batch] : [])));
+  const steps = all.filter((s) => !led.has(s.id));
   const n = new Map<StepFamily, number>();
   for (const s of steps) {
     const f = stepFamily(s);
@@ -56,12 +59,24 @@ export function isExplore(step: Step): boolean {
   return step.kind === "tool" && (step.status === "ok" || step.status === "running") && !step.error && !step.diff && !step.simulated && !step.customs && stepFamily(step) === "read";
 }
 
-export type StepGroup = { kind: "explore"; steps: Step[] } | { kind: "step"; step: Step };
+/** `script`: a script's own step (`run_script`), with every call it made under it. */
+export type StepGroup = { kind: "explore"; steps: Step[] } | { kind: "step"; step: Step } | { kind: "script"; step: Step; steps: Step[] };
+
+export const isScript = (step: Pick<Step, "action">): boolean => step.action === "agent.run.script.v1";
 
 /** Consecutive reads become one batch (two or more); every other step, and a lone read, is its own row. */
 export function groupSteps(steps: readonly Step[]): StepGroup[] {
   const out: StepGroup[] = [];
+  const scripts = new Map<string, Step[]>();
   for (const step of steps) {
+    const of = step.batch ? scripts.get(step.batch) : undefined;
+    if (of) { of.push(step); continue; }
+    if (isScript(step)) {
+      const own: Step[] = [];
+      scripts.set(step.id, own);
+      out.push({ kind: "script", step, steps: own });
+      continue;
+    }
     const last = out[out.length - 1];
     if (!isExplore(step)) out.push({ kind: "step", step });
     else if (last?.kind === "explore") last.steps.push(step);

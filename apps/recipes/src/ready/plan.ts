@@ -30,7 +30,7 @@ export const PLAN: Recipe[] = [
       { label: "Put the note together", action: "recipes.text.join.v1", input: { parts: [
         { heading: "What it is about", text: "{{steps.0.output.about}}" },
         { heading: "To do", text: "{{steps.0.output.checklist}}" },
-        { heading: "Notes", text: "Started on {{today}}." },
+        { heading: "Notes", text: "Started on {{date}}." },
       ] } },
       { label: "Write the note", action: "notes.create.v1", input: { text: "{{steps.0.output.title}}\n\n{{steps.1.output.text}}" } },
     ],
@@ -46,7 +46,7 @@ export const PLAN: Recipe[] = [
     steps: [
       readTask,
       { label: "Start the timer", action: "focus.session.start.v1", input: { title: "{{steps.0.output.title}}", minutes: "{{minutes}}", linkedTaskId: "{{task}}" } },
-      { label: "Add it to your daily log", action: "notes.append.v1", input: { title: "Daily log", heading: "{{today}}", text: "- {{time}} Focus, {{minutes}} minutes: {{steps.0.output.title}}" } },
+      { label: "Add it to your daily log", action: "notes.append.v1", input: { title: "Daily log", heading: "{{date}}", text: "- {{time}} Focus, {{minutes}} minutes: {{steps.0.output.title}}" } },
     ],
     apps: [BOARD, FOCUS, NOTES],
   }),
@@ -79,9 +79,9 @@ export const PLAN: Recipe[] = [
       { label: "Put the page together", action: "recipes.text.join.v1", input: { parts: [
         { text: "{{steps.0.output.text}}" },
         { heading: "Notes that mention it", items: "{{steps.1.output.notes}}", line: "- [[{{item.title}}]]", where: { field: "title", is: "not", value: READY_NOTE } },
-        { heading: "Still open", items: "{{steps.2.output.todos}}", line: "- {{item.text}} (in {{item.noteTitle}})", where: { field: "noteTitle", is: "not", value: READY_NOTE } },
-      ] } },
-      { label: "Write the page", action: "notes.append.v1", input: { title: READY_NOTE, heading: "{{steps.0.output.day}}", at: "top", replace: true, text: "{{steps.3.output.text}}" } },
+        { heading: "Still open", items: "{{steps.2.output.todos}}", line: "- {{item.said}} (in {{item.noteTitle}})", where: { field: "noteTitle", is: "not", value: READY_NOTE } },
+      ], level: 3 } },
+      { label: "Write the page", action: "notes.append.v1", input: { title: READY_NOTE, heading: "{{steps.0.output.date}}", at: "top", replace: true, text: "{{steps.3.output.text}}" } },
     ],
     apps: [SCHEDULE, NOTES],
   }),
