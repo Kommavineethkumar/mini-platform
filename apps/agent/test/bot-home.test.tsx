@@ -183,8 +183,8 @@ describe("the Bots page with no bot yet", () => {
     if (!name) throw new Error("no name field");
     await act(async () => { name.value = "Scout"; name.dispatchEvent(new Event("input", { bubbles: true })); });
     await click(inSheet("New bot", "Create bot"));
-    await settle(60);
-    expect(sheet("New bot")).toBeNull();
+    // As long as making it takes, which on a busy computer is more than a moment.
+    await vi.waitFor(async () => { await settle(); expect(sheet("New bot")).toBeNull(); }, 10_000);
     expect(c.state.conv?.title).toBe("Scout");
     expect(one(".bots-home")).toBeNull();
     expect(text(".bot-presence-name")).toBe("Scout");
