@@ -37,7 +37,7 @@ it("keeps a verified report and checks the newer saved action from another pane"
     await act(async () => check()?.click());
     await vi.waitFor(() => expect(check()?.disabled).toBe(false));
     expect(root.textContent).toContain("Verification report saved; awaiting its own review.");
-    expect(root.textContent).toContain("Saved verification action for revision 2.");
+    expect(root.textContent).toContain("Saved verification action for version 2.");
     expect(root.textContent).toContain("Team report by Viewer");
     await act(async () => check()?.click());
     expect(fx.request.mock.calls.map(([, method, path]) => [method, path])).toEqual(expect.arrayContaining([

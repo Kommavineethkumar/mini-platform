@@ -11,6 +11,8 @@ import { pageLine, type BoardWords } from "./boardWords";
 import {
   cut, FRAME_GAP, GAP, HEAD_GAP, HEAD_MIN_W, META_MAX_W, NOTE_MIN, NOTE_W, placeParts, sentLine, textHeight, TITLE_GAP, type ArrivalPart, type ArrivalResult, type ArrivalTarget, type CanvasBack,
 } from "./handoff";
+import { captionOf, pictureLook, pictureSize } from "./pictures";
+import type { SentPicture, SmallPicture } from "@mini/sdk/picture";
 import { linkSource, linkText } from "./linkCards";
 import { quoteStickyHeight } from "./seams";
 import { TEXT_SIZE } from "./textLayout";
@@ -28,6 +30,8 @@ export interface SentBoard {
   groups: Group[];
   /** A page: the one card it becomes. */
   page?: { text: string; w: number };
+  /** A picture (pictures.ts): the small copy kept on the board, with its caption. */
+  picture?: { copy: SmallPicture; caption: string };
   /** Where all of it came from, when the sender said. */
   source: SourceRef | null;
   /** How many items and paragraphs did not fit. */
@@ -45,6 +49,8 @@ export function sentSource(params: unknown, title: string): SourceRef | null {
   if (typeof d.url === "string") return parseSource({ kind: "page", url: d.url, title: named });
   if (typeof d.path === "string") return parseSource({ kind: "document", path: d.path, page: d.page, title: named });
   const at = parseIntentBack(d.back)?.params;
+  if (p?.from === "dev.mini.files" && at?.path) return parseSource({ kind: "file", path: at.path, title });
+  if (p?.from === "dev.mini.reader" && at?.path) return parseSource({ kind: "document", path: at.path, page: at.page, title: named });
   if (p?.from === "dev.mini.notes" && at?.noteId) return parseSource({ kind: "note", id: at.noteId, title });
   if (p?.from === "dev.mini.agent" && at?.conversationId) return parseSource({ kind: "chat", id: at.conversationId, title });
   return null;
@@ -76,8 +82,13 @@ export function readSentBoard(sent: SentIn, name: string, source: SourceRef | nu
   return { title: o.title, groups, source, left };
 }
 
+/** What a sent picture puts on a board: its small copy, drawn again here, and the way back to the picture itself. */
+export function readSentPictureBoard(sent: SentPicture, copy: SmallPicture, source: SourceRef | null): SentBoard {
+  return { title: captionOf(sent.title), groups: [], picture: { copy, caption: captionOf(sent.title) }, source, left: 0 };
+}
+
 /** How many shapes it adds, for the board's limit. */
-export const sentSize = (b: SentBoard): number => (b.page ? 1 : 2 + b.groups.reduce((n, g) => n + (g.title ? 1 : 0) + g.things.length, 0));
+export const sentSize = (b: SentBoard): number => (b.page || b.picture ? 1 : 2 + b.groups.reduce((n, g) => n + (g.title ? 1 : 0) + g.things.length, 0));
 
 /** Notes in rows of `cols`, each long paragraph a text box across: laid out from 0, 0, in the order they were written. */
 function stack(things: readonly Thing[], cols: number): { parts: ArrivalPart[]; w: number; h: number } {
@@ -115,6 +126,10 @@ export function sentBoardOps(b: SentBoard, t: Omit<ArrivalTarget, "source">, nam
     const { text, w } = b.page, h = quoteStickyHeight(text, w, CARD_MIN, TEXT_SIZE);
     return { ...placeParts([{ kind: "sticky", x: 0, y: 0, w, h, text, fill: "neutral", stroke: "none", source: b.source }], { w, h }, t), frames: 0, notes: 0, texts: 0 };
   }
+  if (b.picture) {
+    const { copy, caption } = b.picture, size = pictureSize(copy, !!caption);
+    return { ...placeParts([{ x: 0, y: 0, ...size, ...pictureLook(copy, caption, b.source) }], size, t), frames: 0, notes: 0, texts: 0 };
+  }
   const body: ArrivalPart[] = [], from = b.source ? { source: b.source } : {};
   let x = 0, tallest = 0, wide = 0, frames = 0;
   const loose = b.groups.filter((g) => !g.title), framed = b.groups.filter((g) => g.title);
@@ -147,6 +162,7 @@ export function sentBoardOps(b: SentBoard, t: Omit<ArrivalTarget, "source">, nam
 /** The notice's second line: what is on the board now, and what did not fit. */
 export function sentSentence(b: SentBoard, r: SentResult): string {
   if (b.page) return "1 link is on the board.";
+  if (b.picture) return "The picture is on the board.";
   const many = (n: number, one: string, more = `${one}s`) => (n === 0 ? [] : [n === 1 ? `1 ${one}` : `${n} ${more}`]);
   const all = [...many(r.frames, "frame"), ...many(r.notes, "sticky note"), ...many(r.texts, "text box", "text boxes")], last = all.pop();
   const what = all.length ? `${all.join(", ")} and ${last}` : (last ?? "");
@@ -156,7 +172,8 @@ export function sentSentence(b: SentBoard, r: SentResult): string {
 }
 
 /** What a send cannot be used for, in words. */
-export const sentProblem = (reason: "empty" | "link", name: string): string =>
+export const sentProblem = (reason: "empty" | "link" | "picture", name: string): string =>
+  reason === "picture" ? `The picture ${name} sent could not be opened, so the board is as it was.` :
   reason === "link" ? `Canvas takes web pages only, so what ${name} sent was not added.` : `There were no words in what ${name} sent, so the board is as it was.`;
 
 // ------------------------------------------------------------------ Send to… (leaving)

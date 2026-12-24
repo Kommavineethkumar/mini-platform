@@ -59,7 +59,7 @@ export function heardFrom(raw: unknown, at: Place, now: number): Map<string, Win
 }
 
 interface Member { id: string; name: string; email: string; role: string }
-async function membersOf(ctx: WorkerCtx, path: string): Promise<Member[]> {
+export async function membersOf(ctx: WorkerCtx, path: string): Promise<Member[]> {
   const r = await portal<{ members?: unknown }>(ctx, "GET", `${path}/members`);
   return list(r?.members).flatMap((m) => (ID.test(str(m.userId)) ? [{ id: str(m.userId), name: str(m.name) || str(m.email) || "A teammate", email: str(m.email), role: str(m.role) }] : []));
 }

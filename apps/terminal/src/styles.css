@@ -354,30 +354,32 @@ body { overflow: hidden; }
 .term .snippick .snipgroup { padding: var(--sp-2) var(--sp-2) var(--sp-05); }
 .term .snippick .sniprow .cmd { grid-area: cmd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Commands from the history, offered under the saved ones. */
-.term .snippick .snipoffers { display: grid; flex: none; }
+.term .snippick .snipoffers { display: grid; grid-template-columns: minmax(0, 1fr); /* a long command ends in dots inside the list */ flex: none; }
 .term .snippick .snipoffer { width: 100%; border: 0; background: transparent; color: var(--muted); font: inherit; text-align: start; min-height: 28px; }
 .term .snippick .snipoffer:hover { background: var(--hover); color: var(--ink); }
 .term .snippick .snipedit { grid-area: edit; display: inline-flex; gap: var(--sp-15); opacity: 0; }
 .term .snippick .sniprow:hover .snipedit, .term .snippick .sniprow[aria-selected="true"] .snipedit { opacity: 1; }
 .term .snippick .sniprow:focus-within .snipedit { opacity: 1; }
 .term .snipform { display: flex; flex-direction: column; gap: var(--sp-2); }
-.term :is(.snipfield, .pfield) { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
+/* Its name reads as the labels of the kit's own fields do, in the dialogs beside these. */
+.term :is(.snipfield, .pfield) { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+:is(.snipfield, .pfield) > :not(:first-child) { font-weight: var(--fw-regular); }
 .term .snipcheck { font-size: calc(12.5px * var(--text-scale)); color: var(--ink2); display: inline-flex; gap: var(--sp-15); align-items: center; }
 .term .snipform > :is(.histn, .histfoot) { padding-inline: 0; } /* one left edge with the labels and fields */
 .term .snipform > .histfoot { display: block; } /* a sentence: as a flex row it broke after the {{name}} */
+.term .snipform > .histn:first-child { color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .term .snipacts { display: flex; justify-content: flex-end; gap: var(--sp-2); }
 /* A dialog spaces its own parts; the browser's margins on a paragraph came on top. */
 .term .mini-dialog .db > p { margin: 0; }
 .term .mini-dialog .db > p[role="alert"] { color: var(--danger-ink); } /* as in Set-ups: it did not work */
 .pform { display: flex; flex-direction: column; gap: var(--sp-25); }
-.pform .pfield { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
 .pform .inp { font-family: var(--mono); font-size: calc(12.5px * var(--text-scale)); }
 .term .pform select.inp, .term .pform .inp.words, .term .snipfield .inp.words { font-family: var(--sans); font-size: var(--field-fs); } /* a choice and a name are words, not code */
 .pform .mini-disc-body { display: flex; flex-direction: column; gap: var(--sp-25); }
 .pform .mini-disc-body[hidden] { display: none; }
 .term :is(.snipfield, .pfield) .inp { font-family: var(--mono); font-size: calc(12.5px * var(--text-scale)); }
 .plist { display: flex; flex-direction: column; gap: var(--sp-05); }
-.plist .prow { display: flex; align-items: baseline; gap: var(--sp-25); padding: var(--sp-2) var(--sp-15); border-bottom: 1px solid var(--hair); font-size: calc(12.5px * var(--text-scale)); }
+.plist .prow { display: flex; align-items: baseline; gap: var(--sp-25); padding: var(--sp-2) 0; /* one left edge with the dialog's words */ border-bottom: 1px solid var(--hair); font-size: calc(12.5px * var(--text-scale)); }
 .plist .prow > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; max-width: 50%; box-sizing: border-box; }
 .plist .prow > button { flex: none; }
 .plist .prow:last-child { border-bottom: 0; } /* the dialog's own line is right under it */
@@ -564,6 +566,8 @@ body { overflow: hidden; }
   .term .chatview .chat-empty { margin-top: calc(6 * var(--dvh)); }
 }
 /* A narrow pane: a tab is named by its folder alone, so the next one shows its name too, and find keeps its room for the words. */
+/* Where the tabs do not fit there they first get narrower, so the open one keeps its mark, the start of its name and its close button. */
+@media (max-width: 720px) { .term .tabs .tab:not(:only-child) { flex: 0 1 auto; min-width: calc(var(--sp-12) * 2); } }
 @media (max-width: 480px) { .term .tab .tshell, .term .findbar .findn:empty { display: none; } }
 @media (max-width: 720px) { .term .viewswitch button { padding-inline: var(--sp-2); } }
 /* Small touches: the person's bubble points at them, working text shimmers, and keys in the hint look like keys. */

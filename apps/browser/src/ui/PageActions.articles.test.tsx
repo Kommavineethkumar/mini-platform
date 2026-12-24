@@ -72,6 +72,6 @@ it("the band's menu lists what it is told, after Save page to Notes, with the sa
   };
   const after = (i: ToolbarInput) => { const l = toolbarMenu(i).map((m) => m.label); const at = l.indexOf("Save page to Notes"); return l.slice(at + 1, at + 3); };
   expect(after({ ...input, followSite: true })).toEqual([FOLLOW, "Take notes beside this"]);
-  expect(after(input)).toEqual(["Take notes beside this", "Run a recipe on this page…"]);
+  expect(after(input)).toEqual(["Take notes beside this", "Read this page aloud"]);
   expect(toolbarMenu({ ...input, web: false, followSite: true }).some((m) => m.label === FOLLOW)).toBe(false);
 });

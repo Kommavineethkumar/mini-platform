@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.43.0",
+  "version": "1.46.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2936,7 +2936,7 @@
     },
     {
       "id": "model",
-      "reason": "Labs, off unless you turn it on: Ask your notes (your question and the lines of your notes that may answer it go to the model you chose in Settings › Models, only when you press Ask)"
+      "reason": "Labs, off unless you turn it on: Ask your notes (your question and the lines of your notes that may answer it go to the model you chose in Settings › Models, only when you press Ask) and Reword what you choose (the words you chose in a note, and how to change them, go to the same model, only when you pick a way)"
     },
     {
       "id": "storage.kv",
@@ -2958,7 +2958,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Ask Reader for the authors and year of the PDFs a note quotes, when you open its reference list. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to Board from a note, and add its to-dos and decisions there only when you press Add. Ask Board which of its tasks the note you have open is on, to show them under the note. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note",
+      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Ask Reader for the authors and year of the PDFs a note quotes, when you open its reference list. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to Board from a note, and add its to-dos and decisions there only when you press Add or Make this a task. Ask Board which of its tasks the note you have open is on, to show them under the note and beside its to-dos, and move a task you ticked in the note to the board's last column, or back, only when you press for it. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note",
       "actions": [
         "*.kept.list.v1",
         "*.kept.about.v1",
@@ -2975,6 +2975,7 @@
         "teamboard.project.people.v1",
         "teamboard.fields.list.v1",
         "teamboard.task.create.v1",
+        "teamboard.task.update.v1",
         "portal.page.publish.v1",
         "portal.page.takeDown.v1",
         "files.picture.keep.v1",
@@ -3093,6 +3094,13 @@
       "default": false
     },
     {
+      "key": "labsKeptLists",
+      "type": "boolean",
+      "title": "Labs: Lists you keep",
+      "description": "While a search, a tag, a kind or a quick filter is on, Keep this list keeps it under a name in the list of sources, with how many notes it finds. Also tagged… asks for a second tag. In a list for a tag, New note starts with that tag. When Tidy your tags gives a tag another name, your lists follow. Lists are kept on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsPictures",
       "type": "boolean",
       "title": "Labs: Pictures in notes",
@@ -3125,6 +3133,13 @@
       "type": "boolean",
       "title": "Labs: Format the words you choose",
       "description": "Choose some words in an open note and a small bar beside them offers bold, italic, strikethrough, code, a link, a heading, a list or to-dos. The usual keys work too: Cmd+B, Cmd+I and Cmd+Shift+X, with Ctrl on Windows and Linux. Cmd+U makes a link, since Cmd+K searches Mini. Pressing one again takes it off, and Undo works as always. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsReword",
+      "type": "boolean",
+      "title": "Labs: Reword what you choose",
+      "description": "Choose some words in an open note and press Reword, or Cmd+J (Ctrl+J on Windows and Linux). Pick Fix spelling and grammar, Shorter, Clearer, More formal, Friendlier or As a list, or say how in your own words. You see the change word by word in its place, and nothing in the note changes until you take it. Links, ticks and code are kept, and a number, date or name that is gone or new is pointed out. Only the words you chose go to the model you chose in Settings › Models, once you pick. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

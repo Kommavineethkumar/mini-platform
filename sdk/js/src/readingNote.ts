@@ -33,8 +33,8 @@ export interface ReadingNotesHost {
 export interface ReadingNotes {
   /** Notes beside it. `add`: words Notes puts in itself: a team's note, or the one the person chooses there. */
   open(r: Reading, add?: string): void;
-  /** The note chosen for it, as last heard. Asks again when that is old, and calls `changed` when the answer is another. */
-  at(r: Reading | null | undefined): ReadingNote | null;
+  /** The note chosen for it, as last heard. Asks again when that is old, and calls `changed` when the answer is another. `quiet`: asks nothing. */
+  at(r: Reading | null | undefined, quiet?: boolean): ReadingNote | null;
   /** The same, asked now. */
   look(r: Reading | null | undefined): Promise<ReadingNote | null>;
   /** Put the words in the chosen note, and say where they went, with Undo. */
@@ -114,11 +114,11 @@ export function readingNotes(m: ReadingNotesHost, changed: () => void = () => {}
 
   return {
     open, look,
-    at(r) {
+    at(r, quiet = false) {
       const key = r ? keyOf(r) : null;
       if (!key) return null;
       const got = notes.get(key);
-      if (!got || now() - got.at > FRESH_MS) void look(r);
+      if (!quiet && (!got || now() - got.at > FRESH_MS)) void look(r);
       return got?.note ?? null;
     },
     async add(r, words) {

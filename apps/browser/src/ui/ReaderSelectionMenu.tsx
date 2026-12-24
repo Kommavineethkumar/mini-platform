@@ -53,9 +53,9 @@ export function ReaderSelectionMenu({ tabId, isPrivate }: { tabId: string; isPri
         <MenuSep />
         {addTo && <MenuItem icon="note" onClick={() => run(() => addToNote(tabId, text, source))}>{addTo}</MenuItem>}
         <MenuItem icon="agent" onClick={() => share("askSelection")}>Ask the agent about the selection</MenuItem>
-        <MenuItem icon="file" onClick={() => share("noteSelection")}>Save selection to Notes</MenuItem>
+        <MenuItem icon="note" onClick={() => share("noteSelection")}>Save selection to Notes</MenuItem>
         <MenuItem icon="send" onClick={() => share("sendSelection")}>{SEND_TO}</MenuItem>
-        {canAskTeamPage(tabs.value.tabs.find((t) => t.id === tabId)) && <MenuItem icon="users" onClick={() => run(() => askTeamPassage(tabId, text, source))}>{POINT_OUT_LABEL}</MenuItem>}
+        {canAskTeamPage(tabs.value.tabs.find((t) => t.id === tabId)) && <MenuItem icon="share" onClick={() => run(() => askTeamPassage(tabId, text, source))}>{POINT_OUT_LABEL}</MenuItem>}
       </>}
     </Popup>
   );

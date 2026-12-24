@@ -13,13 +13,13 @@ vi.mock("@mini/sdk", async (real) => ({
 import { SELECTION_ADD } from "@mini/sdk";
 import { paragraphsOf, readingFor, useReadingNote, type Chosen, type ReadingDoc, type ReadingNoteRows } from "../src/notebook/useReadingNote";
 
-let rows: ReadingNoteRows = {}, chosen: Chosen | null = null;
-function Probe({ doc }: { doc: ReadingDoc }) { rows = useReadingNote(doc, () => chosen); return null; }
+let rows: ReadingNoteRows = {}, chosen: Chosen | null = null, menu = false;
+function Probe({ doc }: { doc: ReadingDoc }) { rows = useReadingNote(doc, () => chosen, menu); return null; }
 const host = document.createElement("div");
 const mount = async (doc: ReadingDoc) => { await act(async () => { render(<Probe doc={doc} />, host); }); await act(async () => { await new Promise((r) => setTimeout(r, 5)); }); };
 const DOC = { path: "papers/tides.pdf", title: "Tides", page: 1, web: "https://h.org/tides.pdf" };
 beforeEach(() => {
-  vi.clearAllMocks(); chosen = null;
+  vi.clearAllMocks(); chosen = null; menu = false;
   sdk.call.mockImplementation(async (a: string, i: { key?: string }) => (a === "notes.beside.find.v1" ? { keys: ["document:papers/tides.pdf"], ...(i.key ? { note: { id: "n1", title: "Harbour", team: "Design" } } : {}) } : { status: "added", note: { id: "n1", title: "Harbour" } }));
 });
 afterEach(() => { act(() => render(null, host)); });
@@ -27,9 +27,21 @@ afterEach(() => { act(() => render(null, host)); });
 it("names the note, and that it is shared, for words of the PDF and nothing else", async () => {
   await mount(DOC);
   expect(sdk.from?.({ editable: false })).toBeNull();
+  // Opening a PDF, or selecting something else in the Reader, tells Notes nothing.
+  expect(sdk.call).not.toHaveBeenCalled();
   chosen = { text: "6.4 metres", from: 2 };
+  // The first selection asks, and is told again once the answer is here.
+  const again = vi.fn(); document.addEventListener("selectionchange", again);
+  expect(sdk.from?.({ editable: false })).toBeNull();
+  await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+  expect(again).toHaveBeenCalledOnce();
+  document.removeEventListener("selectionchange", again);
   expect(sdk.from?.({ editable: false })).toEqual({ addTo: { name: "Harbour", shared: true } });
   expect(sdk.from?.({ editable: true })).toBeNull();
+  expect(rows.add?.words).toBe("Add to “Harbour” (shared)");
+});
+it("asks for a menu that is open on selected words", async () => {
+  menu = true; await mount(DOC);
   expect(rows.add?.words).toBe("Add to “Harbour” (shared)");
 });
 it("hands over the selected words in paragraphs, with the page they are on", async () => {

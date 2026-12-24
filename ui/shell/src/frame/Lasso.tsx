@@ -131,7 +131,7 @@ function LassoPanel({ sel }: { sel: LassoSelection }) {
       style={{ left: pos?.left ?? 0, top: pos?.top ?? 0 }} onMouseDown={keepFocus} onKeyDown={onKeyDown}
       onFocusIn={() => { lassoPanelFocused.value = true; }} onFocusOut={(e) => { if (!root.current?.contains(e.relatedTarget as Node | null)) lassoPanelFocused.value = false; }}>
       <div class="ls-head">
-        <span class="ls-chip" title="This is what will be sent">{thumb && <img class="ls-thumb" src={thumb} alt="" />}{chipText(sel)}</span>
+        <span class="ls-chip" title="This is what will be sent">{thumb && <img class="ls-thumb" src={thumb} alt="" />}<span class="ls-chip-t">{chipText(sel)}</span></span>
         <Button size="sm" icon="gear" label="Selection shortcuts settings" title="Selection shortcuts settings" onClick={settings} />
       </div>
       {idle ? (

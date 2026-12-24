@@ -137,6 +137,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .mini-empty-panel.tb-flush[data-size="inline"] { padding-inline: 0; }
 .kv { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--sp-25) var(--sp-3); align-items: center; font-size: calc(12.5px * var(--text-scale)); }
 .kv > label, .kv > .k { color: var(--muted); }
+/* A name beside more than one line stands level with the field, not between the field and what is under it. */
+.kv > .k:has(+ .stack) { align-self: start; min-height: var(--field-h); display: flex; align-items: center; }
 .kv .v { min-width: 0; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .kv .stack { display: flex; flex-direction: column; gap: var(--sp-15); }
 .kv .due-row { display: flex; flex-wrap: wrap; gap: var(--sp-15); align-items: center; }
@@ -461,7 +463,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 
 /* ---------------------------------------------------------------- milestones, blockers, risk */
 .t-ms { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; min-width: 0; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); }
-.t-ms svg { flex: none; color: var(--faint); }
+.t-ms svg { flex: none; color: var(--muted); }
 .tv-c-ms { white-space: nowrap; max-width: 180px; }
 .tv-c-assignee { max-width: 180px; }
 .tv-c-ms .t-ms { font-size: var(--fs-sm); }
@@ -990,7 +992,7 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 /* Since you last looked (Labs): one line on coming back, and what changed on the cards while only those are shown. */
 .tb-since { flex: none; padding: var(--sp-2) var(--sp-4) 0; }
 .t-since { display: flex; align-items: flex-start; gap: var(--sp-1); min-width: 0; color: var(--info-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.t-since > svg { flex: none; margin-top: var(--sp-05); }
+.t-since > svg { flex: none; margin-top: var(--icon-top-12); }
 .task.lit:not(.sel, :focus-visible) { outline: 2px solid var(--info); outline-offset: -1px; }
 @media (max-width: 640px) { .tb-since { padding-left: var(--sp-3); padding-right: var(--sp-3); } }
 @media (forced-colors: active) { .task.lit:not(.sel, :focus-visible) { outline-color: Highlight; } }
@@ -1017,7 +1019,7 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 
 /* Add as a task: what another app sent, as a task to check (AddArrived.tsx). Where it came from is also said on a personal task. */
 .arr-from { display: flex; align-items: flex-start; gap: var(--sp-1); min-width: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.arr-from > :is(svg, img, .icon) { flex: none; margin-top: 1px; }
+.arr-from > :is(svg, img, .icon) { flex: none; margin-top: var(--icon-top-14); }
 .arr { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .arr-say { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .arr-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: var(--sp-3); }

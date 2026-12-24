@@ -424,7 +424,7 @@ export function PrivateCatalog({ status, email, check }: { status?: BundleStatus
       <ol class="pt-bundle-steps" aria-label="Checks on the last bundle">
         {verifySteps(last.outcome).map((st) => {
           const [icon, word] = STEP_MARK[st.state];
-          return <li key={st.label} class="pt-bundle-step" data-state={st.state}><span class="pt-bundle-mark" data-state={st.state}><Icon name={icon} size={13} /></span><span>{st.label}</span><span class="sr-only">{word}</span></li>;
+          return <li key={st.label} class="pt-bundle-step" data-state={st.state}><span class="pt-bundle-mark" data-state={st.state}><Icon name={icon} size={14} /></span><span>{st.label}</span><span class="sr-only">{word}</span></li>;
         })}
       </ol>
       {summary.ok && last.packages.length > 0 && <p class="muted mono" style={{ margin: 0, overflowWrap: "anywhere" }}>{last.packages.map((p) => `${p.appId} ${p.version}`).join(" · ")}</p>}

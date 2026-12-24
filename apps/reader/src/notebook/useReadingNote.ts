@@ -20,7 +20,8 @@ export const readingFor = (d: ReadingDoc, page = d.page): Reading | null => (d.p
 
 export interface ReadingNoteRows { /** Open the note beside the PDF. */ open?: () => void; /** The words now selected can go in this note. */ add?: { words: string; run(): void } }
 
-export function useReadingNote(doc: ReadingDoc, chosen: () => Chosen | null, host: ReadingNotesHost = mini as unknown as ReadingNotesHost): ReadingNoteRows {
+/** `wanted`: a menu is open that would show the row for the words. */
+export function useReadingNote(doc: ReadingDoc, chosen: () => Chosen | null, wanted: boolean, host: ReadingNotesHost = mini as unknown as ReadingNotesHost): ReadingNoteRows {
   const [, draw] = useState(0);
   const last = useRef({ doc, chosen }); last.current = { doc, chosen };
   const notes = useMemo(() => readingNotes(host, () => {
@@ -46,10 +47,10 @@ export function useReadingNote(doc: ReadingDoc, chosen: () => Chosen | null, hos
     const offCtx = m.on?.("context", () => { notes.forget(); draw((n) => n + 1); });
     return () => { offFrom?.(); offAdd?.(); offCtx?.(); notes.stop(); };
   }, []);
-  // Asked once as the PDF opens, so the first selection has its row.
-  useEffect(() => { if (doc.path) void notes.look(readingFor(last.current.doc)); }, [doc.path]);
+  // Notes is asked only once words are selected, or the menu is open on some: opening a PDF tells it nothing.
+  useEffect(() => { if (wanted && doc.path) void notes.look(readingFor(last.current.doc)); }, [doc.path, wanted]);
   const r = readingFor(doc);
   if (!r) return {};
-  const note = notes.at(r);
+  const note = notes.at(r, true);
   return { open: () => notes.open(r), ...(note ? { add: { words: addToWords(note), run: () => void add() } } : {}) };
 }
