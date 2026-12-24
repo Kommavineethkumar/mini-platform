@@ -1,4 +1,4 @@
-// What people write to have a page watched, in 17 languages, and what it comes to. Written before the word lists were read and without
+// What people write to have a page watched, in 16 languages (Hindi in both its scripts), and what it comes to. Written before the word lists were read and without
 // them, so that they test the lists and do not repeat them. No native speaker has checked them: docs/design/watch-languages.md.
 //
 // "reader": Mini must not take it for something it can check itself. "bare": an amount or a percentage without a word for money, which

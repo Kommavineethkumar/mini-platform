@@ -38,7 +38,7 @@ what Mini will do (`means`).
 | `says` | `when it says "Sold out"`, `"Sold out" is gone`, "when it mentions Priya Nair" | Looking for the words as whole words, whatever the case, accents, quotes or line breaks. Menus and the foot of the page are searched too |
 | `price` | "when it costs ₹1,000 or less", "when the price drops", "when it drops by 10%", "when the price changes" | The shop reader, with no model ([shop-prices.md](shop-prices.md)) |
 | `stock` | "when it’s back in stock", "when size M is back in stock" | The same |
-| `meaning` | everything else: "when tickets go on sale", and what the words of 17 languages do not cover ([watch-languages.md](watch-languages.md)) | The person's model, only when the page is different from the last time it was asked |
+| `meaning` | everything else: "when tickets go on sale", and what the words of 16 more languages do not cover ([watch-languages.md](watch-languages.md)) | The person's model, only when the page is different from the last time it was asked |
 
 A watch tells when a rule **becomes** true. After a match it is done, unless `once` is false (the default for `change` and `details`): then it goes on,
 and tells again when it was false in between, or when a new line makes it true again.
