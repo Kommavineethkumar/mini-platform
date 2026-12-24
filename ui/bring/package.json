@@ -9,6 +9,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./csv": "./src/csv.ts",
+    "./day": "./src/day.ts",
+    "./html": "./src/html.ts",
     "./ics": "./src/ics.ts",
     "./text": "./src/text.ts",
     "./unzip": "./src/unzip.ts",
