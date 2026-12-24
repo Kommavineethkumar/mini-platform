@@ -9,7 +9,7 @@ vi.mock("./mini", () => ({ mini: { context: { workspace: "w1" }, actions: { list
 vi.mock("./pages", () => ({ evalIn, pages }));
 vi.mock("./state", () => ({ tabs }));
 vi.mock("./live", () => ({ quietToast }));
-const { readPageAloud } = await import("./readAloud");
+const { readPageAloud, readTabAloud } = await import("./readAloud");
 const { readAloudText } = await import("./core/readAloudText");
 
 const URL_A = "https://harbourline.example/ferries";
@@ -60,4 +60,16 @@ it("writes lists, quotes, tables and code so that each is heard, or shown, as wh
     { t: "p", text: "Two  spaces [12]." }, { t: "li", ordered: false, text: "One" }, { t: "li", ordered: false, text: "Two" }, { t: "quote", text: "Said" }, { t: "code", text: "a = 1" },
     { t: "table", text: "Name\tAge\nAna|B\t4", rows: [["Name", "Age"], ["Ana|B", "4"]], head: true }, { t: "figure", text: "A boat", alt: "" }, { t: "li", ordered: true, listStart: true, text: "A" }, { t: "li", ordered: true, text: "B" }, { t: "li", ordered: true, listStart: true, text: "C" },
   ])).toBe("Two spaces.\n\n- One\n- Two\n\n> Said\n\n```\na = 1\n```\n\n| Name | Age |\n| Ana/B | 4 |\n\n1. A\n2. B\n1. C");
+});
+
+it("the bar's one row reads the words selected, and the page when there are none; nothing of a private tab", async () => {
+  evalIn.mockImplementation(async (_t, script) => (script.includes("getSelection") ? "Just these words. ".repeat(50).trim() : { url: URL_A, html }));
+  await readTabAloud("a");
+  expect(openView.mock.lastCall?.[0].params.data.text).toBe("Just these words. ".repeat(50).trim());
+  evalIn.mockImplementation(async (_t, script) => (script.includes("getSelection") ? "" : { url: URL_A, html }));
+  await readTabAloud("a");
+  expect(openView.mock.lastCall?.[0].params.data.text).toContain("## Winter");
+  evalIn.mockClear(); tabs.value = { activeId: "a", tabs: [tab({ private: true })] };
+  await readTabAloud("a");
+  expect(evalIn).not.toHaveBeenCalled();
 });

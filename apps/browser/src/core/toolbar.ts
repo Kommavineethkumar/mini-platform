@@ -28,7 +28,7 @@ export const DETAILS_ROW = "menu:details";
 export const KEPT_ABOUT_ITEM = "menu:keptAbout";
 /** The `toolbar.item` id of the row the Articles app brings (src/articles.ts): follow this page's site. */
 export const FOLLOW_SITE_ITEM = "menu:followSite";
-/** Voice reads the article in front (src/readAloud.ts). */
+/** Voice reads the words selected, or the article in front (src/readAloud.ts). */
 export const READ_ALOUD_ITEM = "menu:readAloud";
 /** Get a table from this page (pageTables.ts): the same row in the band's menu and the Browser's own. */
 export const TABLES_ITEM = "menu:tables";
@@ -181,7 +181,8 @@ const MENU_FIND_TABS: ToolbarMenuEntry = { id: "menu:findInTabs", label: "Find i
 const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: "page:askPage", label: "Ask the agent about this page", icon: "agent" },
   { id: "page:notePage", label: "Save page to Notes", icon: "file" },
-  { id: READ_ALOUD_ITEM, label: "Read this page aloud", icon: "speaker" },
+  // One row for both, as this menu is not told whether words are selected and holds as many rows as the shell takes.
+  { id: READ_ALOUD_ITEM, label: "Read aloud", icon: "speaker", sub: "The page, or the words you selected" },
   { id: "page:recipe", label: "Run a recipe on this page…", icon: "play" },
   // Kept About This Page sits with the page's actions, as in the Browser's own menu (ui/PageActions.tsx).
   { id: KEPT_ABOUT_ITEM, label: "Where you used this page", icon: "note" },
@@ -190,7 +191,6 @@ const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
   // The page's own "Send to…" is in this menu too, so this one names what it sends.
   { id: "page:sendSelection", label: "Send selection to…", icon: "send" },
   { id: "page:editor", label: "Open selection in Editor", icon: "code" },
-  { id: "page:speak", label: "Read selection aloud", icon: "speaker" },
 ];
 const MENU_OPEN_PDF: ToolbarMenuEntry = { id: "menu:openPdf", label: "Open in Reader", icon: "reader" };
 const MENU_THIS_PAGE: readonly ToolbarMenuEntry[] = [{ id: "s8", kind: "sep" }, { id: "t3", kind: "title", label: "This page" }];

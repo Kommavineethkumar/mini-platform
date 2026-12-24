@@ -5,9 +5,10 @@ import { readAloudView } from "@mini/sdk/readAloud";
 import { readArticle } from "./articles";
 import { readAloudText } from "./core/readAloudText";
 import { shareData } from "./core/share";
-import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, type PageActionSource } from "./integrations";
+import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, readPageSelection, sharePageAction, type PageActionSource } from "./integrations";
 import { quietToast } from "./live";
 import { mini } from "./mini";
+import { readerSelectedText } from "./readerSelection";
 import { tabs } from "./state";
 
 export const READ_PAGE_LABEL = "Read this page aloud";
@@ -27,4 +28,13 @@ export async function readPageAloud(tabId: string, captured?: PageActionSource):
   const view = read === "empty" ? null : readAloudView("dev.mini.browser", { text, title: read.article.title || page.title || page.url, back: { view: "main", params: { url: page.url } } });
   if (!view) { quietToast("There is no article on this page. Select some words, then choose Read selection aloud."); return; }
   mini.ui.openView(view);
+}
+
+/** "Read aloud" in the bar's menu, which does not know whether words are selected: those when there are some, else the page. */
+export async function readTabAloud(tabId: string): Promise<void> {
+  const tab = tabs.value.tabs.find((t) => t.id === tabId), source = capturePageActionSource(tabId);
+  // A private page is refused before anything of it is read.
+  const words = tab?.private ? "" : readerSelectedText() ?? await readPageSelection(tabId).catch(() => "");
+  if (typeof words === "string" && words.trim()) await sharePageAction(tabId, "speak", words, source);
+  else await readPageAloud(tabId, source);
 }
