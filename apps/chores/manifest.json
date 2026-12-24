@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.chores",
   "name": "Chores",
-  "version": "0.5.1",
+  "version": "0.5.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1932,9 +1932,6 @@
     }
   ],
   "launcher": {
-    "search": {
-      "action": "chores.launcher.done.v1"
-    },
     "commands": [
       {
         "id": "done",

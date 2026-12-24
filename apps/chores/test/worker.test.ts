@@ -1,7 +1,7 @@
 import { checkWidgetData } from "@mini/sdk";
 import { createTestHost } from "@mini/sdk/testing";
 import { checkActionPreview } from "@mini/types/actionPreview";
-import { checkLauncherScreen, checkLauncherSearch, type LauncherAction, launcherActionAllowed, launcherCommandsOf, launcherFoundIn, type LauncherItem } from "@mini/types/launcher";
+import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherAction, type LauncherItem } from "@mini/types/launcher";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import { addDays } from "../src/days";
@@ -239,12 +239,4 @@ describe("looking", () => {
     expect((await run("chores.widget.due.v1", {})).kind).toBe("list");
     expect(performance.now() - at).toBeLessThan(500);
   });
-});
-
-it("answers the launcher's search with chores by name and place; there each one opens and is not marked done", async () => {
-  await add("Descale the kettle", "3 months", { place: "Kitchen" });
-  const out = await run("chores.launcher.done.v1", {}), found = launcherFoundIn(out, manifest);
-  expect(checkLauncherSearch(out, manifest)).toBeNull();
-  const kettle = found.find((f) => f.title === "Descale the kettle");
-  expect(kettle).toMatchObject({ keywords: ["Kitchen"], view: "main", params: { chore: kettle?.id } });
 });

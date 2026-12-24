@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
-  LAUNCHER_COMMANDS_MAX, LAUNCHER_INPUT_MAX_BYTES, LAUNCHER_SCREEN, checkLauncherScreen, checkLauncherSearch, launcherActionAllowed, launcherCommandsOf, launcherFoundIn, launcherProblem, launcherSearchOf, readLauncherScreen,
+  LAUNCHER_COMMANDS_MAX, LAUNCHER_INPUT_MAX_BYTES, LAUNCHER_SCREEN, checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, launcherProblem, readLauncherScreen,
   type LauncherAction, type LauncherAnswer, type LauncherListScreen,
 } from "@mini/types/launcher";
 import { check } from "./jsonSchema";
@@ -132,39 +132,5 @@ describe("an app reaches only itself", () => {
     expect(act({ do: "run", action: "notes.delete.v1" })).toBe(false);
     expect(act({ do: "open", view: "other" })).toBe(false);
     expect(launcherActionAllowed(null, { do: "run", title: "T", action: "launch.add.v1" })).toBe(false);
-  });
-});
-
-describe("the launcher's search", () => {
-  const app = { ...base, launcher: { search: { action: "launch.find.v1" } } };
-  const open = { do: "open", title: "Open", view: "main", params: { thing: "1" } };
-  const list = (...items: unknown[]) => ({ screen: "list", items });
-
-  it("is read from a good manifest only", () => {
-    expect(launcherSearchOf(app)).toEqual({ action: "launch.find.v1" });
-    expect(launcherSearchOf(full)).toBeNull();
-    expect(launcherSearchOf({ ...base, launcher: { search: { action: "launch.add.v1" } } })).toBeNull();
-    expect(launcherProblem({ ...app, views: [] })).toBe("launcher.search needs a view that opens what it finds");
-    for (const search of ["launch.find.v1", {}, []]) expect(launcherProblem({ ...base, launcher: { search } }), JSON.stringify(search)).toBe("launcher.search must be an object with an action");
-  });
-
-  it("finds each row's words and the own view its first open action names, and nothing else of it", () => {
-    const row = { id: "1", title: "Lamp", subtitle: "Hall", icon: "box", mark: "🔒", keywords: ["ikea"], tags: [{ text: "Notes" }], detail: { text: "long" }, actions: [{ do: "run", title: "Add", action: "launch.add.v1" }, open, { ...open, params: { thing: "2" } }] };
-    expect(launcherFoundIn(list(row), app)).toEqual([{ id: "1", title: "Lamp", subtitle: "Hall", keywords: ["ikea"], view: "main", params: { thing: "1" } }]);
-    expect(checkLauncherSearch(list(row), app)).toBeNull();
-  });
-
-  it("leaves out a private row, one that opens nothing of its own, and one with too much to open it", () => {
-    const rows = [{ id: "a", title: "A", private: true, actions: [open] }, { id: "b", title: "B" }, { id: "c", title: "C", actions: [{ ...open, view: "else" }] }, { id: "d", title: "D", actions: [{ ...open, params: { x: "y".repeat(LAUNCHER_INPUT_MAX_BYTES) } }] }];
-    expect(launcherFoundIn(list(...rows), app)).toEqual([]);
-    for (const v of [null, "x", { screen: "detail", text: "t" }]) expect(launcherFoundIn(v, app)).toEqual([]);
-  });
-
-  it("tells an app's test what is wrong, and does not mind a private row", () => {
-    expect(checkLauncherSearch(list({ id: "a", title: "A", private: true }), app)).toBeNull();
-    expect(checkLauncherSearch(list({ id: "b", title: "B" }), app)).toMatch(/^item `b` needs an action that opens/);
-    expect(checkLauncherSearch({ screen: "detail", text: "t" }, app)).toBe("a search must answer with screen list");
-    expect(checkLauncherSearch(list({ id: "b" }), app)).toMatch(/title/);
-    expect(checkLauncherSearch(list(), base)).toBe("the manifest has no launcher.search");
   });
 });

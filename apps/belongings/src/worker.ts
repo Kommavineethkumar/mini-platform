@@ -47,7 +47,7 @@ export type Actions = {
   "belongings.remind.v1": { input: Record<string, never>; output: { sent: boolean; text?: string } };
   "belongings.shared.v1": { input: { query?: string }; output: SharedList };
   "belongings.widget.coming.v1": { input: Record<string, never>; output: WidgetData };
-  "belongings.launcher.find.v1": { input: { query?: string; id?: string }; output: LauncherAnswer };
+  "belongings.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
 };
 
 const THING = "thing:";
@@ -352,6 +352,6 @@ export default defineWorker<Actions>({
 
   async "belongings.launcher.find.v1"(input, ctx) {
     const day = today(), [all, { code }, team] = await Promise.all([readAll(ctx), currencyIn(ctx), besides(ctx, day)]);
-    return findScreen(all.map((t) => rowOf(t, day)), input?.query ?? "", day, code, team, input?.id);
+    return findScreen(all.map((t) => rowOf(t, day)), input?.query ?? "", day, code, team);
   },
 });

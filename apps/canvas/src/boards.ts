@@ -3,7 +3,6 @@
 // Canvas's own storage per workspace, gives them names. A deleted board waits a moment under `gone`, so Undo is only taking it back.
 // Pure: no DOM, no host but the storage passed in.
 import type { SidebarEntry } from "@mini/sdk";
-import type { LauncherAnswer } from "@mini/types/launcher";
 import { boardOf } from "./duplicate";
 import type { BoardEntry, PlacesKv } from "./place";
 
@@ -64,12 +63,6 @@ export function restored(b: Boards, board: OwnBoard, index: number): Boards {
   boards.splice(Math.max(0, Math.min(index, boards.length)), 0, board);
   return { ...b, boards, gone: b.gone.filter((x) => x.id !== board.id) };
 }
-/** The boards for Mini's launcher, the one opened last first: names only. Mini keeps those that fit what is typed. */
-export const boardsFound = (b: Boards): LauncherAnswer => ({
-  screen: "list", placeholder: "Find a board", empty: { title: "No boards of your own yet" },
-  items: [...b.boards].sort((x, y) => y.at - x.at).map((x) => ({ id: x.id, title: x.title, subtitle: "Board", icon: "lay1", actions: [{ do: "open", title: "Open board", view: "main", params: { board: x.id } }] })),
-});
-
 /** The deleted boards whose time for Undo has passed: they can be emptied. */
 export const lapsed = (b: Boards, now: number): OwnBoard[] => b.gone.filter((x) => now - x.at >= UNDO_MS || x.at > now);
 export const forgotten = (b: Boards, ids: readonly string[]): Boards => (b.gone.some((x) => ids.includes(x.id)) ? { ...b, gone: b.gone.filter((x) => !ids.includes(x.id)) } : b);

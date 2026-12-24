@@ -3,7 +3,7 @@ import { parseKeptList } from "@mini/sdk/kept";
 import { createTestHost } from "@mini/sdk/testing";
 import type { WidgetData } from "@mini/types";
 import { checkActionPreview } from "@mini/types/actionPreview";
-import { checkLauncherScreen, checkLauncherSearch, type LauncherAction, launcherActionAllowed, launcherCommandsOf, launcherFoundIn, type LauncherItem } from "@mini/types/launcher";
+import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherAction, type LauncherItem } from "@mini/types/launcher";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import { addDays } from "../src/days";
@@ -427,17 +427,4 @@ describe("the morning reminder", () => {
       expect(await remind()).toEqual({ sent: false });
     });
   });
-});
-
-it("answers the launcher's search by name, place, maker and serial number, and again for one thing by its id", async () => {
-  const washer = await add("Washing machine", { maker: "Bosch", place: "Kitchen", serial: "FD 9907" });
-  await add("Drill", { place: "Garage" });
-  const out = await run("belongings.launcher.find.v1", { query: "9907" });
-  expect(checkLauncherSearch(out, manifest)).toBeNull();
-  expect(launcherFoundIn(out, manifest)).toMatchObject([{ id: washer.id, title: "Washing machine", keywords: ["Kitchen", "Bosch", "FD 9907"], view: "main", params: { thing: washer.id } }]);
-  // Renamed since: its id still finds it, and an id that is gone finds nothing.
-  await run("belongings.update.v1", { id: washer.id, name: "Laundry machine" });
-  expect(launcherFoundIn(await run("belongings.launcher.find.v1", { query: "Washing machine", id: washer.id }), manifest).map((f) => f.title)).toEqual(["Laundry machine"]);
-  await run("belongings.delete.v1", { id: washer.id });
-  expect(launcherFoundIn(await run("belongings.launcher.find.v1", { query: "Washing machine", id: washer.id }), manifest)).toEqual([]);
 });

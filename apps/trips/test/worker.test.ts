@@ -1,7 +1,7 @@
 import { checkWidgetData } from "@mini/sdk";
 import { createTestHost } from "@mini/sdk/testing";
 import { checkActionPreview } from "@mini/types/actionPreview";
-import { checkLauncherScreen, checkLauncherSearch, type LauncherAction, launcherActionAllowed, launcherCommandsOf, launcherFoundIn, type LauncherItem } from "@mini/types/launcher";
+import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherAction, type LauncherItem } from "@mini/types/launcher";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import { addDays } from "../src/days";
@@ -348,16 +348,6 @@ it("serves a person with years of trips quickly, reading only what it shows", as
   const before = host.calls.length;
   await run("trips.widget.next.v1", {});
   expect(host.calls.length - before).toBeLessThanOrEqual(2);
-});
-
-it("answers the launcher's search with trips by name, place and booking, and never gives a booking code", async () => {
-  const { id } = await add("Tuscany", { places: "Pisa" });
-  await run("trips.booking.add.v1", { ...hotel, trip: id });
-  const out = await run("trips.launcher.open.v1", {});
-  expect(checkLauncherSearch(out, manifest)).toBeNull();
-  const found = launcherFoundIn(out, manifest);
-  expect(found).toMatchObject([{ id, title: "Tuscany", keywords: ["Pisa", "Hotel Giotto"], view: "main", params: { trip: id } }]);
-  expect(JSON.stringify(found)).not.toContain(hotel.code);
 });
 
 describe("the next trip as text", () => {

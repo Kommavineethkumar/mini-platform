@@ -80,7 +80,6 @@ import { calculate, type CalcResult } from "../state/calc";
 import { matchQuicklinks, parseQuicklinks, QUICKLINKS_KEY, type Quicklink, type QuicklinkMatch } from "../state/quicklinks";
 import { botPictures, clearBotPictures, loadBotPictures } from "../state/botPictures";
 import { calmRows, exactFirst, insteadWords } from "../state/calmRows";
-import { thingSources } from "../state/appThings";
 import { CROSS_MIN_CHARS, botTriggerInput, checkHit, currentHits, hitTarget, matches, type CrossHit, type CrossKind, type CrossResult } from "../state/crossSearch";
 import { titleOfLink } from "../state/itemLinks";
 import { openLink, openUrl } from "../state/openUrl";
@@ -388,7 +387,7 @@ export function ItemMark({ it, size, radius = 8, lead = false }: { it: PaletteIt
   const who = personOf(it);
   if (who) return <Avatar name={who.person.name} size={size} />;
   // An app, one of its views, or a thing it found, is known by the app's own icon.
-  const app = (it.kind === "app" || it.kind === "view" || it.kind === "thing") && !it.icon ? (it.data as { appId?: string } | undefined)?.appId : undefined;
+  const app = (it.kind === "app" || it.kind === "view") && !it.icon ? (it.data as { appId?: string } | undefined)?.appId : undefined;
   if (app) return <span style={{ width: size, height: size, flex: "none", display: "grid", placeItems: "center" }}><AppIcon src={api.iconUrl(app)} size={size} fallback="box" /></span>;
   const colour = textRowOf(it)?.colour;
   if (colour) return <span class={`pal-tt-swatch${size > 24 ? " big" : ""}`} style={{ "--tt-colour": colour }} aria-hidden="true" />;
@@ -693,7 +692,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       if (!follow.current) follow.current = searchSelection.current ?? (Date.now() - typedAt.current > SETTLED_MS ? onReturn.current : null);
       setCross({ ...r, q: query, source, place: only?.word });
     };
-    const t = setTimeout(() => { void searchFound(query, actions, api.invoke, contexts.value?.active, kinds, accept, only ? PLACE_ROWS : undefined, wordsToFind(query, !!only || reelFocus || scopedOn, all, opened), thingSources(apps.value, actions)).then(accept); }, 180);
+    const t = setTimeout(() => { void searchFound(query, actions, api.invoke, contexts.value?.active, kinds, accept, only ? PLACE_ROWS : undefined, wordsToFind(query, !!only || reelFocus || scopedOn, all, opened)).then(accept); }, 180);
     return () => { live = false; clearTimeout(t); };
   }, [q, scope, actions, locked, ws, source, stops, only]);
   // Bots' own pictures, once their rows are shown. They are kept while the palette is open (a picture is asked for once, not
@@ -1408,7 +1407,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
    * closed tab, a moved file or a deleted chat says so instead of opening something else (P8).
    */
   const openChecked = async (h: CrossHit, check = checkHit) => {
-    const r = await check(h, { actions, invoke: api.invoke, context: () => contexts.value?.active, installed, things: thingSources(apps.value, actions) });
+    const r = await check(h, { actions, invoke: api.invoke, context: () => contexts.value?.active, installed });
     if (!r.ok) { if (r.gone) forgetOpened(h.id, h.workspace ?? ws); toast(r.message, { icon: "warn" }); return; }
     noteOpened(h, ws);
     if (standalone) { dispatchPalettePayload({ kind: "view", appId: r.target.appId, ...(r.target.viewId ? { viewId: r.target.viewId } : {}), params: r.target.params }); return; }
@@ -1892,7 +1891,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         else openUrl(m.url);
         return;
       }
-      case "tab": case "recent": case "chat": case "event": case "document": case "notebook": case "capital": case "session": case "routine": case "thing": {
+      case "tab": case "recent": case "chat": case "event": case "document": case "notebook": case "capital": case "session": case "routine": {
         close();
         void openChecked(item.data as CrossHit);
         return;

@@ -1,6 +1,6 @@
 // The launcher's command rows (CONTRACT § 2 "Launcher commands", § 3.17): what apps declare in their `launcher` block and what
 // the person made, as palette rows; and what the person's own set-up (aliases, hidden rows) does to a list. Pure.
-import { launcherCommandsOf, launcherSearchOf, type LauncherArgument, type LauncherCommand } from "@mini/types/launcher";
+import { launcherCommandsOf, type LauncherArgument, type LauncherCommand } from "@mini/types/launcher";
 import type { LauncherOwnCommand, LauncherSettings } from "@mini/types/launcherSettings";
 import type { ActionInfo } from "@mini/types";
 import type { Field } from "../../state/schema";
@@ -30,12 +30,9 @@ export function ownCommandRows(own: readonly LauncherOwnCommand[]): PaletteItem[
   }));
 }
 
-/** The actions that only answer a screen or the launcher's search: their command, or what they find, is the row, so the bare action is not listed beside it. */
+/** The actions that only answer a screen: their command is the row, so the bare action is not listed beside it. */
 export function screenActions(apps: readonly AppLike[]): ReadonlySet<string> {
-  return new Set(apps.flatMap((a) => {
-    const search = launcherSearchOf(a.manifest);
-    return [...launcherCommandsOf(a.manifest).flatMap((c) => (c.mode === "screen" && c.action ? [`action:${c.action}`] : [])), ...(search ? [`action:${search.action}`] : [])];
-  }));
+  return new Set(apps.flatMap((a) => launcherCommandsOf(a.manifest).flatMap((c) => (c.mode === "screen" && c.action ? [`action:${c.action}`] : []))));
 }
 
 /** The host counts actions, not commands: a screen's count is its command's, so what a person looks up often rises like anything else. */

@@ -23,10 +23,6 @@ describe("liftNamed", () => {
     expect(list(out)).toEqual(["app: Notes", "tab: Notes on tea", "app: Keynotes"]);
     expect(new Set(out.map((x) => x.key ?? x.kind)).size).toBe(3);
   });
-  it("keeps things in the apps under one heading beside a named note, not split in two", () => {
-    expect(list(liftNamed([g("note", "Spring launch"), g("thing", "Spring water", "Box spring")], "spring"))).toEqual(["note: Spring launch", "thing: Spring water, Box spring"]);
-    expect(list(liftNamed([g("action", "Undo"), g("thing", "Rent", "Car rental")], "rent"))).toEqual(["thing: Rent, Car rental", "action: Undo"]);
-  });
   it("follows a command picked by its keywords", () => {
     expect(list(liftNamed([g("view", "Record a moment"), g("tab", "Slow cooking")], "slow", true))).toEqual(["view: Record a moment", "tab: Slow cooking"]);
   });

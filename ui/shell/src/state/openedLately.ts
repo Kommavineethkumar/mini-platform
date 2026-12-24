@@ -42,8 +42,6 @@ export function openedOf(h: CrossHit, ws: string, at: number, run = false): Open
   // A file is kept without the line it was found on; anything else must open from here just as it did from the search.
   const { line: _line, ...bare } = h;
   const to = hitTarget(hitOf(o), () => true);
-  // A thing in an app is looked up there again, by its id, before it opens (appThings.ts).
-  if (h.kind === "thing") return o;
   return (to || o.url) && JSON.stringify(to) === JSON.stringify(hitTarget(bare, () => true)) ? o : null;
 }
 

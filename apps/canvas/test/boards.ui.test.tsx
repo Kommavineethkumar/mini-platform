@@ -200,16 +200,3 @@ it("empties a board deleted a while ago the next time Canvas opens", async () =>
   expect(again.entries()).toEqual([]);
   again.close();
 });
-
-it("goes to the board the launcher found while Canvas is open, and stays for one that is not on the list", async () => {
-  await command("create", { id: "" });
-  await typeName("Roadmap");
-  const id = own("Roadmap").id;
-  await command("activate", { id: must([...mocks.rows.values()].find((r) => r.title === "My space"), "the shared board").id });
-  expect(active()).toEqual(["My space"]);
-  const show = async (board: string) => { await act(async () => { for (const f of mocks.commands) f({ name: "view.params", args: { board } }); }); await settle(); };
-  await show("canvas.copy.nowhere");
-  expect(active()).toEqual(["My space"]);
-  await show(id);
-  expect(active()).toEqual(["Roadmap"]);
-});

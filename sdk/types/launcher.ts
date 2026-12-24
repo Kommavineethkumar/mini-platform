@@ -49,13 +49,7 @@ export interface LauncherCommand {
   default?: boolean;
 }
 
-/** Lets a person find this package's things by typing in the launcher (`launcher.search`). */
-export interface LauncherSearch {
-  /** An own action with side effect none. It answers a list screen; each row's first `open` action is where the row goes. */
-  action: string;
-}
-
-export interface LauncherBlock { commands?: LauncherCommand[]; search?: LauncherSearch }
+export interface LauncherBlock { commands?: LauncherCommand[] }
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -83,24 +77,12 @@ export function launcherProblem(manifest: unknown): string | null {
   const m: Json = isObj(manifest) ? manifest : {};
   if (m.launcher === undefined || m.launcher === null) return null;
   if (!isObj(m.launcher)) return "launcher must be an object";
-  const actions = new Map(list(m.actions).filter(isObj).map((a) => [a.id, a]));
-  const views = new Set(list(m.views).filter(isObj).map((v) => v.id));
-  return commandsProblem(m.launcher.commands, actions, views) ?? searchProblem(m.launcher.search, actions, views);
-}
-
-function searchProblem(search: unknown, actions: ReadonlyMap<unknown, Json>, views: ReadonlySet<unknown>): string | null {
-  if (search === undefined || search === null) return null;
-  if (!isObj(search) || typeof search.action !== "string") return "launcher.search must be an object with an action";
-  const a = actions.get(search.action);
-  if (!a) return `launcher.search.action names \`${search.action}\`, which is not one of this package's actions`;
-  if (a.sideEffect !== "none") return `launcher.search.action \`${search.action}\` is asked while a person types, so its sideEffect must be none`;
-  return views.size ? null : "launcher.search needs a view that opens what it finds";
-}
-
-function commandsProblem(commands: unknown, actions: ReadonlyMap<unknown, Json>, views: ReadonlySet<unknown>): string | null {
+  const commands = m.launcher.commands;
   if (commands === undefined) return null;
   if (!Array.isArray(commands)) return "launcher.commands must be a list";
   if (commands.length > LAUNCHER_COMMANDS_MAX) return `launcher.commands: a package may declare at most ${LAUNCHER_COMMANDS_MAX} commands`;
+  const actions = new Map(list(m.actions).filter(isObj).map((a) => [a.id, a]));
+  const views = new Set(list(m.views).filter(isObj).map((v) => v.id));
   const ids = new Set<string>();
   for (const [i, raw] of commands.entries()) {
     const at = `launcher.commands[${i}]`;
@@ -162,12 +144,6 @@ export function launcherCommandsOf(manifest: unknown): LauncherCommand[] {
   return list(manifest.launcher.commands) as LauncherCommand[];
 }
 
-/** The search a manifest declares, or null. None when the block would not install, as for its commands. */
-export function launcherSearchOf(manifest: unknown): LauncherSearch | null {
-  if (!isObj(manifest) || !isObj(manifest.launcher) || !isObj(manifest.launcher.search) || launcherProblem(manifest)) return null;
-  return { action: manifest.launcher.search.action as string };
-}
-
 // ---------------------------------------------------------------- screens
 
 export type LauncherTone = "neutral" | "ok" | "warn" | "danger" | "agent";
@@ -219,8 +195,6 @@ export interface LauncherItem {
   tags?: LauncherTag[];
   detail?: LauncherDetail;
   actions?: LauncherAction[];
-  /** Shown on your own screen only: never among the things the launcher finds (`launcher.search`). */
-  private?: boolean;
 }
 export interface LauncherSection { title?: string; items: LauncherItem[] }
 
@@ -249,11 +223,8 @@ export type LauncherScreen = LauncherListScreen | LauncherDetailScreen;
 /** What an app may write: a list may give `items` in place of one untitled section. */
 export type LauncherAnswer = LauncherDetailScreen | (Omit<LauncherListScreen, "sections"> & ({ sections: LauncherSection[] } | { items: LauncherItem[] }));
 
-/**
- * What the shell adds to a screen action's input, beside the command's own input and arguments. `id` comes only to the action of
- * `launcher.search`, just before a row it found opens: answer that one thing, or an empty list when it is gone.
- */
-export interface LauncherAsk { query?: string; cursor?: string; id?: string }
+/** What the shell adds to a screen action's input, beside the command's own input and arguments. */
+export interface LauncherAsk { query?: string; cursor?: string }
 
 const KEY = /^(Mod|Ctrl|Alt|Shift)(\+(Mod|Ctrl|Alt|Shift))*\+[A-Z0-9]$/;
 const RESERVED_KEYS = /^Mod\+(K|[1-9])$/;
@@ -356,7 +327,7 @@ class Reader {
     if (v.detail != null && !detail) this.no(`${at}.detail must be an object`);
     return {
       id: v.id, title, ...(subtitle ? { subtitle } : {}), ...(icon ? { icon } : {}), ...(mark ? { mark } : {}), ...(color ? { color } : {}),
-      ...(keywords.length ? { keywords } : {}), ...(tags.length ? { tags } : {}), ...(detail && (detail.text || detail.facts) ? { detail } : {}), ...this.actions(v, at), ...(v.private === true ? { private: true } : {}),
+      ...(keywords.length ? { keywords } : {}), ...(tags.length ? { tags } : {}), ...(detail && (detail.text || detail.facts) ? { detail } : {}), ...this.actions(v, at),
     };
   };
 
@@ -429,44 +400,4 @@ export function launcherActionAllowed(manifest: unknown, a: LauncherAction): boo
   if (a.do !== "run" && a.do !== "form" && a.do !== "screen") return true;
   const own = list(m.actions).find((x) => isObj(x) && x.id === a.action) as Json | undefined;
   return !!own && (a.do !== "screen" || own.sideEffect === "none");
-}
-
-// ---------------------------------------------------------------- what a search finds
-
-/** One thing an app found for what was typed: words to know it by, and the own view that shows it. */
-export interface LauncherFound {
-  id: string;
-  title: string;
-  subtitle?: string;
-  /** What else it is found by. */
-  keywords: string[];
-  view: string;
-  params: Record<string, unknown>;
-}
-
-/**
- * The things in what the action of `launcher.search` answered. A row counts only when it is not `private` and has an `open`
- * action for one of the package's own views, with params of at most `LAUNCHER_INPUT_MAX_BYTES`; everything else an answer may
- * hold (icons, marks, tags, detail, other actions) is not looked at, so a row can do nothing but open. Never throws.
- */
-export function launcherFoundIn(answer: unknown, manifest: unknown): LauncherFound[] {
-  const { screen } = readLauncherScreen(answer);
-  if (screen?.screen !== "list") return [];
-  return screen.sections.flatMap((s) => s.items).flatMap((it): LauncherFound[] => {
-    const open = it.actions?.find((a) => a.do === "open");
-    if (it.private || open?.do !== "open" || !launcherActionAllowed(manifest, open) || bytes(open.params ?? {}) > LAUNCHER_INPUT_MAX_BYTES) return [];
-    return [{ id: it.id, title: it.title, ...(it.subtitle ? { subtitle: it.subtitle } : {}), keywords: it.keywords ?? [], view: open.view, params: open.params ?? {} }];
-  });
-}
-
-/** Why an answer of the `launcher.search` action does not show whole, or null when it does. For an app's own tests. */
-export function checkLauncherSearch(answer: unknown, manifest: unknown): string | null {
-  const search = launcherSearchOf(manifest);
-  if (!search) return launcherProblem(manifest) ?? "the manifest has no launcher.search";
-  const { screen, problems } = readLauncherScreen(answer);
-  if (problems[0]) return problems[0];
-  if (screen?.screen !== "list") return "a search must answer with screen list";
-  const found = new Set(launcherFoundIn(answer, manifest).map((f) => f.id));
-  const lost = screen.sections.flatMap((s) => s.items).find((i) => !i.private && !found.has(i.id));
-  return lost ? `item \`${lost.id}\` needs an action that opens one of this package's views, with params of at most ${LAUNCHER_INPUT_MAX_BYTES} bytes` : null;
 }

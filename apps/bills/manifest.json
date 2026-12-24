@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.bills",
   "name": "Bills",
-  "version": "0.5.1",
+  "version": "0.5.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3085,9 +3085,6 @@
     }
   ],
   "launcher": {
-    "search": {
-      "action": "bills.launcher.upcoming.v1"
-    },
     "commands": [
       {
         "id": "upcoming",

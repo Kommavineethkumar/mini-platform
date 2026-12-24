@@ -2,7 +2,7 @@
 
 Mini's launcher is the box a person types into to find or do anything (Mod+K). Your package can add **commands** to it: a row that runs one of your actions, opens one of your views, or answers with a **screen** right there, such as a list to search. You send data and Mini draws it, so a screen looks like Mini in every theme and none of your code runs in Mini's own window.
 
-Use a command for something a person wants in two keystrokes. Use a view for anything they stay in. And let people [find your things](#let-people-find-your-things) by typing their names, without a command first.
+Use a command for something a person wants in two keystrokes. Use a view for anything they stay in.
 
 ## Add a command
 
@@ -105,63 +105,6 @@ An action may also have an `icon`, a `key`, `tone: "danger"` and a `section` it 
 - A malformed item is left out; the rest shows. A malformed screen shows an error with your app's name.
 - Every action on a screen may name only your own actions and views. Mini checks again when it is pressed.
 - A locked Mini shows no screens of apps.
-
-## Let people find your things
-
-A person types "rent" and expects the bill, whatever app it is in. Say which of your actions answers a search, and the launcher lists what it finds under **In your apps**, with your app's name and icon:
-
-```json
-{
-  "launcher": {
-    "search": { "action": "books.find.v1" }
-  }
-}
-```
-
-The action is one of your own, with `sideEffect: "none"`, and it answers a **list** like any screen. A "Find a book" screen can be both: name the same action twice. The launcher uses three things of a row:
-
-| Field | What the launcher does with it |
-| --- | --- |
-| `title`, `subtitle` | Shows them. The second line starts with your app's name |
-| `keywords` | Up to 12 more words the thing is found by: an author, a place, a serial number. Not shown |
-| `actions` | Its first `open` action, with a view of yours and `params` of up to 4 KB, is where the row goes. A row without one is left out |
-
-Everything else on the row (icons, tags, the detail, other actions) belongs to your screen. A row in the search can only open.
-
-**When it is asked.** After two letters, a moment after the person stops typing, with `{ query }`. Answer everything you have or only what fits, up to 200 rows. Mini lists a row when every word typed is in its title or its keywords. So when you search in longer text, put the words that matched in `keywords`. Mini shows at most three things of one app and eight in all.
-
-**Be quick.** An answer has 1.5 seconds. A slow app is left out and named, and nobody waits for it. Read a list you keep, not the network.
-
-**Before a row opens**, your action is asked again with `{ query, id }`: the row's title and its `id`. Answer that one thing, and Mini opens the `params` it has now. Leave it out when it is deleted, and Mini says it is gone. An action that lists everything needs no code for this. One that filters by `query` should look at `id` first, because the thing may have a new name.
-
-```ts
-async "books.find.v1"({ query = "", id }, ctx) {
-  const { value: books = [] } = await ctx.cap("storage.kv", "get", { key: "books" });
-  const found = id ? books.filter((b) => b.id === id) : books;
-  return {
-    screen: "list",
-    items: found.slice(0, 200).map((b) => ({
-      id: b.id, title: b.title, subtitle: b.author, keywords: [b.author],
-      actions: [{ do: "open", title: "Open book", view: "main", params: { book: b.id } }],
-    })),
-  };
-},
-```
-
-Your view reads `params` when it opens and again when it is open already (`mini.onViewParams`).
-
-**What stays out.** Leave out what is not for other eyes: keys, codes, anything a person marked private. When the same action is also your own screen, give such a row `private: true`: your screen shows it, the search never does. The launcher asks only apps that are on in the workspace in front, and none while Mini is locked.
-
-`checkLauncherSearch` returns `null`, or a sentence that names the first row that would not show:
-
-```ts
-import { checkLauncherSearch } from "@mini/sdk";
-import manifest from "../manifest.json";
-
-expect(checkLauncherSearch(await worker["books.find.v1"]({ query: "emma" }, ctx), manifest)).toBeNull();
-```
-
-Cookbook (`apps/cookbook`) filters itself and answers by `id`. Flashcards (`apps/flashcards`) lists its decks and lets Mini filter.
 
 ## Test it
 

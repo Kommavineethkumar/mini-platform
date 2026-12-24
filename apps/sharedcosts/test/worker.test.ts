@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkWidgetData } from "@mini/sdk";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
-import { checkLauncherScreen, checkLauncherSearch, launcherActionAllowed, launcherCommandsOf, launcherFoundIn } from "@mini/types/launcher";
+import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf } from "@mini/types/launcher";
 import { redactWidgetOutput } from "@mini/types/redaction";
 import manifest from "../manifest.json";
 import type { Actions } from "../src/worker";
@@ -324,13 +324,6 @@ it("reads past damaged values", async () => {
   expect((await run("sharedcosts.costs.list.v1", {})).entries.map((e) => e.id)).toEqual([entry.id]);
   host.kv.set("me", "junk");
   expect((await run("sharedcosts.groups.list.v1", {})).myName).toBeNull();
-});
-
-it("answers the launcher's search with groups by name and by who is in them", async () => {
-  await run("sharedcosts.group.add.v1", { name: "Flat", people: ["Ana", "Ben"] });
-  const out = await run("sharedcosts.launcher.balances.v1", {}), [flat] = launcherFoundIn(out, manifest);
-  expect(checkLauncherSearch(out, manifest)).toBeNull();
-  expect(flat).toMatchObject({ title: "Flat", keywords: expect.arrayContaining(["Ana", "Ben"]), view: "main", params: { group: flat?.id } });
 });
 
 it("says who owes whom in every group in use at once, and leaves out the even and the archived ones", async () => {

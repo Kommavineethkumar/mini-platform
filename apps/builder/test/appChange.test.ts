@@ -1,8 +1,5 @@
 // What Mini's Agent can do about an app that is made already: find it, and leave a change for the person to read and send.
-import { createTestHost } from "@mini/sdk/testing";
-import { checkLauncherSearch, launcherFoundIn } from "@mini/types/launcher";
 import { describe, expect, it } from "vitest";
-import manifest from "../manifest.json";
 import { keepChange, listApps, MAX_CHANGE } from "../src/core/appChange";
 import { commit, withApp } from "../src/core/app/history";
 import { draftOf } from "../src/core/blueprints";
@@ -76,17 +73,5 @@ describe("builder.app.change.v1", () => {
     const actions = (worker as unknown as { actions?: Record<string, (i: unknown, c: never) => Promise<unknown>> }).actions ?? (worker as unknown as Record<string, (i: unknown, c: never) => Promise<unknown>>);
     expect(await actions["builder.app.change.v1"]?.({ app: "rota", change: "Sort" }, ctx)).toMatchObject({ draftId: "rota" });
     expect(await actions["builder.apps.list.v1"]?.(undefined, ctx)).toMatchObject({ apps: [{ waitingChange: "Sort" }] });
-  });
-});
-
-describe("builder.launcher.apps.v1", () => {
-  it("answers the launcher's search with the person's apps by name, each opening in Builder", async () => {
-    const { kept, kv } = memory();
-    await addDraft(kv, await app("Rota", "rota"), 1);
-    await addDraft(kv, await app("Sales leads", "leads"), 2);
-    const host = createTestHost({ manifest, kv: Object.fromEntries(kept) });
-    const out = await host.run(worker, "builder.launcher.apps.v1", { query: "rota" });
-    expect(checkLauncherSearch(out, manifest)).toBeNull();
-    expect(launcherFoundIn(out, manifest).map((f) => [f.title, f.view, f.params])).toEqual([["Sales leads", "main", { project: "leads" }], ["Rota", "main", { project: "rota" }]]);
   });
 });

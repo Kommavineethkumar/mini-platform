@@ -60,8 +60,8 @@ async function searchMeant(q: string, meant: FoundWords["meant"], search: (q: st
 }
 
 /** `searchWorkspace` for what was typed (`hits`) and for what the sentence is about (`led`). */
-export async function searchFound(q: string, actions: readonly ActionInfo[], invoke: Invoke, context: Context | undefined, kinds: ReadonlySet<CrossKind> | undefined, onResults: (r: CrossResult) => void, perKind: number | undefined, { lead, meant }: FoundWords, things: Search[7] = []): Promise<CrossResult> {
-  const search = (words: string, on?: Search[5]) => searchWorkspace(words, actions, invoke, context, kinds, on, perKind, things);
+export async function searchFound(q: string, actions: readonly ActionInfo[], invoke: Invoke, context: Context | undefined, kinds: ReadonlySet<CrossKind> | undefined, onResults: (r: CrossResult) => void, perKind: number | undefined, { lead, meant }: FoundWords): Promise<CrossResult> {
+  const search = (words: string, on?: Search[5]) => searchWorkspace(words, actions, invoke, context, kinds, on, perKind);
   if (!lead) return searchMeant(q, meant, search, onResults);
   let typed: CrossResult | undefined, led: CrossResult | undefined;
   const both = (): CrossResult => {
